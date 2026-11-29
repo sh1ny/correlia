@@ -130,7 +130,11 @@ VALUES (@observed,CAST(@raw AS uuid),@origin,CAST(@sync AS uuid),@snapshot)''',
         };
       }
 
-      Future<DecodeInputs> read(RawKey key, String pin) async {
+      Future<DecodeInputs> read(
+        RawKey key,
+        String pin, {
+        Future<void> Function()? refreshDeadline,
+      }) async {
         final row = (await session.db.unsafeQuery(
           'SELECT source_id::text, body_sha256 FROM raw_inbox WHERE raw_id=CAST(@id AS uuid)',
           parameters: QueryParameters.named({'id': key.rawId}),
@@ -145,6 +149,7 @@ VALUES (@observed,CAST(@raw AS uuid),@origin,CAST(@sync AS uuid),@snapshot)''',
             sourceId: row[0]! as String,
             digest: row[1]! as String,
             bytes: bytes,
+            refreshDeadline: refreshDeadline,
           ),
         );
       }
@@ -275,6 +280,30 @@ VALUES (@observed,CAST(@raw AS uuid),@origin,CAST(@sync AS uuid),@snapshot)''',
         expect(inputs.admission?.origin, 'sync');
         expect(inputs.admission?.statePolicy, 'hard_only');
         expect(inputs.admission?.syncId, streamDbSyncId);
+      });
+
+      test('stream_admission_read_checks_the_remaining_budget', () async {
+        final pin = await publishStreamDb(session);
+        final key = await seed(
+          icinga2DbSourceId,
+          streamBody(),
+          pin,
+          admission: pin,
+        );
+        const budget = Duration(seconds: 5);
+        var elapsed = Duration.zero;
+        final exhausted = TimeoutException('fixture deadline');
+        await expectLater(
+          read(
+            key,
+            pin,
+            refreshDeadline: () async {
+              if (elapsed >= budget) throw exhausted;
+              elapsed = budget;
+            },
+          ),
+          throwsA(same(exhausted)),
+        );
       });
 
       test('an_admission_snapshot_with_nul_does_not_mask_the_format', () async {

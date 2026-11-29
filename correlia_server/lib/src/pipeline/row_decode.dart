@@ -187,7 +187,9 @@ typedef DecodedRow = ({DecodedBatch batch, String? syncId});
 /// pin does not exist, and an [InvalidStoredSettings] when the stored snapshot
 /// or source settings do not have the shape this binary reads. An admission
 /// snapshot that is not JSON, or that lists the source more than once, does not
-/// throw here: [DecodeInputs.admissionFailure] carries it to [decodeRow]. Database errors propagate unchanged.
+/// throw here: [DecodeInputs.admissionFailure] carries it to [decodeRow].
+/// [refreshDeadline], if given, checks and installs the remaining timeout before
+/// each statement. Database errors propagate unchanged.
 Future<DecodeInputs> readDecodeInputs(
   Session session,
   Transaction tx,
@@ -196,6 +198,7 @@ Future<DecodeInputs> readDecodeInputs(
   required String sourceId,
   required String digest,
   required Uint8List bytes,
+  Future<void> Function()? refreshDeadline,
 }) async {
   try {
     return await _readDecodeInputs(
@@ -206,6 +209,7 @@ Future<DecodeInputs> readDecodeInputs(
       sourceId: sourceId,
       digest: digest,
       bytes: bytes,
+      refreshDeadline: refreshDeadline,
     );
   } on TypeError catch (error) {
     throw InvalidStoredSettings(pin, '$error');
@@ -239,7 +243,9 @@ Future<DecodeInputs> _readDecodeInputs(
   required String sourceId,
   required String digest,
   required Uint8List bytes,
+  required Future<void> Function()? refreshDeadline,
 }) async {
+  if (refreshDeadline != null) await refreshDeadline();
   final snapshots = await session.db.unsafeQuery(
     'SELECT "publicJson" FROM ingest_config_snapshot WHERE "snapshotId"=@pin',
     parameters: QueryParameters.named({'pin': pin}),
@@ -311,6 +317,7 @@ Future<DecodeInputs> _readDecodeInputs(
     // escape elsewhere in it cannot become jsonb, and a failed cast would hide
     // the row's own format error. When it is the pin itself, the document
     // already parsed above is reused and its text is not read again.
+    if (refreshDeadline != null) await refreshDeadline();
     final admitted = await session.db.unsafeQuery(
       '''SELECT o.origin, o.sync_id::text,
           CASE WHEN c."snapshotId"=@pin THEN NULL ELSE c."publicJson" END,

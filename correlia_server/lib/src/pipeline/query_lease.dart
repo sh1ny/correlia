@@ -181,7 +181,6 @@ FROM raw_inbox WHERE observed_at=@observed AND raw_id=@id::uuid FOR UPDATE''',
       ),
       _ => throw StateError('Unexpected raw byte representation'),
     };
-    await _limits(tx, deadline);
     final inputs = await readDecodeInputs(
       session,
       tx,
@@ -190,6 +189,7 @@ FROM raw_inbox WHERE observed_at=@observed AND raw_id=@id::uuid FOR UPDATE''',
       sourceId: raw.source,
       digest: row[1]! as String,
       bytes: bytes,
+      refreshDeadline: () => _limits(tx, deadline),
     );
     int? floorMicros;
     if (raw.replayed && raw.legacyFailure && inputs.kind is Icinga2SourceKind) {

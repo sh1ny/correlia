@@ -316,13 +316,18 @@ void main() {
       test('published_query_and_draft_agree_without_simulation_writes', () async {
         final target = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
         addTearDown(() => target.close(force: true));
-        final requested = <String>[];
+        final observed = support.now.subtract(const Duration(minutes: 1));
+        final sourceTime = observed.subtract(const Duration(minutes: 2));
+        final expectedTime = EventTimestamp.parse(
+          observed.toIso8601String(),
+        ).toRfc3339();
+        final requested = <(String, String?)>[];
         target.listen((request) async {
           final form = Uri.splitQueryString(
             await utf8.decoder.bind(request).join(),
           );
           final expr = form['query']!;
-          requested.add(expr);
+          requested.add((expr, form['time']));
           request.response.write(
             expr == 'up'
                 ? '{"status":"success","data":{"resultType":"scalar","result":[0,"2.0"]}}'
@@ -360,10 +365,10 @@ void main() {
         await startup.start();
         await support.seed(session, [
           payload.alert(
-            startsAt: support.now.toIso8601String(),
+            startsAt: sourceTime.toIso8601String(),
             labels: {'alertname': 'query'},
           ),
-        ]);
+        ], observed: observed);
         final worker = PipelineRepository(
           session,
           clock: () => support.now,
@@ -373,6 +378,9 @@ void main() {
         );
         expect(await worker.pinOne(), isTrue);
         expect(await worker.processOne(), isTrue);
+        final expected = [('up', expectedTime), ('bad', expectedTime)];
+        expect(requested, expected, reason: 'Worker query time');
+        requested.clear();
         final stored =
             (await session.db.unsafeQuery(
                   'SELECT payload FROM events',
@@ -425,7 +433,10 @@ void main() {
           );
           expect(result.trace.last.failureCode, 'query_result');
         }
-        expect(requested, ['up', 'bad', 'up', 'bad', 'up', 'bad']);
+        expect(requested, [
+          ...expected,
+          ...expected,
+        ], reason: 'Active and draft query time');
         expect(await _state(session), before);
         await client.alertConsole.snapshot();
         await _waitForLogs(session, logging, control + 2);
