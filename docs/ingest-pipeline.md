@@ -581,13 +581,14 @@ for a candidate that later loses a retention race. Use only trusted endpoints an
 fields.
 
 The default request deadline is one second; `timeout_ms` accepts 1–2000. One raw attempt or simulation
-can start at most 32 requests, four at a time, in a four-second query phase. Correlia checks the
-complete 8 KiB form limit before resolving or connecting to a target and limits responses to 64 KiB.
-A single finite numeric scalar or float vector sample
-sets the label with origin `matcher`, preserving the returned number's spelling. An empty vector
-leaves it alone. Invalid responses or query failures discard that rule's whole patch. Correlia does
-not copy arbitrary response fields, upstream errors, credential echoes or the submitted expression
-into the event or simulator trace.
+can start at most 32 requests, four at a time, in a four-second query phase. Once it reaches 32,
+any further query that reaches the request count check fails its rule with `query_request_limit`
+instead of being skipped. Correlia checks the complete 8 KiB form limit before resolving or
+connecting to a target and limits responses to 64 KiB. A single finite numeric scalar or float
+vector sample sets the label with origin `matcher`, preserving the returned number's spelling.
+An empty vector leaves it alone. Invalid responses or query failures discard that rule's whole
+patch. Correlia does not copy arbitrary response fields, upstream errors, credential echoes or
+the submitted expression into the event or simulator trace.
 
 ### Event kinds before matching
 
@@ -850,6 +851,11 @@ the publication lock. It neither rebuilds nor resets the historical credential r
 Version 2 and earlier cannot publish after that step. Do not start mixed versions or downgrade
 old workers or API processes onto the upgraded database: old readers do not understand query rules
 or leases, even when they do not publish. Restore a pre-upgrade database backup to run the old binary.
+
+An `api` process without `CORRELIA_INGEST_CONFIG` now opens the secret store whenever
+`CORRELIA_SECRET_KEY_FILE` is set, even if dead-letter operations are disabled. If the configured
+key file cannot be read, the process fails to start. Check that the upgraded process can read the
+publisher's key file before starting it.
 
 ## Alertmanager sender setup and admission
 
