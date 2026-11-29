@@ -7,8 +7,8 @@
 | matcher-rules → Versioned instant-query targets | Guarded query configuration and restore | `correlia_server/test/db/query_publication_test.dart` | `guarded_target_edit_restore_and_pin` | red |
 | matcher-rules → Versioned instant-query targets | Reject invalid query configuration before activation | `correlia_server/test/db/query_publication_test.dart` | `invalid_query_configuration_leaves_active_unchanged` | red |
 | matcher-rules → Versioned instant-query targets | Refuse an unsafe destination | `correlia_server/test/db/query_publication_test.dart` | `unsafe_query_destinations_are_refused` | red |
-| matcher-rules → PromQL substitution uses original event text | Substitution preserves label selection | `correlia_server/test/unit/matcher/query_template_test.dart` | `substitution_keeps_one_exact_operand` | red |
-| matcher-rules → PromQL substitution uses original event text | Unsafe or missing template inputs | `correlia_server/test/unit/matcher/query_template_test.dart` | `unsafe_template_rejected_and_missing_value_cannot_render` | red |
+| matcher-rules → PromQL substitution uses original event text | Substitution preserves label selection | `correlia_server/test/unit/matcher/query_template_test.dart` | `substitution_keeps_one_exact_operand` | green |
+| matcher-rules → PromQL substitution uses original event text | Unsafe or missing template inputs | `correlia_server/test/unit/matcher/query_template_test.dart` | `unsafe_template_rejected_and_missing_value_cannot_render` | green |
 | matcher-rules → Instant queries contribute one label atomically | Scalar and single float sample stage a label | `correlia_server/test/unit/simulator/query_simulation_test.dart` | `one_numeric_value_is_a_matcher_label_in_order` | red |
 | matcher-rules → Instant queries contribute one label atomically | Evaluation time uses receipt, not source or upstream sample time | `correlia_server/test/unit/matcher/query_client_test.dart` | `query_uses_observed_time_clamped_to_one_phase_start` | red |
 | matcher-rules → Instant queries contribute one label atomically | Empty vector does not erase a label | `correlia_server/test/unit/simulator/query_simulation_test.dart` | `empty_result_leaves_label_and_trace_is_sanitized` | red |
@@ -44,9 +44,9 @@
 
 ## 1. Record the decisions and compile templates
 
-- [ ] 1.1 Record ADR 0036 and update the architecture index and relevant sections, carrying C1, C3, C4, C5 and C7. Check the decision and references against `design.md`.
-- [ ] 1.2 Write `query_template_test.dart` first and observe its red result for exact operands, original-event substitution, escapes, unsafe contexts and missing fields.
-- [ ] 1.3 Compile and render the bounded typed templates with exact label comparison validation. Run `query_template_test.dart` and turn its two rows green.
+- [x] 1.1 Record ADR 0036 and update the architecture index and relevant sections, carrying C1, C3, C4, C5 and C7. Check the decision and references against `design.md`.
+- [x] 1.2 Write `query_template_test.dart` first and observe its red result for exact operands, original-event substitution, escapes, unsafe contexts and missing fields.
+- [x] 1.3 Compile and render the bounded typed templates with exact label comparison validation. Run `query_template_test.dart` and turn its two rows green.
 
 ## 2. Bound the query client and result decoder
 

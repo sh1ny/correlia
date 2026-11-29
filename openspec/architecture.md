@@ -93,7 +93,7 @@ run in every role unless they are switched off:
 
 | State | Sole writer | Lifetime | Invalidation / rebuild | Authoritative copy |
 |---|---|---|---|---|
-| `raw_inbox` | Webhook routes, pull sources (insert); pipeline, operator replay, maintenance (state) | `done` and `discarded`: configurable retention (default 30 d). Pending rows stay; failures become discardable only after dead-letter expiry | Automatic retries keep the pin; operator replay pins the active compatible snapshot ([ADR 0035](../docs/adr/0035-durable-queue-operations.md)) | Postgres |
+| `raw_inbox` | Webhook routes, pull sources (insert); pipeline, operator replay, maintenance (state) | `done` and `discarded`: configurable retention (default 30 d). Pending rows stay; failures become discardable only after dead-letter expiry | Query-bearing pins use an expiring evaluation lease (ADR 0036). Automatic retries keep the pin; operator replay pins the active compatible snapshot ([ADR 0035](../docs/adr/0035-durable-queue-operations.md)) | Postgres |
 | `events` (canonical) | Pipeline normalize/enrich stage for sender events; overflow-notice worker for Correlia notices | Retention (configurable, default 90 d), partitioned; kept while referenced by a pending or dead-lettered outbox row | Evidence, not state. Sender events can be derived from retained `raw_inbox` rows. Overflow notices reference `activity` evidence and have no raw row | Postgres |
 | `alerts` (state per fingerprint, with ordering fence and `last_observed_at`) | `StateMutationService` | Firing: indefinite. Resolved: kept as tombstone at least the lateness horizon (default 7 d) | **Authoritative, never rebuilt** from events (ADR 0017) | Postgres |
 | `incidents`, `incident_alerts`, `threshold_contributions`, `incident_transitions` | `StateMutationService` only (pipeline, operator actions, expiry/reminder jobs, merge/split all call it) | Indefinite (archival policy later) | Not rebuilt; the activity ledger explains every change | Postgres |
@@ -176,6 +176,7 @@ run in every role unless they are switched off:
     cutover attaches populated heaps offline, then uses UTC daily children and a default child (ADRs 0016,
     0035). Raw writes still use the parent cutoff trigger. Schema step 0002 adds nullable
     `events.state_outcome` to distinguish applied and stale observations.
+  - `ingest_query_matcher_snapshot`: publication writes one marker per immutable snapshot that contains a query action. Schema step 0019 also adds `raw_inbox.lease_token` and `lease_until` for evaluation ownership (ADR 0036).
   - `matcher_content_digest`, `matcher_content_digest_fill`: schema step 0015 creates both tables: the
     digest of every published matcher section (primary key `digest`) and a one-row fill state. Step 0016
     adds the row's `filled_through` watermark, the last snapshot ID the fill has read. Startup and
@@ -209,6 +210,9 @@ run in every role unless they are switched off:
   secret file is an import input, not a runtime dependency. Pending work pins its snapshot and secret
   commitments (ADRs 0028 and 0029).
 - **Rule documents:** a versioned JSON/YAML format with a `language` field (ADR 0032).
+  A query action uses a named target and one bounded instant result. Workers evaluate query-bearing
+  rules before the processing transaction, which applies staged patches only to retained events
+  (ADR 0036). Local-only rules keep the existing processing path.
 
 ## Resource bounds and failure visibility
 
@@ -288,6 +292,7 @@ Accepted ADRs only.
 | [0033](../docs/adr/0033-offline-matcher-upgrade.md) | Offline matcher upgrade with a manual drain before shutdown | 0032 rollout only; matcher behavior and publication are unchanged |
 | [0034](../docs/adr/0034-rule-simulator-and-event-classification.md) | Read-only rule simulator over re-decoded stored events, decoder-owned kind, `classify` and the reserved noise label checked against new content, matcher content digest tables, stable duplicate order | none (extends 0032) |
 | [0035](../docs/adr/0035-durable-queue-operations.md) | Scoped dead-letter operations, shared queue pressure, retention and offline partition cutover | none (refines 0016, 0030) |
+| [0036](../docs/adr/0036-query-matcher-and-leased-processing.md) | Prometheus and Thanos instant matcher queries, active targets in the simulator, keyed bearer reuse and leased evaluation outside the processing transaction | none (extends 0032–0034) |
 
 ### Superseded ADRs
 
