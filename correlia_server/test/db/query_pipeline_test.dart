@@ -618,6 +618,30 @@ void main() {
         expect(endpoint.expressions, ['up', 'up']);
       });
 
+      test('an_expired_lease_cannot_start_a_query', () async {
+        final endpoint = await _Endpoint.start((_) => _sample('9'));
+        final snap = await publish([
+          _rule('query', [_query('up')]),
+        ], target: endpoint.url);
+        final paused = worker(
+          endpoint,
+          afterLease: () async {
+            leaseNow = leaseNow.add(const Duration(seconds: 30));
+          },
+        );
+        await seedAndPin(paused, [_alert('expired')]);
+        expect(await paused.processOne(), isTrue);
+        expect(endpoint.expressions, isEmpty);
+        expect(await _raw(session), _emptyLeasePending(snap.snapshotId));
+        expect(await _events(session), isEmpty);
+        expect(await support.count(session, 'outbox'), 0);
+
+        expect(await worker(endpoint).processOne(), isTrue);
+        expect(endpoint.expressions, ['up']);
+        expect((await _raw(session))['pin'], snap.snapshotId);
+        expect((await _events(session)).single.labels['sample'], '9');
+      });
+
       test(
         'evaluation_cutoff_discards_only_incomplete_optional_work',
         () async {

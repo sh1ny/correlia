@@ -345,6 +345,7 @@ void main() {
         final before = await publish(_config(1, null));
         for (final url in [
           'https://user@prom.example.com/api/v1/query',
+          'https://@prom.example.com/api/v1/query',
           'https://prom.example.com/api/v1/query?tenant=2',
           'https://prom.example.com/api/v1/query#fragment',
           'https://prom.example.com/api/v1/query_range',

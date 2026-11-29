@@ -51,6 +51,8 @@ The missing-field test checks zero requests and no patch from a rule with earlie
 writes (`query_simulation_test.dart`, `missing_query_input_discards_prior_actions_before_sending`).
 The shutdown test checks reclaiming a pending pin after the owner stops
 (`query_pipeline_test.dart`, `stopping_a_worker_with_an_expired_query_keeps_its_pin`).
+The lease expiry test checks that a resumed worker sends no query before a
+replacement claims the row (`query_pipeline_test.dart`, `an_expired_lease_cannot_start_a_query`).
 
 ## 1. Record the decisions and compile templates
 

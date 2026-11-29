@@ -93,15 +93,18 @@ Uri _validateDestination(String url, String runMode) {
     throw failure;
   }
   final uri = operatorDestinationUri(url, runMode: runMode);
-  if (uri == null ||
-      uri.authority.contains('@') ||
-      uri.toString().length > _queryUrlLimit) {
+  if (uri == null || uri.toString().length > _queryUrlLimit) {
     throw failure;
   }
-  final start = url.indexOf('/', url.indexOf('://') + 3);
-  // Uri normalizes dot segments before handing back the decoded path.
-  if (start == -1 || _unsafeRawPath.hasMatch(url.substring(start)))
+  final authorityStart = url.indexOf('://') + 3;
+  final pathStart = url.indexOf('/', authorityStart);
+  final userInfoEnd = url.indexOf('@', authorityStart);
+  // Uri drops empty user info and normalizes path dot segments.
+  if (pathStart == -1 ||
+      (userInfoEnd != -1 && userInfoEnd < pathStart) ||
+      _unsafeRawPath.hasMatch(url.substring(pathStart))) {
     throw failure;
+  }
   try {
     final segments = uri.pathSegments;
     if (segments case [..., 'api', 'v1', 'query']) {

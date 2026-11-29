@@ -156,7 +156,9 @@ FROM raw_inbox WHERE observed_at=@observed AND raw_id=@id::uuid FOR UPDATE''',
     final rows = await session.db.unsafeQuery(
       '''SELECT body,body_sha256 FROM raw_inbox WHERE observed_at=@observed AND raw_id=@id::uuid
   AND status='pending' AND config_snapshot_id=@pin AND processing_epoch=@epoch
-  AND (NOT @leased::boolean OR lease_token=@revision)''',
+  AND (NOT @leased::boolean OR (
+    lease_token=@revision AND lease_until>coalesce(@lease_now::timestamptz,clock_timestamp())
+  ))''',
       parameters: QueryParameters.named({
         'observed': raw.observed,
         'id': raw.id,
@@ -164,6 +166,7 @@ FROM raw_inbox WHERE observed_at=@observed AND raw_id=@id::uuid FOR UPDATE''',
         'epoch': raw.epoch,
         'leased': raw.leased,
         'revision': raw.revision,
+        'lease_now': raw.leased ? leaseClockForTest?.call().toUtc() : null,
       }),
       transaction: tx,
       timeoutInSeconds: 5,
