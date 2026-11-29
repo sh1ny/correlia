@@ -109,8 +109,9 @@ Uri _validateDestination(String url, String runMode) {
     final segments = uri.pathSegments;
     if (segments case [..., 'api', 'v1', 'query']) {
       for (final segment in segments) {
-        if (segment.contains('/') || _unsafeUrl.hasMatch(segment))
+        if (segment.contains('/') || _unsafeUrl.hasMatch(segment)) {
           throw failure;
+        }
       }
       return uri;
     }

@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:correlia_server/event.dart';
 import 'package:correlia_server/src/matcher/query_client.dart';
@@ -165,20 +166,43 @@ void main() {
 
   test('wire_limits_abort_before_an_oversized_result_can_apply', () async {
     var requests = 0;
-    final server = await _listen((request) async {
-      requests++;
-      await request.drain<void>();
-      request.response.bufferOutput = false;
-      request.response.write(_scalar);
-      request.response.write(' ' * (64 * 1024));
-      await request.response.close();
+    final closed = Completer<void>();
+    final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(server.close);
+    server.listen((socket) {
+      addTearDown(socket.destroy);
+      var sent = false;
+      socket.listen(
+        (_) {
+          if (sent) return;
+          sent = true;
+          requests++;
+          // No Content-Length and no terminating chunk. The decoder must
+          // stop at the byte limit rather than waiting for the end of the body.
+          socket.write(
+            'HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n'
+            '10001\r\n${' ' * (64 * 1024 + 1)}\r\n',
+          );
+        },
+        onDone: closed.complete,
+        onError: (Object error, StackTrace trace) {
+          if (error is SocketException) {
+            closed.complete();
+          } else {
+            closed.completeError(error, trace);
+          }
+        },
+      );
     });
     final event = _event();
     final clock = _ManualTime();
     final client = MatcherQueryClient(arm: clock.arm);
     addTearDown(client.close);
     final phase = client.startPhase(_phaseStart, elapsed: clock.read);
-    final target = _loopback(server);
+    final target = QueryTarget(
+      'http://127.0.0.1:${server.port}/api/v1/query',
+      runMode: 'test',
+    );
     final expression = MatcherQueryTemplate.parse('"${'é' * 2000}"');
     await expectLater(
       phase.evaluate(target, expression, event),
@@ -190,6 +214,56 @@ void main() {
       _failure('query_response_too_large'),
     );
     expect(requests, 1);
+    await closed.future;
+  }, timeout: const Timeout(Duration(minutes: 1)));
+
+  test('tls_checks_configured_hostname_before_sending_bearer', () async {
+    const cert = 'test/support/query-host.pem';
+    final server = await HttpServer.bindSecure(
+      InternetAddress.loopbackIPv4,
+      0,
+      SecurityContext()
+        ..useCertificateChain(cert)
+        ..usePrivateKey('test/support/query-host.key'),
+    );
+    addTearDown(() => server.close(force: true));
+    final received = <String?>[];
+    server.listen((request) async {
+      received.add(request.headers.value(HttpHeaders.authorizationHeader));
+      await request.drain<void>();
+      await _reply(request);
+    });
+
+    const token = 'fixture-token';
+    final clock = _ManualTime();
+    final resolved = <String>[];
+    final client = MatcherQueryClient(
+      resolveBearer: (_, _) async => Uint8List.fromList(ascii.encode(token)),
+      lookup: (host) async {
+        resolved.add(host);
+        return [InternetAddress.loopbackIPv4];
+      },
+      securityContext: SecurityContext(withTrustedRoots: false)
+        ..setTrustedCertificates(cert),
+      arm: clock.arm,
+    );
+    addTearDown(client.close);
+    QueryTarget target(String host) => QueryTarget(
+      'https://$host:${server.port}/api/v1/query',
+      runMode: 'test',
+      bearer: (reference: 'test-bearer', commitment: 'fixture'),
+    );
+    final phase = client.startPhase(_phaseStart, elapsed: clock.read);
+    expect(
+      await phase.evaluate(target('prom.test'), _expr, _event()),
+      '1.230e+01',
+    );
+    await expectLater(
+      phase.evaluate(target('other.test'), _expr, _event()),
+      _failure('query_transport'),
+    );
+    expect(resolved, ['prom.test', 'other.test']);
+    expect(received, ['Bearer $token']);
   });
 
   test('expired_dns_keeps_its_shared_slot_until_completion', () async {

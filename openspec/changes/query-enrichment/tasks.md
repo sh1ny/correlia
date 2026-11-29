@@ -53,6 +53,9 @@ The shutdown test checks reclaiming a pending pin after the owner stops
 (`query_pipeline_test.dart`, `stopping_a_worker_with_an_expired_query_keeps_its_pin`).
 The lease expiry test checks that a resumed worker sends no query before a
 replacement claims the row (`query_pipeline_test.dart`, `an_expired_lease_cannot_start_a_query`).
+The TLS hostname test resolves both names to the same IP. It proves the wrong
+name gets no HTTP request or bearer (`query_client_test.dart`,
+`tls_checks_configured_hostname_before_sending_bearer`).
 
 ## 1. Record the decisions and compile templates
 
