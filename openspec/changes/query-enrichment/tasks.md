@@ -10,13 +10,13 @@
 | matcher-rules → PromQL substitution uses original event text | Substitution preserves label selection | `correlia_server/test/unit/matcher/query_template_test.dart` | `substitution_keeps_one_exact_operand` | green |
 | matcher-rules → PromQL substitution uses original event text | Unsafe or missing template inputs | `correlia_server/test/unit/matcher/query_template_test.dart` | `unsafe_template_rejected_and_missing_value_cannot_render` | green |
 | matcher-rules → Instant queries contribute one label atomically | Scalar and single float sample stage a label | `correlia_server/test/unit/simulator/query_simulation_test.dart` | `one_numeric_value_is_a_matcher_label_in_order` | red |
-| matcher-rules → Instant queries contribute one label atomically | Evaluation time uses receipt, not source or upstream sample time | `correlia_server/test/unit/matcher/query_client_test.dart` | `query_uses_observed_time_clamped_to_one_phase_start` | red |
+| matcher-rules → Instant queries contribute one label atomically | Evaluation time uses receipt, not source or upstream sample time | `correlia_server/test/unit/matcher/query_client_test.dart` | `query_uses_observed_time_clamped_to_one_phase_start` | green |
 | matcher-rules → Instant queries contribute one label atomically | Empty vector does not erase a label | `correlia_server/test/unit/simulator/query_simulation_test.dart` | `empty_result_leaves_label_and_trace_is_sanitized` | red |
 | matcher-rules → Instant queries contribute one label atomically | Failed query leaves no effect from its rule | `correlia_server/test/unit/simulator/query_simulation_test.dart` | `failed_query_discards_the_whole_rule_and_does_not_follow_redirects` | red |
 | matcher-rules → Instant queries contribute one label atomically | An overlong finite sample fails before staging | `correlia_server/test/unit/simulator/query_simulation_test.dart` | `large_finite_value_fails_without_exposing_sample` | red |
-| matcher-rules → Query work is bounded | Query and row budgets are independent | `correlia_server/test/unit/matcher/query_client_test.dart` | `request_cutoff_and_shared_phase_limits` | red |
-| matcher-rules → Query work is bounded | Oversized request or response does not stage a patch | `correlia_server/test/unit/matcher/query_client_test.dart` | `wire_limits_abort_before_an_oversized_result_can_apply` | red |
-| matcher-rules → Query work is bounded | Slow DNS across simulations and workers | `correlia_server/test/unit/matcher/query_client_test.dart` | `expired_dns_keeps_its_shared_slot_until_completion` | red |
+| matcher-rules → Query work is bounded | Query and row budgets are independent | `correlia_server/test/unit/matcher/query_client_test.dart` | `request_cutoff_and_shared_phase_limits` | green |
+| matcher-rules → Query work is bounded | Oversized request or response does not stage a patch | `correlia_server/test/unit/matcher/query_client_test.dart` | `wire_limits_abort_before_an_oversized_result_can_apply` | green |
+| matcher-rules → Query work is bounded | Slow DNS across simulations and workers | `correlia_server/test/unit/matcher/query_client_test.dart` | `expired_dns_keeps_its_shared_slot_until_completion` | green |
 | rule-simulator → Simulated queries use only published targets | Draft and pipeline use the same action | `correlia_server/test/db/query_pipeline_test.dart` | `published_query_and_draft_agree_without_simulation_writes` | red |
 | rule-simulator → Simulated queries use only published targets | Reject a draft target override | `correlia_server/test/db/query_publication_test.dart` | `draft_cannot_declare_or_choose_an_unknown_target` | red |
 | rule-simulator → Simulated queries use only published targets | Empty or failed query in a simulation | `correlia_server/test/unit/simulator/query_simulation_test.dart` | `empty_result_leaves_label_and_trace_is_sanitized` | red |
@@ -50,8 +50,8 @@
 
 ## 2. Bound the query client and result decoder
 
-- [ ] 2.1 Start `query_client_test.dart` red for captured evaluation time, request and response bounds, cancellation and cross-phase DNS saturation. Use a manual clock and event-driven loopback tests for real request boundaries.
-- [ ] 2.2 Implement shared destination checks, the pinned TLS connection, per-phase and process admission, cancellation, decoded credential-echo checking and the single-value result contract (C8). Run `query_client_test.dart` and turn its rows green.
+- [x] 2.1 Start `query_client_test.dart` red for captured evaluation time, request and response bounds, cancellation and cross-phase DNS saturation. Use a manual clock and event-driven loopback tests for real request boundaries.
+- [x] 2.2 Implement shared destination checks, the pinned TLS connection, per-phase and process admission, cancellation, decoded credential-echo checking and the single-value result contract (C8). Run `query_client_test.dart` and turn its rows green.
 
 ## 3. Evaluate query actions and trace results
 

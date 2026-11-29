@@ -11,6 +11,7 @@ import '../event/canonical_event.dart';
 import '../event/validation.dart';
 import '../event_generated/correlia/event/v1/event_bounds.dart';
 import '../matcher/matcher_document.dart';
+import 'operator_destination.dart';
 
 part 'generic_mapping.dart';
 part 'pipeline_policy.dart';
@@ -633,27 +634,11 @@ Uri validateWebhookUrl(
   String field = 'url',
 }) {
   try {
-    final text = _string(value, 2048, field);
-    final uri = Uri.parse(text);
-    if (!uri.hasAuthority ||
-        uri.host.isEmpty ||
-        uri.userInfo.isNotEmpty ||
-        uri.hasQuery ||
-        uri.hasFragment ||
-        uri.port < 1 ||
-        uri.port > 65535) {
-      _bad('config', field, 'url');
-    }
-    final loopback =
-        uri.host == 'localhost' ||
-        (InternetAddress.tryParse(uri.host)?.isLoopback ?? false);
-    if (uri.scheme != 'https' &&
-        !(uri.scheme == 'http' &&
-            loopback &&
-            {'development', 'test'}.contains(runMode))) {
-      _bad('config', field, 'url');
-    }
-    return uri;
+    return operatorDestinationUri(
+          _string(value, 2048, field),
+          runMode: runMode,
+        ) ??
+        _bad('config', field, 'url');
   } on BootstrapError {
     rethrow;
   } catch (_) {
