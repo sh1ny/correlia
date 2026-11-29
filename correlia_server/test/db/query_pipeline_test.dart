@@ -11,8 +11,6 @@ import 'package:correlia_server/src/ingest/bootstrap.dart';
 import 'package:correlia_server/src/ingest/config_repository.dart';
 import 'package:correlia_server/src/matcher/query_client.dart';
 import 'package:correlia_server/src/pipeline/pipeline.dart';
-import 'package:correlia_server/src/simulator/rule_simulation.dart';
-import 'package:correlia_server/src/simulator/rule_simulator.dart';
 import 'package:serverpod/serverpod.dart';
 import 'package:test/test.dart';
 
@@ -20,7 +18,6 @@ import '../integration/test_tools/serverpod_test_tools.dart';
 import '../support/ingest_schema.dart';
 import '../support/postgres_lock_witness.dart';
 import '../support/secret_fixture.dart';
-import '../unit/event/fixture.dart';
 import '../unit/ingest/alertmanager_decoder_test.dart' as payload;
 import 'ingest_config_test.dart' as fixture;
 import 'pipeline_test.dart' as support;
@@ -228,45 +225,6 @@ void main() {
         await support.seed(session, alerts);
         expect(await owner.pinOne(), isTrue);
       }
-
-      test(
-        'published_query_and_draft_agree_without_simulation_writes',
-        () async {
-          final endpoint = await _Endpoint.start((_) => _sample('2.0'));
-          final rules = [
-            _rule('query', [_query('up')]),
-          ];
-          final snap = await publish(rules, target: endpoint.url);
-          final engine = RuleSimulator(
-            queryClient: endpoint.client,
-            elapsed: () => Duration.zero,
-            queryClock: () => support.now,
-          );
-          final request = jsonEncode(eventFixture());
-          final active = await engine.simulate(session, eventJson: request);
-          final draft = await engine.simulate(
-            session,
-            eventJson: request,
-            draftMatcher: jsonEncode(_matcher(rules)),
-          );
-          expect(active.error, isNull);
-          expect(draft.error, isNull);
-          expect(draft.snapshotId, snap.snapshotId);
-          expect(draft.finalLabelMap['sample'], '2.0');
-          expect(active.finalLabelMap['sample'], '2.0');
-          expect(await _events(session), isEmpty);
-          expect(await support.count(session, 'outbox'), 0);
-          expect(await support.count(session, 'raw_inbox'), 0);
-          final owner = worker(endpoint);
-          await seedAndPin(owner, [_alert('ready')]);
-          expect(await owner.processOne(), isTrue);
-          expect(
-            (await _events(session)).single.labels['sample'],
-            draft.finalLabelMap['sample'],
-          );
-          expect(endpoint.expressions, ['up', 'up', 'up']);
-        },
-      );
 
       test('active_query_releases_the_processing_transaction', () async {
         final locked = Completer<void>();
@@ -605,10 +563,12 @@ void main() {
       );
 
       test('observation_and_quarantine_losers_spend_no_fanout', () async {
-        final begun = Completer<void>();
+        final arrived = Completer<void>();
+        var losingRequests = 0;
         final gate = ContentionGate();
         final endpoint = await _Endpoint.start((expr) async {
           if (expr.contains('duplicate') || expr.contains('quarantine')) {
+            if (++losingRequests == 2) arrived.complete();
             await gate.future;
           }
           return expr.contains('quarantine') ? 'invalid' : _sample('9');
@@ -631,17 +591,15 @@ void main() {
         await publish([
           _rule('context', [_query('up{alert="{{labels.alertname}}"}')]),
         ], target: endpoint.url);
-        final loser = worker(
-          endpoint,
-          cap: baselineBytes * 2 + 400,
-          afterLease: () async => begun.complete(),
-        );
+        final loser = worker(endpoint, cap: baselineBytes * 2 + 400);
         await seedAndPin(loser, [duplicate, quarantine, _alert('retained')]);
         final work = gate.run(loser.processOne);
         try {
           await Future.any([
-            begun.future,
-            work.then<void>((_) => throw StateError('Lease not held')),
+            arrived.future,
+            work.then<void>(
+              (_) => throw StateError('Speculative requests did not arrive'),
+            ),
           ]);
           await publish([]);
           final winner = worker(endpoint);
@@ -653,6 +611,20 @@ void main() {
         expect(await work, isTrue);
         final events = await _events(session);
         expect(events, hasLength(4));
+        expect(
+          endpoint.expressions,
+          unorderedEquals([
+            'up{alert="duplicate"}',
+            'up{alert="quarantine"}',
+            'up{alert="retained"}',
+          ]),
+        );
+        expect(
+          events
+              .where((event) => event.labels['alertname'] != 'retained')
+              .every((event) => !event.labels.containsKey('sample')),
+          isTrue,
+        );
         expect(
           events
               .where((event) => event.labels['alertname'] == 'retained')

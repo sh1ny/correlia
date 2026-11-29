@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:meta/meta.dart';
 import 'package:serverpod/serverpod.dart';
 
 import '../matcher/query_client.dart';
@@ -7,6 +8,7 @@ import '../secrets/key_file.dart';
 import '../secrets/secret_store.dart';
 import '../runtime/process_options.dart';
 import '../runtime/subsystem.dart';
+import '../simulator/rule_simulator.dart';
 import 'bootstrap.dart';
 import 'config_repository.dart';
 
@@ -18,6 +20,8 @@ final class IngestStartup extends Subsystem {
     required this.runMode,
     required this.environment,
     this.log = _logToStderr,
+    this.queryElapsedForTest,
+    this.querySecurityContextForTest,
   });
   final Serverpod pod;
   final ProcessRole role;
@@ -31,10 +35,23 @@ final class IngestStartup extends Subsystem {
   /// The process-local resolver shared by runtime consumers.
   SecretResolver? resolver;
 
-  static final _queries = Expando<MatcherQueryClient>();
+  /// The query and simulator budget clock, ignored outside test mode.
+  @visibleForTesting
+  final Duration Function()? queryElapsedForTest;
+
+  /// Trust roots for local HTTPS fixtures, ignored outside test mode.
+  @visibleForTesting
+  final SecurityContext? querySecurityContextForTest;
+
+  static final _simulators = Expando<RuleSimulator>();
 
   /// The running server's query client, shared by pipeline and simulator.
-  static MatcherQueryClient? queryClientFor(Serverpod pod) => _queries[pod];
+  static MatcherQueryClient? queryClientFor(Serverpod pod) =>
+      _simulators[pod]?.queryClient;
+
+  /// The local simulator. A server without ingest startup has no query client.
+  static RuleSimulator simulatorFor(Serverpod pod) =>
+      _simulators[pod] ?? RuleSimulator();
 
   /// The encrypted store used inside operator replay transactions.
   SecretStore? secretStore;
@@ -109,7 +126,17 @@ final class IngestStartup extends Subsystem {
       }
       bootstrap = input?.withoutImport();
       secretStore = store;
-      _queries[pod] = MatcherQueryClient(resolveBearer: resolver?.resolve);
+      final elapsed = runMode == 'test' ? queryElapsedForTest : null;
+      _simulators[pod] = RuleSimulator(
+        elapsed: elapsed,
+        queryClient: MatcherQueryClient(
+          resolveBearer: resolver?.resolve,
+          arm: elapsed == null ? null : (_, _) => () {},
+          securityContext: runMode == 'test'
+              ? querySecurityContextForTest
+              : null,
+        ),
+      );
       ready = true;
     } finally {
       await session.close();
@@ -120,8 +147,8 @@ final class IngestStartup extends Subsystem {
   Future<void> stop() async {
     ready = false;
     secretStore = null;
-    _queries[pod]?.close();
-    _queries[pod] = null;
+    queryClientFor(pod)?.close();
+    _simulators[pod] = null;
     resolver = null;
   }
 }

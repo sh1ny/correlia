@@ -3,11 +3,16 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:correlia_server/event.dart';
 import 'package:correlia_server/src/ingest/bootstrap.dart';
 import 'package:correlia_server/src/ingest/config_repository.dart';
+import 'package:correlia_server/src/ingest/ingest_startup.dart';
 import 'package:correlia_server/src/matcher/matcher_document.dart';
+import 'package:correlia_server/src/pipeline/pipeline.dart';
+import 'package:correlia_server/src/runtime/process_options.dart';
 import 'package:correlia_server/src/schema/schema_steps.dart';
 import 'package:correlia_server/src/secrets/commitments.dart';
 import 'package:correlia_server/src/simulator/rule_simulator.dart';
@@ -18,6 +23,9 @@ import '../integration/test_tools/serverpod_test_tools.dart';
 import '../support/postgres_lock_witness.dart';
 import '../support/secret_fixture.dart';
 import '../unit/event/fixture.dart';
+import '../unit/ingest/alertmanager_decoder_test.dart' as payload;
+import 'ingest_config_test.dart' as fixture;
+import 'pipeline_test.dart' as support;
 
 const _url = 'https://prom.example.com/api/v1/query';
 const _source = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
@@ -146,7 +154,8 @@ void main() {
         session = builder.build();
         await initializeSchema(session);
         await session.db.unsafeSimpleExecute('''TRUNCATE ingest_config_snapshot,
-        ingest_source, secret_record, secret_reuse_digest, secret_reuse_retired_credential
+        ingest_source, secret_record, secret_reuse_digest, secret_reuse_retired_credential,
+        raw_inbox, events, observation_keys, alerts
         RESTART IDENTITY CASCADE;
         UPDATE secret_reuse_backfill SET complete=true WHERE singleton=1''');
         repo = IngestConfigRepository(session, secretStore: testSecretStore);
@@ -347,36 +356,149 @@ void main() {
       });
 
       test('restart_and_rotation_preserve_pinned_bearer', () async {
-        final first = await publish(
-          _config(1, null, matcher: _queries(ref: 'first')),
-          _secrets('first', _bearer),
+        const tls = '../correlia_icinga2_notify/test/fixtures';
+        final server = await HttpServer.bindSecure(
+          InternetAddress.loopbackIPv4,
+          0,
+          SecurityContext()
+            ..useCertificateChain('$tls/server_one.pem')
+            ..usePrivateKey('$tls/server_one.key'),
         );
-        final restart = await publish(
-          _config(1, null, matcher: _queries(ref: 'first')),
+        addTearDown(() => server.close(force: true));
+        final received = <String?>[];
+        server.listen((request) async {
+          await request.drain<void>();
+          final bearer = request.headers.value(HttpHeaders.authorizationHeader);
+          received.add(bearer);
+          final value = bearer == 'Bearer ${ascii.decode(_bearer)}' ? '1' : '2';
+          request.response.write(
+            jsonEncode({
+              'status': 'success',
+              'data': {
+                'resultType': 'scalar',
+                'result': [0, value],
+              },
+            }),
+          );
+          await request.response.close();
+        });
+        Map<String, Object?> config(
+          int revision,
+          String? expected,
+          String ref,
+        ) =>
+            _config(
+                revision,
+                expected,
+                matcher: _queries(
+                  ref: ref,
+                  url: 'https://127.0.0.1:${server.port}/api/v1/query',
+                ),
+              )
+              ..['sources'] = [
+                {
+                  'id': fixture.sourceId,
+                  'kind': 'alertmanager',
+                  'enabled': true,
+                  'credentials': [
+                    {'ref': 'ingress', 'type': 'bearer'},
+                  ],
+                  'output_ids': <Object?>[],
+                },
+              ];
+        final firstConfig = config(1, null, 'first');
+        final first = await publish(firstConfig, {
+          ..._secrets('first', _bearer),
+          'ingress': fixture.token(11),
+        });
+        final pinOnly = PipelineRepository(
+          session,
+          elapsedForTest: () => Duration.zero,
         );
-        expect(restart.snapshotId, first.snapshotId);
+        final oldAt = support.now;
+        final newAt = oldAt.add(const Duration(seconds: 1));
+        Future<void> pin(String name, DateTime at) async {
+          await support.seed(session, [
+            payload.alert(
+              startsAt: at.toIso8601String(),
+              labels: {'alertname': name},
+            ),
+          ], observed: at);
+          expect(await pinOnly.pinOne(), isTrue);
+        }
+
+        await pin('old', oldAt);
+        expect((await publish(firstConfig)).snapshotId, first.snapshotId);
         await expectLater(
           publish(
-            _config(2, first.snapshotId, matcher: _queries(ref: 'first')),
+            config(2, first.snapshotId, 'first'),
             _secrets('first', _rotated),
           ),
           throwsA(_code('reference_rebound')),
         );
-        final second = await publish(
-          _config(2, first.snapshotId, matcher: _queries(ref: 'second')),
-          _secrets('second', _rotated),
+        final nextConfig = config(2, first.snapshotId, 'second');
+        final second = await publish(nextConfig, _secrets('second', _rotated));
+        await pin('new', newAt);
+
+        final root = await Directory.systemTemp.createTemp(
+          'correlia-query-bearers-',
         );
-        final resolve = testSecretResolver(session).resolve;
-        for (final (published, bytes) in [
-          (first, _bearer),
-          (second, _rotated),
+        addTearDown(() => root.delete(recursive: true));
+        final key = await File(
+          '${root.path}/key',
+        ).writeAsString(_wire(Uint8List(32)));
+        expect(
+          (await Process.run('/usr/bin/chmod', ['600', key.path])).exitCode,
+          0,
+        );
+        final configFile = await File(
+          '${root.path}/ingest.json',
+        ).writeAsString(jsonEncode(nextConfig));
+        final startup = IngestStartup(
+          pod: session.serverpod,
+          role: ProcessRole.worker,
+          runMode: 'test',
+          environment: {
+            'CORRELIA_INGEST_CONFIG': configFile.path,
+            'CORRELIA_SECRET_KEY_FILE': key.path,
+          },
+          querySecurityContextForTest: SecurityContext(withTrustedRoots: false)
+            ..setTrustedCertificates('$tls/ca_one.pem'),
+          queryElapsedForTest: () => Duration.zero,
+        );
+        addTearDown(startup.stop);
+        await startup.start();
+        expect(startup.bootstrap?.snapshotId, second.snapshotId);
+        final worker = PipelineRepository(
+          session,
+          clock: () => newAt,
+          elapsedForTest: () => Duration.zero,
+          evaluationElapsedForTest: () => Duration.zero,
+          queryClient: IngestStartup.queryClientFor(session.serverpod),
+        );
+        expect(await worker.processOne(), isTrue);
+        expect(await worker.processOne(), isTrue);
+        expect(received, [
+          'Bearer ${ascii.decode(_bearer)}',
+          'Bearer ${ascii.decode(_rotated)}',
+        ]);
+        final retained = await session.db.unsafeQuery(
+          'SELECT config_snapshot_id,payload FROM events ORDER BY observed_at',
+        );
+        expect(retained.map((row) => row[0]), [
+          first.snapshotId,
+          second.snapshotId,
+        ]);
+        for (final (index, published, bytes) in [
+          (0, first, _bearer),
+          (1, second, _rotated),
         ]) {
-          final matcher = MatcherDocument.fromSnapshot(
-            (await repo.snapshot(published.snapshotId))['matcher'],
-            {},
+          expect(
+            CloudEvent.decode(
+              retained[index][1]! as Uint8List,
+            ).event.labels['context'],
+            '${index + 1}',
           );
-          final binding = matcher.queryTargets['prom']!.bearer!;
-          expect(await resolve(binding.reference, binding.commitment), bytes);
           expect(published.publicJson, isNot(contains(ascii.decode(bytes))));
           expect(published.publicJson, isNot(contains(_wire(bytes))));
         }

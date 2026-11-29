@@ -17,7 +17,7 @@
 | matcher-rules → Query work is bounded | Query and row budgets are independent | `correlia_server/test/unit/matcher/query_client_test.dart` | `request_cutoff_and_shared_phase_limits` | green |
 | matcher-rules → Query work is bounded | Oversized request or response does not stage a patch | `correlia_server/test/unit/matcher/query_client_test.dart` | `wire_limits_abort_before_an_oversized_result_can_apply` | green |
 | matcher-rules → Query work is bounded | Slow DNS across simulations and workers | `correlia_server/test/unit/matcher/query_client_test.dart` | `expired_dns_keeps_its_shared_slot_until_completion` | green |
-| rule-simulator → Simulated queries use only published targets | Draft and pipeline use the same action | `correlia_server/test/db/query_pipeline_test.dart` | `published_query_and_draft_agree_without_simulation_writes` | green |
+| rule-simulator → Simulated queries use only published targets | Draft and pipeline use the same action | `correlia_server/test/db/rule_simulator_rpc_test.dart` | `published_query_and_draft_agree_without_simulation_writes` | green |
 | rule-simulator → Simulated queries use only published targets | Reject a draft target override | `correlia_server/test/db/query_publication_test.dart` | `draft_cannot_declare_or_choose_an_unknown_target` | green |
 | rule-simulator → Simulated queries use only published targets | Empty or failed query in a simulation | `correlia_server/test/unit/simulator/query_simulation_test.dart` | `empty_result_leaves_label_and_trace_is_sanitized` | green |
 | rule-simulator → Simulated queries use only published targets | Query phase ends before the simulator matcher cutoff | `correlia_server/test/unit/simulator/query_simulation_test.dart` | `local_rule_still_runs_after_query_phase_deadline` | green |
@@ -75,8 +75,3 @@ and does not repeat a query (`query_simulation_test.dart`,
 - [x] 5.1 Start `query_pipeline_test.dart` red. Hold query responses and raw locks with barriers, advance the controlled lease/evaluation/commit clocks, and assert committed state, retry and outbox outcomes rather than elapsed time.
 - [x] 5.2 Select the lease path before body reads, evaluate once after the lease commits, then fence success, deferral and error on the current lease. Apply ordered effects only to retained candidates within the fanout and write-reserve bounds (C6). Run `query_pipeline_test.dart` and the directly affected matcher pipeline, replay, output pressure and simulator DB files. Turn the remaining rows green.
 - [x] 5.3 Update the operator processing and cutoff description with the meaning of a lease, safe takeover, speculative candidates and both cutoffs. Match the documented outcomes to the DB tests.
-
-## Workflow follow-up
-
-- Run the requested pre-ship review before publication. Open the PR and request both reviews as `sh1ny`.
-- After reviews and CI settle, archive on the PR branch and verify the archive head. Do not merge; the owner decides.

@@ -3,10 +3,13 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:correlia_client/correlia_client.dart' as rpc;
+import 'package:correlia_server/event.dart';
 import 'package:correlia_server/src/feed/feed_runtime.dart';
 import 'package:correlia_server/src/ingest/config_repository.dart';
+import 'package:correlia_server/src/ingest/ingest_startup.dart';
 import 'package:correlia_server/src/pipeline/pipeline.dart';
 import 'package:correlia_server/src/runtime/process_options.dart';
 import 'package:serverpod/serverpod.dart';
@@ -308,6 +311,125 @@ void main() {
         expect(labelMap(result.finalLabels), containsPair('draft', 'yes'));
         expect(result.addedRoutes, [_outB]);
         expect(await _state(session), before);
+      });
+
+      test('published_query_and_draft_agree_without_simulation_writes', () async {
+        final target = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => target.close(force: true));
+        final requested = <String>[];
+        target.listen((request) async {
+          final form = Uri.splitQueryString(
+            await utf8.decoder.bind(request).join(),
+          );
+          final expr = form['query']!;
+          requested.add(expr);
+          request.response.write(
+            expr == 'up'
+                ? '{"status":"success","data":{"resultType":"scalar","result":[0,"2.0"]}}'
+                : '{"status":"error"}',
+          );
+          await request.response.close();
+        });
+        final rules = [
+          _rule('query', [
+            {'type': 'query', 'target': 'prom', 'expr': 'up', 'key': 'sample'},
+          ]),
+          _rule('bad', [
+            {
+              'type': 'query',
+              'target': 'prom',
+              'expr': 'bad',
+              'key': 'missing',
+            },
+          ]),
+        ];
+        await _publish(session, {
+          ..._matcher(rules),
+          'query_targets': {
+            'prom': {'url': 'http://127.0.0.1:${target.port}/api/v1/query'},
+          },
+        });
+        final startup = IngestStartup(
+          pod: session.serverpod,
+          role: ProcessRole.api,
+          runMode: 'test',
+          environment: const {},
+          queryElapsedForTest: () => Duration.zero,
+        );
+        addTearDown(startup.stop);
+        await startup.start();
+        await support.seed(session, [
+          payload.alert(
+            startsAt: support.now.toIso8601String(),
+            labels: {'alertname': 'query'},
+          ),
+        ]);
+        final worker = PipelineRepository(
+          session,
+          clock: () => support.now,
+          elapsedForTest: () => Duration.zero,
+          evaluationElapsedForTest: () => Duration.zero,
+          queryClient: IngestStartup.queryClientFor(session.serverpod),
+        );
+        expect(await worker.pinOne(), isTrue);
+        expect(await worker.processOne(), isTrue);
+        final stored =
+            (await session.db.unsafeQuery(
+                  'SELECT payload FROM events',
+                )).single[0]!
+                as Uint8List;
+        final processed = CloudEvent.decode(stored).event;
+        expect(processed.labels['sample'], '2.0');
+        final before = await _state(session);
+        expect(before['failures'], isNotEmpty);
+
+        final pod = session.serverpod;
+        final settings = pod.runtimeSettings;
+        addTearDown(() => pod.updateRuntimeSettings(settings));
+        await pod.updateRuntimeSettings(
+          settings.copyWith(
+            logSettings: settings.logSettings.copyWith(logAllSessions: true),
+          ),
+        );
+        const logging = 'alertConsole';
+        final control = await _sessionLogs(session, logging);
+        final simulationLogs = await _sessionLogs(session, 'ruleSimulator');
+        await client.alertConsole.snapshot();
+        await _waitForLogs(session, logging, control + 1);
+
+        final active = await client.ruleSimulator.simulate(
+          eventId: processed.eventId,
+          observedAt: processed.observedAt.toRfc3339(),
+        );
+        final draft = await client.ruleSimulator.simulate(
+          eventId: processed.eventId,
+          observedAt: processed.observedAt.toRfc3339(),
+          draftMatcher: jsonEncode(_matcher(rules)),
+        );
+        expect(active.ruleSource, 'active');
+        expect(draft.ruleSource, 'draft');
+        expect(draft.snapshotId, active.snapshotId);
+        for (final result in [active, draft]) {
+          expect(result.error, isNull);
+          expect(
+            labelMap(result.finalLabels)['sample'],
+            processed.labels['sample'],
+          );
+          expect(
+            labelMap(result.finalLabelOrigins)['sample'],
+            labelMap(result.storedLabelOrigins!)['sample'],
+          );
+          expect(
+            labelMap(result.finalLabelOrigins),
+            containsPair('sample', 'matcher'),
+          );
+          expect(result.trace.last.failureCode, 'query_result');
+        }
+        expect(requested, ['up', 'bad', 'up', 'bad', 'up', 'bad']);
+        expect(await _state(session), before);
+        await client.alertConsole.snapshot();
+        await _waitForLogs(session, logging, control + 2);
+        expect(await _sessionLogs(session, 'ruleSimulator'), simulationLogs);
       });
     },
     rollbackDatabase: RollbackDatabase.disabled,
