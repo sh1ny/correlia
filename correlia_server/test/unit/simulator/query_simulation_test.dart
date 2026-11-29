@@ -308,7 +308,7 @@ Map<String, Object?> _action(String expr, {int? timeoutMs}) => {
   'target': 'prom',
   'expr': expr,
   'key': 'context',
-  if (timeoutMs != null) 'timeout_ms': timeoutMs,
+  'timeout_ms': ?timeoutMs,
 };
 
 CanonicalEvent _event() {
