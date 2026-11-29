@@ -349,6 +349,7 @@ final class PipelineRepository {
     this.leaseClockForTest,
     this.evaluationElapsedForTest,
     this.afterLeaseForTest,
+    this.afterQueryInputsForTest,
     this.beforeLeaseLockForTest,
     this.beforeStagedPatchForTest,
   }) : clock = clock ?? DateTime.now,
@@ -428,6 +429,9 @@ final class PipelineRepository {
 
   /// Observes the acquired lease outside any transaction.
   final Future<void> Function()? afterLeaseForTest;
+
+  /// Identifies the completed input read transaction in test mode.
+  final Future<void> Function(Transaction)? afterQueryInputsForTest;
 
   /// Observes the transaction about to acquire the raw lease fence.
   final Future<void> Function(Transaction)? beforeLeaseLockForTest;
@@ -711,7 +715,11 @@ WHERE observed_at=@observed AND raw_id=CAST(@id AS uuid)''',
               'SET TRANSACTION READ ONLY',
               transaction: tx,
             );
-            return _loadRaw(tx, evaluation, raw);
+            final inputs = await _loadRaw(tx, evaluation, raw);
+            if (session.serverpod.runMode == 'test') {
+              await afterQueryInputsForTest?.call(tx);
+            }
+            return inputs;
           },
           settings: const TransactionSettings(
             isolationLevel: IsolationLevel.repeatableRead,

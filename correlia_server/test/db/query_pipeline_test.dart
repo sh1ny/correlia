@@ -195,6 +195,7 @@ void main() {
         Duration Function()? evaluationElapsed,
         Duration Function()? commitElapsed,
         Future<void> Function()? afterLease,
+        Future<void> Function(Transaction)? afterQueryInputs,
         Future<void> Function(Transaction)? beforeLeaseLock,
         Future<void> Function(Transaction)? beforeIntent,
         void Function()? onRefusal,
@@ -210,6 +211,7 @@ void main() {
         elapsedForTest: commitElapsed ?? () => Duration.zero,
         evaluationElapsedForTest: evaluationElapsed ?? () => Duration.zero,
         afterLeaseForTest: afterLease,
+        afterQueryInputsForTest: afterQueryInputs,
         beforeLeaseLockForTest: beforeLeaseLock,
         beforeIntentWriteForTest: beforeIntent,
         fanoutLimitForTest: cap,
@@ -239,7 +241,22 @@ void main() {
         final snap = await publish([
           _rule('query', [_query('up{alert="{{labels.alertname}}"}')]),
         ], target: endpoint.url);
-        final first = worker(endpoint);
+        late ({int pid, DateTime started}) readTransaction;
+        final workerSession = builder.build();
+        final first = worker(
+          endpoint,
+          workerSession: workerSession,
+          afterQueryInputs: (tx) async {
+            final actor = (await workerSession.db.unsafeQuery(
+              'SELECT pid, xact_start FROM pg_stat_activity WHERE pid=pg_backend_pid()',
+              transaction: tx,
+            )).single;
+            readTransaction = (
+              pid: actor[0]! as int,
+              started: actor[1]! as DateTime,
+            );
+          },
+        );
         await seedAndPin(first, [_alert('slow')]);
         final task = hold.run(first.processOne);
         try {
@@ -252,6 +269,21 @@ void main() {
           expect(
             before['lease_until'],
             leaseNow.add(const Duration(seconds: 30)),
+          );
+          // A pooled backend may already be reused by this probe. Check the
+          // original transaction identity, not whether the backend is busy.
+          final reading = await session.db.unsafeQuery(
+            '''SELECT 1 FROM pg_stat_activity
+               WHERE datname=current_database() AND pid=@pid AND xact_start=@started''',
+            parameters: QueryParameters.named({
+              'pid': readTransaction.pid,
+              'started': readTransaction.started,
+            }),
+          );
+          expect(
+            reading,
+            isEmpty,
+            reason: 'query started before its read transaction ended',
           );
           final probe = await session.db.transaction(
             (tx) => session.db.unsafeQuery(
@@ -309,14 +341,18 @@ void main() {
           final first = worker(
             endpoint,
             commitElapsed: () => elapsed,
-            afterLease: path == 'deferral'
+            beforeLeaseLock: path != 'commit'
+                ? null
+                : (_) async {
+                    held.complete();
+                    await gate.future;
+                  },
+            afterLease: path != 'error'
                 ? null
                 : () async {
                     held.complete();
                     await gate.future;
-                    if (path == 'error') {
-                      throw StateError('fixture processing failure');
-                    }
+                    throw StateError('fixture processing failure');
                   },
             onRefusal: path != 'deferral'
                 ? null
@@ -331,6 +367,7 @@ void main() {
           );
           await seedAndPin(first, [_alert(path)]);
           final old = gate.run(first.processOne);
+          final replacementGate = ContentionGate();
           try {
             await Future.any([
               held.future,
@@ -345,7 +382,48 @@ void main() {
               await session.db.unsafeExecute('DELETE FROM outbox');
             }
             leaseNow = leaseNow.add(const Duration(seconds: 30));
-            expect(await worker(endpoint).processOne(), isTrue);
+            final replaced = Completer<void>();
+            final replacement = worker(
+              endpoint,
+              afterLease: () async {
+                replaced.complete();
+                await replacementGate.future;
+              },
+            );
+            final newer = replacementGate.run(replacement.processOne);
+            await Future.any([
+              replaced.future,
+              newer.then<void>(
+                (_) => throw StateError('Replacement did not lease the row'),
+              ),
+            ]);
+            final pending = await _raw(session);
+            expect(pending, _emptyLeasePending(snap.snapshotId));
+            expect(
+              pending['lease_token'],
+              greaterThan(before['lease_token']! as int),
+            );
+
+            const tables = [
+              'events',
+              'outbox',
+              'observation_keys',
+              'alerts',
+              'pipeline_failures',
+              'matcher_failure',
+              'pipeline_output_demand',
+            ];
+            Future<List<int>> sizes() async => [
+              for (final table in tables) await support.count(session, table),
+            ];
+            final effects = await sizes();
+            await gate.join();
+            expect(await old, isTrue);
+            expect(await _raw(session), pending);
+            expect(await sizes(), effects);
+
+            await replacementGate.join();
+            expect(await newer, isTrue);
             final successful = await _raw(session);
             expect(
               successful,
@@ -357,13 +435,7 @@ void main() {
                 containsPair('next_attempt_at', null),
               ),
             );
-            expect(
-              successful['attempt_revision'],
-              greaterThan(before['attempt_revision']! as int),
-            );
-            await gate.join();
-            expect(await old, isTrue);
-            expect(await _raw(session), successful);
+            expect(successful['attempt_revision'], pending['lease_token']);
             expect(await support.count(session, 'pipeline_output_demand'), 0);
             expect(
               (await _events(session))
@@ -375,6 +447,7 @@ void main() {
             await session.db.unsafeExecute('DELETE FROM raw_inbox');
             await session.db.unsafeExecute('DELETE FROM outbox');
           } finally {
+            await replacementGate.join();
             await gate.join();
           }
         }
