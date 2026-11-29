@@ -80,33 +80,39 @@ final _sampleNumber = RegExp(
   r'^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$',
 );
 
+const _queryUrlLimit = 2048;
+final _unsafeRawPath = RegExp(
+  r'%(?![0-9a-fA-F]{2})|/(?:\.|%2[eE]){1,2}(?=/|$)',
+);
+
 Uri _validateDestination(String url, String runMode) {
   const failure = QueryError('query_target_url');
-  if (url.length > 2048 ||
+  if (url.length > _queryUrlLimit ||
       _unsafeUrl.hasMatch(url) ||
-      utf8.encode(url).length > 2048) {
+      utf8.encode(url).length > _queryUrlLimit) {
     throw failure;
   }
   final uri = operatorDestinationUri(url, runMode: runMode);
-  if (uri == null || uri.authority.contains('@')) throw failure;
-  final segments = uri.pathSegments;
-  if (segments case [..., 'api', 'v1', 'query']) {
-    final rawPath = url.indexOf('/', url.indexOf('://') + 3);
-    if (rawPath == -1) throw failure;
-    try {
-      for (final rawSegment in url.substring(rawPath + 1).split('/')) {
-        final segment = Uri.decodeComponent(rawSegment);
-        if (segment == '.' ||
-            segment == '..' ||
-            segment.contains('/') ||
-            _unsafeUrl.hasMatch(segment)) {
+  if (uri == null ||
+      uri.authority.contains('@') ||
+      uri.toString().length > _queryUrlLimit) {
+    throw failure;
+  }
+  final start = url.indexOf('/', url.indexOf('://') + 3);
+  // Uri normalizes dot segments before handing back the decoded path.
+  if (start == -1 || _unsafeRawPath.hasMatch(url.substring(start)))
+    throw failure;
+  try {
+    final segments = uri.pathSegments;
+    if (segments case [..., 'api', 'v1', 'query']) {
+      for (final segment in segments) {
+        if (segment.contains('/') || _unsafeUrl.hasMatch(segment))
           throw failure;
-        }
       }
-    } on FormatException {
-      throw failure;
+      return uri;
     }
-    return uri;
+  } on FormatException {
+    throw failure;
   }
   throw failure;
 }

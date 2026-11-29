@@ -294,6 +294,51 @@ void main() {
         expect((await repo.activeSnapshot())?['snapshotId'], before.snapshotId);
       });
 
+      test(
+        'published_matcher_shape_includes_derived_bearer_commitments',
+        () async {
+          Map<String, Object?> matcher(int count) => _document(
+            targets: {
+              for (var i = 0; i < count; i++) 't$i': _target(ref: 'shared'),
+            },
+            rules: [_rule(target: 't0')],
+          );
+          // The canonical rule and registry contribute 16 nodes before targets.
+          // Each target contributes four nodes including its public commitment.
+          final full = await publish(
+            _config(1, null, matcher: matcher(252)),
+            _secrets('shared', _bearer),
+          );
+          final pinned = await repo.snapshot(full.snapshotId);
+          final reloaded = MatcherDocument.fromSnapshot(pinned['matcher'], {});
+          expect(reloaded.queryTargets, hasLength(252));
+          await expectLater(
+            publish(_config(2, full.snapshotId, matcher: matcher(253))),
+            throwsA(_code('shape_bound')),
+          );
+          expect((await repo.activeSnapshot())?['snapshotId'], full.snapshotId);
+        },
+      );
+
+      test('published_destination_fits_after_percent_encoding', () async {
+        String url(int length) =>
+            'https://prom.example.com/${'é' * length}/api/v1/query';
+        final fit = await publish(
+          _config(1, null, matcher: _queries(url: url(300))),
+        );
+        final pinned = await repo.snapshot(fit.snapshotId);
+        final reloaded = MatcherDocument.fromSnapshot(pinned['matcher'], {});
+        expect(
+          reloaded.queryTargets['prom']!.uri.pathSegments.first,
+          'é' * 300,
+        );
+        await expectLater(
+          publish(_config(2, fit.snapshotId, matcher: _queries(url: url(400)))),
+          throwsA(_code('query_target_url')),
+        );
+        expect((await repo.activeSnapshot())?['snapshotId'], fit.snapshotId);
+      });
+
       test('unsafe_query_destinations_are_refused', () async {
         final before = await publish(_config(1, null));
         for (final url in [
@@ -302,6 +347,9 @@ void main() {
           'https://prom.example.com/api/v1/query#fragment',
           'https://prom.example.com/api/v1/query_range',
           'https://prom.example.com/team/../api/v1/query',
+          'https://prom.example.com/team/%2E./api/v1/query',
+          'https://prom.example.com/%zz/api/v1/query',
+          'https://prom.example.com/%FF/api/v1/query',
           'https://prom.example.com/api%2fv1/query',
           'http://prom.example.com/api/v1/query',
         ]) {

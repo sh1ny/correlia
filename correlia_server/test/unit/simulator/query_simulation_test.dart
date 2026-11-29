@@ -93,7 +93,7 @@ void main() {
       final query = await _Queries.start((expr, request) {
         if (expr == 'redirect') {
           request.response
-            ..statusCode = HttpStatus.temporaryRedirect
+            ..statusCode = HttpStatus.seeOther
             ..headers.set(HttpHeaders.locationHeader, '/unexpected');
         } else if (expr == 'http_error') {
           request.response.statusCode = HttpStatus.serviceUnavailable;

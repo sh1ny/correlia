@@ -237,18 +237,25 @@ final class MatcherDocument {
         }),
       );
     }
+    final snapshot = Map<String, Object?>.unmodifiable({
+      'language': 'matcher',
+      'version': 1,
+      'rules': List<Map<String, Object?>>.unmodifiable(public),
+      if (hasRegistry && targets.isNotEmpty)
+        'query_targets': Map<String, Map<String, Object?>>.unmodifiable({
+          for (final MapEntry(:key, :value) in targets.entries)
+            key: _queryTargetJson(value),
+        }),
+    });
+    // Each bound target can add one derived commitment node. In that case
+    // the public form must still fit the same limit as a loaded snapshot.
+    if (!persisted && hasRegistry && nodes + targets.length > _nodeLimit) {
+      nodes = 0;
+      measure(snapshot, 1);
+    }
     return MatcherDocument._(
       List.unmodifiable(buffer),
-      Map.unmodifiable({
-        'language': 'matcher',
-        'version': 1,
-        'rules': List<Map<String, Object?>>.unmodifiable(public),
-        if (hasRegistry && targets.isNotEmpty)
-          'query_targets': Map<String, Map<String, Object?>>.unmodifiable({
-            for (final MapEntry(:key, :value) in targets.entries)
-              key: _queryTargetJson(value),
-          }),
-      }),
+      snapshot,
       Set.unmodifiable(routes),
       targets,
       hasQueries,
