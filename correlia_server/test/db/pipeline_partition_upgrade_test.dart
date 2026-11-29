@@ -813,7 +813,7 @@ void main() {
             schemaSteps,
             partitionCutoverTimeoutSeconds: 7200,
             beforeStepForTest: (tx, step) async {
-              expect(step.version, _cutoverVersion);
+              if (step.version != _cutoverVersion) return;
               expect(
                 (await session.db.unsafeQuery(
                   "SELECT current_setting('lock_timeout')",

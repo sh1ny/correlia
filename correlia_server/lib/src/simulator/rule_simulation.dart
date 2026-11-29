@@ -9,6 +9,7 @@ import '../matcher/matcher_condition.dart';
 import '../matcher/matcher_document.dart';
 import '../matcher/matcher_evaluation.dart';
 import '../matcher/matcher_regex_worker.dart';
+import '../matcher/query_client.dart';
 import '../pipeline/pipeline.dart' show pipelineFanoutLimit;
 
 /// The rule outcome of a rule whose condition matched and whose patch applied.
@@ -174,6 +175,8 @@ Future<RuleSimulationResult> simulateWithFreshBudgets({
   MatcherRegexWorker? worker,
   Duration Function()? elapsed,
   Duration optionalBudget = simulationOptionalBudget,
+  MatcherQueryClient? queryClient,
+  DateTime Function()? queryClock,
 }) async {
   final watch = Stopwatch()..start();
   final now = elapsed ?? () => watch.elapsed;
@@ -188,6 +191,13 @@ Future<RuleSimulationResult> simulateWithFreshBudgets({
       regexTest: row.matches,
       capture: row.capture,
       optionalRemaining: remaining,
+      queryPhase: document.hasQueries && queryClient != null
+          ? queryClient.startPhase(
+              (queryClock ?? DateTime.now)(),
+              elapsed: now,
+              evaluationRemaining: remaining,
+            )
+          : null,
     );
   } finally {
     if (worker == null) regex.close();
@@ -216,6 +226,7 @@ Future<RuleSimulationResult> simulateRules({
   required MatcherCapture capture,
   required Duration Function() optionalRemaining,
   int fanoutLimit = pipelineFanoutLimit,
+  MatcherQueryPhase? queryPhase,
 }) async {
   final rules = document.rules;
   final baseRoutes = context.baselineRoutes.toSet();
@@ -266,6 +277,7 @@ Future<RuleSimulationResult> simulateRules({
         regexTest: regexTest,
         capture: capture,
         check: check,
+        queryPhase: queryPhase,
         onExplained: (value) => explanation = value,
         onAction: (index, effect, value) => effects[index] = (effect, value),
       );
@@ -299,6 +311,9 @@ Future<RuleSimulationResult> simulateRules({
     } on _Cutoff {
       failure = 'matcher_cutoff';
       stopped = timedOut = true;
+    } on QueryError catch (error) {
+      stopped = timedOut = optionalRemaining() <= Duration.zero;
+      failure = stopped ? 'matcher_cutoff' : error.code;
     } on MatcherRegexUnavailable catch (error) {
       stopped = timedOut = optionalRemaining() <= Duration.zero;
       failure = stopped ? 'matcher_cutoff' : error.code;
@@ -348,7 +363,8 @@ Future<RuleSimulationResult> simulateRules({
           case MatcherRoute() ||
               MatcherSeverity() ||
               MatcherLink() ||
-              MatcherLocation():
+              MatcherLocation() ||
+              MatcherQuery():
             break;
         }
       }
@@ -508,6 +524,17 @@ ActionTrace _actionTrace(
         _ => 'location table lookup',
       },
     ),
+    MatcherQuery(:final key) => (
+      'query',
+      switch (effect) {
+        (
+          MatcherActionEffect.staged || MatcherActionEffect.superseded,
+          final String value,
+        ) =>
+          '$key = $value',
+        _ => key,
+      },
+    ),
   };
   return ActionTrace(
     index: index,
@@ -523,6 +550,7 @@ ActionTrace _actionTrace(
       MatcherActionEffect.noCapture => 'skipped: nothing captured',
       MatcherActionEffect.noEntry => 'skipped: no entry matched',
       MatcherActionEffect.noMapping => 'skipped: no mapping for severity',
+      MatcherActionEffect.noQueryData => 'skipped: query returned no data',
       MatcherActionEffect.superseded =>
         'skipped: overwritten later in its rule',
       MatcherActionEffect.failed =>

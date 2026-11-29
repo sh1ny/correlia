@@ -9,7 +9,7 @@ import 'dart:typed_data';
 
 import 'package:correlia_server/src/ingest/icinga2/stream/https_client.dart';
 import 'package:correlia_server/src/ingest/icinga2/stream/sync_reader.dart';
-import 'package:correlia_server/src/ingest/icinga2/stream/tls_socket.dart';
+import 'package:correlia_server/src/ingest/tls_socket.dart';
 import 'package:test/test.dart';
 
 import '../support/icinga2_consumer_loopback.dart';

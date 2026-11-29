@@ -40,6 +40,20 @@ Future<void> recordPublicationReuse(
     keyed.add(stream.passwordRef);
     keyed.add(stream.caRef);
   }
+  String? queryField;
+  for (final MapEntry(key: name, value: target)
+      in input.matcher.queryTargets.entries) {
+    if (target.bearer?.reference case final reference?) {
+      final bytes = input.secret(reference)!;
+      final field = 'matcher.query_targets.$name.bearer_ref';
+      queryField ??= field;
+      passwords[legacySecretCommitment(bytes)] = (
+        reuse: commitments.passwordReuse(bytes),
+        field: field,
+      );
+      keyed.add(reference);
+    }
+  }
   if (bare.isEmpty && passwords.isEmpty) return;
   if (passwords.isNotEmpty) {
     final complete =
@@ -49,9 +63,9 @@ Future<void> recordPublicationReuse(
             )).single[0]!
             as bool;
     if (!complete) {
-      throw const BootstrapError(
+      throw BootstrapError(
         'config',
-        'sources',
+        queryField ?? 'sources',
         'reuse_inventory_pending',
       );
     }

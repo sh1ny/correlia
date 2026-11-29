@@ -342,13 +342,20 @@ Serverpod's repair diff may propose dropping SQL-owned objects it does not recog
 complete repair SQL and remove operations against the `raw_inbox`, `events` and `outbox` parents,
 their historical, daily and default children, and all associated indexes, constraints and triggers.
 Preserve `activity`, `correlia_schema_versions`, `matcher_content_digest` (primary key `digest`),
-`matcher_content_digest_fill` (primary key `singleton`), `pipeline_icinga2_replay_floor` and other
-SQL-owned metadata listed in [the architecture](../openspec/architecture.md), including indirect
+`matcher_content_digest_fill` (primary key `singleton`), `ingest_query_matcher_snapshot`,
+`pipeline_icinga2_replay_floor` and other SQL-owned metadata listed in
+[the architecture](../openspec/architecture.md), including indirect
 cascades and time-qualified references. Inspect any other unmanaged exceptions individually.
 Correct the SQL-owned schema in a new forward step, not in an applied step or generated
 definition. Test the repair and the new step together on a populated copy before production use.
 
-`matcher_content_digest` has the foreign key `matcher_content_digest_first_snapshot_fk` from `first_snapshot_id` to `ingest_config_snapshot."snapshotId"`, and `icinga2_raw_origin` has one from `admission_snapshot_id`. A repair that drops or recreates `ingest_config_snapshot` must keep both constraints or recreate them, with their data intact. Correlia never deletes a snapshot, and deleting one by hand is not supported. The two foreign keys cover only digests and stream admissions. Other rows name a snapshot with no constraint: the active pointer `ingest_active_config."snapshotId"`, the pin `raw_inbox.config_snapshot_id` of a row still waiting to be processed, and `config_snapshot_id` of retained `events` and `outbox` rows. With their snapshot gone, the worker cannot decode a waiting row and the rule simulator returns `raw_unavailable` for those events.
+`matcher_content_digest.first_snapshot_id` (`matcher_content_digest_first_snapshot_fk`),
+`icinga2_raw_origin.admission_snapshot_id` and `ingest_query_matcher_snapshot."snapshotId"`
+reference `ingest_config_snapshot."snapshotId"`. Preserve those foreign keys and their data in a repair.
+Correlia never deletes snapshots; deleting one by hand is unsupported. The active pointer, pending
+raw pins and retained events and outbox rows also name their snapshots without a foreign key.
+Without its snapshot, a worker cannot decode a pending row, and the rule simulator returns
+`raw_unavailable` for its stored events.
 
 ## Identity evidence
 
@@ -522,6 +529,67 @@ failure count. An event may also include a sanitized `pipeline.enrichment_errors
 Before the write reserve, Correlia stops optional evaluation and records `matcher_unattempted` on the
 raw outcome for rules that did not start. Correlia never publishes a replacement automatically.
 
+### Enrich an event with an instant query
+
+Use `matcher.query_targets` to publish named Prometheus or Thanos instant-query destinations. A target
+can be published with `rules: []` so a simulator draft can use it before a rule is activated. Set
+`expected_active_snapshot` for target edits just as for rule edits. To restore an earlier target or
+rule, republish its matcher content at a higher revision under the same guard. Already pinned rows
+continue to use the targets and credential references from their snapshots.
+
+```yaml
+matcher:
+  language: matcher
+  version: 1
+  query_targets:
+    prom:
+      url: https://prometheus.example.com/api/v1/query
+      bearer_ref: prom-query-v1
+      tenant_header: {X-Scope-OrgID: operations}
+  rules:
+    - id: instance-health
+      when: {field: labels.instance, op: exists}
+      actions:
+        - type: query
+          target: prom
+          expr: 'up{instance="{{labels.instance}}"}'
+          key: metrics.instance_up
+          timeout_ms: 1000
+```
+
+Use an HTTPS URL whose decoded path ends in `/api/v1/query`. A reverse-proxy path prefix is allowed;
+user info, query parameters, fragments and traversal segments are not. HTTP is allowed only on
+loopback in development or test, without a bearer. Redirects are not followed. Omit `tenant_header`
+unless the service requires it. It accepts one `Thanos-Tenant` or `X-Scope-OrgID` header with a fixed
+value of 1–128 ASCII letters, digits, dots, underscores or hyphens.
+
+If the destination requires a bearer, provision its token as `{bytes: <unpadded-base64url>}` in the
+private secret import file. Encode the token bytes, without `Bearer ` or a newline. Use a
+least-privilege, read-only credential. It cannot reuse a current or retired ingress credential or
+webhook signing key, and its value cannot later become one of those credentials. To rotate it,
+import a new reference and publish a guarded edit. Do not replace the bytes at an old reference:
+the encrypted store keeps them available to historical pins. Snapshots contain the reference and a
+keyed commitment, not the token. An `api` process needs the publisher's database encryption key
+in `CORRELIA_SECRET_KEY_FILE` to run authenticated queries. It does not need
+`CORRELIA_INGEST_CONFIG` or the secret import file.
+
+An action can interpolate original event text only inside a double-quoted exact PromQL label
+comparison (`=` or `!=`). A missing field fails the rule without sending the request. Correlia
+POSTs the expression, the event's receipt time clamped to the query phase's start, and the remaining
+request time. The configured service can see any event text inserted into the expression, including
+for a candidate that later loses a retention race. Use only trusted endpoints and approved event
+fields.
+
+The default request deadline is one second; `timeout_ms` accepts 1–2000. One raw attempt or simulation
+can start at most 32 requests, four at a time, in a four-second query phase. Once it reaches 32,
+any further query that reaches the request count check fails its rule with `query_request_limit`
+instead of being skipped. Correlia checks the complete 8 KiB form limit before resolving or
+connecting to a target and limits responses to 64 KiB. A single finite numeric scalar or float
+vector sample sets the label with origin `matcher`, preserving the returned number's spelling.
+An empty vector leaves it alone. Invalid responses or query failures discard that rule's whole
+patch. Correlia does not copy arbitrary response fields, upstream errors, credential echoes or
+the submitted expression into the event or simulator trace.
+
 ### Event kinds before matching
 
 The `kind` of an event is set by its decoder, before any rule runs; rules read it and never change it. The
@@ -559,13 +627,15 @@ The request names the event in exactly one way:
   `late` row is preferred over a `future_dated` one.
 
 `draftMatcher` is optional text holding a `matcher` section as JSON (at most 64 KiB). Without it the rules of the
-active snapshot run. A draft is checked like a published one, including the reserved `correlia.noise_class` key,
-and is always new content. Nothing is published, stored or sent.
+active snapshot run. A draft is checked like new published rule content, including the reserved
+`correlia.noise_class` key. It cannot declare `query_targets` or change the active destinations,
+headers or credentials. Query actions make real requests after the simulator closes its read
+transaction. Simulation writes no configuration, events or deliveries.
 
 The result carries:
 
 - `ruleSource` (`active` or `draft`), and the active snapshot's ID and revision when a snapshot is active. A draft
-  result carries them too, because that snapshot supplies the sources and outputs the draft runs against.
+  result carries them too, because that snapshot supplies the sources, outputs and query targets.
   `noRulesActive` is true only for an active-rule simulation with no rules to run: no active matcher, or one with
   no rules. A draft result always reports `false`, so the flag says nothing about the server's configuration.
 - `trace`: one entry per rule in order, with the outcome (`matched`, `not matched`, `failed` or `not attempted`),
@@ -774,6 +844,18 @@ The release that adds `classify` follows the same offline sequence (ADR 0033):
 
 Do not return to the old release after a snapshot that uses `classify` is published: the old binary rejects an
 unknown action when it reads that snapshot.
+
+The query-enrichment release also requires the offline drain and stop sequence above. Schema step
+`0019` adds the query snapshot marker and raw leases and installs publisher fence version 3 under
+the publication lock. It neither rebuilds nor resets the historical credential reuse inventory.
+Version 2 and earlier cannot publish after that step. Do not start mixed versions or downgrade
+old workers or API processes onto the upgraded database: old readers do not understand query rules
+or leases, even when they do not publish. Restore a pre-upgrade database backup to run the old binary.
+
+An `api` process without `CORRELIA_INGEST_CONFIG` now opens the secret store whenever
+`CORRELIA_SECRET_KEY_FILE` is set, even if dead-letter operations are disabled. If the configured
+key file cannot be read, the process fails to start. Check that the upgraded process can read the
+publisher's key file before starting it.
 
 ## Alertmanager sender setup and admission
 
@@ -1180,7 +1262,30 @@ the next build names and refuses until it is removed.
 
 ## Durable processing and failure inspection
 
-A worker first commits the active immutable configuration pin, then decodes and processes under a separate raw-row lock. A killed worker retains the pin; replacements never substitute the current configuration. If that first-pinned snapshot omits/disables the source, the raw row fails as `source_not_configured`, retaining its bytes.
+A worker first commits the active configuration pin. If that snapshot omits or disables the source,
+the raw row fails as `source_not_configured` and keeps its bytes. A replacement worker uses the
+same pin, not the current configuration.
+
+With no query actions in the pin, the worker decodes and processes the row under one raw-row lock.
+With query actions, it first commits a 30-second lease. Other workers skip that row until the
+lease expires; retry scheduling remains separate. The owner reads the raw data and pinned
+settings in a short read transaction, then evaluates rules outside the database transaction.
+The five-second evaluation budget includes the read and baseline preparation. If evaluation
+reaches that cutoff, Correlia drops the unfinished rule but keeps completed effects for commit.
+
+The final write transaction gets a fresh ten-second budget. It locks the raw row, then checks
+the lease against the database clock. An expired owner cannot commit events, change output
+demand or charge a retry, even if no replacement has claimed the row yet. After a worker dies,
+a replacement can claim the expired lease and evaluate again using the original pin. If the
+write transaction rolls back, none of its effects survive.
+
+Some candidates can query the destination and then lose to an observation or quarantine insert
+by another worker. Those candidates contribute no matcher failures and use none of the retained
+fanout budget. A patch that does not fit is dropped without taking capacity from the next patch.
+The write transaction reserves its last two seconds for mandatory writes. If applying a patch
+crosses that cutoff, Correlia drops it, counts `matcher_cutoff` once and keeps earlier accepted
+patches. It records work left unapplied as `matcher_unattempted` on the raw outcome. Neither
+optional cutoff alone consumes a processing retry.
 
 Processing validates the complete batch before effects, folds repeated observations and inserts observation keys in stable event-id order. It then locks distinct alert fingerprints in ascending order before evaluating state, and finally writes event evidence and unique routed output intents in event-id order. Keys, alert state, activity, output intents and raw completion commit together. Invalid siblings or fanout beyond 16 MiB—including every event and intent payload copy—produce a failed raw delivery without partial effects.
 

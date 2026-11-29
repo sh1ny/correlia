@@ -15,12 +15,22 @@ Socket tlsSocketForTesting(
 
 /// A cancellable connection attempt whose TLS continuation can be detached.
 final class TlsAttempt {
-  TlsAttempt(this.host, this.port, this.context, this.isLive);
+  /// Dials [address] when provided and always verifies [host] in TLS.
+  TlsAttempt(
+    this.host,
+    this.port,
+    this.context,
+    this.isLive, {
+    this.address,
+    this.keepAlive = true,
+  });
 
   final String host;
   final int port;
-  final SecurityContext context;
+  final SecurityContext? context;
   final bool Function() isLive;
+  final InternetAddress? address;
+  final bool keepAlive;
   final _result = Completer<Socket>();
   final _continuation = _TlsContinuation();
   ConnectionTask<RawSocket>? _dial;
@@ -37,9 +47,15 @@ final class TlsAttempt {
 
   Future<void> _startDial() async {
     try {
-      final dial = await RawSocket.startConnect(host, port);
+      final dial = await RawSocket.startConnect(address ?? host, port);
       if (_aborted) {
         dial.cancel();
+        unawaited(
+          dial.socket.then<void>(
+            (raw) async => raw.close(),
+            onError: (Object _) {},
+          ),
+        );
         return;
       }
       _dial = dial;
@@ -51,13 +67,15 @@ final class TlsAttempt {
         return;
       }
       _raw = raw;
-      for (final (level, option, value) in [
-        (RawSocketOption.levelSocket, 9, 1),
-        (RawSocketOption.levelTcp, 4, 60),
-        (RawSocketOption.levelTcp, 5, 10),
-        (RawSocketOption.levelTcp, 6, 6),
-      ]) {
-        raw.setRawOption(RawSocketOption.fromInt(level, option, value));
+      if (keepAlive) {
+        for (final (level, option, value) in [
+          (RawSocketOption.levelSocket, 9, 1),
+          (RawSocketOption.levelTcp, 4, 60),
+          (RawSocketOption.levelTcp, 5, 10),
+          (RawSocketOption.levelTcp, 6, 6),
+        ]) {
+          raw.setRawOption(RawSocketOption.fromInt(level, option, value));
+        }
       }
       // Only the detachable cell is retained by the SDK's potentially
       // never-settling handshake future.
