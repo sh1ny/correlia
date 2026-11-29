@@ -75,8 +75,9 @@ Future<({CanonicalEvent event, Set<String> routes})?> applyMatcherRule(
   void Function(ConditionExplanation explanation)? onExplained,
   MatcherActionObserver? onAction,
 }) async {
-  if (!await _matches(rule, original, regexTest, check, onExplained))
+  if (!await _matches(rule, original, regexTest, check, onExplained)) {
     return null;
+  }
   final actions = rule.actions;
   List<_Selection>? values;
   var index = 0;
@@ -516,6 +517,7 @@ final class MatcherBatch {
     required int availableBytes,
   }) : _regex = regex,
        _staging = null,
+       _beforePatchForTest = null,
        _available = availableBytes;
 
   /// Applies previously evaluated effects with the commit's optional budget.
@@ -523,6 +525,7 @@ final class MatcherBatch {
     MatcherStaging staging,
     this._optionalRemaining, {
     required int availableBytes,
+    this._beforePatchForTest,
   }) : _document = staging._document,
        _regex = null,
        _staging = staging,
@@ -532,6 +535,7 @@ final class MatcherBatch {
   final MatcherRegexRow? _regex;
   final MatcherStaging? _staging;
   final Duration Function() _optionalRemaining;
+  final void Function(String ruleId)? _beforePatchForTest;
   int _available;
   bool _stopped = false;
 
@@ -605,6 +609,7 @@ final class MatcherBatch {
             fail(rule.id, staging._error(status));
             continue;
           }
+          _beforePatchForTest?.call(rule.id);
           patch = staging._apply(stagedPosition, i, original, event);
         }
         if (patch == null) continue;

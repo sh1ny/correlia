@@ -21,7 +21,7 @@ final class MatcherStaging {
 
   final MatcherDocument _document;
   final MatcherRegexRow _regex;
-  final MatcherQueryPhase _queries;
+  final MatcherQueryPhase? _queries;
   final Duration Function() _remaining;
   final _offsets = <int>[];
   var _stride = 0;

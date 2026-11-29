@@ -125,6 +125,44 @@ void main() {
     expect(requests, 36);
   });
 
+  test('expiry_closes_a_connected_socket_stalled_in_tls', () async {
+    final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(server.close);
+    final hello = Completer<void>();
+    final closed = Completer<void>();
+    server.listen((socket) {
+      addTearDown(socket.destroy);
+      // Read the ClientHello without ever answering it. The test and the clock
+      // advance only once the TCP connection reached the TLS handshake.
+      socket.listen(
+        (_) {
+          if (!hello.isCompleted) hello.complete();
+        },
+        onDone: closed.complete,
+        onError: closed.completeError,
+      );
+    });
+    final clock = _ManualTime();
+    final client = MatcherQueryClient(arm: clock.arm);
+    addTearDown(client.close);
+    final phase = client.startPhase(_phaseStart, elapsed: clock.read);
+    final target = QueryTarget(
+      'https://127.0.0.1:${server.port}/api/v1/query',
+      runMode: 'test',
+    );
+    final request = expectLater(
+      phase.evaluate(target, _expr, _event()),
+      _failure('query_timeout'),
+    );
+    await Future.any([
+      hello.future,
+      request.then<void>((_) => throw StateError('TLS did not start')),
+    ]);
+    clock.advance(const Duration(seconds: 1));
+    await request;
+    await closed.future;
+  }, timeout: const Timeout(Duration(minutes: 1)));
+
   test('wire_limits_abort_before_an_oversized_result_can_apply', () async {
     var requests = 0;
     final server = await _listen((request) async {
@@ -168,8 +206,9 @@ void main() {
       arm: clock.arm,
       lookup: (host) {
         expect(host, 'localhost');
-        if (pending.length >= 16)
+        if (pending.length >= 16) {
           return Future.value([InternetAddress.loopbackIPv4]);
+        }
         final lookup = Completer<List<InternetAddress>>();
         pending.add(lookup);
         if (pending.length == 16) full.complete();
@@ -179,8 +218,9 @@ void main() {
     addTearDown(client.close);
     addTearDown(() {
       for (final lookup in pending) {
-        if (!lookup.isCompleted)
+        if (!lookup.isCompleted) {
           lookup.complete([InternetAddress.loopbackIPv4]);
+        }
       }
     });
     final target = QueryTarget(

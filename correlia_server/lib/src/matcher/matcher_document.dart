@@ -244,7 +244,7 @@ final class MatcherDocument {
         'version': 1,
         'rules': List<Map<String, Object?>>.unmodifiable(public),
         if (hasRegistry && targets.isNotEmpty)
-          'query_targets': Map.unmodifiable({
+          'query_targets': Map<String, Map<String, Object?>>.unmodifiable({
             for (final MapEntry(:key, :value) in targets.entries)
               key: _queryTargetJson(value),
           }),
@@ -418,7 +418,7 @@ Map<String, Object?> _queryTargetJson(QueryTarget target) => Map.unmodifiable({
     'bearer_commitment': commitment,
   },
   if (target.tenantHeader case (:final name, :final value))
-    'tenant_header': Map.unmodifiable({name: value}),
+    'tenant_header': Map<String, String>.unmodifiable({name: value}),
 });
 
 Object? _conditionText(
@@ -662,8 +662,9 @@ final class MatcherLocationEntry {
       if (ms is! int || ms < 1 || ms > maxQueryDeadline.inMilliseconds) {
         _bad('$field.timeout_ms', 'query_timeout_config');
       }
-      if (ms == defaultQueryDeadline.inMilliseconds)
+      if (ms == defaultQueryDeadline.inMilliseconds) {
         encoded.remove('timeout_ms');
+      }
       final expression = text('expr', max: queryFormByteLimit);
       if (expression.isEmpty) _bad('$field.expr', 'query_template_empty');
       try {

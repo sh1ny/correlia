@@ -449,7 +449,7 @@ final class IngestConfigRepository {
           stream.caRef: true,
         },
       for (final target in input.matcher.queryTargets.values)
-        if (target.bearer?.reference case final reference?) reference: true,
+        ?target.bearer?.reference: true,
     };
     if (imported.isNotEmpty) {
       final rows = await session.db.unsafeQuery(

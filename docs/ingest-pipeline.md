@@ -1254,7 +1254,30 @@ the next build names and refuses until it is removed.
 
 ## Durable processing and failure inspection
 
-A worker first commits the active immutable configuration pin, then decodes and processes under a separate raw-row lock. A killed worker retains the pin; replacements never substitute the current configuration. If that first-pinned snapshot omits/disables the source, the raw row fails as `source_not_configured`, retaining its bytes.
+A worker first commits the active configuration pin. If that snapshot omits or disables the source,
+the raw row fails as `source_not_configured` and keeps its bytes. A replacement worker uses the
+same pin, not the current configuration.
+
+With no query actions in the pin, the worker decodes and processes the row under one raw-row lock.
+With query actions, it first commits a 30-second lease. Other workers skip that row until the
+lease expires; retry scheduling remains separate. The owner reads the raw data and pinned
+settings in a short read transaction, then evaluates rules outside the database transaction.
+The five-second evaluation budget includes the read and baseline preparation. If evaluation
+reaches that cutoff, Correlia drops the unfinished rule but keeps completed effects for commit.
+
+The final write transaction gets a fresh ten-second budget. It locks the raw row, then checks
+the lease against the database clock. An expired owner cannot commit events, change output
+demand or charge a retry, even if no replacement has claimed the row yet. After a worker dies,
+a replacement can claim the expired lease and evaluate again using the original pin. If the
+write transaction rolls back, none of its effects survive.
+
+Some candidates can query the destination and then lose to an observation or quarantine insert
+by another worker. Those candidates contribute no matcher failures and use none of the retained
+fanout budget. A patch that does not fit is dropped without taking capacity from the next patch.
+The write transaction reserves its last two seconds for mandatory writes. If applying a patch
+crosses that cutoff, Correlia drops it, counts `matcher_cutoff` once and keeps earlier accepted
+patches. It records work left unapplied as `matcher_unattempted` on the raw outcome. Neither
+optional cutoff alone consumes a processing retry.
 
 Processing validates the complete batch before effects, folds repeated observations and inserts observation keys in stable event-id order. It then locks distinct alert fingerprints in ascending order before evaluating state, and finally writes event evidence and unique routed output intents in event-id order. Keys, alert state, activity, output intents and raw completion commit together. Invalid siblings or fanout beyond 16 MiB—including every event and intent payload copy—produce a failed raw delivery without partial effects.
 

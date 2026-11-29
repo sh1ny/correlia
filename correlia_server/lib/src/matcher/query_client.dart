@@ -7,6 +7,7 @@ import '../event/canonical_event.dart';
 import '../event/event_timestamp.dart';
 import '../event_generated/correlia/event/v1/event_bounds.dart';
 import '../ingest/operator_destination.dart';
+import '../ingest/tls_socket.dart';
 import 'matcher_regex_worker.dart' show MatcherDeadline;
 import 'query_template.dart';
 
@@ -193,8 +194,9 @@ final class MatcherQueryClient {
     QueryError Function() expiry,
   ) async {
     if (_closed) throw const QueryError('query_closed');
-    if (_operations.length == _maxOperations)
+    if (_operations.length == _maxOperations) {
       throw const QueryError('query_busy');
+    }
     final limit = remaining();
     if (limit <= Duration.zero) throw expiry();
     final operation = _Operation(remaining, expiry);
@@ -288,8 +290,9 @@ final class MatcherQueryClient {
         maxQueryDeadline.inMilliseconds,
       );
       final body = '$form${left}ms';
-      if (body.length > queryFormByteLimit)
+      if (body.length > queryFormByteLimit) {
         throw const QueryError('query_request_too_large');
+      }
       request.followRedirects = false;
       request.headers
         ..set(
@@ -378,10 +381,12 @@ final class MatcherQueryPhase {
     if (timeout <= Duration.zero || timeout > maxQueryDeadline) {
       throw const QueryError('query_timeout_config');
     }
-    if (_issued == _maxQueriesPerPhase)
+    if (_issued == _maxQueriesPerPhase) {
       throw const QueryError('query_request_limit');
-    if (_active == _maxConcurrentPerPhase)
+    }
+    if (_active == _maxConcurrentPerPhase) {
       throw const QueryError('query_concurrency_limit');
+    }
     final queryEnd = started + timeout;
     final deadline = phaseEnd < queryEnd ? phaseEnd : queryEnd;
     Duration remaining() {
@@ -441,20 +446,19 @@ final class _Operation {
     SecurityContext? context,
   ) async {
     check();
-    // HttpClient expects the factory to return an already-secure socket for
-    // HTTPS. The DNS result retains the lookup host for SNI and verification
-    // without resolving again. Never verify a substituted address name.
-    final ConnectionTask<Socket> socket;
     if (uri.scheme == 'https') {
-      if (address.host != uri.host) throw const QueryError('query_dns');
-      socket = await SecureSocket.startConnect(
-        address,
+      // Keep the raw TCP handle so expiration can close a stalled handshake.
+      // Verify the configured hostname, while dialing only the resolved IP.
+      return _socket = TlsAttempt(
+        uri.host,
         uri.port,
-        context: context,
-      );
-    } else {
-      socket = await Socket.startConnect(address, uri.port);
+        context,
+        () => _error == null && remaining() > Duration.zero,
+        address: address,
+        keepAlive: false,
+      ).start();
     }
+    final socket = await Socket.startConnect(address, uri.port);
     if (_error != null || remaining() <= Duration.zero) {
       socket.cancel();
       // A connection that completed before cancellation may already own a socket.

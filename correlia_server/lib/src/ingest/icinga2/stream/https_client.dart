@@ -3,9 +3,9 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../../tls_socket.dart';
 import 'subscription.dart';
 import 'sync_reader.dart';
-import 'tls_socket.dart';
 
 /// A bounded, non-diagnostic transport failure.
 final class StreamHttpFailure implements Exception {

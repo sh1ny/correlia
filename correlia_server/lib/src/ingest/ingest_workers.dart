@@ -70,6 +70,7 @@ final class IngestWorkers extends Subsystem {
     final pipeline = PipelineSubsystem(
       openSession: () => pod.createSession(enableLogging: false),
       log: log,
+      queryClient: IngestStartup.queryClientFor(pod),
       afterPin: pin == null
           ? null
           : () => awaitIngestTestGate(pin, _stopping.future),

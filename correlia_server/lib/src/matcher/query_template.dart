@@ -102,8 +102,9 @@ final class MatcherQueryTemplate {
       final text = StringBuffer(literal.spans.first);
       for (var i = 0; i < literal.fields.length; i++) {
         final value = literal.fields[i].read(original);
-        if (value == null)
+        if (value == null) {
           throw const QueryTemplateError('query_input_missing');
+        }
         final suffix = literal.spans[i + 1];
         _checkSize(
           rendered.length + text.length + value.length + suffix.length,
@@ -228,8 +229,9 @@ String _decodeSpan(String text) {
       case 0x75 || 0x55: // u or U
         final width = escape == 0x75 ? 4 : 8;
         final scalar = _number(text, cursor, width, 16);
-        if (scalar > 0x10ffff || scalar >= 0xd800 && scalar <= 0xdfff)
+        if (scalar > 0x10ffff || scalar >= 0xd800 && scalar <= 0xdfff) {
           _unsafe();
+        }
         bytes.add(utf8.encode(String.fromCharCode(scalar)));
         cursor += width;
       case >= 0x30 && <= 0x37:

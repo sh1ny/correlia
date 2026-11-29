@@ -23,6 +23,7 @@ import '../ingest/source_decoder.dart';
 import '../matcher/matcher_document.dart';
 import '../matcher/matcher_evaluation.dart';
 import '../matcher/matcher_regex_worker.dart';
+import '../matcher/query_client.dart';
 import '../output/queue_intents.dart';
 import '../runtime/process_options.dart';
 import '../runtime/subsystem.dart';
@@ -30,6 +31,8 @@ import '../state/alert_state_service.dart';
 import '../state/ordering_key.dart';
 import '../state/transition.dart';
 import 'row_decode.dart';
+
+part 'query_lease.dart';
 
 /// Monotonic processing budget for a claimed raw row.
 const pipelineRowDeadline = Duration(seconds: 10);
@@ -212,22 +215,20 @@ final class _Raw {
     this.observed,
     this.id,
     this.source,
-    this.bytes,
-    this.digest,
     this.pin,
     this.epoch,
     this.revision,
     this.legacyFailure,
+    this.leased,
   );
   final DateTime observed;
   final String id;
   final String source;
-  final Uint8List bytes;
-  final String digest;
   final String pin;
   final int epoch;
   final int revision;
   final bool legacyFailure;
+  final bool leased;
   bool get replayed => epoch != 0;
   String get retryKey => '$id:$epoch';
 }
@@ -283,25 +284,25 @@ final class _ProcessingDeadlineExceeded implements Exception {
 }
 
 final class _Deadline {
-  _Deadline(this._testElapsed)
+  _Deadline(this._testElapsed, {this.budget = pipelineRowDeadline})
     : _stopwatch = _testElapsed == null ? (Stopwatch()..start()) : null;
 
+  final Duration budget;
   final Duration Function()? _testElapsed;
   final Stopwatch? _stopwatch;
-  Duration get _elapsed => _stopwatch?.elapsed ?? _testElapsed!();
-
-  Duration get optionalRemaining =>
-      pipelineRowDeadline - const Duration(seconds: 2) - _elapsed;
+  Duration elapsed() => _stopwatch?.elapsed ?? _testElapsed!();
+  Duration get remaining => budget - elapsed();
+  Duration get optionalRemaining => remaining - const Duration(seconds: 2);
 
   void check() {
-    if (_elapsed >= pipelineRowDeadline) {
+    if (remaining <= Duration.zero) {
       throw const _ProcessingDeadlineExceeded();
     }
   }
 
   int get remainingMillis {
     check();
-    final left = (pipelineRowDeadline - _elapsed).inMilliseconds;
+    final left = remaining.inMilliseconds;
     return left < 5000 ? left.clamp(1, 5000) : 5000;
   }
 }
@@ -344,6 +345,12 @@ final class PipelineRepository {
     this.beforeRecordErrorForTest,
     this.beforeSyncProgressLockForTest,
     this.fanoutLimitForTest,
+    this.queryClient,
+    this.leaseClockForTest,
+    this.evaluationElapsedForTest,
+    this.afterLeaseForTest,
+    this.beforeLeaseLockForTest,
+    this.beforeStagedPatchForTest,
   }) : clock = clock ?? DateTime.now,
        _retryCounts = retryCounts ?? {},
        counters = counters ?? PipelineCounters();
@@ -409,6 +416,24 @@ final class PipelineRepository {
 
   /// Fixture override for exact fanout boundary tests.
   final int? fanoutLimitForTest;
+
+  /// The query client shared with the simulator in a running process.
+  final MatcherQueryClient? queryClient;
+
+  /// Controls lease time without changing the raw retry scheduling clock.
+  final DateTime Function()? leaseClockForTest;
+
+  /// Controls evaluation time independently of the fresh commit deadline.
+  final Duration Function()? evaluationElapsedForTest;
+
+  /// Observes the acquired lease outside any transaction.
+  final Future<void> Function()? afterLeaseForTest;
+
+  /// Observes the transaction about to acquire the raw lease fence.
+  final Future<void> Function(Transaction)? beforeLeaseLockForTest;
+
+  /// Advances a fixture's commit clock while it applies a staged patch.
+  final void Function(String ruleId)? beforeStagedPatchForTest;
 
   Future<void> _limits(Transaction tx, _Deadline deadline) async {
     await _setLimits(tx, deadline.remainingMillis);
@@ -645,174 +670,146 @@ WHERE observed_at=@observed AND raw_id=CAST(@id AS uuid)''',
     _Raw? claimed;
     _OutputDeferral? outputDeferral;
     DecodedBatch? completedBatch;
-    final deadline = _Deadline(elapsedForTest);
+    final claimDeadline = _Deadline(elapsedForTest);
     MatcherRegexWorker? ownedRegex;
+    MatcherRegexWorker regex() =>
+        regexWorker ?? (ownedRegex ??= MatcherRegexWorker());
+    void refused(_OutputDeferral value) => outputDeferral = value;
     try {
       final processed = await session.db.transaction((tx) async {
-        await _limits(tx, deadline);
-        // A deferral moves behind work that was already eligible.
-        final rows = await session.db.unsafeQuery(
-          '''WITH claimed AS MATERIALIZED (
-  SELECT observed_at,raw_id,source_id,body,body_sha256,config_snapshot_id,
-    processing_epoch,legacy_failure
-  FROM raw_inbox WHERE status='pending' AND config_snapshot_id IS NOT NULL
-  AND (next_attempt_at IS NULL OR next_attempt_at<=@now)
-  ORDER BY coalesce(next_attempt_at,observed_at),observed_at,raw_id
-  FOR UPDATE SKIP LOCKED LIMIT 1
-)
-SELECT observed_at,raw_id::text,source_id::text,body,body_sha256,config_snapshot_id,
-  processing_epoch,nextval('pipeline_raw_attempt_revision'),legacy_failure
-FROM claimed''',
-          parameters: QueryParameters.named({'now': clock().toUtc()}),
-          transaction: tx,
-          timeoutInSeconds: 5,
-        );
-        if (rows.isEmpty) return false;
-        final row = rows.single;
-        final Object? body = row[3];
-        final bytes = switch (body) {
-          Uint8List value => value,
-          ByteData value => value.buffer.asUint8List(
-            value.offsetInBytes,
-            value.lengthInBytes,
-          ),
-          _ => throw StateError('Unexpected raw byte representation'),
-        };
-        final raw = _Raw(
-          row[0] as DateTime,
-          row[1] as String,
-          row[2] as String,
-          bytes,
-          row[4] as String,
-          row[5] as String,
-          row[6] as int,
-          row[7] as int,
-          row[8] as bool,
-        );
+        final raw = await _claimRaw(tx, claimDeadline);
+        if (raw == null) return false;
+        if (raw.leased) {
+          await _leaseRaw(tx, claimDeadline, raw);
+          claimed = raw;
+          return true;
+        }
         claimed = raw;
-        if (afterClaim case final hook?) await hook();
-        await _limits(tx, deadline);
-        final inputs = await readDecodeInputs(
-          session,
+        final loaded = await _loadRaw(tx, claimDeadline, raw);
+        if (loaded == null) throw StateError('Locked raw row disappeared');
+        await afterClaim?.call();
+        completedBatch = await _commitRaw(
           tx,
-          RawKey(raw.observed, raw.id),
-          raw.pin,
-          sourceId: raw.source,
-          digest: raw.digest,
-          bytes: raw.bytes,
+          claimDeadline,
+          raw,
+          _prepareRaw(claimDeadline, raw, loaded),
+          null,
+          regex,
+          refused,
         );
-        final snapshot = inputs.snapshot;
-        if (inputs.rejection == DecodeRejection.sourceNotConfigured) {
-          await _fail(tx, deadline, raw, 'source_not_configured', null);
-          return true;
-        }
-        final source = inputs.source!;
-        final outputIds = (source['output_ids'] as List<Object?>)
-            .cast<String>()
-            .toSet();
-        final outputRows = (snapshot['outputs'] as List<Object?>)
-            .cast<Map<String, Object?>>();
-        final matcher = snapshot.containsKey('matcher')
-            ? MatcherDocument.fromSnapshot(
-                snapshot['matcher'],
-                {for (final output in outputRows) output['id'] as String},
-              )
-            : MatcherDocument.empty;
-        final registry = <String, QueueDestination>{
-          for (final output in outputRows)
-            if (outputIds.contains(output['id']) ||
-                matcher.outputIds.contains(output['id']))
-              output['id'] as String: QueueDestination.fromSnapshot(output),
-        };
-        final outputs = [for (final id in outputIds) registry[id]!];
-        final mapping = inputs.mapping;
-        if (inputs.rejection == DecodeRejection.unsupportedMapping) {
-          await _fail(tx, deadline, raw, 'unsupported_mapping', null);
-          return true;
-        }
-        if (inputs.rejection == DecodeRejection.unsupportedKind ||
-            (inputs.kind is Icinga2SourceKind && icinga2Decoder == null)) {
-          await _fail(tx, deadline, raw, 'unsupported_kind', null);
-          return true;
-        }
-        final kind = inputs.kind!;
-        final stream = inputs.stream;
-        late final DecodedBatch batch;
-        String? syncId;
-        final prepared = <_Prepared>[];
-        try {
-          final decoded = decodeRow(
-            inputs,
-            raw.bytes,
-            processedAt: _timestamp(clock()),
-            icinga2Decoder: icinga2Decoder ?? decodeIcinga2Request,
-          );
-          batch = decoded.batch;
-          syncId = decoded.syncId;
-          int? floorMicros;
-          if (raw.replayed && raw.legacyFailure && kind is Icinga2SourceKind) {
-            final floors = await session.db.unsafeQuery(
-              '''
-              SELECT effective_floor FROM pipeline_icinga2_replay_floor
-              WHERE singleton=1 AND isfinite(effective_floor)
-              ''',
+        return true;
+      });
+      if (claimed case final raw? when raw.leased) {
+        final evaluation = _Deadline(
+          evaluationElapsedForTest,
+          budget: _queryEvaluationBudget,
+        );
+        await afterLeaseForTest?.call();
+        final inputs = await session.db.transaction(
+          (tx) async {
+            await session.db.unsafeSimpleExecute(
+              'SET TRANSACTION READ ONLY',
               transaction: tx,
-              timeoutInSeconds: 5,
             );
-            if (floors.isNotEmpty) {
-              floorMicros =
-                  (floors.single[0]! as DateTime).microsecondsSinceEpoch;
-            }
-          }
-          deadline.check();
-          for (final event in batch.events) {
-            deadline.check();
-            final source = event.sourceTime!;
-            final receipt = stream ? _date(event.observedAt) : raw.observed;
-            var disposition = classifyEvidence(source, receipt);
-            // An item can predate the old fence and still be far ahead of
-            // its own receipt. Count it as late without lifting quarantine.
-            final legacyLate =
-                floorMicros != null &&
-                (source.seconds * 1000000 + source.nanos ~/ 1000 <
-                        floorMicros ||
-                    receipt.microsecondsSinceEpoch +
-                            stateSkewAllowance.inMicroseconds <
-                        floorMicros);
-            if (legacyLate && disposition != EvidenceDisposition.futureDated) {
-              disposition = EvidenceDisposition.late;
-            }
-            final data = CloudEvent(event: event).toJsonBytes();
-            prepared.add(
-              _Prepared(event, disposition, data, legacyLate, prepared.length),
-            );
-          }
-        } on EventValidationError catch (error) {
-          await _fail(
-            tx,
-            deadline,
-            raw,
-            error.code,
-            stream
-                ? error.path
-                : safeFailurePath(
-                    error.path,
-                    kind,
-                    mapping: mapping,
-                    senderPath: switch (error) {
-                      EventPointerError(:final segments) => segments,
-                      EventFieldError() => null,
-                    },
-                  ),
+            return _loadRaw(tx, evaluation, raw);
+          },
+          settings: const TransactionSettings(
+            isolationLevel: IsolationLevel.repeatableRead,
+          ),
+        );
+        if (inputs == null) return true;
+        final preparation = _prepareRaw(evaluation, raw, inputs);
+        MatcherStaging? staging;
+        if (preparation case final _PreparedRaw ready) {
+          Duration remaining() => evaluation.remaining;
+          staging = MatcherStaging(
+            ready.matcher,
+            regex().newRow(remaining),
+            queryClient?.startPhase(
+              clock(),
+              elapsed: evaluation.elapsed,
+              evaluationRemaining: remaining,
+            ),
+            remaining,
           );
-          return true;
+          await staging.evaluate(ready.candidates);
         }
-        // `List.sort` is not stable, so equal event IDs are ordered by input
-        // position: the same-ID check below then admits the earliest member.
-        prepared.sort((a, b) {
-          final byId = a.event.eventId.compareTo(b.event.eventId);
-          return byId != 0 ? byId : a.position.compareTo(b.position);
+        final commit = _Deadline(elapsedForTest);
+        await session.db.transaction((tx) async {
+          if (await _fenceLease(tx, commit, raw) == null) return;
+          completedBatch = await _commitRaw(
+            tx,
+            commit,
+            raw,
+            preparation,
+            staging,
+            regex,
+            refused,
+          );
         });
+      }
+      if (claimed != null) _retryCounts.remove(claimed!.retryKey);
+      final batch = completedBatch;
+      if (batch != null &&
+          (batch.unknownTopLevelFields.isNotEmpty ||
+              batch.unknownTopLevelOverflow != 0)) {
+        try {
+          log?.call(
+            formatUnknownFieldWarning(
+              claimed!.source,
+              batch.unknownTopLevelFields,
+              batch.unknownTopLevelOverflow,
+            ),
+          );
+        } catch (_) {
+          // The done row is the durable flag; logging cannot retry committed work.
+        }
+      }
+      return processed;
+    } catch (error) {
+      final raw = claimed;
+      if (raw == null) rethrow;
+      if (outputDeferral case final refusal?) {
+        // Recheck output demand only if this attempt can still write.
+        await beforeOutputDeferralRetryForTest?.call();
+        final retryDeadline = _Deadline(elapsedForTest);
+        await session.db.transaction(
+          (tx) => _deferOutput(tx, retryDeadline, raw, refusal),
+        );
+        return true;
+      }
+      await beforeRecordErrorForTest?.call();
+      await _recordError(raw, error);
+      return true;
+    } finally {
+      ownedRegex?.close();
+    }
+  }
+
+  Future<DecodedBatch?> _commitRaw(
+    Transaction tx,
+    _Deadline deadline,
+    _Raw raw,
+    _Preparation preparation,
+    MatcherStaging? staging,
+    MatcherRegexWorker Function() regex,
+    void Function(_OutputDeferral) refused,
+  ) async {
+    switch (preparation) {
+      case _RejectedRaw(:final failure):
+        await _fail(tx, deadline, raw, failure.code, failure.path);
+        return null;
+      case _PreparedRaw(
+        :final kind,
+        :final stream,
+        :final batch,
+        :final syncId,
+        items: final prepared,
+        :final matcher,
+        :final outputIds,
+        :final registry,
+        :final outputs,
+      ):
         var committed = 0,
             duplicates = 0,
             quarantines = 0,
@@ -1051,15 +1048,22 @@ ON CONFLICT (observed_at,event_id,disposition) DO NOTHING RETURNING event_id''',
           }
 
           if (matcher.rules.isNotEmpty && retained.isNotEmpty) {
-            final regex = regexWorker ?? (ownedRegex = MatcherRegexWorker());
+            final available =
+                (fanoutLimitForTest ?? pipelineFanoutLimit) - aggregate;
             Duration remaining() => deadline.optionalRemaining;
-            matcherBatch = MatcherBatch(
-              matcher,
-              regex.newRow(remaining),
-              remaining,
-              availableBytes:
-                  (fanoutLimitForTest ?? pipelineFanoutLimit) - aggregate,
-            );
+            matcherBatch = staging == null
+                ? MatcherBatch(
+                    matcher,
+                    regex().newRow(remaining),
+                    remaining,
+                    availableBytes: available,
+                  )
+                : MatcherBatch.staged(
+                    staging,
+                    remaining,
+                    availableBytes: available,
+                    beforePatchForTest: beforeStagedPatchForTest,
+                  );
           }
           final intents = <QueueIntent>[];
           for (final effect in retained) {
@@ -1080,6 +1084,7 @@ ON CONFLICT (observed_at,event_id,disposition) DO NOTHING RETURNING event_id''',
                     item.payload,
                     outputIds,
                     routes,
+                    stagedPosition: item.position,
                   );
             final payload = enriched?.payload ?? item.payload;
             final addedRoutes = enriched?.routes ?? const <String>{};
@@ -1137,11 +1142,11 @@ ON CONFLICT (observed_at,event_id,disposition) DO NOTHING RETURNING event_id''',
           // before the sync-progress and pending-count fences.
           if (intents.isEmpty) await _lockRawPin(tx, deadline, raw);
         } on _OutputDeferral catch (error) {
-          outputDeferral = error;
+          refused(error);
           await savepoint.rollback();
           afterOutputRefusalForTest?.call();
-          await _deferOutput(tx, deadline, raw, error);
-          return true;
+          await _deferOutput(tx, deadline, raw, error, alreadyLocked: true);
+          return null;
         } on EventValidationError catch (error) {
           await savepoint.rollback();
           await _fail(
@@ -1155,7 +1160,7 @@ ON CONFLICT (observed_at,event_id,disposition) DO NOTHING RETURNING event_id''',
                 ? error.path
                 : safeFailurePath(error.path, kind),
           );
-          return true;
+          return null;
         }
         await savepoint.release();
         if (matcherBatch case final match? when match.failures.isNotEmpty) {
@@ -1240,13 +1245,14 @@ ON CONFLICT (observed_at,event_id,disposition) DO NOTHING RETURNING event_id''',
               transaction: tx,
             );
             deadline.check();
-            return true;
+            return null;
           }
         }
         await _lockPendingCounter(tx, deadline);
         await _limits(tx, deadline);
         await session.db.unsafeExecute(
-          'UPDATE raw_inbox SET status=\'done\',next_attempt_at=NULL,outcome_json=@outcome WHERE observed_at=@observed AND raw_id=CAST(@raw AS uuid)',
+          '''UPDATE raw_inbox SET status='done',next_attempt_at=NULL,outcome_json=@outcome,
+            lease_token=NULL,lease_until=NULL WHERE observed_at=@observed AND raw_id=CAST(@raw AS uuid)''',
           parameters: QueryParameters.named({
             'observed': raw.observed,
             'raw': raw.id,
@@ -1277,44 +1283,7 @@ ON CONFLICT (observed_at,event_id,disposition) DO NOTHING RETURNING event_id''',
           timeoutInSeconds: 5,
         );
         deadline.check();
-        completedBatch = batch;
-        return true;
-      });
-      if (claimed != null) _retryCounts.remove(claimed!.retryKey);
-      final batch = completedBatch;
-      if (batch != null &&
-          (batch.unknownTopLevelFields.isNotEmpty ||
-              batch.unknownTopLevelOverflow != 0)) {
-        try {
-          log?.call(
-            formatUnknownFieldWarning(
-              claimed!.source,
-              batch.unknownTopLevelFields,
-              batch.unknownTopLevelOverflow,
-            ),
-          );
-        } catch (_) {
-          // The done row is the durable flag; logging cannot retry committed work.
-        }
-      }
-      return processed;
-    } catch (error) {
-      if (claimed == null) rethrow;
-      if (outputDeferral case final refusal?) {
-        // The original transaction rolled back. Recheck the demand under the
-        // current budgets without charging the processing allowance.
-        await beforeOutputDeferralRetryForTest?.call();
-        final retryDeadline = _Deadline(elapsedForTest);
-        await session.db.transaction(
-          (tx) => _deferOutput(tx, retryDeadline, claimed!, refusal),
-        );
-        return true;
-      }
-      await beforeRecordErrorForTest?.call();
-      await _recordError(claimed!, error);
-      return true;
-    } finally {
-      ownedRegex?.close();
+        return batch;
     }
   }
 
@@ -1322,18 +1291,24 @@ ON CONFLICT (observed_at,event_id,disposition) DO NOTHING RETURNING event_id''',
     Transaction tx,
     _Deadline deadline,
     _Raw raw,
-    _OutputDeferral refusal,
-  ) async {
+    _OutputDeferral refusal, {
+    bool alreadyLocked = false,
+  }) async {
+    if (raw.leased &&
+        !alreadyLocked &&
+        await _fenceLease(tx, deadline, raw) == null) {
+      return;
+    }
     await _limits(tx, deadline);
     // A newer claim may have scheduled a different outcome after our rollback.
     // Fence both replay and newer committed outcomes before touching demands.
     final scheduled = await session.db.unsafeExecute(
       '''
       UPDATE raw_inbox SET next_attempt_at=greatest(next_attempt_at,@next::timestamptz),
-        attempt_revision=@revision
+        attempt_revision=@revision,lease_token=NULL,lease_until=NULL
       WHERE observed_at=@observed AND raw_id=@id::uuid AND status='pending'
         AND config_snapshot_id=@pin AND processing_epoch=@epoch
-        AND attempt_revision<@revision
+        AND ${raw.leased ? 'lease_token=@revision AND attempt_revision=@revision' : 'lease_token IS NULL AND attempt_revision<@revision'}
       ''',
       parameters: QueryParameters.named({
         'next': clock().toUtc().add(const Duration(seconds: 1)),
@@ -1421,7 +1396,8 @@ FROM failure CROSS JOIN sampled''',
     await _lockPendingCounter(tx, deadline);
     await _limits(tx, deadline);
     await session.db.unsafeExecute(
-      "UPDATE raw_inbox SET status='failed',next_attempt_at=NULL WHERE observed_at=@observed AND raw_id=CAST(@raw AS uuid)",
+      '''UPDATE raw_inbox SET status='failed',next_attempt_at=NULL,
+        lease_token=NULL,lease_until=NULL WHERE observed_at=@observed AND raw_id=CAST(@raw AS uuid)''',
       parameters: QueryParameters.named({
         'observed': raw.observed,
         'raw': raw.id,
@@ -1457,26 +1433,33 @@ FROM failure CROSS JOIN sampled''',
         (error is DatabaseQueryException && code == null);
     final deadline = _Deadline(elapsedForTest);
     final recorded = await session.db.transaction((tx) async {
-      await _limits(tx, deadline);
-      final rows = await session.db.unsafeQuery(
-        '''SELECT attempt_count FROM raw_inbox WHERE observed_at=@observed
+      final int? previous;
+      if (raw.leased) {
+        previous = await _fenceLease(tx, deadline, raw);
+      } else {
+        await _limits(tx, deadline);
+        final rows = await session.db.unsafeQuery(
+          '''SELECT attempt_count FROM raw_inbox WHERE observed_at=@observed
 AND raw_id=CAST(@raw AS uuid) AND status='pending' AND config_snapshot_id=@pin
-AND processing_epoch=@epoch AND attempt_revision<@revision FOR UPDATE''',
-        parameters: QueryParameters.named({
-          'observed': raw.observed,
-          'raw': raw.id,
-          'pin': raw.pin,
-          'epoch': raw.epoch,
-          'revision': raw.revision,
-        }),
-        transaction: tx,
-        timeoutInSeconds: 5,
-      );
-      if (rows.isEmpty) {
+AND processing_epoch=@epoch AND attempt_revision<@revision
+AND lease_token IS NULL FOR UPDATE''',
+          parameters: QueryParameters.named({
+            'observed': raw.observed,
+            'raw': raw.id,
+            'pin': raw.pin,
+            'epoch': raw.epoch,
+            'revision': raw.revision,
+          }),
+          transaction: tx,
+          timeoutInSeconds: 5,
+        );
+        previous = rows.singleOrNull?[0] as int?;
+      }
+      if (previous == null) {
         _retryCounts.remove(raw.retryKey);
         return false;
       }
-      final attempts = (rows.single[0] as int) + (transient ? 0 : 1);
+      final attempts = previous + (transient ? 0 : 1);
       if (attempts >= 5) {
         await _limits(tx, deadline);
         await session.db.unsafeExecute(
@@ -1504,7 +1487,8 @@ AND processing_epoch=@epoch AND attempt_revision<@revision FOR UPDATE''',
         final delay = retryDelay?.call(failures) ?? Duration(seconds: seconds);
         await _limits(tx, deadline);
         await session.db.unsafeExecute(
-          '''UPDATE raw_inbox SET attempt_count=@attempts,next_attempt_at=@next,attempt_revision=@revision
+          '''UPDATE raw_inbox SET attempt_count=@attempts,next_attempt_at=@next,
+  attempt_revision=@revision,lease_token=NULL,lease_until=NULL
 WHERE observed_at=@observed AND raw_id=CAST(@raw AS uuid)''',
           parameters: QueryParameters.named({
             'attempts': attempts,
@@ -1540,6 +1524,7 @@ final class PipelineSubsystem extends Subsystem {
     this.backoff,
     this.retryDelay,
     this.log,
+    this.queryClient,
   });
   final Future<Session> Function() openSession;
   final DateTime Function()? clock;
@@ -1549,6 +1534,9 @@ final class PipelineSubsystem extends Subsystem {
 
   /// The optional best-effort post-commit warning sink.
   final void Function(String)? log;
+
+  /// The process-level instant-query client, shared with the simulator.
+  final MatcherQueryClient? queryClient;
   Completer<void>? _stopping;
   Future<void>? _run;
   final _retryCounts = <String, int>{};
@@ -1581,6 +1569,7 @@ final class PipelineSubsystem extends Subsystem {
             retryDelay: retryDelay,
             log: log,
             regexWorker: _regex,
+            queryClient: queryClient,
           );
           didWork = await repository.pinOne();
           if (!_stopping!.isCompleted) {

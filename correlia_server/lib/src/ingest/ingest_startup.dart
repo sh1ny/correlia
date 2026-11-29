@@ -104,7 +104,7 @@ final class IngestStartup extends Subsystem {
             for (final credential in source.credentials) credential.reference,
           for (final output in input.outputs) ...output.commitments.keys,
           for (final target in input.matcher.queryTargets.values)
-            if (target.bearer?.reference case final reference?) reference,
+            ?target.bearer?.reference,
         ]);
       }
       bootstrap = input?.withoutImport();
