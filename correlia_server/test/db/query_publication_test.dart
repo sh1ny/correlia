@@ -207,6 +207,22 @@ void main() {
           url: 'https://thanos.example.com/api/v1/query',
         );
         await expectLater(
+          publish(_config(3, null, matcher: replacement, guarded: false)),
+          throwsA(
+            isA<BootstrapError>()
+                .having((error) => error.code, 'code', 'required')
+                .having(
+                  (error) => error.field,
+                  'field',
+                  'expected_active_snapshot',
+                ),
+          ),
+        );
+        expect(
+          (await repo.activeSnapshot())?['snapshotId'],
+          original.snapshotId,
+        );
+        await expectLater(
           publish(_config(3, registry.snapshotId, matcher: replacement)),
           throwsA(_code('snapshot_mismatch')),
         );

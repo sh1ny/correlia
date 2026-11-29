@@ -5,6 +5,7 @@
 | Requirement | Scenario | Test file | Test name | State |
 |---|---|---|---|---|
 | matcher-rules → Versioned instant-query targets | Guarded query configuration and restore | `correlia_server/test/db/query_publication_test.dart` | `guarded_target_edit_restore_and_pin` | green |
+| matcher-rules → Versioned instant-query targets | Reject an unguarded URL-only edit without changing the active snapshot | `correlia_server/test/db/query_publication_test.dart` | `guarded_target_edit_restore_and_pin` | green |
 | matcher-rules → Versioned instant-query targets | Reject invalid query configuration before activation | `correlia_server/test/db/query_publication_test.dart` | `invalid_query_configuration_leaves_active_unchanged` | green |
 | matcher-rules → Versioned instant-query targets | Refuse an unsafe destination | `correlia_server/test/db/query_publication_test.dart` | `unsafe_query_destinations_are_refused` | green |
 | matcher-rules → PromQL substitution uses original event text | Substitution preserves label selection | `correlia_server/test/unit/matcher/query_template_test.dart` | `substitution_keeps_one_exact_operand` | green |
