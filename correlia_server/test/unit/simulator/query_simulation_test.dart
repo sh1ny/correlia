@@ -190,25 +190,58 @@ void main() {
 
   test('local_rule_still_runs_after_query_phase_deadline', () async {
     final manual = _Clock();
-    final query = await _Queries.start((_, _) {
-      manual.advance(const Duration(milliseconds: 500));
+    final query = await _Queries.start((expression, _) {
+      manual.advance(
+        Duration(milliseconds: expression == 'at-deadline' ? 500 : 1750),
+      );
       return _scalar('9');
     }, clock: manual);
-    final phase = query.client.startPhase(_phaseStart, elapsed: manual.read);
-    manual.advance(const Duration(milliseconds: 3500));
     final result = await query.simulate([
+      _rule('warmup-one', [_action('warmup-one', timeoutMs: 2000)]),
+      _rule('warmup-two', [_action('warmup-two', timeoutMs: 2000)]),
       _rule('at-deadline', [_action('at-deadline')]),
       _rule('no-outbound', [_action('no-outbound')]),
       _rule('local', [_label('context', 'local')]),
-    ], phase: phase);
+    ]);
     expect(result.trace.map((rule) => rule.failureCode), [
+      null,
+      null,
       'query_phase_limit',
       'query_phase_limit',
       null,
     ]);
     expect(result.finalLabelMap['context'], 'local');
-    expect(query.expressions, ['at-deadline']);
+    expect(query.expressions, ['warmup-one', 'warmup-two', 'at-deadline']);
   });
+
+  test('the_simulator_budget_cancels_a_query_before_the_phase_ends', () async {
+    final arrived = Completer<void>();
+    final release = Completer<void>();
+    final manual = _Clock();
+    final query = await _Queries.start((_, _) async {
+      arrived.complete();
+      await release.future;
+      return _scalar('9');
+    }, clock: manual);
+    addTearDown(release.complete);
+    const budget = Duration(milliseconds: 500);
+    final result = query.simulate([
+      _rule('at-deadline', [_action('at-deadline')]),
+      _rule('local', [_label('context', 'never')]),
+    ], budget: budget);
+    await Future.any([
+      arrived.future,
+      result.then<void>(
+        (_) => throw StateError('Query did not reach the target'),
+      ),
+    ]);
+    manual.advance(budget);
+    final done = await result;
+    expect(done.trace.first.failureCode, 'matcher_cutoff');
+    expect(done.trace.last.outcome, ruleOutcomeNotAttempted);
+    expect(done.finalLabelMap['context'], isNull);
+    expect(query.expressions, ['at-deadline']);
+  }, timeout: const Timeout(Duration(minutes: 1)));
 
   test('staged_effects_use_original_capture_and_do_not_repeat_query', () async {
     final query = await _Queries.start((_, _) => _scalar('2.0'));
@@ -270,11 +303,12 @@ Map<String, Object?> _label(String key, String value) => {
   'key': key,
   'value': value,
 };
-Map<String, Object?> _action(String expr) => {
+Map<String, Object?> _action(String expr, {int? timeoutMs}) => {
   'type': 'query',
   'target': 'prom',
   'expr': expr,
   'key': 'context',
+  if (timeoutMs != null) 'timeout_ms': timeoutMs,
 };
 
 CanonicalEvent _event() {
@@ -295,7 +329,7 @@ final class _Queries {
   final authorizations = <String?>[];
 
   static Future<_Queries> start(
-    String Function(String, HttpRequest) respond, {
+    FutureOr<String> Function(String, HttpRequest) respond, {
     bool bearer = false,
     _Clock? clock,
   }) async {
@@ -338,8 +372,10 @@ final class _Queries {
         await utf8.decoder.bind(request).join(),
       );
       final expression = form['query'];
-      final response = expression == null ? '' : respond(expression, request);
       if (expression != null) query.expressions.add(expression);
+      final response = expression == null
+          ? ''
+          : await respond(expression, request);
       try {
         request.response.write(response);
         await request.response.close();
@@ -369,18 +405,16 @@ final class _Queries {
 
   Future<RuleSimulationResult> simulate(
     List<Map<String, Object?>> rules, {
-    MatcherQueryPhase? phase,
-  }) {
-    return simulateRules(
-      event: _event(),
-      document: document(rules),
-      context: SimulationContext(ruleSource: SimulationRuleSource.active),
-      regexTest: (_, _) => throw StateError('Unexpected regex condition'),
-      capture: (_, _, _) async => throw StateError('Unexpected regex action'),
-      optionalRemaining: () => simulationOptionalBudget - clock.read(),
-      queryPhase: phase ?? client.startPhase(_phaseStart, elapsed: clock.read),
-    );
-  }
+    Duration budget = simulationOptionalBudget,
+  }) => simulateWithFreshBudgets(
+    event: _event(),
+    document: document(rules),
+    context: SimulationContext(ruleSource: SimulationRuleSource.active),
+    elapsed: clock.read,
+    optionalBudget: budget,
+    queryClient: client,
+    queryClock: () => _phaseStart,
+  );
 }
 
 final class _Clock {

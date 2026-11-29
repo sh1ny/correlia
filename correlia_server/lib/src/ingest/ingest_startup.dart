@@ -72,11 +72,7 @@ final class IngestStartup extends Subsystem {
     ready = false;
     final keyPath = environment['CORRELIA_SECRET_KEY_FILE'];
     final configured = environment['CORRELIA_INGEST_CONFIG'] != null;
-    final operatorStore =
-        role == ProcessRole.api &&
-        keyPath != null &&
-        environment['CORRELIA_DEAD_LETTER_CREDENTIALS_FILE'] != null;
-    final store = configured || operatorStore
+    final store = configured || (role == ProcessRole.api && keyPath != null)
         ? SecretStore(
             await loadSecretKey(
               keyPath ??

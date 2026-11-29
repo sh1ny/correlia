@@ -217,6 +217,57 @@ void main() {
     await closed.future;
   }, timeout: const Timeout(Duration(minutes: 1)));
 
+  test(
+    'encoded_form_checks_the_full_timeout_before_resolving_the_target',
+    () async {
+      final bodies = <String>[];
+      final server = await _listen((request) async {
+        bodies.add(await utf8.decoder.bind(request).join());
+        await _reply(request);
+      });
+      final clock = _ManualTime();
+      final lookedUp = <String>[];
+      final client = MatcherQueryClient(
+        arm: clock.arm,
+        lookup: (host) async {
+          lookedUp.add(host);
+          return [InternetAddress.loopbackIPv4];
+        },
+      );
+      addTearDown(client.close);
+      final phase = client.startPhase(_phaseStart, elapsed: clock.read);
+      final target = QueryTarget(
+        'http://localhost:${server.port}/api/v1/query',
+        runMode: 'test',
+      );
+      const observed = '2026-11-10T00:00:00Z';
+      final event = _event(observed);
+      final time = Uri.encodeQueryComponent(observed);
+      final size = 8 * 1024 - 'query=&time=$time&timeout=1000ms'.length;
+      await expectLater(
+        phase.evaluate(
+          target,
+          MatcherQueryTemplate.parse('a' * (size + 1)),
+          event,
+        ),
+        _failure('query_request_too_large'),
+      );
+      expect(lookedUp, isEmpty);
+      expect(bodies, isEmpty);
+
+      expect(
+        await phase.evaluate(
+          target,
+          MatcherQueryTemplate.parse('a' * size),
+          event,
+        ),
+        '1.230e+01',
+      );
+      expect(lookedUp, ['localhost']);
+      expect(bodies, ['query=${'a' * size}&time=$time&timeout=1000ms']);
+    },
+  );
+
   test('tls_checks_configured_hostname_before_sending_bearer', () async {
     const cert = 'test/support/query-host.pem';
     final server = await HttpServer.bindSecure(

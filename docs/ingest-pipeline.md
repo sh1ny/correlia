@@ -569,8 +569,9 @@ least-privilege, read-only credential. It cannot reuse a current or retired ingr
 webhook signing key, and its value cannot later become one of those credentials. To rotate it,
 import a new reference and publish a guarded edit. Do not replace the bytes at an old reference:
 the encrypted store keeps them available to historical pins. Snapshots contain the reference and a
-keyed commitment, not the token. An API process that needs authenticated queries must have the
-configured secret resolver, just as the worker does.
+keyed commitment, not the token. An `api` process needs the publisher's database encryption key
+in `CORRELIA_SECRET_KEY_FILE` to run authenticated queries. It does not need
+`CORRELIA_INGEST_CONFIG` or the secret import file.
 
 An action can interpolate original event text only inside a double-quoted exact PromQL label
 comparison (`=` or `!=`). A missing field fails the rule without sending the request. Correlia
@@ -580,8 +581,9 @@ for a candidate that later loses a retention race. Use only trusted endpoints an
 fields.
 
 The default request deadline is one second; `timeout_ms` accepts 1–2000. One raw attempt or simulation
-can start at most 32 requests, four at a time, in a four-second query phase. Form and response bodies
-are limited to 8 KiB and 64 KiB respectively. A single finite numeric scalar or float vector sample
+can start at most 32 requests, four at a time, in a four-second query phase. Correlia checks the
+complete 8 KiB form limit before resolving or connecting to a target and limits responses to 64 KiB.
+A single finite numeric scalar or float vector sample
 sets the label with origin `matcher`, preserving the returned number's spelling. An empty vector
 leaves it alone. Invalid responses or query failures discard that rule's whole patch. Correlia does
 not copy arbitrary response fields, upstream errors, credential echoes or the submitted expression

@@ -260,7 +260,14 @@ final class MatcherQueryClient {
       final query = Uri.encodeQueryComponent(template.render(original));
       final at = Uri.encodeQueryComponent(time.toRfc3339());
       final form = 'query=$query&time=$at&timeout=';
-      if (form.length + 3 > queryFormByteLimit) {
+      // Count the ASCII timeout field without allocating a second form.
+      final timeoutWidth = switch (operation.remaining().inMilliseconds) {
+        >= 1000 => 6,
+        >= 100 => 5,
+        >= 10 => 4,
+        _ => 3,
+      };
+      if (form.length + timeoutWidth > queryFormByteLimit) {
         throw const QueryError('query_request_too_large');
       }
       operation.check();

@@ -623,8 +623,6 @@ void main() {
           runMode: 'test',
           environment: {
             'CORRELIA_SECRET_KEY_FILE': key.path,
-            'CORRELIA_DEAD_LETTER_CREDENTIALS_FILE':
-                '${root.path}/operators.json',
           },
           querySecurityContextForTest: SecurityContext(withTrustedRoots: false)
             ..setTrustedCertificates('$tls/ca_one.pem'),
