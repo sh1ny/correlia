@@ -1533,6 +1533,7 @@ final class PipelineSubsystem extends Subsystem {
     this.retryDelay,
     this.log,
     this.queryClient,
+    this.repositoryForTest,
   });
   final Future<Session> Function() openSession;
   final DateTime Function()? clock;
@@ -1545,6 +1546,9 @@ final class PipelineSubsystem extends Subsystem {
 
   /// The process-level instant-query client, shared with the simulator.
   final MatcherQueryClient? queryClient;
+
+  /// Supplies a repository with controlled clocks during test runs only.
+  final PipelineRepository Function(Session)? repositoryForTest;
   Completer<void>? _stopping;
   Future<void>? _run;
   final _retryCounts = <String, int>{};
@@ -1568,17 +1572,22 @@ final class PipelineSubsystem extends Subsystem {
       try {
         final session = await openSession();
         try {
-          final repository = PipelineRepository(
-            session,
-            clock: clock,
-            afterPin: afterPin,
-            retryCounts: _retryCounts,
-            counters: counters,
-            retryDelay: retryDelay,
-            log: log,
-            regexWorker: _regex,
-            queryClient: queryClient,
-          );
+          final factory = session.serverpod.runMode == 'test'
+              ? repositoryForTest
+              : null;
+          final repository =
+              factory?.call(session) ??
+              PipelineRepository(
+                session,
+                clock: clock,
+                afterPin: afterPin,
+                retryCounts: _retryCounts,
+                counters: counters,
+                retryDelay: retryDelay,
+                log: log,
+                regexWorker: _regex,
+                queryClient: queryClient,
+              );
           didWork = await repository.pinOne();
           if (!_stopping!.isCompleted) {
             didWork = await repository.processOne() || didWork;

@@ -126,6 +126,28 @@ void main() {
     },
   );
 
+  test('missing_query_input_discards_prior_actions_before_sending', () async {
+    final query = await _Queries.start((_, _) => _scalar('1'));
+    final result = await query.simulate([
+      _rule('blocked', [
+        _label('discard', 'yes'),
+        {'type': 'route', 'output_id': _output},
+        _action('up{instance="{{labels.missing}}"}'),
+      ]),
+      _rule('next', [_label('keep', 'yes')]),
+    ]);
+    expect(result.trace.first.failureCode, 'query_input_missing');
+    expect(result.trace.first.actions.map((action) => action.applied), [
+      false,
+      false,
+      false,
+    ]);
+    expect(result.finalLabelMap['discard'], isNull);
+    expect(result.finalLabelMap['keep'], 'yes');
+    expect(result.addedRoutes, isEmpty);
+    expect(query.paths, isEmpty);
+  });
+
   test('large_finite_value_fails_without_exposing_sample', () async {
     final value = '1.${'0' * 1024}';
     final query = await _Queries.start((_, _) => _scalar(value));

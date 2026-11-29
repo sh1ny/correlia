@@ -11,6 +11,7 @@ import 'package:correlia_server/src/ingest/bootstrap.dart';
 import 'package:correlia_server/src/ingest/config_repository.dart';
 import 'package:correlia_server/src/ingest/ingest_startup.dart';
 import 'package:correlia_server/src/matcher/matcher_document.dart';
+import 'package:correlia_server/src/matcher/query_client.dart';
 import 'package:correlia_server/src/pipeline/pipeline.dart';
 import 'package:correlia_server/src/runtime/process_options.dart';
 import 'package:correlia_server/src/schema/schema_steps.dart';
@@ -38,11 +39,12 @@ Map<String, Object?> _secrets(String ref, List<int> bytes) => {
 };
 
 Map<String, Object?> _rule({
+  String id = 'sample',
   String target = 'prom',
   int? timeout,
   String key = 'context',
 }) => {
-  'id': 'sample',
+  'id': id,
   'when': {'field': 'summary', 'op': 'exists'},
   'actions': [
     {
@@ -376,7 +378,33 @@ void main() {
       });
 
       test('draft_cannot_declare_or_choose_an_unknown_target', () async {
-        await publish(_config(1, null, matcher: _queries(enabled: false)));
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+        var requests = 0;
+        server.listen((request) async {
+          requests++;
+          await request.drain<void>();
+          request.response.write(
+            '{"status":"success","data":{"resultType":"scalar","result":[0,"1"]}}',
+          );
+          await request.response.close();
+        });
+        await publish(
+          _config(
+            1,
+            null,
+            matcher: _queries(
+              enabled: false,
+              url: 'http://127.0.0.1:${server.port}/api/v1/query',
+            ),
+          ),
+        );
+        final client = MatcherQueryClient(arm: (_, _) => () {});
+        addTearDown(client.close);
+        final simulator = RuleSimulator(
+          queryClient: client,
+          elapsed: () => Duration.zero,
+        );
         for (final (draft, code) in [
           (
             _document(
@@ -390,16 +418,26 @@ void main() {
             'draft_target_registry',
           ),
           (
-            _document(rules: [_rule(target: 'unknown')]),
+            _document(
+              rules: [
+                _rule(),
+                _rule(id: 'unknown', target: 'unknown'),
+              ],
+            ),
             'unknown_query_target',
           ),
         ]) {
-          final result = await RuleSimulator().simulate(
+          final result = await simulator.simulate(
             session,
             eventJson: jsonEncode(eventFixture()),
             draftMatcher: jsonEncode(draft),
           );
           expect(result.error?.code, code);
+          expect(
+            requests,
+            0,
+            reason: 'Invalid drafts must not issue any request',
+          );
         }
       });
 

@@ -560,6 +560,64 @@ void main() {
         expect(await support.count(session, 'observation_keys'), 0);
       });
 
+      test('stopping_a_worker_with_an_expired_query_keeps_its_pin', () async {
+        final arrived = Completer<void>();
+        final response = Completer<void>();
+        var requests = 0;
+        final endpoint = await _Endpoint.start((_) async {
+          final request = ++requests;
+          if (request == 1) {
+            arrived.complete();
+            await response.future;
+          }
+          return _sample('$request');
+        });
+        final original = await publish([
+          _rule('query', [_query('up')]),
+        ], target: endpoint.url);
+        final successor = worker(endpoint);
+        await seedAndPin(successor, [_alert('interrupted')]);
+        final running = PipelineSubsystem(
+          openSession: () =>
+              session.serverpod.createSession(enableLogging: false),
+          repositoryForTest: (session) =>
+              worker(endpoint, workerSession: session),
+        );
+        addTearDown(() async {
+          if (!response.isCompleted) response.complete();
+          await running.stop();
+        });
+        await running.start();
+        await arrived.future;
+        var stopped = false;
+        final shutdown = running.stop().then((_) => stopped = true);
+        final leased = await _raw(session);
+        expect(leased, _emptyLeasePending(original.snapshotId));
+        expect(leased['lease_token'], isA<int>());
+        expect(stopped, isFalse);
+
+        // A suspended attempt can outlive its SQL lease even when its query
+        // still has local time left. Shutdown must not let it finish the row.
+        leaseNow = leaseNow.add(const Duration(seconds: 30));
+        response.complete();
+        await shutdown;
+        expect(await _raw(session), leased);
+        expect(await _events(session), isEmpty);
+        expect(await support.count(session, 'outbox'), 0);
+        expect(await support.count(session, 'observation_keys'), 0);
+        expect(await support.count(session, 'matcher_failure'), 0);
+
+        await publish([]);
+        expect(await successor.processOne(), isTrue);
+        final done = await _raw(session);
+        expect(done['status'], 'done');
+        expect(done['pin'], original.snapshotId);
+        expect(done['lease_token'], isNull);
+        expect((await _events(session)).single.labels['sample'], '2');
+        expect(await support.count(session, 'outbox'), 1);
+        expect(endpoint.expressions, ['up', 'up']);
+      });
+
       test(
         'evaluation_cutoff_discards_only_incomplete_optional_work',
         () async {

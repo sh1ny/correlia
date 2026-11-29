@@ -47,6 +47,10 @@ The transport tests also prove that a query deadline closes a stalled TLS handsh
 The staged-effect test verifies that the write path reuses original-field captures
 and does not repeat a query (`query_simulation_test.dart`,
 `staged_effects_use_original_capture_and_do_not_repeat_query`).
+The missing-field test checks zero requests and no patch from a rule with earlier
+writes (`query_simulation_test.dart`, `missing_query_input_discards_prior_actions_before_sending`).
+The shutdown test checks reclaiming a pending pin after the owner stops
+(`query_pipeline_test.dart`, `stopping_a_worker_with_an_expired_query_keeps_its_pin`).
 
 ## 1. Record the decisions and compile templates
 
