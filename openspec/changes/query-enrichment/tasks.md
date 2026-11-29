@@ -42,6 +42,12 @@
 | secret-store → Only this release or newer publishes after the upgrade | Version 2 publication in flight at the query cutover | `correlia_server/test/db/query_publication_test.dart` | `version_three_waits_for_version_two_inventory` | green |
 | secret-store → Only this release or newer publishes after the upgrade | Version 2 publisher cannot ignore bearer reuse | `correlia_server/test/db/query_publication_test.dart` | `publisher_two_is_fenced_after_query_bearer` | green |
 
+The transport tests also prove that a query deadline closes a stalled TLS handshake
+(`query_client_test.dart`, `expiry_closes_a_connected_socket_stalled_in_tls`).
+The staged-effect test verifies that the write path reuses original-field captures
+and does not repeat a query (`query_simulation_test.dart`,
+`staged_effects_use_original_capture_and_do_not_repeat_query`).
+
 ## 1. Record the decisions and compile templates
 
 - [x] 1.1 Record ADR 0036 and update the architecture index and relevant sections, carrying C1, C3, C4, C5 and C7. Check the decision and references against `design.md`.
