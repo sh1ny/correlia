@@ -378,7 +378,7 @@ void main() {
         expect((await repo.activeSnapshot())?['snapshotId'], before.snapshotId);
       });
 
-      test('draft_cannot_declare_or_choose_an_unknown_target', () async {
+      test('a_draft_can_only_use_targets_from_the_active_registry', () async {
         final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
         addTearDown(() => server.close(force: true));
         var requests = 0;
@@ -440,6 +440,32 @@ void main() {
             reason: 'Invalid drafts must not issue any request',
           );
         }
+
+        final active = await simulator.simulate(
+          session,
+          eventJson: jsonEncode(eventFixture()),
+        );
+        expect(active.error, isNull);
+        expect(active.trace, isEmpty);
+        expect(
+          active.finalLabels.where((label) => label.key == 'context'),
+          isEmpty,
+        );
+        expect(requests, 0);
+
+        final drafted = await simulator.simulate(
+          session,
+          eventJson: jsonEncode(eventFixture()),
+          draftMatcher: jsonEncode(_document(rules: [_rule()])),
+        );
+        expect(drafted.error, isNull);
+        expect(
+          drafted.finalLabels
+              .singleWhere((label) => label.key == 'context')
+              .value,
+          '1',
+        );
+        expect(requests, 1);
       });
 
       test('restart_and_rotation_preserve_pinned_bearer', () async {
