@@ -107,10 +107,10 @@ final class IngestStartup extends Subsystem {
       if (input == null && role != ProcessRole.api) {
         await repository.validateWithoutBootstrap();
       }
-      resolver = input == null
+      resolver = store == null
           ? null
           : SecretResolver(
-              store: store!,
+              store: store,
               openSession: () => pod.createSession(enableLogging: false),
               log: log,
               gate: lookupGate,

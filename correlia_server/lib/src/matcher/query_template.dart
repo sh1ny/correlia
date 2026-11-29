@@ -50,7 +50,7 @@ final class MatcherQueryTemplate {
             hole = expression.indexOf('{{', end);
           }
           position = switch (position) {
-            _Selector.label when code == 0x22 => _Selector.operator,
+            _Selector.label => _Selector.operator,
             _Selector.outside => _Selector.outside,
             _ => _Selector.delimiter,
           };

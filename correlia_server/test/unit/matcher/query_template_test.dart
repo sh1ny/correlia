@@ -23,6 +23,20 @@ void main() {
     );
   });
 
+  test('exact_operand_preserves_each_quoted_label_name', () {
+    final event = _event({'instance': 'node"one'});
+    for (final labelName in [
+      '"service.name"',
+      "'service.name'",
+      '`service.name`',
+    ]) {
+      final template = MatcherQueryTemplate.parse(
+        'up{$labelName="{{labels.instance}}"}',
+      );
+      expect(template.render(event), 'up{$labelName="node\\"one"}');
+    }
+  });
+
   test('unsafe_template_rejected_and_missing_value_cannot_render', () {
     final invalid = [
       'up{instance="{{severity}}"}',
@@ -30,6 +44,9 @@ void main() {
       'up{instance!~"{{labels.instance}}"}',
       "up{instance='{{labels.instance}}'}",
       'up{instance=`{{labels.instance}}`}',
+      'up{"{{labels.instance}}"="node"}',
+      "up{'{{labels.instance}}'=\"node\"}",
+      'up{`{{labels.instance}}`="node"}',
       'label_replace(up, "dst", "{{labels.instance}}", "src", "(.*)")',
       'up{instance={{labels.instance}}}',
       'up{instance="{{labels.instance"}',

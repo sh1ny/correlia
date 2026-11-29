@@ -615,6 +615,40 @@ void main() {
           expect(published.publicJson, isNot(contains(ascii.decode(bytes))));
           expect(published.publicJson, isNot(contains(_wire(bytes))));
         }
+
+        await startup.stop();
+        final api = IngestStartup(
+          pod: session.serverpod,
+          role: ProcessRole.api,
+          runMode: 'test',
+          environment: {
+            'CORRELIA_SECRET_KEY_FILE': key.path,
+            'CORRELIA_DEAD_LETTER_CREDENTIALS_FILE':
+                '${root.path}/operators.json',
+          },
+          querySecurityContextForTest: SecurityContext(withTrustedRoots: false)
+            ..setTrustedCertificates('$tls/ca_one.pem'),
+          queryElapsedForTest: () => Duration.zero,
+        );
+        addTearDown(api.stop);
+        await api.start();
+        expect(api.bootstrap, isNull);
+        final simulation = await IngestStartup.simulatorFor(
+          session.serverpod,
+        ).simulate(session, eventJson: jsonEncode(eventFixture()));
+        expect(simulation.error, isNull);
+        expect(simulation.trace.single.failureCode, isNull);
+        expect(
+          simulation.finalLabels
+              .singleWhere((label) => label.key == 'context')
+              .value,
+          '2',
+        );
+        expect(received, [
+          'Bearer ${ascii.decode(_bearer)}',
+          'Bearer ${ascii.decode(_rotated)}',
+          'Bearer ${ascii.decode(_rotated)}',
+        ]);
       });
 
       test('distinct_bearer_publishes_a_keyed_reuse_digest', () async {
