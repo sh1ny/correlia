@@ -197,7 +197,7 @@ void main() {
         Future<void> Function()? afterLease,
         Future<void> Function(Transaction)? afterQueryInputs,
         Future<void> Function(Transaction)? beforeLeaseLock,
-        Future<void> Function(Transaction)? beforeIntent,
+        Duration Function(int)? retryDelay,
         void Function()? onRefusal,
         Future<void> Function()? beforeRetryDeferral,
         void Function(String)? beforePatch,
@@ -213,7 +213,7 @@ void main() {
         afterLeaseForTest: afterLease,
         afterQueryInputsForTest: afterQueryInputs,
         beforeLeaseLockForTest: beforeLeaseLock,
-        beforeIntentWriteForTest: beforeIntent,
+        retryDelay: retryDelay,
         fanoutLimitForTest: cap,
         afterOutputRefusalForTest: onRefusal,
         beforeOutputDeferralRetryForTest: beforeRetryDeferral,
@@ -539,13 +539,45 @@ void main() {
         final endpoint = await _Endpoint.start((_) => _sample('5'));
         final snap = await publish([
           _rule('query', [_query('up')]),
+          _rule('failed', [_query('up{instance="{{labels.missing}}"}')]),
         ], target: endpoint.url);
-        final broken = worker(
-          endpoint,
-          beforeIntent: (_) async => throw StateError('fixture write failure'),
+        // Sequence updates survive rollback, unlike the rows the trigger sees.
+        addTearDown(
+          () => session.db.unsafeSimpleExecute('''
+          DROP TRIGGER IF EXISTS test_query_commit_failure ON raw_inbox;
+          DROP FUNCTION IF EXISTS test_query_commit_failure();
+          DROP SEQUENCE IF EXISTS test_query_commit_witness;
+        '''),
         );
+        await session.db.unsafeSimpleExecute(r'''
+          CREATE SEQUENCE test_query_commit_witness;
+          CREATE FUNCTION test_query_commit_failure() RETURNS trigger
+          LANGUAGE plpgsql AS $$
+          BEGIN
+            IF (SELECT count(*) FROM outbox) = 1 AND EXISTS (
+              SELECT FROM matcher_failure
+              WHERE rule_id='failed' AND failure_count=1
+            ) THEN
+              PERFORM nextval('test_query_commit_witness');
+            END IF;
+            RAISE EXCEPTION 'test rollback at raw completion';
+          END;
+          $$;
+          CREATE TRIGGER test_query_commit_failure
+            BEFORE UPDATE OF status ON raw_inbox
+            FOR EACH ROW WHEN (NEW.status='done')
+            EXECUTE FUNCTION test_query_commit_failure()
+        ''');
+        final broken = worker(endpoint, retryDelay: (_) => Duration.zero);
         await seedAndPin(broken, [_alert('rollback')]);
         expect(await broken.processOne(), isTrue);
+        expect(
+          (await session.db.unsafeQuery(
+            'SELECT is_called FROM test_query_commit_witness',
+          )).single[0],
+          isTrue,
+          reason: 'The commit must have inserted the intent and matcher count',
+        );
         expect(
           await _raw(session),
           allOf(
@@ -553,11 +585,43 @@ void main() {
             containsPair('status', 'pending'),
             containsPair('lease_token', null),
             containsPair('attempt_count', 1),
+            containsPair('outcome_json', null),
           ),
         );
         expect(await _events(session), isEmpty);
         expect(await support.count(session, 'outbox'), 0);
         expect(await support.count(session, 'observation_keys'), 0);
+        expect(await support.count(session, 'matcher_failure'), 0);
+        expect(await support.count(session, 'alerts'), 0);
+
+        await session.db.unsafeExecute(
+          'DROP TRIGGER test_query_commit_failure ON raw_inbox',
+        );
+        await publish([]);
+        expect(await worker(endpoint).processOne(), isTrue);
+        expect(
+          await _raw(session),
+          allOf(
+            containsPair('pin', snap.snapshotId),
+            containsPair('status', 'done'),
+            containsPair('attempt_count', 1),
+          ),
+        );
+        final event = (await _events(session)).single;
+        expect(event.labels['sample'], '5');
+        expect(
+          event.pipeline.enrichmentErrors.single.code,
+          'query_input_missing',
+        );
+        expect(await support.count(session, 'outbox'), 1);
+        expect(await support.count(session, 'observation_keys'), 1);
+        expect(
+          (await session.db.unsafeQuery(
+            'SELECT rule_id, failure_count FROM matcher_failure',
+          )).single.toList(),
+          ['failed', 1],
+        );
+        expect(endpoint.expressions, ['up', 'up']);
       });
 
       test('stopping_a_worker_with_an_expired_query_keeps_its_pin', () async {
@@ -840,6 +904,12 @@ void main() {
         )).where((event) => event.labels['alertname'] == 'target').single;
         expect(event.labels['large'], isNull);
         expect(event.labels['sample'], '10');
+        expect(
+          event.pipeline.enrichmentErrors.map(
+            (error) => (error.code, error.message),
+          ),
+          [('batch_bound', 'large')],
+        );
         expect(
           (await session.db.unsafeQuery(
             'SELECT rule_id, failure_count FROM matcher_failure',
