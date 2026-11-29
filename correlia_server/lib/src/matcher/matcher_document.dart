@@ -7,7 +7,12 @@ import 'query_template.dart';
 
 /// One ordered, immutable matcher rule.
 final class MatcherRule {
-  const MatcherRule._(this.id, this.condition, this.actions);
+  const MatcherRule._(
+    this.id,
+    this.condition,
+    this.actions,
+    this.queryInputActions,
+  );
 
   /// The unique opaque rule identifier used in failure records.
   final String id;
@@ -17,6 +22,9 @@ final class MatcherRule {
 
   /// The validated ordered patch operations.
   final List<MatcherAction> actions;
+
+  /// Positions of the query actions that read original event fields.
+  final List<int> queryInputActions;
 }
 
 /// The matcher part of an immutable ingest configuration.
@@ -197,6 +205,7 @@ final class MatcherDocument {
         () => MatcherCondition.parse(conditionJson),
       );
       final actions = <MatcherAction>[];
+      List<int>? queryInputActions;
       final encodedActions = <Map<String, Object?>>[];
       for (final (i, action) in _list(
         rule['actions'],
@@ -209,7 +218,10 @@ final class MatcherDocument {
           persisted,
           targets,
         );
-        if (decoded is MatcherQuery) hasQueries = true;
+        if (decoded case MatcherQuery(:final template)) {
+          hasQueries = true;
+          if (template.hasInputs) (queryInputActions ??= <int>[]).add(i);
+        }
         if (decoded case MatcherRoute(:final outputId)) {
           if (!outputs.contains(outputId)) {
             throw MatcherDocumentError(
@@ -228,7 +240,16 @@ final class MatcherDocument {
         encodedActions.add(encoded);
       }
       if (actions.isEmpty) _bad('$field.actions', 'empty');
-      buffer.add(MatcherRule._(id, condition, List.unmodifiable(actions)));
+      buffer.add(
+        MatcherRule._(
+          id,
+          condition,
+          List.unmodifiable(actions),
+          queryInputActions == null
+              ? const []
+              : List.unmodifiable(queryInputActions),
+        ),
+      );
       public.add(
         Map.unmodifiable({
           'id': id,

@@ -54,10 +54,30 @@ enum MatcherActionEffect {
 typedef MatcherActionObserver =
     void Function(int index, MatcherActionEffect effect, String? value);
 
+void _checkQueryInputs(
+  MatcherRule rule,
+  CanonicalEvent original,
+  void Function()? check, [
+  MatcherActionObserver? observe,
+]) {
+  final queryActions = rule.queryInputActions;
+  for (var i = 0; i < queryActions.length; i++) {
+    final index = queryActions[i];
+    check?.call();
+    final query = rule.actions[index] as MatcherQuery;
+    if (!query.template.inputsPresent(original)) {
+      const error = QueryError('query_input_missing');
+      observe?.call(index, MatcherActionEffect.failed, error.code);
+      throw error;
+    }
+  }
+}
+
 /// Stages and validates one rule's changes against the current event.
 ///
 /// A non-match yields `null`. Operands read [original] rather than changes
 /// from earlier rules. A thrown error discards the entire patch.
+/// A missing query input fails the rule before any action runs.
 ///
 /// A caller that wants the condition trace passes [onExplained]: the
 /// condition is then evaluated once by [MatcherCondition.explain] and its
@@ -78,6 +98,7 @@ Future<({CanonicalEvent event, Set<String> routes})?> applyMatcherRule(
   if (!await _matches(rule, original, regexTest, check, onExplained)) {
     return null;
   }
+  _checkQueryInputs(rule, original, check, onAction);
   final actions = rule.actions;
   List<_Selection>? values;
   var index = 0;

@@ -132,6 +132,7 @@ void main() {
       _rule('blocked', [
         _label('discard', 'yes'),
         {'type': 'route', 'output_id': _output},
+        _action('up'),
         _action('up{instance="{{labels.missing}}"}'),
       ]),
       _rule('next', [_label('keep', 'yes')]),
@@ -141,7 +142,10 @@ void main() {
       false,
       false,
       false,
+      false,
     ]);
+    expect(result.trace.first.actions[2].effect, 'not run');
+    expect(result.trace.first.actions[3].effect, 'failed: query_input_missing');
     expect(result.finalLabelMap['discard'], isNull);
     expect(result.finalLabelMap['keep'], 'yes');
     expect(result.addedRoutes, isEmpty);

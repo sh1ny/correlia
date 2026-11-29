@@ -81,6 +81,7 @@ final class MatcherStaging {
           data[offset] = _noMatch;
           continue;
         }
+        _checkQueryInputs(rule, original, _check);
         for (var index = 0; index < rule.actions.length; index++) {
           _check();
           final action = rule.actions[index];

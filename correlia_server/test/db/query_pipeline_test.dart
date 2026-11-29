@@ -642,6 +642,32 @@ void main() {
         expect((await _events(session)).single.labels['sample'], '9');
       });
 
+      test('missing_query_input_prevents_all_requests_from_the_rule', () async {
+        final endpoint = await _Endpoint.start((_) => _sample('9'));
+        await publish([
+          _rule('blocked', [
+            _label('discard', 'yes'),
+            _query('up'),
+            _query('up{instance="{{labels.missing}}"}'),
+          ]),
+          _rule('next', [_label('keep', 'yes')]),
+        ], target: endpoint.url);
+        final owner = worker(endpoint);
+        await seedAndPin(owner, [_alert('missing')]);
+        expect(await owner.processOne(), isTrue);
+
+        expect(endpoint.expressions, isEmpty);
+        final event = (await _events(session)).single;
+        expect(event.labels['discard'], isNull);
+        expect(event.labels['sample'], isNull);
+        expect(event.labels['keep'], 'yes');
+        expect(
+          event.pipeline.enrichmentErrors.single.code,
+          'query_input_missing',
+        );
+        expect(await support.count(session, 'outbox'), 1);
+      });
+
       test(
         'evaluation_cutoff_discards_only_incomplete_optional_work',
         () async {

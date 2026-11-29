@@ -23,6 +23,20 @@ final class MatcherQueryTemplate {
   final String source;
   final List<_Literal> _literals;
 
+  /// Whether [source] reads text from the event.
+  bool get hasInputs => _literals.isNotEmpty;
+
+  /// Checks for absent fields without rendering the query.
+  bool inputsPresent(CanonicalEvent original) {
+    for (var i = 0; i < _literals.length; i++) {
+      final fields = _literals[i].fields;
+      for (var j = 0; j < fields.length; j++) {
+        if (fields[j].read(original) == null) return false;
+      }
+    }
+    return true;
+  }
+
   /// Compiles placeholders without parsing the rest of the PromQL expression.
   static MatcherQueryTemplate parse(String expression) {
     var hole = expression.indexOf('{{');
