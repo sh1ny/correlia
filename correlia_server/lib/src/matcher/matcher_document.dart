@@ -2,6 +2,8 @@ import '../event/canonical_event.dart';
 import '../event/validation.dart';
 import 'matcher_condition.dart';
 import 'matcher_regex.dart';
+import 'query_client.dart';
+import 'query_template.dart';
 
 /// One ordered, immutable matcher rule.
 final class MatcherRule {
@@ -22,12 +24,14 @@ final class MatcherDocument {
   const MatcherDocument._(
     this.rules,
     this.snapshotJson,
-    this.outputIds, [
+    this.outputIds,
+    this.queryTargets,
+    this.hasQueries, [
     this.writesReservedKey,
   ]);
 
   /// A configuration without matcher rules.
-  static const empty = MatcherDocument._([], {}, {});
+  static const empty = MatcherDocument._([], {}, {}, {}, false);
 
   /// Rules evaluated in publication order.
   final List<MatcherRule> rules;
@@ -37,6 +41,15 @@ final class MatcherDocument {
 
   /// All routes that this matcher document can add.
   final Set<String> outputIds;
+
+  /// The approved destinations for query actions, including unused targets.
+  final Map<String, QueryTarget> queryTargets;
+
+  /// Whether any rule uses a target, independent of registry size.
+  final bool hasQueries;
+
+  /// Whether this document contributes any content to a snapshot.
+  bool get isEmpty => rules.isEmpty && queryTargets.isEmpty;
 
   /// The field path of the first non-`classify` write to [reservedNoiseKey].
   ///
@@ -49,19 +62,58 @@ final class MatcherDocument {
   final String? writesReservedKey;
 
   /// Validates an operator document against [outputs].
-  static MatcherDocument parse(Object? input, Set<String> outputs) =>
-      _read(input, outputs, persisted: false);
+  static MatcherDocument parse(
+    Object? input,
+    Set<String> outputs, {
+    String runMode = 'production',
+    String Function(String reference, String field)? bindQueryBearer,
+  }) => _read(
+    input,
+    outputs,
+    persisted: false,
+    runMode: runMode,
+    bindQueryBearer: bindQueryBearer,
+  );
+
+  /// Validates draft rules against only the active published destinations.
+  static MatcherDocument parseDraft(
+    Object? input,
+    Set<String> outputs,
+    Map<String, QueryTarget> activeTargets,
+  ) => _read(
+    input,
+    outputs,
+    persisted: false,
+    runMode: 'production',
+    activeTargets: activeTargets,
+  );
 
   /// Reads an encoded document from a pinned public snapshot.
-  static MatcherDocument fromSnapshot(Object? input, Set<String> outputs) =>
-      _read(input, outputs, persisted: true);
+  static MatcherDocument fromSnapshot(
+    Object? input,
+    Set<String> outputs, {
+    String runMode = 'production',
+  }) => _read(input, outputs, persisted: true, runMode: runMode);
 
   static MatcherDocument _read(
     Object? input,
     Set<String> outputs, {
     required bool persisted,
+    required String runMode,
+    String Function(String reference, String field)? bindQueryBearer,
+    Map<String, QueryTarget>? activeTargets,
   }) {
-    final root = _object(input, {'language', 'version', 'rules'}, 'matcher');
+    final hasRegistry =
+        input is Map<String, Object?> && input.containsKey('query_targets');
+    if (hasRegistry && activeTargets != null) {
+      _bad('matcher.query_targets', 'draft_target_registry');
+    }
+    final root = _object(input, {
+      'language',
+      'version',
+      'rules',
+      if (hasRegistry) 'query_targets',
+    }, 'matcher');
     if (root['language'] != 'matcher') _bad('matcher.language', 'language');
     if (root['version'] is! int || root['version'] != 1) {
       _bad('matcher.version', 'version');
@@ -82,12 +134,23 @@ final class MatcherDocument {
     }
 
     measure(root, 1);
+    final targets =
+        activeTargets ??
+        (hasRegistry
+            ? _readQueryTargets(
+                root['query_targets'],
+                runMode: runMode,
+                persisted: persisted,
+                bindQueryBearer: bindQueryBearer,
+              )
+            : const <String, QueryTarget>{});
     final rules = _list(root['rules'], 'matcher.rules');
-    if (rules.isEmpty) return empty;
+    if (rules.isEmpty && targets.isEmpty) return empty;
     final buffer = <MatcherRule>[];
     final public = <Map<String, Object?>>[];
     final ids = <String>{};
     final routes = <String>{};
+    var hasQueries = false;
     for (final (index, value) in rules.indexed) {
       final field = 'matcher.rules[$index]';
       final rule = _object(value, {'id', 'when', 'actions'}, field);
@@ -111,7 +174,13 @@ final class MatcherDocument {
         '$field.actions',
       ).indexed) {
         final actionField = '$field.actions[$i]';
-        final (decoded, encoded) = _parseAction(action, actionField, persisted);
+        final (decoded, encoded) = _parseAction(
+          action,
+          actionField,
+          persisted,
+          targets,
+        );
+        if (decoded is MatcherQuery) hasQueries = true;
         if (decoded case MatcherRoute(:final outputId)) {
           if (!outputs.contains(outputId)) {
             throw MatcherDocumentError(
@@ -145,8 +214,15 @@ final class MatcherDocument {
         'language': 'matcher',
         'version': 1,
         'rules': List<Map<String, Object?>>.unmodifiable(public),
+        if (hasRegistry && targets.isNotEmpty)
+          'query_targets': Map.unmodifiable({
+            for (final MapEntry(:key, :value) in targets.entries)
+              key: _queryTargetJson(value),
+          }),
       }),
       Set.unmodifiable(routes),
+      targets,
+      hasQueries,
       reserved,
     );
   }
@@ -229,6 +305,90 @@ List<Object?> _list(Object? input, String field) {
   return input;
 }
 
+Map<String, QueryTarget> _readQueryTargets(
+  Object? input, {
+  required String runMode,
+  required bool persisted,
+  required String Function(String, String)? bindQueryBearer,
+}) {
+  const registry = 'matcher.query_targets';
+  if (input is! Map<String, Object?>) _bad(registry, 'shape');
+  final targets = <String, QueryTarget>{};
+  for (final MapEntry(:key, :value) in input.entries) {
+    if (_identifier.firstMatch(key)?.end != key.length) {
+      _bad(registry, 'identifier');
+    }
+    final path = '$registry.$key';
+    if (value is! Map<String, Object?>) _bad(path, 'shape');
+    final withBearer = value.containsKey('bearer_ref');
+    final withHeader = value.containsKey('tenant_header');
+    _object(value, {
+      'url',
+      if (withBearer) ...{'bearer_ref', if (persisted) 'bearer_commitment'},
+      if (withHeader) 'tenant_header',
+    }, path);
+    final url = value['url'];
+    if (url is! String) _bad('$path.url', 'query_target_url');
+    QueryTenantHeader? header;
+    if (withHeader) {
+      final raw = value['tenant_header'];
+      if (raw is! Map<String, Object?> || raw.length != 1) {
+        _bad('$path.tenant_header', 'query_tenant_header');
+      }
+      final entry = raw.entries.single;
+      final text = entry.value;
+      if (text is! String) _bad('$path.tenant_header', 'query_tenant_header');
+      header = (name: entry.key.toLowerCase(), value: text);
+    }
+    QueryBearer? bearer;
+    if (withBearer) {
+      final ref = value['bearer_ref'];
+      final field = '$path.bearer_ref';
+      if (ref is! String ||
+          _queryReference.firstMatch(ref)?.end != ref.length) {
+        _bad(field, 'reference');
+      }
+      final commitment = persisted
+          ? value['bearer_commitment']
+          : bindQueryBearer?.call(ref, field);
+      if (commitment is! String ||
+          _keyedCommitment.firstMatch(commitment)?.end != commitment.length) {
+        _bad(field, 'query_bearer_commitment');
+      }
+      bearer = (reference: ref, commitment: commitment);
+    }
+    try {
+      targets[key] = QueryTarget(
+        url,
+        runMode: runMode,
+        bearer: bearer,
+        tenantHeader: header,
+      );
+    } on QueryError catch (error) {
+      final field = switch (error.code) {
+        'query_tenant_header' => 'tenant_header',
+        'query_bearer_https' => 'bearer_ref',
+        _ => 'url',
+      };
+      _bad('$path.$field', error.code);
+    }
+  }
+  return Map.unmodifiable(targets);
+}
+
+final _queryReference = RegExp(r'^[A-Za-z0-9_.-]{1,128}$');
+final _keyedCommitment = RegExp(r'^hmac-sha256:[0-9a-f]{64}$');
+
+Map<String, Object?> _queryTargetJson(QueryTarget target) => Map.unmodifiable({
+  'url': target.uri.toString(),
+  if (target.bearer case (:final reference, :final commitment)) ...{
+    'bearer_ref': reference,
+    'bearer_commitment': commitment,
+  },
+  if (target.tenantHeader case (:final name, :final value))
+    'tenant_header': Map.unmodifiable({name: value}),
+});
+
 Object? _conditionText(
   Object? value,
   String Function(String) transform,
@@ -299,6 +459,23 @@ final class MatcherExtract extends MatcherAction {
   final String key;
 }
 
+/// Writes one finite instant-query sample to a label.
+final class MatcherQuery extends MatcherAction {
+  const MatcherQuery(this.target, this.template, this.key, this.timeout);
+
+  /// The immutable destination and optional credential binding.
+  final QueryTarget target;
+
+  /// The compiled expression, rendered from the original normalized event.
+  final MatcherQueryTemplate template;
+
+  /// The destination label key.
+  final String key;
+
+  /// The action's individual deadline, within the phase budget.
+  final Duration timeout;
+}
+
 /// Writes site and environment labels for matching host names or addresses.
 final class MatcherLocation extends MatcherAction {
   const MatcherLocation(this.field, this.entries);
@@ -324,6 +501,7 @@ final class MatcherLocationEntry {
   Object? input,
   String field,
   bool persisted,
+  Map<String, QueryTarget> targets,
 ) {
   if (input is! Map<String, Object?> || input['type'] is! String) {
     _bad(field, 'shape');
@@ -433,6 +611,39 @@ final class MatcherLocationEntry {
         _bad('$field.group', 'group');
       }
       result = MatcherExtract(source, pattern, group, labelKey());
+    case 'query':
+      final hasTimeout = input.containsKey('timeout_ms');
+      _object(input, {
+        'type',
+        'target',
+        'expr',
+        'key',
+        if (hasTimeout) 'timeout_ms',
+      }, field);
+      final target = targets[input['target']];
+      if (target == null) _bad('$field.target', 'unknown_query_target');
+      final key = labelKey();
+      if (key == reservedNoiseKey) _bad('$field.key', reservedKeyCode);
+      final ms = hasTimeout
+          ? input['timeout_ms']
+          : defaultQueryDeadline.inMilliseconds;
+      if (ms is! int || ms < 1 || ms > maxQueryDeadline.inMilliseconds) {
+        _bad('$field.timeout_ms', 'query_timeout_config');
+      }
+      if (ms == defaultQueryDeadline.inMilliseconds)
+        encoded.remove('timeout_ms');
+      final expression = text('expr', max: queryFormByteLimit);
+      if (expression.isEmpty) _bad('$field.expr', 'query_template_empty');
+      try {
+        result = MatcherQuery(
+          target,
+          MatcherQueryTemplate.parse(expression),
+          key,
+          Duration(milliseconds: ms),
+        );
+      } on QueryTemplateError catch (error) {
+        _bad('$field.expr', error.code);
+      }
     case 'location':
       _object(input, {'type', 'field', 'entries'}, field);
       final source = _checked(

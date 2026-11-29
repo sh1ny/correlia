@@ -9,18 +9,18 @@
 | matcher-rules → Versioned instant-query targets | Refuse an unsafe destination | `correlia_server/test/db/query_publication_test.dart` | `unsafe_query_destinations_are_refused` | red |
 | matcher-rules → PromQL substitution uses original event text | Substitution preserves label selection | `correlia_server/test/unit/matcher/query_template_test.dart` | `substitution_keeps_one_exact_operand` | green |
 | matcher-rules → PromQL substitution uses original event text | Unsafe or missing template inputs | `correlia_server/test/unit/matcher/query_template_test.dart` | `unsafe_template_rejected_and_missing_value_cannot_render` | green |
-| matcher-rules → Instant queries contribute one label atomically | Scalar and single float sample stage a label | `correlia_server/test/unit/simulator/query_simulation_test.dart` | `one_numeric_value_is_a_matcher_label_in_order` | red |
+| matcher-rules → Instant queries contribute one label atomically | Scalar and single float sample stage a label | `correlia_server/test/unit/simulator/query_simulation_test.dart` | `one_numeric_value_is_a_matcher_label_in_order` | green |
 | matcher-rules → Instant queries contribute one label atomically | Evaluation time uses receipt, not source or upstream sample time | `correlia_server/test/unit/matcher/query_client_test.dart` | `query_uses_observed_time_clamped_to_one_phase_start` | green |
-| matcher-rules → Instant queries contribute one label atomically | Empty vector does not erase a label | `correlia_server/test/unit/simulator/query_simulation_test.dart` | `empty_result_leaves_label_and_trace_is_sanitized` | red |
-| matcher-rules → Instant queries contribute one label atomically | Failed query leaves no effect from its rule | `correlia_server/test/unit/simulator/query_simulation_test.dart` | `failed_query_discards_the_whole_rule_and_does_not_follow_redirects` | red |
-| matcher-rules → Instant queries contribute one label atomically | An overlong finite sample fails before staging | `correlia_server/test/unit/simulator/query_simulation_test.dart` | `large_finite_value_fails_without_exposing_sample` | red |
+| matcher-rules → Instant queries contribute one label atomically | Empty vector does not erase a label | `correlia_server/test/unit/simulator/query_simulation_test.dart` | `empty_result_leaves_label_and_trace_is_sanitized` | green |
+| matcher-rules → Instant queries contribute one label atomically | Failed query leaves no effect from its rule | `correlia_server/test/unit/simulator/query_simulation_test.dart` | `failed_query_discards_the_whole_rule_and_does_not_follow_redirects` | green |
+| matcher-rules → Instant queries contribute one label atomically | An overlong finite sample fails before staging | `correlia_server/test/unit/simulator/query_simulation_test.dart` | `large_finite_value_fails_without_exposing_sample` | green |
 | matcher-rules → Query work is bounded | Query and row budgets are independent | `correlia_server/test/unit/matcher/query_client_test.dart` | `request_cutoff_and_shared_phase_limits` | green |
 | matcher-rules → Query work is bounded | Oversized request or response does not stage a patch | `correlia_server/test/unit/matcher/query_client_test.dart` | `wire_limits_abort_before_an_oversized_result_can_apply` | green |
 | matcher-rules → Query work is bounded | Slow DNS across simulations and workers | `correlia_server/test/unit/matcher/query_client_test.dart` | `expired_dns_keeps_its_shared_slot_until_completion` | green |
 | rule-simulator → Simulated queries use only published targets | Draft and pipeline use the same action | `correlia_server/test/db/query_pipeline_test.dart` | `published_query_and_draft_agree_without_simulation_writes` | red |
 | rule-simulator → Simulated queries use only published targets | Reject a draft target override | `correlia_server/test/db/query_publication_test.dart` | `draft_cannot_declare_or_choose_an_unknown_target` | red |
-| rule-simulator → Simulated queries use only published targets | Empty or failed query in a simulation | `correlia_server/test/unit/simulator/query_simulation_test.dart` | `empty_result_leaves_label_and_trace_is_sanitized` | red |
-| rule-simulator → Simulated queries use only published targets | Query phase ends before the simulator matcher cutoff | `correlia_server/test/unit/simulator/query_simulation_test.dart` | `local_rule_still_runs_after_query_phase_deadline` | red |
+| rule-simulator → Simulated queries use only published targets | Empty or failed query in a simulation | `correlia_server/test/unit/simulator/query_simulation_test.dart` | `empty_result_leaves_label_and_trace_is_sanitized` | green |
+| rule-simulator → Simulated queries use only published targets | Query phase ends before the simulator matcher cutoff | `correlia_server/test/unit/simulator/query_simulation_test.dart` | `local_rule_still_runs_after_query_phase_deadline` | green |
 | durable-pipeline → Fenced matcher evaluation outside processing transactions | No processing locks during a query | `correlia_server/test/db/query_pipeline_test.dart` | `active_query_releases_the_processing_transaction` | red |
 | durable-pipeline → Fenced matcher evaluation outside processing transactions | Expired lease takeover fences every old outcome | `correlia_server/test/db/query_pipeline_test.dart` | `takeover_fences_commit_error_and_deferral` | red |
 | durable-pipeline → Fenced matcher evaluation outside processing transactions | A writer waiting for the raw lock cannot cross lease expiry | `correlia_server/test/db/query_pipeline_test.dart` | `post_lock_lease_expiry_fences_a_waiting_writer` | red |
@@ -30,8 +30,8 @@
 | durable-pipeline → Only retained staged patches use fanout capacity | A losing candidate cannot starve a retained event | `correlia_server/test/db/query_pipeline_test.dart` | `observation_and_quarantine_losers_spend_no_fanout` | red |
 | durable-pipeline → Only retained staged patches use fanout capacity | A rejected large patch leaves room for a smaller one | `correlia_server/test/db/query_pipeline_test.dart` | `oversized_patch_does_not_charge_the_following_patch` | red |
 | secret-store → Query bearer material stays keyed and private | Query secret survives restart and publication changes | `correlia_server/test/db/query_publication_test.dart` | `restart_and_rotation_preserve_pinned_bearer` | red |
-| secret-store → Query bearer material stays keyed and private | Decoded credential echo is never staged | `correlia_server/test/unit/simulator/query_simulation_test.dart` | `escaped_echo_fails_before_label_or_trace` | red |
-| secret-store → Query bearer material stays keyed and private | Unused response fields are not echoed | `correlia_server/test/unit/simulator/query_simulation_test.dart` | `unused_echo_is_not_copied_or_counted` | red |
+| secret-store → Query bearer material stays keyed and private | Decoded credential echo is never staged | `correlia_server/test/unit/simulator/query_simulation_test.dart` | `escaped_echo_fails_before_label_or_trace` | green |
+| secret-store → Query bearer material stays keyed and private | Unused response fields are not echoed | `correlia_server/test/unit/simulator/query_simulation_test.dart` | `unused_echo_is_not_copied_or_counted` | green |
 | secret-store → Query bearers join the historical reuse inventory | Distinct keyed bearer activates | `correlia_server/test/db/query_publication_test.dart` | `distinct_bearer_publishes_a_keyed_reuse_digest` | red |
 | secret-store → Query bearers join the historical reuse inventory | Historical bare commitment prevents bearer reuse | `correlia_server/test/db/query_publication_test.dart` | `historical_bare_digest_blocks_query_bearer` | red |
 | secret-store → Query bearers join the historical reuse inventory | Removed bearer still prevents a bare commitment | `correlia_server/test/db/query_publication_test.dart` | `removed_query_bearer_blocks_new_bare_digest` | red |
@@ -55,8 +55,8 @@
 
 ## 3. Evaluate query actions and trace results
 
-- [ ] 3.1 Start `query_simulation_test.dart` red for whole-rule staging, exact result spelling and write order, empty vectors, numeric label bounds, credential echoes and independent cutoffs.
-- [ ] 3.2 Parse query actions against typed targets. Split async evaluation and synchronous patch application. Add bounded staging for leased rows and preserve the local path and simulator traces. Run `query_simulation_test.dart` and the affected matcher and simulator unit files. Turn the simulation rows covered by the unit file green.
+- [x] 3.1 Start `query_simulation_test.dart` red for whole-rule staging, exact result spelling and write order, empty vectors, numeric label bounds, credential echoes and independent cutoffs.
+- [x] 3.2 Parse query actions against typed targets. Split async evaluation and synchronous patch application. Add bounded staging for leased rows and preserve the local path and simulator traces. Run `query_simulation_test.dart` and the affected matcher and simulator unit files. Turn the simulation rows covered by the unit file green.
 
 ## 4. Publish targets and fence query bearer history
 

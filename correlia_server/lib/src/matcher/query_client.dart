@@ -279,7 +279,8 @@ final class MatcherQueryClient {
       final client = operation.client = HttpClient(context: _securityContext)
         ..findProxy = ((_) => 'DIRECT')
         ..autoUncompress = false
-        ..connectionFactory = (_, _, _) => operation.connect(address, uri.port);
+        ..connectionFactory = (_, _, _) =>
+            operation.connect(address, uri, _securityContext);
       final request = await client.postUrl(uri);
       operation.check();
       final left = operation.remaining().inMilliseconds.clamp(
@@ -436,10 +437,24 @@ final class _Operation {
 
   Future<ConnectionTask<Socket>> connect(
     InternetAddress address,
-    int port,
+    Uri uri,
+    SecurityContext? context,
   ) async {
     check();
-    final socket = await Socket.startConnect(address, port);
+    // HttpClient expects the factory to return an already-secure socket for
+    // HTTPS. The DNS result retains the lookup host for SNI and verification
+    // without resolving again. Never verify a substituted address name.
+    final ConnectionTask<Socket> socket;
+    if (uri.scheme == 'https') {
+      if (address.host != uri.host) throw const QueryError('query_dns');
+      socket = await SecureSocket.startConnect(
+        address,
+        uri.port,
+        context: context,
+      );
+    } else {
+      socket = await Socket.startConnect(address, uri.port);
+    }
     if (_error != null || remaining() <= Duration.zero) {
       socket.cancel();
       // A connection that completed before cancellation may already own a socket.

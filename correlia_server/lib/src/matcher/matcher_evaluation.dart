@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -8,6 +9,9 @@ import '../event_generated/correlia/event/v1/event_bounds.dart';
 import 'matcher_condition.dart';
 import 'matcher_document.dart';
 import 'matcher_regex_worker.dart';
+import 'query_client.dart';
+
+part 'matcher_staging.dart';
 
 /// A capture operation implemented by the cancellable regex worker.
 typedef MatcherCapture =
@@ -29,6 +33,9 @@ enum MatcherActionEffect {
 
   /// A `map_severity` action had no mapping for the event's severity.
   noMapping,
+
+  /// An instant query returned no sample.
+  noQueryData,
 
   /// The action failed, which discards the whole rule's patch. The observed
   /// value is the failure code when there is one.
@@ -64,25 +71,154 @@ Future<({CanonicalEvent event, Set<String> routes})?> applyMatcherRule(
   MatcherRegexTest? regexTest,
   required MatcherCapture capture,
   void Function()? check,
+  MatcherQueryPhase? queryPhase,
   void Function(ConditionExplanation explanation)? onExplained,
   MatcherActionObserver? onAction,
 }) async {
+  if (!await _matches(rule, original, regexTest, check, onExplained))
+    return null;
+  final actions = rule.actions;
+  List<_Selection>? values;
+  var index = 0;
+  var awaitingAction = false;
+  _Selection selected(int index, MatcherAction _) => values?[index] ?? _none;
+  try {
+    for (; index < actions.length; index++) {
+      check?.call();
+      final operation = _select(actions[index], original, capture, queryPhase);
+      final _Selection value;
+      if (operation is Future<_Selection>) {
+        awaitingAction = true;
+        value = await operation;
+        check?.call();
+        awaitingAction = false;
+      } else {
+        value = operation;
+      }
+      if (value != _none) {
+        (values ??= List<_Selection>.filled(actions.length, _none))[index] =
+            value;
+      }
+      check?.call();
+    }
+  } catch (error) {
+    if (onAction != null) {
+      _assemble(rule, current, selected, index, onAction, validate: false);
+      if (awaitingAction) {
+        onAction(index, MatcherActionEffect.failed, _failureCode(error));
+      }
+    }
+    rethrow;
+  }
+  final patch = _assemble(rule, current, selected, actions.length, onAction);
   check?.call();
-  final bool matched;
+  return patch;
+}
+
+Future<bool> _matches(
+  MatcherRule rule,
+  CanonicalEvent original,
+  MatcherRegexTest? regexTest,
+  void Function()? check, [
+  void Function(ConditionExplanation)? onExplained,
+]) async {
+  check?.call();
+  final bool result;
   if (onExplained == null) {
-    matched = await rule.condition.matches(original, regexTest: regexTest);
+    result = await rule.condition.matches(original, regexTest: regexTest);
   } else {
     final explanation = await rule.condition.explain(
       original,
       regexTest: regexTest,
     );
     onExplained(explanation);
-    matched =
+    result =
         explanation.matched ??
         (throw MatcherRegexUnavailable(explanation.failureCode!));
   }
   check?.call();
-  if (!matched) return null;
+  return result;
+}
+
+// Zero selects no value; -1 means a capture/lookup input was missing.
+// A positive code either selects an entry or carries a computed text value.
+typedef _Selection = ({int code, String? value, String? input});
+const _none = (code: 0, value: null, input: null);
+const _missing = (code: -1, value: null, input: null);
+
+String? _failureCode(Object error) => switch (error) {
+  MatcherRegexUnavailable(:final code) ||
+  QueryError(:final code) ||
+  EventValidationError(:final code) => code,
+  _ => null,
+};
+
+FutureOr<_Selection> _select(
+  MatcherAction action,
+  CanonicalEvent original,
+  MatcherCapture capture,
+  MatcherQueryPhase? queryPhase,
+) {
+  switch (action) {
+    case MatcherSeverity(:final values):
+      final severity = values[original.severity];
+      return severity == null
+          ? _none
+          : (code: severity.index + 1, value: null, input: null);
+    case MatcherExtract(:final field, :final pattern, :final group):
+      final input = field.read(original);
+      if (input == null) return _missing;
+      return _captureValue(capture, pattern.dartPattern, input, group);
+    case MatcherLocation(:final field, :final entries):
+      final input = field.read(original);
+      if (input == null) return _missing;
+      for (var i = 0; i < entries.length; i++) {
+        final entry = entries[i];
+        if (entry.hostname == input || entry.network?.contains(input) == true) {
+          return (code: i + 1, value: null, input: null);
+        }
+      }
+      return _none;
+    case MatcherQuery():
+      return _queryValue(action, original, queryPhase);
+    case MatcherLabel() || MatcherClassify() || MatcherRoute() || MatcherLink():
+      return _none;
+  }
+}
+
+Future<_Selection> _captureValue(
+  MatcherCapture capture,
+  String pattern,
+  String input,
+  int group,
+) async {
+  final value = await capture(pattern, input, group);
+  return value == null ? _none : (code: 1, value: value, input: input);
+}
+
+Future<_Selection> _queryValue(
+  MatcherQuery action,
+  CanonicalEvent original,
+  MatcherQueryPhase? phase,
+) async {
+  if (phase == null) throw const QueryError('query_unavailable');
+  final value = await phase.evaluate(
+    action.target,
+    action.template,
+    original,
+    timeout: action.timeout,
+  );
+  return value == null ? _none : (code: 1, value: value, input: null);
+}
+
+({CanonicalEvent event, Set<String> routes}) _assemble(
+  MatcherRule rule,
+  CanonicalEvent current,
+  _Selection Function(int index, MatcherAction action) selected,
+  int actionCount,
+  MatcherActionObserver? onAction, {
+  bool validate = true,
+}) {
   final labels = <String, String>{};
   // The `extract` action that wrote each label still holding its capture, so
   // a capture the patch validation rejects is reported against its action.
@@ -157,126 +293,99 @@ Future<({CanonicalEvent event, Set<String> routes})?> applyMatcherRule(
   final links = <EventLink>[];
   final routes = <String>{};
   EventSeverity? severity;
-  try {
-    for (final (index, action) in rule.actions.indexed) {
-      check?.call();
-      switch (action) {
-        case MatcherLabel(:final key, :final value):
+  for (var index = 0; index < actionCount; index++) {
+    final action = rule.actions[index];
+    final selectedValue = selected(index, action);
+    switch (action) {
+      case MatcherLabel(:final key, :final value):
+        put(index, key, value);
+        extracted?.remove(key);
+        if (onAction != null) recordWrite(index, [key]);
+        onAction?.call(index, MatcherActionEffect.staged, null);
+      case MatcherClassify(:final value):
+        put(index, reservedNoiseKey, value.name);
+        extracted?.remove(reservedNoiseKey);
+        if (onAction != null) recordWrite(index, [reservedNoiseKey]);
+        onAction?.call(index, MatcherActionEffect.staged, null);
+      case MatcherRoute(:final outputId):
+        routes.add(outputId);
+        onAction?.call(index, MatcherActionEffect.staged, null);
+      case MatcherSeverity():
+        final mapped = selectedValue.code == 0
+            ? null
+            : EventSeverity.values[selectedValue.code - 1];
+        severity = mapped ?? severity;
+        if (mapped != null) {
+          severityWrites?.add(index);
+          reported?[index] = mapped.name;
+        }
+        onAction?.call(
+          index,
+          mapped == null
+              ? MatcherActionEffect.noMapping
+              : MatcherActionEffect.staged,
+          mapped?.name,
+        );
+      case MatcherLink(:final link):
+        links.add(link);
+        linkWriters?.add(index);
+        onAction?.call(index, MatcherActionEffect.staged, null);
+      case MatcherExtract(:final key) || MatcherQuery(:final key):
+        final value = selectedValue.value;
+        if (value != null) {
           put(index, key, value);
-          extracted?.remove(key);
-          if (onAction != null) recordWrite(index, [key]);
-          onAction?.call(index, MatcherActionEffect.staged, null);
-        case MatcherClassify(:final value):
-          put(index, reservedNoiseKey, value.name);
-          extracted?.remove(reservedNoiseKey);
-          if (onAction != null) recordWrite(index, [reservedNoiseKey]);
-          onAction?.call(index, MatcherActionEffect.staged, null);
-        case MatcherRoute(:final outputId):
-          routes.add(outputId);
-          onAction?.call(index, MatcherActionEffect.staged, null);
-        case MatcherSeverity(:final values):
-          final mapped = values[original.severity];
-          severity = mapped ?? severity;
-          if (mapped != null) {
-            severityWrites?.add(index);
-            reported?[index] = mapped.name;
-          }
+          extracted?[key] = index;
+          if (onAction != null) recordWrite(index, [key], value);
+        }
+        onAction?.call(
+          index,
+          switch ((action, selectedValue.code)) {
+            (_, > 0) => MatcherActionEffect.staged,
+            (MatcherQuery(), _) => MatcherActionEffect.noQueryData,
+            (_, -1) => MatcherActionEffect.noInput,
+            _ => MatcherActionEffect.noCapture,
+          },
+          value,
+        );
+      case MatcherLocation(:final entries):
+        if (selectedValue.code <= 0) {
           onAction?.call(
             index,
-            mapped == null
-                ? MatcherActionEffect.noMapping
-                : MatcherActionEffect.staged,
-            mapped?.name,
+            selectedValue.code < 0
+                ? MatcherActionEffect.noInput
+                : MatcherActionEffect.noEntry,
+            null,
           );
-        case MatcherLink(:final link):
-          links.add(link);
-          linkWriters?.add(index);
-          onAction?.call(index, MatcherActionEffect.staged, null);
-        case MatcherExtract(
-          :final field,
-          :final pattern,
-          :final key,
-          :final group,
-        ):
-          final input = field.read(original);
-          if (input == null) {
-            onAction?.call(index, MatcherActionEffect.noInput, null);
-            continue;
-          }
-          final String? value;
-          try {
-            value = await capture(pattern.dartPattern, input, group);
-            check?.call();
-          } catch (error) {
-            onAction?.call(
-              index,
-              MatcherActionEffect.failed,
-              error is MatcherRegexUnavailable ? error.code : null,
-            );
-            rethrow;
-          }
-          if (value != null) {
-            put(index, key, value);
-            extracted?[key] = index;
-            if (onAction != null) recordWrite(index, [key], value);
-          }
-          onAction?.call(
-            index,
-            value == null
-                ? MatcherActionEffect.noCapture
-                : MatcherActionEffect.staged,
-            value,
-          );
-        case MatcherLocation(:final field, :final entries):
-          final input = field.read(original);
-          if (input == null) {
-            onAction?.call(index, MatcherActionEffect.noInput, null);
-            continue;
-          }
-          var found = false;
-          final written = onAction == null ? null : <(String, String)>[];
-          for (final entry in entries) {
-            if (entry.hostname == input ||
-                entry.network?.contains(input) == true) {
-              if (entry.site case final site?) {
-                put(index, 'site', site);
-                extracted?.remove('site');
-                written?.add(('site', 'site=${_traceValue(site)}'));
-              }
-              if (entry.environment case final environment?) {
-                put(index, 'environment', environment);
-                extracted?.remove('environment');
-                written?.add((
-                  'environment',
-                  'environment=${_traceValue(environment)}',
-                ));
-              }
-              found = true;
-              break;
-            }
-          }
-          final text = written?.map((label) => label.$2).join(', ');
-          if (found && written != null) {
-            recordWrite(index, [for (final (key, _) in written) key], text);
-            staged?[index] = written;
-          }
-          // The observed value names the labels the entry staged.
-          onAction?.call(
-            index,
-            found ? MatcherActionEffect.staged : MatcherActionEffect.noEntry,
-            found ? text : null,
-          );
-      }
-      check?.call();
+          continue;
+        }
+        final entry = entries[selectedValue.code - 1];
+        final written = onAction == null ? null : <(String, String)>[];
+        if (entry.site case final site?) {
+          put(index, 'site', site);
+          extracted?.remove('site');
+          written?.add(('site', 'site=${_traceValue(site)}'));
+        }
+        if (entry.environment case final environment?) {
+          put(index, 'environment', environment);
+          extracted?.remove('environment');
+          written?.add((
+            'environment',
+            'environment=${_traceValue(environment)}',
+          ));
+        }
+        final text = written?.map((label) => label.$2).join(', ');
+        if (written != null) {
+          recordWrite(index, [for (final (key, _) in written) key], text);
+          staged?[index] = written;
+        }
+        onAction?.call(index, MatcherActionEffect.staged, text);
     }
-  } catch (_) {
-    reportOverwrites();
-    rethrow;
   }
   reportOverwrites();
-  if (labels.isEmpty &&
-      links.isEmpty &&
-      (severity == null || severity == current.severity)) {
+  if (!validate ||
+      (labels.isEmpty &&
+          links.isEmpty &&
+          (severity == null || severity == current.severity))) {
     return (event: current, routes: routes);
   }
   final projection = current.toJson();
@@ -336,7 +445,6 @@ Future<({CanonicalEvent event, Set<String> routes})?> applyMatcherRule(
     }
     rethrow;
   }
-  check?.call();
   return (event: event, routes: routes);
 }
 
@@ -403,13 +511,26 @@ CanonicalEvent withMatcherDiagnostics(
 final class MatcherBatch {
   MatcherBatch(
     this._document,
-    this._regex,
+    MatcherRegexRow regex,
     this._optionalRemaining, {
     required int availableBytes,
-  }) : _available = availableBytes;
+  }) : _regex = regex,
+       _staging = null,
+       _available = availableBytes;
+
+  /// Applies previously evaluated effects with the commit's optional budget.
+  MatcherBatch.staged(
+    MatcherStaging staging,
+    this._optionalRemaining, {
+    required int availableBytes,
+  }) : _document = staging._document,
+       _regex = null,
+       _staging = staging,
+       _available = availableBytes;
 
   final MatcherDocument _document;
-  final MatcherRegexRow _regex;
+  final MatcherRegexRow? _regex;
+  final MatcherStaging? _staging;
   final Duration Function() _optionalRemaining;
   int _available;
   bool _stopped = false;
@@ -417,7 +538,7 @@ final class MatcherBatch {
   /// Failure counts for committed retained events, keyed by rule ID.
   final failures = <String, int>{};
 
-  /// Number of rule evaluations left unattempted at the shared cutoff.
+  /// Rules left unattempted during evaluation or unapplied at commit cutoff.
   int unattempted = 0;
 
   void _check() {
@@ -429,9 +550,14 @@ final class MatcherBatch {
     CanonicalEvent original,
     Uint8List baseline,
     Set<String> baseRoutes,
-    bool deliverable,
-  ) async {
+    bool deliverable, {
+    int? stagedPosition,
+  }) async {
     final rules = _document.rules;
+    final staging = _staging;
+    if (staging != null && stagedPosition == null) {
+      throw StateError('Staged matcher candidate position is required');
+    }
     if (_stopped) {
       unattempted += rules.length;
       return (payload: baseline, routes: const <String>{});
@@ -457,14 +583,30 @@ final class MatcherBatch {
       }
       final rule = rules[i];
       try {
-        final patch = await applyMatcherRule(
-          rule,
-          original: original,
-          current: event,
-          regexTest: _regex.matches,
-          capture: _regex.capture,
-          check: _check,
-        );
+        final ({CanonicalEvent event, Set<String> routes})? patch;
+        if (staging == null) {
+          final regex = _regex!;
+          patch = await applyMatcherRule(
+            rule,
+            original: original,
+            current: event,
+            regexTest: regex.matches,
+            capture: regex.capture,
+            check: _check,
+          );
+        } else {
+          final status = staging._status(stagedPosition!, i);
+          if (status == _unstaged) {
+            unattempted += rules.length - i;
+            break;
+          }
+          if (status == _noMatch) continue;
+          if (status >= _firstFailure) {
+            fail(rule.id, staging._error(status));
+            continue;
+          }
+          patch = staging._apply(stagedPosition, i, original, event);
+        }
         if (patch == null) continue;
         final bytes = identical(patch.event, event)
             ? payload
