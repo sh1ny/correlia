@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:serverpod/serverpod.dart';
 
+import '../matcher/query_client.dart';
 import '../secrets/key_file.dart';
 import '../secrets/secret_store.dart';
 import '../runtime/process_options.dart';
@@ -29,6 +30,11 @@ final class IngestStartup extends Subsystem {
 
   /// The process-local resolver shared by runtime consumers.
   SecretResolver? resolver;
+
+  static final _queries = Expando<MatcherQueryClient>();
+
+  /// The running server's query client, shared by pipeline and simulator.
+  static MatcherQueryClient? queryClientFor(Serverpod pod) => _queries[pod];
 
   /// The encrypted store used inside operator replay transactions.
   SecretStore? secretStore;
@@ -97,10 +103,13 @@ final class IngestStartup extends Subsystem {
           for (final source in input.sources)
             for (final credential in source.credentials) credential.reference,
           for (final output in input.outputs) ...output.commitments.keys,
+          for (final target in input.matcher.queryTargets.values)
+            if (target.bearer?.reference case final reference?) reference,
         ]);
       }
       bootstrap = input?.withoutImport();
       secretStore = store;
+      _queries[pod] = MatcherQueryClient(resolveBearer: resolver?.resolve);
       ready = true;
     } finally {
       await session.close();
@@ -111,6 +120,9 @@ final class IngestStartup extends Subsystem {
   Future<void> stop() async {
     ready = false;
     secretStore = null;
+    _queries[pod]?.close();
+    _queries[pod] = null;
+    resolver = null;
   }
 }
 

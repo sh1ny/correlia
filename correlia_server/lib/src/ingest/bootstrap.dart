@@ -11,6 +11,7 @@ import '../event/canonical_event.dart';
 import '../event/validation.dart';
 import '../event_generated/correlia/event/v1/event_bounds.dart';
 import '../matcher/matcher_document.dart';
+import '../matcher/query_client.dart';
 import 'operator_destination.dart';
 
 part 'generic_mapping.dart';
@@ -220,7 +221,7 @@ final class IngestBootstrap {
     'outputs': outputs.map((output) => output.toJson()).toList(),
     if (mappings.isNotEmpty)
       'mappings': [for (final mapping in mappings.values) mapping.toJson()],
-    if (matcher.rules.isNotEmpty) 'matcher': _canonical(matcher.snapshotJson),
+    if (!matcher.isEmpty) 'matcher': _canonical(matcher.snapshotJson),
     if (pipelinePolicy.snapshotJson() case final policy when policy.isNotEmpty)
       'pipeline_operations': policy,
   });
@@ -243,13 +244,13 @@ final class IngestBootstrap {
       pluginCommitment: pluginCommitment,
       clock: clock,
     );
-    parsed.validateStreamImportEncoding(secretInput);
+    parsed.validateKeyedImportEncoding(secretInput);
     return parsed;
   }
 
-  /// Requires byte-object syntax for stream material supplied by this import.
+  /// Requires byte-object syntax for stream and query bearer imports.
   /// References absent from the import have already been resolved from storage.
-  void validateStreamImportEncoding(Object? secretInput) {
+  void validateKeyedImportEncoding(Object? secretInput) {
     final imports = _map(secretInput, 'secrets', r'$');
     for (final source in sources) {
       if (source.stream case final stream?) {
@@ -257,6 +258,12 @@ final class IngestBootstrap {
             imports[stream.caRef] is String) {
           _bad('secrets', 'value', 'credential_encoding');
         }
+      }
+    }
+    for (final target in matcher.queryTargets.values) {
+      if (target.bearer?.reference case final reference?
+          when imports[reference] is String) {
+        _bad('secrets', 'value', 'credential_encoding');
       }
     }
   }
@@ -413,7 +420,24 @@ final class IngestBootstrap {
       sources.sort((a, b) => a.id.compareTo(b.id));
       outputs.sort((a, b) => a.id.compareTo(b.id));
       final matcher = root.containsKey('matcher')
-          ? MatcherDocument.parse(root['matcher'], outputIds)
+          ? MatcherDocument.parse(
+              root['matcher'],
+              outputIds,
+              runMode: runMode,
+              bindQueryBearer: (reference, field) {
+                final bytes = secrets[reference];
+                if (bytes == null) _bad('config', field, 'missing_secret');
+                if (pluginCommitment == null) {
+                  _bad('config', field, 'commitment_scheme');
+                }
+                try {
+                  decodeQueryBearer(bytes);
+                } on QueryError catch (error) {
+                  _bad('secrets', 'value', error.code);
+                }
+                return pluginCommitment(reference, bytes);
+              },
+            )
           : MatcherDocument.empty;
       final policy = root.containsKey('pipeline_operations')
           ? PipelinePolicy._parse(root['pipeline_operations'], outputIds)
@@ -484,6 +508,7 @@ final class IngestBootstrap {
           yield* refs.values.whereType<String>().where(_reference.hasMatch);
       }
     }
+    yield* MatcherDocument.queryBearerReferences(root['matcher']);
   }
 
   /// Reads both startup files with a hard byte cap and secret ownership checks.

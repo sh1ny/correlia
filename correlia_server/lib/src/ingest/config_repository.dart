@@ -98,7 +98,7 @@ final class IngestConfigRepository {
           pluginCommitment: store.commitments.plugin,
           clock: clock,
         );
-        parsed.validateStreamImportEncoding(secretInput);
+        parsed.validateKeyedImportEncoding(secretInput);
         return parsed;
       },
       imported,
@@ -121,6 +121,19 @@ final class IngestConfigRepository {
           throw const BootstrapError(
             'config',
             'secret_refs',
+            'commitment_scheme',
+          );
+        }
+      }
+    }
+    for (final target in input.matcher.queryTargets.values) {
+      if (target.bearer case (:final reference, :final commitment)) {
+        final material = input.secret(reference);
+        if (material == null ||
+            commitment != _store.commitments.plugin(reference, material)) {
+          throw const BootstrapError(
+            'config',
+            'matcher.query_targets',
             'commitment_scheme',
           );
         }
@@ -154,7 +167,7 @@ final class IngestConfigRepository {
           transaction: transaction,
         );
         await session.db.unsafeSimpleExecute(
-          "SET LOCAL correlia.publisher_version = '2'",
+          "SET LOCAL correlia.publisher_version = '3'",
           transaction: transaction,
         );
         // Startup has normally filled the digests already; a publication first
@@ -180,7 +193,7 @@ final class IngestConfigRepository {
               ? null
               : (jsonDecode(active['publicJson']! as String)
                     as Map<String, Object?>)['matcher'];
-          final replacement = input.matcher.rules.isEmpty
+          final replacement = input.matcher.isEmpty
               ? null
               : input.matcher.snapshotJson;
           final expectation = input.expectation;
@@ -256,11 +269,18 @@ final class IngestConfigRepository {
           }),
           transaction: transaction,
         );
+        if (input.matcher.hasQueries) {
+          await session.db.unsafeExecute(
+            'INSERT INTO ingest_query_matcher_snapshot ("snapshotId") VALUES (@id)',
+            parameters: QueryParameters.named({'id': input.snapshotId}),
+            transaction: transaction,
+          );
+        }
         await recordMatcherContent(
           session,
           transaction,
           input.snapshotId,
-          input.matcher.rules.isEmpty ? null : input.matcher.snapshotJson,
+          input.matcher.isEmpty ? null : input.matcher.snapshotJson,
         );
         // The plugin scheme wins when a new reference is shared with a webhook.
         // Existing M1 entries remain immutable and are checked by their own scheme.
@@ -428,6 +448,8 @@ final class IngestConfigRepository {
           stream.passwordRef: true,
           stream.caRef: true,
         },
+      for (final target in input.matcher.queryTargets.values)
+        if (target.bearer?.reference case final reference?) reference: true,
     };
     if (imported.isNotEmpty) {
       final rows = await session.db.unsafeQuery(

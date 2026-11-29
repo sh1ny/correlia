@@ -3,6 +3,7 @@ import 'package:serverpod/serverpod.dart';
 import '../console/console_access_policy.dart';
 import '../feed/feed_runtime.dart';
 import '../generated/protocol.dart';
+import '../ingest/ingest_startup.dart';
 import '../simulator/rule_simulator.dart';
 
 /// Read-only simulation of one event against the active or a draft matcher.
@@ -33,7 +34,9 @@ class RuleSimulatorEndpoint extends Endpoint {
       FeedRuntime.role,
       session.request,
     );
-    return RuleSimulator().simulate(
+    return RuleSimulator(
+      queryClient: IngestStartup.queryClientFor(session.serverpod),
+    ).simulate(
       session,
       eventJson: eventJson,
       eventId: eventId,

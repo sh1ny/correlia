@@ -112,6 +112,7 @@ List<SchemaStep> get schemaSteps => [
     _partitionCutoverVersion,
     File('schema/0018_pipeline_partitions.sql').readAsStringSync(),
   ),
+  SchemaStep(19, File('schema/0019_query_matcher.sql').readAsStringSync()),
 ];
 
 /// Installs the publisher-version trigger and backfill boundaries in one

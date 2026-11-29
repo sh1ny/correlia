@@ -4,9 +4,9 @@
 
 | Requirement | Scenario | Test file | Test name | State |
 |---|---|---|---|---|
-| matcher-rules → Versioned instant-query targets | Guarded query configuration and restore | `correlia_server/test/db/query_publication_test.dart` | `guarded_target_edit_restore_and_pin` | red |
-| matcher-rules → Versioned instant-query targets | Reject invalid query configuration before activation | `correlia_server/test/db/query_publication_test.dart` | `invalid_query_configuration_leaves_active_unchanged` | red |
-| matcher-rules → Versioned instant-query targets | Refuse an unsafe destination | `correlia_server/test/db/query_publication_test.dart` | `unsafe_query_destinations_are_refused` | red |
+| matcher-rules → Versioned instant-query targets | Guarded query configuration and restore | `correlia_server/test/db/query_publication_test.dart` | `guarded_target_edit_restore_and_pin` | green |
+| matcher-rules → Versioned instant-query targets | Reject invalid query configuration before activation | `correlia_server/test/db/query_publication_test.dart` | `invalid_query_configuration_leaves_active_unchanged` | green |
+| matcher-rules → Versioned instant-query targets | Refuse an unsafe destination | `correlia_server/test/db/query_publication_test.dart` | `unsafe_query_destinations_are_refused` | green |
 | matcher-rules → PromQL substitution uses original event text | Substitution preserves label selection | `correlia_server/test/unit/matcher/query_template_test.dart` | `substitution_keeps_one_exact_operand` | green |
 | matcher-rules → PromQL substitution uses original event text | Unsafe or missing template inputs | `correlia_server/test/unit/matcher/query_template_test.dart` | `unsafe_template_rejected_and_missing_value_cannot_render` | green |
 | matcher-rules → Instant queries contribute one label atomically | Scalar and single float sample stage a label | `correlia_server/test/unit/simulator/query_simulation_test.dart` | `one_numeric_value_is_a_matcher_label_in_order` | green |
@@ -18,7 +18,7 @@
 | matcher-rules → Query work is bounded | Oversized request or response does not stage a patch | `correlia_server/test/unit/matcher/query_client_test.dart` | `wire_limits_abort_before_an_oversized_result_can_apply` | green |
 | matcher-rules → Query work is bounded | Slow DNS across simulations and workers | `correlia_server/test/unit/matcher/query_client_test.dart` | `expired_dns_keeps_its_shared_slot_until_completion` | green |
 | rule-simulator → Simulated queries use only published targets | Draft and pipeline use the same action | `correlia_server/test/db/query_pipeline_test.dart` | `published_query_and_draft_agree_without_simulation_writes` | red |
-| rule-simulator → Simulated queries use only published targets | Reject a draft target override | `correlia_server/test/db/query_publication_test.dart` | `draft_cannot_declare_or_choose_an_unknown_target` | red |
+| rule-simulator → Simulated queries use only published targets | Reject a draft target override | `correlia_server/test/db/query_publication_test.dart` | `draft_cannot_declare_or_choose_an_unknown_target` | green |
 | rule-simulator → Simulated queries use only published targets | Empty or failed query in a simulation | `correlia_server/test/unit/simulator/query_simulation_test.dart` | `empty_result_leaves_label_and_trace_is_sanitized` | green |
 | rule-simulator → Simulated queries use only published targets | Query phase ends before the simulator matcher cutoff | `correlia_server/test/unit/simulator/query_simulation_test.dart` | `local_rule_still_runs_after_query_phase_deadline` | green |
 | durable-pipeline → Fenced matcher evaluation outside processing transactions | No processing locks during a query | `correlia_server/test/db/query_pipeline_test.dart` | `active_query_releases_the_processing_transaction` | red |
@@ -29,18 +29,18 @@
 | durable-pipeline → Fenced matcher evaluation outside processing transactions | Staged patch application cannot exhaust the write reserve | `correlia_server/test/db/query_pipeline_test.dart` | `commit_admission_cutoff_keeps_accepted_and_baseline_effects` | red |
 | durable-pipeline → Only retained staged patches use fanout capacity | A losing candidate cannot starve a retained event | `correlia_server/test/db/query_pipeline_test.dart` | `observation_and_quarantine_losers_spend_no_fanout` | red |
 | durable-pipeline → Only retained staged patches use fanout capacity | A rejected large patch leaves room for a smaller one | `correlia_server/test/db/query_pipeline_test.dart` | `oversized_patch_does_not_charge_the_following_patch` | red |
-| secret-store → Query bearer material stays keyed and private | Query secret survives restart and publication changes | `correlia_server/test/db/query_publication_test.dart` | `restart_and_rotation_preserve_pinned_bearer` | red |
+| secret-store → Query bearer material stays keyed and private | Query secret survives restart and publication changes | `correlia_server/test/db/query_publication_test.dart` | `restart_and_rotation_preserve_pinned_bearer` | green |
 | secret-store → Query bearer material stays keyed and private | Decoded credential echo is never staged | `correlia_server/test/unit/simulator/query_simulation_test.dart` | `escaped_echo_fails_before_label_or_trace` | green |
 | secret-store → Query bearer material stays keyed and private | Unused response fields are not echoed | `correlia_server/test/unit/simulator/query_simulation_test.dart` | `unused_echo_is_not_copied_or_counted` | green |
-| secret-store → Query bearers join the historical reuse inventory | Distinct keyed bearer activates | `correlia_server/test/db/query_publication_test.dart` | `distinct_bearer_publishes_a_keyed_reuse_digest` | red |
-| secret-store → Query bearers join the historical reuse inventory | Historical bare commitment prevents bearer reuse | `correlia_server/test/db/query_publication_test.dart` | `historical_bare_digest_blocks_query_bearer` | red |
-| secret-store → Query bearers join the historical reuse inventory | Removed bearer still prevents a bare commitment | `correlia_server/test/db/query_publication_test.dart` | `removed_query_bearer_blocks_new_bare_digest` | red |
-| secret-store → Query bearers join the historical reuse inventory | Same-publication conflict and pending backfill | `correlia_server/test/db/query_publication_test.dart` | `same_publish_conflict_and_pending_inventory` | red |
+| secret-store → Query bearers join the historical reuse inventory | Distinct keyed bearer activates | `correlia_server/test/db/query_publication_test.dart` | `distinct_bearer_publishes_a_keyed_reuse_digest` | green |
+| secret-store → Query bearers join the historical reuse inventory | Historical bare commitment prevents bearer reuse | `correlia_server/test/db/query_publication_test.dart` | `historical_bare_digest_blocks_query_bearer` | green |
+| secret-store → Query bearers join the historical reuse inventory | Removed bearer still prevents a bare commitment | `correlia_server/test/db/query_publication_test.dart` | `removed_query_bearer_blocks_new_bare_digest` | green |
+| secret-store → Query bearers join the historical reuse inventory | Same-publication conflict and pending backfill | `correlia_server/test/db/query_publication_test.dart` | `same_publish_conflict_and_pending_inventory` | green |
 | secret-store → Only this release or newer publishes after the upgrade | Publication in flight at the cutover | `correlia_server/test/db/publisher_version_test.dart` | `publication_in_flight_at_the_cutover` | green |
 | secret-store → Only this release or newer publishes after the upgrade | Older process publishes after the upgrade | `correlia_server/test/db/publisher_version_test.dart` | `older_process_publishes_after_the_upgrade` | green |
 | secret-store → Only this release or newer publishes after the upgrade | Rollback after a password was published | `correlia_server/test/db/publisher_version_test.dart` | `rollback_after_a_password_was_published` | green |
-| secret-store → Only this release or newer publishes after the upgrade | Version 2 publication in flight at the query cutover | `correlia_server/test/db/query_publication_test.dart` | `version_three_waits_for_version_two_inventory` | red |
-| secret-store → Only this release or newer publishes after the upgrade | Version 2 publisher cannot ignore bearer reuse | `correlia_server/test/db/query_publication_test.dart` | `publisher_two_is_fenced_after_query_bearer` | red |
+| secret-store → Only this release or newer publishes after the upgrade | Version 2 publication in flight at the query cutover | `correlia_server/test/db/query_publication_test.dart` | `version_three_waits_for_version_two_inventory` | green |
+| secret-store → Only this release or newer publishes after the upgrade | Version 2 publisher cannot ignore bearer reuse | `correlia_server/test/db/query_publication_test.dart` | `publisher_two_is_fenced_after_query_bearer` | green |
 
 ## 1. Record the decisions and compile templates
 
@@ -60,9 +60,9 @@
 
 ## 4. Publish targets and fence query bearer history
 
-- [ ] 4.1 Start `query_publication_test.dart` red for guarded publication, target-only registry, invalid destinations and drafts, restart and rotate, historical reuse in both directions, and publisher version 3 cutover. Use embedded PostgreSQL and barriers for the old publisher race.
-- [ ] 4.2 Add the Correlia-owned SQL state, extend the existing publisher and reuse inventory, and bind the shared query client to the configured process resolver. Load the published registry for the protected simulator and reject draft overrides (C2). Run `query_publication_test.dart` and existing publisher, reuse and matcher publication tests, including the three green carry-over tests. Turn the publication rows green.
-- [ ] 4.3 Document target and bearer provisioning, simulator behavior, rollback, query data sent to a configured service and the required offline drain and publisher fence in `docs/ingest-pipeline.md`. Check the documented configuration against the publication validator.
+- [x] 4.1 Start `query_publication_test.dart` red for guarded publication, target-only registry, invalid destinations and drafts, restart and rotate, historical reuse in both directions, and publisher version 3 cutover. Use embedded PostgreSQL and barriers for the old publisher race.
+- [x] 4.2 Add the Correlia-owned SQL state, extend the existing publisher and reuse inventory, and bind the shared query client to the configured process resolver. Load the published registry for the protected simulator and reject draft overrides (C2). Run `query_publication_test.dart` and existing publisher, reuse and matcher publication tests, including the three green carry-over tests. Turn the publication rows green.
+- [x] 4.3 Document target and bearer provisioning, simulator behavior, rollback, query data sent to a configured service and the required offline drain and publisher fence in `docs/ingest-pipeline.md`. Check the documented configuration against the publication validator.
 
 ## 5. Evaluate query-bearing pins under a lease
 

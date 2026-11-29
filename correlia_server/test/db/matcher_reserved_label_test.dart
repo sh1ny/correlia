@@ -98,14 +98,14 @@ final _reserved = {
 Map<String, Object?> _stored(Object? section) =>
     MatcherDocument.parse(section, const {}).snapshotJson;
 
-/// Stores [config] the way the previous binary did: a snapshot row and the
-/// active pointer, with no digest. It never ran the new reserved-key check.
+/// Seeds [config] in the predecessor's format with no matcher digest.
+/// The fixture bypasses the reserved-key check, not the publisher fence.
 Future<void> _asPublisher(
   Session session,
   Future<void> Function(Transaction) write,
 ) => session.db.transaction((transaction) async {
   await session.db.unsafeSimpleExecute(
-    "SET LOCAL correlia.publisher_version = '2'",
+    "SET LOCAL correlia.publisher_version = '3'",
     transaction: transaction,
   );
   await write(transaction);

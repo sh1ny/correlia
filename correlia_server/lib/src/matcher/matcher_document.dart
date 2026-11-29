@@ -95,6 +95,35 @@ final class MatcherDocument {
     String runMode = 'production',
   }) => _read(input, outputs, persisted: true, runMode: runMode);
 
+  /// Reads just the published target registry without parsing active rules.
+  static Map<String, QueryTarget> queryTargetsFromSnapshot(
+    Object? input, {
+    required String runMode,
+  }) => switch (input) {
+    {'query_targets': final targets} => _readQueryTargets(
+      targets,
+      runMode: runMode,
+      persisted: true,
+      bindQueryBearer: null,
+    ),
+    _ => const {},
+  };
+
+  /// Collects valid candidate secret references before publication validation.
+  static Iterable<String> queryBearerReferences(Object? input) sync* {
+    if (input case {
+      'query_targets': final Map<String, Object?> targets,
+    } when targets.length <= _nodeLimit) {
+      for (final value in targets.values) {
+        if (value case {
+          'bearer_ref': final String ref,
+        } when _queryReference.firstMatch(ref)?.end == ref.length) {
+          yield ref;
+        }
+      }
+    }
+  }
+
   static MatcherDocument _read(
     Object? input,
     Set<String> outputs, {
@@ -121,7 +150,7 @@ final class MatcherDocument {
     String? reserved;
     var nodes = 0;
     void measure(Object? node, int depth) {
-      if (++nodes > 1024 || depth > 16) _bad('matcher', 'shape_bound');
+      if (++nodes > _nodeLimit || depth > 16) _bad('matcher', 'shape_bound');
       if (node is Map<String, Object?>) {
         for (final value in node.values) {
           measure(value, depth + 1);
@@ -305,6 +334,8 @@ List<Object?> _list(Object? input, String field) {
   return input;
 }
 
+const _nodeLimit = 1024;
+
 Map<String, QueryTarget> _readQueryTargets(
   Object? input, {
   required String runMode,
@@ -313,6 +344,7 @@ Map<String, QueryTarget> _readQueryTargets(
 }) {
   const registry = 'matcher.query_targets';
   if (input is! Map<String, Object?>) _bad(registry, 'shape');
+  if (input.length > _nodeLimit) _bad(registry, 'shape_bound');
   final targets = <String, QueryTarget>{};
   for (final MapEntry(:key, :value) in input.entries) {
     if (_identifier.firstMatch(key)?.end != key.length) {

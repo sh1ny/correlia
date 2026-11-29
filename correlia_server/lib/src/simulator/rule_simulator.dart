@@ -7,6 +7,7 @@ import '../generated/protocol.dart' hide ConditionTrace;
 import '../ingest/config_repository.dart';
 import '../matcher/matcher_document.dart';
 import '../matcher/matcher_regex_worker.dart';
+import '../matcher/query_client.dart';
 import 'rule_simulation.dart';
 import 'simulation_input.dart';
 import 'stored_event_lookup.dart';
@@ -30,6 +31,8 @@ final class RuleSimulator {
     this.regexWorker,
     this.elapsed,
     this.optionalBudget = simulationOptionalBudget,
+    this.queryClient,
+    this.queryClock,
   });
 
   /// The regex worker to use, or `null` for one per simulation.
@@ -40,6 +43,12 @@ final class RuleSimulator {
 
   /// The optional time budget of one simulation.
   final Duration optionalBudget;
+
+  /// The process-scoped client for the active query targets.
+  final MatcherQueryClient? queryClient;
+
+  /// The phase's wall clock; defaults to the current process time.
+  final DateTime Function()? queryClock;
 
   /// Simulates the one event the request names.
   ///
@@ -107,6 +116,8 @@ final class RuleSimulator {
           worker: regexWorker,
           elapsed: elapsed,
           optionalBudget: optionalBudget,
+          queryClient: queryClient,
+          queryClock: queryClock,
         ),
     };
   }
@@ -162,7 +173,14 @@ final class RuleSimulator {
     final MatcherDocument document;
     try {
       if (hasDraft) {
-        document = MatcherDocument.parse(draftJson, outputIds);
+        document = MatcherDocument.parseDraft(
+          draftJson,
+          outputIds,
+          MatcherDocument.queryTargetsFromSnapshot(
+            snapshot?['matcher'],
+            runMode: session.serverpod.runMode,
+          ),
+        );
         if (checkSimulationDraft(document) case final error?) {
           return _Failed(error);
         }
@@ -170,6 +188,7 @@ final class RuleSimulator {
         document = MatcherDocument.fromSnapshot(
           snapshot['matcher'],
           outputIds,
+          runMode: session.serverpod.runMode,
         );
       } else {
         document = MatcherDocument.empty;
