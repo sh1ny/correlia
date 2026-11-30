@@ -320,11 +320,11 @@ Only the owner ticks task 5.5 in `tasks.md`; tests and agents never tick it.
 
 ## Schema validation and runtime validation
 
-The generated payload schema is a build-time contract check. Ajv 8.17.1 with
-`ajv-formats` 3.0.1 validates the committed positive and negative payload
-fixtures using JSON Schema draft 2020-12. It covers required presence, scalar
-and map bounds, timestamp formats, base64 bytes, numeric raw sizes and anchored
-whole-value patterns.
+The generated payload schema is a build-time contract check. Ajv and
+`ajv-formats`, pinned in the [npm lockfile](../tool/schema_validation/package-lock.json),
+validate the committed positive and negative payload fixtures using JSON Schema draft
+2020-12. The check covers required presence, scalar and map bounds, timestamp
+formats, base64 bytes, numeric raw sizes and anchored whole-value patterns.
 
 Schema validity is necessary but not sufficient for accepting an event. The
 runtime boundary must additionally enforce identity consistency, exact decoded
