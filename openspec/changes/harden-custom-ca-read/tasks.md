@@ -31,3 +31,7 @@
 - [x] 1.2 Write the defensive tests before implementing the change. Confirm a missing configured CA is not yet reported as `unreadable --ca-file`. Use real files for the compatibility checks and a controlled clock and recording reader for ordering, bounds and cleanup. Record failures of changed behavior separately from preserved behavior that already passes.
 - [x] 1.3 Implement D1 through D4 and carry C1 through C4 to their specified destinations. Verify the sender and reader test files, including descriptor identity, error precedence, process exit while the worker is pending, and no connection for rejected inputs. Flip the verified test map rows to green.
 - [x] 1.4 Re-run the three named capture checks for unchanged sender transport behavior. Build the standalone sender with offline resolution for Linux x64 and arm64. Run both binaries against real CA files to verify TLS delivery, mode rejection and size rejection. Use local emulation for arm64 if needed. Do not publish a bundle.
+
+## 2. Refresh the qualified Linux x64 sender captures
+
+- [ ] 2.1 Run the real webhook capture tool with the hardened sender on Icinga 2 2.13.14, 2.14.10, 2.15.7 and 2.16.6. Verify the generated captures with `icinga2_versions_test.dart` and the `build_is_independent_of_the_checkout_path` binary test. Keep the existing release and CI checks unchanged.

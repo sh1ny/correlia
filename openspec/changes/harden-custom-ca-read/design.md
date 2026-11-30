@@ -51,6 +51,14 @@ See [proposal.md](proposal.md). The `--ca-file` branch loads the configured file
 - **Important:** Yes. This changes which diagnostic some invalid paths receive.
 - **Chosen by:** user.
 
+### D5: Refresh the qualified sender captures
+
+- **Choice:** Run the existing webhook capture tool with the hardened Linux x64 binary on Icinga 2 2.13.14, 2.14.10, 2.15.7 and 2.16.6. Keep the release gate and CI unchanged. Do not publish an artifact.
+- **Rejected:** Keep the previous captures. Their manifests describe a different sender build, which `correlia_icinga2_notify/test/binary_test.dart:117-131` rejects.
+- **Reversal cost:** Low. Reverting the sender requires captures for the reverted binary.
+- **Important:** Yes. The evidence determines which sender bundle the release task can publish.
+- **Chosen by:** user. The owner approved the real recapture: "I am done, proceed."
+
 ### Decision summary
 
 | # | Decision | Choice | Rejected | Reversal cost | Important | Chosen by |
@@ -60,6 +68,7 @@ See [proposal.md](proposal.md). The `--ca-file` branch loads the configured file
 | D2 | Linux binding | `fstat` kernel ABI behind Dart FFI | libc `statx` or procfs descriptor paths | low | no | agent |
 | D3 | CA deadline | Refuse late success and late error using a monotonic clock | Let callback order decide | low | yes | user |
 | D4 | Failed open | `unreadable --ca-file`, no second lookup | Look up the path to choose a diagnostic | low | yes | user |
+| D5 | Capture evidence | Recapture every supported Icinga 2 release with the hardened sender | Keep captures of the previous binary | low | yes | user |
 
 ## Assumptions
 
@@ -158,7 +167,7 @@ A short read is not EOF. Read until EOF, an error, or the amount exceeds the cap
 
 - A cross-compile cannot prove the libc binding works. Use the offline standalone build and test each AOT target with a valid CA, a mode-rejected CA and an oversized CA. The arm64 smoke test may run under local user-mode emulation. Do not count compilation alone as runtime evidence.
 - A successful open does not make the size stable. Limit the bytes passed to the reader independently of the reported size.
-- Do not change the qualified release captures or publish an artifact. The release task checks that captures used the built sender (`docs/ingest-pipeline.md:1117-1122`).
+- The capture and release gates require all listed releases of an architecture to have run the same sender and definitions (`docs/ingest-pipeline.md:1239-1247`). D5 replaces the earlier plan to leave those captures unchanged.
 
 ## Verification
 
@@ -166,6 +175,7 @@ A short read is not EOF. Read until EOF, an error, or the amount exceeds the cap
 - Use a pending custom CA operation and a controlled monotonic clock. Test late success, late read error and a parse failure at expiry separately, with the timer callback held. Each must report `deadline` and open no TCP connection.
 - In a local subprocess, use the same worker dispatch as `DiskFiles` and the same result, stderr flush and exit path as `bin/main.dart`. Inject the pending operation inside the dispatched worker, not in place of the dispatch. Trigger the deadline after the worker signals that it is pending. Keep the operation pending until the subprocess exits. Assert status 3 and exactly `deadline` and a newline on stderr. Use a generous outer hang guard to stop and reap the subprocess if it does not exit.
 - Use real files for the valid TLS delivery, symbolic link, non-regular file, permissions, size and unreadable diagnostics. For the AOT smoke test, run the built sender against a loopback TLS receiver with disposable test inputs.
+- Run `tool/icinga2_capture.sh` without `--stream` against all four listed releases. Run the Icinga 2 version matrix and the binary reproducibility test against the generated captures and manifests.
 
 ## ADRs
 
