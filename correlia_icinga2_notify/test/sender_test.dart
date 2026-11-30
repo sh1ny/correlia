@@ -288,7 +288,7 @@ void main() {
       final path = await staged('ca_one.pem', '644');
       final file = await File(path).open(mode: FileMode.append);
       try {
-        await file.truncate(maxCaBytes + 1);
+        await file.truncate(1024 * 1024 + 1);
       } finally {
         await file.close();
       }
