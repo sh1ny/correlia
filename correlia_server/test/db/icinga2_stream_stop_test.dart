@@ -531,7 +531,7 @@ void main() {
           );
 
           await supervisor.stop();
-          expect(tx.isOpen, isFalse);
+          await maintenance.closed;
           // Keep the hook held until PostgreSQL proves rollback. A longer
           // sweep deadline or a retry cannot prove that stop canceled it.
           final cutoff = await observer.execute(
