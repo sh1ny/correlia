@@ -611,6 +611,37 @@ void main() {
     expect(await tripwire.contacted(), 0);
   }, timeout: const Timeout(Duration(minutes: 3)));
 
+  test('late_configured_ca_parse_success_does_not_connect', () async {
+    final tripwire = await Tripwire.start();
+    addTearDown(tripwire.close);
+    final timer = ManualDeadline(const Duration(minutes: 2));
+    final ca = await File('test/fixtures/ca_one.pem').readAsBytes();
+    final files = creds()..loadCa = () async => ca;
+    final args = argv(
+      baseUrl: 'https://127.0.0.1:${tripwire.port}',
+      over: {'--ca-file': '/creds/ca'},
+    );
+
+    // The post-read check sees time left. The valid CA parses, but the
+    // remaining time is gone before client creation.
+    var beforeParsing = true;
+    final late = await timer.hold(
+      () => run(
+        args,
+        files: files,
+        deadline: timer.duration,
+        monotonicElapsed: () {
+          if (!beforeParsing) return timer.duration;
+          beforeParsing = false;
+          return Duration.zero;
+        },
+      ),
+    );
+    expect(late.code, 3);
+    expect(late.lines, ['deadline']);
+    expect(await tripwire.contacted(), 0);
+  }, timeout: const Timeout(Duration(minutes: 3)));
+
   test('pending_configured_ca_read_does_not_keep_cli_alive', () async {
     final tripwire = await Tripwire.start();
     addTearDown(tripwire.close);
