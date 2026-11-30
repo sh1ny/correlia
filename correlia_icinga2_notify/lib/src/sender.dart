@@ -34,18 +34,22 @@ final _tokenForm = RegExp(r'^[\x21-\x7e]+$');
 ///
 /// The collaborators are injectable for tests: [files], [deadline],
 /// [environmentIsEmpty] (default: the process environment is empty; its values
-/// are never read), [clock] (the HMAC timestamp) and [bundlePaths].
+/// are never read), [clock] (the HMAC timestamp), [monotonicElapsed] (time
+/// since the run started, from a stopwatch by default) and [bundlePaths].
 /// [onSettled], for tests, is called once the delivery itself has stopped,
 /// which can be after the deadline returned.
 ///
 /// Once the run has returned, the delivery it abandoned opens no connection:
 /// it checks after each file read, and again just before the client exists.
+/// For a custom CA, an expired deadline takes precedence over late reads and
+/// certificate parse failures, even if the timer callback has not run.
 Future<int> runSender(
   List<String> args, {
   SenderFiles files = const DiskFiles(),
   Duration deadline = const Duration(seconds: 10),
   bool Function()? environmentIsEmpty,
   DateTime Function()? clock,
+  Duration Function()? monotonicElapsed,
   List<String> bundlePaths = distributionCaBundles,
   void Function(String line)? writeError,
   void Function()? onSettled,
@@ -60,6 +64,7 @@ Future<int> runSender(
   }
 
   // The whole-run deadline starts before anything else and covers everything.
+  final elapsed = monotonicElapsed ?? _startElapsedClock();
   final timer = Timer(deadline, () => finish(3, 'deadline'));
   unawaited(
     _deliver(
@@ -71,6 +76,7 @@ Future<int> runSender(
           bundlePaths: bundlePaths,
           cleanups: cleanups,
           abandoned: () => finished.isCompleted,
+          caDeadlineExpired: () => elapsed() >= deadline,
         )
         .whenComplete(() => onSettled?.call())
         .then(
@@ -92,6 +98,11 @@ Future<int> runSender(
   return code;
 }
 
+Duration Function() _startElapsedClock() {
+  final stopwatch = Stopwatch()..start();
+  return () => stopwatch.elapsed;
+}
+
 /// Runs the delivery and returns the HTTP status; throws [SenderExit].
 Future<int> _deliver(
   List<String> args, {
@@ -101,6 +112,7 @@ Future<int> _deliver(
   required List<String> bundlePaths,
   required List<void Function()> cleanups,
   required bool Function() abandoned,
+  required bool Function() caDeadlineExpired,
 }) async {
   void stopIfAbandoned() {
     if (abandoned()) throw const SenderExit.connection('deadline');
@@ -109,6 +121,14 @@ Future<int> _deliver(
   if (!environmentIsEmpty()) throw const SenderExit.config('environment');
   final arguments = SenderArguments.parse(args);
   final uri = _destination(arguments);
+  final https = uri.scheme == 'https';
+  final customCa = https && arguments.caPath != null;
+  void stopIfCaExpired() {
+    if (customCa && caDeadlineExpired()) {
+      throw const SenderExit.connection('deadline');
+    }
+    stopIfAbandoned();
+  }
 
   final credentialName = arguments.credentialKind.argument;
   final credential = await _readChecked(
@@ -125,12 +145,20 @@ Future<int> _deliver(
   };
 
   final context = SecurityContext(withTrustedRoots: false);
-  if (uri.scheme == 'https') {
-    final (bytes, name) = await _trust(files, arguments.caPath, bundlePaths);
-    stopIfAbandoned();
+  if (https) {
+    late final (Uint8List, String) trust;
+    try {
+      trust = await _trust(files, arguments.caPath, bundlePaths);
+    } catch (_) {
+      if (customCa) stopIfCaExpired();
+      rethrow;
+    }
+    stopIfCaExpired();
+    final (bytes, name) = trust;
     try {
       context.setTrustedCertificatesBytes(bytes);
     } on TlsException {
+      if (customCa) stopIfCaExpired();
       throw SenderExit.config('invalid_ca $name');
     }
   }
@@ -138,7 +166,7 @@ Future<int> _deliver(
   final body = utf8.encode(jsonEncode(arguments.document));
   // No await between this check and the cleanup registration: a client that
   // exists is always closed by the run's cleanups.
-  stopIfAbandoned();
+  stopIfCaExpired();
   final client = HttpClient(context: context)
     ..findProxy = ((_) => 'DIRECT')
     ..userAgent = 'correlia-icinga2-notify';
@@ -261,14 +289,7 @@ Future<(Uint8List, String)> _trust(
   List<String> bundlePaths,
 ) async {
   if (caPath != null) {
-    final bytes = await _readChecked(
-      files,
-      caPath,
-      '--ca-file',
-      maxCaBytes,
-      mode: _ModeRule.ca,
-    );
-    return (bytes, '--ca-file');
+    return (await files.readCustomCa(caPath, maxCaBytes), '--ca-file');
   }
   for (final path in bundlePaths) {
     final info = await files.stat(path);
