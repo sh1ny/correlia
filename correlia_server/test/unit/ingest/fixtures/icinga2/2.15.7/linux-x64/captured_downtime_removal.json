@@ -2,7 +2,7 @@
   "scenario": "captured_downtime_removal",
   "release": "2.15.7",
   "architecture": "linux-x64",
-  "sender_sha256": "b73c59c0d38600cfe5980094a5d140818e37b2d01e715427cc367039a4c87aa3",
+  "sender_sha256": "1d42c2056d55735319235d8ed3cfe650e12e2ab2c6befc00b3f457ac51c5bb51",
   "contrib_sha256": {
     "correlia-commands.conf": "3b439bd4b7975cb733aee755bf50fe8e76e225388f0a0b2acb275b2e51ee458d",
     "correlia-functions.conf": "a30f9c9a5de0441765ebbc9e4d12b9324d3d743aaa335ec568078471faf78034",
@@ -17,8 +17,8 @@
       "exit_status": 2,
       "output_bytes": 25,
       "output": "CRITICAL: before downtime",
-      "execution_end": "1795393412.100001",
-      "accepted_us": 1795393412256931
+      "execution_end": "1796054046.100001",
+      "accepted_us": 1796054046357255
     },
     {
       "kind": "admitted",
@@ -26,14 +26,14 @@
       "auth": "bearer",
       "request": {
         "path": "/hooks/icinga2/33333333-3333-4333-8333-333333333333",
-        "body": "{\"format\":\"correlia.icinga2.v1\",\"object_type\":\"service\",\"host\":\"lab\",\"service\":\"dt\",\"state\":\"CRITICAL\",\"state_type\":\"HARD\",\"last_state_change\":\"1795393412.100001\",\"output\":\"CRITICAL: before downtime\",\"notification_type\":\"PROBLEM\",\"notification_time\":\"1795393412.209872\"}",
-        "body_sha256": "c359e7668f2e754403ac0800f29b1dd47ab5e616ae30f5824e1d0430ce34920f",
+        "body": "{\"format\":\"correlia.icinga2.v1\",\"object_type\":\"service\",\"host\":\"lab\",\"service\":\"dt\",\"state\":\"CRITICAL\",\"state_type\":\"HARD\",\"last_state_change\":\"1796054046.100001\",\"output\":\"CRITICAL: before downtime\",\"notification_type\":\"PROBLEM\",\"notification_time\":\"1796054046.312979\"}",
+        "body_sha256": "7a1ef7a76b552739aa96aca4a926e504fbc5e328b2c3cf70156dfe042735f3c3",
         "body_size": 270
       },
       "response_status": 202,
       "raw": {
-        "id": "ce21cfb2-fb7a-47de-a93b-4967d16a891a",
-        "body_sha256": "c359e7668f2e754403ac0800f29b1dd47ab5e616ae30f5824e1d0430ce34920f",
+        "id": "afcaa682-e66a-4fc6-bb28-36278f9b8e8b",
+        "body_sha256": "7a1ef7a76b552739aa96aca4a926e504fbc5e328b2c3cf70156dfe042735f3c3",
         "status": "done",
         "outcome": {
           "upstream_omitted": 0,
@@ -55,10 +55,10 @@
         {
           "disposition": "ready",
           "state_outcome": "applied",
-          "source_time": "2026-11-23T00:23:32.100001Z",
+          "source_time": "2026-11-30T15:54:06.100001Z",
           "cloud_event": {
             "specversion": "1.0",
-            "id": "52ff7a61-2483-5403-84d4-804a79911204",
+            "id": "28a960ee-02f8-58b9-91f4-4af654152f20",
             "source": "urn:correlia:source:33333333-3333-4333-8333-333333333333",
             "type": "io.correlia.alert.v1",
             "datacontenttype": "application/json",
@@ -66,9 +66,9 @@
             "subject": "aa67c51c4018b16fe50d5194d8802437993a701a055fc460f240b8990ce3eee8",
             "partitionkey": "aa67c51c4018b16fe50d5194d8802437993a701a055fc460f240b8990ce3eee8",
             "correliatenant": "default",
-            "time": "2026-11-23T00:23:32.100001Z",
+            "time": "2026-11-30T15:54:06.100001Z",
             "data": {
-              "event_id": "52ff7a61-2483-5403-84d4-804a79911204",
+              "event_id": "28a960ee-02f8-58b9-91f4-4af654152f20",
               "fingerprint": "aa67c51c4018b16fe50d5194d8802437993a701a055fc460f240b8990ce3eee8",
               "tenant": "default",
               "namespace": "33333333-3333-4333-8333-333333333333",
@@ -88,17 +88,17 @@
               "annotations": {
                 "icinga2.notification_type": "PROBLEM"
               },
-              "source_time": "2026-11-23T00:23:32.100001Z",
-              "reported_source_time": "2026-11-23T00:23:32.100001Z",
-              "observed_at": "2026-11-23T00:23:32.215516Z",
-              "processed_at": "2026-11-23T00:23:32.337873Z",
+              "source_time": "2026-11-30T15:54:06.100001Z",
+              "reported_source_time": "2026-11-30T15:54:06.100001Z",
+              "observed_at": "2026-11-30T15:54:06.318914Z",
+              "processed_at": "2026-11-30T15:54:06.532827Z",
               "raw": {
-                "ref": "raw:2026-11-23T00:23:32.215516Z/ce21cfb2-fb7a-47de-a93b-4967d16a891a",
-                "sha256": "c359e7668f2e754403ac0800f29b1dd47ab5e616ae30f5824e1d0430ce34920f",
+                "ref": "raw:2026-11-30T15:54:06.318914Z/afcaa682-e66a-4fc6-bb28-36278f9b8e8b",
+                "sha256": "7a1ef7a76b552739aa96aca4a926e504fbc5e328b2c3cf70156dfe042735f3c3",
                 "size": 270
               },
               "pipeline": {
-                "version": "95a155a55fbbae9e2f6171d9396165f138a6a5e9b1708360ca70de53a44b9ca1",
+                "version": "2c6a9952ea09249e461e09070edf4d5478c62d00856726833038136b2151fc5c",
                 "generation": 0
               },
               "extensions": {},
@@ -110,7 +110,7 @@
                   "raw": "dt"
                 }
               },
-              "observation_key": "AAAAAgAAAAZkb21haW4AAAASY29ycmVsaWEubmF0aXZlLnYxAAAAA2tleQAAADsAWyJpY2luZ2EyLm5vdGlmeS52MSIsIkNSSVRJQ0FMIiwiSEFSRCIsIjE3OTUzOTM0MTIxMDAwMDEiXQ=="
+              "observation_key": "AAAAAgAAAAZkb21haW4AAAASY29ycmVsaWEubmF0aXZlLnYxAAAAA2tleQAAADsAWyJpY2luZ2EyLm5vdGlmeS52MSIsIkNSSVRJQ0FMIiwiSEFSRCIsIjE3OTYwNTQwNDYxMDAwMDEiXQ=="
             }
           },
           "outbox": [
@@ -133,8 +133,8 @@
         "status": "firing",
         "severity": "critical",
         "version": 1,
-        "fence_event_id": "52ff7a61-2483-5403-84d4-804a79911204",
-        "fence_effective_seconds": 1795393412,
+        "fence_event_id": "28a960ee-02f8-58b9-91f4-4af654152f20",
+        "fence_effective_seconds": 1796054046,
         "fence_effective_nanos": 100001000,
         "summary": "lab!dt CRITICAL"
       },
@@ -159,14 +159,14 @@
       "auth": "bearer",
       "request": {
         "path": "/hooks/icinga2/33333333-3333-4333-8333-333333333333",
-        "body": "{\"format\":\"correlia.icinga2.v1\",\"object_type\":\"service\",\"host\":\"lab\",\"service\":\"dt\",\"state\":\"CRITICAL\",\"state_type\":\"HARD\",\"output\":\"CRITICAL: before downtime\",\"notification_type\":\"DOWNTIMESTART\",\"notification_author\":\"operator\",\"notification_comment\":\"expires\",\"notification_time\":\"1795393412.392691\"}",
-        "body_sha256": "c7bf8e549273cf6f800cf0552ede8ac1e2f32d702249e63d93fe0c9ee5116995",
+        "body": "{\"format\":\"correlia.icinga2.v1\",\"object_type\":\"service\",\"host\":\"lab\",\"service\":\"dt\",\"state\":\"CRITICAL\",\"state_type\":\"HARD\",\"output\":\"CRITICAL: before downtime\",\"notification_type\":\"DOWNTIMESTART\",\"notification_author\":\"operator\",\"notification_comment\":\"expires\",\"notification_time\":\"1796054046.598998\"}",
+        "body_sha256": "254984919012d556911fbdc9b468ef3aa6c7e3137a9b65e2d5d1a9122882774b",
         "body_size": 302
       },
       "response_status": 202,
       "raw": {
-        "id": "42ce7d2e-5aa9-48be-b42e-14ffc21ed0b2",
-        "body_sha256": "c7bf8e549273cf6f800cf0552ede8ac1e2f32d702249e63d93fe0c9ee5116995",
+        "id": "542324e4-dba6-4358-aa9e-6cf0433921a1",
+        "body_sha256": "254984919012d556911fbdc9b468ef3aa6c7e3137a9b65e2d5d1a9122882774b",
         "status": "done",
         "outcome": {
           "upstream_omitted": 0,
@@ -188,10 +188,10 @@
         {
           "disposition": "ready",
           "state_outcome": null,
-          "source_time": "2026-11-23T00:23:32.392691Z",
+          "source_time": "2026-11-30T15:54:06.598998Z",
           "cloud_event": {
             "specversion": "1.0",
-            "id": "af72272e-4dcd-582f-bd84-8b83647157fd",
+            "id": "adcbd5b0-c01c-5b1f-8b62-b53ba4dc3787",
             "source": "urn:correlia:source:33333333-3333-4333-8333-333333333333",
             "type": "io.correlia.downtime.v1",
             "datacontenttype": "application/json",
@@ -199,9 +199,9 @@
             "subject": "aa67c51c4018b16fe50d5194d8802437993a701a055fc460f240b8990ce3eee8",
             "partitionkey": "aa67c51c4018b16fe50d5194d8802437993a701a055fc460f240b8990ce3eee8",
             "correliatenant": "default",
-            "time": "2026-11-23T00:23:32.392691Z",
+            "time": "2026-11-30T15:54:06.598998Z",
             "data": {
-              "event_id": "af72272e-4dcd-582f-bd84-8b83647157fd",
+              "event_id": "adcbd5b0-c01c-5b1f-8b62-b53ba4dc3787",
               "fingerprint": "aa67c51c4018b16fe50d5194d8802437993a701a055fc460f240b8990ce3eee8",
               "tenant": "default",
               "namespace": "33333333-3333-4333-8333-333333333333",
@@ -222,17 +222,17 @@
                 "icinga2.notification_type": "DOWNTIMESTART",
                 "icinga2.notification_author": "operator"
               },
-              "source_time": "2026-11-23T00:23:32.392691Z",
-              "reported_source_time": "2026-11-23T00:23:32.392691Z",
-              "observed_at": "2026-11-23T00:23:32.399850Z",
-              "processed_at": "2026-11-23T00:23:32.600171Z",
+              "source_time": "2026-11-30T15:54:06.598998Z",
+              "reported_source_time": "2026-11-30T15:54:06.598998Z",
+              "observed_at": "2026-11-30T15:54:06.604065Z",
+              "processed_at": "2026-11-30T15:54:06.801495Z",
               "raw": {
-                "ref": "raw:2026-11-23T00:23:32.399850Z/42ce7d2e-5aa9-48be-b42e-14ffc21ed0b2",
-                "sha256": "c7bf8e549273cf6f800cf0552ede8ac1e2f32d702249e63d93fe0c9ee5116995",
+                "ref": "raw:2026-11-30T15:54:06.604065Z/542324e4-dba6-4358-aa9e-6cf0433921a1",
+                "sha256": "254984919012d556911fbdc9b468ef3aa6c7e3137a9b65e2d5d1a9122882774b",
                 "size": 302
               },
               "pipeline": {
-                "version": "95a155a55fbbae9e2f6171d9396165f138a6a5e9b1708360ca70de53a44b9ca1",
+                "version": "2c6a9952ea09249e461e09070edf4d5478c62d00856726833038136b2151fc5c",
                 "generation": 0
               },
               "extensions": {},
@@ -244,7 +244,7 @@
                   "raw": "dt"
                 }
               },
-              "observation_key": "AAAAAgAAAAZkb21haW4AAAASY29ycmVsaWEubmF0aXZlLnYxAAAAA2tleQAAAFIAWyJpY2luZ2EyLm5vdGlmeS5ET1dOVElNRVNUQVJULnYxIiwiRE9XTlRJTUVTVEFSVCIsIjE3OTUzOTM0MTIzOTI2OTEiLCJvcGVyYXRvciJd"
+              "observation_key": "AAAAAgAAAAZkb21haW4AAAASY29ycmVsaWEubmF0aXZlLnYxAAAAA2tleQAAAFIAWyJpY2luZ2EyLm5vdGlmeS5ET1dOVElNRVNUQVJULnYxIiwiRE9XTlRJTUVTVEFSVCIsIjE3OTYwNTQwNDY1OTg5OTgiLCJvcGVyYXRvciJd"
             }
           },
           "outbox": [
@@ -262,14 +262,14 @@
       "auth": "bearer",
       "request": {
         "path": "/hooks/icinga2/33333333-3333-4333-8333-333333333333",
-        "body": "{\"format\":\"correlia.icinga2.v1\",\"object_type\":\"service\",\"host\":\"lab\",\"service\":\"dt\",\"state\":\"CRITICAL\",\"state_type\":\"HARD\",\"output\":\"CRITICAL: before downtime\",\"notification_type\":\"DOWNTIMEEND\",\"notification_author\":\"operator\",\"notification_comment\":\"expires\",\"notification_time\":\"1795393416.100832\"}",
-        "body_sha256": "9840ef9f01e08845f26baad5b989c8cf17262f4717aa256dca07ccafbca3e06b",
+        "body": "{\"format\":\"correlia.icinga2.v1\",\"object_type\":\"service\",\"host\":\"lab\",\"service\":\"dt\",\"state\":\"CRITICAL\",\"state_type\":\"HARD\",\"output\":\"CRITICAL: before downtime\",\"notification_type\":\"DOWNTIMEEND\",\"notification_author\":\"operator\",\"notification_comment\":\"expires\",\"notification_time\":\"1796054050.100500\"}",
+        "body_sha256": "35104292e16d04f7acd54b7f3e3fc4d2f56d9b6472575d24c02efeadd498bdea",
         "body_size": 300
       },
       "response_status": 202,
       "raw": {
-        "id": "8a6ac1fa-6ed6-4126-a523-78b73b3bc22f",
-        "body_sha256": "9840ef9f01e08845f26baad5b989c8cf17262f4717aa256dca07ccafbca3e06b",
+        "id": "24531cd6-3353-4145-a65f-407c756f67b0",
+        "body_sha256": "35104292e16d04f7acd54b7f3e3fc4d2f56d9b6472575d24c02efeadd498bdea",
         "status": "done",
         "outcome": {
           "upstream_omitted": 0,
@@ -291,10 +291,10 @@
         {
           "disposition": "ready",
           "state_outcome": null,
-          "source_time": "2026-11-23T00:23:36.100832Z",
+          "source_time": "2026-11-30T15:54:10.100500Z",
           "cloud_event": {
             "specversion": "1.0",
-            "id": "5412c32c-5c37-5208-9847-db10bb16ccc8",
+            "id": "15661f3a-1f90-5b20-8d2f-e8f1eaba0b4f",
             "source": "urn:correlia:source:33333333-3333-4333-8333-333333333333",
             "type": "io.correlia.downtime.v1",
             "datacontenttype": "application/json",
@@ -302,9 +302,9 @@
             "subject": "aa67c51c4018b16fe50d5194d8802437993a701a055fc460f240b8990ce3eee8",
             "partitionkey": "aa67c51c4018b16fe50d5194d8802437993a701a055fc460f240b8990ce3eee8",
             "correliatenant": "default",
-            "time": "2026-11-23T00:23:36.100832Z",
+            "time": "2026-11-30T15:54:10.100500Z",
             "data": {
-              "event_id": "5412c32c-5c37-5208-9847-db10bb16ccc8",
+              "event_id": "15661f3a-1f90-5b20-8d2f-e8f1eaba0b4f",
               "fingerprint": "aa67c51c4018b16fe50d5194d8802437993a701a055fc460f240b8990ce3eee8",
               "tenant": "default",
               "namespace": "33333333-3333-4333-8333-333333333333",
@@ -325,17 +325,17 @@
                 "icinga2.notification_type": "DOWNTIMEEND",
                 "icinga2.notification_author": "operator"
               },
-              "source_time": "2026-11-23T00:23:36.100832Z",
-              "reported_source_time": "2026-11-23T00:23:36.100832Z",
-              "observed_at": "2026-11-23T00:23:36.107117Z",
-              "processed_at": "2026-11-23T00:23:36.153156Z",
+              "source_time": "2026-11-30T15:54:10.100500Z",
+              "reported_source_time": "2026-11-30T15:54:10.100500Z",
+              "observed_at": "2026-11-30T15:54:10.106076Z",
+              "processed_at": "2026-11-30T15:54:10.117032Z",
               "raw": {
-                "ref": "raw:2026-11-23T00:23:36.107117Z/8a6ac1fa-6ed6-4126-a523-78b73b3bc22f",
-                "sha256": "9840ef9f01e08845f26baad5b989c8cf17262f4717aa256dca07ccafbca3e06b",
+                "ref": "raw:2026-11-30T15:54:10.106076Z/24531cd6-3353-4145-a65f-407c756f67b0",
+                "sha256": "35104292e16d04f7acd54b7f3e3fc4d2f56d9b6472575d24c02efeadd498bdea",
                 "size": 300
               },
               "pipeline": {
-                "version": "95a155a55fbbae9e2f6171d9396165f138a6a5e9b1708360ca70de53a44b9ca1",
+                "version": "2c6a9952ea09249e461e09070edf4d5478c62d00856726833038136b2151fc5c",
                 "generation": 0
               },
               "extensions": {},
@@ -347,7 +347,7 @@
                   "raw": "dt"
                 }
               },
-              "observation_key": "AAAAAgAAAAZkb21haW4AAAASY29ycmVsaWEubmF0aXZlLnYxAAAAA2tleQAAAE4AWyJpY2luZ2EyLm5vdGlmeS5ET1dOVElNRUVORC52MSIsIkRPV05USU1FRU5EIiwiMTc5NTM5MzQxNjEwMDgzMiIsIm9wZXJhdG9yIl0="
+              "observation_key": "AAAAAgAAAAZkb21haW4AAAASY29ycmVsaWEubmF0aXZlLnYxAAAAA2tleQAAAE4AWyJpY2luZ2EyLm5vdGlmeS5ET1dOVElNRUVORC52MSIsIkRPV05USU1FRU5EIiwiMTc5NjA1NDA1MDEwMDUwMCIsIm9wZXJhdG9yIl0="
             }
           },
           "outbox": [
@@ -365,14 +365,14 @@
       "auth": "bearer",
       "request": {
         "path": "/hooks/icinga2/33333333-3333-4333-8333-333333333333",
-        "body": "{\"format\":\"correlia.icinga2.v1\",\"object_type\":\"service\",\"host\":\"lab\",\"service\":\"dt\",\"state\":\"CRITICAL\",\"state_type\":\"HARD\",\"output\":\"CRITICAL: before downtime\",\"notification_type\":\"DOWNTIMESTART\",\"notification_author\":\"operator\",\"notification_comment\":\"removed by hand\",\"notification_time\":\"1795393423.277126\"}",
-        "body_sha256": "31b74ccce07d82889a8c9364c3d1db8694024124fc7039a4e5feb5b8bd3e6126",
+        "body": "{\"format\":\"correlia.icinga2.v1\",\"object_type\":\"service\",\"host\":\"lab\",\"service\":\"dt\",\"state\":\"CRITICAL\",\"state_type\":\"HARD\",\"output\":\"CRITICAL: before downtime\",\"notification_type\":\"DOWNTIMESTART\",\"notification_author\":\"operator\",\"notification_comment\":\"removed by hand\",\"notification_time\":\"1796054058.288876\"}",
+        "body_sha256": "e0b131d0c6859820144898d6c2a9116fc0b4a7b91acbc642c614c90fb6abdfae",
         "body_size": 310
       },
       "response_status": 202,
       "raw": {
-        "id": "019ee3e3-bfad-4dd6-9801-62d98d9b6055",
-        "body_sha256": "31b74ccce07d82889a8c9364c3d1db8694024124fc7039a4e5feb5b8bd3e6126",
+        "id": "89d4ae9f-f99a-4d57-8e82-36fc63ba3f65",
+        "body_sha256": "e0b131d0c6859820144898d6c2a9116fc0b4a7b91acbc642c614c90fb6abdfae",
         "status": "done",
         "outcome": {
           "upstream_omitted": 0,
@@ -394,10 +394,10 @@
         {
           "disposition": "ready",
           "state_outcome": null,
-          "source_time": "2026-11-23T00:23:43.277126Z",
+          "source_time": "2026-11-30T15:54:18.288876Z",
           "cloud_event": {
             "specversion": "1.0",
-            "id": "82ba1235-d750-505f-aa39-3393b987d16b",
+            "id": "d2934f85-29f8-5b0f-96d4-53ee15daf4cd",
             "source": "urn:correlia:source:33333333-3333-4333-8333-333333333333",
             "type": "io.correlia.downtime.v1",
             "datacontenttype": "application/json",
@@ -405,9 +405,9 @@
             "subject": "aa67c51c4018b16fe50d5194d8802437993a701a055fc460f240b8990ce3eee8",
             "partitionkey": "aa67c51c4018b16fe50d5194d8802437993a701a055fc460f240b8990ce3eee8",
             "correliatenant": "default",
-            "time": "2026-11-23T00:23:43.277126Z",
+            "time": "2026-11-30T15:54:18.288876Z",
             "data": {
-              "event_id": "82ba1235-d750-505f-aa39-3393b987d16b",
+              "event_id": "d2934f85-29f8-5b0f-96d4-53ee15daf4cd",
               "fingerprint": "aa67c51c4018b16fe50d5194d8802437993a701a055fc460f240b8990ce3eee8",
               "tenant": "default",
               "namespace": "33333333-3333-4333-8333-333333333333",
@@ -428,17 +428,17 @@
                 "icinga2.notification_type": "DOWNTIMESTART",
                 "icinga2.notification_author": "operator"
               },
-              "source_time": "2026-11-23T00:23:43.277126Z",
-              "reported_source_time": "2026-11-23T00:23:43.277126Z",
-              "observed_at": "2026-11-23T00:23:43.283077Z",
-              "processed_at": "2026-11-23T00:23:43.504513Z",
+              "source_time": "2026-11-30T15:54:18.288876Z",
+              "reported_source_time": "2026-11-30T15:54:18.288876Z",
+              "observed_at": "2026-11-30T15:54:18.294504Z",
+              "processed_at": "2026-11-30T15:54:18.511509Z",
               "raw": {
-                "ref": "raw:2026-11-23T00:23:43.283077Z/019ee3e3-bfad-4dd6-9801-62d98d9b6055",
-                "sha256": "31b74ccce07d82889a8c9364c3d1db8694024124fc7039a4e5feb5b8bd3e6126",
+                "ref": "raw:2026-11-30T15:54:18.294504Z/89d4ae9f-f99a-4d57-8e82-36fc63ba3f65",
+                "sha256": "e0b131d0c6859820144898d6c2a9116fc0b4a7b91acbc642c614c90fb6abdfae",
                 "size": 310
               },
               "pipeline": {
-                "version": "95a155a55fbbae9e2f6171d9396165f138a6a5e9b1708360ca70de53a44b9ca1",
+                "version": "2c6a9952ea09249e461e09070edf4d5478c62d00856726833038136b2151fc5c",
                 "generation": 0
               },
               "extensions": {},
@@ -450,7 +450,7 @@
                   "raw": "dt"
                 }
               },
-              "observation_key": "AAAAAgAAAAZkb21haW4AAAASY29ycmVsaWEubmF0aXZlLnYxAAAAA2tleQAAAFIAWyJpY2luZ2EyLm5vdGlmeS5ET1dOVElNRVNUQVJULnYxIiwiRE9XTlRJTUVTVEFSVCIsIjE3OTUzOTM0MjMyNzcxMjYiLCJvcGVyYXRvciJd"
+              "observation_key": "AAAAAgAAAAZkb21haW4AAAASY29ycmVsaWEubmF0aXZlLnYxAAAAA2tleQAAAFIAWyJpY2luZ2EyLm5vdGlmeS5ET1dOVElNRVNUQVJULnYxIiwiRE9XTlRJTUVTVEFSVCIsIjE3OTYwNTQwNTgyODg4NzYiLCJvcGVyYXRvciJd"
             }
           },
           "outbox": [
@@ -465,7 +465,7 @@
     {
       "kind": "info",
       "name": "manual_removal_requested",
-      "value": 1795393430.439985
+      "value": 1796054067.119226
     },
     {
       "kind": "admitted",
@@ -473,14 +473,14 @@
       "auth": "bearer",
       "request": {
         "path": "/hooks/icinga2/33333333-3333-4333-8333-333333333333",
-        "body": "{\"format\":\"correlia.icinga2.v1\",\"object_type\":\"service\",\"host\":\"lab\",\"service\":\"dt\",\"state\":\"CRITICAL\",\"state_type\":\"HARD\",\"output\":\"CRITICAL: before downtime\",\"notification_type\":\"DOWNTIMEEND\",\"notification_author\":\"operator\",\"notification_comment\":\"removed by hand\",\"notification_time\":\"1795393430.445564\"}",
-        "body_sha256": "50c70d341ee4fd9c97794edb61e936d23fe19b3e4616e0b4c4733a2d364ef076",
+        "body": "{\"format\":\"correlia.icinga2.v1\",\"object_type\":\"service\",\"host\":\"lab\",\"service\":\"dt\",\"state\":\"CRITICAL\",\"state_type\":\"HARD\",\"output\":\"CRITICAL: before downtime\",\"notification_type\":\"DOWNTIMEEND\",\"notification_author\":\"operator\",\"notification_comment\":\"removed by hand\",\"notification_time\":\"1796054067.124877\"}",
+        "body_sha256": "40ae466251173305da1953abc336d158ba96009bd602ab63d36732497e2e1e4a",
         "body_size": 308
       },
       "response_status": 202,
       "raw": {
-        "id": "2047eecb-767d-40e3-9439-392e3f07b12c",
-        "body_sha256": "50c70d341ee4fd9c97794edb61e936d23fe19b3e4616e0b4c4733a2d364ef076",
+        "id": "d21a2550-ed17-4c3d-833d-dab0ac5d9179",
+        "body_sha256": "40ae466251173305da1953abc336d158ba96009bd602ab63d36732497e2e1e4a",
         "status": "done",
         "outcome": {
           "upstream_omitted": 0,
@@ -502,10 +502,10 @@
         {
           "disposition": "ready",
           "state_outcome": null,
-          "source_time": "2026-11-23T00:23:50.445564Z",
+          "source_time": "2026-11-30T15:54:27.124877Z",
           "cloud_event": {
             "specversion": "1.0",
-            "id": "71cb4034-966c-5214-864c-b9d5092ddfdc",
+            "id": "3af0cf35-4d08-5372-8e49-208df7be4cff",
             "source": "urn:correlia:source:33333333-3333-4333-8333-333333333333",
             "type": "io.correlia.downtime.v1",
             "datacontenttype": "application/json",
@@ -513,9 +513,9 @@
             "subject": "aa67c51c4018b16fe50d5194d8802437993a701a055fc460f240b8990ce3eee8",
             "partitionkey": "aa67c51c4018b16fe50d5194d8802437993a701a055fc460f240b8990ce3eee8",
             "correliatenant": "default",
-            "time": "2026-11-23T00:23:50.445564Z",
+            "time": "2026-11-30T15:54:27.124877Z",
             "data": {
-              "event_id": "71cb4034-966c-5214-864c-b9d5092ddfdc",
+              "event_id": "3af0cf35-4d08-5372-8e49-208df7be4cff",
               "fingerprint": "aa67c51c4018b16fe50d5194d8802437993a701a055fc460f240b8990ce3eee8",
               "tenant": "default",
               "namespace": "33333333-3333-4333-8333-333333333333",
@@ -536,17 +536,17 @@
                 "icinga2.notification_type": "DOWNTIMEEND",
                 "icinga2.notification_author": "operator"
               },
-              "source_time": "2026-11-23T00:23:50.445564Z",
-              "reported_source_time": "2026-11-23T00:23:50.445564Z",
-              "observed_at": "2026-11-23T00:23:50.450431Z",
-              "processed_at": "2026-11-23T00:23:50.601423Z",
+              "source_time": "2026-11-30T15:54:27.124877Z",
+              "reported_source_time": "2026-11-30T15:54:27.124877Z",
+              "observed_at": "2026-11-30T15:54:27.130297Z",
+              "processed_at": "2026-11-30T15:54:27.167084Z",
               "raw": {
-                "ref": "raw:2026-11-23T00:23:50.450431Z/2047eecb-767d-40e3-9439-392e3f07b12c",
-                "sha256": "50c70d341ee4fd9c97794edb61e936d23fe19b3e4616e0b4c4733a2d364ef076",
+                "ref": "raw:2026-11-30T15:54:27.130297Z/d21a2550-ed17-4c3d-833d-dab0ac5d9179",
+                "sha256": "40ae466251173305da1953abc336d158ba96009bd602ab63d36732497e2e1e4a",
                 "size": 308
               },
               "pipeline": {
-                "version": "95a155a55fbbae9e2f6171d9396165f138a6a5e9b1708360ca70de53a44b9ca1",
+                "version": "2c6a9952ea09249e461e09070edf4d5478c62d00856726833038136b2151fc5c",
                 "generation": 0
               },
               "extensions": {},
@@ -558,7 +558,7 @@
                   "raw": "dt"
                 }
               },
-              "observation_key": "AAAAAgAAAAZkb21haW4AAAASY29ycmVsaWEubmF0aXZlLnYxAAAAA2tleQAAAE4AWyJpY2luZ2EyLm5vdGlmeS5ET1dOVElNRUVORC52MSIsIkRPV05USU1FRU5EIiwiMTc5NTM5MzQzMDQ0NTU2NCIsIm9wZXJhdG9yIl0="
+              "observation_key": "AAAAAgAAAAZkb21haW4AAAASY29ycmVsaWEubmF0aXZlLnYxAAAAA2tleQAAAE4AWyJpY2luZ2EyLm5vdGlmeS5ET1dOVElNRUVORC52MSIsIkRPV05USU1FRU5EIiwiMTc5NjA1NDA2NzEyNDg3NyIsIm9wZXJhdG9yIl0="
             }
           },
           "outbox": [
@@ -581,8 +581,8 @@
         "status": "firing",
         "severity": "critical",
         "version": 1,
-        "fence_event_id": "52ff7a61-2483-5403-84d4-804a79911204",
-        "fence_effective_seconds": 1795393412,
+        "fence_event_id": "28a960ee-02f8-58b9-91f4-4af654152f20",
+        "fence_effective_seconds": 1796054046,
         "fence_effective_nanos": 100001000,
         "summary": "lab!dt CRITICAL"
       },
@@ -601,81 +601,87 @@
       "kind": "log",
       "label": "downtime",
       "lines": [
-        "[2026-11-23 00:23:32 +0000] notice/ApiListener: Relaying 'event::SendNotifications' message",
-        "[2026-11-23 00:23:32 +0000] notice/ApiListener: Relaying 'event::SetForceNextNotification' message",
-        "[2026-11-23 00:23:32 +0000] notice/Notification: Attempting to send notifications of type 'Problem' for notification object 'lab!dt!correlia-service'.",
-        "[2026-11-23 00:23:32 +0000] information/Notification: Sending 'Problem' notification 'lab!dt!correlia-service' for user 'correlia'",
-        "[2026-11-23 00:23:32 +0000] notice/ApiListener: Relaying 'event::NotificationSentToAllUsers' message",
-        "[2026-11-23 00:23:32 +0000] notice/Process: Running command '/usr/bin/env' '-i' '/usr/local/bin/correlia-icinga2-notify' '--base-url' '\"http://127.0.0.1:45005\"' '--host' '\"lab\"' '--last-state-change' '\"1795393412.100001\"' '--notification-author' '\"\"' '--notification-comment' '\"\"' '--notification-time' '\"1795393412.209872\"' '--notification-type' '\"PROBLEM\"' '--object-type' '\"service\"' '--output' '\"CRITICAL: before downtime\"' '--service' '\"dt\"' '--source' '\"33333333-3333-4333-8333-333333333333\"' '--state' '\"CRITICAL\"' '--state-type' '\"HARD\"' '--token-file' '\"/etc/icinga2/correlia/token\"': PID 1529",
-        "[2026-11-23 00:23:32 +0000] information/Notification: Completed sending 'Problem' notification 'lab!dt!correlia-service' for checkable 'lab!dt' and user 'correlia' using command 'correlia-service'.",
-        "[2026-11-23 00:23:32 +0000] notice/ApiListener: Relaying 'event::NotificationSentUser' message",
-        "[2026-11-23 00:23:32 +0000] notice/Process: PID 1529 ('/usr/bin/env' '-i' '/usr/local/bin/correlia-icinga2-notify' '--base-url' '\"http://127.0.0.1:45005\"' '--host' '\"lab\"' '--last-state-change' '\"1795393412.100001\"' '--notification-author' '\"\"' '--notification-comment' '\"\"' '--notification-time' '\"1795393412.209872\"' '--notification-type' '\"PROBLEM\"' '--object-type' '\"service\"' '--output' '\"CRITICAL: before downtime\"' '--service' '\"dt\"' '--source' '\"33333333-3333-4333-8333-333333333333\"' '--state' '\"CRITICAL\"' '--state-type' '\"HARD\"' '--token-file' '\"/etc/icinga2/correlia/token\"') terminated with exit code 0",
-        "[2026-11-23 00:23:32 +0000] notice/ApiListener: Relaying 'event::SendNotifications' message",
-        "[2026-11-23 00:23:32 +0000] notice/ApiListener: Relaying 'event::SetForceNextNotification' message",
-        "[2026-11-23 00:23:32 +0000] notice/Notification: Attempting to send notifications of type 'DowntimeStart' for notification object 'lab!dt!correlia-service'.",
-        "[2026-11-23 00:23:32 +0000] information/Notification: Sending 'DowntimeStart' notification 'lab!dt!correlia-service' for user 'correlia'",
-        "[2026-11-23 00:23:32 +0000] notice/ApiListener: Relaying 'event::NotificationSentToAllUsers' message",
-        "[2026-11-23 00:23:32 +0000] notice/Process: Running command '/usr/bin/env' '-i' '/usr/local/bin/correlia-icinga2-notify' '--base-url' '\"http://127.0.0.1:45005\"' '--host' '\"lab\"' '--notification-author' '\"operator\"' '--notification-comment' '\"expires\"' '--notification-time' '\"1795393412.392691\"' '--notification-type' '\"DOWNTIMESTART\"' '--object-type' '\"service\"' '--output' '\"CRITICAL: before downtime\"' '--service' '\"dt\"' '--source' '\"33333333-3333-4333-8333-333333333333\"' '--state' '\"CRITICAL\"' '--state-type' '\"HARD\"' '--token-file' '\"/etc/icinga2/correlia/token\"': PID 1534",
-        "[2026-11-23 00:23:32 +0000] information/Notification: Completed sending 'DowntimeStart' notification 'lab!dt!correlia-service' for checkable 'lab!dt' and user 'correlia' using command 'correlia-service'.",
-        "[2026-11-23 00:23:32 +0000] notice/ApiListener: Relaying 'event::NotificationSentUser' message",
-        "[2026-11-23 00:23:32 +0000] notice/Process: PID 1534 ('/usr/bin/env' '-i' '/usr/local/bin/correlia-icinga2-notify' '--base-url' '\"http://127.0.0.1:45005\"' '--host' '\"lab\"' '--notification-author' '\"operator\"' '--notification-comment' '\"expires\"' '--notification-time' '\"1795393412.392691\"' '--notification-type' '\"DOWNTIMESTART\"' '--object-type' '\"service\"' '--output' '\"CRITICAL: before downtime\"' '--service' '\"dt\"' '--source' '\"33333333-3333-4333-8333-333333333333\"' '--state' '\"CRITICAL\"' '--state-type' '\"HARD\"' '--token-file' '\"/etc/icinga2/correlia/token\"') terminated with exit code 0",
-        "[2026-11-23 00:23:35 +0000] notice/NotificationComponent: Reminder notification 'lab!ss!correlia-service': Notification was sent out once and interval=0 disables reminder notifications.",
-        "[2026-11-23 00:23:35 +0000] notice/NotificationComponent: Reminder notification 'lab!cv!correlia-service': Notification was sent out once and interval=0 disables reminder notifications.",
-        "[2026-11-23 00:23:35 +0000] notice/NotificationComponent: Reminder notification 'lab!dt!correlia-service': Notification was sent out once and interval=0 disables reminder notifications.",
-        "[2026-11-23 00:23:35 +0000] notice/NotificationComponent: Reminder notification 'lab!ts!correlia-service': Notification was sent out once and interval=0 disables reminder notifications.",
-        "[2026-11-23 00:23:35 +0000] notice/NotificationComponent: Reminder notification 'host-ss!correlia-host': Notification was sent out once and interval=0 disables reminder notifications.",
-        "[2026-11-23 00:23:35 +0000] notice/NotificationComponent: Reminder notification 'host-ts!correlia-host': Notification was sent out once and interval=0 disables reminder notifications.",
-        "[2026-11-23 00:23:36 +0000] notice/ApiListener: Relaying 'event::SendNotifications' message",
-        "[2026-11-23 00:23:36 +0000] notice/ApiListener: Relaying 'event::SetForceNextNotification' message",
-        "[2026-11-23 00:23:36 +0000] notice/Notification: Attempting to send notifications of type 'DowntimeEnd' for notification object 'lab!dt!correlia-service'.",
-        "[2026-11-23 00:23:36 +0000] information/Notification: Sending 'DowntimeEnd' notification 'lab!dt!correlia-service' for user 'correlia'",
-        "[2026-11-23 00:23:36 +0000] notice/ApiListener: Relaying 'event::NotificationSentToAllUsers' message",
-        "[2026-11-23 00:23:36 +0000] notice/Process: Running command '/usr/bin/env' '-i' '/usr/local/bin/correlia-icinga2-notify' '--base-url' '\"http://127.0.0.1:45005\"' '--host' '\"lab\"' '--notification-author' '\"operator\"' '--notification-comment' '\"expires\"' '--notification-time' '\"1795393416.100832\"' '--notification-type' '\"DOWNTIMEEND\"' '--object-type' '\"service\"' '--output' '\"CRITICAL: before downtime\"' '--service' '\"dt\"' '--source' '\"33333333-3333-4333-8333-333333333333\"' '--state' '\"CRITICAL\"' '--state-type' '\"HARD\"' '--token-file' '\"/etc/icinga2/correlia/token\"': PID 1538",
-        "[2026-11-23 00:23:36 +0000] information/Notification: Completed sending 'DowntimeEnd' notification 'lab!dt!correlia-service' for checkable 'lab!dt' and user 'correlia' using command 'correlia-service'.",
-        "[2026-11-23 00:23:36 +0000] notice/ApiListener: Relaying 'event::NotificationSentUser' message",
-        "[2026-11-23 00:23:36 +0000] notice/Process: PID 1538 ('/usr/bin/env' '-i' '/usr/local/bin/correlia-icinga2-notify' '--base-url' '\"http://127.0.0.1:45005\"' '--host' '\"lab\"' '--notification-author' '\"operator\"' '--notification-comment' '\"expires\"' '--notification-time' '\"1795393416.100832\"' '--notification-type' '\"DOWNTIMEEND\"' '--object-type' '\"service\"' '--output' '\"CRITICAL: before downtime\"' '--service' '\"dt\"' '--source' '\"33333333-3333-4333-8333-333333333333\"' '--state' '\"CRITICAL\"' '--state-type' '\"HARD\"' '--token-file' '\"/etc/icinga2/correlia/token\"') terminated with exit code 0",
-        "[2026-11-23 00:23:40 +0000] notice/NotificationComponent: Reminder notification 'lab!ss!correlia-service': Notification was sent out once and interval=0 disables reminder notifications.",
-        "[2026-11-23 00:23:40 +0000] notice/NotificationComponent: Reminder notification 'lab!cv!correlia-service': Notification was sent out once and interval=0 disables reminder notifications.",
-        "[2026-11-23 00:23:40 +0000] notice/NotificationComponent: Reminder notification 'lab!dt!correlia-service': Notification was sent out once and interval=0 disables reminder notifications.",
-        "[2026-11-23 00:23:40 +0000] notice/NotificationComponent: Reminder notification 'lab!ts!correlia-service': Notification was sent out once and interval=0 disables reminder notifications.",
-        "[2026-11-23 00:23:40 +0000] notice/NotificationComponent: Reminder notification 'host-ss!correlia-host': Notification was sent out once and interval=0 disables reminder notifications.",
-        "[2026-11-23 00:23:40 +0000] notice/NotificationComponent: Reminder notification 'host-ts!correlia-host': Notification was sent out once and interval=0 disables reminder notifications.",
-        "[2026-11-23 00:23:43 +0000] notice/ApiListener: Relaying 'event::SendNotifications' message",
-        "[2026-11-23 00:23:43 +0000] notice/ApiListener: Relaying 'event::SetForceNextNotification' message",
-        "[2026-11-23 00:23:43 +0000] notice/Notification: Attempting to send notifications of type 'DowntimeStart' for notification object 'lab!dt!correlia-service'.",
-        "[2026-11-23 00:23:43 +0000] information/Notification: Sending 'DowntimeStart' notification 'lab!dt!correlia-service' for user 'correlia'",
-        "[2026-11-23 00:23:43 +0000] notice/ApiListener: Relaying 'event::NotificationSentToAllUsers' message",
-        "[2026-11-23 00:23:43 +0000] notice/Process: Running command '/usr/bin/env' '-i' '/usr/local/bin/correlia-icinga2-notify' '--base-url' '\"http://127.0.0.1:45005\"' '--host' '\"lab\"' '--notification-author' '\"operator\"' '--notification-comment' '\"removed by hand\"' '--notification-time' '\"1795393423.277126\"' '--notification-type' '\"DOWNTIMESTART\"' '--object-type' '\"service\"' '--output' '\"CRITICAL: before downtime\"' '--service' '\"dt\"' '--source' '\"33333333-3333-4333-8333-333333333333\"' '--state' '\"CRITICAL\"' '--state-type' '\"HARD\"' '--token-file' '\"/etc/icinga2/correlia/token\"': PID 1635",
-        "[2026-11-23 00:23:43 +0000] information/Notification: Completed sending 'DowntimeStart' notification 'lab!dt!correlia-service' for checkable 'lab!dt' and user 'correlia' using command 'correlia-service'.",
-        "[2026-11-23 00:23:43 +0000] notice/ApiListener: Relaying 'event::NotificationSentUser' message",
-        "[2026-11-23 00:23:43 +0000] notice/Process: PID 1635 ('/usr/bin/env' '-i' '/usr/local/bin/correlia-icinga2-notify' '--base-url' '\"http://127.0.0.1:45005\"' '--host' '\"lab\"' '--notification-author' '\"operator\"' '--notification-comment' '\"removed by hand\"' '--notification-time' '\"1795393423.277126\"' '--notification-type' '\"DOWNTIMESTART\"' '--object-type' '\"service\"' '--output' '\"CRITICAL: before downtime\"' '--service' '\"dt\"' '--source' '\"33333333-3333-4333-8333-333333333333\"' '--state' '\"CRITICAL\"' '--state-type' '\"HARD\"' '--token-file' '\"/etc/icinga2/correlia/token\"') terminated with exit code 0",
-        "[2026-11-23 00:23:45 +0000] notice/NotificationComponent: Reminder notification 'lab!ss!correlia-service': Notification was sent out once and interval=0 disables reminder notifications.",
-        "[2026-11-23 00:23:45 +0000] notice/NotificationComponent: Reminder notification 'lab!cv!correlia-service': Notification was sent out once and interval=0 disables reminder notifications.",
-        "[2026-11-23 00:23:45 +0000] notice/NotificationComponent: Reminder notification 'lab!dt!correlia-service': Notification was sent out once and interval=0 disables reminder notifications.",
-        "[2026-11-23 00:23:45 +0000] notice/NotificationComponent: Reminder notification 'lab!ts!correlia-service': Notification was sent out once and interval=0 disables reminder notifications.",
-        "[2026-11-23 00:23:45 +0000] notice/NotificationComponent: Reminder notification 'host-ss!correlia-host': Notification was sent out once and interval=0 disables reminder notifications.",
-        "[2026-11-23 00:23:45 +0000] notice/NotificationComponent: Reminder notification 'host-ts!correlia-host': Notification was sent out once and interval=0 disables reminder notifications.",
-        "[2026-11-23 00:23:50 +0000] notice/NotificationComponent: Reminder notification 'lab!ss!correlia-service': Notification was sent out once and interval=0 disables reminder notifications.",
-        "[2026-11-23 00:23:50 +0000] notice/NotificationComponent: Reminder notification 'lab!cv!correlia-service': Notification was sent out once and interval=0 disables reminder notifications.",
-        "[2026-11-23 00:23:50 +0000] notice/NotificationComponent: Reminder notification 'lab!dt!correlia-service': Notification was sent out once and interval=0 disables reminder notifications.",
-        "[2026-11-23 00:23:50 +0000] notice/NotificationComponent: Reminder notification 'lab!ts!correlia-service': Notification was sent out once and interval=0 disables reminder notifications.",
-        "[2026-11-23 00:23:50 +0000] notice/NotificationComponent: Reminder notification 'host-ss!correlia-host': Notification was sent out once and interval=0 disables reminder notifications.",
-        "[2026-11-23 00:23:50 +0000] notice/NotificationComponent: Reminder notification 'host-ts!correlia-host': Notification was sent out once and interval=0 disables reminder notifications.",
-        "[2026-11-23 00:23:50 +0000] notice/ApiListener: Relaying 'event::SendNotifications' message",
-        "[2026-11-23 00:23:50 +0000] notice/ApiListener: Relaying 'event::SetForceNextNotification' message",
-        "[2026-11-23 00:23:50 +0000] notice/Notification: Attempting to send notifications of type 'DowntimeEnd' for notification object 'lab!dt!correlia-service'.",
-        "[2026-11-23 00:23:50 +0000] information/Notification: Sending 'DowntimeEnd' notification 'lab!dt!correlia-service' for user 'correlia'",
-        "[2026-11-23 00:23:50 +0000] notice/ApiListener: Relaying 'event::NotificationSentToAllUsers' message",
-        "[2026-11-23 00:23:50 +0000] notice/Process: Running command '/usr/bin/env' '-i' '/usr/local/bin/correlia-icinga2-notify' '--base-url' '\"http://127.0.0.1:45005\"' '--host' '\"lab\"' '--notification-author' '\"operator\"' '--notification-comment' '\"removed by hand\"' '--notification-time' '\"1795393430.445564\"' '--notification-type' '\"DOWNTIMEEND\"' '--object-type' '\"service\"' '--output' '\"CRITICAL: before downtime\"' '--service' '\"dt\"' '--source' '\"33333333-3333-4333-8333-333333333333\"' '--state' '\"CRITICAL\"' '--state-type' '\"HARD\"' '--token-file' '\"/etc/icinga2/correlia/token\"': PID 1732",
-        "[2026-11-23 00:23:50 +0000] information/Notification: Completed sending 'DowntimeEnd' notification 'lab!dt!correlia-service' for checkable 'lab!dt' and user 'correlia' using command 'correlia-service'.",
-        "[2026-11-23 00:23:50 +0000] notice/ApiListener: Relaying 'event::NotificationSentUser' message",
-        "[2026-11-23 00:23:50 +0000] notice/Process: PID 1732 ('/usr/bin/env' '-i' '/usr/local/bin/correlia-icinga2-notify' '--base-url' '\"http://127.0.0.1:45005\"' '--host' '\"lab\"' '--notification-author' '\"operator\"' '--notification-comment' '\"removed by hand\"' '--notification-time' '\"1795393430.445564\"' '--notification-type' '\"DOWNTIMEEND\"' '--object-type' '\"service\"' '--output' '\"CRITICAL: before downtime\"' '--service' '\"dt\"' '--source' '\"33333333-3333-4333-8333-333333333333\"' '--state' '\"CRITICAL\"' '--state-type' '\"HARD\"' '--token-file' '\"/etc/icinga2/correlia/token\"') terminated with exit code 0",
-        "[2026-11-23 00:23:55 +0000] notice/NotificationComponent: Reminder notification 'lab!ss!correlia-service': Notification was sent out once and interval=0 disables reminder notifications.",
-        "[2026-11-23 00:23:55 +0000] notice/NotificationComponent: Reminder notification 'lab!cv!correlia-service': Notification was sent out once and interval=0 disables reminder notifications.",
-        "[2026-11-23 00:23:55 +0000] notice/NotificationComponent: Reminder notification 'lab!dt!correlia-service': Notification was sent out once and interval=0 disables reminder notifications.",
-        "[2026-11-23 00:23:55 +0000] notice/NotificationComponent: Reminder notification 'lab!ts!correlia-service': Notification was sent out once and interval=0 disables reminder notifications.",
-        "[2026-11-23 00:23:55 +0000] notice/NotificationComponent: Reminder notification 'host-ss!correlia-host': Notification was sent out once and interval=0 disables reminder notifications.",
-        "[2026-11-23 00:23:55 +0000] notice/NotificationComponent: Reminder notification 'host-ts!correlia-host': Notification was sent out once and interval=0 disables reminder notifications."
+        "[2026-11-30 15:54:06 +0000] notice/ApiListener: Relaying 'event::SendNotifications' message",
+        "[2026-11-30 15:54:06 +0000] notice/ApiListener: Relaying 'event::SetForceNextNotification' message",
+        "[2026-11-30 15:54:06 +0000] notice/Notification: Attempting to send notifications of type 'Problem' for notification object 'lab!dt!correlia-service'.",
+        "[2026-11-30 15:54:06 +0000] information/Notification: Sending 'Problem' notification 'lab!dt!correlia-service' for user 'correlia'",
+        "[2026-11-30 15:54:06 +0000] notice/ApiListener: Relaying 'event::NotificationSentToAllUsers' message",
+        "[2026-11-30 15:54:06 +0000] notice/Process: Running command '/usr/bin/env' '-i' '/usr/local/bin/correlia-icinga2-notify' '--base-url' '\"http://127.0.0.1:35997\"' '--host' '\"lab\"' '--last-state-change' '\"1796054046.100001\"' '--notification-author' '\"\"' '--notification-comment' '\"\"' '--notification-time' '\"1796054046.312979\"' '--notification-type' '\"PROBLEM\"' '--object-type' '\"service\"' '--output' '\"CRITICAL: before downtime\"' '--service' '\"dt\"' '--source' '\"33333333-3333-4333-8333-333333333333\"' '--state' '\"CRITICAL\"' '--state-type' '\"HARD\"' '--token-file' '\"/etc/icinga2/correlia/token\"': PID 1525",
+        "[2026-11-30 15:54:06 +0000] information/Notification: Completed sending 'Problem' notification 'lab!dt!correlia-service' for checkable 'lab!dt' and user 'correlia' using command 'correlia-service'.",
+        "[2026-11-30 15:54:06 +0000] notice/ApiListener: Relaying 'event::NotificationSentUser' message",
+        "[2026-11-30 15:54:06 +0000] notice/Process: PID 1525 ('/usr/bin/env' '-i' '/usr/local/bin/correlia-icinga2-notify' '--base-url' '\"http://127.0.0.1:35997\"' '--host' '\"lab\"' '--last-state-change' '\"1796054046.100001\"' '--notification-author' '\"\"' '--notification-comment' '\"\"' '--notification-time' '\"1796054046.312979\"' '--notification-type' '\"PROBLEM\"' '--object-type' '\"service\"' '--output' '\"CRITICAL: before downtime\"' '--service' '\"dt\"' '--source' '\"33333333-3333-4333-8333-333333333333\"' '--state' '\"CRITICAL\"' '--state-type' '\"HARD\"' '--token-file' '\"/etc/icinga2/correlia/token\"') terminated with exit code 0",
+        "[2026-11-30 15:54:06 +0000] notice/NotificationComponent: Reminder notification 'lab!ss!correlia-service': Notification was sent out once and interval=0 disables reminder notifications.",
+        "[2026-11-30 15:54:06 +0000] notice/NotificationComponent: Reminder notification 'lab!cv!correlia-service': Notification was sent out once and interval=0 disables reminder notifications.",
+        "[2026-11-30 15:54:06 +0000] notice/NotificationComponent: Reminder notification 'lab!ts!correlia-service': Notification was sent out once and interval=0 disables reminder notifications.",
+        "[2026-11-30 15:54:06 +0000] notice/NotificationComponent: Reminder notification 'host-ss!correlia-host': Notification was sent out once and interval=0 disables reminder notifications.",
+        "[2026-11-30 15:54:06 +0000] notice/NotificationComponent: Reminder notification 'lab!dt!correlia-service': Notification was sent out once and interval=0 disables reminder notifications.",
+        "[2026-11-30 15:54:06 +0000] notice/NotificationComponent: Reminder notification 'host-ts!correlia-host': Notification was sent out once and interval=0 disables reminder notifications.",
+        "[2026-11-30 15:54:06 +0000] notice/ApiListener: Relaying 'event::SendNotifications' message",
+        "[2026-11-30 15:54:06 +0000] notice/ApiListener: Relaying 'event::SetForceNextNotification' message",
+        "[2026-11-30 15:54:06 +0000] notice/Notification: Attempting to send notifications of type 'DowntimeStart' for notification object 'lab!dt!correlia-service'.",
+        "[2026-11-30 15:54:06 +0000] information/Notification: Sending 'DowntimeStart' notification 'lab!dt!correlia-service' for user 'correlia'",
+        "[2026-11-30 15:54:06 +0000] notice/ApiListener: Relaying 'event::NotificationSentToAllUsers' message",
+        "[2026-11-30 15:54:06 +0000] notice/Process: Running command '/usr/bin/env' '-i' '/usr/local/bin/correlia-icinga2-notify' '--base-url' '\"http://127.0.0.1:35997\"' '--host' '\"lab\"' '--notification-author' '\"operator\"' '--notification-comment' '\"expires\"' '--notification-time' '\"1796054046.598998\"' '--notification-type' '\"DOWNTIMESTART\"' '--object-type' '\"service\"' '--output' '\"CRITICAL: before downtime\"' '--service' '\"dt\"' '--source' '\"33333333-3333-4333-8333-333333333333\"' '--state' '\"CRITICAL\"' '--state-type' '\"HARD\"' '--token-file' '\"/etc/icinga2/correlia/token\"': PID 1530",
+        "[2026-11-30 15:54:06 +0000] information/Notification: Completed sending 'DowntimeStart' notification 'lab!dt!correlia-service' for checkable 'lab!dt' and user 'correlia' using command 'correlia-service'.",
+        "[2026-11-30 15:54:06 +0000] notice/ApiListener: Relaying 'event::NotificationSentUser' message",
+        "[2026-11-30 15:54:06 +0000] notice/Process: PID 1530 ('/usr/bin/env' '-i' '/usr/local/bin/correlia-icinga2-notify' '--base-url' '\"http://127.0.0.1:35997\"' '--host' '\"lab\"' '--notification-author' '\"operator\"' '--notification-comment' '\"expires\"' '--notification-time' '\"1796054046.598998\"' '--notification-type' '\"DOWNTIMESTART\"' '--object-type' '\"service\"' '--output' '\"CRITICAL: before downtime\"' '--service' '\"dt\"' '--source' '\"33333333-3333-4333-8333-333333333333\"' '--state' '\"CRITICAL\"' '--state-type' '\"HARD\"' '--token-file' '\"/etc/icinga2/correlia/token\"') terminated with exit code 0",
+        "[2026-11-30 15:54:10 +0000] notice/ApiListener: Relaying 'event::SendNotifications' message",
+        "[2026-11-30 15:54:10 +0000] notice/ApiListener: Relaying 'event::SetForceNextNotification' message",
+        "[2026-11-30 15:54:10 +0000] notice/Notification: Attempting to send notifications of type 'DowntimeEnd' for notification object 'lab!dt!correlia-service'.",
+        "[2026-11-30 15:54:10 +0000] information/Notification: Sending 'DowntimeEnd' notification 'lab!dt!correlia-service' for user 'correlia'",
+        "[2026-11-30 15:54:10 +0000] notice/ApiListener: Relaying 'event::NotificationSentToAllUsers' message",
+        "[2026-11-30 15:54:10 +0000] notice/Process: Running command '/usr/bin/env' '-i' '/usr/local/bin/correlia-icinga2-notify' '--base-url' '\"http://127.0.0.1:35997\"' '--host' '\"lab\"' '--notification-author' '\"operator\"' '--notification-comment' '\"expires\"' '--notification-time' '\"1796054050.100500\"' '--notification-type' '\"DOWNTIMEEND\"' '--object-type' '\"service\"' '--output' '\"CRITICAL: before downtime\"' '--service' '\"dt\"' '--source' '\"33333333-3333-4333-8333-333333333333\"' '--state' '\"CRITICAL\"' '--state-type' '\"HARD\"' '--token-file' '\"/etc/icinga2/correlia/token\"': PID 1534",
+        "[2026-11-30 15:54:10 +0000] information/Notification: Completed sending 'DowntimeEnd' notification 'lab!dt!correlia-service' for checkable 'lab!dt' and user 'correlia' using command 'correlia-service'.",
+        "[2026-11-30 15:54:10 +0000] notice/ApiListener: Relaying 'event::NotificationSentUser' message",
+        "[2026-11-30 15:54:10 +0000] notice/Process: PID 1534 ('/usr/bin/env' '-i' '/usr/local/bin/correlia-icinga2-notify' '--base-url' '\"http://127.0.0.1:35997\"' '--host' '\"lab\"' '--notification-author' '\"operator\"' '--notification-comment' '\"expires\"' '--notification-time' '\"1796054050.100500\"' '--notification-type' '\"DOWNTIMEEND\"' '--object-type' '\"service\"' '--output' '\"CRITICAL: before downtime\"' '--service' '\"dt\"' '--source' '\"33333333-3333-4333-8333-333333333333\"' '--state' '\"CRITICAL\"' '--state-type' '\"HARD\"' '--token-file' '\"/etc/icinga2/correlia/token\"') terminated with exit code 0",
+        "[2026-11-30 15:54:11 +0000] notice/NotificationComponent: Reminder notification 'lab!ss!correlia-service': Notification was sent out once and interval=0 disables reminder notifications.",
+        "[2026-11-30 15:54:11 +0000] notice/NotificationComponent: Reminder notification 'lab!cv!correlia-service': Notification was sent out once and interval=0 disables reminder notifications.",
+        "[2026-11-30 15:54:11 +0000] notice/NotificationComponent: Reminder notification 'lab!ts!correlia-service': Notification was sent out once and interval=0 disables reminder notifications.",
+        "[2026-11-30 15:54:11 +0000] notice/NotificationComponent: Reminder notification 'host-ss!correlia-host': Notification was sent out once and interval=0 disables reminder notifications.",
+        "[2026-11-30 15:54:11 +0000] notice/NotificationComponent: Reminder notification 'lab!dt!correlia-service': Notification was sent out once and interval=0 disables reminder notifications.",
+        "[2026-11-30 15:54:11 +0000] notice/NotificationComponent: Reminder notification 'host-ts!correlia-host': Notification was sent out once and interval=0 disables reminder notifications.",
+        "[2026-11-30 15:54:16 +0000] notice/NotificationComponent: Reminder notification 'lab!ss!correlia-service': Notification was sent out once and interval=0 disables reminder notifications.",
+        "[2026-11-30 15:54:16 +0000] notice/NotificationComponent: Reminder notification 'lab!cv!correlia-service': Notification was sent out once and interval=0 disables reminder notifications.",
+        "[2026-11-30 15:54:16 +0000] notice/NotificationComponent: Reminder notification 'lab!ts!correlia-service': Notification was sent out once and interval=0 disables reminder notifications.",
+        "[2026-11-30 15:54:16 +0000] notice/NotificationComponent: Reminder notification 'host-ss!correlia-host': Notification was sent out once and interval=0 disables reminder notifications.",
+        "[2026-11-30 15:54:16 +0000] notice/NotificationComponent: Reminder notification 'lab!dt!correlia-service': Notification was sent out once and interval=0 disables reminder notifications.",
+        "[2026-11-30 15:54:16 +0000] notice/NotificationComponent: Reminder notification 'host-ts!correlia-host': Notification was sent out once and interval=0 disables reminder notifications.",
+        "[2026-11-30 15:54:18 +0000] notice/ApiListener: Relaying 'event::SendNotifications' message",
+        "[2026-11-30 15:54:18 +0000] notice/ApiListener: Relaying 'event::SetForceNextNotification' message",
+        "[2026-11-30 15:54:18 +0000] notice/Notification: Attempting to send notifications of type 'DowntimeStart' for notification object 'lab!dt!correlia-service'.",
+        "[2026-11-30 15:54:18 +0000] information/Notification: Sending 'DowntimeStart' notification 'lab!dt!correlia-service' for user 'correlia'",
+        "[2026-11-30 15:54:18 +0000] notice/ApiListener: Relaying 'event::NotificationSentToAllUsers' message",
+        "[2026-11-30 15:54:18 +0000] notice/Process: Running command '/usr/bin/env' '-i' '/usr/local/bin/correlia-icinga2-notify' '--base-url' '\"http://127.0.0.1:35997\"' '--host' '\"lab\"' '--notification-author' '\"operator\"' '--notification-comment' '\"removed by hand\"' '--notification-time' '\"1796054058.288876\"' '--notification-type' '\"DOWNTIMESTART\"' '--object-type' '\"service\"' '--output' '\"CRITICAL: before downtime\"' '--service' '\"dt\"' '--source' '\"33333333-3333-4333-8333-333333333333\"' '--state' '\"CRITICAL\"' '--state-type' '\"HARD\"' '--token-file' '\"/etc/icinga2/correlia/token\"': PID 1639",
+        "[2026-11-30 15:54:18 +0000] information/Notification: Completed sending 'DowntimeStart' notification 'lab!dt!correlia-service' for checkable 'lab!dt' and user 'correlia' using command 'correlia-service'.",
+        "[2026-11-30 15:54:18 +0000] notice/ApiListener: Relaying 'event::NotificationSentUser' message",
+        "[2026-11-30 15:54:18 +0000] notice/Process: PID 1639 ('/usr/bin/env' '-i' '/usr/local/bin/correlia-icinga2-notify' '--base-url' '\"http://127.0.0.1:35997\"' '--host' '\"lab\"' '--notification-author' '\"operator\"' '--notification-comment' '\"removed by hand\"' '--notification-time' '\"1796054058.288876\"' '--notification-type' '\"DOWNTIMESTART\"' '--object-type' '\"service\"' '--output' '\"CRITICAL: before downtime\"' '--service' '\"dt\"' '--source' '\"33333333-3333-4333-8333-333333333333\"' '--state' '\"CRITICAL\"' '--state-type' '\"HARD\"' '--token-file' '\"/etc/icinga2/correlia/token\"') terminated with exit code 0",
+        "[2026-11-30 15:54:21 +0000] notice/NotificationComponent: Reminder notification 'lab!ss!correlia-service': Notification was sent out once and interval=0 disables reminder notifications.",
+        "[2026-11-30 15:54:21 +0000] notice/NotificationComponent: Reminder notification 'lab!cv!correlia-service': Notification was sent out once and interval=0 disables reminder notifications.",
+        "[2026-11-30 15:54:21 +0000] notice/NotificationComponent: Reminder notification 'lab!ts!correlia-service': Notification was sent out once and interval=0 disables reminder notifications.",
+        "[2026-11-30 15:54:21 +0000] notice/NotificationComponent: Reminder notification 'host-ss!correlia-host': Notification was sent out once and interval=0 disables reminder notifications.",
+        "[2026-11-30 15:54:21 +0000] notice/NotificationComponent: Reminder notification 'lab!dt!correlia-service': Notification was sent out once and interval=0 disables reminder notifications.",
+        "[2026-11-30 15:54:21 +0000] notice/NotificationComponent: Reminder notification 'host-ts!correlia-host': Notification was sent out once and interval=0 disables reminder notifications.",
+        "[2026-11-30 15:54:26 +0000] notice/NotificationComponent: Reminder notification 'lab!ss!correlia-service': Notification was sent out once and interval=0 disables reminder notifications.",
+        "[2026-11-30 15:54:26 +0000] notice/NotificationComponent: Reminder notification 'lab!cv!correlia-service': Notification was sent out once and interval=0 disables reminder notifications.",
+        "[2026-11-30 15:54:26 +0000] notice/NotificationComponent: Reminder notification 'lab!ts!correlia-service': Notification was sent out once and interval=0 disables reminder notifications.",
+        "[2026-11-30 15:54:26 +0000] notice/NotificationComponent: Reminder notification 'host-ss!correlia-host': Notification was sent out once and interval=0 disables reminder notifications.",
+        "[2026-11-30 15:54:26 +0000] notice/NotificationComponent: Reminder notification 'lab!dt!correlia-service': Notification was sent out once and interval=0 disables reminder notifications.",
+        "[2026-11-30 15:54:26 +0000] notice/NotificationComponent: Reminder notification 'host-ts!correlia-host': Notification was sent out once and interval=0 disables reminder notifications.",
+        "[2026-11-30 15:54:27 +0000] notice/ApiListener: Relaying 'event::SendNotifications' message",
+        "[2026-11-30 15:54:27 +0000] notice/ApiListener: Relaying 'event::SetForceNextNotification' message",
+        "[2026-11-30 15:54:27 +0000] notice/Notification: Attempting to send notifications of type 'DowntimeEnd' for notification object 'lab!dt!correlia-service'.",
+        "[2026-11-30 15:54:27 +0000] information/Notification: Sending 'DowntimeEnd' notification 'lab!dt!correlia-service' for user 'correlia'",
+        "[2026-11-30 15:54:27 +0000] notice/ApiListener: Relaying 'event::NotificationSentToAllUsers' message",
+        "[2026-11-30 15:54:27 +0000] notice/Process: Running command '/usr/bin/env' '-i' '/usr/local/bin/correlia-icinga2-notify' '--base-url' '\"http://127.0.0.1:35997\"' '--host' '\"lab\"' '--notification-author' '\"operator\"' '--notification-comment' '\"removed by hand\"' '--notification-time' '\"1796054067.124877\"' '--notification-type' '\"DOWNTIMEEND\"' '--object-type' '\"service\"' '--output' '\"CRITICAL: before downtime\"' '--service' '\"dt\"' '--source' '\"33333333-3333-4333-8333-333333333333\"' '--state' '\"CRITICAL\"' '--state-type' '\"HARD\"' '--token-file' '\"/etc/icinga2/correlia/token\"': PID 1741",
+        "[2026-11-30 15:54:27 +0000] information/Notification: Completed sending 'DowntimeEnd' notification 'lab!dt!correlia-service' for checkable 'lab!dt' and user 'correlia' using command 'correlia-service'.",
+        "[2026-11-30 15:54:27 +0000] notice/ApiListener: Relaying 'event::NotificationSentUser' message",
+        "[2026-11-30 15:54:27 +0000] notice/Process: PID 1741 ('/usr/bin/env' '-i' '/usr/local/bin/correlia-icinga2-notify' '--base-url' '\"http://127.0.0.1:35997\"' '--host' '\"lab\"' '--notification-author' '\"operator\"' '--notification-comment' '\"removed by hand\"' '--notification-time' '\"1796054067.124877\"' '--notification-type' '\"DOWNTIMEEND\"' '--object-type' '\"service\"' '--output' '\"CRITICAL: before downtime\"' '--service' '\"dt\"' '--source' '\"33333333-3333-4333-8333-333333333333\"' '--state' '\"CRITICAL\"' '--state-type' '\"HARD\"' '--token-file' '\"/etc/icinga2/correlia/token\"') terminated with exit code 0",
+        "[2026-11-30 15:54:31 +0000] notice/NotificationComponent: Reminder notification 'lab!ss!correlia-service': Notification was sent out once and interval=0 disables reminder notifications.",
+        "[2026-11-30 15:54:31 +0000] notice/NotificationComponent: Reminder notification 'lab!cv!correlia-service': Notification was sent out once and interval=0 disables reminder notifications.",
+        "[2026-11-30 15:54:31 +0000] notice/NotificationComponent: Reminder notification 'lab!ts!correlia-service': Notification was sent out once and interval=0 disables reminder notifications.",
+        "[2026-11-30 15:54:31 +0000] notice/NotificationComponent: Reminder notification 'host-ss!correlia-host': Notification was sent out once and interval=0 disables reminder notifications.",
+        "[2026-11-30 15:54:31 +0000] notice/NotificationComponent: Reminder notification 'lab!dt!correlia-service': Notification was sent out once and interval=0 disables reminder notifications.",
+        "[2026-11-30 15:54:31 +0000] notice/NotificationComponent: Reminder notification 'host-ts!correlia-host': Notification was sent out once and interval=0 disables reminder notifications."
       ]
     }
   ]

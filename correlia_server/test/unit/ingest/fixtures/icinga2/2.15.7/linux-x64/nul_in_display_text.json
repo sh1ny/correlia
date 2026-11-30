@@ -2,7 +2,7 @@
   "scenario": "nul_in_display_text",
   "release": "2.15.7",
   "architecture": "linux-x64",
-  "sender_sha256": "b73c59c0d38600cfe5980094a5d140818e37b2d01e715427cc367039a4c87aa3",
+  "sender_sha256": "1d42c2056d55735319235d8ed3cfe650e12e2ab2c6befc00b3f457ac51c5bb51",
   "contrib_sha256": {
     "correlia-commands.conf": "3b439bd4b7975cb733aee755bf50fe8e76e225388f0a0b2acb275b2e51ee458d",
     "correlia-functions.conf": "a30f9c9a5de0441765ebbc9e4d12b9324d3d743aaa335ec568078471faf78034",
@@ -15,14 +15,14 @@
       "auth": "bearer",
       "request": {
         "path": "/hooks/icinga2/33333333-3333-4333-8333-333333333333",
-        "body": "{\"format\":\"correlia.icinga2.v1\",\"object_type\":\"service\",\"host\":\"lab\",\"service\":\"nultext\",\"state\":\"UNKNOWN\",\"state_type\":\"SOFT\",\"notification_type\":\"CUSTOM\",\"notification_author\":\"ali�ce\",\"notification_comment\":\"before�after\",\"notification_time\":\"1795393556.388439\"}",
-        "body_sha256": "2d8df87d1629210efbd1cb1590678cd2da798c78f7015ca67208f8f37210d7bb",
+        "body": "{\"format\":\"correlia.icinga2.v1\",\"object_type\":\"service\",\"host\":\"lab\",\"service\":\"nultext\",\"state\":\"UNKNOWN\",\"state_type\":\"SOFT\",\"notification_type\":\"CUSTOM\",\"notification_author\":\"ali�ce\",\"notification_comment\":\"before�after\",\"notification_time\":\"1796054197.782552\"}",
+        "body_sha256": "966021621c1a0c5a720f94147e02a797f3d45ffc738dfaebabe021d6ea6f4e87",
         "body_size": 269
       },
       "response_status": 202,
       "raw": {
-        "id": "d5d8a60d-f3c2-412c-beda-fdc7db58b3a7",
-        "body_sha256": "2d8df87d1629210efbd1cb1590678cd2da798c78f7015ca67208f8f37210d7bb",
+        "id": "66b91d53-16f9-416e-8b9e-2d29a60e80dc",
+        "body_sha256": "966021621c1a0c5a720f94147e02a797f3d45ffc738dfaebabe021d6ea6f4e87",
         "status": "done",
         "outcome": {
           "upstream_omitted": 0,
@@ -44,10 +44,10 @@
         {
           "disposition": "ready",
           "state_outcome": null,
-          "source_time": "2026-11-23T00:25:56.388439Z",
+          "source_time": "2026-11-30T15:56:37.782552Z",
           "cloud_event": {
             "specversion": "1.0",
-            "id": "276bbad6-9a02-5566-a801-84d8c3234929",
+            "id": "1a183ff5-df2f-55ce-91ee-b87177085aa3",
             "source": "urn:correlia:source:33333333-3333-4333-8333-333333333333",
             "type": "io.correlia.comment.v1",
             "datacontenttype": "application/json",
@@ -55,9 +55,9 @@
             "subject": "4b70a72c66711afd8d73daa499b50cedd2ac19d99cc03fc4952fef6efdf9cc29",
             "partitionkey": "4b70a72c66711afd8d73daa499b50cedd2ac19d99cc03fc4952fef6efdf9cc29",
             "correliatenant": "default",
-            "time": "2026-11-23T00:25:56.388439Z",
+            "time": "2026-11-30T15:56:37.782552Z",
             "data": {
-              "event_id": "276bbad6-9a02-5566-a801-84d8c3234929",
+              "event_id": "1a183ff5-df2f-55ce-91ee-b87177085aa3",
               "fingerprint": "4b70a72c66711afd8d73daa499b50cedd2ac19d99cc03fc4952fef6efdf9cc29",
               "tenant": "default",
               "namespace": "33333333-3333-4333-8333-333333333333",
@@ -78,17 +78,17 @@
                 "icinga2.notification_type": "CUSTOM",
                 "icinga2.notification_author": "ali�ce"
               },
-              "source_time": "2026-11-23T00:25:56.388439Z",
-              "reported_source_time": "2026-11-23T00:25:56.388439Z",
-              "observed_at": "2026-11-23T00:25:56.393831Z",
-              "processed_at": "2026-11-23T00:25:56.554694Z",
+              "source_time": "2026-11-30T15:56:37.782552Z",
+              "reported_source_time": "2026-11-30T15:56:37.782552Z",
+              "observed_at": "2026-11-30T15:56:37.788015Z",
+              "processed_at": "2026-11-30T15:56:37.934988Z",
               "raw": {
-                "ref": "raw:2026-11-23T00:25:56.393831Z/d5d8a60d-f3c2-412c-beda-fdc7db58b3a7",
-                "sha256": "2d8df87d1629210efbd1cb1590678cd2da798c78f7015ca67208f8f37210d7bb",
+                "ref": "raw:2026-11-30T15:56:37.788015Z/66b91d53-16f9-416e-8b9e-2d29a60e80dc",
+                "sha256": "966021621c1a0c5a720f94147e02a797f3d45ffc738dfaebabe021d6ea6f4e87",
                 "size": 269
               },
               "pipeline": {
-                "version": "95a155a55fbbae9e2f6171d9396165f138a6a5e9b1708360ca70de53a44b9ca1",
+                "version": "2c6a9952ea09249e461e09070edf4d5478c62d00856726833038136b2151fc5c",
                 "generation": 0
               },
               "extensions": {},
@@ -100,7 +100,7 @@
                   "raw": "nultext"
                 }
               },
-              "observation_key": "AAAAAgAAAAZkb21haW4AAAASY29ycmVsaWEubmF0aXZlLnYxAAAAA2tleQAAAEQAWyJpY2luZ2EyLm5vdGlmeS5DVVNUT00udjEiLCJDVVNUT00iLCIxNzk1MzkzNTU2Mzg4NDM5IiwiYWxp77+9Y2UiXQ=="
+              "observation_key": "AAAAAgAAAAZkb21haW4AAAASY29ycmVsaWEubmF0aXZlLnYxAAAAA2tleQAAAEQAWyJpY2luZ2EyLm5vdGlmeS5DVVNUT00udjEiLCJDVVNUT00iLCIxNzk2MDU0MTk3NzgyNTUyIiwiYWxp77+9Y2UiXQ=="
             }
           },
           "outbox": [

@@ -2,7 +2,7 @@
   "scenario": "non_state_notification_for_an_object_with_an_unusable_state_change_time",
   "release": "2.13.14",
   "architecture": "linux-x64",
-  "sender_sha256": "b73c59c0d38600cfe5980094a5d140818e37b2d01e715427cc367039a4c87aa3",
+  "sender_sha256": "1d42c2056d55735319235d8ed3cfe650e12e2ab2c6befc00b3f457ac51c5bb51",
   "contrib_sha256": {
     "correlia-commands.conf": "3b439bd4b7975cb733aee755bf50fe8e76e225388f0a0b2acb275b2e51ee458d",
     "correlia-functions.conf": "a30f9c9a5de0441765ebbc9e4d12b9324d3d743aaa335ec568078471faf78034",
@@ -18,7 +18,7 @@
       "output_bytes": 14,
       "output": "DOWN: negative",
       "execution_end": "-3.000000",
-      "accepted_us": 1795392085907393,
+      "accepted_us": 1796051871243920,
       "label": "negative_end"
     },
     {
@@ -26,7 +26,7 @@
       "id": "f2",
       "exit_code": 2,
       "detail": "invalid_argument --last-state-change",
-      "log": "[2026-11-23 00:01:25 +0000] warning/PluginNotificationTask: Notification command for object 'host-neg3' (PID: 4111, arguments: '/usr/bin/env' '-i' '/usr/local/bin/correlia-icinga2-notify' '--base-url' '\"http://127.0.0.1:40945\"' '--host' '\"host-neg3\"' '--last-state-change' '\"\"' '--notification-author' '\"\"' '--notification-comment' '\"\"' '--notification-time' '\"1795392085.866632\"' '--notification-type' '\"PROBLEM\"' '--object-type' '\"host\"' '--output' '\"DOWN: negative\"' '--source' '\"33333333-3333-4333-8333-333333333333\"' '--state' '\"DOWN\"' '--state-type' '\"HARD\"' '--token-file' '\"/etc/icinga2/correlia/token\"') terminated with exit code 2, output: invalid_argument --last-state-change"
+      "log": "[2026-11-30 15:17:51 +0000] warning/PluginNotificationTask: Notification command for object 'host-neg3' (PID: 4082, arguments: '/usr/bin/env' '-i' '/usr/local/bin/correlia-icinga2-notify' '--base-url' '\"http://127.0.0.1:46103\"' '--host' '\"host-neg3\"' '--last-state-change' '\"\"' '--notification-author' '\"\"' '--notification-comment' '\"\"' '--notification-time' '\"1796051871.197267\"' '--notification-type' '\"PROBLEM\"' '--object-type' '\"host\"' '--output' '\"DOWN: negative\"' '--source' '\"33333333-3333-4333-8333-333333333333\"' '--state' '\"DOWN\"' '--state-type' '\"HARD\"' '--token-file' '\"/etc/icinga2/correlia/token\"') terminated with exit code 2, output: invalid_argument --last-state-change"
     },
     {
       "kind": "admitted",
@@ -34,14 +34,14 @@
       "auth": "bearer",
       "request": {
         "path": "/hooks/icinga2/33333333-3333-4333-8333-333333333333",
-        "body": "{\"format\":\"correlia.icinga2.v1\",\"object_type\":\"host\",\"host\":\"host-neg3\",\"state\":\"DOWN\",\"state_type\":\"HARD\",\"output\":\"DOWN: negative\",\"notification_type\":\"ACKNOWLEDGEMENT\",\"notification_author\":\"operator\",\"notification_comment\":\"looking\",\"notification_time\":\"1795392086.585513\"}",
-        "body_sha256": "25e5c10d0e18e1b4ffab279a67a44fd63edde45990be227b4757995916ea2f64",
+        "body": "{\"format\":\"correlia.icinga2.v1\",\"object_type\":\"host\",\"host\":\"host-neg3\",\"state\":\"DOWN\",\"state_type\":\"HARD\",\"output\":\"DOWN: negative\",\"notification_type\":\"ACKNOWLEDGEMENT\",\"notification_author\":\"operator\",\"notification_comment\":\"looking\",\"notification_time\":\"1796051872.191715\"}",
+        "body_sha256": "7354615d82db072e71a644354744f626f3e215488df35d9954a2d58918fb361b",
         "body_size": 277
       },
       "response_status": 202,
       "raw": {
-        "id": "ccf5f4a4-89c9-4a6c-b543-72bb791fea6e",
-        "body_sha256": "25e5c10d0e18e1b4ffab279a67a44fd63edde45990be227b4757995916ea2f64",
+        "id": "5809a64e-0766-4b50-878d-5dd6cfdb6034",
+        "body_sha256": "7354615d82db072e71a644354744f626f3e215488df35d9954a2d58918fb361b",
         "status": "done",
         "outcome": {
           "upstream_omitted": 0,
@@ -63,10 +63,10 @@
         {
           "disposition": "ready",
           "state_outcome": null,
-          "source_time": "2026-11-23T00:01:26.585513Z",
+          "source_time": "2026-11-30T15:17:52.191715Z",
           "cloud_event": {
             "specversion": "1.0",
-            "id": "c7d308ab-c4c9-5142-b459-c9be2dfd7f9b",
+            "id": "63d369b6-11a8-5bb1-aeb9-eb4f7f50aab2",
             "source": "urn:correlia:source:33333333-3333-4333-8333-333333333333",
             "type": "io.correlia.ack.v1",
             "datacontenttype": "application/json",
@@ -74,9 +74,9 @@
             "subject": "98fc8565005470bf4e638e6883b17518cecfb327bd4740f3c5da697ca6a4c83e",
             "partitionkey": "98fc8565005470bf4e638e6883b17518cecfb327bd4740f3c5da697ca6a4c83e",
             "correliatenant": "default",
-            "time": "2026-11-23T00:01:26.585513Z",
+            "time": "2026-11-30T15:17:52.191715Z",
             "data": {
-              "event_id": "c7d308ab-c4c9-5142-b459-c9be2dfd7f9b",
+              "event_id": "63d369b6-11a8-5bb1-aeb9-eb4f7f50aab2",
               "fingerprint": "98fc8565005470bf4e638e6883b17518cecfb327bd4740f3c5da697ca6a4c83e",
               "tenant": "default",
               "namespace": "33333333-3333-4333-8333-333333333333",
@@ -97,17 +97,17 @@
                 "icinga2.notification_type": "ACKNOWLEDGEMENT",
                 "icinga2.notification_author": "operator"
               },
-              "source_time": "2026-11-23T00:01:26.585513Z",
-              "reported_source_time": "2026-11-23T00:01:26.585513Z",
-              "observed_at": "2026-11-23T00:01:26.590762Z",
-              "processed_at": "2026-11-23T00:01:26.713410Z",
+              "source_time": "2026-11-30T15:17:52.191715Z",
+              "reported_source_time": "2026-11-30T15:17:52.191715Z",
+              "observed_at": "2026-11-30T15:17:52.198601Z",
+              "processed_at": "2026-11-30T15:17:52.369732Z",
               "raw": {
-                "ref": "raw:2026-11-23T00:01:26.590762Z/ccf5f4a4-89c9-4a6c-b543-72bb791fea6e",
-                "sha256": "25e5c10d0e18e1b4ffab279a67a44fd63edde45990be227b4757995916ea2f64",
+                "ref": "raw:2026-11-30T15:17:52.198601Z/5809a64e-0766-4b50-878d-5dd6cfdb6034",
+                "sha256": "7354615d82db072e71a644354744f626f3e215488df35d9954a2d58918fb361b",
                 "size": 277
               },
               "pipeline": {
-                "version": "b3a111b0530adb748c62a540927c99834c23e9a44adceee41efbe37696d7c700",
+                "version": "057081640b76c43aad610c92b3a081a02f9e5ec5b4559098d83b7a484699fef7",
                 "generation": 0
               },
               "extensions": {},
@@ -116,7 +116,7 @@
                   "raw": "host-neg3"
                 }
               },
-              "observation_key": "AAAAAgAAAAZkb21haW4AAAASY29ycmVsaWEubmF0aXZlLnYxAAAAA2tleQAAAFYAWyJpY2luZ2EyLm5vdGlmeS5BQ0tOT1dMRURHRU1FTlQudjEiLCJBQ0tOT1dMRURHRU1FTlQiLCIxNzk1MzkyMDg2NTg1NTEzIiwib3BlcmF0b3IiXQ=="
+              "observation_key": "AAAAAgAAAAZkb21haW4AAAASY29ycmVsaWEubmF0aXZlLnYxAAAAA2tleQAAAFYAWyJpY2luZ2EyLm5vdGlmeS5BQ0tOT1dMRURHRU1FTlQudjEiLCJBQ0tOT1dMRURHRU1FTlQiLCIxNzk2MDUxODcyMTkxNzE1Iiwib3BlcmF0b3IiXQ=="
             }
           },
           "outbox": [

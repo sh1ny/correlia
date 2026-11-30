@@ -4,8 +4,11 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:correlia_icinga2_notify/correlia_icinga2_notify.dart';
+import 'package:correlia_icinga2_notify/src/failure.dart';
 import 'package:crypto/crypto.dart';
 import 'package:test/test.dart';
+
+import 'manual_deadline.dart';
 
 const _source = '0a1b2c3d-0000-4000-8000-0123456789ab';
 const _token = 'tok-ABC_123';
@@ -18,6 +21,7 @@ final class FakeFiles implements SenderFiles {
   final statted = <String>[];
   final opened = <String>[];
   final maxBytesSeen = <int>[];
+  Future<Uint8List> Function()? loadCa;
 
   void regular(String path, List<int> content, {int mode = 0x180}) {
     infos[path] = FileInfo(
@@ -45,6 +49,9 @@ final class FakeFiles implements SenderFiles {
     maxBytesSeen.add(maxBytes);
     return streams[path]!(maxBytes);
   }
+
+  @override
+  Future<Uint8List> readCustomCa(String path, int maxBytes) => loadCa!();
 }
 
 final class Outcome {
@@ -99,6 +106,7 @@ Future<Outcome> run(
   Duration deadline = const Duration(seconds: 5),
   bool environmentEmpty = true,
   DateTime? now,
+  Duration Function()? monotonicElapsed,
   List<String> bundles = const [],
   void Function()? onSettled,
 }) async {
@@ -109,6 +117,7 @@ Future<Outcome> run(
     deadline: deadline,
     environmentIsEmpty: () => environmentEmpty,
     clock: () => now ?? DateTime.fromMillisecondsSinceEpoch(1700000000000),
+    monotonicElapsed: monotonicElapsed,
     bundlePaths: bundles,
     writeError: lines.add,
     onSettled: onSettled,
@@ -229,6 +238,86 @@ void main() {
     expect(result.exitCode, 0);
     return file.path;
   }
+
+  Future<void> refusesConfiguredCa(String path, String reason) async {
+    final tripwire = await Tripwire.start();
+    addTearDown(tripwire.close);
+    final token = await staged('token', '600', content: _token);
+    final result = await run(
+      argv(
+        baseUrl: 'https://127.0.0.1:${tripwire.port}',
+        over: {'--token-file': token, '--ca-file': path},
+      ),
+      files: const DiskFiles(),
+      deadline: const Duration(minutes: 2),
+    );
+    expect(result.code, 2, reason: result.text);
+    expect(result.lines, ['$reason --ca-file']);
+    expect(await tripwire.contacted(), 0);
+  }
+
+  test(
+    'configured_ca_that_cannot_be_opened_is_unreadable',
+    () => refusesConfiguredCa('${temp.path}/missing.pem', 'unreadable'),
+    timeout: const Timeout(Duration(minutes: 3)),
+  );
+
+  test(
+    'non_regular_configured_ca',
+    () async {
+      final fifo = '${temp.path}/ca.pipe';
+      expect((await Process.run('mkfifo', [fifo])).exitCode, 0);
+      await refusesConfiguredCa(fifo, 'not_regular');
+      await refusesConfiguredCa(temp.path, 'not_regular');
+    },
+    timeout: const Timeout(Duration(minutes: 3)),
+  );
+
+  test(
+    'configured_ca_writable_by_others',
+    () async => refusesConfiguredCa(
+      await staged('ca_one.pem', '666'),
+      'ca_mode',
+    ),
+    timeout: const Timeout(Duration(minutes: 3)),
+  );
+
+  test(
+    'oversized_configured_ca',
+    () async {
+      final path = await staged('ca_one.pem', '644');
+      final file = await File(path).open(mode: FileMode.append);
+      try {
+        await file.truncate(1024 * 1024 + 1);
+      } finally {
+        await file.close();
+      }
+      await refusesConfiguredCa(path, 'too_large');
+    },
+    timeout: const Timeout(Duration(minutes: 3)),
+  );
+
+  test(
+    'symbolic_link_to_a_configured_ca',
+    () async {
+      final receiver = await Receiver.start(certPrefix: 'one');
+      addTearDown(receiver.close);
+      final token = await staged('token', '600', content: _token);
+      final ca = await staged('ca_one.pem', '644');
+      final link = await Link('${temp.path}/ca-link.pem').create(ca);
+      final result = await run(
+        argv(
+          baseUrl: receiver.url,
+          over: {'--token-file': token, '--ca-file': link.path},
+        ),
+        files: const DiskFiles(),
+        deadline: const Duration(minutes: 2),
+      );
+      expect(result.code, 0, reason: result.text);
+      expect(receiver.requests.single.path, '/hooks/icinga2/$_source');
+    },
+    timeout: const Timeout(Duration(minutes: 3)),
+  );
 
   test('configured_ca_is_the_only_trust', () async {
     final one = await Receiver.start(certPrefix: 'one');
@@ -406,36 +495,183 @@ void main() {
   });
 
   test('blocking_file_after_the_check', () async {
-    final receiver = await Receiver.start(certPrefix: 'one');
-    addTearDown(receiver.close);
-    final ca = StreamController<List<int>>();
-    final files = creds()
-      ..infos['/creds/ca'] = FileInfo(
-        type: FileSystemEntityType.file,
-        mode: 0x1a4,
-        size: File('test/fixtures/ca_one.pem').lengthSync(),
-      )
-      // The open blocks, as for a FIFO swapped in after the check, until the
-      // test releases it.
-      ..streams['/creds/ca'] = (max) => ca.stream;
-    final watch = Stopwatch()..start();
+    final tripwire = await Tripwire.start();
+    addTearDown(tripwire.close);
+    final ca = Completer<Uint8List>();
+    final started = Completer<void>();
     final settled = Completer<void>();
-    final result = await run(
-      argv(baseUrl: receiver.url, over: {'--ca-file': '/creds/ca'}),
-      files: files,
-      deadline: const Duration(milliseconds: 300),
-      onSettled: settled.complete,
+    final timer = ManualDeadline(const Duration(minutes: 2));
+    final files = creds()
+      ..loadCa = () {
+        started.complete();
+        return ca.future;
+      };
+    final delivery = timer.hold(
+      () => run(
+        argv(
+          baseUrl: 'https://127.0.0.1:${tripwire.port}',
+          over: {'--ca-file': '/creds/ca'},
+        ),
+        files: files,
+        deadline: timer.duration,
+        onSettled: settled.complete,
+      ),
     );
+    await started.future;
+    timer.fire();
+    final result = await delivery;
     expect(result.code, 3);
     expect(result.lines, ['deadline']);
-    expect(watch.elapsed, lessThan(const Duration(seconds: 10)));
-    // The read completes after the run returned, with the receiver's own CA:
-    // the abandoned delivery still sends nothing.
-    ca.add(File('test/fixtures/ca_one.pem').readAsBytesSync());
-    unawaited(ca.close());
+    expect(settled.isCompleted, isFalse);
+    ca.complete(await File('test/fixtures/ca_one.pem').readAsBytes());
     await settled.future;
-    expect(receiver.requests, isEmpty);
+    expect(await tripwire.contacted(), 0);
   });
+
+  for (final succeeds in [true, false]) {
+    test(
+      succeeds
+          ? 'late_configured_ca_success_reports_deadline'
+          : 'late_configured_ca_error_reports_deadline',
+      () async {
+        final tripwire = await Tripwire.start();
+        addTearDown(tripwire.close);
+        final ca = Completer<Uint8List>();
+        final started = Completer<void>();
+        final timer = ManualDeadline(const Duration(minutes: 2));
+        var elapsed = Duration.zero;
+        final files = creds()
+          ..loadCa = () {
+            started.complete();
+            return ca.future;
+          };
+        final delivery = timer.hold(
+          () => run(
+            argv(
+              baseUrl: 'https://127.0.0.1:${tripwire.port}',
+              over: {'--ca-file': '/creds/ca'},
+            ),
+            files: files,
+            deadline: timer.duration,
+            monotonicElapsed: () => elapsed,
+          ),
+        );
+        await started.future;
+        elapsed = timer.duration;
+        if (succeeds) {
+          ca.complete(await File('test/fixtures/ca_one.pem').readAsBytes());
+        } else {
+          ca.completeError(const SenderExit.config('unreadable --ca-file'));
+        }
+        final result = await delivery;
+        expect(result.code, 3);
+        expect(result.lines, ['deadline']);
+        expect(await tripwire.contacted(), 0);
+      },
+      timeout: const Timeout(Duration(minutes: 3)),
+    );
+  }
+
+  test('late_configured_ca_parse_failure_reports_deadline', () async {
+    final tripwire = await Tripwire.start();
+    addTearDown(tripwire.close);
+    final timer = ManualDeadline(const Duration(minutes: 2));
+    final malformed = utf8.encode(
+      '-----BEGIN CERTIFICATE-----\ninvalid\n-----END CERTIFICATE-----\n',
+    );
+    final files = creds()..loadCa = () async => malformed;
+    final args = argv(
+      baseUrl: 'https://127.0.0.1:${tripwire.port}',
+      over: {'--ca-file': '/creds/ca'},
+    );
+    final early = await run(
+      args,
+      files: files,
+      deadline: timer.duration,
+      monotonicElapsed: () => Duration.zero,
+    );
+    expect(early.code, 2);
+    expect(early.lines, ['invalid_ca --ca-file']);
+
+    var beforeParsing = true;
+    final late = await timer.hold(
+      () => run(
+        args,
+        files: files,
+        deadline: timer.duration,
+        monotonicElapsed: () {
+          if (!beforeParsing) return timer.duration;
+          beforeParsing = false;
+          return Duration.zero;
+        },
+      ),
+    );
+    expect(late.code, 3);
+    expect(late.lines, ['deadline']);
+    expect(await tripwire.contacted(), 0);
+  }, timeout: const Timeout(Duration(minutes: 3)));
+
+  test('late_configured_ca_parse_success_does_not_connect', () async {
+    final tripwire = await Tripwire.start();
+    addTearDown(tripwire.close);
+    final timer = ManualDeadline(const Duration(minutes: 2));
+    final ca = await File('test/fixtures/ca_one.pem').readAsBytes();
+    final files = creds()..loadCa = () async => ca;
+    final args = argv(
+      baseUrl: 'https://127.0.0.1:${tripwire.port}',
+      over: {'--ca-file': '/creds/ca'},
+    );
+
+    // The post-read check sees time left. The valid CA parses, but the
+    // remaining time is gone before client creation.
+    var beforeParsing = true;
+    final late = await timer.hold(
+      () => run(
+        args,
+        files: files,
+        deadline: timer.duration,
+        monotonicElapsed: () {
+          if (!beforeParsing) return timer.duration;
+          beforeParsing = false;
+          return Duration.zero;
+        },
+      ),
+    );
+    expect(late.code, 3);
+    expect(late.lines, ['deadline']);
+    expect(await tripwire.contacted(), 0);
+  }, timeout: const Timeout(Duration(minutes: 3)));
+
+  test('pending_configured_ca_read_does_not_keep_cli_alive', () async {
+    final tripwire = await Tripwire.start();
+    addTearDown(tripwire.close);
+    final token = await staged('token', '600', content: _token);
+    final process = await Process.start(
+      Platform.resolvedExecutable,
+      [
+        File('test/fixtures/pending_ca_sender.dart').absolute.path,
+        'https://127.0.0.1:${tripwire.port}',
+        token,
+      ],
+      workingDirectory: Directory.current.path,
+    );
+    var exited = false;
+    final exit = process.exitCode.whenComplete(() => exited = true);
+    addTearDown(() async {
+      if (!exited) process.kill(ProcessSignal.sigkill);
+      await exit;
+    });
+    final errors = process.stderr.transform(utf8.decoder).join();
+    final output = process.stdout.drain<void>();
+    expect(
+      await exit.timeout(const Duration(minutes: 2)),
+      3,
+      reason: await errors,
+    );
+    expect(await errors, 'deadline\n');
+    await output;
+    expect(await tripwire.contacted(), 0);
+  }, timeout: const Timeout(Duration(minutes: 3)));
 
   test(
     'unreadable_credential_or_ca_file_is_a_configuration_error',
@@ -503,21 +739,6 @@ void main() {
     expect(key.text, contains('credential_mode'));
     expect(key.text, contains('--hmac-key-file'));
 
-    final files = creds()
-      ..regular('/creds/ca', utf8.encode('x'), mode: 0x1b6); // 0666
-    final ca = await run(
-      argv(
-        baseUrl: 'https://127.0.0.1:${tripwire.port}',
-        over: {
-          '--ca-file': '/creds/ca',
-        },
-      ),
-      files: files,
-    );
-    expect(ca.code, 2);
-    expect(ca.text, contains('ca_mode'));
-    expect(ca.text, contains('--ca-file'));
-    expect(files.opened, ['/creds/token'], reason: 'the CA was never opened');
     expect(await tripwire.contacted(), 0);
   });
 

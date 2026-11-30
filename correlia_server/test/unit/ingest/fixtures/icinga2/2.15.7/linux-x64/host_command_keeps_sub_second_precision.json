@@ -2,7 +2,7 @@
   "scenario": "host_command_keeps_sub_second_precision",
   "release": "2.15.7",
   "architecture": "linux-x64",
-  "sender_sha256": "b73c59c0d38600cfe5980094a5d140818e37b2d01e715427cc367039a4c87aa3",
+  "sender_sha256": "1d42c2056d55735319235d8ed3cfe650e12e2ab2c6befc00b3f457ac51c5bb51",
   "contrib_sha256": {
     "correlia-commands.conf": "3b439bd4b7975cb733aee755bf50fe8e76e225388f0a0b2acb275b2e51ee458d",
     "correlia-functions.conf": "a30f9c9a5de0441765ebbc9e4d12b9324d3d743aaa335ec568078471faf78034",
@@ -17,8 +17,8 @@
       "exit_status": 1,
       "output_bytes": 9,
       "output": "DOWN: one",
-      "execution_end": "1795393376.210001",
-      "accepted_us": 1795393376684910
+      "execution_end": "1796054007.210001",
+      "accepted_us": 1796054007157744
     },
     {
       "kind": "admitted",
@@ -26,14 +26,14 @@
       "auth": "bearer",
       "request": {
         "path": "/hooks/icinga2/33333333-3333-4333-8333-333333333333",
-        "body": "{\"format\":\"correlia.icinga2.v1\",\"object_type\":\"host\",\"host\":\"host-ss\",\"state\":\"DOWN\",\"state_type\":\"HARD\",\"last_state_change\":\"1795393376.210001\",\"output\":\"DOWN: one\",\"notification_type\":\"PROBLEM\",\"notification_time\":\"1795393376.642499\"}",
-        "body_sha256": "877fb3f2f182b111a8f2c353ba3086e96ce6f5803c212fdbf31650169c01e135",
+        "body": "{\"format\":\"correlia.icinga2.v1\",\"object_type\":\"host\",\"host\":\"host-ss\",\"state\":\"DOWN\",\"state_type\":\"HARD\",\"last_state_change\":\"1796054007.210001\",\"output\":\"DOWN: one\",\"notification_type\":\"PROBLEM\",\"notification_time\":\"1796054007.110913\"}",
+        "body_sha256": "f9965848e6b49ee5e3da3c96075f1d04b1c169767e720d06da25448222a82b28",
         "body_size": 236
       },
       "response_status": 202,
       "raw": {
-        "id": "a2311e66-1041-45a3-84b8-b61a91363b19",
-        "body_sha256": "877fb3f2f182b111a8f2c353ba3086e96ce6f5803c212fdbf31650169c01e135",
+        "id": "40253f6a-6dbb-4113-8598-f5494dd3c12b",
+        "body_sha256": "f9965848e6b49ee5e3da3c96075f1d04b1c169767e720d06da25448222a82b28",
         "status": "done",
         "outcome": {
           "upstream_omitted": 0,
@@ -55,10 +55,10 @@
         {
           "disposition": "ready",
           "state_outcome": "applied",
-          "source_time": "2026-11-23T00:22:56.210001Z",
+          "source_time": "2026-11-30T15:53:27.210001Z",
           "cloud_event": {
             "specversion": "1.0",
-            "id": "29787527-b838-5777-9752-15d78e099aad",
+            "id": "73a7c4e9-f4fd-5899-8b80-a335fb157ac0",
             "source": "urn:correlia:source:33333333-3333-4333-8333-333333333333",
             "type": "io.correlia.alert.v1",
             "datacontenttype": "application/json",
@@ -66,9 +66,9 @@
             "subject": "e1001c721cde58a422ca6e1c97686a69d04dea6564c2c002b2727141fb73806f",
             "partitionkey": "e1001c721cde58a422ca6e1c97686a69d04dea6564c2c002b2727141fb73806f",
             "correliatenant": "default",
-            "time": "2026-11-23T00:22:56.210001Z",
+            "time": "2026-11-30T15:53:27.210001Z",
             "data": {
-              "event_id": "29787527-b838-5777-9752-15d78e099aad",
+              "event_id": "73a7c4e9-f4fd-5899-8b80-a335fb157ac0",
               "fingerprint": "e1001c721cde58a422ca6e1c97686a69d04dea6564c2c002b2727141fb73806f",
               "tenant": "default",
               "namespace": "33333333-3333-4333-8333-333333333333",
@@ -88,17 +88,17 @@
               "annotations": {
                 "icinga2.notification_type": "PROBLEM"
               },
-              "source_time": "2026-11-23T00:22:56.210001Z",
-              "reported_source_time": "2026-11-23T00:22:56.210001Z",
-              "observed_at": "2026-11-23T00:22:56.647929Z",
-              "processed_at": "2026-11-23T00:22:56.894610Z",
+              "source_time": "2026-11-30T15:53:27.210001Z",
+              "reported_source_time": "2026-11-30T15:53:27.210001Z",
+              "observed_at": "2026-11-30T15:53:27.117419Z",
+              "processed_at": "2026-11-30T15:53:27.374125Z",
               "raw": {
-                "ref": "raw:2026-11-23T00:22:56.647929Z/a2311e66-1041-45a3-84b8-b61a91363b19",
-                "sha256": "877fb3f2f182b111a8f2c353ba3086e96ce6f5803c212fdbf31650169c01e135",
+                "ref": "raw:2026-11-30T15:53:27.117419Z/40253f6a-6dbb-4113-8598-f5494dd3c12b",
+                "sha256": "f9965848e6b49ee5e3da3c96075f1d04b1c169767e720d06da25448222a82b28",
                 "size": 236
               },
               "pipeline": {
-                "version": "95a155a55fbbae9e2f6171d9396165f138a6a5e9b1708360ca70de53a44b9ca1",
+                "version": "2c6a9952ea09249e461e09070edf4d5478c62d00856726833038136b2151fc5c",
                 "generation": 0
               },
               "extensions": {},
@@ -107,7 +107,7 @@
                   "raw": "host-ss"
                 }
               },
-              "observation_key": "AAAAAgAAAAZkb21haW4AAAASY29ycmVsaWEubmF0aXZlLnYxAAAAA2tleQAAADcAWyJpY2luZ2EyLm5vdGlmeS52MSIsIkRPV04iLCJIQVJEIiwiMTc5NTM5MzM3NjIxMDAwMSJd"
+              "observation_key": "AAAAAgAAAAZkb21haW4AAAASY29ycmVsaWEubmF0aXZlLnYxAAAAA2tleQAAADcAWyJpY2luZ2EyLm5vdGlmeS52MSIsIkRPV04iLCJIQVJEIiwiMTc5NjA1NDAwNzIxMDAwMSJd"
             }
           },
           "outbox": [
@@ -129,8 +129,8 @@
         "status": "firing",
         "severity": "critical",
         "version": 1,
-        "fence_event_id": "29787527-b838-5777-9752-15d78e099aad",
-        "fence_effective_seconds": 1795393376,
+        "fence_event_id": "73a7c4e9-f4fd-5899-8b80-a335fb157ac0",
+        "fence_effective_seconds": 1796054007,
         "fence_effective_nanos": 210001000,
         "summary": "host-ss DOWN"
       },
@@ -152,8 +152,8 @@
       "exit_status": 0,
       "output_bytes": 7,
       "output": "UP: two",
-      "execution_end": "1795393376.480002",
-      "accepted_us": 1795393377000735
+      "execution_end": "1796054007.480002",
+      "accepted_us": 1796054007473816
     },
     {
       "kind": "admitted",
@@ -161,14 +161,14 @@
       "auth": "bearer",
       "request": {
         "path": "/hooks/icinga2/33333333-3333-4333-8333-333333333333",
-        "body": "{\"format\":\"correlia.icinga2.v1\",\"object_type\":\"host\",\"host\":\"host-ss\",\"state\":\"UP\",\"state_type\":\"HARD\",\"last_state_change\":\"1795393376.480002\",\"output\":\"UP: two\",\"notification_type\":\"RECOVERY\",\"notification_time\":\"1795393376.958762\"}",
-        "body_sha256": "f65855a2d666cefa4254293ab034222280f810541747e27be3d3161543ce6ef5",
+        "body": "{\"format\":\"correlia.icinga2.v1\",\"object_type\":\"host\",\"host\":\"host-ss\",\"state\":\"UP\",\"state_type\":\"HARD\",\"last_state_change\":\"1796054007.480002\",\"output\":\"UP: two\",\"notification_type\":\"RECOVERY\",\"notification_time\":\"1796054007.432560\"}",
+        "body_sha256": "c7b24137c5b36470fbf0d9cab0c57268347ec48db179732697ab55d2db44180b",
         "body_size": 233
       },
       "response_status": 202,
       "raw": {
-        "id": "287ea45c-c2cc-4829-b0ef-bf6b43bd38c9",
-        "body_sha256": "f65855a2d666cefa4254293ab034222280f810541747e27be3d3161543ce6ef5",
+        "id": "f5448bf9-d70b-41f6-88ed-7cb9ce5dcbfe",
+        "body_sha256": "c7b24137c5b36470fbf0d9cab0c57268347ec48db179732697ab55d2db44180b",
         "status": "done",
         "outcome": {
           "upstream_omitted": 0,
@@ -190,10 +190,10 @@
         {
           "disposition": "ready",
           "state_outcome": "applied",
-          "source_time": "2026-11-23T00:22:56.480002Z",
+          "source_time": "2026-11-30T15:53:27.480002Z",
           "cloud_event": {
             "specversion": "1.0",
-            "id": "b8355c8c-5173-59e2-aab7-166961561928",
+            "id": "f8208869-a1ff-5321-902b-9d9d45ecebb5",
             "source": "urn:correlia:source:33333333-3333-4333-8333-333333333333",
             "type": "io.correlia.alert.v1",
             "datacontenttype": "application/json",
@@ -201,9 +201,9 @@
             "subject": "e1001c721cde58a422ca6e1c97686a69d04dea6564c2c002b2727141fb73806f",
             "partitionkey": "e1001c721cde58a422ca6e1c97686a69d04dea6564c2c002b2727141fb73806f",
             "correliatenant": "default",
-            "time": "2026-11-23T00:22:56.480002Z",
+            "time": "2026-11-30T15:53:27.480002Z",
             "data": {
-              "event_id": "b8355c8c-5173-59e2-aab7-166961561928",
+              "event_id": "f8208869-a1ff-5321-902b-9d9d45ecebb5",
               "fingerprint": "e1001c721cde58a422ca6e1c97686a69d04dea6564c2c002b2727141fb73806f",
               "tenant": "default",
               "namespace": "33333333-3333-4333-8333-333333333333",
@@ -223,17 +223,17 @@
               "annotations": {
                 "icinga2.notification_type": "RECOVERY"
               },
-              "source_time": "2026-11-23T00:22:56.480002Z",
-              "reported_source_time": "2026-11-23T00:22:56.480002Z",
-              "observed_at": "2026-11-23T00:22:56.964191Z",
-              "processed_at": "2026-11-23T00:22:57.159968Z",
+              "source_time": "2026-11-30T15:53:27.480002Z",
+              "reported_source_time": "2026-11-30T15:53:27.480002Z",
+              "observed_at": "2026-11-30T15:53:27.438354Z",
+              "processed_at": "2026-11-30T15:53:27.649033Z",
               "raw": {
-                "ref": "raw:2026-11-23T00:22:56.964191Z/287ea45c-c2cc-4829-b0ef-bf6b43bd38c9",
-                "sha256": "f65855a2d666cefa4254293ab034222280f810541747e27be3d3161543ce6ef5",
+                "ref": "raw:2026-11-30T15:53:27.438354Z/f5448bf9-d70b-41f6-88ed-7cb9ce5dcbfe",
+                "sha256": "c7b24137c5b36470fbf0d9cab0c57268347ec48db179732697ab55d2db44180b",
                 "size": 233
               },
               "pipeline": {
-                "version": "95a155a55fbbae9e2f6171d9396165f138a6a5e9b1708360ca70de53a44b9ca1",
+                "version": "2c6a9952ea09249e461e09070edf4d5478c62d00856726833038136b2151fc5c",
                 "generation": 0
               },
               "extensions": {},
@@ -242,7 +242,7 @@
                   "raw": "host-ss"
                 }
               },
-              "observation_key": "AAAAAgAAAAZkb21haW4AAAASY29ycmVsaWEubmF0aXZlLnYxAAAAA2tleQAAADUAWyJpY2luZ2EyLm5vdGlmeS52MSIsIlVQIiwiSEFSRCIsIjE3OTUzOTMzNzY0ODAwMDIiXQ=="
+              "observation_key": "AAAAAgAAAAZkb21haW4AAAASY29ycmVsaWEubmF0aXZlLnYxAAAAA2tleQAAADUAWyJpY2luZ2EyLm5vdGlmeS52MSIsIlVQIiwiSEFSRCIsIjE3OTYwNTQwMDc0ODAwMDIiXQ=="
             }
           },
           "outbox": [
@@ -264,8 +264,8 @@
         "status": "resolved",
         "severity": "info",
         "version": 2,
-        "fence_event_id": "b8355c8c-5173-59e2-aab7-166961561928",
-        "fence_effective_seconds": 1795393376,
+        "fence_event_id": "f8208869-a1ff-5321-902b-9d9d45ecebb5",
+        "fence_effective_seconds": 1796054007,
         "fence_effective_nanos": 480002000,
         "summary": "host-ss UP"
       },
@@ -288,8 +288,8 @@
       "exit_status": 1,
       "output_bytes": 11,
       "output": "DOWN: three",
-      "execution_end": "1795393376.750003",
-      "accepted_us": 1795393377264829
+      "execution_end": "1796054007.750003",
+      "accepted_us": 1796054007737690
     },
     {
       "kind": "admitted",
@@ -297,14 +297,14 @@
       "auth": "bearer",
       "request": {
         "path": "/hooks/icinga2/33333333-3333-4333-8333-333333333333",
-        "body": "{\"format\":\"correlia.icinga2.v1\",\"object_type\":\"host\",\"host\":\"host-ss\",\"state\":\"DOWN\",\"state_type\":\"HARD\",\"last_state_change\":\"1795393376.750003\",\"output\":\"DOWN: three\",\"notification_type\":\"PROBLEM\",\"notification_time\":\"1795393377.221531\"}",
-        "body_sha256": "87f5a3f31c25db7d275fc7563e5a69f22a0c3945b3edadb4b6ef85b306182aed",
+        "body": "{\"format\":\"correlia.icinga2.v1\",\"object_type\":\"host\",\"host\":\"host-ss\",\"state\":\"DOWN\",\"state_type\":\"HARD\",\"last_state_change\":\"1796054007.750003\",\"output\":\"DOWN: three\",\"notification_type\":\"PROBLEM\",\"notification_time\":\"1796054007.695763\"}",
+        "body_sha256": "a8543cacd63015b7e3543c47134dce581a24fcf378a45ec1ab2a72d50a7c8eb6",
         "body_size": 238
       },
       "response_status": 202,
       "raw": {
-        "id": "c763b6a7-bd66-4e89-8be9-8ad1f0a3e31e",
-        "body_sha256": "87f5a3f31c25db7d275fc7563e5a69f22a0c3945b3edadb4b6ef85b306182aed",
+        "id": "5bdc8e7f-22de-4786-accf-22c579f05bfd",
+        "body_sha256": "a8543cacd63015b7e3543c47134dce581a24fcf378a45ec1ab2a72d50a7c8eb6",
         "status": "done",
         "outcome": {
           "upstream_omitted": 0,
@@ -326,10 +326,10 @@
         {
           "disposition": "ready",
           "state_outcome": "applied",
-          "source_time": "2026-11-23T00:22:56.750003Z",
+          "source_time": "2026-11-30T15:53:27.750003Z",
           "cloud_event": {
             "specversion": "1.0",
-            "id": "9d0e1f2c-d42d-50a1-aa1a-5f18cec021f7",
+            "id": "13d80f92-b451-5b66-a0f2-9852ec471c08",
             "source": "urn:correlia:source:33333333-3333-4333-8333-333333333333",
             "type": "io.correlia.alert.v1",
             "datacontenttype": "application/json",
@@ -337,9 +337,9 @@
             "subject": "e1001c721cde58a422ca6e1c97686a69d04dea6564c2c002b2727141fb73806f",
             "partitionkey": "e1001c721cde58a422ca6e1c97686a69d04dea6564c2c002b2727141fb73806f",
             "correliatenant": "default",
-            "time": "2026-11-23T00:22:56.750003Z",
+            "time": "2026-11-30T15:53:27.750003Z",
             "data": {
-              "event_id": "9d0e1f2c-d42d-50a1-aa1a-5f18cec021f7",
+              "event_id": "13d80f92-b451-5b66-a0f2-9852ec471c08",
               "fingerprint": "e1001c721cde58a422ca6e1c97686a69d04dea6564c2c002b2727141fb73806f",
               "tenant": "default",
               "namespace": "33333333-3333-4333-8333-333333333333",
@@ -359,17 +359,17 @@
               "annotations": {
                 "icinga2.notification_type": "PROBLEM"
               },
-              "source_time": "2026-11-23T00:22:56.750003Z",
-              "reported_source_time": "2026-11-23T00:22:56.750003Z",
-              "observed_at": "2026-11-23T00:22:57.226731Z",
-              "processed_at": "2026-11-23T00:22:57.425223Z",
+              "source_time": "2026-11-30T15:53:27.750003Z",
+              "reported_source_time": "2026-11-30T15:53:27.750003Z",
+              "observed_at": "2026-11-30T15:53:27.700969Z",
+              "processed_at": "2026-11-30T15:53:27.924272Z",
               "raw": {
-                "ref": "raw:2026-11-23T00:22:57.226731Z/c763b6a7-bd66-4e89-8be9-8ad1f0a3e31e",
-                "sha256": "87f5a3f31c25db7d275fc7563e5a69f22a0c3945b3edadb4b6ef85b306182aed",
+                "ref": "raw:2026-11-30T15:53:27.700969Z/5bdc8e7f-22de-4786-accf-22c579f05bfd",
+                "sha256": "a8543cacd63015b7e3543c47134dce581a24fcf378a45ec1ab2a72d50a7c8eb6",
                 "size": 238
               },
               "pipeline": {
-                "version": "95a155a55fbbae9e2f6171d9396165f138a6a5e9b1708360ca70de53a44b9ca1",
+                "version": "2c6a9952ea09249e461e09070edf4d5478c62d00856726833038136b2151fc5c",
                 "generation": 0
               },
               "extensions": {},
@@ -378,7 +378,7 @@
                   "raw": "host-ss"
                 }
               },
-              "observation_key": "AAAAAgAAAAZkb21haW4AAAASY29ycmVsaWEubmF0aXZlLnYxAAAAA2tleQAAADcAWyJpY2luZ2EyLm5vdGlmeS52MSIsIkRPV04iLCJIQVJEIiwiMTc5NTM5MzM3Njc1MDAwMyJd"
+              "observation_key": "AAAAAgAAAAZkb21haW4AAAASY29ycmVsaWEubmF0aXZlLnYxAAAAA2tleQAAADcAWyJpY2luZ2EyLm5vdGlmeS52MSIsIkRPV04iLCJIQVJEIiwiMTc5NjA1NDAwNzc1MDAwMyJd"
             }
           },
           "outbox": [
@@ -400,8 +400,8 @@
         "status": "firing",
         "severity": "critical",
         "version": 3,
-        "fence_event_id": "9d0e1f2c-d42d-50a1-aa1a-5f18cec021f7",
-        "fence_effective_seconds": 1795393376,
+        "fence_event_id": "13d80f92-b451-5b66-a0f2-9852ec471c08",
+        "fence_effective_seconds": 1796054007,
         "fence_effective_nanos": 750003000,
         "summary": "host-ss DOWN"
       },

@@ -12,6 +12,7 @@ executables:
 
 dependencies:
   crypto: 3.0.8
+  ffi: 2.2.0
 
 dev_dependencies:
   lints: '>=3.0.0 <7.0.0'

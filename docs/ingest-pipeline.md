@@ -1154,7 +1154,8 @@ Exit status 0 means Correlia answered 202; 1 is any other HTTP status, 2 a confi
   token and key files must be readable only by the Icinga 2 user (any group or other bit exits 2 with
   `credential_mode`); a CA file writable by group or others exits 2 with `ca_mode`. The token and key files are at
   most 4 KiB and the CA file at most 1 MiB. A file the sender may not open or read exits 2 with `unreadable`
-  and the argument's name. The HMAC key file holds Correlia's 43-character unpadded base64url key.
+  and the argument's name. If loading the configured CA reaches the deadline, the sender reports `deadline`
+  and exits 3 instead. The HMAC key file holds Correlia's 43-character unpadded base64url key.
 - **Transport.** The base URL must be `https://`, or `http://` only to a literal loopback address (`127.0.0.0/8`
   or `::1`, not `localhost`). Proxies and redirects are never followed, and trust is exactly the CA file when one
   is set, otherwise the distribution's bundle; no environment variable changes either.

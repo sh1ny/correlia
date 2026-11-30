@@ -2,7 +2,7 @@
   "scenario": "initialized_state_change_time_of_a_runtime_created_host",
   "release": "2.14.10",
   "architecture": "linux-x64",
-  "sender_sha256": "b73c59c0d38600cfe5980094a5d140818e37b2d01e715427cc367039a4c87aa3",
+  "sender_sha256": "1d42c2056d55735319235d8ed3cfe650e12e2ab2c6befc00b3f457ac51c5bb51",
   "contrib_sha256": {
     "correlia-commands.conf": "3b439bd4b7975cb733aee755bf50fe8e76e225388f0a0b2acb275b2e51ee458d",
     "correlia-functions.conf": "a30f9c9a5de0441765ebbc9e4d12b9324d3d743aaa335ec568078471faf78034",
@@ -12,11 +12,11 @@
     {
       "kind": "console",
       "id": "c1",
-      "expression": "correlia_host_state_change({ state_type = 1, last_state_up = 0, last_state_change = 1794701631, last_hard_state_change = 1795392830 })",
+      "expression": "correlia_host_state_change({ state_type = 1, last_state_up = 0, last_state_change = 1795361553, last_hard_state_change = 1796052752 })",
       "input": {
-        "now": 1795392831
+        "now": 1796052753
       },
-      "result": 1795392830
+      "result": 1796052752
     }
   ]
 }
