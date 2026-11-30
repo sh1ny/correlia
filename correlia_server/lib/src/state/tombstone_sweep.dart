@@ -15,6 +15,12 @@ final class TombstoneSweep {
   final pg.Connection connection;
   final DateTime Function()? clock;
   static const _deadline = Duration(seconds: 1);
+
+  /// Parks a test sweep before commit.
+  ///
+  /// With this hook alone, the fixture owns timing from the first sweep
+  /// statement. The supervisor passes it only in test mode. Unhooked sweeps
+  /// keep their normal elapsed, per-statement and outer deadlines.
   final Future<void> Function(pg.TxSession)? beforeCommit;
 
   /// Holds the real cutoff query under fixture-owned timing instead of the
@@ -26,7 +32,7 @@ final class TombstoneSweep {
     final watch = Stopwatch()..start();
     try {
       final beforeCutoffLock = beforeCutoffLockForTest;
-      var fixtureOwnsTimeout = false;
+      var fixtureOwnsTimeout = beforeCutoffLock == null && beforeCommit != null;
       final work = connection.runTx((tx) async {
         Duration? remaining() {
           if (fixtureOwnsTimeout) return null;
@@ -155,7 +161,7 @@ final class TombstoneSweep {
         remaining();
         return deleted;
       });
-      if (beforeCutoffLock != null) return await work;
+      if (beforeCutoffLock != null || beforeCommit != null) return await work;
       return await work.timeout(
         _deadline,
         onTimeout: () {
