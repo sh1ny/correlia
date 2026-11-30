@@ -2,10 +2,10 @@
 
 ## Metadata
 
-- **Round:** 5
-- **Prior round:** Round 4 confirmed the subprocess deadline coverage and configured CA diagnostic edits.
+- **Round:** 6
+- **Prior round:** Round 5 approved with no open findings.
 - **Reviewer:** Codex, local read-only design review
-- **Reviewed:** Proposal, spec delta, design, round 4 review, tasks, review template, baseline `integration-icinga2` requirement, relevant tracked worktree citations, and the five requested Dart skills.
+- **Reviewed:** Proposal, design, spec delta, task map, prior review, and review template. Compared the delta and task map with `3500193b8da454e16bbac0a6c75c9b381902d2f3` and inspected the newly mapped test.
 
 ## Findings
 
@@ -21,11 +21,9 @@ None.
 
 None.
 
-The modified requirement retains all 13 baseline scenario identifiers, including `Blocking file after the check`. Its body requires exit status 3 and `deadline` when the configured CA read misses the monotonic deadline. A late success or error cannot change that result or open a connection. The restored test-map row covers late success, late error, and CLI exit while the reader is pending. A separate row covers a CA parse failure at expiry. Each of the 20 delta scenarios has exactly one test-map row.
+The split preserves all 20 scenario names and texts. Each scenario has exactly one test-map row under its owning requirement, and all prior test mappings are preserved. The added mapping covers successful CA parsing at expiry and checks for exit status 3, `deadline`, and no connection.
 
-The design validates type, mode, and size on the descriptor that supplies the CA bytes and caps the read at 1 MiB plus one byte. A failed open produces `unreadable --ca-file` without a second pathname lookup or fallback to distribution trust. The deadline takes precedence over late read results and parse failures, and the sender checks it before creating the HTTPS client.
-
-The test runs, ABI checks, and runtime verification for both AOT targets remain apply work.
+`Sender transport and diagnostics` still requires type, mode, and size checks on the open file that supplies the CA bytes. It remains the destination named by design constraint C1. `Configured CA validation and deadline` carries the rejection conditions and deadline precedence, including the scenario that limits the read to 1 MiB plus one byte.
 
 ## Verdict
 
