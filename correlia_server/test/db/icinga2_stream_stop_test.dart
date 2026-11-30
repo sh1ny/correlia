@@ -139,7 +139,6 @@ void main() {
       startSupervisor({
         Future<void> Function(pg.TxSession)? beforeAdmissionCommit,
         Future<void> Function(pg.Connection)? onConsumerConnection,
-        Future<void> Function(pg.TxSession)? beforeSweepCommit,
         Future<pg.Connection> Function(Duration)? openDatabase,
         StreamReaderClock? leaseClock,
       }) async {
@@ -180,7 +179,6 @@ void main() {
           leaseScheduleForTest: leaseClock?.schedule,
           beforeAdmissionCommit: beforeAdmissionCommit,
           onConsumerConnection: onConsumerConnection,
-          beforeSweepCommit: beforeSweepCommit,
         );
         supervisor.start();
         addTearDown(supervisor.stop);
@@ -477,46 +475,73 @@ void main() {
       });
 
       test('stop_cancels_a_live_reclamation_pass', () async {
-        final entered =
-            Completer<
-              ({
-                bool openAtStop,
-                bool closingAtReturn,
-                Future<void> stopping,
-              })
-            >();
+        final endpoint = await StreamDatabaseEndpoint.resolve(
+          session.serverpod,
+        );
+        final maintenance = await endpoint.open(
+          timeout: _blockedQueryTimeout,
+          queryTimeout: _blockedQueryTimeout,
+        );
+        addTearDown(() async {
+          if (maintenance.isOpen) await maintenance.close(force: true);
+        });
+        await maintenance.execute(
+          'SET idle_in_transaction_session_timeout = 0',
+        );
+
+        final entered = Completer<pg.TxSession>();
         final resume = Completer<void>();
-        // Stop from inside the pre-commit hook so the sweep's own deadline
-        // cannot cancel it between the readiness signal and explicit stop.
-        late final Icinga2StreamSupervisor supervisor;
-        final fixture = await startSupervisor(
+        final passEnded = Completer<void>();
+        final supervisor = Icinga2StreamSupervisor(
+          loadTargets: () async => const [],
+          openDatabase: (_) async => maintenance,
+          holder: 'reclamation-stop-test',
+          log: (_) {},
+          runMode: 'test',
           beforeSweepCommit: (tx) {
-            final openAtStop = tx.isOpen;
-            final stopping = supervisor.stop();
-            entered.complete((
-              openAtStop: openAtStop,
-              closingAtReturn: !tx.isOpen,
-              stopping: stopping,
-            ));
+            entered.complete(tx);
             return resume.future;
           },
+          afterRevisionPassForTest: () {
+            if (!passEnded.isCompleted) passEnded.complete();
+          },
         );
-        supervisor = fixture.supervisor;
-        addTearDown(() {
-          if (!resume.isCompleted) resume.complete();
-        });
-        final result = await entered.future;
+        addTearDown(supervisor.stop);
+        supervisor.start();
         try {
-          expect(result.openAtStop, isTrue);
-          expect(result.closingAtReturn, isTrue);
-          // Acquire the cutoff row before unblocking the sweep's commit.
-          await observer.execute(
-            'SELECT singleton FROM raw_admission_cutoff FOR UPDATE',
+          final tx = await Future.any([
+            entered.future,
+            passEnded.future.then<pg.TxSession>(
+              (_) => throw StateError('Reclamation did not reach pre-commit'),
+            ),
+          ]);
+          expect(tx.isOpen, isTrue);
+          await expectLater(
+            observer.execute(
+              'SELECT singleton FROM raw_admission_cutoff FOR UPDATE NOWAIT',
+              timeout: _blockedQueryTimeout,
+            ),
+            throwsA(
+              isA<pg.ServerException>().having(
+                (error) => error.code,
+                'SQLSTATE',
+                '55P03',
+              ),
+            ),
+          );
+
+          await supervisor.stop();
+          await maintenance.closed;
+          // Keep the hook held until PostgreSQL proves rollback. A longer
+          // sweep deadline or a retry cannot prove that stop canceled it.
+          final cutoff = await observer.execute(
+            'SELECT cutoff::text FROM raw_admission_cutoff FOR UPDATE',
             timeout: _blockedQueryTimeout,
           );
-          await result.stopping;
+          expect(cutoff.single[0], '-infinity');
         } finally {
           resume.complete();
+          await passEnded.future;
         }
       });
 
