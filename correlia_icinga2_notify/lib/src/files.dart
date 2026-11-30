@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'custom_ca_file.dart';
@@ -39,7 +40,12 @@ abstract interface class SenderFiles {
 /// The real file system with asynchronous reads.
 final class DiskFiles implements SenderFiles {
   /// Creates the disk-backed hooks.
-  const DiskFiles();
+  ///
+  /// The `customCaOperations` argument substitutes the native operations
+  /// inside the worker in tests.
+  const DiskFiles({this._customCaOperations});
+
+  final CaFileOperations? _customCaOperations;
 
   @override
   Future<FileInfo> stat(String path) async {
@@ -52,6 +58,10 @@ final class DiskFiles implements SenderFiles {
       File(path).openRead(0, maxBytes);
 
   @override
-  Future<Uint8List> readCustomCa(String path, int maxBytes) =>
-      readCaInWorker(() => readCustomCaFile(path, maxBytes));
+  Future<Uint8List> readCustomCa(String path, int maxBytes) {
+    final operations = _customCaOperations;
+    return Isolate.run(
+      () => readCustomCaFile(path, maxBytes, operations: operations),
+    );
+  }
 }

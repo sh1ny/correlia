@@ -1,6 +1,4 @@
-import 'dart:async';
 import 'dart:ffi';
-import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
@@ -28,20 +26,17 @@ abstract interface class CaFileOperations {
   void close(int fd);
 }
 
-/// Runs a configured CA read outside the sender's isolate.
-Future<Uint8List> readCaInWorker(FutureOr<Uint8List> Function() read) =>
-    Isolate.run(read);
-
 /// Checks and reads the configured CA on one descriptor.
 Uint8List readCustomCaFile(
   String path,
   int maxBytes, {
-  CaFileOperations operations = const _LinuxCaFileOperations(),
+  CaFileOperations? operations,
 }) {
-  final fd = operations.open(path);
+  final ops = operations ?? const _LinuxCaFileOperations();
+  final fd = ops.open(path);
   if (fd < 0) throw _unreadable;
   try {
-    final metadata = operations.stat(fd);
+    final metadata = ops.stat(fd);
     if (metadata == null) throw _unreadable;
     final (:mode, :size) = metadata;
     if (mode & _fileTypeMask != _regularFile) {
@@ -57,7 +52,7 @@ Uint8List readCustomCaFile(
     try {
       var length = 0;
       while (length < capacity) {
-        final count = operations.read(fd, buffer + length, capacity - length);
+        final count = ops.read(fd, buffer + length, capacity - length);
         if (count < 0) throw _unreadable;
         if (count == 0) return Uint8List.fromList(buffer.asTypedList(length));
         length += count;
@@ -67,7 +62,7 @@ Uint8List readCustomCaFile(
       malloc.free(buffer);
     }
   } finally {
-    operations.close(fd);
+    ops.close(fd);
   }
 }
 

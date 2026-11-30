@@ -614,11 +614,13 @@ void main() {
   test('pending_configured_ca_read_does_not_keep_cli_alive', () async {
     final tripwire = await Tripwire.start();
     addTearDown(tripwire.close);
+    final token = await staged('token', '600', content: _token);
     final process = await Process.start(
       Platform.resolvedExecutable,
       [
         File('test/fixtures/pending_ca_sender.dart').absolute.path,
         'https://127.0.0.1:${tripwire.port}',
+        token,
       ],
       workingDirectory: Directory.current.path,
     );
