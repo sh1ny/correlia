@@ -43,6 +43,7 @@ final _tokenForm = RegExp(r'^[\x21-\x7e]+$');
 /// it checks after each file read, and again just before the client exists.
 /// For a custom CA, an expired deadline takes precedence over late reads and
 /// certificate parse failures, even if the timer callback has not run.
+/// The sender also checks that deadline before creating the HTTPS client.
 Future<int> runSender(
   List<String> args, {
   SenderFiles files = const DiskFiles(),

@@ -10,7 +10,7 @@ import '../sender_test.dart' show argv, creds;
 
 Future<Uint8List> _pendingRead(SendPort started) => readCaInWorker(() async {
   final pending = ReceivePort();
-  started.send(null);
+  started.send(Isolate.current.controlPort);
   try {
     await pending.first;
     throw StateError('The test should not release the pending reader.');
@@ -34,7 +34,9 @@ Future<void> main(List<String> args) async {
       ),
     ),
   );
-  await pending;
+  if (await pending == Isolate.current.controlPort) {
+    throw StateError('The pending CA operation ran in the sender isolate.');
+  }
   timer.fire();
   await delivery;
 }
