@@ -2,7 +2,7 @@
   "scenario": "earlier_result_with_a_negative_execution_end",
   "release": "2.13.14",
   "architecture": "linux-x64",
-  "sender_sha256": "b73c59c0d38600cfe5980094a5d140818e37b2d01e715427cc367039a4c87aa3",
+  "sender_sha256": "1d42c2056d55735319235d8ed3cfe650e12e2ab2c6befc00b3f457ac51c5bb51",
   "contrib_sha256": {
     "correlia-commands.conf": "3b439bd4b7975cb733aee755bf50fe8e76e225388f0a0b2acb275b2e51ee458d",
     "correlia-functions.conf": "a30f9c9a5de0441765ebbc9e4d12b9324d3d743aaa335ec568078471faf78034",
@@ -18,7 +18,7 @@
       "output_bytes": 10,
       "output": "UP: before",
       "execution_end": "-1.000000",
-      "accepted_us": 1795392078119385,
+      "accepted_us": 1796051860675712,
       "label": "negative_end"
     },
     {
@@ -29,8 +29,8 @@
       "exit_status": 1,
       "output_bytes": 10,
       "output": "DOWN: soft",
-      "execution_end": "1795392078.200001",
-      "accepted_us": 1795392078167373,
+      "execution_end": "1796051860.200001",
+      "accepted_us": 1796051860723500,
       "label": "soft_down"
     },
     {
@@ -41,8 +41,8 @@
       "exit_status": 1,
       "output_bytes": 10,
       "output": "DOWN: hard",
-      "execution_end": "1795392078.700002",
-      "accepted_us": 1795392078215155,
+      "execution_end": "1796051860.700002",
+      "accepted_us": 1796051860775503,
       "label": "hard_down"
     },
     {
@@ -51,14 +51,14 @@
       "auth": "bearer",
       "request": {
         "path": "/hooks/icinga2/33333333-3333-4333-8333-333333333333",
-        "body": "{\"format\":\"correlia.icinga2.v1\",\"object_type\":\"host\",\"host\":\"host-neg\",\"state\":\"DOWN\",\"state_type\":\"HARD\",\"last_state_change\":\"1795392078.200001\",\"output\":\"DOWN: hard\",\"notification_type\":\"PROBLEM\",\"notification_time\":\"1795392078.172150\"}",
-        "body_sha256": "cdd9188ffcf6a9de4aaafc96871a030114a7721366ae02c46cb7d1ce33d06581",
+        "body": "{\"format\":\"correlia.icinga2.v1\",\"object_type\":\"host\",\"host\":\"host-neg\",\"state\":\"DOWN\",\"state_type\":\"HARD\",\"last_state_change\":\"1796051860.200001\",\"output\":\"DOWN: hard\",\"notification_type\":\"PROBLEM\",\"notification_time\":\"1796051860.728958\"}",
+        "body_sha256": "570caf8edc235bb57cd20a7e41e18cde09b7d69efa2d986b92632a2bba268fd0",
         "body_size": 238
       },
       "response_status": 202,
       "raw": {
-        "id": "1e2a72b8-e479-4cd7-afc8-08414cafd4b7",
-        "body_sha256": "cdd9188ffcf6a9de4aaafc96871a030114a7721366ae02c46cb7d1ce33d06581",
+        "id": "672998b7-c557-4f6a-bb93-8ad6592dc328",
+        "body_sha256": "570caf8edc235bb57cd20a7e41e18cde09b7d69efa2d986b92632a2bba268fd0",
         "status": "done",
         "outcome": {
           "upstream_omitted": 0,
@@ -80,10 +80,10 @@
         {
           "disposition": "ready",
           "state_outcome": "applied",
-          "source_time": "2026-11-23T00:01:18.200001Z",
+          "source_time": "2026-11-30T15:17:40.200001Z",
           "cloud_event": {
             "specversion": "1.0",
-            "id": "5b34cfe8-db03-582e-9237-d976824ee7e0",
+            "id": "3fe84c1c-49c6-53a4-a28b-c44567b00f60",
             "source": "urn:correlia:source:33333333-3333-4333-8333-333333333333",
             "type": "io.correlia.alert.v1",
             "datacontenttype": "application/json",
@@ -91,9 +91,9 @@
             "subject": "3869622f6a8254e73c6d78d40da3be5f0fe2a49d314bb6a70822e9d8a6c43d17",
             "partitionkey": "3869622f6a8254e73c6d78d40da3be5f0fe2a49d314bb6a70822e9d8a6c43d17",
             "correliatenant": "default",
-            "time": "2026-11-23T00:01:18.200001Z",
+            "time": "2026-11-30T15:17:40.200001Z",
             "data": {
-              "event_id": "5b34cfe8-db03-582e-9237-d976824ee7e0",
+              "event_id": "3fe84c1c-49c6-53a4-a28b-c44567b00f60",
               "fingerprint": "3869622f6a8254e73c6d78d40da3be5f0fe2a49d314bb6a70822e9d8a6c43d17",
               "tenant": "default",
               "namespace": "33333333-3333-4333-8333-333333333333",
@@ -113,17 +113,17 @@
               "annotations": {
                 "icinga2.notification_type": "PROBLEM"
               },
-              "source_time": "2026-11-23T00:01:18.200001Z",
-              "reported_source_time": "2026-11-23T00:01:18.200001Z",
-              "observed_at": "2026-11-23T00:01:18.177049Z",
-              "processed_at": "2026-11-23T00:01:18.355057Z",
+              "source_time": "2026-11-30T15:17:40.200001Z",
+              "reported_source_time": "2026-11-30T15:17:40.200001Z",
+              "observed_at": "2026-11-30T15:17:40.735148Z",
+              "processed_at": "2026-11-30T15:17:40.874604Z",
               "raw": {
-                "ref": "raw:2026-11-23T00:01:18.177049Z/1e2a72b8-e479-4cd7-afc8-08414cafd4b7",
-                "sha256": "cdd9188ffcf6a9de4aaafc96871a030114a7721366ae02c46cb7d1ce33d06581",
+                "ref": "raw:2026-11-30T15:17:40.735148Z/672998b7-c557-4f6a-bb93-8ad6592dc328",
+                "sha256": "570caf8edc235bb57cd20a7e41e18cde09b7d69efa2d986b92632a2bba268fd0",
                 "size": 238
               },
               "pipeline": {
-                "version": "b3a111b0530adb748c62a540927c99834c23e9a44adceee41efbe37696d7c700",
+                "version": "057081640b76c43aad610c92b3a081a02f9e5ec5b4559098d83b7a484699fef7",
                 "generation": 0
               },
               "extensions": {},
@@ -132,7 +132,7 @@
                   "raw": "host-neg"
                 }
               },
-              "observation_key": "AAAAAgAAAAZkb21haW4AAAASY29ycmVsaWEubmF0aXZlLnYxAAAAA2tleQAAADcAWyJpY2luZ2EyLm5vdGlmeS52MSIsIkRPV04iLCJIQVJEIiwiMTc5NTM5MjA3ODIwMDAwMSJd"
+              "observation_key": "AAAAAgAAAAZkb21haW4AAAASY29ycmVsaWEubmF0aXZlLnYxAAAAA2tleQAAADcAWyJpY2luZ2EyLm5vdGlmeS52MSIsIkRPV04iLCJIQVJEIiwiMTc5NjA1MTg2MDIwMDAwMSJd"
             }
           },
           "outbox": [
@@ -154,8 +154,8 @@
         "status": "firing",
         "severity": "critical",
         "version": 1,
-        "fence_event_id": "5b34cfe8-db03-582e-9237-d976824ee7e0",
-        "fence_effective_seconds": 1795392078,
+        "fence_event_id": "3fe84c1c-49c6-53a4-a28b-c44567b00f60",
+        "fence_effective_seconds": 1796051860,
         "fence_effective_nanos": 200001000,
         "summary": "host-neg DOWN"
       },

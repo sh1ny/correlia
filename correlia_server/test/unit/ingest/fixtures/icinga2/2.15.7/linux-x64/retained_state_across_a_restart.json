@@ -2,7 +2,7 @@
   "scenario": "retained_state_across_a_restart",
   "release": "2.15.7",
   "architecture": "linux-x64",
-  "sender_sha256": "b73c59c0d38600cfe5980094a5d140818e37b2d01e715427cc367039a4c87aa3",
+  "sender_sha256": "1d42c2056d55735319235d8ed3cfe650e12e2ab2c6befc00b3f457ac51c5bb51",
   "contrib_sha256": {
     "correlia-commands.conf": "3b439bd4b7975cb733aee755bf50fe8e76e225388f0a0b2acb275b2e51ee458d",
     "correlia-functions.conf": "a30f9c9a5de0441765ebbc9e4d12b9324d3d743aaa335ec568078471faf78034",
@@ -15,14 +15,14 @@
       "auth": "bearer",
       "request": {
         "path": "/hooks/icinga2/33333333-3333-4333-8333-333333333333",
-        "body": "{\"format\":\"correlia.icinga2.v1\",\"object_type\":\"host\",\"host\":\"fp-startup\",\"state\":\"DOWN\",\"state_type\":\"HARD\",\"last_state_change\":\"1795393446.300001\",\"output\":\"DOWN: second fp-startup\",\"notification_type\":\"PROBLEM\",\"notification_time\":\"1795393691.300579\"}",
-        "body_sha256": "50100e6cbb89f7bd7640deaa37173a53639b5b00a4550d36884ab54a64ada377",
+        "body": "{\"format\":\"correlia.icinga2.v1\",\"object_type\":\"host\",\"host\":\"fp-startup\",\"state\":\"DOWN\",\"state_type\":\"HARD\",\"last_state_change\":\"1796054084.300001\",\"output\":\"DOWN: second fp-startup\",\"notification_type\":\"PROBLEM\",\"notification_time\":\"1796054348.336768\"}",
+        "body_sha256": "61c9ca2ae62c3597529e2d6a38c1d37779b86b59ebcbf355a71d6a470c5109f6",
         "body_size": 253
       },
       "response_status": 202,
       "raw": {
-        "id": "9719e757-2a52-436f-89b8-8c3a8d98e654",
-        "body_sha256": "50100e6cbb89f7bd7640deaa37173a53639b5b00a4550d36884ab54a64ada377",
+        "id": "5c34b786-c62d-4ce7-8271-3a49c03aa06e",
+        "body_sha256": "61c9ca2ae62c3597529e2d6a38c1d37779b86b59ebcbf355a71d6a470c5109f6",
         "status": "done",
         "outcome": {
           "upstream_omitted": 0,
@@ -52,8 +52,8 @@
         "status": "firing",
         "severity": "critical",
         "version": 1,
-        "fence_event_id": "f5be8f75-fe4a-5fcd-8af3-a10edba7786b",
-        "fence_effective_seconds": 1795393446,
+        "fence_event_id": "abd9539e-3219-5198-b863-833d83361636",
+        "fence_effective_seconds": 1796054084,
         "fence_effective_nanos": 300001000,
         "summary": "fp-startup DOWN"
       },

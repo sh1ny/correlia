@@ -34,4 +34,4 @@
 
 ## 2. Refresh the qualified Linux x64 sender captures
 
-- [ ] 2.1 Run the real webhook capture tool with the hardened sender on Icinga 2 2.13.14, 2.14.10, 2.15.7 and 2.16.6. Verify the generated captures with `icinga2_versions_test.dart` and the `build_is_independent_of_the_checkout_path` binary test. Keep the existing release and CI checks unchanged.
+- [x] 2.1 Build with `mise run build:icinga2-notify`. Leave `CAPTURE_ONLY` unset and run the webhook capture tool on Icinga 2 2.13.14, 2.14.10, 2.15.7 and 2.16.6. Verify the generated captures with `icinga2_versions_test.dart` and check that every manifest records the built binary's SHA-256. Linux verification runs the unchanged binary reproducibility test before archive.
