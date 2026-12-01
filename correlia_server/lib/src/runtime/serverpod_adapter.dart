@@ -24,13 +24,13 @@ final class ServerpodAdapter implements ServerpodPort {
   /// Maximum client wait in seconds for the offline partition script.
   final int partitionCutoverTimeoutSeconds;
 
-  /// An optional test-only gate before the port reports startup complete.
+  /// An optional test-only gate once the runtime has entered the port start.
   final Future<void> Function()? startGateForTest;
 
   /// Whether Serverpod should exit inside its own startup error handler.
   ///
-  /// Only the private demo opts out so Correlia can observe a failed start
-  /// and await teardown of the embedded database.
+  /// The stdin lease opts out so Correlia can handle failed starts and await
+  /// teardown, just as it does when a ready server stops.
   final bool startInGuardedZone;
 
   static int _taskCounter = 0;
@@ -50,6 +50,7 @@ final class ServerpodAdapter implements ServerpodPort {
     if (!pod.webServer.hasApp) {
       pod.webServer.addRoute(_NotFoundRoute(), '/**');
     }
+    if (startGateForTest case final gate?) await gate();
     await pod.start(runInGuardedZone: startInGuardedZone);
     final session = await pod.createSession(enableLogging: false);
     try {
@@ -61,7 +62,6 @@ final class ServerpodAdapter implements ServerpodPort {
     } finally {
       await session.close();
     }
-    await startGateForTest?.call();
   }
 
   @override

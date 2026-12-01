@@ -178,17 +178,28 @@ def prove_stop(root, pg, run_state, *, server_only=False):
                 token = f"{run_state['id']}:{name}"
                 launch = record_at(attempts, record.name)
                 expected = {"attempt": token}
-                if launch != expected:
-                    check_launch(launch, run_state, token)
-                    if server_stop(root, pg, attempts, name, launch) is None:
+                if isinstance(launch, dict) and launch.get("broker") is True:
+                    broker_state = {key: run_state[key] for key in ("id", "root", "lock")}
+                    check_launch(launch, {**broker_state, "broker": True}, token)
+                    if server_only:
+                        continue
+                    if optional_record(attempts, f"{name}.tree") != launch:
                         return name
-                elif not server_only:
                     stopped = optional_record(attempts, f"{name}.stop")
                     if stopped != expected and not (
-                        name == "jetstream" and isinstance(stopped, dict) and stopped.get("intentional") is True
+                        isinstance(stopped, dict) and stopped.get("intentional") is True
                         and stopped == {**expected, "intentional": True}
                     ):
                         return name
+                elif launch != expected:
+                    check_launch(launch, run_state, token)
+                    if server_stop(root, pg, attempts, name, launch) is None:
+                        return name
+                elif not server_only and (
+                    name == "jetstream" or optional_record(attempts, f"{name}.stop") != expected
+                ):
+                    # A receipt from an older JetStream launcher is not reap proof.
+                    return name
     return None
 
 
@@ -201,11 +212,11 @@ def optional_record(parent, name):
 
 def check_launch(launch, state, token):
     if not isinstance(launch, dict):
-        raise Unsafe(f"missing server launch: {token}")
+        raise Unsafe(f"missing launch: {token}")
     pid, started = launch.get("pid"), launch.get("started")
     expected = {**state, "attempt": token, "pid": pid, "started": started}
     if not positive_int(pid) or not positive_int(started) or launch != expected:
-        raise Unsafe(f"unverified server launch: {token}")
+        raise Unsafe(f"unverified launch: {token}")
 
 
 def positive_int(value):
@@ -579,8 +590,8 @@ def exec_target(argv, writers, *, guard=False):
     os.execvpe(argv[0], argv, os.environ)
 
 
-def guard_target(argv, logger, writers, attempts, name, token, server_state=None, *, managed=False, nats=False):
-    gate = os.pipe() if server_state is not None or nats else None
+def guard_target(argv, logger, writers, attempts, name, token, launch_state=None, *, managed=False):
+    gate = os.pipe() if launch_state is not None else None
     forwards_lease = managed or gate is not None
     command = os.fork()
     if command == 0:
@@ -611,11 +622,10 @@ def guard_target(argv, logger, writers, attempts, name, token, server_state=None
     if gate is not None:
         os.close(gate[0])
         with closed(gate[1]) as release:
-            target = {"attempt": token, "pid": command, "started": process_start_ticks(command)}
-            if server_state is not None:
-                launch = {**server_state, **target}
-                publish_record(attempts, f"{name}.start", launch)
-            print(json.dumps(launch if launch is not None else target), flush=True)
+            launch = {**launch_state, "attempt": token, "pid": command,
+                      "started": process_start_ticks(command)}
+            publish_record(attempts, f"{name}.start", launch)
+            print(json.dumps(launch), flush=True)
             os.close(1)
             os.write(release, b"1")
     status = {}
@@ -636,9 +646,7 @@ def guard_target(argv, logger, writers, attempts, name, token, server_state=None
                 return 1
             result = status[command]
             if launch is None:
-                if not nats:
-                    write_record(attempts, f"{name}.stop", {"attempt": token})
-                # Only NATS itself can attest the broker stopped cleanly.
+                write_record(attempts, f"{name}.stop", {"attempt": token})
             elif first_stop is None and result >= 0:
                 publish_record(attempts, f"{name}.tree", launch)
             return (128 - result if result < 0 else result) or (1 if first_stop is not None else 0)
@@ -690,23 +698,25 @@ def launch(base, run_id, mode, name, lock_identity, root_identity, argv):
         except (Unsafe, OSError):
             return 76
         os.set_inheritable(hold, True)
-        server_state = None
+        launch_state = None
         if mode == "server":
             with closed(directory("pgdata", root)) as pg:
-                server_state = {"id": run_id, "root": root_identity, "lock": lock_identity, "pg": identity(pg)}
-                if record_at(root, "identity") != server_state:
+                launch_state = {"id": run_id, "root": root_identity, "lock": lock_identity, "pg": identity(pg)}
+                if record_at(root, "identity") != launch_state:
                     raise Unsafe("changed private database identity")
-                unproven = prove_stop(root, pg, server_state, server_only=True)
+                unproven = prove_stop(root, pg, launch_state, server_only=True)
                 if unproven:
                     raise Unsafe(f"private database cannot be reused: {unproven} lacks shutdown proof")
+        elif mode == "nats":
+            launch_state = {"id": run_id, "root": root_identity, "lock": lock_identity, "broker": True}
         libc = ctypes.CDLL(None, use_errno=True)
         if libc.prctl(36, 1, 0, 0, 0):  # PR_SET_CHILD_SUBREAPER
             raise Unsafe("cannot own detached launch descendants")
-        if mode != "server":
+        if launch_state is None:
             write_record(attempts, f"{name}.start", {"attempt": token})
         logger, writers = capture(root, name)
-        return guard_target(argv, logger, writers, attempts, name, token, server_state,
-                            managed=mode == "managed", nats=mode == "nats")
+        return guard_target(argv, logger, writers, attempts, name, token, launch_state,
+                            managed=mode == "managed")
     raise AssertionError("exec returned")
 
 

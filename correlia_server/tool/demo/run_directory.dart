@@ -23,7 +23,7 @@ enum DemoLaunchMode {
   /// A guarded server that owns its stdin EOF and writes a clean receipt.
   server,
 
-  /// The broker owns stdin EOF and writes a clean shutdown receipt.
+  /// The broker owns stdin EOF; its guard separately proves all writers exited.
   nats,
 }
 

@@ -117,6 +117,72 @@ void main() {
   );
 
   test(
+    'Serverpod bind failure after EOF reaches ordered shutdown',
+    () async {
+      final serverDir = Directory.current;
+      final database = await SharedClusterDatabase.create(serverDir);
+      addTearDown(database.drop);
+      final scratch = Directory.systemTemp.createTempSync('correlia-bind-eof-');
+      addTearDown(() => scratch.deleteSync(recursive: true));
+      final gatePath = p.join(scratch.path, 'start');
+      final held = await ServerSocket.bind(InternetAddress.anyIPv6, 0);
+      addTearDown(held.close);
+      final gate = File(gatePath).openSync(mode: FileMode.write);
+      await gate.lock();
+      var gateClosed = false;
+      ChildServer? child;
+      try {
+        var index = 0;
+        child = await ChildServer.startOnSharedCluster(
+          serverDir: serverDir,
+          database: database,
+          portPicker: () async => ++index == 2 ? held.port : 0,
+          environment: {'CORRELIA_TEST_PORT_START_GATE': gatePath},
+        );
+        await child.waitForOutput(
+          RegExp('test port start gate: waiting'),
+          timeout: null,
+        );
+        final stopped = child.closeStdin(deadline: null);
+        await child.waitForOutput(RegExp('Recorded stdin EOF'), timeout: null);
+        expect(child.output, isNot(contains('test port start gate: open')));
+        await gate.close();
+        gateClosed = true;
+
+        expect(await stopped, 1, reason: child.output);
+        final output = child.output;
+        expect(child.attempts, 1);
+        expect(output, contains('Failed to bind socket, port ${held.port}'));
+        expect(output, isNot(contains('Ready to serve')));
+        expect(output, isNot(contains('Started console')));
+        final failure = output.indexOf('Failed to start serverpod');
+        expect(
+          failure,
+          greaterThan(output.indexOf('Recorded stdin EOF')),
+          reason: output,
+        );
+        final shutdown = RegExp(
+          'SERVERPOD initiating shutdown',
+        ).allMatches(output).single;
+        expect(shutdown.start, greaterThan(failure), reason: output);
+        expect(
+          output.indexOf('SERVERPOD shutdown completed'),
+          greaterThan(shutdown.end),
+          reason: output,
+        );
+      } finally {
+        if (!gateClosed) {
+          await gate.close();
+        }
+        if (child != null) {
+          await tearDownChildren([child]);
+        }
+      }
+    },
+    timeout: const Timeout(Duration(minutes: 3)),
+  );
+
+  test(
     'SIGTERM during EOF shutdown waits for the same subsystem stop',
     () async {
       final serverDir = Directory.current;

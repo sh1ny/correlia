@@ -153,7 +153,7 @@ Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
     ],
     port: ServerpodAdapter(
       pod,
-      startInGuardedZone: demo == null,
+      startInGuardedZone: stop == null,
       schemaLockTimeout: switches.schemaLockTimeout ?? defaultSchemaLockTimeout,
       partitionCutoverTimeoutSeconds: options.partitionCutoverTimeoutSeconds,
       startGateForTest: _testStartGate(

@@ -76,6 +76,77 @@ sys.stdout.write("x" * (128 << 10) + "\\nfinal broker line\\n")
     timeout: _guard,
   );
 
+  for (final (label, missing, mismatched) in [
+    ('Broker receipt alone keeps the run', true, false),
+    ('Broker proof for the wrong writer keeps the run', false, true),
+    ('Broker and reap receipts release the run after EOF', false, false),
+  ]) {
+    test(label, () async {
+      final run = await reserve();
+      const name = 'jetstream';
+      final receipt = run.receipt(name);
+      final records = receipt.parent.path;
+      final child = await run.launch(
+        name,
+        DemoLaunchMode.nats,
+        '/usr/bin/python3',
+        [
+          '-I',
+          '-B',
+          '-c',
+          '''
+import json, pathlib, sys
+print("broker entered", flush=True)
+sys.stdin.buffer.read()
+receipt = pathlib.Path(sys.argv[1])
+receipt.touch(mode=0o600)
+receipt.write_text(json.dumps({"attempt": sys.argv[2]}) + "\\n")
+print("broker stopped", flush=True)
+''',
+          receipt.path,
+          run.attemptToken(name),
+        ],
+      );
+      addTearDown(child.stop);
+      await child.waitForLine(RegExp(r'^broker entered$'));
+      await child.closeInput();
+      expect(await child.exited, 0);
+      expect(
+        child.stdoutFile.readAsStringSync(),
+        endsWith('\nbroker stopped\n'),
+      );
+      expect(jsonDecode(receipt.readAsStringSync()), {
+        'attempt': run.attemptToken(name),
+      });
+
+      final start =
+          jsonDecode(File(p.join(records, '$name.start')).readAsStringSync())
+              as Map<String, Object?>;
+      final tree = File(p.join(records, '$name.tree'));
+      if (missing && tree.existsSync()) {
+        tree.deleteSync();
+      }
+      if (mismatched) {
+        tree.writeAsStringSync(
+          '${jsonEncode({...start, 'pid': child.pid + 1})}\n',
+        );
+      }
+      await run.release();
+      final swept = await sweep(run.id);
+      if (missing || mismatched) {
+        expect(
+          swept.retained[run.id],
+          contains('no clean shutdown proof for $name'),
+        );
+        expect(run.directory.existsSync(), isTrue);
+      } else {
+        expect(swept.removed, contains(run.id));
+        expect(run.directory.existsSync(), isFalse);
+      }
+      expect(run.lockFile.existsSync(), isTrue);
+    }, timeout: _guard);
+  }
+
   test('Parent EOF reaps owned helper commands and descendants', () async {
     final run = await reserve();
     final child = await run.launch(
