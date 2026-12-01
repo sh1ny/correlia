@@ -14,6 +14,10 @@ In every run mode, a server started with `CORRELIA_EXIT_ON_STDIN_CLOSE=1` SHALL 
 - **WHEN** the server records EOF while Serverpod or a subsystem is still starting
 - **THEN** it starts no later subsystem after that step, does not report ready, and stops whatever it started once in reverse order before it exits
 
+#### Scenario: Serverpod startup fails after EOF
+- **WHEN** the server records EOF with the opt-in enabled and an in-flight Serverpod startup step fails
+- **THEN** Correlia reports the failure and awaits ordered teardown before exiting non-zero without reporting ready
+
 #### Scenario: Ordinary process starts without stdin
 - **WHEN** a server starts with stdin already closed and the opt-in unset
 - **THEN** the server starts and stays ready until stopped by another means

@@ -145,7 +145,7 @@ Only the demo entry point SHALL select the run's private Serverpod configuration
 
 ### Requirement: Private demo broker
 
-Setup, inspection and publishing SHALL authenticate every connection to the private broker with that run's TLS trust root. Unexpected broker exit SHALL fail the demo. Check mode SHALL report a pass only after the broker proves that it received the intentional stop request and stopped, its guard reaps it and its log drain, and remaining owned resources stop.
+Setup, inspection and publishing SHALL authenticate every connection to the private broker with only that run's TLS trust root. Unexpected broker exit SHALL fail the demo. Check mode SHALL report a pass only after the broker proves that it received the intentional stop request and stopped, its guard reaps it and its log drain, and remaining owned resources stop.
 
 #### Scenario: A replacement broker uses the same port
 - **WHEN** the private broker leaves and another broker accepts connections on that address without its TLS identity
@@ -160,6 +160,10 @@ Setup, inspection and publishing SHALL authenticate every connection to the priv
 #### Scenario: Parent death closes the broker lease
 - **WHEN** the parent dies before the broker receives the intentional stop request
 - **THEN** a later run can sweep after bare EOF produces clean shutdown and reap proof, but this proof alone cannot authorize a check-mode pass
+
+#### Scenario: The broker receipt survives without its guard's proof
+- **WHEN** a later sweep finds the broker's own stop receipt but cannot verify that the exact launch guard reaped the broker and every writer
+- **THEN** the sweep keeps the run and reports the missing shutdown proof
 
 ### Requirement: Managed NATS stream setup
 

@@ -6,6 +6,7 @@
 |---|---|---|---|---|
 | Opt-in shutdown when stdin closes | Parent closes stdin after readiness | `correlia_server/test/e2e/shutdown_e2e_test.dart` | EOF stops a ready embedded server and its postmaster; SIGTERM during EOF shutdown waits for the same subsystem stop | green |
 | Opt-in shutdown when stdin closes | Parent closes stdin during startup | `correlia_server/test/e2e/shutdown_e2e_test.dart` | EOF acknowledgement precedes release of the port or subsystem gate | green |
+| Opt-in shutdown when stdin closes | Serverpod fails during startup after EOF | `correlia_server/test/e2e/shutdown_e2e_test.dart` | Serverpod bind failure after EOF reaches ordered shutdown | green |
 | Opt-in shutdown when stdin closes | Ordinary process starts without stdin | `correlia_server/test/e2e/shutdown_e2e_test.dart` | Closed stdin does not stop a server without opt-in | green |
 | Simulated enrichment run | Four webhook variants reach JetStream | `correlia_server/test/e2e/enrichment_demo_e2e_test.dart` | mise check verifies all eight delivered observations and releases its run | green |
 | Simulated enrichment run | Delivered evidence differs | `correlia_server/test/unit/tool/enrichment_demo_evidence_test.dart` | Missing, duplicate, wrong-ID, wrong-subject and wrong-label rows fail; malformed retained records cannot become verified events | green |
@@ -52,6 +53,7 @@
 | Private demo broker and optional private NATS trust root | Broker replacement on the same port | `correlia_server/test/plugin/nats_output_test.dart` | private TLS covers setup, inspection and a same-port publisher reconnect | green |
 | Private demo broker | Broker exits while the parent waits for Enter or just before check-mode success | `correlia_server/test/e2e/enrichment_demo_e2e_test.dart` | Unexpected broker exit wakes the interactive demo; Broker loss before intentional stop prevents the check-mode pass | green |
 | Private demo broker | Intentional stop and unrequested EOF produce different proof | `tool/natsdev/main_test.go`; `correlia_server/test/e2e/enrichment_demo_e2e_test.dart` | `TestManagedBrokerReceiptDistinguishesIntentionalStopFromBareEOF`; mise check verifies all eight delivered observations and releases its run | green |
+| Private demo broker | Sweep has the broker receipt but no matching guard proof | `correlia_server/test/e2e/demo_run_process_test.dart` | Broker receipt alone keeps the run; Broker proof for the wrong writer keeps the run; Broker and reap receipts release the run after EOF | green |
 | Optional private NATS trust root | Custom root rejects invalid input, wrong IP SAN and system-only trust | `plugins/output-nats/config_tls_test.go`; `correlia_server/test/plugin/nats_output_test.dart` | `TestInvalidTLSRootIsRejectedBeforeDial`; `TestTLSRootSelectionOnActualConnection`; token_authentication; wrong_credentials | green |
 | Bounded demo resource use | The active or retained limit is reached | `correlia_server/test/e2e/demo_run_process_test.dart` | Two active runs refuse a third without deletion; Eight retained runs refuse allocation without deletion | green |
 
@@ -104,5 +106,6 @@
 ## Workflow follow-up
 
 - Build approved by the owner on item 224, event `e6151`: "Build it (recommended)". This does not tick task 6.5 or authorize merging.
+- On item 224, event `e6366`, the owner authorized pre-ship fix round 5 for the broker reap proof, Serverpod startup failure path and exclusive broker trust wording. Further blocking findings require a new owner decision. No waiver was granted.
 - Run pre-ship review and ship the branch for GitHub review. Code review and CI must pass on the PR head.
 - Archive on the PR branch after the owner has checked the live console. Verify CI, both reviewer dispositions on the latest code head, no unresolved threads, and archive-only changes after that head. The owner merges.
