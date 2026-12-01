@@ -2,7 +2,7 @@
 
 ## Metadata
 
-Independent design review round 11 for `enrichment-demo`. Reviewed decision D19 and the Threat model in `design.md`, the `workspace-tooling` and `integration-nats` spec deltas, and the applicable acceptance map and owner task in `tasks.md`. This review covers planning artifacts only. Implementation and test results remain unverified. [D19](design.md#d19-review-the-demo-as-a-local-single-user-command) · [Threat model](design.md#threat-model) · [Workspace tooling delta](specs/workspace-tooling/spec.md) · [NATS integration delta](specs/integration-nats/spec.md) · [Tasks](tasks.md)
+Independent design review round 11 for `enrichment-demo`. Reviewed decision D19 and the Threat model in `design.md`, the `workspace-tooling` and `integration-nats` spec deltas, and the applicable acceptance map and owner task in `tasks.md`. This review covers planning artifacts only. Implementation and test results remain unverified. [D19](design.md#d19-local-single-user-isolation) · [Threat model](design.md#threat-model) · [Workspace tooling delta](specs/workspace-tooling/spec.md) · [NATS integration delta](specs/integration-nats/spec.md) · [Tasks](tasks.md)
 
 - **Receipt:** Codex CLI 0.172.0; OMP skipped as the current runtime. Requested and actual model and reasoning settings were not reported beyond the CLI defaults. No extra arguments or settings overlay.
 

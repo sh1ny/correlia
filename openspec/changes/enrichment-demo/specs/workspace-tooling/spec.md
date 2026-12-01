@@ -204,6 +204,10 @@ Final bind rollback proof SHALL match the run and data directory identities, tok
 - **WHEN** the terminal sends a foreground-group interrupt during startup or while the demo is ready
 - **THEN** the demo stops starting work, shuts down only its owned children, waits for them and its embedded database to exit, and releases its run state
 
+#### Scenario: An in-flight startup fails after cancellation
+- **WHEN** a cancelled server attempt finishes its startup step with an error and exits nonzero after orderly shutdown
+- **THEN** the demo reports the startup failure and exits nonzero rather than treating it as a normal stop
+
 #### Scenario: Demo parent is killed
 - **WHEN** the demo parent is killed while its server and JetStream are running
 - **THEN** its children exit on stdin EOF without another run signalling them
