@@ -145,6 +145,26 @@ TIER: FULL
 - **Important:** yes, affects reuse and reclamation of a database after failed startup
 - **Chosen by:** user, item 224, event `e6254`: "Proven rollback, retry (recommended)"
 
+### D16: Authenticate the demo broker on every connection
+
+- **Choice:** Give the run a unique TLS server certificate for `127.0.0.1`. The private broker generates a CA and a server certificate before serving, keeps the server key in memory, and writes only the public CA into the run root before reporting readiness. Stream creation, automated and printed inspection commands, and the real NATS output plugin all require TLS and use only that trust root. Check the IP SAN with normal TLS verification. The plugin checks the same private trust root on every reconnect.
+- **Exit ordering:** Watch the exact guarded broker attempt from launch, before accepting readiness. Unexpected exit requests the same stop path as Ctrl-C but with a failure result; it wakes a wait for input and prevents the next phase. Before acting on Enter, check the exact broker still owns its listener. For the final `--check` pass, the runner sends a bounded stop command over that attempt's existing private stdin lease. Only the broker can attest that it received the command before orderly shutdown, and only the guard can prove that the broker and its log drain exited. Print the pass after those proofs and server cleanup succeed. An exit before the command was received cannot be relabelled intentional by a late exit notification. Bare EOF on parent death still allows clean shutdown and a later sweep; it cannot attest an intentional check-mode completion.
+- **Plugin configuration:** Add an optional `tls_ca_pem` string to the output's `config`, not its `secret_refs`. It contains a nonempty bundle of public PEM CA certificates, not a credential or filesystem path. Reject wrong JSON types, non-CA certificates, any malformed or non-certificate material apart from surrounding or separating whitespace, and use with non-`tls://` URLs. Reject before dialing without fallback. If absent, keep the current transport and system trust. Document how to use the setting on an ordinary deployment.
+- **Qualification:** Replace the original broker with a real broker on the same port that presents a different certificate and is ready to serve the same requested operations. Confirm the already configured output plugin makes a reconnect attempt while work is pending, then check it cannot acknowledge or store a publish. Guarded setup must not change the replacement's stream, and inspection must not print its rows. Check a wrong IP SAN issued by the configured CA, plus an ambient-root-only certificate that succeeds with the option omitted and fails with the custom pool.
+- **Rejected:** Repeat the PID check before each client starts. This still leaves a gap after the check. Checking accepted sockets in each client would close it but add Linux-specific process ownership to the production NATS client.
+- **Reversal cost:** medium
+- **Important:** yes, controls destination trust and adds an output setting
+- **Chosen by:** user, item 224, event `e6344`: "Per-run TLS certificate (adds plugin setting)"
+
+### D17: Bind a retained read to its stream generation
+
+- **Choice:** Capture the full JetStream stream creation timestamp with the retained count and sequence limits. For a nonempty count-free read, fetch fresh stream info after ordered-consumer setup and after each receive, before printing that row. This also covers a client reset that attaches to a same-name stream. Check again at completion. Missing, changed or unavailable generation data fails the read under the same context deadline. Keep `--count` semantics unchanged. A failure can leave output already printed from the original generation, never a successful snapshot of replacement rows.
+- **Qualification:** On the same real broker, immediately delete and recreate the stream without a delay. Confirm JetStream returns a different full creation timestamp. Replace it between capture and ordered-consumer creation, and during an active read. In the latter test, observe a replacement row reaching validation after the consumer resets or reattaches; a timeout or consumer error before that point is not evidence that the per-row check worked. The command must exit non-zero without printing replacement rows.
+- **Rejected:** Match sequence and count alone. They can repeat when a stream is recreated.
+- **Reversal cost:** low
+- **Important:** no, this preserves the approved snapshot contract
+- **Chosen by:** user approved the fix on item 224, event `e6344`; agent selected the generation check.
+
 ### Decision summary
 
 | # | Decision | Choice | Rejected | Reversal cost | Important | Chosen by |
@@ -167,6 +187,8 @@ TIER: FULL
 | D13 | Run caps | Two active and eight retained roots per checkout | Unlimited concurrent and stale state | Low | yes | user |
 | D14 | HTTP transport | Verify same accepted socket before sending HTTP | Listener-only check or network isolation | Medium | yes | user |
 | D15 | Bind rollback | Prove the exact pre-ready `EADDRINUSE` rollback separately | Preserve the root and rerun from revision 1 in another root | Medium | yes | user |
+| D16 | Broker trust | Unique per-run certificate, optional output trust root, verified on reconnect | Listener-only check or process-aware Go transports | Medium | yes | user (`e6344`) |
+| D17 | Retained stream identity | Check the stream generation with one retained-read deadline | Match counts and sequence bounds alone | Low | no | user approved fix; agent chose mechanism |
 
 ## Assumptions
 
@@ -177,6 +199,7 @@ TIER: FULL
 - **A5:** The Dart IO client and generated Serverpod client can send on an already-connected `Socket` provided by `HttpClient.connectionFactory`, without making a second connection. Prove it against the pinned client and Serverpod on Linux, including IPv4-mapped accepts, delayed accept, connection loss/reconnect, redirect refusal and replacement at the ownership barrier. Depends on D14.
 - **A6:** Pinned `nats.go` 1.55.0 can cancel negotiation as well as requests, and its ordered consumer honors start positions and resets across gaps. Under the pinned broker, `State.Msgs` is the count of retained rows at capture; `State.LastSeq` sets an inclusive sequence ceiling, not a requirement that that row still exists. Qualify against a real broker with interior and tail deletion before capture, deletion after capture, and later publication. Qualify negotiation against a stalled peer. Depends on D7.
 - **A7:** Explicit `serverDirectory` and `--apply-migrations` select the private YAML, password and migration paths in pinned Serverpod. Verify the real boot with decoy checkout and environment settings, including a real connection to the private Unix socket, required migrations and an application database operation. Depends on D12.
+- **A8:** The pinned Go NATS client verifies the IP SAN against only the explicit private CA pool on initial connection and reconnect. Verify with a different certificate on the same port, a certificate signed by the right CA for the wrong IP, and an ambient-root-only certificate with the custom field set and omitted. Verify the pinned broker reports a different full creation timestamp immediately after deletion and recreation. Depends on D16 and D17.
 
 ## Carried constraints
 
@@ -190,6 +213,7 @@ TIER: FULL
 - **C8:** A child that cannot lock the run exits 75. A child that locks after the root is removed or retired exits 76 before it opens run files. Kind: invariant. Destination: `doc comment: correlia_server/tool/demo/run_directory.dart DemoRun`.
 - **C9:** Ordinary startup uses the normal Serverpod settings; the demo selects only its private working directory and config. Kind: invariant. Destination: `spec: specs/workspace-tooling/spec.md → Requirement: Private demo Serverpod settings`.
 - **C10:** Only a separately proved pre-ready bind rollback can replace the ordinary clean Serverpod receipt. An unrelated error or missing process evidence leaves the root intact and blocks retry. Kind: invariant. Destination: `spec: specs/workspace-tooling/spec.md → Requirement: Demo run ownership and shutdown`.
+- **C11:** Demo clients use only the run CA on every broker connection. Ordinary output trust is unchanged when the optional setting is absent. Kind: invariant. Destinations: `spec: specs/workspace-tooling/spec.md → Requirement: Private demo broker`; `spec: specs/integration-nats/spec.md → Requirement: Optional private NATS trust root`.
 
 ## Diagrams
 
@@ -199,11 +223,11 @@ TIER: FULL
 flowchart LR
   Demo -->|HTTP and RPC| Server[Correlia dev server]
   Demo -->|spawn and stdin lease| Nats[Private JetStream]
-  Server -->|canonical deliveries| Nats
+  Server -->|authenticated TLS delivery| Nats
   Server -->|instant query and output| Fixtures[Loopback fixture HTTP]
   Server --> PG[Run-owned embedded PostgreSQL]
   Browser -->|web and feed| Server
-  Demo -->|ordered consume| Nats
+  Demo -->|authenticated TLS setup and consume| Nats
 ```
 
 ### T2: Run state
@@ -274,6 +298,7 @@ flowchart LR
 | Build and setup | Missing utility, failed build, stream setup error, or stop before readiness | No later phase starts. Reap any acquired child. Fresh invocation starts its own run. | Terminal names the step and gives a bounded diagnostic. |
 | Server start | Address in use, migration failure or expired readiness | Only check mode retries a real pre-ready bind loss. Reap the failed attempt and verify D10/D15 evidence before reusing the root. Other or unproved failures stop. | Terminal names failed ports or child output, then verified ports on success. |
 | Runtime and fixture HTTP | Child exits or fixture input, RPC or output differs | Abort checks, stop children, report the failing case. Never reuse another service or silently retry an unexpected outcome. | Terminal names the case and expected/actual fields, without secrets. |
+| Broker and stream identity | TLS peer is untrusted, the private broker exits, or a retained snapshot's stream generation changes | Do not connect in plaintext or use system roots in the demo. Fail the affected operation and the run. | Report the failed stage without printing broker configuration or replacement message data. |
 | Parent dies | No parent runs `finally` | Kernel closes child pipes. Server and NATS stop; the helper guard reaps its own children and adopted descendants. A later sweep cleans only with positive proof and reports an unproven stage. | The next invocation reports retained unsafe roots, not an invented SIGKILL diagnostic. |
 | Stop fails or PID is still live | EOF not honored, timeout, unreadable ownership or a stale PID names a live process | Stop later independent resources too. Signal the exact process only through its pidfd, or as the guard's own unreaped child. Without either, do not signal it and withhold stop proof. Never signal PostgreSQL by PID file. | Terminal reports the exact failed step and folder, exits non-zero. |
 
@@ -336,7 +361,7 @@ The per-attempt asset contains exactly the owned API URL with its trailing slash
 
 ### NATS inspection and stream setup
 
-For count-free reads, capture JetStream first sequence, last sequence ceiling and retained count once; an empty stream completes immediately. Start an ordered consumer from the captured first sequence and accept only strictly increasing stream sequences no greater than the captured ceiling. Complete when exactly the captured count has been emitted. Neither pre-existing interior holes nor a deleted tail have to be filled. Within that stream, a post-capture publication has a higher sequence and cannot substitute for a deleted captured row. If the consumer crosses the ceiling too soon or the deadline expires before the count is met, report a shortfall. Explicit-count mode reads from the stream start and can wait for future messages. One monotonic deadline covers connect, info, ordered consumer setup, message reads and output. Apply it to the handshake as well as the dial: a context-aware custom dialer retains the connection until negotiation finishes so cancellation can close it during a stalled handshake.
+For count-free reads, capture JetStream first sequence, last sequence ceiling, retained count and the full creation timestamp once. An empty stream completes immediately. Start an ordered consumer from the captured first sequence and accept only strictly increasing stream sequences no greater than the captured ceiling. Fetch fresh stream info after consumer setup, after each receive before output and at completion. Fail on missing, changed or unavailable generation data. Complete only when the captured count has been emitted and the final check still identifies that stream. Neither pre-existing interior holes nor a deleted tail have to be filled. Within that stream, a post-capture publication has a higher sequence and cannot substitute for a deleted captured row. If the consumer crosses the ceiling too soon or the deadline expires before the count is met, report a shortfall. Explicit-count mode reads from the stream start and can wait for future messages. One monotonic deadline covers the connection, metadata queries, fetch and output. Apply it to the handshake as well as the dial: a context-aware custom dialer retains the connection until negotiation finishes so cancellation can close it during a stalled handshake.
 
 The `consume` command owns its exit path. Give its synchronous I/O to at most one outstanding row writer and await each acknowledgement. Reserve the lesser of 100 ms and one tenth of the overall deadline for reporting a failed read or write. On work timeout, close NATS, report how many rows were emitted on stderr if writable, and exit non-zero without waiting for either writer beyond the overall deadline. Do not enter `main`'s synchronous error printing. The process exits even if neither output pipe is drained. A verified prefix is allowed on failure. Use event barriers to test data published after capture, deletion between capture and consume, empty stream, explicit count shortfall, and a command with both output pipes full.
 
@@ -416,7 +441,7 @@ Run the real `mise run demo:enrichment --check` as an owned subprocess in the e2
 ## ADRs
 
 - **In force, constraining this change:** 0001, 0002, 0003, 0004, 0009, 0014, 0016, 0017, 0018, 0021, 0024, 0025, 0027, 0028, 0029, 0030, 0031, 0032, 0034, 0035 and 0036.
-- **To record during apply:** None. The new operator-facing contracts belong in the process-role and workspace-tooling specs. The Linux launcher and fixture mechanisms apply to the demo rather than to future deployment design.
+- **To record during apply:** None. The new operator-facing contracts belong in the process-role, workspace-tooling and NATS integration specs. The Linux launcher and fixture mechanisms apply to the demo rather than to future deployment design.
 
 ## Open questions
 

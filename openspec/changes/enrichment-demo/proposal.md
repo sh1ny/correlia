@@ -10,6 +10,7 @@ M2 has focused tests for its ingest scenarios, but no single command checks the 
 - Send firing and recovery fixtures through Alertmanager, Thanos Ruler, the Icinga2 webhook and the generic webhook. Print expected rows and compare them with the canonical events stored in JetStream. Check matcher actions, decoder-owned kind, noise classification, an isolated matcher error, the simulator CLI and query enrichment.
 - Use the protected queue RPCs to list and replay a raw failure and a failed delivery. Check `429` and `503` backpressure with `Retry-After`, then prove recovery. The focused tests retain partition cutover and age-based expiry coverage.
 - Isolate each run's files, configuration and children. Verify that HTTP requests use connections accepted by the current Serverpod attempt. Shut down the children on failure, Ctrl-C or parent death. Keep and report any abandoned run that cannot be proved stopped.
+- Authenticate the run-owned JetStream broker on every connection. A retained read fails if the stream is recreated while the command is still reading it.
 - Publish the console URL and a JetStream consume command. The runbook tells the owner which firing rows to check and how to send recoveries without reloading the console.
 
 ## Capabilities
@@ -22,10 +23,11 @@ None.
 
 - `workspace-tooling`: the simulated enrichment demo, its delivered-event and queue checks, its run ownership and its JetStream inspection command.
 - `process-roles`: opt-in shutdown on stdin EOF, including when EOF arrives during startup.
+- `integration-nats`: an optional private TLS trust root for the output plugin; existing connections use their current trust settings when it is omitted.
 
 ## Impact
 
-The change affects the mise task, Dart demo, shared child-process code, `natsdev`, server startup and shutdown, end-to-end tests, and the demo runbook. A separate CI test runs the compiled console in headless Chrome after an API port retry. The demo command does not require Chrome. The change modifies no event format, database schema, external integration protocol or console view.
+The change affects the mise task, Dart demo, shared child-process code, `natsdev`, the NATS output plugin, server startup and shutdown, end-to-end tests, and the runbooks. A separate CI test runs the compiled console in headless Chrome after an API port retry. The demo command does not require Chrome. The change modifies no event format, database schema, NATS protocol or console view.
 
 The standard branch gate stopped because Orca had already created `feat/enrichment-demo`. The manual check found a clean worktree, the planning root in that same worktree, and no active or archived change by this name. `HEAD` matched freshly fetched `origin/main` at `ec2187ce9fc6d91106400be3222747afa8ce262a`. Local `main` was an ancestor at `7c42491` and was left untouched in its other worktree. The installed pinned `sw` reported version `0.39.1`, interface `3`; no reinstall was needed.
 
@@ -35,7 +37,7 @@ DECISION_MAKING: important
 
 Source: setting
 
-The owner approved the initial proposal and design on item 224, event `e6072`: "Approve (recommended)". The owner approved four design revisions on `e6083`, connected-socket verification on `e6115`, and implementation on `e6151`. After a private boot probe found a Serverpod bind error rethrown at shutdown, the owner approved the separately proved bind rollback in D15 on `e6254`: "Proven rollback, retry (recommended)".
+The owner approved the initial proposal and design on item 224, event `e6072`: "Approve (recommended)". The owner approved four design revisions on `e6083`, connected-socket verification on `e6115`, and implementation on `e6151`. After a private boot probe found a Serverpod bind error rethrown at shutdown, the owner approved the separately proved bind rollback in D15 on `e6254`: "Proven rollback, retry (recommended)". On `e6344` the owner chose D16, "Per-run TLS certificate (adds plugin setting)", and approved rejecting a recreated stream during a retained read.
 
 | ID | Decision | Choice | Rejected | Reversal cost | Important | Chosen by |
 |---|---|---|---|---|---|---|
@@ -48,3 +50,4 @@ The owner approved the initial proposal and design on item 224, event `e6072`: "
 ### Added
 
 - Run `mise run demo:enrichment` to send simulated alerts through Correlia, check delivered events and queue recovery, and watch firing alerts clear from the live console.
+- Set `config.tls_ca_pem` on an `output-nats` connection to `tls://` to trust a private CA instead of the system roots.

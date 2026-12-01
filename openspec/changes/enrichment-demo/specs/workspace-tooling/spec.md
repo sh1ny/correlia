@@ -108,7 +108,7 @@ Only the demo entry point SHALL select the run's private Serverpod configuration
 
 ### Requirement: Ordered JetStream inspection
 
-`natsdev consume` SHALL read retained Correlia messages using an ordered JetStream consumer. It SHALL stop at the requested count or deadline. Without a count it SHALL read the retained snapshot at invocation. An incomplete read in either mode SHALL fail rather than claim completion.
+`natsdev consume` SHALL read retained Correlia messages using an ordered JetStream consumer. It SHALL stop at the requested count or deadline. Without a count it SHALL read one retained snapshot of the stream generation that existed at invocation. An incomplete read in either mode SHALL fail rather than claim completion.
 
 #### Scenario: Start consuming after publication
 - **WHEN** an event is stored before `natsdev consume` starts and the requested count is available
@@ -131,6 +131,10 @@ Only the demo entry point SHALL select the run's private Serverpod configuration
 - **THEN** later publications do not replace missing snapshot messages
 - **AND** a missing snapshot message causes a non-zero exit instead of partial success
 
+#### Scenario: The captured stream is recreated
+- **WHEN** a nonempty count-free read captures a stream and that stream is recreated under the same name before or during ordered consumption
+- **THEN** the command exits non-zero without counting replacement rows, even if they have the same sequence numbers
+
 #### Scenario: Retained snapshot is empty
 - **WHEN** the command starts without a count on an empty stream
 - **THEN** it prints no rows and succeeds without waiting for later publication
@@ -138,6 +142,24 @@ Only the demo entry point SHALL select the run's private Serverpod configuration
 #### Scenario: Output blocks past the consume deadline
 - **WHEN** a caller stops draining `natsdev consume` output before all requested rows are written, including when both output pipes are full
 - **THEN** the command exits non-zero at the deadline rather than waiting indefinitely or reporting success
+
+### Requirement: Private demo broker
+
+Setup, inspection and publishing SHALL authenticate every connection to the private broker with that run's TLS trust root. Unexpected broker exit SHALL fail the demo. Check mode SHALL report a pass only after the broker proves that it received the intentional stop request and stopped, its guard reaps it and its log drain, and remaining owned resources stop.
+
+#### Scenario: A replacement broker uses the same port
+- **WHEN** the private broker leaves and another broker accepts connections on that address without its TLS identity
+- **THEN** guarded setup and inspection fail without writing its stream or printing its messages
+- **AND** an output plugin reconnect cannot publish to that broker or acknowledge delivery through it
+- **AND** the demo fails and stops its owned children instead of switching brokers
+
+#### Scenario: The broker exits at a phase boundary
+- **WHEN** the broker exits while the demo waits for Enter or after its final check-mode verification but before the exact broker receives the intentional stop request, even if its exit notification is delayed
+- **THEN** the demo reports a failure, exits non-zero and stops its owned children without starting recoveries or reporting a check-mode pass, respectively
+
+#### Scenario: Parent death closes the broker lease
+- **WHEN** the parent dies before the broker receives the intentional stop request
+- **THEN** a later run can sweep after bare EOF produces clean shutdown and reap proof, but this proof alone cannot authorize a check-mode pass
 
 ### Requirement: Managed NATS stream setup
 
