@@ -5,6 +5,8 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:correlia_server/src/runtime/demo_lifecycle.dart'
+    show demoStopCommand;
 import 'package:path/path.dart' as p;
 
 const _startupLimit = Duration(seconds: 60);
@@ -163,7 +165,7 @@ final class DemoRun {
   /// Proves a stopped server attempt and publishes verified rollback, if any.
   ///
   /// Only the exact guard's exit and selected ports may supply final proof.
-  Future<({bool clean, int? bindPort})> verifyServerStop(
+  Future<({bool clean, int? bindPort, bool intentional})> verifyServerStop(
     String name,
     DemoChild child,
     Iterable<int> ports,
@@ -184,9 +186,13 @@ final class DemoRun {
       final status = await shim.exited.timeout(_startupLimit);
       if ((status, result) case (
         0,
-        {'clean': final bool clean, 'bindPort': final int? port},
+        {
+          'clean': final bool clean,
+          'bindPort': final int? port,
+          'intentional': final bool intentional,
+        },
       )) {
-        return (clean: clean, bindPort: port);
+        return (clean: clean, bindPort: port, intentional: intentional);
       }
       throw StateError('Could not prove shutdown of $name; kept run $id');
     } finally {
@@ -285,7 +291,7 @@ final class DemoChild {
   /// Closes the parent end of the child's stdin pipe once.
   Future<void> closeInput() => _shim.closeInput();
 
-  /// Asks the exact broker to acknowledge intentional shutdown before EOF.
+  /// Sends the private stop command before EOF to an exact broker or server.
   Future<void> requestIntentionalStop() => _shim.requestIntentionalStop();
 
   /// Stops the exact owned child, escalating only through its pinned handle.
@@ -417,7 +423,7 @@ final class _Shim {
 
   Future<void> requestIntentionalStop() async {
     if (_closing != null) return;
-    process.stdin.write('stop\n');
+    process.stdin.write(demoStopCommand);
     await process.stdin.flush().timeout(_startupLimit);
   }
 

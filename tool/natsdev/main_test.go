@@ -295,6 +295,52 @@ func TestConsumeExitsWithBothOutputPipesFull(t *testing.T) {
 	}
 }
 
+func TestConsumeHonorsConfiguredDeadlineWithBothWritersBlocked(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const budget = 3 * time.Second
+		release := make(chan struct{})
+		defer close(release)
+		rows, messages := make(chan string, 1), make(chan string, 1)
+		block := func(entered chan<- string) rowWriter {
+			return func(p []byte) (int, error) {
+				entered <- string(p)
+				<-release
+				return len(p), nil
+			}
+		}
+		start := time.Now()
+		exited := make(chan int, 1)
+		go func() {
+			exited <- consumeWithRead(
+				[]string{"--url", "nats://unused", "--deadline", budget.String()},
+				block(rows), block(messages),
+				func(ctx context.Context, _, _ string, _ bool, _ uint64, out io.Writer, sequence bool) error {
+					return writeRow(ctx, out, sequence, 1, testSubject, []byte(`{"n":1}`))
+				},
+			)
+		}()
+		select {
+		case row := <-rows:
+			if row != testSubject+" {\"n\":1}\n" {
+				t.Fatalf("unexpected row write: %q", row)
+			}
+		case status := <-exited:
+			t.Fatalf("consume exited %d without attempting a row write", status)
+		}
+		select {
+		case diagnostic := <-messages:
+			if !strings.Contains(diagnostic, "deadline") {
+				t.Fatalf("expected deadline diagnostic, got %q", diagnostic)
+			}
+		case status := <-exited:
+			t.Fatalf("consume exited %d without attempting a diagnostic write", status)
+		}
+		if code, elapsed := <-exited, time.Since(start); code != 1 || elapsed != budget {
+			t.Fatalf("consume exited %d after %v with both writers still blocked; want 1 after %v", code, elapsed, budget)
+		}
+	})
+}
+
 func TestManagedBrokerReceiptDistinguishesIntentionalStopFromBareEOF(t *testing.T) {
 	for _, tc := range []struct {
 		stdin       string

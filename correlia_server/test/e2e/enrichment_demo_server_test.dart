@@ -273,6 +273,7 @@ finally:
       expect(await server.verifyStopped('first', first), (
         clean: false,
         bindPort: thief.port,
+        intentional: false,
       ));
       expect(record('first', 'verified').existsSync(), isTrue);
       expect(record('second', 'start').existsSync(), isFalse);
@@ -286,6 +287,7 @@ finally:
       expect(await server.verifyStopped('second', second), (
         clean: true,
         bindPort: null,
+        intentional: false,
       ));
       expect(thiefBytes, 0);
     },

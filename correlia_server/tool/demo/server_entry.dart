@@ -64,10 +64,13 @@ final class _Lifecycle implements DemoLifecycle {
   }
 
   @override
-  Future<void> afterShutdown(Object? shutdownError) async {
+  Future<void> afterShutdown(
+    Object? shutdownError, {
+    required bool intentional,
+  }) async {
     try {
       if (shutdownError == null) {
-        await _evidence('clean', [
+        await _evidence(intentional ? 'clean-intentional' : 'clean', [
           if (_fault case final BindFault fault) '${fault.port}',
         ]);
       } else if ((_fault, _witness) case (

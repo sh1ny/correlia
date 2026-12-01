@@ -32,7 +32,8 @@ Future<void> runEnrichmentDemo(
   List<String> args, {
   @visibleForTesting Future<void> Function(DemoChild)? beforeBrokerStopForTest,
   @visibleForTesting Future<int> Function(DemoChild)? brokerExitForTest,
-  @visibleForTesting void Function(DemoChild)? onServerReadyForTest,
+  @visibleForTesting Future<void> Function(DemoChild)? beforeServerStopForTest,
+  @visibleForTesting Future<int> Function(DemoChild)? serverExitForTest,
 }) async {
   final check = switch (args) {
     [] => false,
@@ -66,7 +67,8 @@ Future<void> runEnrichmentDemo(
       check: check,
       beforeBrokerStopForTest: beforeBrokerStopForTest,
       brokerExitForTest: brokerExitForTest,
-      onServerReadyForTest: onServerReadyForTest,
+      beforeServerStopForTest: beforeServerStopForTest,
+      serverExitForTest: serverExitForTest,
     );
     await demo.exercise();
   } on DemoStartCancelled {
@@ -156,7 +158,8 @@ final class _Demo {
     required this.check,
     this.beforeBrokerStopForTest,
     this.brokerExitForTest,
-    this.onServerReadyForTest,
+    this.beforeServerStopForTest,
+    this.serverExitForTest,
   }) : inputs = DemoInputs(_run.directory),
        _server = DemoServer(_run, _checkout),
        console = Directory(p.join(_run.directory.path, 'console'));
@@ -167,7 +170,8 @@ final class _Demo {
   final bool check;
   final Future<void> Function(DemoChild)? beforeBrokerStopForTest;
   final Future<int> Function(DemoChild)? brokerExitForTest;
-  final void Function(DemoChild)? onServerReadyForTest;
+  final Future<void> Function(DemoChild)? beforeServerStopForTest;
+  final Future<int> Function(DemoChild)? serverExitForTest;
   final DemoInputs inputs;
   final Directory console;
   final DemoServer _server;
@@ -522,8 +526,9 @@ final class _Demo {
       pluginDirectory: _run.directory,
       stopRequested: () => _cancel.requested,
     );
+    final exit = serverExitForTest?.call(session.child) ?? session.child.exited;
     unawaited(
-      session.child.exited.then((code) {
+      exit.then((code) {
         if (identical(_session, session)) {
           _cancel.request(
             StateError('Serverpod $phase exited unexpectedly (code $code)'),
@@ -531,7 +536,6 @@ final class _Demo {
         }
       }),
     );
-    onServerReadyForTest?.call(session.child);
     _operatorClient = Client('${_ready.api}', httpClientOverride: _ready.http)
       ..authKeyProvider = inputs.operatorHeader;
   }
@@ -544,7 +548,7 @@ final class _Demo {
     _session = null;
     _operatorClient?.close();
     _operatorClient = null;
-    final code = await session.stop();
+    final code = await session.stop(requireIntentional: check);
     requireDemo(code, 0, 'Serverpod', 'clean exit code');
   }
 
@@ -878,7 +882,12 @@ final class _Demo {
     if (_cancel.active case final child?) {
       await stop('current command', child.stop);
     }
-    if (_session != null) await stop('Serverpod', _stopServer);
+    if (_session case final session?) {
+      await stop('Serverpod', () async {
+        await beforeServerStopForTest?.call(session.child);
+        await _stopServer();
+      });
+    }
     if (_fixtures case final fixtures?) {
       await stop('loopback fixtures', fixtures.close);
     }

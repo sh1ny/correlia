@@ -298,10 +298,12 @@ def server_stop(root, pg, attempts, name, launch, *, publish=False, selected_por
     if clean is not None:
         expected = {"attempt": launch["attempt"]}
         if clean == expected:
-            return {"clean": True, "bindPort": None}
+            return {"clean": True, "bindPort": None, "intentional": False}
+        if clean == {**expected, "intentional": True} and clean.get("intentional") is True:
+            return {"clean": True, "bindPort": None, "intentional": True}
         port = clean.get("bindPort")
         if clean == {**expected, "bindPort": port} and valid_port(port) and (not publish or port in selected_ports):
-            return {"clean": True, "bindPort": port}
+            return {"clean": True, "bindPort": port, "intentional": False}
         return None
     candidate = optional_record(attempts, f"{name}.rollback")
     if candidate is None:
@@ -319,7 +321,7 @@ def server_stop(root, pg, attempts, name, launch, *, publish=False, selected_por
             final = candidate
     if final != candidate:
         return None
-    return {"clean": False, "bindPort": bind_port}
+    return {"clean": False, "bindPort": bind_port, "intentional": False}
 
 
 def remove_contents(fd, budget, pg_identity=None):
@@ -760,6 +762,8 @@ def child_evidence(action, base, run_id, name, arguments):
                     raise Unsafe("invalid port in clean shutdown receipt")
                 receipt["bindPort"] = port
             publish_record(attempts, f"{name}.stop", receipt)
+        elif action == "clean-intentional" and not arguments:
+            publish_record(attempts, f"{name}.stop", {"attempt": launch["attempt"], "intentional": True})
         elif action == "rollback" and len(arguments) == 2 and valid_port(int(arguments[0])):
             candidate = {"launch": launch, "bindPort": int(arguments[0]), "witness": json.loads(arguments[1])}
             publish_record(attempts, f"{name}.rollback", candidate)

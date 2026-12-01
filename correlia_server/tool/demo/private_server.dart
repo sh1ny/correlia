@@ -309,7 +309,7 @@ final class DemoServer {
   }
 
   /// Validates a stopped attempt and permits the next phase to reuse its data.
-  Future<({bool clean, int? bindPort})> verifyStopped(
+  Future<({bool clean, int? bindPort, bool intentional})> verifyStopped(
     String name,
     DemoChild child,
   ) async {
@@ -404,15 +404,28 @@ final class DemoServerSession {
         ]),
       );
 
-  /// Closes stdin once and requires ordinary shutdown evidence.
-  Future<int> stop() => _stop ??= _stopOwned();
+  /// Closes stdin once and requires shutdown evidence for this attempt.
+  ///
+  /// Check-mode phases also require the server to acknowledge the stop command.
+  Future<int> stop({bool requireIntentional = false}) =>
+      _stop ??= _stopOwned(requireIntentional);
 
-  Future<int> _stopOwned() async {
+  Future<int> _stopOwned(bool requireIntentional) async {
     _closeClient();
-    final code = await child.stop();
+    final int code;
+    try {
+      if (requireIntentional) await child.requestIntentionalStop();
+    } finally {
+      code = await child.stop();
+    }
     final proof = await _server.verifyStopped(_name, child);
     if (!proof.clean) {
       throw StateError('Ready server $_name lacks its clean receipt');
+    }
+    if (requireIntentional && !proof.intentional) {
+      throw StateError(
+        'Ready server $_name lacks its intentional stop receipt',
+      );
     }
     return code;
   }

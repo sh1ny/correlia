@@ -33,7 +33,7 @@
 | Ordered JetStream inspection | A captured message is lost or later publication arrives | `tool/natsdev/main_test.go` | `TestConsumeDeletedSnapshotRowCannotBeReplaced` | green |
 | Ordered JetStream inspection | Captured stream recreated with overlapping sequences | `tool/natsdev/main_test.go` | `TestConsumeSnapshotRejectsRecreatedStreamBeforeSetup`; `TestConsumeSnapshotRejectsReplacementRowAfterConsumerReset`; `TestConsumeSnapshotRechecksGenerationAfterFinalWrite` | green |
 | Ordered JetStream inspection | Retained snapshot is empty | `tool/natsdev/main_test.go` | `TestConsumeEmptySnapshot` | green |
-| Ordered JetStream inspection | Output blocks past the consume deadline | `tool/natsdev/main_test.go` | `TestConsumeExitsWithBothOutputPipesFull` | green |
+| Ordered JetStream inspection | Output blocks past the consume deadline | `tool/natsdev/main_test.go` | `TestConsumeExitsWithBothOutputPipesFull`; `TestConsumeHonorsConfiguredDeadlineWithBothWritersBlocked` | green |
 | Managed NATS stream setup | One-shot stream setup without a parent pipe | `tool/natsdev/main_test.go` | `TestUnmanagedStreamCompletesAfterStdinEOF` | green |
 | Managed NATS stream setup | Parent closes stdin during stream setup | `tool/natsdev/main_test.go` | `TestManagedStreamEOFClosesStalledNegotiation`; `TestManagedStreamEOFClosesPendingRequest` | green |
 | Managed NATS stream setup | Managed setup completes with parent alive | `tool/natsdev/main_test.go` | `TestManagedStreamCompletesWithStdinOpen` | green |
@@ -42,6 +42,7 @@
 | Demo run ownership and shutdown | Foreground Ctrl-C while starting or ready | `correlia_server/test/e2e/enrichment_demo_e2e_test.dart` | foreground Ctrl-C during startup stops owned children; foreground Ctrl-C after Enter stops owned children | green |
 | Demo run ownership and shutdown | A signal interrupts verification in check mode | `correlia_server/test/e2e/enrichment_demo_e2e_test.dart` | SIGINT before --check verification fails after cleanup; SIGTERM before --check verification fails after cleanup | green |
 | Demo run ownership and shutdown | Serverpod exits while the interactive demo waits for Enter | `correlia_server/test/e2e/enrichment_demo_e2e_test.dart` | Unexpected Serverpod exit wakes the interactive demo | green |
+| Demo run ownership and shutdown | An unexpected clean server exit precedes the final stop | `correlia_server/test/e2e/enrichment_demo_e2e_test.dart` | Serverpod loss before intentional stop prevents the check-mode pass | green |
 | Demo run ownership and shutdown | Demo parent is killed | `correlia_server/test/e2e/enrichment_demo_e2e_test.dart` | killed demo parent leaves a stopped server and broker for the next sweep | green |
 | Demo run ownership and shutdown | Demo parent dies during a build or one-shot command | `correlia_server/test/e2e/demo_run_process_test.dart` | Parent EOF reaps owned helper commands and descendants | green |
 | Demo run ownership and shutdown | Broker shutdown and log drain lag behind its readiness deadline or exit | `tool/natsdev/main_test.go`; `correlia_server/test/e2e/demo_run_process_test.dart` | `TestServeReadinessTimeoutReturnsFailureAfterProvedBrokerShutdown`; Broker exit joins its log reader without inventing a stop receipt | green |
@@ -114,5 +115,6 @@
 - On item 224, event `e6400`, the owner authorized pre-ship fix round 6 for the guard deadlines, foreign web readiness evidence and the queued delivery across a NATS reconnect. Further blocking findings require a new owner decision. No waiver was granted.
 - On item 224, event `e6429`, the owner authorized pre-ship fix round 7 for interrupted check status, one-shot guard reaping, ordinary stream timeouts and the runbook prerequisite. Further blocking findings require a new owner decision. No waiver was granted.
 - On item 224, event `e6455`, the owner authorized pre-ship fix round 8 for unexpected Serverpod exit and the managed stream completion decision. Further blocking findings require a new owner decision. No waiver was granted.
+- On item 224, event `e6492`, the owner authorized pre-ship fix round 9 for the exact Serverpod stop acknowledgement, detached guard race and blocked consume deadline evidence. Further blocking findings require a new owner decision. No waiver was granted.
 - Run pre-ship review and ship the branch for GitHub review. Code review and CI must pass on the PR head.
 - Archive on the PR branch after the owner has checked the live console. Verify CI, both reviewer dispositions on the latest code head, no unresolved threads, and archive-only changes after that head. The owner merges.

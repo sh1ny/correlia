@@ -21,6 +21,12 @@ const consumeLimit = 30 * time.Second
 // consume owns diagnostics as well as output. main must not print its errors
 // synchronously: both output destinations may be full when the budget ends.
 func consume(args []string, out, diagnostics io.Writer) int {
+	return consumeWithRead(args, out, diagnostics, consumeStream)
+}
+
+func consumeWithRead(args []string, out, diagnostics io.Writer,
+	read func(context.Context, string, string, bool, uint64, io.Writer, bool) error,
+) int {
 	started := time.Now()
 	flags := flag.NewFlagSet("consume", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
@@ -45,7 +51,7 @@ func consume(args []string, out, diagnostics io.Writer) int {
 	// The ordered client's internal reset may outlast NextContext. Keep the
 	// process's deadline even if that reset cannot return to this caller.
 	result := make(chan error, 1)
-	go func() { result <- consumeStream(ctx, *url, *caFile, explicit, *count, out, *sequence) }()
+	go func() { result <- read(ctx, *url, *caFile, explicit, *count, out, *sequence) }()
 	hardStop := time.NewTimer(time.Until(deadline.Add(-reserve / 2)))
 	defer hardStop.Stop()
 	select {
@@ -166,19 +172,23 @@ func readOrdered(ctx context.Context, stream jetstream.Stream, w readWindow, out
 		if err := w.checkGeneration(ctx, stream); err != nil {
 			return emitted, fmt.Errorf("%w before row %d", err, seq)
 		}
-		if err := writeUntil(ctx, func() error {
-			if sequence {
-				_, err := fmt.Fprintf(out, "%d %s %s\n", seq, msg.Subject(), msg.Data())
-				return err
-			}
-			_, err := fmt.Fprintf(out, "%s %s\n", msg.Subject(), msg.Data())
-			return err
-		}); err != nil {
+		if err := writeRow(ctx, out, sequence, seq, msg.Subject(), msg.Data()); err != nil {
 			return emitted, err
 		}
 		previous = seq
 	}
 	return w.count, w.checkGeneration(ctx, stream)
+}
+
+func writeRow(ctx context.Context, out io.Writer, sequence bool, seq uint64, subject string, data []byte) error {
+	return writeUntil(ctx, func() error {
+		if sequence {
+			_, err := fmt.Fprintf(out, "%d %s %s\n", seq, subject, data)
+			return err
+		}
+		_, err := fmt.Fprintf(out, "%s %s\n", subject, data)
+		return err
+	})
 }
 
 // There is at most one outstanding write per destination. A stalled pipe can

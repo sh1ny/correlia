@@ -337,33 +337,93 @@ with open(receipt, 'x', encoding='utf-8', opener=lambda path, flags: os.open(pat
   test(
     'Exited adopted child cannot make the guard signal another process',
     () async {
-      final result = await Process.run('/usr/bin/python3', [
-        '-I',
-        '-B',
-        '-c',
-        '''
-import os, runpy, signal
-native = runpy.run_path(os.sys.argv[1])
+      final native = helper.absolute.path;
+      final audited = File(p.join(checkout.path, 'guard-audit.json'));
+      final gate = File(p.join(checkout.path, 'writer-exit'));
+      final identity = File(p.join(checkout.path, 'writer-pid'));
+      helper = File(p.join(checkout.path, 'guard-race.py'))
+        ..writeAsStringSync('''
+import json, os, pathlib, runpy, sys
+native = runpy.run_path(${jsonEncode(native)})
+original = native["signal_child"]
+real_kill = os.kill
+pid_file = pathlib.Path(${jsonEncode(identity.path)})
+gate = ${jsonEncode(gate.path)}
+report = pathlib.Path(${jsonEncode(audited.path)})
+kill_attempts = []
+def audit_kill(pid, sig):
+    kill_attempts.append(pid)
+    return real_kill(pid, sig)
+def stop_discovered_child(pid, sig):
+    if not pid_file.exists() or pid != int(pid_file.read_text()):
+        return original(pid, sig)
+    # This is the live guard's escalation, after discovery and adoption.
+    # Release the detached writer, wait for exit without reaping, then let
+    # the production signal helper handle that same child.
+    assert os.getsid(pid) == pid
+    with open(gate, "wb") as barrier:
+        barrier.write(b"x")
+    stopped = os.waitid(os.P_PID, pid, os.WEXITED | os.WNOWAIT)
+    sent = original(pid, sig)
+    report.write_text(json.dumps({"pid": pid, "status": stopped.si_status,
+                                  "sent": sent, "killed": pid in kill_attempts}))
+    return sent
+native["guard_target"].__globals__["signal_child"] = stop_discovered_child
+os.kill = audit_kill
+sys.exit(native["main"](sys.argv[1:]))
+''');
+      final run = await reserve();
+      final child = await run.launch(
+        'detached',
+        DemoLaunchMode.guard,
+        '/usr/bin/python3',
+        [
+          '-I',
+          '-B',
+          '-c',
+          '''
+import os, pathlib, sys
+gate, pid_file = sys.argv[1:]
+os.mkfifo(gate, 0o600)
 read_end, write_end = os.pipe()
-child = os.fork()
-if child == 0:
+pid = os.fork()
+if pid == 0:
+    os.close(read_end)
+    os.setsid()
+    os.write(write_end, b"1")
     os.close(write_end)
-    os.read(read_end, 1)
+    with open(gate, "rb") as barrier:
+        barrier.read(1)
     os._exit(37)
-os.close(read_end)
-assert child in native['direct_children']()
-# The child exits after discovery. A non-reaping observation keeps the
-# identity reserved until the real stop path has handled it.
 os.close(write_end)
-stopped = os.waitid(os.P_PID, child, os.WEXITED | os.WNOWAIT)
-assert stopped.si_status == 37
-assert native['signal_child'](child, signal.SIGTERM) is False
-pid, status = os.waitpid(child, 0)
-assert pid == child and os.waitstatus_to_exitcode(status) == 37
+assert os.read(read_end, 1) == b"1"
+os.close(read_end)
+pathlib.Path(pid_file).write_text(str(pid))
 ''',
-        helper.path,
-      ]);
-      expect(result.exitCode, 0, reason: '${result.stderr}');
+          gate.path,
+          identity.path,
+        ],
+      );
+      addTearDown(() async {
+        await Process.run('/usr/bin/python3', [
+          '-I',
+          '-B',
+          '-c',
+          'import os, sys; os.close(os.open(sys.argv[1], os.O_WRONLY | os.O_NONBLOCK))',
+          gate.path,
+        ]);
+        await child.stop();
+      });
+      expect(await child.exited.timeout(const Duration(seconds: 45)), 1);
+      final pid = int.parse(identity.readAsStringSync());
+      expect(jsonDecode(audited.readAsStringSync()), {
+        'pid': pid,
+        'status': 37,
+        'sent': false,
+        'killed': false,
+      });
+      await run.release();
+      expect((await sweep(run.id)).removed, contains(run.id));
     },
     timeout: _guard,
   );

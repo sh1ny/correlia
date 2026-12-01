@@ -57,13 +57,36 @@ Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
   final stop = environment['CORRELIA_EXIT_ON_STDIN_CLOSE'] == '1'
       ? Completer<void>()
       : null;
+  var intentionalStop = false;
   if (stop != null) {
-    void requestStop(String reason) {
-      if (!stop.isCompleted) stop.complete();
+    void requestStop(String reason, {bool intentional = false}) {
+      if (!stop.isCompleted) {
+        intentionalStop = intentional;
+        stop.complete();
+      }
       log(reason);
     }
 
-    stdin.listen((_) {}, onDone: () => requestStop('Recorded stdin EOF'));
+    var commandBytes = 0;
+    stdin.listen(
+      demo == null
+          ? null
+          : (bytes) {
+              if (commandBytes < 0) return;
+              for (final byte in bytes) {
+                if (commandBytes == demoStopCommand.length ||
+                    byte != demoStopCommand.codeUnitAt(commandBytes)) {
+                  commandBytes = -1;
+                  return;
+                }
+                commandBytes++;
+              }
+            },
+      onDone: () => requestStop(
+        'Recorded stdin EOF',
+        intentional: commandBytes == demoStopCommand.length,
+      ),
+    );
     for (final signal in [ProcessSignal.sigint, ProcessSignal.sigterm]) {
       signal.watch().listen((_) {
         requestStop('${signal.name} (${signal.signalNumber}) received');
@@ -204,7 +227,10 @@ Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
   }
   if (demo != null) {
     try {
-      await demo.afterShutdown(shutdownError);
+      await demo.afterShutdown(
+        shutdownError,
+        intentional: start is Started && intentionalStop,
+      );
     } on Object catch (error) {
       log('Could not record private demo shutdown: $error');
       status = ExitCodes.failure;

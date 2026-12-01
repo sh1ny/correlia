@@ -270,17 +270,27 @@ def loses_broker(check):
         released(terminal)
 
 
-def loses_server():
-    with Terminal(driver='server-on-enter') as terminal:
-        terminal.until(PROMPT)
+def loses_server(check):
+    with Terminal(driver='server-before-stop' if check else 'server-on-enter') as terminal:
+        terminal.until('Inspect JetStream:')
         port = terminal.broker_port
-        stop_fixture_child(terminal)
+        if not check:
+            terminal.until(PROMPT)
+            stop_fixture_child(terminal)
         assert terminal.join() > 0
-        assert re.search(r'Demo failed: .*Serverpod .+ exited unexpectedly \(code 0\)', terminal.text)
         assert DONE not in terminal.text
-        assert 'alertmanager resolved' not in terminal.text
+        if check:
+            stopped = 'Fixture Serverpod stopped on unrequested EOF.'
+            assert terminal.text.index('alertmanager resolved') < terminal.text.index(stopped)
+            assert 'lacks its intentional stop receipt' in terminal.text
+            web_port = int(re.search(r'^Console: http://127\.0\.0\.1:(\d+)/$', terminal.text, re.M)[1])
+            require_stopped(web_port)
+        else:
+            assert re.search(r'Demo failed: .*Serverpod .+ exited unexpectedly \(code 0\)', terminal.text)
+            assert 'alertmanager resolved' not in terminal.text
+            require_stopped(8080, 8081, 8082)
         released(terminal)
-        require_stopped(8080, 8081, 8082, port)
+        require_stopped(port)
 
 
 def concurrent_checks():
@@ -319,6 +329,8 @@ if __name__ == '__main__':
     elif scenario == 'broker-loss-at-completion':
         loses_broker(True)
     elif scenario == 'server-loss-on-enter':
-        loses_server()
+        loses_server(False)
+    elif scenario == 'server-loss-at-completion':
+        loses_server(True)
     else:
         raise ValueError(f'unknown demo process scenario: {scenario}')

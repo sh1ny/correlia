@@ -5,11 +5,15 @@ import '../../tool/demo/enrichment_demo.dart';
 import '../../tool/demo/run_directory.dart';
 
 Future<void> main(List<String> args) async {
-  final check = args.single == 'before-stop';
-  final stopServer = args.single == 'server-on-enter';
+  final scenario = args.single;
+  final stopBrokerAtCompletion = scenario == 'before-stop';
+  final stopServerAtCompletion = scenario == 'server-before-stop';
+  final stopServerAtEnter = scenario == 'server-on-enter';
+  final check = stopBrokerAtCompletion || stopServerAtCompletion;
   final notification = Completer<void>();
   StreamSubscription<ProcessSignal>? signal;
   DemoChild? activeServer;
+  DemoChild? delayedServer;
 
   Future<void> loseBroker(DemoChild broker) async {
     await broker.closeInput();
@@ -20,24 +24,42 @@ Future<void> main(List<String> args) async {
     stdout.writeln('Fixture broker stopped on unrequested EOF.');
   }
 
+  Future<void> loseServer(DemoChild child) async {
+    delayedServer = child;
+    await child.closeInput();
+    final code = await child.exited;
+    if (code != 0) {
+      throw StateError(
+        'Expected a clean, unrequested Serverpod exit, got $code',
+      );
+    }
+    stdout.writeln('Fixture Serverpod stopped on unrequested EOF.');
+  }
+
   try {
-    if (stopServer) {
+    if (stopServerAtEnter) {
       signal = ProcessSignal.sigusr1.watch().listen((_) {
         unawaited(activeServer!.closeInput());
       });
     }
     await runEnrichmentDemo(
       check ? ['--check'] : [],
-      beforeBrokerStopForTest: check ? loseBroker : null,
-      onServerReadyForTest: stopServer ? (child) => activeServer = child : null,
+      beforeBrokerStopForTest: stopBrokerAtCompletion ? loseBroker : null,
+      beforeServerStopForTest: stopServerAtCompletion ? loseServer : null,
+      serverExitForTest: (child) async {
+        activeServer = child;
+        final code = await child.exited;
+        if (identical(delayedServer, child)) await notification.future;
+        return code;
+      },
       brokerExitForTest: (broker) async {
-        if (!check && !stopServer) {
+        if (scenario == 'while-waiting') {
           signal = ProcessSignal.sigusr1.watch().listen((_) {
             unawaited(loseBroker(broker));
           });
         }
         final code = await broker.exited;
-        if (check) await notification.future;
+        if (stopBrokerAtCompletion) await notification.future;
         return code;
       },
     );
