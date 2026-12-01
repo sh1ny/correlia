@@ -85,7 +85,10 @@ final class DemoServer {
       if (stopRequested?.call() == true) throw const DemoStartCancelled();
       final name = '$phase-a$attempt';
       final api = _origin(ports.api);
-      config.writeAsStringSync(jsonEncode({'apiUrl': '$api'}), flush: true);
+      config.writeAsStringSync(
+        jsonEncode({'apiUrl': '${_browserOrigin(ports.api)}'}),
+        flush: true,
+      );
       final child = await launch(
         name,
         ports,
@@ -377,6 +380,9 @@ final class DemoServerSession {
   /// The verified web origin.
   final Uri web;
 
+  /// The URL an operator opens, including from Windows when running in WSL.
+  Uri get consoleUrl => _browserOrigin(web.port);
+
   /// Transport for ready-server HTTP calls.
   final OwnedHttpClient http;
 
@@ -392,11 +398,14 @@ final class DemoServerSession {
     } on FormatException {
       throw StateError('The served console asset is not valid JSON');
     }
+    final browserApi = _browserOrigin(api.port);
     if (asset.statusCode != HttpStatus.ok ||
         document is! Map<String, Object?> ||
         document.length != 1 ||
-        document['apiUrl'] != '$api') {
-      throw StateError('The served console asset does not identify $api');
+        document['apiUrl'] != '$browserApi') {
+      throw StateError(
+        'The served console asset does not identify $browserApi',
+      );
     }
   }
 
@@ -451,6 +460,9 @@ final class DemoServerSession {
 }
 
 Uri _origin(int port) => Uri.http('127.0.0.1:$port', '/');
+
+// Keep browser name resolution separate from the runner's verified transport.
+Uri _browserOrigin(int port) => Uri.http('localhost:$port', '/');
 
 Future<DemoPorts> _ephemeralPorts() async {
   final listeners = <ServerSocket>[];

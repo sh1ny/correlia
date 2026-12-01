@@ -433,7 +433,10 @@ finally:
       );
       children.add(ready.child);
       expect(ready.api.port, isNot(thief.port));
-      expect(jsonDecode(config.readAsStringSync()), {'apiUrl': '${ready.api}'});
+      expect((ready.api.host, ready.web.host), ('127.0.0.1', '127.0.0.1'));
+      expect(jsonDecode(config.readAsStringSync()), {
+        'apiUrl': 'http://localhost:${ready.api.port}/',
+      });
       expect(record('retry-a1', 'verified').existsSync(), isTrue);
       final snapshot = await ready.rpc.alertConsole.snapshot();
       expect(snapshot.alerts, isEmpty);
@@ -446,7 +449,8 @@ finally:
   for (final (kind, contents) in [
     ('missing', null),
     ('invalid', 'not valid JSON'),
-    ('stale', '{"apiUrl":"http://127.0.0.1:42/"}'),
+    ('stale', '{"apiUrl":"http://localhost:42/"}'),
+    ('IPv4-only on the correct port', null),
   ]) {
     test(
       'Readiness rejects a served asset that is $kind',
@@ -465,7 +469,17 @@ finally:
                 consoleDirectory: bundle,
                 checkMode: true,
                 beforeConsoleProbeForTest: () {
-                  if (contents == null) {
+                  if (kind == 'IPv4-only on the correct port') {
+                    final asset =
+                        jsonDecode(config.readAsStringSync())
+                            as Map<String, Object?>;
+                    final url = Uri.parse(asset['apiUrl']! as String);
+                    config.writeAsStringSync(
+                      jsonEncode({
+                        'apiUrl': '${url.replace(host: '127.0.0.1')}',
+                      }),
+                    );
+                  } else if (contents == null) {
                     config.deleteSync();
                   } else {
                     config.writeAsStringSync(contents);

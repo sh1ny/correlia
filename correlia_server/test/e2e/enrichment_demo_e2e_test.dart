@@ -45,6 +45,10 @@ void main() {
       }
       final log = output.readAsStringSync();
       expect(status, 0, reason: log);
+      expect(
+        log,
+        matches(RegExp(r'^Console: http://localhost:\d+/$', multiLine: true)),
+      );
       for (final (kind, error, outcome) in [
         ('Raw', 'unmapped_field', 'committed to JetStream'),
         ('Delivery', 'http_permanent', 'committed; JetStream unchanged'),

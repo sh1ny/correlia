@@ -13,7 +13,7 @@ import '../run_directory.dart';
 
 void main() {
   test(
-    'Real Flutter app uses the successful API after retry on the same origin',
+    'Real Flutter app uses localhost after an API retry and clears a live alert',
     () async {
       final checkout = Directory.current.absolute;
       final files = Directory.systemTemp.createTempSync('demo-chrome-');
@@ -71,9 +71,15 @@ void main() {
 
       final chromium = await _Chrome.open(run);
       addTearDown(chromium.close);
-      await chromium.send('Page.navigate', {'url': '${initial.web}'});
+      final web = Uri.http('localhost:${initial.web.port}', '/');
+      await chromium.send('Page.navigate', {'url': '$web'});
       await _until(
-        () async => chromium.snapshotResponses.contains(initial.api.origin),
+        () async => chromium.snapshotResponses.isNotEmpty,
+        diagnostic: () => chromium.diagnostic,
+      );
+      expect(
+        chromium.snapshotResponses.first,
+        'http://localhost:${initial.api.port}',
       );
       // Leave the old page before its live feed can reconnect to the thief.
       // The same Chrome tab and profile keep the normal HTTP cache.
@@ -108,10 +114,11 @@ void main() {
         ).existsSync(),
         isTrue,
       );
+      final started = DateTime.now().toUtc();
       expect(
         (await inputs.post(
           current,
-          DemoObservation(DemoSource.generic, DateTime.now().toUtc()),
+          DemoObservation(DemoSource.generic, started),
         )).status,
         202,
       );
@@ -124,15 +131,49 @@ void main() {
             'Demo certificate expiry',
       );
 
-      await chromium.send('Page.navigate', {'url': '${current.web}'});
+      await chromium.send('Page.navigate', {'url': '$web'});
       await chromium.send('Page.bringToFront');
       await _until(
-        () async => chromium.snapshotResponses.contains(current.api.origin),
+        () async => chromium.snapshotResponses.contains(
+          'http://localhost:${current.api.port}',
+        ),
+        diagnostic: () => chromium.diagnostic,
       );
       await _until(
         () => chromium.rendered('Demo certificate expiry'),
         diagnostic: () => chromium.diagnostic,
       );
+      final wakeUps = Uri(
+        scheme: 'ws',
+        host: 'localhost',
+        port: current.api.port,
+        path: '/v1/websocket',
+      );
+      await _until(
+        () async => chromium.upgradedSockets.contains(wakeUps),
+        diagnostic: () => chromium.diagnostic,
+      );
+      final navigations = chromium.mainNavigations;
+      final wakes = chromium.wakeUpFrames;
+      expect(
+        (await inputs.post(
+          current,
+          DemoObservation(
+            DemoSource.generic,
+            started,
+            ended: started.add(const Duration(microseconds: 1)),
+          ),
+        )).status,
+        202,
+      );
+      await _until(
+        () async =>
+            chromium.wakeUpFrames > wakes &&
+            await chromium.rendered('No firing alerts'),
+        diagnostic: () => chromium.diagnostic,
+      );
+      expect(chromium.mainNavigations, navigations);
+      expect(await chromium.rendered('Live · development only'), isTrue);
       expect(foreign, isEmpty);
     },
     timeout: const Timeout(Duration(minutes: 10)),
@@ -262,6 +303,10 @@ final class _Chrome {
   final _pending = <int, Completer<_Message>>{};
   final _snapshots = <String>{};
   final _diagnostics = <String>{};
+  final _webSockets = <String, Uri>{};
+  final upgradedSockets = <Uri>{};
+  int wakeUpFrames = 0;
+  int mainNavigations = 0;
   final snapshotResponses = <String>[];
   int _next = 0;
   List<String> _accessibility = [];
@@ -285,6 +330,37 @@ final class _Chrome {
         _pending[id]?.completeError(StateError('Chrome RPC error: $error'));
       case {'id': final int id, 'result': final _Message result}:
         _pending[id]?.complete(result);
+      case {
+            'method': 'Page.frameNavigated',
+            'params': {'frame': final _Message frame},
+          }
+          when !frame.containsKey('parentId'):
+        mainNavigations++;
+      case {
+        'method': 'Network.webSocketCreated',
+        'params': {'requestId': final String id, 'url': final String url},
+      }:
+        final endpoint = Uri.parse(url);
+        if (endpoint.path == '/v1/websocket') _webSockets[id] = endpoint;
+      case {
+        'method': 'Network.webSocketHandshakeResponseReceived',
+        'params': {
+          'requestId': final String id,
+          'response': {'status': 101},
+        },
+      }:
+        if (_webSockets[id] case final Uri endpoint) {
+          upgradedSockets.add(endpoint);
+        }
+      case {
+            'method': 'Network.webSocketFrameReceived',
+            'params': {
+              'requestId': final String id,
+              'response': {'payloadData': final String body},
+            },
+          }
+          when _webSockets.containsKey(id) && body.contains('FeedWakeUp'):
+        wakeUpFrames++;
       case {
             'method': 'Network.requestWillBeSent',
             'params': {
@@ -346,6 +422,7 @@ final class _Chrome {
 
   String get diagnostic =>
       'snapshot origins: $snapshotResponses; browser errors: $_diagnostics; '
+      'upgraded WebSockets: $upgradedSockets; wake-ups: $wakeUpFrames; '
       'accessible names: $_accessibility';
 
   Future<void> close() async {

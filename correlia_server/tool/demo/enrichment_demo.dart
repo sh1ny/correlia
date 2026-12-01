@@ -446,7 +446,7 @@ final class _Demo {
     );
     await _checkLive(firing);
     _table(firing);
-    stdout.writeln('Console: ${_ready.web}');
+    stdout.writeln('Console: ${_ready.consoleUrl}');
     stdout.writeln(
       'Inspect JetStream: ${_quote(_natsdev)} consume --url ${_quote('$_nats')} --tls-ca ${_quote(_natsCA.path)}',
     );
