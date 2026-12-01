@@ -7,6 +7,7 @@ import 'dart:typed_data';
 
 import 'package:correlia_server/src/runtime/demo_lifecycle.dart'
     show demoStopCommand;
+import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 
 const _startupLimit = Duration(seconds: 60);
@@ -303,6 +304,7 @@ final class DemoChild {
     Pattern pattern, {
     bool diagnostic = false,
     Duration timeout = _startupLimit,
+    @visibleForTesting Future<void> Function()? afterEmptyReadForTest,
   }) async {
     final deadline = Stopwatch()..start();
     final file = diagnostic ? stderrFile : stdoutFile;
@@ -311,7 +313,10 @@ final class DemoChild {
     var done = false;
     unawaited(exited.then((_) => done = true));
     try {
-      while (deadline.elapsed < timeout) {
+      while (deadline.elapsed < timeout || done) {
+        // A read already in flight can observe EOF just before the log drain
+        // appends its last bytes. Only EOF from a read started after exit is final.
+        final readingAfterExit = done;
         if (input == null && file.existsSync()) input = await file.open();
         final block = await input?.read(_logChunk);
         if (block != null && block.isNotEmpty) {
@@ -334,7 +339,11 @@ final class DemoChild {
           }
           continue;
         }
-        if (done) break;
+        if (readingAfterExit) break;
+        if (afterEmptyReadForTest case final afterEmptyRead?) {
+          await afterEmptyRead();
+        }
+        if (done) continue;
         final left = timeout - deadline.elapsed;
         if (left <= Duration.zero) break;
         const tick = Duration(milliseconds: 25);

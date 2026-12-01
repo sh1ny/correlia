@@ -114,16 +114,25 @@ signal.pause()
 import sys
 print("broker entered", flush=True)
 sys.stdin.buffer.read()
-sys.stdout.write("x" * (128 << 10) + "\\nfinal broker line\\n")
+sys.stderr.write("x" * (128 << 10) + "\\nfinal broker line\\n")
 ''',
         ],
       );
       addTearDown(child.stop);
       await child.waitForLine(RegExp(r'^broker entered$'));
-      await child.closeInput();
-      expect(await child.exited, 0);
       expect(
-        child.stdoutFile.readAsStringSync(),
+        await child.waitForLine(
+          RegExp(r'^final broker line$'),
+          diagnostic: true,
+          afterEmptyReadForTest: () async {
+            await child.closeInput();
+            expect(await child.exited, 0);
+          },
+        ),
+        'final broker line',
+      );
+      expect(
+        child.stderrFile.readAsStringSync(),
         endsWith('\nfinal broker line\n'),
       );
       expect(run.receipt('broker').existsSync(), isFalse);
@@ -572,14 +581,58 @@ for allowance in (0, 1):
     expect(second.directory.existsSync(), isTrue);
   }, timeout: _guard);
 
+  test('A replaced active lock still prevents a third run', () async {
+    final first = await reserve();
+    final second = await reserve();
+    final original = first.lockFile.renameSync(
+      '${first.lockFile.path}-original',
+    );
+    try {
+      first.lockFile.createSync();
+      expect(
+        (await Process.run('/usr/bin/chmod', [
+          '600',
+          first.lockFile.path,
+        ])).exitCode,
+        0,
+      );
+      await expectLater(
+        reserve(),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('two active'), contains('identity changed')),
+          ),
+        ),
+      );
+      expect(first.directory.existsSync(), isTrue);
+      expect(second.directory.existsSync(), isTrue);
+    } finally {
+      if (first.lockFile.existsSync()) first.lockFile.deleteSync();
+      original.renameSync(first.lockFile.path);
+    }
+    await first.release();
+    final replacement = await reserve();
+    expect(replacement.id, isNot(first.id));
+    expect(first.directory.existsSync(), isFalse);
+    expect(second.directory.existsSync(), isTrue);
+  }, timeout: _guard);
+
   test('Eight retained runs refuse allocation without deletion', () async {
+    // Interrupt deletion after the real sweeper has proved that the lock and
+    // writers are stopped. These roots consume retained slots, not live slots.
+    final native = helper.absolute.path;
+    helper = File(p.join(checkout.path, 'limit-retired.py'))
+      ..writeAsStringSync('''
+import runpy, sys
+native = runpy.run_path(${jsonEncode(native)})
+native["Catalog"].reclaim.__globals__["remove_contents"] = lambda *_: False
+sys.exit(native["main"](sys.argv[1:]))
+''');
     for (var index = 0; index < 8; index++) {
       final run = await reserve();
       await run.release();
-      // Make each stopped root uncheckable for deletion, without adding a live writer.
-      final disk = Directory(p.join(run.directory.path, 'pgdata'));
-      disk.renameSync('${disk.path}-original');
-      Directory(disk.path).createSync();
     }
     await expectLater(
       reserve(),
@@ -591,6 +644,13 @@ for allowance in (0, 1):
         ),
       ),
     );
-    expect(runs.map((run) => run.directory.existsSync()), everyElement(isTrue));
+    expect(
+      runs.map(
+        (run) => Directory(
+          p.join(run.directory.parent.path, '.retired-${run.id}'),
+        ).existsSync(),
+      ),
+      everyElement(isTrue),
+    );
   }, timeout: _guard);
 }

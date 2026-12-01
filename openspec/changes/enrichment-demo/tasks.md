@@ -61,6 +61,7 @@
 | Private demo broker | Sweep has the broker receipt but no matching guard proof | `correlia_server/test/e2e/demo_run_process_test.dart` | Broker receipt alone keeps the run; Broker proof for the wrong writer keeps the run; Broker and reap receipts release the run after EOF | green |
 | Optional private NATS trust root | Custom root rejects invalid input, wrong IP SAN and system-only trust | `plugins/output-nats/config_tls_test.go`; `correlia_server/test/plugin/nats_output_test.dart` | `TestInvalidTLSRootIsRejectedBeforeDial`; `TestTLSRootSelectionOnActualConnection`; token_authentication; wrong_credentials | green |
 | Bounded demo resource use | The active or retained limit is reached | `correlia_server/test/e2e/demo_run_process_test.dart` | Two active runs refuse a third without deletion; Eight retained runs refuse allocation without deletion | green |
+| Bounded demo resource use | An active lock entry is replaced | `correlia_server/test/e2e/demo_run_process_test.dart` | A replaced active lock still prevents a third run; Eight retained runs refuse allocation without deletion | green |
 
 ## 1. Server EOF and console selection
 
@@ -116,5 +117,6 @@
 - On item 224, event `e6429`, the owner authorized pre-ship fix round 7 for interrupted check status, one-shot guard reaping, ordinary stream timeouts and the runbook prerequisite. Further blocking findings require a new owner decision. No waiver was granted.
 - On item 224, event `e6455`, the owner authorized pre-ship fix round 8 for unexpected Serverpod exit and the managed stream completion decision. Further blocking findings require a new owner decision. No waiver was granted.
 - On item 224, event `e6492`, the owner authorized pre-ship fix round 9 for the exact Serverpod stop acknowledgement, detached guard race and blocked consume deadline evidence. Further blocking findings require a new owner decision. No waiver was granted.
+- On item 224, event `e6537`, the owner authorized pre-ship fix round 10 for active admission with unproved lock or writer state and a final diagnostic drain. Further blocking findings require a new owner decision. No waiver was granted.
 - Run pre-ship review and ship the branch for GitHub review. Code review and CI must pass on the PR head.
 - Archive on the PR branch after the owner has checked the live console. Verify CI, both reviewer dispositions on the latest code head, no unresolved threads, and archive-only changes after that head. The owner merges.

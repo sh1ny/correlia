@@ -440,17 +440,19 @@ class Catalog:
         return report
 
     def reclaim(self, run_id, budget):
+        # A folder consumes an active slot until its lock and writers are proved.
+        self.active.add(run_id)
         retired = RETIRED + run_id
         is_retired = present(self.runs, retired)
         name = retired if is_retired else run_id
         if not present(self.runs, name):
+            self.active.discard(run_id)
             return None
         if is_retired and present(self.runs, run_id):
             raise Unsafe("both original and retired directories exist")
         lock_name = run_id + ".lock"
         with closed(regular(lock_name, self.locks, os.O_RDWR)) as lock:
             if not flock(lock, fcntl.LOCK_EX):
-                self.active.add(run_id)
                 return "shared run lock is held"
             same_entry(self.locks, lock_name, lock)
             with closed(directory(name, self.runs)) as root:
@@ -469,21 +471,11 @@ class Catalog:
                         observed["pg"] = identity(pg)
                         if state != observed:
                             raise Unsafe("root, lock or pgdata identity changed")
-                        try:
-                            writer = pg_process(pg)
-                        except (Unsafe, OSError):
-                            self.active.add(run_id)
-                            raise
+                        writer = pg_process(pg)
                         if writer:
-                            self.active.add(run_id)
                             return "private postmaster is still live"
-                        try:
-                            unproven = prove_stop(root, pg, observed)
-                        except (Unsafe, OSError):
-                            self.active.add(run_id)
-                            raise
+                        unproven = prove_stop(root, pg, observed)
                         if unproven:
-                            self.active.add(run_id)
                             return f"no clean shutdown proof for {unproven}"
                     stamp = {**observed, "record": "retired"}
                     put_record(lock, stamp)
@@ -503,6 +495,9 @@ class Catalog:
                     os.fsync(self.runs)
                     name = retired
                 same_entry(self.runs, name, root)
+                # Deletion can fail or run out of time after safe retirement.
+                # The remaining directory then consumes only a retained slot.
+                self.active.discard(run_id)
                 if not remove_contents(root, budget, pg_identity) or not budget():
                     return "retired; sweep budget expired"
                 same_entry(self.runs, name, root)
