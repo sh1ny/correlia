@@ -12,7 +12,7 @@
 | Enrichment and simulator evidence | Matcher and instant-query results agree with the demo table | `correlia_server/test/e2e/enrichment_demo_e2e_test.dart` | mise check verifies all eight delivered observations and releases its run | green |
 | Enrichment and simulator evidence | An instant query sends the wrong observation time | `correlia_server/test/unit/tool/enrichment_demo_evidence_test.dart` | A shared wrong query and event time fails against the independent receipt | green |
 | Enrichment and simulator evidence | A capture exceeds the canonical label bound | `correlia_server/test/e2e/enrichment_demo_e2e_test.dart` | mise check verifies all eight delivered observations and releases its run | green |
-| Enrichment and simulator evidence | The simulator disagrees or fails | `correlia_server/test/unit/tool/enrichment_demo_evidence_test.dart` | Simulator malformed JSON and a discarded matcher action fail | green |
+| Enrichment and simulator evidence | The simulator disagrees or fails | `correlia_server/test/unit/tool/enrichment_demo_evidence_test.dart` | Simulator malformed JSON and altered matcher actions fail | green |
 | Queue recovery evidence | Replays reach their intended destinations | `correlia_server/test/e2e/enrichment_demo_e2e_test.dart` | mise check verifies all eight delivered observations and releases its run | green |
 | Queue recovery evidence | New work meets queue pressure | `correlia_server/test/e2e/enrichment_demo_e2e_test.dart` | mise check verifies all eight delivered observations and releases its run | green |
 | Queue recovery evidence | Replay is refused or does not match the listed failure | `correlia_server/test/unit/tool/enrichment_demo_evidence_test.dart` | Refused and mismatched replays cannot pass | green |

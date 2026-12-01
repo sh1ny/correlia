@@ -235,6 +235,8 @@ final class _Demo {
       'raw dead letter',
     );
     requireDemo(raw.snapshotId, pin2, 'raw dead letter', 'stored snapshot');
+    final rawRef = '${raw.scopeId} #${raw.occurrence}';
+    stdout.writeln('Raw dead letter $rawRef: ${raw.errorClass}');
     await _poll('inbox recovery', () async {
       final queue = await _queue.status();
       return queue.pendingRows == 0 && queue.pressure == null ? true : null;
@@ -267,6 +269,8 @@ final class _Demo {
       'http_permanent',
       'delivery dead letter',
     );
+    final deliveryRef = '${dead.scopeId} #${dead.occurrence}';
+    stdout.writeln('Delivery dead letter $deliveryRef: ${dead.errorClass}');
     requireDemo(
       _fixture.deliveries.length,
       1,
@@ -337,8 +341,9 @@ final class _Demo {
       'raw replay',
       'cleared dead letter',
     );
+    stdout.writeln('Raw replay $rawRef: committed to JetStream.');
     stdout.writeln(
-      'Verified raw replay and the stored simulator traces, including the Thanos instant query.',
+      'Verified the stored simulator traces, including the Thanos instant query.',
     );
 
     _fixture.acceptDelivery = true;
@@ -383,7 +388,7 @@ final class _Demo {
       );
     }
     stdout.writeln(
-      'Verified delivery replay committed without changing JetStream.',
+      'Delivery replay $deliveryRef: committed; JetStream unchanged.',
     );
     await _checkLive(firing);
     _table(firing);

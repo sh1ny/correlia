@@ -25,11 +25,11 @@ func consume(args []string, out, diagnostics io.Writer) int {
 	flags.SetOutput(io.Discard)
 	url := flags.String("url", "", "NATS server URL")
 	count := flags.Uint64("count", 0, "requested message count (default: retained snapshot)")
-	timeout := flags.Duration("timeout", consumeLimit, "deadline, at most 30s")
+	timeout := flags.Duration("deadline", consumeLimit, "deadline, at most 30s")
 	sequence := flags.Bool("with-sequence", false, "prefix rows with the JetStream sequence")
 	err := flags.Parse(args)
 	if err == nil && (*url == "" || flags.NArg() != 0 || *timeout <= 0 || *timeout > consumeLimit) {
-		err = errors.New("consume requires --url and a positive --timeout no greater than 30s")
+		err = errors.New("consume requires --url and a positive --deadline no greater than 30s")
 	}
 	if err != nil {
 		return consumeFailure(started.Add(100*time.Millisecond), diagnostics, err)

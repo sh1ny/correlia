@@ -136,7 +136,7 @@ void main() {
     },
   );
 
-  test('Simulator malformed JSON and a discarded matcher action fail', () {
+  test('Simulator malformed JSON and altered matcher actions fail', () {
     final observation = DemoObservation(
       DemoSource.generic,
       DateTime.utc(2026, 11, 27),
@@ -168,8 +168,8 @@ void main() {
           actions: [
             ActionTrace(
               index: 0,
-              type: 'add_label',
-              detail: 'demo.mapping',
+              type: 'label',
+              detail: 'demo.mapping = corrected',
               effect: 'staged',
               applied: true,
             ),
@@ -196,17 +196,25 @@ void main() {
     RuleSimulationResult decode() =>
         parseDemoSimulation('generic simulator', jsonEncode(result.toJson()));
     verifyDemoSimulation(observation, decode(), 'current', 'mapped');
-    result.trace.last.actions.single.applied = false;
-    expect(
-      () => verifyDemoSimulation(observation, decode(), 'current', 'mapped'),
-      throwsA(
-        isA<DemoEvidenceError>().having(
-          (e) => e.field,
-          'field',
-          'demo-generic action',
+    final actual = result.trace.last.actions.single;
+    for (final altered in [
+      actual.copyWith(type: 'route'),
+      actual.copyWith(index: 1),
+      actual.copyWith(detail: 'other.label = corrected'),
+      actual.copyWith(applied: false),
+    ]) {
+      result.trace.last.actions[0] = altered;
+      expect(
+        () => verifyDemoSimulation(observation, decode(), 'current', 'mapped'),
+        throwsA(
+          isA<DemoEvidenceError>().having(
+            (e) => e.field,
+            'field',
+            'demo-generic action 0',
+          ),
         ),
-      ),
-    );
+      );
+    }
     expect(
       () => parseDemoSimulation('generic simulator', 'malformed-private-text'),
       throwsA(

@@ -458,49 +458,35 @@ void verifyDemoSimulation(
       scenario,
       'rule ${rule.ruleId}',
     );
-    if (rule.outcome == 'matched') {
-      final expected = rule.ruleId == 'demo-annotate' ? 6 : 1;
+    final matched = rule.outcome == 'matched';
+    final failed = rule.outcome == 'failed';
+    requireDemo(
+      rule.failureCode,
+      failed ? 'too_long' : null,
+      scenario,
+      '${rule.ruleId} failure code',
+    );
+    final expected = matched || failed
+        ? _simulationActions[rule.ruleId]!
+        : const <(String, String)>[];
+    requireDemo(
+      rule.actions.length,
+      expected.length,
+      scenario,
+      '${rule.ruleId} action count',
+    );
+    for (final (index, (type, detail)) in expected.indexed) {
+      final action = rule.actions[index];
       requireDemo(
-        rule.actions.length,
-        expected,
+        action.index == index &&
+            action.type == type &&
+            action.detail == detail &&
+            action.effect ==
+                (failed && index == 1 ? 'failed: too_long' : 'staged') &&
+            action.applied == matched,
+        true,
         scenario,
-        '${rule.ruleId} action count',
-      );
-      for (final action in rule.actions) {
-        requireDemo(
-          (action.effect, action.applied),
-          ('staged', true),
-          scenario,
-          '${rule.ruleId} action',
-        );
-      }
-      if (rule.ruleId == 'demo-query') {
-        requireDemo(
-          rule.actions.single.type,
-          'query',
-          scenario,
-          'query action',
-        );
-      }
-    }
-    if (rule.outcome == 'failed') {
-      requireDemo(rule.failureCode, 'too_long', scenario, 'capture failure');
-      requireDemo(rule.actions.length, 2, scenario, 'capture action count');
-      requireDemo(
-        (rule.actions.first.effect, rule.actions.first.applied),
-        ('staged', false),
-        scenario,
-        'discarded first action',
-      );
-      requireDemo(
-        (
-          rule.actions.last.type,
-          rule.actions.last.effect,
-          rule.actions.last.applied,
-        ),
-        ('extract', 'failed: too_long', false),
-        scenario,
-        'discarded extract',
+        '${rule.ruleId} action $index',
       );
     }
   }
@@ -519,3 +505,24 @@ void verifyDemoSimulation(
     );
   }
 }
+
+const _simulationActions = {
+  'demo-annotate': [
+    ('label', 'team = checkout'),
+    ('label', 'owner = checkout-oncall'),
+    ('label', 'kind = heartbeat'),
+    ('severity', 'warning -> critical'),
+    (
+      'link',
+      'runbook "https://docs.example.invalid/checkout" "Checkout runbook"',
+    ),
+    ('classify', 'correlia.noise_class = test'),
+  ],
+  'demo-delivery': [('route', demoWebhookOutput)],
+  'demo-capture-bound': [
+    ('label', 'demo.partial = must not be applied'),
+    ('extract', 'demo.extracted'),
+  ],
+  'demo-query': [('query', 'demo.cpu_load = 0.75')],
+  'demo-generic': [('label', 'demo.mapping = corrected')],
+};

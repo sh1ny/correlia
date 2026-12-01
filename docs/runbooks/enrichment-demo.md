@@ -26,7 +26,7 @@ The interactive server uses local ports 8080 for the API, 8081 for Insights and 
 2. Press Enter in the terminal. The command sends four recovery webhooks and checks all eight retained observations. The same console page should clear all four alerts without a reload.
 3. Press Ctrl-C. Wait for `Released demo run` before starting another run. If the command reports `Kept` instead, leave that run folder and its lock file in place. The command could not prove that the private processes stopped safely.
 
-While the demo is running, copy the printed `Inspect JetStream:` command to a second terminal to read the retained stream. To limit the read, append `--count N`; an incomplete read fails. Without a count, it reads the snapshot captured at the start of the command.
+While the demo is running, copy the printed `Inspect JetStream:` command to a second terminal to read the retained stream. To limit the read, append `--count N`; an incomplete read fails. Without a count, it reads the snapshot captured at the start of the command. The read has a 30-second limit. Set a shorter limit with `--deadline`, for example `--deadline 5s`.
 
 ## Run without a browser
 

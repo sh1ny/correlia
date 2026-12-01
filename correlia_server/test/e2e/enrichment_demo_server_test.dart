@@ -322,20 +322,34 @@ void main() {
       });
       addTearDown(subscription.cancel);
       final wrongData = p.join(checkout.path, 'elsewhere');
+      final fixtureServer = Directory(p.join(checkout.path, 'correlia_server'))
+        ..createSync();
+      Link(p.join(checkout.path, '.dart_tool')).createSync(
+        p.join(serverRoot.parent.path, '.dart_tool'),
+      );
+      Link(p.join(checkout.path, 'correlia_client')).createSync(
+        p.join(serverRoot.parent.path, 'correlia_client'),
+      );
+      for (final input in ['lib', 'tool', 'migrations', 'schema']) {
+        Link(p.join(fixtureServer.path, input)).createSync(
+          p.join(serverRoot.path, input),
+        );
+      }
       server = DemoServer(
         run,
-        serverRoot,
+        fixtureServer,
         parentEnvironmentForTest: {
           ...Platform.environment,
           'SERVERPOD_DATABASE_HOST': '127.0.0.1',
           'SERVERPOD_DATABASE_PORT': '${decoy.port}',
           'SERVERPOD_DATABASE_DATA_PATH': wrongData,
           'SERVERPOD_REDIS_ENABLED': 'true',
+          'SERVERPOD_REDIS_HOST': '127.0.0.1',
           'SERVERPOD_REDIS_PORT': '${decoy.port}',
           'CORRELIA_INGEST_CONFIG': p.join(checkout.path, 'wrong-ingest.yaml'),
         },
       );
-      final wrongConfig = Directory(p.join(checkout.path, 'config'))
+      final wrongConfig = Directory(p.join(fixtureServer.path, 'config'))
         ..createSync();
       File(p.join(wrongConfig.path, 'development.yaml')).writeAsStringSync(
         'database: {host: 127.0.0.1, port: ${decoy.port}, user: decoy, name: decoy}\n'

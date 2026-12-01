@@ -107,7 +107,7 @@ func TestConsumePublishedBeforeStart(t *testing.T) {
 func TestConsumeCountShortfall(t *testing.T) {
 	url, _, _, _ := events(t, 2)
 	var stdout, stderr bytes.Buffer
-	cmd := child(t, "consume", "--url", url, "--count", "3", "--timeout", "3s")
+	cmd := child(t, "consume", "--url", url, "--count", "3", "--deadline", "3s")
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err == nil || !strings.Contains(stderr.String(), "2 of 3") {
 		t.Fatalf("got exit %v and stderr %q", err, stderr.String())
@@ -200,7 +200,7 @@ func filledPipe(t *testing.T) *os.File {
 
 func TestConsumeExitsWithBothOutputPipesFull(t *testing.T) {
 	url, _, _, _ := events(t, 1)
-	cmd := child(t, "consume", "--url", url, "--timeout", "3s")
+	cmd := child(t, "consume", "--url", url, "--deadline", "3s")
 	cmd.Stdout, cmd.Stderr = filledPipe(t), filledPipe(t)
 	err := cmd.Run()
 	if err == nil || cmd.ProcessState.ExitCode() != 1 {

@@ -45,6 +45,18 @@ void main() {
       }
       final log = output.readAsStringSync();
       expect(status, 0, reason: log);
+      for (final (kind, error, outcome) in [
+        ('Raw', 'unmapped_field', 'committed to JetStream'),
+        ('Delivery', 'http_permanent', 'committed; JetStream unchanged'),
+      ]) {
+        final listed = RegExp(
+          '^$kind dead letter ([a-f0-9-]{36}) #(\\d+): $error\\s*\$',
+          multiLine: true,
+        ).firstMatch(log);
+        expect(listed, isNotNull, reason: '$kind dead letter not reported');
+        final verified = '$kind replay ${listed![1]} #${listed[2]}: $outcome.';
+        expect(log.indexOf(verified), greaterThan(listed.end));
+      }
       expect(
         log,
         contains(
