@@ -63,11 +63,12 @@ The demo SHALL use protected queue RPCs to list and replay a real raw failure an
 
 ### Requirement: Interactive console check
 
-The demo SHALL print the console URL and a retained-message inspection command. It SHALL hold firing alerts until Enter, send the recoveries, and keep the console available until Ctrl-C. The runbook SHALL document both live checks. In development only, `CORRELIA_DEMO_CONSOLE_DIR` SHALL select a console directory instead of the default bundle; the demo SHALL patch only its own copy.
+The demo SHALL print the console URL and a retained-message inspection command. It SHALL hold firing alerts until Enter, send the recoveries, and keep the console available until Ctrl-C. The runbook SHALL document both manual checks. In development only, `CORRELIA_DEMO_CONSOLE_DIR` SHALL select a console directory instead of the default bundle; the demo SHALL patch only its own copy.
 
 #### Scenario: Firing rows clear without a reload
-- **WHEN** the owner opens the printed console URL, checks the firing rows and presses Enter in the demo
-- **THEN** the expected firing rows disappear from the same console page without a reload
+- **WHEN** the owner opens the printed console URL, verifies the expected firing rows and presses Enter in the demo
+- **THEN** the owner confirms the expected firing rows disappear from the same console page without a reload
+- **AND** the separate headless CI test does not substitute for either manual check
 
 #### Scenario: A check-mode port is stolen
 - **WHEN** a foreign listener claims an API port selected for `--check` before the child can bind it
@@ -91,7 +92,7 @@ The demo SHALL print the console URL and a retained-message inspection command. 
 
 ### Requirement: Private demo Serverpod settings
 
-The demo SHALL use its own development configuration and passwords, its own embedded PostgreSQL and no outside runtime service. The runner SHALL verify that the exact current Serverpod attempt accepted each HTTP connection before sending any bytes on it. The check applies to readiness, assets, fixtures and RPCs, including reconnections. A replacement listener may see a TCP connection but SHALL NOT receive HTTP.
+Only the demo entry point SHALL select the run's private Serverpod configuration, working directory, passwords and embedded PostgreSQL. It SHALL use no outside runtime service. Ordinary startup SHALL use normal Serverpod settings. The runner SHALL verify the exact current Serverpod attempt accepted each socket before sending HTTP bytes for readiness, assets, fixtures or RPCs, including reconnections. A replacement listener may see TCP but SHALL NOT receive HTTP.
 
 #### Scenario: Conflicting checkout settings
 - **WHEN** the checkout's development YAML or environment configures a different database, Redis or passwords
@@ -156,7 +157,7 @@ With `--exit-on-stdin-close`, `natsdev stream` SHALL cancel setup and close its 
 
 ### Requirement: Demo run ownership and shutdown
 
-Each demo SHALL have a private run folder, PostgreSQL and JetStream. Cleanup SHALL remove it only under its exclusive lock with verified path identities and proof all children and the postmaster stopped. The lock persists; delayed launches SHALL NOT enter removed or retired folders.
+Each demo SHALL own its folder, PostgreSQL and JetStream. The child launcher SHALL hold the shared run lock during folder checks and across child `exec`. Cleanup SHALL require the exclusive lock, verified identities and proof all children and PostgreSQL stopped. The lock persists.
 
 Final bind rollback proof SHALL match the run and data directory identities, token and exact server, and prove every writer stopped. A candidate SHALL NOT allow retry, reuse or deletion.
 
@@ -185,7 +186,7 @@ Final bind rollback proof SHALL match the run and data directory identities, tok
 
 #### Scenario: Sweeping races with a live postmaster or delayed child
 - **WHEN** a sweep sees a live postmaster after the run lock is released, or an earlier launch reaches the lock after its folder was swept
-- **THEN** the sweep preserves the live cluster and the delayed launch refuses to start in the removed folder
+- **THEN** the sweep preserves the live cluster and the delayed launch refuses to enter the removed or retired folder
 
 #### Scenario: Launch started without shutdown proof
 - **WHEN** a started server is killed before PostgreSQL publishes its PID, or exits without a clean shutdown receipt or verified bind rollback
