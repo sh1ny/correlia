@@ -223,24 +223,31 @@ func stream(args []string) error {
 	if *url == "" || flags.NArg() != 0 {
 		return errors.New("stream requires --url")
 	}
+	if !*managed {
+		nc, err := connectNats(*url, *caFile, nats.Timeout(5*time.Second))
+		if err != nil {
+			return err
+		}
+		defer nc.Close()
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		return setupStream(ctx, nc)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if *managed {
-		watchEOF(os.Stdin, cancel)
+	watchEOF(os.Stdin, cancel)
+	nc, err := connectWithin(ctx, *url, *caFile)
+	if err == nil {
+		defer nc.Close()
+		err = setupStream(ctx, nc)
 	}
-	err := setupStream(ctx, *url, *caFile)
-	if *managed && errors.Is(ctx.Err(), context.Canceled) {
+	if errors.Is(ctx.Err(), context.Canceled) {
 		return nil
 	}
 	return err
 }
 
-func setupStream(ctx context.Context, url, caFile string) error {
-	nc, err := connectWithin(ctx, url, caFile)
-	if err != nil {
-		return err
-	}
-	defer nc.Close()
+func setupStream(ctx context.Context, nc *nats.Conn) error {
 	js, err := jetstream.New(nc)
 	if err != nil {
 		return err

@@ -239,7 +239,7 @@ final class DemoRun {
           throw StateError('Invalid Correlia child process identity');
         }
       } catch (_) {
-        await shim.stop(guarded: true);
+        await shim.stop(mode: mode);
         rethrow;
       }
     }
@@ -249,7 +249,7 @@ final class DemoRun {
       File(p.join(directory.path, '$name.out')),
       File(p.join(directory.path, '$name.log')),
       target,
-      mode != DemoLaunchMode.guard,
+      mode,
     );
   }
 }
@@ -261,11 +261,11 @@ final class DemoChild {
     this.stdoutFile,
     this.stderrFile,
     this.targetIdentity,
-    this._forwardsLease,
+    this._mode,
   );
 
   final _Shim _shim;
-  final bool _forwardsLease;
+  final DemoLaunchMode _mode;
 
   /// The managed server or broker PID and its Linux start ticks before `exec`.
   final ({int pid, int started})? targetIdentity;
@@ -290,7 +290,7 @@ final class DemoChild {
 
   /// Stops the exact owned child, escalating only through its pinned handle.
   Future<int> stop({Duration grace = const Duration(seconds: 30)}) =>
-      _shim.stop(grace: grace, guarded: _forwardsLease);
+      _shim.stop(grace: grace, mode: _mode);
 
   /// Waits for a matching stdout or diagnostic line, without a pipe to the parent.
   Future<String> waitForLine(
@@ -433,12 +433,17 @@ final class _Shim {
 
   Future<int> stop({
     Duration grace = const Duration(seconds: 30),
-    bool guarded = false,
+    DemoLaunchMode? mode,
   }) async {
     await closeInput();
+    // A one-shot guard starts reaping when it sees EOF, not when we send it.
+    final eofGrace = mode == DemoLaunchMode.guard && grace < _guardExitGrace
+        ? _guardExitGrace
+        : grace;
     try {
-      return await exited.timeout(grace);
+      return await exited.timeout(eofGrace);
     } on TimeoutException {
+      final guarded = mode != null && mode != DemoLaunchMode.guard;
       if (guarded) {
         _handle.send(ProcessSignal.sigterm);
         try {

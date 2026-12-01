@@ -228,7 +228,11 @@ func (c *leasedConnection) Close() error {
 
 func connectWithin(ctx context.Context, url, caFile string) (*nats.Conn, error) {
 	deadline, _ := ctx.Deadline()
-	options := []nats.Option{nats.Timeout(time.Until(deadline)), nats.NoReconnect(), nats.SetCustomDialer(leaseDialer{ctx})}
+	return connectNats(url, caFile, nats.Timeout(time.Until(deadline)), nats.SetCustomDialer(leaseDialer{ctx}))
+}
+
+func connectNats(url, caFile string, options ...nats.Option) (*nats.Conn, error) {
+	options = append(options, nats.NoReconnect())
 	if caFile != "" {
 		address, err := neturl.Parse(url)
 		if err != nil || address.Scheme != "tls" {

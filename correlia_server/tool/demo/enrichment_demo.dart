@@ -68,7 +68,12 @@ Future<void> runEnrichmentDemo(
     );
     await demo.exercise();
   } on DemoStartCancelled {
-    stdout.writeln('Stopping demo.');
+    if (check) {
+      stderr.writeln('Demo check interrupted before verification.');
+      exitCode = 1;
+    } else {
+      stdout.writeln('Stopping demo.');
+    }
   } on Object catch (error) {
     stderr.writeln('Demo failed: $error');
     exitCode = 1;

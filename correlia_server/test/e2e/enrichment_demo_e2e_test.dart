@@ -88,6 +88,11 @@ void main() {
   for (final (scenario, title) in [
     ('startup-ctrl-c', 'foreground Ctrl-C during startup stops owned children'),
     ('ready-ctrl-c', 'foreground Ctrl-C after Enter stops owned children'),
+    ('check-sigint', 'SIGINT before --check verification fails after cleanup'),
+    (
+      'check-sigterm',
+      'SIGTERM before --check verification fails after cleanup',
+    ),
     (
       'fixed-collision',
       'interactive fixed port collision does not touch the listener',

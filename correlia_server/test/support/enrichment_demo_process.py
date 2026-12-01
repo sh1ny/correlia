@@ -1,6 +1,7 @@
 """Drive the public mise command on a real Linux foreground terminal."""
 
 import errno
+import fcntl
 import os
 import pathlib
 import pty
@@ -115,16 +116,20 @@ def released(terminal):
     lock_stays(root)
 
 
+def wait_for_console_build(terminal):
+    terminal.until('Building the private broker, output plugin and console.')
+    assert terminal.run.is_dir()
+    started = terminal.run / 'attempts' / 'build-console.start'
+    while not started.is_file():
+        if terminal.status is not None:
+            raise AssertionError('demo exited before starting the private console build')
+        terminal.pump()
+
+
 def foreground(starting):
     with Terminal() as terminal:
         if starting:
-            terminal.until('Building the private broker, output plugin and console.')
-            assert terminal.run.is_dir()
-            started = terminal.run / 'attempts' / 'build-console.start'
-            while not started.is_file():
-                if terminal.status is not None:
-                    raise AssertionError('demo exited before starting the private console build')
-                terminal.pump()
+            wait_for_console_build(terminal)
         else:
             terminal.until(PROMPT)
             terminal.send(b'\r')
@@ -141,6 +146,25 @@ def foreground(starting):
         released(terminal)
         if not starting:
             require_stopped(8080, 8081, 8082, terminal.broker_port)
+
+
+def interrupt_check(interrupt):
+    LOCKS.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with (LOCKS / 'flutter.lock').open('ab') as build_lock:
+        # Keep the real build from completing until the runner handles the
+        # signal. Only the exact Dart runner receives it, not the mise wrapper.
+        fcntl.flock(build_lock, fcntl.LOCK_EX)
+        with Terminal(check=True) as terminal:
+            wait_for_console_build(terminal)
+            pid, started = runner(terminal.pid)
+            with os.fdopen(os.pidfd_open(pid), 'rb') as handle:
+                now = pathlib.Path(f'/proc/{pid}/stat').read_bytes().rsplit(b')', 1)[1].split()[19]
+                assert now == started
+                signal.pidfd_send_signal(handle.fileno(), interrupt)
+            status = terminal.join()
+            released(terminal)
+            assert DONE not in terminal.text
+            assert status > 0, f'interrupted --check exited {status}'
 
 
 def fixed_collision():
@@ -266,6 +290,10 @@ if __name__ == '__main__':
         foreground(True)
     elif scenario == 'ready-ctrl-c':
         foreground(False)
+    elif scenario == 'check-sigint':
+        interrupt_check(signal.SIGINT)
+    elif scenario == 'check-sigterm':
+        interrupt_check(signal.SIGTERM)
     elif scenario == 'fixed-collision':
         fixed_collision()
     elif scenario == 'parent-killed':

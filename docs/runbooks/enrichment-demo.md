@@ -3,6 +3,7 @@
 Run from the Correlia checkout on Linux with the pinned mise toolchain installed:
 
 ```sh
+mise exec -- dart pub get
 mise run demo:enrichment
 ```
 
