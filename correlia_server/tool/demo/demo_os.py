@@ -639,7 +639,9 @@ def guard_target(argv, logger, writers, attempts, name, token, launch_state=None
                 signalled.discard((child, signal.SIGKILL))
                 if child in (command, logger) and child not in status:
                     status[child] = os.waitstatus_to_exitcode(result)
-                elif child not in (command, logger):
+                else:
+                    # The command and logger's numbers can be reused after
+                    # waitpid releases their identities.
                     reaped_writer = True
         except ChildProcessError:
             # The command and the bounded log drain both have to be accounted for.

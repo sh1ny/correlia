@@ -294,6 +294,55 @@ finally:
     timeout: const Timeout(Duration(minutes: 3)),
   );
 
+  test('A startup failure after cancellation still fails the demo', () async {
+    final cancellationRun = await DemoRun.reserve(
+      checkout,
+      helper: File(
+        p.join(
+          serverRoot.path,
+          'test',
+          'support',
+          'enrichment_demo_late_adoption.py',
+        ),
+      ),
+    );
+    addTearDown(cancellationRun.release);
+    final bundle = Directory(p.join(cancellationRun.directory.path, 'console'))
+      ..createSync();
+    File(
+      p.join(bundle.path, 'assets', 'assets', 'config.json'),
+    ).createSync(recursive: true);
+    final started = File(
+      p.join(cancellationRun.directory.path, 'startup-in-flight'),
+    );
+    await expectLater(
+      DemoServer(cancellationRun, serverRoot).startReady(
+        'cancel-failure',
+        ProcessRole.api,
+        consoleDirectory: bundle,
+        checkMode: false,
+        stopRequested: started.existsSync,
+      ),
+      throwsA(
+        isA<StateError>().having(
+          (error) => error.message,
+          'message',
+          allOf(
+            contains('exited with 1 before readiness'),
+            contains('ingest bootstrap fixture failed after EOF'),
+          ),
+        ),
+      ),
+    );
+    await cancellationRun.release();
+    final report = await DemoRun.sweep(
+      checkout,
+      helper: helper,
+      id: cancellationRun.id,
+    );
+    expect(report.removed, contains(cancellationRun.id));
+  }, timeout: const Timeout(Duration(minutes: 2)));
+
   test(
     'Readiness retries an occupied web port without sending HTTP to it',
     () async {

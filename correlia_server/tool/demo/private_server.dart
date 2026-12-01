@@ -119,12 +119,16 @@ final class DemoServer {
           return session;
         }
       } on Object catch (error, stack) {
+        final int status;
         try {
-          await session.stop();
+          status = await session.stop();
         } on Object catch (stopError) {
           throw StateError(
             '$error; could not prove shutdown of $name: $stopError',
           );
+        }
+        if (error is DemoStartCancelled && status != 0) {
+          throw await _startupFailure(name, child, status);
         }
         Error.throwWithStackTrace(error, stack);
       }
@@ -134,22 +138,30 @@ final class DemoServer {
         if (checkMode) continue;
         throw StateError('The fixed demo port $port is already in use');
       }
-      String? issue;
-      try {
-        issue = await child.waitForLine(
-          RegExp(r'^Failed to start [a-z0-9-]+: ingest bootstrap .{1,384}$'),
-          diagnostic: true,
-        );
-      } on StateError {
-        // Only the sanitized bootstrap rejection belongs on the terminal.
-      }
-      throw StateError(
-        'Demo server $name exited with ${await child.exited} before readiness'
-        '${issue == null ? '' : ': $issue'}',
-      );
+      throw await _startupFailure(name, child, await child.exited);
     }
     throw StateError(
       'Demo server $phase did not reach readiness; lost ports: $lostPorts',
+    );
+  }
+
+  Future<StateError> _startupFailure(
+    String name,
+    DemoChild child,
+    int status,
+  ) async {
+    String? issue;
+    try {
+      issue = await child.waitForLine(
+        RegExp(r'^Failed to start [a-z0-9-]+: ingest bootstrap .{1,384}$'),
+        diagnostic: true,
+      );
+    } on StateError {
+      // Only the sanitized bootstrap rejection belongs on the terminal.
+    }
+    return StateError(
+      'Demo server $name exited with $status before readiness'
+      '${issue == null ? '' : ': $issue'}',
     );
   }
 

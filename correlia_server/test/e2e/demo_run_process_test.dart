@@ -343,61 +343,75 @@ with open(receipt, 'x', encoding='utf-8', opener=lambda path, flags: os.open(pat
     );
   }
 
-  test(
-    "A reaped adopted writer disqualifies a failed server's bind proof",
-    () async {
-      helper = File(
-        p.absolute('test/support/enrichment_demo_late_adoption.py'),
-      );
-      final run = await reserve();
-      const port = 8123;
-      final child = await run.launch(
-        'failed-bind',
-        DemoLaunchMode.server,
-        '/usr/bin/python3',
-        [
-          '-I',
-          '-B',
-          helper.path,
-          'failed-server',
-          checkout.path,
-          run.id,
-          'failed-bind',
-          '$port',
-        ],
-      );
-      addTearDown(child.stop);
-      expect(await child.exited.timeout(const Duration(seconds: 45)), 1);
-      expect(
-        File(
-          p.join(run.directory.path, 'adoption-observed'),
-        ).readAsStringSync(),
-        'both waitable\n',
-      );
-      expect(jsonDecode(run.receipt('failed-bind').readAsStringSync()), {
-        'attempt': run.attemptToken('failed-bind'),
-        'bindPort': port,
-      });
-      await expectLater(
-        run.verifyServerStop('failed-bind', child, [port, port + 1, port + 2]),
-        throwsStateError,
-      );
-      final escaped = File(p.join(run.directory.path, 'unexpected-retry'));
-      await expectLater(
-        run.launch('retry', DemoLaunchMode.server, '/usr/bin/touch', [
-          escaped.path,
-        ]),
-        throwsStateError,
-      );
-      expect(escaped.existsSync(), isFalse);
-      await run.release();
-      expect(
-        (await sweep(run.id)).retained[run.id],
-        contains('no clean shutdown proof'),
-      );
-    },
-    timeout: _guard,
-  );
+  for (final (attempt, title) in [
+    (
+      'failed-bind',
+      "A reaped adopted writer disqualifies a failed server's bind proof",
+    ),
+    ('reused-bind', 'A reused command PID is counted as an adopted writer'),
+  ]) {
+    test(
+      title,
+      () async {
+        helper = File(
+          p.absolute('test/support/enrichment_demo_late_adoption.py'),
+        );
+        final run = await reserve();
+        const port = 8123;
+        final child = await run.launch(
+          attempt,
+          DemoLaunchMode.server,
+          '/usr/bin/python3',
+          [
+            '-I',
+            '-B',
+            helper.path,
+            'failed-server',
+            checkout.path,
+            run.id,
+            attempt,
+            '$port',
+          ],
+        );
+        addTearDown(child.stop);
+        expect(await child.exited.timeout(const Duration(seconds: 45)), 1);
+        expect(
+          File(
+            p.join(run.directory.path, 'adoption-observed'),
+          ).readAsStringSync(),
+          'both waitable\n',
+        );
+        if (attempt == 'reused-bind') {
+          expect(
+            File(p.join(run.directory.path, 'pid-reuse-observed')).existsSync(),
+            isTrue,
+          );
+        }
+        expect(jsonDecode(run.receipt(attempt).readAsStringSync()), {
+          'attempt': run.attemptToken(attempt),
+          'bindPort': port,
+        });
+        await expectLater(
+          run.verifyServerStop(attempt, child, [port, port + 1, port + 2]),
+          throwsStateError,
+        );
+        final escaped = File(p.join(run.directory.path, 'unexpected-retry'));
+        await expectLater(
+          run.launch('retry', DemoLaunchMode.server, '/usr/bin/touch', [
+            escaped.path,
+          ]),
+          throwsStateError,
+        );
+        expect(escaped.existsSync(), isFalse);
+        await run.release();
+        expect(
+          (await sweep(run.id)).retained[run.id],
+          contains('no clean shutdown proof'),
+        );
+      },
+      timeout: _guard,
+    );
+  }
 
   test(
     'Exited adopted child cannot make the guard signal another process',
