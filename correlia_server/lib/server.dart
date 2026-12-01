@@ -1,6 +1,11 @@
 import 'dart:async';
 import 'dart:io';
 
+// The pinned Serverpod has no public signal owner option.
+// ignore: implementation_imports
+import 'package:serverpod/src/server/serverpod.dart'
+    show ServerpodInternalMethods;
+
 import 'src/generated/serverpod.dart';
 import 'src/runtime/demo_lifecycle.dart';
 import 'src/runtime/process_options.dart';
@@ -24,7 +29,8 @@ const Duration _defaultRootLockTimeout = Duration(seconds: 60);
 ///
 /// With `CORRELIA_EXIT_ON_STDIN_CLOSE=1`, EOF is recorded before startup may
 /// advance. A real child's `Recorded stdin EOF` acknowledgement precedes
-/// release of any startup gate in the harness.
+/// release of any startup gate in the harness. Correlia owns Serverpod's
+/// SIGINT/SIGTERM handling in this mode so signals and EOF share one stop.
 ///
 /// The private development launcher can supply [demo] to own its config and
 /// observe shutdown. Ordinary startup does not opt into those hooks.
@@ -48,17 +54,21 @@ Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
   void log(String line) => stderr.writeln('[correlia] $line');
   log('Run mode: ${options.runMode}; process role: ${options.role.name}');
 
-  final stdinEof = environment['CORRELIA_EXIT_ON_STDIN_CLOSE'] == '1'
+  final stop = environment['CORRELIA_EXIT_ON_STDIN_CLOSE'] == '1'
       ? Completer<void>()
       : null;
-  if (stdinEof != null) {
-    stdin.listen(
-      (_) {},
-      onDone: () {
-        stdinEof.complete();
-        log('Recorded stdin EOF');
-      },
-    );
+  if (stop != null) {
+    void requestStop(String reason) {
+      if (!stop.isCompleted) stop.complete();
+      log(reason);
+    }
+
+    stdin.listen((_) {}, onDone: () => requestStop('Recorded stdin EOF'));
+    for (final signal in [ProcessSignal.sigint, ProcessSignal.sigterm]) {
+      signal.watch().listen((_) {
+        requestStop('${signal.name} (${signal.signalNumber}) received');
+      });
+    }
   }
 
   final switches = TestModeSwitches.fromEnvironment(
@@ -108,6 +118,15 @@ Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
       ],
     ),
   );
+  if (stop != null) {
+    // Serverpod 4.1 has no production option to delegate its signal watchers.
+    // Override only this instance's streams; Correlia handles the real signals
+    // above without letting the SDK re-enter shutdown or exit on a second SIGINT.
+    // ignore: invalid_use_of_visible_for_testing_member
+    pod.setSignalStreamFactoryForTesting(
+      (_) => const Stream<ProcessSignal>.empty(),
+    );
+  }
 
   final subsystemGate = _testStartGate(
     switches.subsystemStartGate,
@@ -150,12 +169,12 @@ Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
 
   var status = 0;
   final start = await runtime.start(
-    stopRequested: stdinEof == null ? null : () => stdinEof.isCompleted,
+    stopRequested: stop == null ? null : () => stop.isCompleted,
   );
   switch (start) {
     case Started():
-      if (stdinEof == null) return;
-      await stdinEof.future;
+      if (stop == null) return;
+      await stop.future;
     case StartCancelled():
       break;
     case final StartFailed failed:

@@ -11,10 +11,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/nats-io/nats-server/v2/logger"
 	"github.com/nats-io/nats-server/v2/server"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
@@ -260,6 +262,88 @@ func TestServeCapsJetStreamAndRecordsOnlyStoppedBroker(t *testing.T) {
 	replacement, err := net.Listen("tcp4", strings.TrimPrefix(url, "nats://"))
 	must(t, err)
 	must(t, replacement.Close())
+}
+
+func TestServeEOFDuringJetStreamStartupJoinsBrokerBeforeReceipt(t *testing.T) {
+	dir := t.TempDir()
+	stop := filepath.Join(dir, "attempt.stop")
+	s, err := server.NewServer(&server.Options{
+		Host: "127.0.0.1", Port: server.RANDOM_PORT, JetStream: true,
+		StoreDir: filepath.Join(dir, "store"), NoSigs: true,
+	})
+	must(t, err)
+	block := make(chan struct{})
+	gate := &jetStreamStartupGate{
+		Logger:  logger.NewTestLogger("natsdev", false),
+		startup: make(chan struct{}),
+		resume:  block,
+	}
+	s.SetLogger(gate, false, false)
+	lease, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	stdin, parent := io.Pipe()
+	defer stdin.Close()
+	defer parent.Close()
+	watchEOF(stdin, cancel)
+	var out bytes.Buffer
+	done := make(chan error, 1)
+	go func() { done <- serveBroker(lease, s, &out, stop, "run:broker") }()
+	guard := time.NewTimer(20 * time.Second)
+	defer guard.Stop()
+	select {
+	case <-gate.startup:
+	case err := <-done:
+		t.Fatalf("broker stopped before its JetStream startup boundary: %v", err)
+	case <-guard.C:
+		t.Fatal("broker did not reach JetStream startup")
+	}
+	must(t, parent.Close())
+	<-lease.Done()
+	close(block)
+	select {
+	case err := <-done:
+		must(t, err)
+	case <-guard.C:
+		t.Fatal("broker did not stop after EOF and startup completion")
+	}
+	if gate.earlyShutdown.Load() || !gate.startReturned.Load() {
+		t.Fatal("broker shutdown raced its startup")
+	}
+	if out.Len() != 0 {
+		t.Fatalf("cancelled startup announced readiness: %s", &out)
+	}
+	proof, err := os.ReadFile(stop)
+	must(t, err)
+	if string(proof) != "{\"attempt\":\"run:broker\"}\n" {
+		t.Fatalf("wrong stop proof: %q", proof)
+	}
+	replacement, err := net.Listen("tcp4", strings.TrimPrefix(s.ClientURL(), "nats://"))
+	must(t, err)
+	must(t, replacement.Close())
+}
+
+type jetStreamStartupGate struct {
+	server.Logger
+	startup       chan struct{}
+	resume        <-chan struct{}
+	listening     atomic.Bool
+	earlyShutdown atomic.Bool
+	startReturned atomic.Bool
+}
+
+func (g *jetStreamStartupGate) Noticef(format string, args ...any) {
+	switch format {
+	case "Starting JetStream":
+		close(g.startup)
+		<-g.resume
+	case "Listening for client connections on %s":
+		g.listening.Store(true)
+	case "Initiating Shutdown...":
+		g.earlyShutdown.Store(!g.listening.Load())
+	case "Server is ready":
+		g.startReturned.Store(true)
+	}
+	g.Logger.Noticef(format, args...)
 }
 
 func TestUnmanagedStreamCompletesAfterStdinEOF(t *testing.T) {

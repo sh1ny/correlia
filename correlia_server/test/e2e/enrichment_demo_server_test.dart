@@ -55,6 +55,84 @@ void main() {
       File(p.join(run.directory.path, 'attempts', '$attempt.$kind'));
 
   test(
+    'A server killed before the postmaster PID is published blocks reuse',
+    () async {
+      final gatePath = p.join(run.directory.path, 'pre-postmaster-gate');
+      final gate = await File(gatePath).open(mode: FileMode.append);
+      await gate.lock();
+      addTearDown(gate.close);
+      final child = await run.launch(
+        'before-pg',
+        DemoLaunchMode.server,
+        Platform.resolvedExecutable,
+        [
+          p.join(
+            serverRoot.path,
+            'test',
+            'support',
+            'enrichment_demo_launch_gate.dart',
+          ),
+          gatePath,
+          ...run.serverArguments('before-pg'),
+          '${await _port()}',
+          '${await _port()}',
+          '${await _port()}',
+          '--process-role=api',
+        ],
+      );
+      children.add(child);
+      await child.waitForLine(RegExp(r'^before-postmaster$'));
+      expect(record('before-pg', 'start').existsSync(), isTrue);
+      final postmaster = File(
+        p.join(run.directory.path, 'pgdata', 'postmaster.pid'),
+      );
+      expect(postmaster.existsSync(), isFalse);
+      final identity = child.serverIdentity!;
+      final killed = await Process.run('/usr/bin/python3', [
+        '-I',
+        '-B',
+        '-c',
+        '''
+import os, signal, sys
+pid = int(sys.argv[1])
+fd = os.pidfd_open(pid)
+try:
+    with open(f'/proc/{pid}/stat', 'rb') as current:
+        assert int(current.read().rsplit(b')', 1)[1].split()[19]) == int(sys.argv[2])
+    signal.pidfd_send_signal(fd, signal.SIGKILL)
+finally:
+    os.close(fd)
+''',
+        '${identity.pid}',
+        '${identity.started}',
+      ]);
+      expect(killed.exitCode, 0, reason: '${killed.stderr}');
+      expect(await child.exited, 137);
+      expect(postmaster.existsSync(), isFalse);
+      expect(record('before-pg', 'stop').existsSync(), isFalse);
+      await expectLater(
+        server.launch('replacement', (
+          api: await _port(),
+          web: await _port(),
+          insights: await _port(),
+        ), ProcessRole.api),
+        throwsStateError,
+      );
+      expect(record('replacement', 'start').existsSync(), isFalse);
+      await run.release();
+      expect(
+        (await DemoRun.sweep(
+          checkout,
+          helper: helper,
+          id: run.id,
+        )).retained[run.id],
+        contains('before-pg'),
+      );
+    },
+    timeout: const Timeout(Duration(minutes: 2)),
+  );
+
+  test(
     'A stopped ready server without its clean receipt refuses cluster reuse',
     () async {
       final bundle = Directory(p.join(run.directory.path, 'console'))

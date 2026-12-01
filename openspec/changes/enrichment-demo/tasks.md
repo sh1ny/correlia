@@ -4,7 +4,7 @@
 
 | Requirement | Scenario | Test file or owner task | Test name | State |
 |---|---|---|---|---|
-| Opt-in shutdown when stdin closes | Parent closes stdin after readiness | `correlia_server/test/e2e/shutdown_e2e_test.dart` | EOF stops a ready embedded server and its postmaster | green |
+| Opt-in shutdown when stdin closes | Parent closes stdin after readiness | `correlia_server/test/e2e/shutdown_e2e_test.dart` | EOF stops a ready embedded server and its postmaster; SIGTERM during EOF shutdown waits for the same subsystem stop | green |
 | Opt-in shutdown when stdin closes | Parent closes stdin during startup | `correlia_server/test/e2e/shutdown_e2e_test.dart` | EOF acknowledgement precedes release of the port or subsystem gate | green |
 | Opt-in shutdown when stdin closes | Ordinary process starts without stdin | `correlia_server/test/e2e/shutdown_e2e_test.dart` | Closed stdin does not stop a server without opt-in | green |
 | Simulated enrichment run | Four webhook variants reach JetStream | `correlia_server/test/e2e/enrichment_demo_e2e_test.dart` | mise check verifies all eight delivered observations and releases its run | green |
@@ -41,7 +41,7 @@
 | Demo run ownership and shutdown | Demo parent dies during a build or one-shot command | `correlia_server/test/e2e/demo_run_process_test.dart` | Parent EOF reaps owned helper commands and descendants | green |
 | Demo run ownership and shutdown | A descendant exits before escalation | `correlia_server/test/e2e/demo_run_process_test.dart` | Exited adopted child cannot make the guard signal another process | green |
 | Demo run ownership and shutdown | Sweeping races with a live postmaster or delayed child | `correlia_server/test/e2e/demo_run_process_test.dart` | Live postmaster is kept and delayed launch into a swept root refuses | green |
-| Demo run ownership and shutdown | Launch started without shutdown proof | `correlia_server/test/e2e/enrichment_demo_server_test.dart` | A stopped ready server without its clean receipt refuses cluster reuse | green |
+| Demo run ownership and shutdown | Launch started without shutdown proof | `correlia_server/test/e2e/enrichment_demo_server_test.dart` | A server killed before the postmaster PID is published blocks reuse; A stopped ready server without its clean receipt refuses cluster reuse | green |
 | Demo run ownership and shutdown | Pre-ready bind rollback permits retry | `correlia_server/test/e2e/enrichment_demo_server_test.dart` | Real cached rethrow creates final rollback proof before replacement; thief receives no HTTP bytes | green |
 | Demo run ownership and shutdown | A bind rollback cannot be proved | `correlia_server/test/e2e/enrichment_demo_server_test.dart`; `correlia_server/test/unit/tool/bind_rollback_test.dart`; `correlia_server/test/e2e/demo_run_process_test.dart` | Mismatched and missing evidence keep the run, including failed observation, live socket/identity, missing writer proof and real parent death after the candidate | green |
 | Demo run ownership and shutdown | Run path or lock is substituted | `correlia_server/test/e2e/demo_run_process_test.dart` | Replaced root is not reclaimed; Replaced pgdata is not reclaimed; Replaced lock is not reclaimed | green |

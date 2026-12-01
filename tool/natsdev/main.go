@@ -42,7 +42,7 @@ func run(args []string) error {
 	}
 }
 
-func serve(args []string) (result error) {
+func serve(args []string) error {
 	flags := flag.NewFlagSet("serve", flag.ContinueOnError)
 	port := flags.Int("port", 0, "loopback port (0 selects a free port)")
 	store := flags.String("store", "", "private JetStream storage directory")
@@ -61,7 +61,7 @@ func serve(args []string) (result error) {
 	}
 	lease, release := context.WithCancel(context.Background())
 	defer release()
-	watchStdin(release)
+	watchEOF(os.Stdin, release)
 	if err := os.MkdirAll(*store, 0700); err != nil {
 		return fmt.Errorf("NATS storage: %w", err)
 	}
@@ -71,6 +71,7 @@ func serve(args []string) (result error) {
 	}
 	s, err := server.NewServer(&server.Options{
 		Host: "127.0.0.1", Port: listenPort, JetStream: true,
+		NoSigs:       *stopFile != "", // A private broker's stdin lease owns orderly shutdown.
 		LogSizeLimit: 1 << 20, LogMaxFiles: 2,
 		StoreDir: *store, LogFile: filepath.Join(*store, "nats.log"),
 		JetStreamMaxMemory: 64 << 20, JetStreamMaxStore: *maxStore,
@@ -80,36 +81,41 @@ func serve(args []string) (result error) {
 		return fmt.Errorf("NATS startup: %w", err)
 	}
 	s.ConfigureLogger()
-	go s.Start()
-	ready := make(chan bool, 1)
-	go func() { ready <- s.ReadyForConnections(10 * time.Second) }()
+	return serveBroker(lease, s, os.Stdout, *stopFile, *attempt)
+}
+
+func serveBroker(lease context.Context, s *server.Server, stdout io.Writer, stopFile, attempt string) (result error) {
+	started := make(chan struct{})
+	go func() {
+		defer close(started)
+		s.Start()
+	}()
+	// EOF is recorded immediately, but Shutdown must not race the startup
+	// and recovery work that precedes accepting connections.
+	if !s.ReadyForConnections(10 * time.Second) {
+		return errors.New("NATS startup: server did not become ready; see nats.log")
+	}
 	defer func() {
 		s.Shutdown()
 		s.WaitForShutdown()
-		if result == nil && *stopFile != "" {
-			result = writeReceipt(*stopFile, *attempt)
+		<-started
+		if result == nil && stopFile != "" {
+			result = writeReceipt(stopFile, attempt)
 		}
 	}()
-	select {
-	case <-lease.Done():
-	case ok := <-ready:
-		if !ok && lease.Err() == nil {
-			return errors.New("NATS startup: server did not become ready; see nats.log")
-		}
-		if err := writeUntil(lease, func() error {
-			_, err := fmt.Printf("ready %s\n", s.ClientURL())
-			return err
-		}); err != nil && lease.Err() == nil {
-			return err
-		}
-		<-lease.Done()
+	if err := writeUntil(lease, func() error {
+		_, err := fmt.Fprintf(stdout, "ready %s\n", s.ClientURL())
+		return err
+	}); err != nil && lease.Err() == nil {
+		return err
 	}
+	<-lease.Done()
 	return nil
 }
 
-func watchStdin(cancel context.CancelFunc) {
+func watchEOF(input io.Reader, cancel context.CancelFunc) {
 	go func() {
-		_, _ = io.Copy(io.Discard, os.Stdin)
+		_, _ = io.Copy(io.Discard, input)
 		cancel()
 	}()
 }
@@ -162,7 +168,7 @@ func stream(args []string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if *managed {
-		watchStdin(cancel)
+		watchEOF(os.Stdin, cancel)
 	}
 	err := setupStream(ctx, *url)
 	if *managed && errors.Is(ctx.Err(), context.Canceled) {

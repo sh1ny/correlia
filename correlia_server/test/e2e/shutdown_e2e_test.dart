@@ -117,6 +117,70 @@ void main() {
   );
 
   test(
+    'SIGTERM during EOF shutdown waits for the same subsystem stop',
+    () async {
+      final serverDir = Directory.current;
+      final database = await SharedClusterDatabase.create(serverDir);
+      final scratch = Directory.systemTemp.createTempSync('correlia-stop-');
+      final path = p.join(scratch.path, 'stop');
+      final gate = File(path).openSync(mode: FileMode.write);
+      await gate.lock();
+      ChildServer? child;
+      Future<int>? eof;
+      Future<int>? signal;
+      try {
+        child = await ChildServer.startOnSharedCluster(
+          serverDir: serverDir,
+          database: database,
+          environment: {
+            'CORRELIA_TEST_STOP_GATE': path,
+            'CORRELIA_TEST_STOP_PROBE': '1',
+          },
+        );
+        await child.waitForReadyEvent();
+        eof = child.closeStdin(deadline: null);
+        await child.waitForOutput(RegExp('test gate: waiting'), timeout: null);
+        signal = child.stop(deadline: null);
+        await child.waitForOutput(
+          RegExp(r'SIGTERM \(15\) received'),
+          timeout: null,
+        );
+      } finally {
+        await gate.close();
+        try {
+          if (child != null) {
+            if (eof == null || signal == null) {
+              await child.closeStdin();
+            } else {
+              expect(await eof, 0, reason: child.output);
+              expect(await signal, 0, reason: child.output);
+              final output = child.output;
+              for (final step in [
+                'SERVERPOD initiating shutdown',
+                'test gate: open',
+                'test probe: ${database.name} ',
+                'Stopped test-stop-hooks',
+                'Stopped console',
+                'SERVERPOD shutdown completed',
+              ]) {
+                expect(step.allMatches(output), hasLength(1), reason: output);
+              }
+              expect(
+                output.indexOf('test probe:'),
+                lessThan(output.indexOf('Stopped console')),
+              );
+            }
+          }
+        } finally {
+          scratch.deleteSync(recursive: true);
+          await database.drop();
+        }
+      }
+    },
+    timeout: const Timeout(Duration(minutes: 3)),
+  );
+
+  test(
     'Closed stdin does not stop a server without opt-in',
     () async {
       final serverDir = Directory.current;

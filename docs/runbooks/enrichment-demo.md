@@ -8,7 +8,9 @@ mise run demo:enrichment
 
 The command builds a private Flutter console, starts embedded PostgreSQL and JetStream, and sends synthetic Alertmanager, Thanos, Icinga 2 and generic webhooks. It checks delivered events, matcher and query enrichment, the simulator CLI, both dead-letter replays, and recovery from HTTP 429 and 503. It does not connect to your monitoring feeds, database or broker.
 
-The interactive server uses local ports 8080 for the API, 8081 for Insights and 8082 for the console. If one is occupied, the command fails without taking over the listener. Stop your own existing development server before starting this demo.
+The interactive server uses ports 8080 for the API, 8081 for Insights and 8082 for the console. If one is occupied, the command fails without taking over the listener. Stop your own existing development server before starting this demo.
+
+The printed URLs use loopback, but Serverpod's development listeners are not limited to loopback. Run the demo on a trusted development host and do not forward those ports.
 
 ## Check the live console
 
