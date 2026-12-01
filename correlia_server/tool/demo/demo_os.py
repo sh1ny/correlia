@@ -628,6 +628,7 @@ def guard_target(argv, logger, writers, attempts, name, token, launch_state=None
             os.write(release, b"1")
     status = {}
     signalled = set()
+    reaped_writer = False
     while True:
         # /proc can omit children that exit during enumeration. Only waitid
         # returning ECHILD proves that all writers have been reaped.
@@ -638,6 +639,8 @@ def guard_target(argv, logger, writers, attempts, name, token, launch_state=None
                 signalled.discard((child, signal.SIGKILL))
                 if child in (command, logger) and child not in status:
                     status[child] = os.waitstatus_to_exitcode(result)
+                elif child not in (command, logger):
+                    reaped_writer = True
         except ChildProcessError:
             # The command and the bounded log drain both have to be accounted for.
             if command not in status or status.get(logger) != 0:
@@ -646,7 +649,10 @@ def guard_target(argv, logger, writers, attempts, name, token, launch_state=None
             if launch is None:
                 write_record(attempts, f"{name}.stop", {"attempt": token})
             elif first_stop is None and result >= 0:
-                publish_record(attempts, f"{name}.tree", launch)
+                # A failed server cannot qualify for bind rollback if an
+                # adopted writer was still waitable, even in this same drain.
+                if not (result and reaped_writer and not launch.get("broker")):
+                    publish_record(attempts, f"{name}.tree", launch)
             return (128 - result if result < 0 else result) or (1 if first_stop is not None else 0)
         children = direct_children()
         def writer(child):

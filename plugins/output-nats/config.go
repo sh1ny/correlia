@@ -87,7 +87,7 @@ func (s *outputServices) Configure(ctx context.Context, req *pluginv1.ConfigureR
 		if trust == nil {
 			return rejected("tls_ca_pem", "invalid_config"), nil
 		}
-		options = append(options, nats.Secure(trust))
+		options = append(options, nats.Secure(trust), nats.IgnoreDiscoveredServers())
 	}
 	if token := secrets["token"]; len(token) > 0 {
 		options = append(options, nats.Token(string(token)))

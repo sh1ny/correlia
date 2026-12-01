@@ -450,14 +450,33 @@ void main() {
             NatsTestServer peer,
             String root, [
             List<String> flags = const [],
-          ]) => Process.run(tool, [
-            command,
-            '--url',
-            '${peer.url}',
-            '--tls-ca',
-            root,
-            ...flags,
-          ]);
+          ]) async {
+            final arguments = [
+              '--url',
+              '${peer.url}',
+              '--tls-ca',
+              root,
+              ...flags,
+            ];
+            if (!flags.contains('--exit-on-stdin-close')) {
+              return Process.run(tool, [command, ...arguments]);
+            }
+            final child = await Process.start(tool, [command, ...arguments]);
+            final output = child.stdout.transform(utf8.decoder).join();
+            final errors = child.stderr.transform(utf8.decoder).join();
+            try {
+              final code = await child.exitCode.timeout(
+                const Duration(seconds: 45),
+              );
+              return ProcessResult(child.pid, code, await output, await errors);
+            } on TimeoutException {
+              child.kill(ProcessSignal.sigkill);
+              await child.exitCode;
+              rethrow;
+            } finally {
+              await child.stdin.close();
+            }
+          }
 
           final original = await NatsTestServer.start(tls: true);
           servers.add(original);
@@ -486,6 +505,77 @@ void main() {
 
           await original.close();
           expect(await pendingWork(), ('queued', 0));
+          final alternate = await ServerSocket.bind(
+            InternetAddress.loopbackIPv4,
+            0,
+          );
+          final attempts = <int>[];
+          final acceptedPorts = StreamController<int>.broadcast();
+          final accepts = alternate.listen((socket) {
+            attempts.add(socket.remotePort);
+            acceptedPorts.add(socket.remotePort);
+            socket.destroy();
+          });
+          addTearDown(() async {
+            await accepts.cancel();
+            await alternate.close();
+            await acceptedPorts.close();
+          });
+          final routedPeer = await NatsTestServer.start(
+            port: original.url.port,
+            tls: true,
+            advertiseAlternate: '127.0.0.1:${alternate.port}',
+          );
+          servers.add(routedPeer);
+          final routedSetup = await cli('stream', routedPeer, trusted.path, [
+            '--exit-on-stdin-close',
+          ]);
+          expect(routedSetup.exitCode, isNot(0));
+          final routedInspection = await cli(
+            'consume',
+            routedPeer,
+            trusted.path,
+          );
+          expect(routedInspection.exitCode, isNot(0));
+          expect(routedInspection.stdout, isEmpty);
+          await expectLater(
+            connect(routedPeer, tlsRoot: ca),
+            throwsA(
+              isA<OutputPluginException>().having(
+                (error) => error.pluginErrorClass,
+                'plugin class',
+                'nats_unavailable',
+              ),
+            ),
+          );
+          final log = File('${routedPeer.scratch.path}/store/nats.log');
+          int handshakes() =>
+              'TLS handshake error:'.allMatches(log.readAsStringSync()).length;
+          final baseline = handshakes();
+          final observedHandshake = Completer<void>();
+          void observe() {
+            if (!observedHandshake.isCompleted &&
+                handshakes() >= baseline + 2) {
+              observedHandshake.complete();
+            }
+          }
+
+          // Two new TLS alerts bracket a reconnect cycle. Only the original
+          // publisher can produce them now, with the same outbox row pending.
+          final changes = log.parent.watch().listen((event) {
+            if (event.path == log.path) observe();
+          });
+          try {
+            observe();
+            await observedHandshake.future.timeout(const Duration(seconds: 45));
+          } finally {
+            await changes.cancel();
+          }
+          expect(await pendingWork(), ('queued', 0));
+          expect((await connection.health()).serving, isFalse);
+          // Return to a standalone, usable JetStream broker for the stream
+          // and delivery assertions. The same publisher stays disconnected.
+          await routedPeer.close();
           final decoy = await NatsTestServer.start(
             port: original.url.port,
             tls: true,
@@ -496,13 +586,13 @@ void main() {
           final unset = await cli('consume', decoy, decoy.rootCertificate.path);
           expect(unset.exitCode, isNot(0));
           expect(unset.stderr, contains('stream not found'));
-
           final ownSetup = await cli(
             'stream',
             decoy,
             decoy.rootCertificate.path,
           );
           expect(ownSetup.exitCode, 0, reason: '${ownSetup.stderr}');
+
           final decoyOutput = await connect(
             decoy,
             tlsRoot: decoy.rootCertificate.readAsStringSync(),
@@ -515,31 +605,6 @@ void main() {
           final rejected = await cli('consume', decoy, trusted.path);
           expect(rejected.exitCode, isNot(0));
           expect(rejected.stdout, isEmpty);
-          final log = File('${decoy.scratch.path}/store/nats.log');
-          int handshakes() =>
-              'TLS handshake error:'.allMatches(log.readAsStringSync()).length;
-          final baseline = handshakes();
-          final observedHandshake = Completer<void>();
-          void observe() {
-            if (!observedHandshake.isCompleted && handshakes() > baseline) {
-              observedHandshake.complete();
-            }
-          }
-
-          // The untrusted broker has the expected stream. No other client is
-          // connecting now: this new alert comes from the existing plugin.
-          final changes = log.parent.watch().listen((event) {
-            if (event.path == log.path) observe();
-          });
-          try {
-            observe();
-            await observedHandshake.future.timeout(const Duration(seconds: 45));
-          } finally {
-            await changes.cancel();
-          }
-          expect(await pendingWork(), ('queued', 0));
-          expect((await connection.health()).serving, isFalse);
-
           final permit = DeliveryPermitSource().acquire()!;
           try {
             final repository = OutputRelayRepository(session, noSigningKey);
@@ -576,8 +641,26 @@ void main() {
             (observed.stdout as String).trimRight().split('\n'),
             hasLength(1),
           );
+          await connection.stop();
+          await decoyOutput.stop();
+          // The clients have finished. Accept a marker behind any previous
+          // dials, then check that it was the only connection.
+          final marker = await Socket.connect(
+            InternetAddress.loopbackIPv4,
+            alternate.port,
+          );
+          try {
+            if (!attempts.contains(marker.port)) {
+              await acceptedPorts.stream
+                  .firstWhere((port) => port == marker.port)
+                  .timeout(const Duration(seconds: 45));
+            }
+            expect(attempts, [marker.port]);
+          } finally {
+            marker.destroy();
+          }
         },
-        timeout: const Timeout(Duration(minutes: 3)),
+        timeout: const Timeout(Duration(minutes: 5)),
       );
     },
     rollbackDatabase: RollbackDatabase.disabled,

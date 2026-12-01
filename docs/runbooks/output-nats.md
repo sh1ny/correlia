@@ -58,6 +58,8 @@ jq --rawfile ca nats-ca.pem \
 
 In YAML, use a literal block (`tls_ca_pem: |`) to preserve the PEM line breaks. The field holds only public CA certificates, not a path, private key or client credential. It replaces the system roots on the first connection and every reconnect. Omit it to keep system trust for TLS; do not set it on a `nats://` URL. Configure tokens and credentials separately in `secret_refs` as usual.
 
+With `tls_ca_pem`, connect and reconnect use only the configured NATS URL. The plugin does not follow other endpoints advertised by the broker. Omit the field to keep the default discovery behavior.
+
 ## Delivery and operations
 
 Subjects are `correlia.v1.ev.<tenant>.<kind>.<source_kind>.<severity>`. Each token must be nonempty ASCII letters, digits, `_` or `-`. The body is the exact stored structured CloudEvents JSON; `Nats-Msg-Id` is the event id and CloudEvents attributes are copied into headers. An event is acknowledged only after JetStream confirms storage, including a duplicate acknowledgement. The plugin bounds a batch's publish acknowledgements to ten seconds.

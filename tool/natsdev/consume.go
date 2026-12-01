@@ -9,6 +9,7 @@ import (
 	"math"
 	"net"
 	neturl "net/url"
+	"strings"
 	"time"
 
 	"github.com/nats-io/nats.go"
@@ -245,10 +246,10 @@ func connectNats(url, caFile string, options ...nats.Option) (*nats.Conn, error)
 	options = append(options, nats.NoReconnect())
 	if caFile != "" {
 		address, err := neturl.Parse(url)
-		if err != nil || address.Scheme != "tls" {
-			return nil, errors.New("--tls-ca requires a tls:// URL")
+		if err != nil || address.Scheme != "tls" || address.Hostname() == "" || strings.Contains(url, ",") {
+			return nil, errors.New("--tls-ca requires one tls:// URL")
 		}
-		options = append(options, nats.RootCAs(caFile))
+		options = append(options, nats.RootCAs(caFile), nats.IgnoreDiscoveredServers())
 	}
 	nc, err := nats.Connect(url, options...)
 	if err != nil {
