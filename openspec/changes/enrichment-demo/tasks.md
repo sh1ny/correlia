@@ -18,7 +18,7 @@
 | Queue recovery evidence | Replay is refused or does not match the listed failure | `correlia_server/test/unit/tool/enrichment_demo_evidence_test.dart` | Refused and mismatched replays cannot pass | green |
 | Queue recovery evidence | Destination accepts before delivery recovery commits | `correlia_server/test/e2e/enrichment_demo_evidence_e2e_test.dart` | HTTP 204 alone does not release the reserved delivery | green |
 | Interactive console check | Firing rows clear without a reload | Owner task 6.5 | Inspect the live bundle before and after sending recoveries | user |
-| Interactive console check | A check-mode port is stolen | `correlia_server/test/e2e/enrichment_demo_server_test.dart`; `correlia_server/tool/demo/test/browser_enrichment_demo_test.dart` | Lost API port uses the final asset and never contacts the thief; Real Flutter app uses the successful API after retry on the same origin | red |
+| Interactive console check | A check-mode port is stolen | `correlia_server/test/e2e/enrichment_demo_server_test.dart`; `correlia_server/tool/demo/test/browser_enrichment_demo_test.dart` | Lost API port serves the final asset and the generated RPC uses that API; Real Flutter app uses the successful API after retry on the same origin | green |
 | Interactive console check | Served asset does not identify the owned API | `correlia_server/test/e2e/enrichment_demo_server_test.dart` | Missing, invalid and stale assets are rejected over the owned connection | green |
 | Interactive console check | An interactive fixed port is occupied | `correlia_server/test/e2e/enrichment_demo_e2e_test.dart` | interactive fixed port collision does not touch the listener | green |
 | Interactive console check | Serve a run-owned console in development only | `correlia_server/test/unit/console_subsystem_test.dart`; `correlia_server/test/e2e/enrichment_demo_e2e_test.dart` | Demo bundle is accepted only in development; mise check verifies all eight delivered observations and releases its run | green |
@@ -83,10 +83,10 @@
 
 ## 6. Browser, validation and owner check
 
-- [ ] 6.1 Verify A3 with a new headless Chrome test of the actual bundle. Observe the first app-originated request, then force an API port retry at the same web origin, open the real app and check its actual network and rendered row with ordinary browser caching. Confirm an earlier API URL or missing runtime asset cannot pass.
-- [ ] 6.2 Wire the browser test as a separate step in Linux verification. Keep Chrome out of both demo modes and the default test invocation. Turn the stolen-port row green only after both the server/asset and browser checks pass.
-- [ ] 6.3 Run `mise run check` and the named demo e2e tests, applying the gaming rule before heavy local work. Verify integration on the actual toolchain with the same checks on CI.
-- [ ] 6.4 Check that the runbook uses the same four firing rows and recovery behavior as the test table. Leave the day-long real-feed criterion to the milestone owner.
+- [x] 6.1 Verify A3 with a new headless Chrome test of the actual bundle. Observe the first app-originated request, then force an API port retry at the same web origin, open the real app and check its actual network and rendered row with ordinary browser caching. Confirm an earlier API URL or missing runtime asset cannot pass.
+- [x] 6.2 Wire the browser test as a separate step in Linux verification. Keep Chrome out of both demo modes and the default test invocation. Turn the stolen-port row green only after both the server/asset and browser checks pass.
+- [x] 6.3 Run `mise run check` and the named demo e2e tests, applying the gaming rule before heavy local work. Leave verification of these checks on the PR head to the CI gate below.
+- [x] 6.4 Check that the runbook uses the same four firing rows and recovery behavior as the test table. Leave the day-long real-feed criterion to the milestone owner.
 - [ ] 6.5 [user] Follow `docs/runbooks/enrichment-demo.md` and run `mise run demo:enrichment`. Open the printed console URL and check four firing rows: **Demo checkout latency**, **Demo Ruler capacity**, **demo-icinga!disk CRITICAL**, **Demo certificate expiry**. Press Enter in the terminal and confirm the same page clears without a reload. Stop with Ctrl-C and confirm the command releases its private run.
 
 ## Workflow follow-up

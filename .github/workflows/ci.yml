@@ -72,3 +72,7 @@ jobs:
 
       - name: Test tiers (fast, db, e2e, plugin)
         run: mise run test:all
+
+      - name: Enrichment demo console in Chrome
+        working-directory: correlia_server
+        run: mise exec -- dart test tool/demo/test/browser_enrichment_demo_test.dart

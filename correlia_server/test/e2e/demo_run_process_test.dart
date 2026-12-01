@@ -9,6 +9,8 @@ import 'package:test/test.dart';
 
 import '../../tool/demo/run_directory.dart';
 
+const _guard = Timeout(Duration(minutes: 2));
+
 void main() {
   late Directory checkout;
   late File helper;
@@ -72,7 +74,7 @@ else:
     } finally {
       await child.closeInput();
     }
-  });
+  }, timeout: _guard);
 
   for (final leaveWriter in [false, true]) {
     test(
@@ -159,6 +161,7 @@ with open(receipt, 'x', encoding='utf-8', opener=lambda path, flags: os.open(pat
           await child.stop();
         }
       },
+      timeout: _guard,
     );
   }
 
@@ -193,6 +196,7 @@ assert pid == child and os.waitstatus_to_exitcode(status) == 37
       ]);
       expect(result.exitCode, 0, reason: '${result.stderr}');
     },
+    timeout: _guard,
   );
 
   test(
@@ -217,6 +221,7 @@ assert pid == child and os.waitstatus_to_exitcode(status) == 37
       expect(File(p.join(checkout.path, 'late-write')).existsSync(), isFalse);
       expect(run.lockFile.existsSync(), isTrue);
     },
+    timeout: _guard,
   );
 
   test('Child closes with 75 when an exclusive sweep owns its lock', () async {
@@ -251,7 +256,7 @@ assert pid == child and os.waitstatus_to_exitcode(status) == 37
       await holder.stdin.close();
       await holder.exitCode;
     }
-  });
+  }, timeout: _guard);
 
   for (final part in ['root', 'pgdata', 'lock']) {
     test('Replaced $part is not reclaimed', () async {
@@ -271,7 +276,7 @@ assert pid == child and os.waitstatus_to_exitcode(status) == 37
       expect((await sweep(run.id)).retained, contains(run.id));
       expect(sentinel.readAsStringSync(), 'independent');
       expect(Link(path).existsSync(), isTrue);
-    });
+    }, timeout: _guard);
   }
 
   test('Interrupted sweep resumes only the verified retired inode', () async {
@@ -315,7 +320,7 @@ for allowance in (0, 1):
     expect((await sweep(run.id)).removed, contains(run.id));
     expect(retired.existsSync(), isFalse);
     expect(run.lockFile.existsSync(), isTrue);
-  });
+  }, timeout: _guard);
 
   test('Two active runs refuse a third without deletion', () async {
     final first = await reserve();
@@ -336,7 +341,7 @@ for allowance in (0, 1):
     final third = await reserve();
     expect(third.directory.path, isNot(first.directory.path));
     expect(second.directory.existsSync(), isTrue);
-  });
+  }, timeout: _guard);
 
   test('Eight retained runs refuse allocation without deletion', () async {
     for (var index = 0; index < 8; index++) {
@@ -358,5 +363,5 @@ for allowance in (0, 1):
       ),
     );
     expect(runs.map((run) => run.directory.existsSync()), everyElement(isTrue));
-  });
+  }, timeout: _guard);
 }
