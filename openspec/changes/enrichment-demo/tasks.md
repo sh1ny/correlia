@@ -38,14 +38,14 @@
 | Demo run ownership and shutdown | Completed run releases its resources | `correlia_server/test/e2e/enrichment_demo_e2e_test.dart` | mise check verifies all eight delivered observations | red |
 | Demo run ownership and shutdown | Foreground Ctrl-C while starting or ready | `correlia_server/test/e2e/enrichment_demo_e2e_test.dart` | mise foreground interruption during startup or after Enter stops owned children | red |
 | Demo run ownership and shutdown | Demo parent is killed | `correlia_server/test/e2e/enrichment_demo_e2e_test.dart` | Killed demo parent leaves a stopped server and broker for the next sweep | red |
-| Demo run ownership and shutdown | Demo parent dies during a build or one-shot command | `correlia_server/test/e2e/demo_run_process_test.dart` | Parent EOF reaps owned helper commands and descendants | red |
-| Demo run ownership and shutdown | A descendant exits before escalation | `correlia_server/test/e2e/demo_run_process_test.dart` | Exited adopted child cannot make the guard signal another process | red |
-| Demo run ownership and shutdown | Sweeping races with a live postmaster or delayed child | `correlia_server/test/e2e/demo_run_process_test.dart` | Live postmaster is kept and delayed launch into a swept root refuses | red |
+| Demo run ownership and shutdown | Demo parent dies during a build or one-shot command | `correlia_server/test/e2e/demo_run_process_test.dart` | Parent EOF reaps owned helper commands and descendants | green |
+| Demo run ownership and shutdown | A descendant exits before escalation | `correlia_server/test/e2e/demo_run_process_test.dart` | Exited adopted child cannot make the guard signal another process | green |
+| Demo run ownership and shutdown | Sweeping races with a live postmaster or delayed child | `correlia_server/test/e2e/demo_run_process_test.dart` | Live postmaster is kept and delayed launch into a swept root refuses | green |
 | Demo run ownership and shutdown | Launch started without a clean shutdown receipt | `correlia_server/test/e2e/enrichment_demo_server_test.dart` | Missing, stale or failed shutdown proof keeps the private cluster | red |
-| Demo run ownership and shutdown | Run path or lock is substituted | `correlia_server/test/e2e/demo_run_process_test.dart` | Replaced lock, root or pgdata is not reclaimed | red |
-| Demo run ownership and shutdown | Sweep is interrupted after retirement | `correlia_server/test/e2e/demo_run_process_test.dart` | Interrupted sweep resumes only the verified retired inode | red |
+| Demo run ownership and shutdown | Run path or lock is substituted | `correlia_server/test/e2e/demo_run_process_test.dart` | Replaced root is not reclaimed; Replaced pgdata is not reclaimed; Replaced lock is not reclaimed | green |
+| Demo run ownership and shutdown | Sweep is interrupted after retirement | `correlia_server/test/e2e/demo_run_process_test.dart` | Interrupted sweep resumes only the verified retired inode | green |
 | Bounded demo resource use | A second check runs independently | `correlia_server/test/e2e/enrichment_demo_e2e_test.dart` | Concurrent mise checks use independent stacks | red |
-| Bounded demo resource use | The active or retained limit is reached | `correlia_server/test/e2e/demo_run_process_test.dart` | Two active or eight retained runs refuse allocation without deletion | red |
+| Bounded demo resource use | The active or retained limit is reached | `correlia_server/test/e2e/demo_run_process_test.dart` | Two active runs refuse a third without deletion; Eight retained runs refuse allocation without deletion | green |
 
 ## 1. Server EOF and console selection
 
@@ -55,10 +55,10 @@
 
 ## 2. Run locks and process ownership
 
-- [ ] 2.1 Verify A1 before depending on the launch wrapper: run a focused real Linux process test for `setsid` PID/session, inherited shared lock through `exec`, and EOF while the parent stdio is unavailable.
-- [ ] 2.2 Verify A4 before wiring any build or CLI stage: run a focused test of the launch handshake, pidfd capability, and subreaper with a detached descendant and the exit-before-escalation barrier. Confirm exact stop/reap observations or stop on a disproved assumption.
-- [ ] 2.3 Write failing ownership tests for late child, live postmaster, path substitution, interrupted retirement, and the two-active/eight-retained limits. Assert both process exit codes and absence of writes on refused launch, and leave independent processes and data intact.
-- [ ] 2.4 Implement the private catalog and run locks, checked directory identities, retirement/reclamation, bounded allocation and guard ownership. Record C8 on `DemoRun` and check C2 at its spec destination. Run `demo_run_process_test.dart`, including helper EOF, detached descendants and every reclamation case; update those rows once green.
+- [x] 2.1 Verify A1 before depending on the launch wrapper: run a focused real Linux process test for `setsid` PID/session, inherited shared lock through `exec`, and EOF while the parent stdio is unavailable.
+- [x] 2.2 Verify A4 before wiring any build or CLI stage: run a focused test of the launch handshake, pidfd capability, and subreaper with a detached descendant and the exit-before-escalation barrier. Confirm exact stop/reap observations or stop on a disproved assumption.
+- [x] 2.3 Write failing ownership tests for late child, live postmaster, path substitution, interrupted retirement, and the two-active/eight-retained limits. Assert both process exit codes and absence of writes on refused launch, and leave independent processes and data intact.
+- [x] 2.4 Implement the private catalog and run locks, checked directory identities, retirement/reclamation, bounded allocation and guard ownership. Record C8 on `DemoRun` and check C2 at its spec destination. Run `demo_run_process_test.dart`, including helper EOF, detached descendants and every reclamation case; update those rows once green.
 
 ## 3. Private Serverpod and connected HTTP
 

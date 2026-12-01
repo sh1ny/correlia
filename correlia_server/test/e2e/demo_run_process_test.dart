@@ -1,0 +1,274 @@
+@Tags(['e2e'])
+library;
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
+import 'package:test/test.dart';
+
+import '../../tool/demo/run_directory.dart';
+
+void main() {
+  late Directory checkout;
+  late File helper;
+  late List<DemoRun> runs;
+
+  Future<DemoRun> reserve() async {
+    final run = await DemoRun.reserve(checkout, helper: helper);
+    runs.add(run);
+    return run;
+  }
+
+  Future<DemoSweep> sweep([String? id]) =>
+      DemoRun.sweep(checkout, helper: helper, id: id);
+
+  setUp(() {
+    checkout = Directory.systemTemp.createTempSync('demo-process-');
+    helper = File(p.absolute('tool/demo/demo_os.py'));
+    runs = [];
+  });
+
+  tearDown(() async {
+    for (final run in runs) {
+      await run.release();
+    }
+    checkout.deleteSync(recursive: true);
+  });
+
+  test('Parent EOF reaps owned helper commands and descendants', () async {
+    final run = await reserve();
+    final child = await run.launch(
+      'build',
+      DemoLaunchMode.guard,
+      '/usr/bin/python3',
+      [
+        '-I',
+        '-B',
+        '-c',
+        '''
+import os, signal
+nested = os.fork()
+if nested == 0:
+    os.setsid()
+    print(os.getpid(), flush=True)
+    for fd in (0, 1, 2):
+        os.close(fd)
+    signal.pause()
+else:
+    signal.pause()
+''',
+      ],
+    );
+    try {
+      final pid = int.parse(await child.waitForLine(RegExp(r'^\d+$')));
+      expect(Directory('/proc/$pid').existsSync(), isTrue);
+      await child.closeInput();
+      expect(await child.exited, isNot(0));
+      expect(Directory('/proc/$pid').existsSync(), isFalse);
+      await run.release();
+      expect((await sweep(run.id)).removed, contains(run.id));
+      expect(run.lockFile.existsSync(), isTrue);
+    } finally {
+      await child.closeInput();
+    }
+  });
+
+  test(
+    'Exited adopted child cannot make the guard signal another process',
+    () async {
+      final result = await Process.run('/usr/bin/python3', [
+        '-I',
+        '-B',
+        '-c',
+        '''
+import os, runpy, signal
+native = runpy.run_path(os.sys.argv[1])
+read_end, write_end = os.pipe()
+child = os.fork()
+if child == 0:
+    os.close(write_end)
+    os.read(read_end, 1)
+    os._exit(37)
+os.close(read_end)
+assert child in native['direct_children']()
+# The child exits after discovery. A non-reaping observation keeps the
+# identity reserved until the real stop path has handled it.
+os.close(write_end)
+stopped = os.waitid(os.P_PID, child, os.WEXITED | os.WNOWAIT)
+assert stopped.si_status == 37
+assert native['signal_child'](child, signal.SIGTERM) is False
+pid, status = os.waitpid(child, 0)
+assert pid == child and os.waitstatus_to_exitcode(status) == 37
+''',
+        helper.path,
+      ]);
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+    },
+  );
+
+  test(
+    'Live postmaster is kept and delayed launch into a swept root refuses',
+    () async {
+      final run = await reserve();
+      final pidFile = File(p.join(run.directory.path, 'pgdata/postmaster.pid'));
+      pidFile.writeAsStringSync('$pid\n');
+      await run.release();
+      expect((await sweep(run.id)).retained, contains(run.id));
+      expect(pidFile.existsSync(), isTrue);
+      pidFile.deleteSync();
+      expect((await sweep(run.id)).removed, contains(run.id));
+      final refused = await run.launch(
+        'late',
+        DemoLaunchMode.guard,
+        '/usr/bin/touch',
+        [p.join(checkout.path, 'late-write')],
+      );
+      await refused.closeInput();
+      expect(await refused.exited, 76);
+      expect(File(p.join(checkout.path, 'late-write')).existsSync(), isFalse);
+      expect(run.lockFile.existsSync(), isTrue);
+    },
+  );
+
+  test('Child closes with 75 when an exclusive sweep owns its lock', () async {
+    final run = await reserve();
+    await run.release();
+    final holder = await Process.start('flock', [
+      '-n',
+      '-x',
+      run.lockFile.path,
+      '/bin/sh',
+      '-c',
+      'echo locked; exec cat >/dev/null',
+    ]);
+    try {
+      expect(
+        await holder.stdout
+            .transform(utf8.decoder)
+            .transform(const LineSplitter())
+            .first,
+        'locked',
+      );
+      final child = await run.launch(
+        'late',
+        DemoLaunchMode.guard,
+        '/usr/bin/touch',
+        [p.join(checkout.path, 'late-write')],
+      );
+      await child.closeInput();
+      expect(await child.exited, 75);
+      expect(File(p.join(checkout.path, 'late-write')).existsSync(), isFalse);
+    } finally {
+      await holder.stdin.close();
+      await holder.exitCode;
+    }
+  });
+
+  for (final part in ['root', 'pgdata', 'lock']) {
+    test('Replaced $part is not reclaimed', () async {
+      final run = await reserve();
+      await run.release();
+      final path = switch (part) {
+        'root' => run.directory.path,
+        'pgdata' => p.join(run.directory.path, 'pgdata'),
+        _ => run.lockFile.path,
+      };
+      final replacement = Directory(p.join(checkout.path, 'replacement'))
+        ..createSync();
+      final sentinel = File(p.join(replacement.path, 'keep'))
+        ..writeAsStringSync('independent');
+      (part == 'lock' ? File(path) : Directory(path)).renameSync('$path-saved');
+      Link(path).createSync(part == 'lock' ? sentinel.path : replacement.path);
+      expect((await sweep(run.id)).retained, contains(run.id));
+      expect(sentinel.readAsStringSync(), 'independent');
+      expect(Link(path).existsSync(), isTrue);
+    });
+  }
+
+  test('Interrupted sweep resumes only the verified retired inode', () async {
+    final run = await reserve();
+    final childDir = Directory(p.join(run.directory.path, 'payload'))
+      ..createSync();
+    for (var index = 0; index < 3; index++) {
+      File(
+        p.join(childDir.path, '$index'),
+      ).writeAsStringSync('keep until retired');
+    }
+    await run.release();
+    final result = await Process.run('/usr/bin/python3', [
+      '-I',
+      '-B',
+      '-c',
+      '''
+import os, runpy
+native = runpy.run_path(os.sys.argv[1])
+base, run_id = os.sys.argv[2:4]
+for allowance in (0, 1):
+    with native['Catalog'](base) as catalog:
+        calls = 0
+        def budget():
+            global calls
+            calls += 1
+            return calls <= allowance
+        assert catalog.reclaim(run_id, budget) == 'retired; sweep budget expired'
+        assert os.path.isdir(f'{base}/.serverpod/demo/.retired-{run_id}')
+''',
+      helper.path,
+      checkout.path,
+      run.id,
+    ]);
+    expect(result.exitCode, 0, reason: '${result.stderr}');
+    expect(run.directory.existsSync(), isFalse);
+    final retired = Directory(
+      p.join(run.directory.parent.path, '.retired-${run.id}'),
+    );
+    expect(retired.existsSync(), isTrue);
+    expect((await sweep(run.id)).removed, contains(run.id));
+    expect(retired.existsSync(), isFalse);
+    expect(run.lockFile.existsSync(), isTrue);
+  });
+
+  test('Two active runs refuse a third without deletion', () async {
+    final first = await reserve();
+    final second = await reserve();
+    await expectLater(
+      reserve(),
+      throwsA(
+        isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          contains('two active'),
+        ),
+      ),
+    );
+    expect(first.directory.existsSync(), isTrue);
+    expect(second.directory.existsSync(), isTrue);
+    await first.release();
+    final third = await reserve();
+    expect(third.directory.path, isNot(first.directory.path));
+    expect(second.directory.existsSync(), isTrue);
+  });
+
+  test('Eight retained runs refuse allocation without deletion', () async {
+    for (var index = 0; index < 8; index++) {
+      final run = await reserve();
+      await run.release();
+      // Make each stopped root uncheckable for deletion, without adding a live writer.
+      final disk = Directory(p.join(run.directory.path, 'pgdata'));
+      disk.renameSync('${disk.path}-original');
+      Directory(disk.path).createSync();
+    }
+    await expectLater(
+      reserve(),
+      throwsA(
+        isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          contains('eight retained'),
+        ),
+      ),
+    );
+    expect(runs.map((run) => run.directory.existsSync()), everyElement(isTrue));
+  });
+}
