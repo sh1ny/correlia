@@ -1,0 +1,113 @@
+@Tags(['e2e'])
+library;
+
+import 'dart:async';
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
+import 'package:test/test.dart';
+
+void main() {
+  test(
+    'mise check verifies all eight delivered observations and releases its run',
+    () async {
+      final checkout = Directory.current.absolute;
+      final installedAsset = File(
+        p.join(checkout.path, 'web', 'app', 'assets', 'assets', 'config.json'),
+      );
+      final originalAsset = installedAsset.existsSync()
+          ? installedAsset.readAsBytesSync()
+          : null;
+      final files = Directory.systemTemp.createTempSync('demo-command-');
+      addTearDown(() => files.deleteSync(recursive: true));
+      final output = File(p.join(files.path, 'demo.log'));
+      final process = await Process.start(
+        '/bin/sh',
+        [
+          '-c',
+          r'log=$1; shift; exec "$@" </dev/null >"$log" 2>&1',
+          'sh',
+          output.path,
+          'mise',
+          'run',
+          'demo:enrichment',
+          '--check',
+        ],
+        workingDirectory: checkout.parent.path,
+      );
+      final int status;
+      try {
+        status = await process.exitCode.timeout(const Duration(minutes: 8));
+      } on TimeoutException {
+        process.kill(ProcessSignal.sigkill);
+        await process.exitCode;
+        rethrow;
+      }
+      final log = output.readAsStringSync();
+      expect(status, 0, reason: log);
+      expect(
+        log,
+        contains(
+          'Verified all eight delivered observations. The live console is clear.',
+        ),
+      );
+      final id = RegExp(
+        r'^Demo run ([a-f0-9]{12})$',
+        multiLine: true,
+      ).firstMatch(log)!.group(1)!;
+      expect(
+        Directory(p.join(checkout.path, '.serverpod', 'demo', id)).existsSync(),
+        isFalse,
+      );
+      expect(
+        File(
+          p.join(checkout.path, '.serverpod', 'demo-locks', '$id.lock'),
+        ).existsSync(),
+        isTrue,
+      );
+      expect(
+        installedAsset.existsSync() ? installedAsset.readAsBytesSync() : null,
+        originalAsset,
+        reason: 'the default console runtime asset belongs to the checkout',
+      );
+    },
+    timeout: const Timeout(Duration(minutes: 9)),
+  );
+  for (final (scenario, title) in [
+    ('startup-ctrl-c', 'foreground Ctrl-C during startup stops owned children'),
+    ('ready-ctrl-c', 'foreground Ctrl-C after Enter stops owned children'),
+    (
+      'fixed-collision',
+      'interactive fixed port collision does not touch the listener',
+    ),
+    (
+      'parent-killed',
+      'killed demo parent leaves a stopped server and broker for the next sweep',
+    ),
+    ('concurrent-checks', 'concurrent mise checks use independent stacks'),
+  ]) {
+    test(title, () async {
+      final files = Directory.systemTemp.createTempSync('demo-terminal-');
+      addTearDown(() => files.deleteSync(recursive: true));
+      final log = File(p.join(files.path, 'terminal.log'));
+      final process = await Process.start('/bin/sh', [
+        '-c',
+        r'log=$1; shift; exec "$@" </dev/null >"$log" 2>&1',
+        'sh',
+        log.path,
+        '/usr/bin/python3',
+        'test/support/enrichment_demo_process.py',
+        scenario,
+      ]);
+      final int status;
+      try {
+        status = await process.exitCode.timeout(const Duration(minutes: 9));
+      } on TimeoutException {
+        process.kill(ProcessSignal.sigkill);
+        await process.exitCode;
+        rethrow;
+      }
+      expect(status, 0, reason: log.readAsStringSync());
+    }, timeout: const Timeout(Duration(minutes: 10)));
+  }
+}

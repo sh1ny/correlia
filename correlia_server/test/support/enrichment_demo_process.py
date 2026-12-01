@@ -1,0 +1,235 @@
+"""Drive the public mise command on a real Linux foreground terminal."""
+
+import errno
+import os
+import pathlib
+import pty
+import re
+import runpy
+import select
+import signal
+import socket
+import sys
+import time
+
+
+HERE = pathlib.Path.cwd().absolute()
+CATALOG = HERE / '.serverpod' / 'demo'
+LOCKS = HERE / '.serverpod' / 'demo-locks'
+DEADLINE = 480
+PROMPT = 'then press Enter to send recoveries.'
+DONE = 'Verified all eight delivered observations. The live console is clear.'
+
+
+class Terminal:
+    def __init__(self, *, check=False):
+        self.end = time.monotonic() + DEADLINE
+        self.output = bytearray()
+        self.status = None
+        self.pid, self.tty = pty.fork()
+        if self.pid == 0:
+            os.chdir(HERE.parent)
+            argv = ['mise', 'run', 'demo:enrichment'] + (['--check'] if check else [])
+            os.execvp(argv[0], argv)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, _cause, _trace):
+        if exc_type is not None:
+            print(self.text[-8192:], file=sys.stderr)
+        if self.status is None:
+            # Our own direct child is still unreaped, so its PID cannot be reused.
+            os.kill(self.pid, signal.SIGKILL)
+            os.waitpid(self.pid, 0)
+        if self.tty is not None:
+            os.close(self.tty)
+
+    @property
+    def text(self):
+        return self.output.decode('utf-8', errors='replace').replace('\r', '')
+
+    def pump(self):
+        if time.monotonic() >= self.end:
+            raise AssertionError('demo did not reach the next process milestone')
+        if self.tty is not None and select.select([self.tty], [], [], 0.1)[0]:
+            try:
+                self.output.extend(os.read(self.tty, 65536))
+            except OSError as error:
+                if error.errno != errno.EIO:
+                    raise
+                os.close(self.tty)
+                self.tty = None
+            if len(self.output) > 1 << 20:
+                raise AssertionError('excessive demo terminal output')
+        if self.status is None:
+            pid, status = os.waitpid(self.pid, os.WNOHANG)
+            if pid:
+                self.status = os.waitstatus_to_exitcode(status)
+
+    def until(self, text):
+        while text not in self.text:
+            if self.status is not None and self.tty is None:
+                raise AssertionError(f'demo exited before {text!r}')
+            self.pump()
+
+    def join(self):
+        while self.status is None or self.tty is not None:
+            self.pump()
+        return self.status
+
+    def send(self, keys):
+        os.write(self.tty, keys)
+
+    @property
+    def run(self):
+        id = re.search(r'^Demo run ([a-f0-9]{12})$', self.text, re.M)[1]
+        return CATALOG / id
+
+    @property
+    def broker_port(self):
+        return int(re.search(r"Inspect JetStream: .*nats://127\.0\.0\.1:(\d+)", self.text)[1])
+
+
+def require_stopped(*ports):
+    for port in ports:
+        with socket.socket() as test:
+            test.settimeout(1)
+            assert test.connect_ex(('127.0.0.1', port)) != 0, f'port {port} still accepting'
+
+
+def lock_stays(root):
+    assert (LOCKS / (root.name + '.lock')).is_file()
+
+
+def released(terminal):
+    root = terminal.run
+    assert f'Released demo run {root.name}' in terminal.text
+    assert not root.exists()
+    lock_stays(root)
+
+
+def foreground(starting):
+    with Terminal() as terminal:
+        if starting:
+            terminal.until('Building the private broker, output plugin and console.')
+            assert terminal.run.is_dir()
+            started = terminal.run / 'attempts' / 'build-console.start'
+            while not started.is_file():
+                if terminal.status is not None:
+                    raise AssertionError('demo exited before starting the private console build')
+                terminal.pump()
+        else:
+            terminal.until(PROMPT)
+            terminal.send(b'\r')
+            terminal.until(DONE)
+        terminal.send(b'\x03')  # Terminal driver sends SIGINT to the foreground group.
+        # mise may return SIGINT's shell status even after the Dart child
+        # completed its full shutdown handler.
+        assert terminal.join() in (0, 130)
+        released(terminal)
+        if not starting:
+            require_stopped(8080, 8081, 8082, terminal.broker_port)
+
+
+def fixed_collision():
+    with socket.socket() as listener:
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        listener.bind(('127.0.0.1', 8082))
+        listener.listen()
+        with Terminal() as terminal:
+            assert terminal.join() != 0
+            assert 'The fixed demo port 8082 is already in use' in terminal.text
+            assert not select.select([listener], [], [], 0)[0]
+            released(terminal)
+            assert listener.getsockname()[1] == 8082
+
+
+def children(pid):
+    for task in pathlib.Path(f'/proc/{pid}/task').iterdir():
+        try:
+            yield from map(int, (task / 'children').read_text().split())
+        except FileNotFoundError:
+            continue
+
+
+def runner(root_pid):
+    todo = [root_pid]
+    seen = set()
+    found = []
+    while todo:
+        pid = todo.pop()
+        if pid in seen:
+            continue
+        seen.add(pid)
+        proc = pathlib.Path(f'/proc/{pid}')
+        try:
+            args = (proc / 'cmdline').read_bytes().split(b'\0')
+            stat = (proc / 'stat').read_bytes().rsplit(b')', 1)[1].split()[19]
+            if os.path.basename(args[0]) in (b'dart', b'dartvm') and b'tool/demo/enrichment_demo.dart' in args[1:]:
+                found.append((pid, stat))
+            todo.extend(children(pid))
+        except FileNotFoundError:
+            continue
+    assert len(found) == 1, 'expected exactly one Dart demo under the owned mise process'
+    return found[0]
+
+
+def parent_dies():
+    with Terminal() as terminal:
+        terminal.until(PROMPT)
+        root = terminal.run
+        port = terminal.broker_port
+        target, started = runner(terminal.pid)
+        signal_fd = os.pidfd_open(target)
+        try:
+            now = pathlib.Path(f'/proc/{target}/stat').read_bytes().rsplit(b')', 1)[1].split()[19]
+            assert now == started, 'runner identity changed before signal'
+            signal.pidfd_send_signal(signal_fd, signal.SIGKILL)
+        finally:
+            os.close(signal_fd)
+        assert terminal.join() != 0
+        native = runpy.run_path(str(HERE / 'tool' / 'demo' / 'demo_os.py'))
+        end = time.monotonic() + 60
+        while time.monotonic() < end:
+            with native['Catalog'](str(HERE)) as catalog:
+                report = catalog.sweep([root.name])
+            if root.name in report['removed']:
+                break
+            select.select([], [], [], 0.05)
+        else:
+            raise AssertionError(f'no clean recovery after parent death: {report}')
+        require_stopped(8080, 8081, 8082, port)
+        lock_stays(root)
+        assert not root.exists()
+
+
+def concurrent_checks():
+    with Terminal(check=True) as one, Terminal(check=True) as two:
+        while one.status is None or two.status is None:
+            if one.status is None:
+                one.pump()
+            if two.status is None:
+                two.pump()
+        assert one.join() == two.join() == 0
+        assert one.run != two.run
+        for terminal in (one, two):
+            assert DONE in terminal.text
+            released(terminal)
+            require_stopped(terminal.broker_port)
+
+
+if __name__ == '__main__':
+    scenario = sys.argv[1]
+    if scenario == 'startup-ctrl-c':
+        foreground(True)
+    elif scenario == 'ready-ctrl-c':
+        foreground(False)
+    elif scenario == 'fixed-collision':
+        fixed_collision()
+    elif scenario == 'parent-killed':
+        parent_dies()
+    elif scenario == 'concurrent-checks':
+        concurrent_checks()
+    else:
+        raise ValueError(f'unknown demo process scenario: {scenario}')

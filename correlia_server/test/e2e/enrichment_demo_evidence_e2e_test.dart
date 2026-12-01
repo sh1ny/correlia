@@ -1,0 +1,132 @@
+@Tags(['e2e'])
+library;
+
+import 'dart:async';
+import 'dart:io';
+
+import 'package:correlia_client/correlia_client.dart';
+import 'package:test/test.dart';
+
+import '../../tool/demo/evidence.dart';
+import '../support/child_server.dart';
+import '../support/output_process.dart';
+import '../support/queue_operator.dart';
+
+const _hangGuard = Duration(seconds: 45);
+
+void main() {
+  test('HTTP 204 alone does not release the reserved delivery', () async {
+    await withOutputProcess((db, env, receiver, children) async {
+      final gate = env['TEST_GATE_PATH']!;
+      final release = File(gate);
+      final acknowledged = Completer<void>();
+      var recovering = false;
+      final subscription = receiver.listen((request) async {
+        final accept = recovering;
+        await request.drain<void>();
+        request.response.statusCode = accept ? 204 : 422;
+        await request.response.close();
+        if (accept && !acknowledged.isCompleted) acknowledged.complete();
+      });
+      final operators = await operatorCredentials('$gate-creds');
+      final server = await ChildServer.startOnSharedCluster(
+        serverDir: Directory.current,
+        database: db,
+        vmArgs: const ['-Dcorrelia.testHooks=true'],
+        environment: {
+          ...env,
+          'CORRELIA_DEAD_LETTER_CREDENTIALS_FILE': operators.path,
+          'CORRELIA_TEST_RELAY_COMPLETION_GATE': gate,
+        },
+      );
+      children.add(server);
+      final client = operatorClient(server);
+      final dbConnection = await outputConnection(db);
+      final changes = StreamIterator(
+        dbConnection.channels.all.where(
+          (event) => event.channel == 'demo_delivery',
+        ),
+      );
+      final filter = QueueFailureFilter(
+        kind: QueueFailureKind.delivery,
+        scopeId: outputId,
+      );
+      Future<List<QueueFailure>> failures() async =>
+          (await client.deadLetter.list(filter, limit: 3)).failures;
+      Future<QueueOutputStatus> lane() async =>
+          (await client.deadLetter.status()).outputs.singleWhere(
+            (lane) => lane.outputId == outputId,
+          );
+      try {
+        await server.waitForReadyEvent();
+        await dbConnection.execute('''
+          CREATE FUNCTION demo_delivery_notify() RETURNS trigger AS \$\$
+            BEGIN
+              PERFORM pg_notify('demo_delivery', NEW.status);
+              RETURN NEW;
+            END
+          \$\$ LANGUAGE plpgsql
+        ''');
+        await dbConnection.execute('''
+          CREATE TRIGGER demo_delivery AFTER UPDATE OF status ON outbox
+          FOR EACH ROW EXECUTE FUNCTION demo_delivery_notify()
+        ''');
+        await dbConnection.execute('LISTEN demo_delivery');
+        var next = changes.moveNext();
+        Future<void> waitFor(String state) async {
+          while (await next.timeout(_hangGuard)) {
+            final matched = changes.current.payload == state;
+            next = changes.moveNext();
+            if (matched) return;
+          }
+          fail('outbox did not reach $state');
+        }
+
+        await postOutputAlert(server);
+        await waitFor('dead');
+        final dead = (await failures()).single;
+        recovering = true;
+        verifyDemoReplay(
+          'test delivery replay',
+          dead.occurrence,
+          await client.deadLetter.replay(
+            QueueFailureKind.delivery,
+            dead.occurrence,
+          ),
+        );
+        await acknowledged.future.timeout(_hangGuard);
+        await waitForFile(File('$gate.entered'));
+        final reserved = await lane();
+        expect(reserved.usedRows, 1);
+        expect(reserved.usedBytes, greaterThan(0));
+        expect(await demoDeliveryCommitted(reserved, failures), isFalse);
+        await release.writeAsString('release');
+        await waitFor('delivered');
+        expect(await demoDeliveryCommitted(await lane(), failures), isTrue);
+      } finally {
+        await release.writeAsString('release');
+        await changes.cancel();
+        await dbConnection.close();
+        client.close();
+        await subscription.cancel();
+      }
+    });
+  }, timeout: const Timeout(Duration(minutes: 4)));
+}
+
+Future<void> waitForFile(File file) async {
+  if (file.existsSync()) return;
+  final events = StreamIterator(file.parent.watch());
+  try {
+    var next = events.moveNext();
+    final clock = Stopwatch()..start();
+    while (!file.existsSync()) {
+      if (!await next.timeout(_hangGuard - clock.elapsed)) {
+        fail('Filesystem watch closed before the completion gate');
+      }
+      next = events.moveNext();
+    }
+  } finally {
+    await events.cancel();
+  }
+}
