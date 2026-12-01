@@ -574,8 +574,8 @@ def exec_target(argv, writers, *, guard=False):
     os.execvpe(argv[0], argv, os.environ)
 
 
-def guard_target(argv, logger, writers, attempts, name, token, server_state=None, *, managed=False):
-    gate = os.pipe() if server_state is not None else None
+def guard_target(argv, logger, writers, attempts, name, token, server_state=None, *, managed=False, nats=False):
+    gate = os.pipe() if server_state is not None or nats else None
     forwards_lease = managed or gate is not None
     command = os.fork()
     if command == 0:
@@ -606,9 +606,11 @@ def guard_target(argv, logger, writers, attempts, name, token, server_state=None
     if gate is not None:
         os.close(gate[0])
         with closed(gate[1]) as release:
-            launch = {**server_state, "attempt": token, "pid": command, "started": process_start_ticks(command)}
-            publish_record(attempts, f"{name}.start", launch)
-            print(json.dumps(launch), flush=True)
+            target = {"attempt": token, "pid": command, "started": process_start_ticks(command)}
+            if server_state is not None:
+                launch = {**server_state, **target}
+                publish_record(attempts, f"{name}.start", launch)
+            print(json.dumps(launch if launch is not None else target), flush=True)
             os.close(1)
             os.write(release, b"1")
     status = {}
@@ -629,7 +631,9 @@ def guard_target(argv, logger, writers, attempts, name, token, server_state=None
                 return 1
             result = status[command]
             if launch is None:
-                write_record(attempts, f"{name}.stop", {"attempt": token})
+                if not nats:
+                    write_record(attempts, f"{name}.stop", {"attempt": token})
+                # Only NATS itself can attest the broker stopped cleanly.
             elif first_stop is None and result >= 0:
                 publish_record(attempts, f"{name}.tree", launch)
             return (128 - result if result < 0 else result) or (1 if first_stop is not None else 0)
@@ -690,16 +694,14 @@ def launch(base, run_id, mode, name, lock_identity, root_identity, argv):
                 unproven = prove_stop(root, pg, server_state, server_only=True)
                 if unproven:
                     raise Unsafe(f"private database cannot be reused: {unproven} lacks shutdown proof")
-        if mode != "nats":
-            libc = ctypes.CDLL(None, use_errno=True)
-            if libc.prctl(36, 1, 0, 0, 0):  # PR_SET_CHILD_SUBREAPER
-                raise Unsafe("cannot own detached launch descendants")
+        libc = ctypes.CDLL(None, use_errno=True)
+        if libc.prctl(36, 1, 0, 0, 0):  # PR_SET_CHILD_SUBREAPER
+            raise Unsafe("cannot own detached launch descendants")
         if mode != "server":
             write_record(attempts, f"{name}.start", {"attempt": token})
         logger, writers = capture(root, name)
-        if mode != "nats":
-            return guard_target(argv, logger, writers, attempts, name, token, server_state, managed=mode == "managed")
-        exec_target(argv, writers)
+        return guard_target(argv, logger, writers, attempts, name, token, server_state,
+                            managed=mode == "managed", nats=mode == "nats")
     raise AssertionError("exec returned")
 
 

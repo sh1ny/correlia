@@ -165,7 +165,7 @@ final class DemoRun {
     DemoChild child,
     Iterable<int> ports,
   ) async {
-    final server = child.serverIdentity!;
+    final server = child.targetIdentity!;
     await child.exited.timeout(_startupLimit);
     final shim = await _Shim.start(_helper, [
       'server-stop',
@@ -220,8 +220,8 @@ final class DemoRun {
       environment: environment,
       timeout: startupTimeout,
     );
-    ({int pid, int started})? server;
-    if (mode == DemoLaunchMode.server) {
+    ({int pid, int started})? target;
+    if (mode == DemoLaunchMode.server || mode == DemoLaunchMode.nats) {
       try {
         final value = jsonDecode(
           await shim.nextLine(timeout: startupTimeout - clock.elapsed),
@@ -231,9 +231,9 @@ final class DemoRun {
           'started': final int started,
           'attempt': final String token,
         } when pid > 0 && started >= 0 && token == attemptToken(name)) {
-          server = (pid: pid, started: started);
+          target = (pid: pid, started: started);
         } else {
-          throw StateError('Invalid Correlia server process identity');
+          throw StateError('Invalid Correlia child process identity');
         }
       } catch (_) {
         await shim.stop(guarded: true);
@@ -245,8 +245,8 @@ final class DemoRun {
       shim,
       File(p.join(directory.path, '$name.out')),
       File(p.join(directory.path, '$name.log')),
-      server,
-      mode == DemoLaunchMode.server || mode == DemoLaunchMode.managed,
+      target,
+      mode != DemoLaunchMode.guard,
     );
   }
 }
@@ -257,18 +257,18 @@ final class DemoChild {
     this._shim,
     this.stdoutFile,
     this.stderrFile,
-    this.serverIdentity,
+    this.targetIdentity,
     this._forwardsLease,
   );
 
   final _Shim _shim;
   final bool _forwardsLease;
 
-  /// The server PID and Linux start ticks acknowledged before its `exec`.
-  final ({int pid, int started})? serverIdentity;
+  /// The managed server or broker PID and its Linux start ticks before `exec`.
+  final ({int pid, int started})? targetIdentity;
 
-  /// The target server PID, or the direct launcher PID for other launches.
-  int get pid => serverIdentity?.pid ?? _shim.process.pid;
+  /// The server or broker PID, or the launcher PID for other commands.
+  int get pid => targetIdentity?.pid ?? _shim.process.pid;
 
   /// The complete process exit code. A guard also reaps its own log drain.
   Future<int> get exited => _shim.exited;

@@ -278,7 +278,7 @@ final class _Demo {
       'received calls',
     );
     requireDemo(
-      _lane(await _queue.status(), demoWebhookOutput).usedRows,
+      demoOutputLane(await _queue.status(), demoWebhookOutput).usedRows,
       1,
       'delivery dead letter',
       'reserved rows',
@@ -347,48 +347,42 @@ final class _Demo {
     );
 
     _fixture.acceptDelivery = true;
-    verifyDemoReplay(
-      'delivery replay',
-      dead.occurrence,
-      await _queue.replay(QueueFailureKind.delivery, dead.occurrence),
-    );
-    await _poll('delivery replay commit', () async {
-      _fixture.checkRequests();
-      if (_fixture.deliveries.length != 2) return null;
-      final status = _lane(await _queue.status(), demoWebhookOutput);
-      return await demoDeliveryCommitted(
-            status,
-            () => _failures(deliveryFilter),
-          )
-          ? true
-          : null;
-    });
-    final [first, second] = _fixture.deliveries;
-    requireDemo(
-      (second.id, second.signature) == (first.id, first.signature),
-      true,
-      'delivery replay',
-      'unchanged headers',
-    );
-    requireDemo(
-      equalDemoBytes(first.bytes, second.bytes),
-      true,
-      'delivery replay',
-      'unchanged bytes',
-    );
-    final afterReplay = verifyDemoEvents(firing, await _retained());
-    for (final name in beforeReplay.keys) {
-      final before = beforeReplay[name]!;
-      final after = afterReplay[name]!;
-      requireDemo(
-        before.sequence == after.sequence && before.wire == after.wire,
-        true,
-        name,
-        'unchanged JetStream row',
-      );
-    }
-    stdout.writeln(
-      'Delivery replay $deliveryRef: committed; JetStream unchanged.',
+    await replayDemoDelivery(
+      _queue,
+      dead,
+      acknowledged: () {
+        _fixture.checkRequests();
+        return _fixture.deliveries.length == 2;
+      },
+      verifyRecovered: () async {
+        final [first, second] = _fixture.deliveries;
+        requireDemo(
+          (second.id, second.signature) == (first.id, first.signature),
+          true,
+          'delivery replay',
+          'unchanged headers',
+        );
+        requireDemo(
+          equalDemoBytes(first.bytes, second.bytes),
+          true,
+          'delivery replay',
+          'unchanged bytes',
+        );
+        final afterReplay = verifyDemoEvents(firing, await _retained());
+        for (final name in beforeReplay.keys) {
+          final before = beforeReplay[name]!;
+          final after = afterReplay[name]!;
+          requireDemo(
+            before.sequence == after.sequence && before.wire == after.wire,
+            true,
+            name,
+            'unchanged JetStream row',
+          );
+        }
+      },
+      report: stdout.writeln,
+      limit: _stageLimit,
+      checkCancelled: _cancel.check,
     );
     await _checkLive(firing);
     _table(firing);
@@ -515,8 +509,9 @@ final class _Demo {
       _cancel.active = null;
     }
     _nats = Uri.parse(line.substring('ready '.length));
+    final identity = broker.targetIdentity!;
     requireDemo(
-      LinuxProcess.capture(broker.pid).ownsListener(_nats.port),
+      LinuxProcess(identity.pid, identity.started).ownsListener(_nats.port),
       true,
       'JetStream',
       'owned listener',
@@ -595,16 +590,8 @@ final class _Demo {
     }
   }
 
-  Future<List<QueueFailure>> _failures(QueueFailureFilter filter) async {
-    final page = await _queue.list(filter, limit: 3);
-    requireDemo(
-      page.continuation,
-      null,
-      'dead letters',
-      'unexpected continuation',
-    );
-    return page.failures;
-  }
+  Future<List<QueueFailure>> _failures(QueueFailureFilter filter) =>
+      listDemoFailures(_queue, filter);
 
   Future<QueueFailure> _onlyFailure(
     QueueFailureFilter filter,
@@ -623,24 +610,13 @@ final class _Demo {
     await _poll<bool>('committed ingest and broker output', () async {
       _fixture.checkRequests();
       final status = await _queue.status();
-      final broker = _lane(status, demoNatsOutput);
+      final broker = demoOutputLane(status, demoNatsOutput);
       return status.pendingRows == 0 &&
               broker.usedRows == 0 &&
               broker.usedBytes == 0
           ? true
           : null;
     });
-  }
-
-  QueueOutputStatus _lane(QueueStatus status, String id) {
-    final lane = status.outputs.where((e) => e.outputId == id).singleOrNull;
-    requireDemo(
-      !status.outputsTruncated && lane != null,
-      true,
-      'queue status',
-      'scoped output lane',
-    );
-    return lane!;
   }
 
   Future<List<RetainedDemoEvent>> _retained() async {
@@ -753,23 +729,13 @@ final class _Demo {
     }
   }
 
-  Future<T> _poll<T>(String scenario, Future<T?> Function() check) async {
-    final clock = Stopwatch()..start();
-    while (clock.elapsed < _stageLimit) {
-      _cancel.check();
-      if (await check().timeout(_stageLimit - clock.elapsed)
-          case final T result) {
-        return result;
-      }
-      await Future<void>.delayed(const Duration(milliseconds: 25));
-    }
-    throw DemoEvidenceError(
-      scenario,
-      'deadline',
-      'committed expected result',
-      'expired',
-    );
-  }
+  Future<T> _poll<T>(String scenario, Future<T?> Function() check) =>
+      waitDemoEvidence(
+        scenario,
+        check,
+        limit: _stageLimit,
+        checkCancelled: _cancel.check,
+      );
 
   Future<DemoChild> _command(
     String name,

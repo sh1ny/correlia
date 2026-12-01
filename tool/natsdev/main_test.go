@@ -265,6 +265,15 @@ func TestServeCapsJetStreamAndRecordsOnlyStoppedBroker(t *testing.T) {
 }
 
 func TestServeEOFDuringJetStreamStartupJoinsBrokerBeforeReceipt(t *testing.T) {
+	qualifyEarlyBrokerStop(t, brokerReadyLimit)
+}
+
+func TestServeReadinessTimeoutReturnsFailureAfterProvedBrokerShutdown(t *testing.T) {
+	qualifyEarlyBrokerStop(t, 0)
+}
+
+func qualifyEarlyBrokerStop(t *testing.T, readyLimit time.Duration) {
+	t.Helper()
 	dir := t.TempDir()
 	stop := filepath.Join(dir, "attempt.stop")
 	s, err := server.NewServer(&server.Options{
@@ -287,7 +296,7 @@ func TestServeEOFDuringJetStreamStartupJoinsBrokerBeforeReceipt(t *testing.T) {
 	watchEOF(stdin, cancel)
 	var out bytes.Buffer
 	done := make(chan error, 1)
-	go func() { done <- serveBroker(lease, s, &out, stop, "run:broker") }()
+	go func() { done <- serveBroker(lease, s, &out, stop, "run:broker", readyLimit, brokerStopLimit) }()
 	guard := time.NewTimer(20 * time.Second)
 	defer guard.Stop()
 	select {
@@ -302,7 +311,11 @@ func TestServeEOFDuringJetStreamStartupJoinsBrokerBeforeReceipt(t *testing.T) {
 	close(block)
 	select {
 	case err := <-done:
-		must(t, err)
+		if readyLimit > 0 {
+			must(t, err)
+		} else if err == nil || !strings.Contains(err.Error(), "did not become ready") {
+			t.Fatalf("the readiness failure was lost after a clean stop: %v", err)
+		}
 	case <-guard.C:
 		t.Fatal("broker did not stop after EOF and startup completion")
 	}

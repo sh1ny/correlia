@@ -87,7 +87,7 @@ void main() {
         p.join(run.directory.path, 'pgdata', 'postmaster.pid'),
       );
       expect(postmaster.existsSync(), isFalse);
-      final identity = child.serverIdentity!;
+      final identity = child.targetIdentity!;
       final killed = await Process.run('/usr/bin/python3', [
         '-I',
         '-B',
@@ -362,32 +362,59 @@ finally:
     timeout: const Timeout(Duration(minutes: 3)),
   );
 
-  test(
-    'Missing, invalid and stale assets are rejected over the owned connection',
-    () async {
-      final bundle = Directory(p.join(run.directory.path, 'console'))
-        ..createSync();
-      File(p.join(bundle.path, 'index.html')).writeAsStringSync('demo');
-      final config = File(
-        p.join(bundle.path, 'assets', 'assets', 'config.json'),
-      )..createSync(recursive: true);
-      final ready = await server.startReady(
-        'asset',
-        ProcessRole.api,
-        consoleDirectory: bundle,
-        checkMode: true,
-      );
-      children.add(ready.child);
-      config.writeAsStringSync('not valid JSON');
-      await expectLater(ready.verifyConsoleAsset(), throwsStateError);
-      config.writeAsStringSync('{"apiUrl":"http://127.0.0.1:42/"}');
-      await expectLater(ready.verifyConsoleAsset(), throwsStateError);
-      config.deleteSync();
-      await expectLater(ready.verifyConsoleAsset(), throwsStateError);
-      expect(await ready.stop(), 0);
-    },
-    timeout: const Timeout(Duration(minutes: 2)),
-  );
+  for (final (kind, contents) in [
+    ('missing', null),
+    ('invalid', 'not valid JSON'),
+    ('stale', '{"apiUrl":"http://127.0.0.1:42/"}'),
+  ]) {
+    test(
+      'Readiness rejects a served asset that is $kind',
+      () async {
+        final bundle = Directory(p.join(run.directory.path, 'console'))
+          ..createSync();
+        File(p.join(bundle.path, 'index.html')).writeAsStringSync('demo');
+        final config = File(
+          p.join(bundle.path, 'assets', 'assets', 'config.json'),
+        )..createSync(recursive: true);
+        await expectLater(
+          server
+              .startReady(
+                'asset',
+                ProcessRole.api,
+                consoleDirectory: bundle,
+                checkMode: true,
+                beforeConsoleProbeForTest: () {
+                  if (contents == null) {
+                    config.deleteSync();
+                  } else {
+                    config.writeAsStringSync(contents);
+                  }
+                },
+              )
+              .then((session) {
+                children.add(session.child);
+                return session;
+              }),
+          throwsA(
+            isA<StateError>().having(
+              (error) => error.message,
+              'message',
+              startsWith('The served console asset'),
+            ),
+          ),
+        );
+        expect(record('asset-a1', 'stop').existsSync(), isTrue);
+        expect(record('asset-a1', 'tree').existsSync(), isTrue);
+        expect(
+          File(
+            p.join(run.directory.path, 'pgdata', 'postmaster.pid'),
+          ).existsSync(),
+          isFalse,
+        );
+      },
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
+  }
 
   test(
     'Private boot ignores checkout settings and inherited destinations',

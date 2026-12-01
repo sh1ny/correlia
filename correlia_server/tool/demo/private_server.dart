@@ -69,6 +69,7 @@ final class DemoServer {
     Directory? pluginDirectory,
     bool Function()? stopRequested,
     @visibleForTesting Future<DemoPorts> Function()? pickPortsForTest,
+    @visibleForTesting void Function()? beforeConsoleProbeForTest,
   }) async {
     final clock = Stopwatch()..start();
     final attempts = checkMode ? 3 : 1;
@@ -97,7 +98,7 @@ final class DemoServer {
         startupTimeout: _startupLimit - clock.elapsed,
         operatorCredentials: operatorCredentials,
       );
-      final identity = child.serverIdentity!;
+      final identity = child.targetIdentity!;
       final owner = LinuxProcess(identity.pid, identity.started);
       final session = DemoServerSession._(
         this,
@@ -108,7 +109,13 @@ final class DemoServer {
         _origin(ports.web),
       );
       try {
-        if (await _waitReady(session, ports, clock, stopRequested)) {
+        if (await _waitReady(
+          session,
+          ports,
+          clock,
+          stopRequested,
+          beforeConsoleProbeForTest,
+        )) {
           return session;
         }
       } on Object catch (error, stack) {
@@ -162,6 +169,7 @@ final class DemoServer {
     DemoPorts ports,
     Stopwatch clock,
     bool Function()? stopRequested,
+    void Function()? beforeConsoleProbe,
   ) async {
     bool ownsListeners() =>
         session.owner.ownsListener(ports.api) &&
@@ -184,7 +192,8 @@ final class DemoServer {
         }
         if (status == HttpStatus.ok && !session._exited) {
           if (stopRequested?.call() == true) throw const DemoStartCancelled();
-          await session.verifyConsoleAsset().timeout(
+          beforeConsoleProbe?.call();
+          await session._verifyConsoleAsset().timeout(
             _startupLimit - clock.elapsed,
           );
           if (stopRequested?.call() == true) throw const DemoStartCancelled();
@@ -363,7 +372,7 @@ final class DemoServerSession {
   late final Client rpc;
 
   /// Confirms the runtime asset served by the owned web process names this API.
-  Future<void> verifyConsoleAsset() async {
+  Future<void> _verifyConsoleAsset() async {
     final asset = await http.get(web.resolve(_consoleConfigPath));
     final Object? document;
     try {

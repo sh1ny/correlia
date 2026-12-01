@@ -28,14 +28,93 @@ final class DemoEvidenceError implements Exception {
   String toString() => '$scenario: $field expected $expected, got $actual';
 }
 
-/// One authoritative check after the receiver has reported the expected calls.
-Future<bool> demoDeliveryCommitted(
-  QueueOutputStatus lane,
-  Future<List<QueueFailure>> Function() remainingFailures,
-) async =>
-    lane.usedRows == 0 &&
-    lane.usedBytes == 0 &&
-    (await remainingFailures()).isEmpty;
+/// Lists one bounded, scoped page.
+Future<List<QueueFailure>> listDemoFailures(
+  EndpointDeadLetter queue,
+  QueueFailureFilter filter,
+) async {
+  final page = await queue.list(filter, limit: 3);
+  requireDemo(
+    page.continuation,
+    null,
+    'dead letters',
+    'unexpected continuation',
+  );
+  return page.failures;
+}
+
+/// Finds the named lane in a complete queue snapshot.
+QueueOutputStatus demoOutputLane(QueueStatus status, String id) {
+  final lane = status.outputs.where((e) => e.outputId == id).singleOrNull;
+  requireDemo(
+    !status.outputsTruncated && lane != null,
+    true,
+    'queue status',
+    'scoped output lane',
+  );
+  return lane!;
+}
+
+/// Waits for evidence without extending the stage deadline on a retry.
+Future<T> waitDemoEvidence<T>(
+  String scenario,
+  Future<T?> Function() check, {
+  required Duration limit,
+  void Function()? checkCancelled,
+}) async {
+  final clock = Stopwatch()..start();
+  while (clock.elapsed < limit) {
+    checkCancelled?.call();
+    if (await check().timeout(limit - clock.elapsed) case final T result) {
+      return result;
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 25));
+  }
+  throw DemoEvidenceError(
+    scenario,
+    'deadline',
+    'committed expected result',
+    'expired',
+  );
+}
+
+/// Replays the listed delivery and reports recovery only after the commit and
+/// the caller's independent checks of its recovered output.
+Future<void> replayDemoDelivery(
+  EndpointDeadLetter queue,
+  QueueFailure dead, {
+  required bool Function() acknowledged,
+  required Future<void> Function() verifyRecovered,
+  required void Function(String) report,
+  required Duration limit,
+  void Function()? checkCancelled,
+}) async {
+  verifyDemoReplay(
+    'delivery replay',
+    dead.occurrence,
+    await queue.replay(QueueFailureKind.delivery, dead.occurrence),
+  );
+  final filter = QueueFailureFilter(
+    kind: QueueFailureKind.delivery,
+    scopeId: dead.scopeId,
+  );
+  await waitDemoEvidence<bool>(
+    'delivery replay commit',
+    () async {
+      if (!acknowledged()) return null;
+      final lane = demoOutputLane(await queue.status(), dead.scopeId);
+      if (lane.usedRows != 0 || lane.usedBytes != 0) return null;
+      return (await listDemoFailures(queue, filter)).isEmpty ? true : null;
+    },
+    limit: limit,
+    checkCancelled: checkCancelled,
+  );
+  await verifyRecovered();
+  checkCancelled?.call();
+  report(
+    'Delivery replay ${dead.scopeId} #${dead.occurrence}: committed; JetStream unchanged.',
+  );
+}
 
 /// Parses the simulator result without exposing its output on malformed JSON.
 RuleSimulationResult parseDemoSimulation(String scenario, String output) {

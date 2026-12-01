@@ -38,6 +38,44 @@ void main() {
     checkout.deleteSync(recursive: true);
   });
 
+  test(
+    'Broker exit joins its log reader without inventing a stop receipt',
+    () async {
+      final run = await reserve();
+      final child = await run.launch(
+        'broker',
+        DemoLaunchMode.nats,
+        '/usr/bin/python3',
+        [
+          '-I',
+          '-B',
+          '-c',
+          '''
+import sys
+print("broker entered", flush=True)
+sys.stdin.buffer.read()
+sys.stdout.write("x" * (128 << 10) + "\\nfinal broker line\\n")
+''',
+        ],
+      );
+      addTearDown(child.stop);
+      await child.waitForLine(RegExp(r'^broker entered$'));
+      await child.closeInput();
+      expect(await child.exited, 0);
+      expect(
+        child.stdoutFile.readAsStringSync(),
+        endsWith('\nfinal broker line\n'),
+      );
+      expect(run.receipt('broker').existsSync(), isFalse);
+      await run.release();
+      expect(
+        (await sweep(run.id)).retained[run.id],
+        contains('no clean shutdown proof'),
+      );
+    },
+    timeout: _guard,
+  );
+
   test('Parent EOF reaps owned helper commands and descendants', () async {
     final run = await reserve();
     final child = await run.launch(

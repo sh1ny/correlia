@@ -16,6 +16,10 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 )
 
+// Leave time for the guard to finish draining logs within its 30s EOF grace.
+const brokerReadyLimit = 10 * time.Second
+const brokerStopLimit = 15 * time.Second
+
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "consume" {
 		os.Exit(consume(os.Args[2:], os.Stdout, os.Stderr))
@@ -81,36 +85,61 @@ func serve(args []string) error {
 		return fmt.Errorf("NATS startup: %w", err)
 	}
 	s.ConfigureLogger()
-	return serveBroker(lease, s, os.Stdout, *stopFile, *attempt)
+	return serveBroker(lease, s, os.Stdout, *stopFile, *attempt, brokerReadyLimit, brokerStopLimit)
 }
 
-func serveBroker(lease context.Context, s *server.Server, stdout io.Writer, stopFile, attempt string) (result error) {
+func serveBroker(lease context.Context, s *server.Server, stdout io.Writer, stopFile, attempt string, readyLimit, stopLimit time.Duration) error {
+	readyDeadline := time.Now().Add(readyLimit)
 	started := make(chan struct{})
 	go func() {
 		defer close(started)
 		s.Start()
 	}()
-	// EOF is recorded immediately, but Shutdown must not race the startup
-	// and recovery work that precedes accepting connections.
-	if !s.ReadyForConnections(10 * time.Second) {
-		return errors.New("NATS startup: server did not become ready; see nats.log")
+	// Do not race Shutdown with JetStream recovery, even when EOF is already
+	// pending. A missed readiness deadline still gets an orderly stop budget.
+	ready := brokerReadyBefore(s, readyDeadline)
+	var result error
+	if ready {
+		writeErr := writeUntil(lease, func() error {
+			_, err := fmt.Fprintf(stdout, "ready %s\n", s.ClientURL())
+			return err
+		})
+		if writeErr != nil && lease.Err() == nil {
+			result = writeErr
+		} else {
+			<-lease.Done()
+		}
+	} else {
+		result = errors.New("NATS startup: server did not become ready; see nats.log")
 	}
-	defer func() {
+
+	stopDeadline := time.Now().Add(stopLimit)
+	if !ready && !brokerReadyBefore(s, stopDeadline) {
+		return errors.Join(result, errors.New("NATS shutdown: startup did not reach a safe stop boundary"))
+	}
+	stopped := make(chan struct{})
+	go func() {
 		s.Shutdown()
 		s.WaitForShutdown()
 		<-started
-		if result == nil && stopFile != "" {
-			result = writeReceipt(stopFile, attempt)
-		}
+		close(stopped)
 	}()
-	if err := writeUntil(lease, func() error {
-		_, err := fmt.Fprintf(stdout, "ready %s\n", s.ClientURL())
-		return err
-	}); err != nil && lease.Err() == nil {
-		return err
+	ctx, cancel := context.WithDeadline(context.Background(), stopDeadline)
+	defer cancel()
+	select {
+	case <-ctx.Done():
+		return errors.Join(result, errors.New("NATS shutdown: broker did not stop in time"))
+	case <-stopped:
+		if stopFile != "" {
+			result = errors.Join(result, writeReceipt(stopFile, attempt))
+		}
+		return result
 	}
-	<-lease.Done()
-	return nil
+}
+
+func brokerReadyBefore(s *server.Server, deadline time.Time) bool {
+	left := time.Until(deadline)
+	return left > 0 && s.ReadyForConnections(left)
 }
 
 func watchEOF(input io.Reader, cancel context.CancelFunc) {
