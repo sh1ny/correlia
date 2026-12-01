@@ -122,6 +122,7 @@ run = [
   "dart run tool/bin/tool.dart test",
   "cd tool && dart test",
   "cd correlia_icinga2_notify && dart test -P fast",
+  "go -C tool/natsdev test ./...",
   "cd correlia_flutter && flutter test --no-pub",
 ]
 depends = ["setup", "proto:setup"]

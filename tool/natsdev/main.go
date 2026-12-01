@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -16,6 +17,9 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "consume" {
+		os.Exit(consume(os.Args[2:], os.Stdout, os.Stderr))
+	}
 	if err := run(os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -24,7 +28,7 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: natsdev serve|stream|sub")
+		return errors.New("usage: natsdev serve|stream|sub|consume")
 	}
 	switch args[0] {
 	case "serve":
@@ -38,18 +42,26 @@ func run(args []string) error {
 	}
 }
 
-func serve(args []string) error {
+func serve(args []string) (result error) {
 	flags := flag.NewFlagSet("serve", flag.ContinueOnError)
 	port := flags.Int("port", 0, "loopback port (0 selects a free port)")
 	store := flags.String("store", "", "private JetStream storage directory")
 	token := flags.String("token", "", "test-server authentication token")
 	maxPayload := flags.Int("max-payload", 0, "test-server payload limit (0 uses the server default)")
+	maxStore := flags.Int64("max-store", 1<<30, "maximum JetStream file storage in bytes")
+	stopFile := flags.String("shutdown-receipt", "", "private demo receipt path")
+	attempt := flags.String("attempt-token", "", "private demo attempt token")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	if flags.NArg() != 0 || *store == "" || *port < 0 || *port > 65535 || *maxPayload < 0 || int64(*maxPayload) > 1<<31-1 {
-		return errors.New("serve requires --store, a valid --port and a valid --max-payload")
+	if flags.NArg() != 0 || *store == "" || *port < 0 || *port > 65535 ||
+		*maxPayload < 0 || int64(*maxPayload) > 1<<31-1 || *maxStore <= 0 ||
+		(*stopFile == "") != (*attempt == "") {
+		return errors.New("serve requires --store, valid limits, and both or neither demo receipt options")
 	}
+	lease, release := context.WithCancel(context.Background())
+	defer release()
+	watchStdin(release)
 	if err := os.MkdirAll(*store, 0700); err != nil {
 		return fmt.Errorf("NATS storage: %w", err)
 	}
@@ -61,7 +73,7 @@ func serve(args []string) error {
 		Host: "127.0.0.1", Port: listenPort, JetStream: true,
 		LogSizeLimit: 1 << 20, LogMaxFiles: 2,
 		StoreDir: *store, LogFile: filepath.Join(*store, "nats.log"),
-		JetStreamMaxMemory: 64 << 20, JetStreamMaxStore: 1 << 30,
+		JetStreamMaxMemory: 64 << 20, JetStreamMaxStore: *maxStore,
 		Authorization: *token, MaxPayload: int32(*maxPayload),
 	})
 	if err != nil {
@@ -69,16 +81,56 @@ func serve(args []string) error {
 	}
 	s.ConfigureLogger()
 	go s.Start()
-	if !s.ReadyForConnections(10 * time.Second) {
+	ready := make(chan bool, 1)
+	go func() { ready <- s.ReadyForConnections(10 * time.Second) }()
+	defer func() {
 		s.Shutdown()
 		s.WaitForShutdown()
-		return errors.New("NATS startup: server did not become ready; see nats.log")
+		if result == nil && *stopFile != "" {
+			result = writeReceipt(*stopFile, *attempt)
+		}
+	}()
+	select {
+	case <-lease.Done():
+	case ok := <-ready:
+		if !ok && lease.Err() == nil {
+			return errors.New("NATS startup: server did not become ready; see nats.log")
+		}
+		if err := writeUntil(lease, func() error {
+			_, err := fmt.Printf("ready %s\n", s.ClientURL())
+			return err
+		}); err != nil && lease.Err() == nil {
+			return err
+		}
+		<-lease.Done()
 	}
-	fmt.Printf("ready %s\n", s.ClientURL())
-	_, _ = io.Copy(io.Discard, os.Stdin)
-	s.Shutdown()
-	s.WaitForShutdown()
 	return nil
+}
+
+func watchStdin(cancel context.CancelFunc) {
+	go func() {
+		_, _ = io.Copy(io.Discard, os.Stdin)
+		cancel()
+	}()
+}
+
+func writeReceipt(path, attempt string) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".nats-stop-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	err = json.NewEncoder(f).Encode(map[string]string{"attempt": attempt})
+	if err == nil {
+		err = f.Sync()
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
 }
 
 func connect(args []string, name string) (*nats.Conn, *flag.FlagSet, error) {
@@ -98,7 +150,29 @@ func connect(args []string, name string) (*nats.Conn, *flag.FlagSet, error) {
 }
 
 func stream(args []string) error {
-	nc, _, err := connect(args, "stream")
+	flags := flag.NewFlagSet("stream", flag.ContinueOnError)
+	url := flags.String("url", "", "NATS server URL")
+	managed := flags.Bool("exit-on-stdin-close", false, "cancel setup when stdin closes")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if *url == "" || flags.NArg() != 0 {
+		return errors.New("stream requires --url")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if *managed {
+		watchStdin(cancel)
+	}
+	err := setupStream(ctx, *url)
+	if *managed && errors.Is(ctx.Err(), context.Canceled) {
+		return nil
+	}
+	return err
+}
+
+func setupStream(ctx context.Context, url string) error {
+	nc, err := connectWithin(ctx, url)
 	if err != nil {
 		return err
 	}
@@ -107,17 +181,17 @@ func stream(args []string) error {
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
 	_, err = js.CreateOrUpdateStream(ctx, jetstream.StreamConfig{
-		Name: "CORRELIA_EVENTS", Subjects: []string{"correlia.v1.ev.>"},
+		Name: eventStream, Subjects: []string{"correlia.v1.ev.>"},
 		Duplicates: 10 * time.Minute,
 	})
 	if err != nil {
 		return fmt.Errorf("create stream: %w", err)
 	}
-	fmt.Println("stream CORRELIA_EVENTS")
-	return nil
+	return writeUntil(ctx, func() error {
+		_, err := fmt.Println("stream " + eventStream)
+		return err
+	})
 }
 
 func sub(args []string) error {

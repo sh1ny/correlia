@@ -25,16 +25,16 @@
 | Private demo Serverpod settings | Conflicting checkout settings | `correlia_server/test/e2e/enrichment_demo_server_test.dart` | Private boot ignores checkout settings and inherited destinations | red |
 | Private demo Serverpod settings | Foreign web listener before bind | `correlia_server/test/e2e/enrichment_demo_server_test.dart` | Foreign web listener receives no HTTP | red |
 | Private demo Serverpod settings | Listener changes after the ownership check | `correlia_server/test/e2e/enrichment_demo_server_test.dart` | Takeover after the listener check or on reconnect receives no HTTP | red |
-| Ordered JetStream inspection | Start consuming after publication | `tool/natsdev/main_test.go` | `TestConsumePublishedBeforeStart` | red |
-| Ordered JetStream inspection | Requested count is not available | `tool/natsdev/main_test.go` | `TestConsumeCountShortfall` | red |
-| Ordered JetStream inspection | Consume without a count | `tool/natsdev/main_test.go` | `TestConsumeSnapshotExcludesLaterPublishes` | red |
-| Ordered JetStream inspection | The captured snapshot has earlier deletions | `tool/natsdev/main_test.go` | `TestConsumeSnapshotWithInteriorAndTailGaps` | red |
-| Ordered JetStream inspection | A captured message is lost or later publication arrives | `tool/natsdev/main_test.go` | `TestConsumeDeletedSnapshotRowCannotBeReplaced` | red |
-| Ordered JetStream inspection | Retained snapshot is empty | `tool/natsdev/main_test.go` | `TestConsumeEmptySnapshot` | red |
-| Ordered JetStream inspection | Output blocks past the consume deadline | `tool/natsdev/main_test.go` | `TestConsumeExitsWithBothOutputPipesFull` | red |
-| Managed NATS stream setup | One-shot stream setup without a parent pipe | `tool/natsdev/main_test.go` | `TestStreamWithoutFlagIgnoresEOF` | red |
-| Managed NATS stream setup | Parent closes stdin during stream setup | `tool/natsdev/main_test.go` | `TestManagedStreamEOFDuringConnectAndSetup` | red |
-| Managed NATS stream setup | Managed setup completes with parent alive | `tool/natsdev/main_test.go` | `TestManagedStreamCompletesWithStdinOpen` | red |
+| Ordered JetStream inspection | Start consuming after publication | `tool/natsdev/main_test.go` | `TestConsumePublishedBeforeStart` | green |
+| Ordered JetStream inspection | Requested count is not available | `tool/natsdev/main_test.go` | `TestConsumeCountShortfall` | green |
+| Ordered JetStream inspection | Consume without a count | `tool/natsdev/main_test.go` | `TestConsumeSnapshotExcludesLaterPublishes` | green |
+| Ordered JetStream inspection | The captured snapshot has earlier deletions | `tool/natsdev/main_test.go` | `TestConsumeSnapshotWithInteriorAndTailGaps` | green |
+| Ordered JetStream inspection | A captured message is lost or later publication arrives | `tool/natsdev/main_test.go` | `TestConsumeDeletedSnapshotRowCannotBeReplaced` | green |
+| Ordered JetStream inspection | Retained snapshot is empty | `tool/natsdev/main_test.go` | `TestConsumeEmptySnapshot` | green |
+| Ordered JetStream inspection | Output blocks past the consume deadline | `tool/natsdev/main_test.go` | `TestConsumeExitsWithBothOutputPipesFull` | green |
+| Managed NATS stream setup | One-shot stream setup without a parent pipe | `tool/natsdev/main_test.go` | `TestUnmanagedStreamCompletesAfterStdinEOF` | green |
+| Managed NATS stream setup | Parent closes stdin during stream setup | `tool/natsdev/main_test.go` | `TestManagedStreamEOFClosesStalledNegotiation`; `TestManagedStreamEOFClosesPendingRequest` | green |
+| Managed NATS stream setup | Managed setup completes with parent alive | `tool/natsdev/main_test.go` | `TestManagedStreamCompletesWithStdinOpen` | green |
 | Demo run ownership and shutdown | Completed run releases its resources | `correlia_server/test/e2e/enrichment_demo_e2e_test.dart` | mise check verifies all eight delivered observations | red |
 | Demo run ownership and shutdown | Foreground Ctrl-C while starting or ready | `correlia_server/test/e2e/enrichment_demo_e2e_test.dart` | mise foreground interruption during startup or after Enter stops owned children | red |
 | Demo run ownership and shutdown | Demo parent is killed | `correlia_server/test/e2e/enrichment_demo_e2e_test.dart` | Killed demo parent leaves a stopped server and broker for the next sweep | red |
@@ -71,9 +71,9 @@
 
 ## 4. Ordered JetStream CLI and managed setup
 
-- [ ] 4.1 Verify A6 with the pinned broker and client using real connections: ordered start/reset, interior and tail deletion before capture, loss after capture, publish after capture, negotiation stalled until cancel. Verify no count replacement or lost deadline.
-- [ ] 4.2 Write failing `main_test.go` cases for consume snapshot/explicit-count and setup EOF, including no-flag and pipe-open compatibility, and both command output pipes stalled. Preserve the existing `sub` behavior and verify bounded diagnostics and private JetStream storage.
-- [ ] 4.3 Implement ordered consume, stream/serve EOF behavior and the demo broker limit. Check C5 at the ordered inspection spec. Run `mise exec -- go -C tool/natsdev test ./...` and include it in `mise run check`; turn the NATS rows green after the real-broker cases pass.
+- [x] 4.1 Verify A6 with the pinned broker and client using real connections: ordered start/reset, interior and tail deletion before capture, loss after capture, publish after capture, negotiation stalled until cancel. Verify no count replacement or lost deadline.
+- [x] 4.2 Write failing `main_test.go` cases for consume snapshot/explicit-count and setup EOF, including no-flag and pipe-open compatibility, and both command output pipes stalled. Preserve the existing `sub` behavior and verify bounded diagnostics and private JetStream storage.
+- [x] 4.3 Implement ordered consume, stream/serve EOF behavior and the demo broker limit. Check C5 at the ordered inspection spec. Run `mise exec -- go -C tool/natsdev test ./...` and include it in `mise run check`; turn the NATS rows green after the real-broker cases pass.
 
 ## 5. Demo command and evidence
 
