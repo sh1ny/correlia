@@ -1,0 +1,94 @@
+# Enrichment demo tasks
+
+## Test map
+
+| Requirement | Scenario | Test file or owner task | Test name | State |
+|---|---|---|---|---|
+| Opt-in shutdown when stdin closes | Parent closes stdin after readiness | `correlia_server/test/e2e/shutdown_e2e_test.dart` | EOF stops a ready embedded server and its postmaster | red |
+| Opt-in shutdown when stdin closes | Parent closes stdin during startup | `correlia_server/test/e2e/shutdown_e2e_test.dart` | EOF acknowledgement precedes release of the port or subsystem gate | red |
+| Opt-in shutdown when stdin closes | Ordinary process starts without stdin | `correlia_server/test/e2e/shutdown_e2e_test.dart` | Closed stdin does not stop a server without opt-in | red |
+| Simulated enrichment run | Four webhook variants reach JetStream | `correlia_server/test/e2e/enrichment_demo_e2e_test.dart` | mise check verifies all eight delivered observations | red |
+| Simulated enrichment run | Delivered evidence differs | `correlia_server/test/unit/tool/enrichment_demo_evidence_test.dart` | Missing, unexpected, duplicate and malformed rows fail the demo | red |
+| Enrichment and simulator evidence | Matcher and instant-query results agree with the demo table | `correlia_server/test/e2e/enrichment_demo_e2e_test.dart` | mise check verifies all eight delivered observations | red |
+| Enrichment and simulator evidence | An instant query sends the wrong observation time | `correlia_server/test/unit/tool/enrichment_demo_evidence_test.dart` | Query and retained event agreeing on the wrong receipt still fail | red |
+| Enrichment and simulator evidence | A capture exceeds the canonical label bound | `correlia_server/test/e2e/enrichment_demo_e2e_test.dart` | mise check verifies all eight delivered observations | red |
+| Enrichment and simulator evidence | The simulator disagrees or fails | `correlia_server/test/unit/tool/enrichment_demo_evidence_test.dart` | Simulator exit, malformed JSON and wrong traces fail the demo | red |
+| Queue recovery evidence | Replays reach their intended destinations | `correlia_server/test/e2e/enrichment_demo_e2e_test.dart` | mise check verifies all eight delivered observations | red |
+| Queue recovery evidence | New work meets queue pressure | `correlia_server/test/e2e/enrichment_demo_e2e_test.dart` | mise check verifies all eight delivered observations | red |
+| Queue recovery evidence | Replay is refused or does not match the listed failure | `correlia_server/test/unit/tool/enrichment_demo_evidence_test.dart` | Refused and mismatched replays cannot pass | red |
+| Queue recovery evidence | Destination accepts before delivery recovery commits | `correlia_server/test/e2e/enrichment_demo_evidence_e2e_test.dart` | HTTP 204 alone does not release the reserved delivery | red |
+| Interactive console check | Firing rows clear without a reload | Owner task 6.5 | Inspect the live bundle before and after sending recoveries | user |
+| Interactive console check | A check-mode port is stolen | `correlia_server/test/e2e/enrichment_demo_server_test.dart`; `correlia_server/tool/demo/test/browser_enrichment_demo_test.dart` | Lost API port uses the final asset and never contacts the thief; Real Flutter app uses the successful API after retry on the same origin | red |
+| Interactive console check | Served asset does not identify the owned API | `correlia_server/test/e2e/enrichment_demo_server_test.dart` | Missing, invalid and stale assets fail before offering the URL | red |
+| Interactive console check | An interactive fixed port is occupied | `correlia_server/test/e2e/enrichment_demo_e2e_test.dart` | Interactive fixed port collision fails without touching the listener | red |
+| Interactive console check | Serve a run-owned console in development only | `correlia_server/test/unit/console_subsystem_test.dart`; `correlia_server/test/e2e/enrichment_demo_e2e_test.dart` | Demo bundle is accepted only in development; mise check verifies all eight delivered observations | red |
+| Private demo Serverpod settings | Conflicting checkout settings | `correlia_server/test/e2e/enrichment_demo_server_test.dart` | Private boot ignores checkout settings and inherited destinations | red |
+| Private demo Serverpod settings | Foreign web listener before bind | `correlia_server/test/e2e/enrichment_demo_server_test.dart` | Foreign web listener receives no HTTP | red |
+| Private demo Serverpod settings | Listener changes after the ownership check | `correlia_server/test/e2e/enrichment_demo_server_test.dart` | Takeover after the listener check or on reconnect receives no HTTP | red |
+| Ordered JetStream inspection | Start consuming after publication | `tool/natsdev/main_test.go` | `TestConsumePublishedBeforeStart` | red |
+| Ordered JetStream inspection | Requested count is not available | `tool/natsdev/main_test.go` | `TestConsumeCountShortfall` | red |
+| Ordered JetStream inspection | Consume without a count | `tool/natsdev/main_test.go` | `TestConsumeSnapshotExcludesLaterPublishes` | red |
+| Ordered JetStream inspection | The captured snapshot has earlier deletions | `tool/natsdev/main_test.go` | `TestConsumeSnapshotWithInteriorAndTailGaps` | red |
+| Ordered JetStream inspection | A captured message is lost or later publication arrives | `tool/natsdev/main_test.go` | `TestConsumeDeletedSnapshotRowCannotBeReplaced` | red |
+| Ordered JetStream inspection | Retained snapshot is empty | `tool/natsdev/main_test.go` | `TestConsumeEmptySnapshot` | red |
+| Ordered JetStream inspection | Output blocks past the consume deadline | `tool/natsdev/main_test.go` | `TestConsumeExitsWithBothOutputPipesFull` | red |
+| Managed NATS stream setup | One-shot stream setup without a parent pipe | `tool/natsdev/main_test.go` | `TestStreamWithoutFlagIgnoresEOF` | red |
+| Managed NATS stream setup | Parent closes stdin during stream setup | `tool/natsdev/main_test.go` | `TestManagedStreamEOFDuringConnectAndSetup` | red |
+| Managed NATS stream setup | Managed setup completes with parent alive | `tool/natsdev/main_test.go` | `TestManagedStreamCompletesWithStdinOpen` | red |
+| Demo run ownership and shutdown | Completed run releases its resources | `correlia_server/test/e2e/enrichment_demo_e2e_test.dart` | mise check verifies all eight delivered observations | red |
+| Demo run ownership and shutdown | Foreground Ctrl-C while starting or ready | `correlia_server/test/e2e/enrichment_demo_e2e_test.dart` | mise foreground interruption during startup or after Enter stops owned children | red |
+| Demo run ownership and shutdown | Demo parent is killed | `correlia_server/test/e2e/enrichment_demo_e2e_test.dart` | Killed demo parent leaves a stopped server and broker for the next sweep | red |
+| Demo run ownership and shutdown | Demo parent dies during a build or one-shot command | `correlia_server/test/e2e/demo_run_process_test.dart` | Parent EOF reaps owned helper commands and descendants | red |
+| Demo run ownership and shutdown | A descendant exits before escalation | `correlia_server/test/e2e/demo_run_process_test.dart` | Exited adopted child cannot make the guard signal another process | red |
+| Demo run ownership and shutdown | Sweeping races with a live postmaster or delayed child | `correlia_server/test/e2e/demo_run_process_test.dart` | Live postmaster is kept and delayed launch into a swept root refuses | red |
+| Demo run ownership and shutdown | Launch started without a clean shutdown receipt | `correlia_server/test/e2e/enrichment_demo_server_test.dart` | Missing, stale or failed shutdown proof keeps the private cluster | red |
+| Demo run ownership and shutdown | Run path or lock is substituted | `correlia_server/test/e2e/demo_run_process_test.dart` | Replaced lock, root or pgdata is not reclaimed | red |
+| Demo run ownership and shutdown | Sweep is interrupted after retirement | `correlia_server/test/e2e/demo_run_process_test.dart` | Interrupted sweep resumes only the verified retired inode | red |
+| Bounded demo resource use | A second check runs independently | `correlia_server/test/e2e/enrichment_demo_e2e_test.dart` | Concurrent mise checks use independent stacks | red |
+| Bounded demo resource use | The active or retained limit is reached | `correlia_server/test/e2e/demo_run_process_test.dart` | Two active or eight retained runs refuse allocation without deletion | red |
+
+## 1. Server EOF and console selection
+
+- [ ] 1.1 Write failing role-runtime and real-child EOF tests for ready and startup paths: block both port and subsystem start, observe the latch acknowledgement before releasing each gate, then check no later start or ready event and reverse single-stop order. Include failure of the in-flight start after EOF, and a closed-stdin process without opt-in. Confirm new assertions fail on the old behavior.
+- [ ] 1.2 Implement one EOF latch and one ordered shutdown owner. Apply the opt-in across modes without broadening the test-only gates, and preserve the original startup error if startup fails. Add C7 to the `run` doc comment. Run `role_runtime_test.dart`, `test_mode_switches_test.dart`, `shutdown_e2e_test.dart` and the existing signal and start-failure cases; turn the three EOF rows green only after the real-child tests pass.
+- [ ] 1.3 Add and run failing console selection tests in `console_subsystem_test.dart`. Add the development-only directory setting without changing other modes, then rerun the console selection and server role tests. Keep the checkout-bundle part of the scenario red until the real demo passes.
+
+## 2. Run locks and process ownership
+
+- [ ] 2.1 Verify A1 before depending on the launch wrapper: run a focused real Linux process test for `setsid` PID/session, inherited shared lock through `exec`, and EOF while the parent stdio is unavailable.
+- [ ] 2.2 Verify A4 before wiring any build or CLI stage: run a focused test of the launch handshake, pidfd capability, and subreaper with a detached descendant and the exit-before-escalation barrier. Confirm exact stop/reap observations or stop on a disproved assumption.
+- [ ] 2.3 Write failing ownership tests for late child, live postmaster, path substitution, interrupted retirement, and the two-active/eight-retained limits. Assert both process exit codes and absence of writes on refused launch, and leave independent processes and data intact.
+- [ ] 2.4 Implement the private catalog and run locks, checked directory identities, retirement/reclamation, bounded allocation and guard ownership. Record C8 on `DemoRun` and check C2 at its spec destination. Run `demo_run_process_test.dart`, including helper EOF, detached descendants and every reclamation case; update those rows once green.
+
+## 3. Private Serverpod and connected HTTP
+
+- [ ] 3.1 Verify A2 and A7 with the real child before enabling reuse or fixture sends. Check awaited clean stop, cancel during start and partial bind failure against the exact postmaster and socket. Boot a new private cluster with checkout/env decoys, verify private credentials, migrations, data directory and Unix-only socket.
+- [ ] 3.2 Verify A5 with a real socket and generated RPC before wiring the verifier: prove an owned IPv4 or IPv4-mapped accept is the socket used on the wire, and exercise delayed accept, close, reconnect and redirect with no HTTP to a foreign listener.
+- [ ] 3.3 Add failing real-process checks for the port retry (fast and stalling decoys), wrong asset, foreign web bind, replacement between listener check and connect, and wrong or absent shutdown proof. Include takeover on reconnect, a redirect and bounded header/body reads. Verify C1 and C9 at their spec destinations.
+- [ ] 3.4 Implement the demo's explicit Serverpod directory/entry point, private config and receipt, then reuse the existing child harness capabilities for guarded startup and retry. Patch only the run bundle; verify its actual asset and direct RPC. Wire generated clients, webhook sends and the real CLI entry through the verified connection. Run `enrichment_demo_server_test.dart`, `child_server_harness_e2e_test.dart`, `shutdown_e2e_test.dart` and existing simulator CLI tests; turn rows green once every assertion for them passes.
+
+## 4. Ordered JetStream CLI and managed setup
+
+- [ ] 4.1 Verify A6 with the pinned broker and client using real connections: ordered start/reset, interior and tail deletion before capture, loss after capture, publish after capture, negotiation stalled until cancel. Verify no count replacement or lost deadline.
+- [ ] 4.2 Write failing `main_test.go` cases for consume snapshot/explicit-count and setup EOF, including no-flag and pipe-open compatibility, and both command output pipes stalled. Preserve the existing `sub` behavior and verify bounded diagnostics and private JetStream storage.
+- [ ] 4.3 Implement ordered consume, stream/serve EOF behavior and the demo broker limit. Check C5 at the ordered inspection spec. Run `mise exec -- go -C tool/natsdev test ./...` and include it in `mise run check`; turn the NATS rows green after the real-broker cases pass.
+
+## 5. Demo command and evidence
+
+- [ ] 5.1 Write failing evidence tests for mismatched NATS rows, an incorrect time shared by event and query, bad simulator results, and refused or misidentified replay. Add the blocked delivery finalization case using the private test cluster. Exercise time and result comparisons without waiting for production deadlines.
+- [ ] 5.2 Write the initially failing public-command tests for `--check`, fixed-port conflict, actual foreground-group Ctrl-C during startup and after Enter, parent death, and overlapping checks. Use barriers, process/port ownership and generous hang guards; do not infer cleanup from a log line. Run the new checks at the e2e tier.
+- [ ] 5.3 Implement the Dart stage runner and `mise run demo:enrichment`: build pinned tools to the private paths, run the four server phases, apply the expected table, and check queue, query receipt, matcher, simulator and retained delivery outcomes. Keep runbook instructions in `docs/runbooks/enrichment-demo.md` for the printed URL, expected rows, Enter, `consume` and Ctrl-C. Record C4 and C6 at their spec destinations. Run `enrichment_demo_evidence_test.dart`, `enrichment_demo_evidence_e2e_test.dart` and `enrichment_demo_e2e_test.dart`; turn the demo, replay and lifecycle rows green for passing cases.
+
+## 6. Browser, validation and owner check
+
+- [ ] 6.1 Verify A3 with a new headless Chrome test of the actual bundle. Observe the first app-originated request, then force an API port retry at the same web origin, open the real app and check its actual network and rendered row with ordinary browser caching. Confirm an earlier API URL or missing runtime asset cannot pass.
+- [ ] 6.2 Wire the browser test as a separate step in Linux verification. Keep Chrome out of both demo modes and the default test invocation. Turn the stolen-port row green only after both the server/asset and browser checks pass.
+- [ ] 6.3 Run `mise run check` and the named demo e2e tests, applying the gaming rule before heavy local work. Verify integration on the actual toolchain with the same checks on CI.
+- [ ] 6.4 Check that the runbook uses the same four firing rows and recovery behavior as the test table. Leave the day-long real-feed criterion to the milestone owner.
+- [ ] 6.5 [user] Follow `docs/runbooks/enrichment-demo.md` and run `mise run demo:enrichment`. Open the printed console URL and check four firing rows: **Demo checkout latency**, **Demo Ruler capacity**, **demo-icinga!disk CRITICAL**, **Demo certificate expiry**. Press Enter in the terminal and confirm the same page clears without a reload. Stop with Ctrl-C and confirm the command releases its private run.
+
+## Workflow follow-up
+
+- Build approved by the owner on item 224, event `e6151`: "Build it (recommended)". This does not tick task 6.5 or authorize merging.
+- Run pre-ship review and ship the branch for GitHub review. Code review and CI must pass on the PR head.
+- Archive on the PR branch after the owner has checked the live console. Verify CI, both reviewer dispositions on the latest code head, no unresolved threads, and archive-only changes after that head. The owner merges.
