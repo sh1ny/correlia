@@ -8,6 +8,9 @@ import 'dart:typed_data';
 import 'package:path/path.dart' as p;
 
 const _startupLimit = Duration(seconds: 60);
+// The native guard owns five seconds of reaping. Allow its signal handler
+// and exit notification to run before treating the guard itself as wedged.
+const _guardExitGrace = Duration(seconds: 6);
 const _logChunk = 64 * 1024;
 const _maxLine = 2 * 1024 * 1024;
 const _python = '/usr/bin/python3';
@@ -439,7 +442,7 @@ final class _Shim {
       if (guarded) {
         _handle.send(ProcessSignal.sigterm);
         try {
-          return await exited.timeout(const Duration(seconds: 4));
+          return await exited.timeout(_guardExitGrace);
         } on TimeoutException {
           // A wedged guard cannot provide writer-stop proof.
         }

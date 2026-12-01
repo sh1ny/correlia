@@ -22,6 +22,7 @@ FILE = os.O_NOFOLLOW | os.O_NONBLOCK
 LOG_BYTES = 4 << 20
 RECORD_BYTES = 4096
 ATTEMPTS = 64
+GUARD_REAP_SECONDS = 5  # The Dart runner's hard rescue also allows for signal and exit handoff.
 UID = os.geteuid()
 
 
@@ -663,7 +664,7 @@ def guard_target(argv, logger, writers, attempts, name, token, launch_state=None
             first_stop = time.monotonic()  # A target left a descendant; stop it without proof.
         if first_stop is not None:
             elapsed = time.monotonic() - first_stop
-            if elapsed >= 5:
+            if elapsed >= GUARD_REAP_SECONDS:
                 return 1  # Do not publish proof when even one writer survives.
             sig = signal.SIGKILL if elapsed >= 1 else signal.SIGTERM
             for child in children:

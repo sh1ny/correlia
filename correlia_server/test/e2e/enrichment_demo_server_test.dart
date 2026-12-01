@@ -293,21 +293,51 @@ finally:
   );
 
   test(
-    'Lost web port identifies the failed listener with an ordinary clean stop',
+    'Readiness retries an occupied web port without sending HTTP to it',
     () async {
       final thief = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
-      addTearDown(thief.close);
-      final child = await launch('web-collision', (
-        api: await _port(),
-        web: thief.port,
-        insights: await _port(),
-      ));
-      expect(await child.exited.timeout(_startup), isNot(0));
-      expect(record('web-collision', 'rollback').existsSync(), isFalse);
-      expect(
-        await server.verifyStopped('web-collision', child),
-        (clean: true, bindPort: thief.port),
+      var thiefBytes = 0;
+      final sockets = <Socket>[];
+      final incoming = thief.listen((socket) {
+        sockets.add(socket);
+        socket.listen((bytes) {
+          thiefBytes += bytes.length;
+          socket.destroy();
+        });
+      });
+      addTearDown(() async {
+        await incoming.cancel();
+        await thief.close();
+        for (final socket in sockets) {
+          socket.destroy();
+        }
+      });
+      final bundle = Directory(p.join(run.directory.path, 'console'))
+        ..createSync();
+      File(p.join(bundle.path, 'index.html')).writeAsStringSync('demo');
+      File(
+        p.join(bundle.path, 'assets', 'assets', 'config.json'),
+      ).createSync(recursive: true);
+      var selections = 0;
+      final ready = await server.startReady(
+        'web-collision',
+        ProcessRole.api,
+        consoleDirectory: bundle,
+        checkMode: true,
+        pickPortsForTest: () async => (
+          api: await _port(),
+          web: ++selections == 1 ? thief.port : await _port(),
+          insights: await _port(),
+        ),
       );
+      children.add(ready.child);
+      expect(selections, 2);
+      expect(ready.web.port, isNot(thief.port));
+      expect(record('web-collision-a1', 'stop').existsSync(), isTrue);
+      expect(record('web-collision-a1', 'rollback').existsSync(), isFalse);
+      expect((await ready.rpc.alertConsole.snapshot()).alerts, isEmpty);
+      expect(await ready.stop(), 0);
+      expect(thiefBytes, 0);
     },
     timeout: const Timeout(Duration(minutes: 2)),
   );

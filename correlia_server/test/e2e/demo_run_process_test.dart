@@ -1,6 +1,7 @@
 @Tags(['e2e'])
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -37,6 +38,56 @@ void main() {
     }
     checkout.deleteSync(recursive: true);
   });
+
+  test('Runner leaves the guard in charge during its reap window', () async {
+    final run = await reserve();
+    final child = await run.launch(
+      'slow-broker',
+      DemoLaunchMode.nats,
+      '/usr/bin/python3',
+      [
+        '-I',
+        '-B',
+        '-c',
+        '''
+import ctypes, signal, sys
+def stopped(_signum, _frame):
+    print("guard signalled writer", flush=True)
+    raise SystemExit(0)
+signal.signal(signal.SIGTERM, stopped)
+# The fixture cleans itself up even if the old runner kills its guard first.
+assert ctypes.CDLL(None).prctl(1, signal.SIGTERM, 0, 0, 0) == 0
+print("writer entered", flush=True)
+sys.stdin.buffer.read()
+signal.pause()
+''',
+      ],
+    );
+    addTearDown(child.stop);
+    await child.waitForLine(RegExp(r'^writer entered$'));
+    var advanced = false;
+    final code = await runZoned(
+      () => child.stop(grace: Duration.zero),
+      zoneSpecification: ZoneSpecification(
+        createTimer: (_, parent, zone, delay, callback) {
+          // Simulate the runner's clock reaching a premature hard-kill
+          // deadline while the native guard still owns its reaping window.
+          if (!advanced &&
+              delay > Duration.zero &&
+              delay <= const Duration(seconds: 5)) {
+            advanced = true;
+            return parent.createTimer(zone, Duration.zero, callback);
+          }
+          return parent.createTimer(zone, delay, callback);
+        },
+      ),
+    );
+    expect(
+      code,
+      greaterThan(0),
+      reason: 'the guard must return after escalation, not be killed',
+    );
+  }, timeout: _guard);
 
   test(
     'Broker exit joins its log reader without inventing a stop receipt',
