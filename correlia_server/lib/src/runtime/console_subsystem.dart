@@ -4,7 +4,6 @@ import 'package:serverpod/serverpod.dart';
 
 import 'process_options.dart';
 import 'subsystem.dart';
-import 'test_mode_switches.dart';
 
 /// Serves the operator console, a Flutter web app, from an app directory.
 ///
@@ -18,18 +17,21 @@ final class ConsoleSubsystem extends Subsystem {
   /// Creates the subsystem serving [appDir]; warnings go to [log].
   const ConsoleSubsystem({required this.appDir, required this.log});
 
-  /// Chooses the app directory for [runMode]: `CORRELIA_TEST_CONSOLE_DIR`
-  /// in run mode `test` only, [defaultAppDir] otherwise.
+  /// Chooses the console directory for [runMode].
+  ///
+  /// `CORRELIA_DEMO_CONSOLE_DIR` applies in development and
+  /// `CORRELIA_TEST_CONSOLE_DIR` in test. Otherwise, use [defaultAppDir].
   factory ConsoleSubsystem.forRunMode(
     String runMode,
     Map<String, String> environment, {
     required void Function(String line) log,
   }) {
-    final switches = TestModeSwitches.fromEnvironment(runMode, environment);
-    return ConsoleSubsystem(
-      appDir: Directory(switches.consoleDir ?? defaultAppDir),
-      log: log,
-    );
+    final dir = switch (runMode) {
+      'development' => environment['CORRELIA_DEMO_CONSOLE_DIR'],
+      'test' => environment['CORRELIA_TEST_CONSOLE_DIR'],
+      _ => null,
+    };
+    return ConsoleSubsystem(appDir: Directory(dir ?? defaultAppDir), log: log);
   }
 
   /// Where `mise run build:web` puts the built app, relative to the server.

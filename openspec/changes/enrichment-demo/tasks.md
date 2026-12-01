@@ -4,9 +4,9 @@
 
 | Requirement | Scenario | Test file or owner task | Test name | State |
 |---|---|---|---|---|
-| Opt-in shutdown when stdin closes | Parent closes stdin after readiness | `correlia_server/test/e2e/shutdown_e2e_test.dart` | EOF stops a ready embedded server and its postmaster | red |
-| Opt-in shutdown when stdin closes | Parent closes stdin during startup | `correlia_server/test/e2e/shutdown_e2e_test.dart` | EOF acknowledgement precedes release of the port or subsystem gate | red |
-| Opt-in shutdown when stdin closes | Ordinary process starts without stdin | `correlia_server/test/e2e/shutdown_e2e_test.dart` | Closed stdin does not stop a server without opt-in | red |
+| Opt-in shutdown when stdin closes | Parent closes stdin after readiness | `correlia_server/test/e2e/shutdown_e2e_test.dart` | EOF stops a ready embedded server and its postmaster | green |
+| Opt-in shutdown when stdin closes | Parent closes stdin during startup | `correlia_server/test/e2e/shutdown_e2e_test.dart` | EOF acknowledgement precedes release of the port or subsystem gate | green |
+| Opt-in shutdown when stdin closes | Ordinary process starts without stdin | `correlia_server/test/e2e/shutdown_e2e_test.dart` | Closed stdin does not stop a server without opt-in | green |
 | Simulated enrichment run | Four webhook variants reach JetStream | `correlia_server/test/e2e/enrichment_demo_e2e_test.dart` | mise check verifies all eight delivered observations | red |
 | Simulated enrichment run | Delivered evidence differs | `correlia_server/test/unit/tool/enrichment_demo_evidence_test.dart` | Missing, unexpected, duplicate and malformed rows fail the demo | red |
 | Enrichment and simulator evidence | Matcher and instant-query results agree with the demo table | `correlia_server/test/e2e/enrichment_demo_e2e_test.dart` | mise check verifies all eight delivered observations | red |
@@ -49,9 +49,9 @@
 
 ## 1. Server EOF and console selection
 
-- [ ] 1.1 Write failing role-runtime and real-child EOF tests for ready and startup paths: block both port and subsystem start, observe the latch acknowledgement before releasing each gate, then check no later start or ready event and reverse single-stop order. Include failure of the in-flight start after EOF, and a closed-stdin process without opt-in. Confirm new assertions fail on the old behavior.
-- [ ] 1.2 Implement one EOF latch and one ordered shutdown owner. Apply the opt-in across modes without broadening the test-only gates, and preserve the original startup error if startup fails. Add C7 to the `run` doc comment. Run `role_runtime_test.dart`, `test_mode_switches_test.dart`, `shutdown_e2e_test.dart` and the existing signal and start-failure cases; turn the three EOF rows green only after the real-child tests pass.
-- [ ] 1.3 Add and run failing console selection tests in `console_subsystem_test.dart`. Add the development-only directory setting without changing other modes, then rerun the console selection and server role tests. Keep the checkout-bundle part of the scenario red until the real demo passes.
+- [x] 1.1 Write failing role-runtime and real-child EOF tests for ready and startup paths: block both port and subsystem start, observe the latch acknowledgement before releasing each gate, then check no later start or ready event and reverse single-stop order. Include failure of the in-flight start after EOF, and a closed-stdin process without opt-in. Confirm new assertions fail on the old behavior.
+- [x] 1.2 Implement one EOF latch and one ordered shutdown owner. Apply the opt-in across modes without broadening the test-only gates, and preserve the original startup error if startup fails. Add C7 to the `run` doc comment. Run `role_runtime_test.dart`, `test_mode_switches_test.dart`, `shutdown_e2e_test.dart` and the existing signal and start-failure cases; turn the three EOF rows green only after the real-child tests pass.
+- [x] 1.3 Add and run failing console selection tests in `console_subsystem_test.dart`. Add the development-only directory setting without changing other modes, then rerun the console selection and server role tests. Keep the checkout-bundle part of the scenario red until the real demo passes.
 
 ## 2. Run locks and process ownership
 

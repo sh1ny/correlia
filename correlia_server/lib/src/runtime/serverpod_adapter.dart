@@ -11,6 +11,7 @@ final class ServerpodAdapter implements ServerpodPort {
     this.pod, {
     this.schemaLockTimeout = defaultSchemaLockTimeout,
     this.partitionCutoverTimeoutSeconds = defaultPartitionCutoverTimeoutSeconds,
+    this.startGateForTest,
   });
 
   /// The wrapped server.
@@ -21,6 +22,9 @@ final class ServerpodAdapter implements ServerpodPort {
 
   /// Maximum client wait in seconds for the offline partition script.
   final int partitionCutoverTimeoutSeconds;
+
+  /// An optional test-only gate before the port reports startup complete.
+  final Future<void> Function()? startGateForTest;
 
   static int _taskCounter = 0;
 
@@ -50,6 +54,7 @@ final class ServerpodAdapter implements ServerpodPort {
     } finally {
       await session.close();
     }
+    await startGateForTest?.call();
   }
 
   @override

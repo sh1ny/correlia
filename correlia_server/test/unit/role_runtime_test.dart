@@ -23,6 +23,7 @@ final class _FakeSubsystem extends Subsystem {
   final List<String> events;
   final Object? failStart;
   final Object? failStop;
+  Completer<void>? entered;
   Completer<void>? startGate;
 
   @override
@@ -31,6 +32,7 @@ final class _FakeSubsystem extends Subsystem {
   @override
   Future<void> start() async {
     events.add('start $name');
+    entered?.complete();
     await startGate?.future;
     if (failStart case final Object error) throw error;
   }
@@ -96,6 +98,37 @@ _build(
 }
 
 void main() {
+  test('startup cancellation leaves later subsystems stopped', () async {
+    final events = <String>[];
+    final entered = Completer<void>();
+    final release = Completer<void>();
+    final b = _build(ProcessRole.all, (events) {
+      final inFlight = _FakeSubsystem('in flight', _api, events)
+        ..entered = entered
+        ..startGate = release;
+      return [
+        _FakeSubsystem('first', _api, events),
+        inFlight,
+        _FakeSubsystem('later', _api, events),
+      ];
+    }, events);
+    var stopped = false;
+    final starting = b.runtime.start(stopRequested: () => stopped);
+    await entered.future;
+    stopped = true;
+    release.complete();
+    expect(await starting, isA<StartCancelled>());
+    expect(b.state.isReady, isFalse);
+    expect(events, isNot(contains('start later')));
+    await b.port.shutdownTasks.single();
+    expect(events.where((event) => event.startsWith('stop ')), [
+      'stop in flight begin',
+      'stop in flight end',
+      'stop first begin',
+      'stop first end',
+    ]);
+  });
+
   test('only the role subsystems start, in registry order', () async {
     final events = <String>[];
     final b = _build(

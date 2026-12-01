@@ -5,13 +5,14 @@ import 'dart:io';
 /// in run mode `test`; in every other run mode they are ignored.
 final class TestModeSwitches {
   const TestModeSwitches._({
-    this.consoleDir,
-    this.exitOnStdinClose = false,
     this.rootLock,
     this.rootLockTimeout,
     this.stopProbe = false,
     this.stopGate,
     this.schemaLockTimeout,
+    this.portStartGate,
+    this.subsystemStartGate,
+    this.failStartGate = false,
   });
 
   /// Reads the switches from [environment] if [runMode] is `test`.
@@ -30,22 +31,17 @@ final class TestModeSwitches {
       schemaLockTimeout: lockTimeoutMs == null
           ? null
           : Duration(milliseconds: lockTimeoutMs),
-      consoleDir: environment['CORRELIA_TEST_CONSOLE_DIR'],
-      exitOnStdinClose: environment['CORRELIA_EXIT_ON_STDIN_CLOSE'] == '1',
       rootLock: environment['CORRELIA_TEST_ROOT_LOCK'],
       rootLockTimeout: timeoutSeconds == null
           ? null
           : Duration(seconds: timeoutSeconds),
       stopProbe: environment['CORRELIA_TEST_STOP_PROBE'] == '1',
       stopGate: environment['CORRELIA_TEST_STOP_GATE'],
+      portStartGate: environment['CORRELIA_TEST_PORT_START_GATE'],
+      subsystemStartGate: environment['CORRELIA_TEST_SUBSYSTEM_START_GATE'],
+      failStartGate: environment['CORRELIA_TEST_FAIL_START_GATE'] == '1',
     );
   }
-
-  /// `CORRELIA_TEST_CONSOLE_DIR`: where the console is served from.
-  final String? consoleDir;
-
-  /// `CORRELIA_EXIT_ON_STDIN_CLOSE=1`: shut down when stdin reaches EOF.
-  final bool exitOnStdinClose;
 
   /// `CORRELIA_TEST_ROOT_LOCK`: the `<root>/owner.lock` file to lock.
   final String? rootLock;
@@ -63,12 +59,15 @@ final class TestModeSwitches {
   /// `CORRELIA_TEST_STOP_GATE`: a file whose exclusive lock, held by the
   /// test, keeps the server in shutdown until the test releases it.
   final String? stopGate;
-}
 
-/// Runs [onEof] once when [stdin] ends, which is how a child learns that its
-/// harness died: the kernel closes the pipe.
-void watchStdinForEof(Stream<List<int>> stdin, Future<void> Function() onEof) {
-  stdin.listen((_) {}, onDone: () => unawaited(onEof()), cancelOnError: false);
+  /// The `CORRELIA_TEST_PORT_START_GATE` lock path.
+  final String? portStartGate;
+
+  /// The `CORRELIA_TEST_SUBSYSTEM_START_GATE` lock path.
+  final String? subsystemStartGate;
+
+  /// Whether a configured startup gate fails when released.
+  final bool failStartGate;
 }
 
 /// Thrown when the root lock was not obtained within the deadline.
