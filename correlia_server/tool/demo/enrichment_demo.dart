@@ -32,6 +32,7 @@ Future<void> runEnrichmentDemo(
   List<String> args, {
   @visibleForTesting Future<void> Function(DemoChild)? beforeBrokerStopForTest,
   @visibleForTesting Future<int> Function(DemoChild)? brokerExitForTest,
+  @visibleForTesting void Function(DemoChild)? onServerReadyForTest,
 }) async {
   final check = switch (args) {
     [] => false,
@@ -65,6 +66,7 @@ Future<void> runEnrichmentDemo(
       check: check,
       beforeBrokerStopForTest: beforeBrokerStopForTest,
       brokerExitForTest: brokerExitForTest,
+      onServerReadyForTest: onServerReadyForTest,
     );
     await demo.exercise();
   } on DemoStartCancelled {
@@ -154,6 +156,7 @@ final class _Demo {
     required this.check,
     this.beforeBrokerStopForTest,
     this.brokerExitForTest,
+    this.onServerReadyForTest,
   }) : inputs = DemoInputs(_run.directory),
        _server = DemoServer(_run, _checkout),
        console = Directory(p.join(_run.directory.path, 'console'));
@@ -164,6 +167,7 @@ final class _Demo {
   final bool check;
   final Future<void> Function(DemoChild)? beforeBrokerStopForTest;
   final Future<int> Function(DemoChild)? brokerExitForTest;
+  final void Function(DemoChild)? onServerReadyForTest;
   final DemoInputs inputs;
   final Directory console;
   final DemoServer _server;
@@ -506,7 +510,7 @@ final class _Demo {
   Future<void> _start(String phase, File revision, ProcessRole role) async {
     _cancel.check();
     stdout.writeln('Starting $phase (${role.name}).');
-    _session = await _server.startReady(
+    final session = _session = await _server.startReady(
       phase,
       role,
       consoleDirectory: console,
@@ -518,6 +522,16 @@ final class _Demo {
       pluginDirectory: _run.directory,
       stopRequested: () => _cancel.requested,
     );
+    unawaited(
+      session.child.exited.then((code) {
+        if (identical(_session, session)) {
+          _cancel.request(
+            StateError('Serverpod $phase exited unexpectedly (code $code)'),
+          );
+        }
+      }),
+    );
+    onServerReadyForTest?.call(session.child);
     _operatorClient = Client('${_ready.api}', httpClientOverride: _ready.http)
       ..authKeyProvider = inputs.operatorHeader;
   }
@@ -525,10 +539,12 @@ final class _Demo {
   Future<void> _stopServer() async {
     final session = _session;
     if (session == null) return;
+    // Disarm this exact attempt before closing its lease. A late exit cannot
+    // cancel a later phase.
+    _session = null;
     _operatorClient?.close();
     _operatorClient = null;
     final code = await session.stop();
-    _session = null;
     requireDemo(code, 0, 'Serverpod', 'clean exit code');
   }
 

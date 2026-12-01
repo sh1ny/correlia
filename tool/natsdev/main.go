@@ -231,20 +231,40 @@ func stream(args []string) error {
 		defer nc.Close()
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		return setupStream(ctx, nc)
+		if err := setupStream(ctx, nc); err != nil {
+			return err
+		}
+		return reportStream(ctx, os.Stdout)
 	}
+	return streamWithLease(os.Stdin, os.Stdout, func(ctx context.Context) error {
+		nc, err := connectWithin(ctx, *url, *caFile)
+		if err != nil {
+			return err
+		}
+		defer nc.Close()
+		return setupStream(ctx, nc)
+	})
+}
+
+func streamWithLease(input io.Reader, stdout io.Writer, setup func(context.Context) error) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	watchEOF(os.Stdin, cancel)
-	nc, err := connectWithin(ctx, *url, *caFile)
-	if err == nil {
-		defer nc.Close()
-		err = setupStream(ctx, nc)
-	}
-	if errors.Is(ctx.Err(), context.Canceled) {
+	var decided atomic.Bool
+	watchEOF(input, func() {
+		if decided.CompareAndSwap(false, true) {
+			cancel()
+		}
+	})
+	err := setup(ctx)
+	// Only the winner can cancel or report completion. The original
+	// deadline still bounds the write after completion wins.
+	if !decided.CompareAndSwap(false, true) {
 		return nil
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	return reportStream(ctx, stdout)
 }
 
 func setupStream(ctx context.Context, nc *nats.Conn) error {
@@ -259,8 +279,12 @@ func setupStream(ctx context.Context, nc *nats.Conn) error {
 	if err != nil {
 		return fmt.Errorf("create stream: %w", err)
 	}
+	return nil
+}
+
+func reportStream(ctx context.Context, stdout io.Writer) error {
 	return writeUntil(ctx, func() error {
-		_, err := fmt.Println("stream " + eventStream)
+		_, err := fmt.Fprintln(stdout, "stream "+eventStream)
 		return err
 	})
 }

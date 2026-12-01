@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/nats-io/nats-server/v2/logger"
@@ -545,6 +546,52 @@ func TestManagedStreamEOFClosesPendingRequest(t *testing.T) {
 	if stdout.Len() != 0 {
 		t.Fatalf("canceled setup reported success: %q", stdout)
 	}
+}
+
+func TestManagedStreamDecidesBeforeReporting(t *testing.T) {
+	t.Run("EOF wins before setup returns", func(t *testing.T) {
+		input, lease := io.Pipe()
+		defer input.Close()
+		defer lease.Close()
+		var output bytes.Buffer
+		must(t, streamWithLease(input, &output, func(ctx context.Context) error {
+			must(t, lease.Close())
+			<-ctx.Done()
+			if !errors.Is(ctx.Err(), context.Canceled) {
+				t.Fatal("stdin EOF did not cancel setup")
+			}
+			return nil // Setup succeeded concurrently with EOF.
+		}))
+		if output.Len() != 0 {
+			t.Fatalf("EOF won but setup reported %q", &output)
+		}
+	})
+
+	t.Run("setup wins before output begins", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			input, lease := io.Pipe()
+			defer input.Close()
+			defer lease.Close()
+			var output bytes.Buffer
+			var setupCtx context.Context
+			var errAtWrite error
+			err := streamWithLease(input, rowWriter(func(p []byte) (int, error) {
+				if err := lease.Close(); err != nil {
+					return 0, err
+				}
+				synctest.Wait() // The watcher observes EOF before any bytes are written.
+				errAtWrite = setupCtx.Err()
+				return output.Write(p)
+			}), func(ctx context.Context) error {
+				setupCtx = ctx
+				return nil
+			})
+			must(t, err)
+			if errAtWrite != nil || output.String() != "stream CORRELIA_EVENTS\n" {
+				t.Fatalf("setup won but writer saw %v and %q", errAtWrite, &output)
+			}
+		})
+	})
 }
 
 func managedStream(t *testing.T, url string) (*exec.Cmd, io.WriteCloser, *bytes.Buffer) {

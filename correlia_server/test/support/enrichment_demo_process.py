@@ -22,21 +22,21 @@ LOCKS = HERE / '.serverpod' / 'demo-locks'
 DEADLINE = 480
 PROMPT = 'then press Enter to send recoveries.'
 DONE = 'Verified all eight delivered observations. The live console is clear.'
+DRIVER = 'test/support/enrichment_demo_driver.dart'
 
 
 class Terminal:
-    def __init__(self, *, check=False, broker_test=None):
+    def __init__(self, *, check=False, driver=None):
         self.end = time.monotonic() + DEADLINE
         self.output = bytearray()
         self.status = None
         self.pid, self.tty = pty.fork()
         if self.pid == 0:
-            if broker_test is None:
+            if driver is None:
                 os.chdir(HERE.parent)
                 argv = ['mise', 'run', 'demo:enrichment'] + (['--check'] if check else [])
             else:
-                argv = ['mise', 'exec', '--', 'dart',
-                        'test/support/enrichment_demo_broker_driver.dart', broker_test]
+                argv = ['mise', 'exec', '--', 'dart', DRIVER, driver]
             os.execvp(argv[0], argv)
 
     def __enter__(self):
@@ -239,20 +239,21 @@ def parent_dies():
         assert not root.exists()
 
 
+def stop_fixture_child(terminal):
+    pid, started = runner(terminal.pid, DRIVER.encode())
+    with os.fdopen(os.pidfd_open(pid), 'rb') as handle:
+        now = pathlib.Path(f'/proc/{pid}/stat').read_bytes().rsplit(b')', 1)[1].split()[19]
+        assert now == started
+        signal.pidfd_send_signal(handle.fileno(), signal.SIGUSR1)
+
+
 def loses_broker(check):
-    with Terminal(broker_test='before-stop' if check else 'while-waiting') as terminal:
+    with Terminal(driver='before-stop' if check else 'while-waiting') as terminal:
         terminal.until('Inspect JetStream:')
         port = terminal.broker_port
         if not check:
             terminal.until(PROMPT)
-            pid, started = runner(terminal.pid, b'test/support/enrichment_demo_broker_driver.dart')
-            handle = os.pidfd_open(pid)
-            try:
-                now = pathlib.Path(f'/proc/{pid}/stat').read_bytes().rsplit(b')', 1)[1].split()[19]
-                assert now == started
-                signal.pidfd_send_signal(handle, signal.SIGUSR1)
-            finally:
-                os.close(handle)
+            stop_fixture_child(terminal)
         assert terminal.join() != 0
         assert 'Fixture broker stopped on unrequested EOF.' in terminal.text
         assert 'JetStream' in terminal.text
@@ -267,6 +268,19 @@ def loses_broker(check):
             require_stopped(8080, 8081, 8082)
         require_stopped(port)
         released(terminal)
+
+
+def loses_server():
+    with Terminal(driver='server-on-enter') as terminal:
+        terminal.until(PROMPT)
+        port = terminal.broker_port
+        stop_fixture_child(terminal)
+        assert terminal.join() > 0
+        assert re.search(r'Demo failed: .*Serverpod .+ exited unexpectedly \(code 0\)', terminal.text)
+        assert DONE not in terminal.text
+        assert 'alertmanager resolved' not in terminal.text
+        released(terminal)
+        require_stopped(8080, 8081, 8082, port)
 
 
 def concurrent_checks():
@@ -304,5 +318,7 @@ if __name__ == '__main__':
         loses_broker(False)
     elif scenario == 'broker-loss-at-completion':
         loses_broker(True)
+    elif scenario == 'server-loss-on-enter':
+        loses_server()
     else:
         raise ValueError(f'unknown demo process scenario: {scenario}')

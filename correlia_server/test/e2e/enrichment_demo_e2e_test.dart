@@ -106,6 +106,10 @@ void main() {
       'Unexpected broker exit wakes the interactive demo',
     ),
     (
+      'server-loss-on-enter',
+      'Unexpected Serverpod exit wakes the interactive demo',
+    ),
+    (
       'broker-loss-at-completion',
       'Broker loss before intentional stop prevents the check-mode pass',
     ),
