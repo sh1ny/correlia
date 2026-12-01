@@ -11,7 +11,7 @@ M2 has focused tests for its ingest scenarios, but no single command checks the 
 - Use the protected queue RPCs to list and replay a raw failure and a failed delivery. Check `429` and `503` backpressure with `Retry-After`, then prove recovery. The focused tests retain partition cutover and age-based expiry coverage.
 - Isolate each run's files, configuration and children. Verify that HTTP requests use connections accepted by the current Serverpod attempt. Shut down the children on failure, Ctrl-C or parent death. Keep and report any abandoned run that cannot be proved stopped.
 - Authenticate the run-owned JetStream broker on every connection. A retained read fails if the stream is recreated while the command is still reading it.
-- Publish the console URL and a JetStream consume command. The runbook tells the owner which firing rows to check and how to send recoveries without reloading the console.
+- Publish the `localhost` console URL and a JetStream consume command. The runbook tells the owner which firing rows to check from a Windows browser when the demo runs in WSL, and how to send recoveries without reloading the console.
 
 ## Capabilities
 
@@ -27,7 +27,7 @@ None.
 
 ## Impact
 
-The change affects the mise task, Dart demo, shared child-process code, `natsdev`, the NATS output plugin, server startup and shutdown, end-to-end tests, and the runbooks. A separate CI test runs the compiled console in headless Chrome after an API port retry. The demo command does not require Chrome. The change modifies no event format, database schema, NATS protocol or console view.
+The change affects the mise task, Dart demo, shared child-process code, `natsdev`, the NATS output plugin, server startup and shutdown, end-to-end tests, and the runbooks. A separate CI test runs the compiled console in headless Chrome after an API port retry and checks live recovery. The demo command does not require Chrome. The change modifies no event format, database schema, NATS protocol or console view.
 
 The standard branch gate stopped because Orca had already created `feat/enrichment-demo`. The manual check found a clean worktree, the planning root in that same worktree, and no active or archived change by this name. `HEAD` matched freshly fetched `origin/main` at `ec2187ce9fc6d91106400be3222747afa8ce262a`. Local `main` was an ancestor at `7c42491` and was left untouched in its other worktree. The installed pinned `sw` reported version `0.39.1`, interface `3`; no reinstall was needed.
 

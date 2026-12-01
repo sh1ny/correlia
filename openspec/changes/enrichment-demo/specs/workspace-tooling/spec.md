@@ -70,6 +70,12 @@ The demo SHALL print the console URL and a retained-message inspection command. 
 - **THEN** the owner confirms the expected firing rows disappear from the same console page without a reload
 - **AND** the separate headless CI test does not substitute for either manual check
 
+#### Scenario: Windows forwards the WSL demo through IPv6 loopback
+- **WHEN** a Windows browser opens the demo console hosted in WSL and the WSL relay serves `localhost` through IPv6 loopback
+- **THEN** the printed console URL and the API URL in the run-owned asset use `localhost` and the current web and API ports, respectively
+- **AND** the app can load its snapshot and receive live updates after the recoveries on the same page
+- **AND** the demo's own HTTP and RPC requests still verify the accepted socket for the exact run attempt
+
 #### Scenario: A check-mode port is stolen
 - **WHEN** a foreign listener claims an API port selected for `--check` before the child can bind it
 - **THEN** the demo proceeds against the successful retry and verifies that the served `/assets/assets/config.json` points to that child's API, not the foreign listener

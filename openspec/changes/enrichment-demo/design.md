@@ -59,7 +59,7 @@ TIER: FULL
 
 ### D5: Isolate the demo console
 
-- **Choice:** `CORRELIA_DEMO_CONSOLE_DIR` is development-only. Leave `CORRELIA_TEST_CONSOLE_DIR` in test mode and the default bundle unchanged. Build to the private run directory, write its `assets/assets/config.json` for each port attempt before spawning it, then fetch the path from the successful attempt's web port and compare the parsed API URL with that child. Use the same URL with the generated client to check the live snapshot.
+- **Choice:** `CORRELIA_DEMO_CONSOLE_DIR` is development-only. Leave `CORRELIA_TEST_CONSOLE_DIR` in test mode and the default bundle unchanged. Build to the private run directory, write its `assets/assets/config.json` for each port attempt before spawning it, then fetch the path from the successful attempt's web port and compare the parsed API URL with that child's browser-facing URL. The runner's generated client checks the live snapshot over its separate, ownership-verified connection.
 - **Rejected:** Patch `web/app` in the checkout or change the browser client's normal URL resolution. Either would affect other runs or modes.
 - **Reversal cost:** low
 - **Important:** yes, new config key and asset ownership
@@ -183,6 +183,14 @@ TIER: FULL
 - **Important:** yes, sets the scope of review and of the demo's isolation promises
 - **Chosen by:** user, item 224, event `e6557`: "Fix both, add a threat model to scope the review".
 
+### D20: Use `localhost` for the demo browser
+
+- **Choice:** Print the web URL with `localhost` and write the same hostname with the selected API port into the private console asset. The browser resolves both names normally and can reach a WSL relay listening on Windows IPv6 loopback only. Keep the runner's HTTP destinations on explicit `127.0.0.1` with the existing accepted-socket proof. Do not change the normal console client, listener bindings or Windows networking settings.
+- **Rejected:** Print `127.0.0.1` or require a WSL port proxy. On the owner's host Windows could fetch `localhost:8082` and `localhost:8080` over `::1`, but both IPv4 loopback ports refused connections. The old bundle told the browser to call `127.0.0.1:8080`.
+- **Reversal cost:** low
+- **Important:** no, a demo-only hostname within the owner-approved WSL browser requirement
+- **Chosen by:** agent. The owner required the console to work from a Windows browser with the demo in WSL after the failed check on item 224, events `e6753` and `e6755`.
+
 ### Decision summary
 
 | # | Decision | Choice | Rejected | Reversal cost | Important | Chosen by |
@@ -209,6 +217,7 @@ TIER: FULL
 | D17 | Retained stream identity | Check the stream generation with one retained-read deadline | Match counts and sequence bounds alone | Low | no | user approved fix; agent chose mechanism |
 | D18 | Check-mode Serverpod stop | Require the exact server's acknowledgement; preserve ordinary sweep proof | Credit any clean exit | Low | yes | user |
 | D19 | Threat model | Local, single-user command with explicit isolation boundaries | Hostile-user sandbox | Medium | yes | user |
+| D20 | Demo browser hostname | `localhost` for the printed web URL and private asset; explicit IPv4 for verified runner connections | Print an IPv4 literal or require a WSL port proxy | Low | no | agent, implementing the owner's WSL browser requirement |
 
 ## Threat model
 
@@ -232,6 +241,7 @@ The demo runs under one trusted Linux account in a trusted checkout. It sends sy
 - **A6:** Pinned `nats.go` 1.55.0 can cancel negotiation as well as requests, and its ordered consumer honors start positions and resets across gaps. Under the pinned broker, `State.Msgs` is the count of retained rows at capture; `State.LastSeq` sets an inclusive sequence ceiling, not a requirement that that row still exists. Qualify against a real broker with interior and tail deletion before capture, deletion after capture, and later publication. Qualify negotiation against a stalled peer. Depends on D7.
 - **A7:** Explicit `serverDirectory` and `--apply-migrations` select the private YAML, password and migration paths in pinned Serverpod. Verify the real boot with decoy checkout and environment settings, including a real connection to the private Unix socket, required migrations and an application database operation. Depends on D12.
 - **A8:** The pinned Go NATS client verifies the IP SAN against only the explicit private CA pool on initial connection and reconnect. Verify with a different certificate on the same port, a certificate signed by the right CA for the wrong IP, and an ambient-root-only certificate with the custom field set and omitted. Verify the pinned broker reports a different full creation timestamp immediately after deletion and recreation. Depends on D16 and D17.
+- **A9:** On the owner's host, the WSL relay accepts Windows `localhost` connections over `::1` and reaches the private Serverpod listeners. Serverpod sees a loopback peer, so the loopback-only read API and wake-up stream answer (`openspec/specs/operator-console/spec.md:72-79`). Qualify both with the Windows browser check below. If either fails, report it without relaxing the loopback rule or changing the bindings. Depends on D20.
 
 ## Carried constraints
 
@@ -389,7 +399,9 @@ Use the same bounded transport for `/startupz`, the JSON asset, fixture webhook 
 
 Test a pre-bind API thief with a fast 200 and a stalled body, and a web-port takeover before bind. Separately block at the post-listener-check/pre-connect barrier, stop the checked process and bind a decoy to its port. The decoy may accept a socket, but it must see EOF before any HTTP byte. Exercise that barrier with readiness, an authenticated webhook and a protected generated RPC. Repeat on reconnect after an owned first request, and use a redirect destination to catch any bypass. Test an owned server that stalls headers and a verified response whose body exceeds its bound.
 
-The per-attempt asset contains exactly the owned API URL with its trailing slash. Check the real served config after readiness and a direct generated snapshot RPC, but do not claim that either proves browser URL resolution. The separate CI test starts Chrome with a temporary profile, no default extensions and no outside navigation. Use real network observations, not `rootBundle` mocks or script that supplies the URL. In the same browser profile load the bundle with an initial owned API, then stop it, replace it with a listener acting as the port thief and force an actual bind retry on the same web origin. Reload without disabling browser caching. Verify the app's own `alertConsole.snapshot` request reaches the successful owned API and renders its fixture row; the thief must receive no browser API request after the retry. A stale injected `SERVER_URL` would make this test fail. Keep the browser profile and fixture run independent of the interactive command. If the initial web port is lost too, the test fails its controlled setup rather than treating a different origin as cache evidence.
+The per-attempt asset contains exactly the browser-facing API URL, `http://localhost:<api-port>/`. Readiness checks the served asset and the generated snapshot RPC over separate ownership-verified IPv4 connections. Neither check proves browser routing. The separate CI test uses the real bundle in Chrome with a temporary profile, with no default extensions or outside navigation. It first opens `localhost` at the initial web port, then stops the first server and forces an API bind retry using a foreign listener. It opens the same web origin with normal browser caching. Verify the app's own `alertConsole.snapshot` call and WebSocket reach the successful API at `localhost`, and that a fixture row clears on the same page after recovery. The thief must receive no browser API request. A stale injected `SERVER_URL` would fail this check. Keep the browser profile and fixture run independent of the interactive command. If the initial web port is lost too, fail the controlled setup rather than treating a different origin as cache evidence.
+
+On WSL, qualify D20 and A9 with a Windows browser at `http://localhost:8082/` against the real interactive command. Record in the PR the old asset's IPv4 failure, the new asset's `apiUrl`, the browser's successful snapshot and WebSocket upgrade to `localhost:<api-port>`, and the four rows clearing on the same page after Enter. Use the actual browser's network and navigation events and rendered rows as evidence. If the Windows browser cannot be driven or observed, ask the owner for that evidence separately and leave 8.1 unchecked. This qualification does not replace the owner's task 6.5.
 
 ### NATS inspection and stream setup
 
