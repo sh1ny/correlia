@@ -97,6 +97,12 @@ class Terminal:
     def broker_port(self):
         return int(re.search(r"Inspect JetStream: .*(?:nats|tls)://127\.0\.0\.1:(\d+)", self.text)[1])
 
+    @property
+    def console_port(self):
+        match = re.search(r'^Console: http://localhost:(\d+)/$', self.text, re.M)
+        assert match is not None, 'demo did not print the localhost console URL'
+        return int(match[1])
+
 
 def require_stopped(*ports):
     for port in ports:
@@ -261,8 +267,7 @@ def loses_broker(check):
         assert DONE not in terminal.text
         if check:
             assert terminal.text.index('alertmanager resolved') < terminal.text.index('Fixture broker stopped on unrequested EOF.')
-            web_port = int(re.search(r'^Console: http://127\.0\.0\.1:(\d+)/$', terminal.text, re.M)[1])
-            require_stopped(web_port)
+            require_stopped(terminal.console_port)
         else:
             assert 'alertmanager resolved' not in terminal.text
             require_stopped(8080, 8081, 8082)
@@ -283,8 +288,7 @@ def loses_server(check):
             stopped = 'Fixture Serverpod stopped on unrequested EOF.'
             assert terminal.text.index('alertmanager resolved') < terminal.text.index(stopped)
             assert 'lacks its intentional stop receipt' in terminal.text
-            web_port = int(re.search(r'^Console: http://127\.0\.0\.1:(\d+)/$', terminal.text, re.M)[1])
-            require_stopped(web_port)
+            require_stopped(terminal.console_port)
         else:
             assert re.search(r'Demo failed: .*Serverpod .+ exited unexpectedly \(code 0\)', terminal.text)
             assert 'alertmanager resolved' not in terminal.text
