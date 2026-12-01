@@ -35,7 +35,7 @@ DECISION_MAKING: important
 
 Source: setting
 
-The owner approved the initial proposal and design on item 224, event `e6072`: "Approve (recommended)". The owner approved four design revisions after round 1 on event `e6083` and chose connected-socket verification after round 2 on event `e6115`: "Check the connection (recommended)". None of these decisions authorizes implementation.
+The owner approved the initial proposal and design on item 224, event `e6072`: "Approve (recommended)". The owner approved four design revisions on `e6083`, connected-socket verification on `e6115`, and implementation on `e6151`. After a private boot probe found a Serverpod bind error rethrown at shutdown, the owner approved the separately proved bind rollback in D15 on `e6254`: "Proven rollback, retry (recommended)".
 
 | ID | Decision | Choice | Rejected | Reversal cost | Important | Chosen by |
 |---|---|---|---|---|---|---|

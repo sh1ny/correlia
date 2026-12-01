@@ -74,6 +74,7 @@ The demo SHALL print the console URL and a retained-message inspection command. 
 - **THEN** the demo proceeds against the successful retry and verifies that the served `/assets/assets/config.json` points to that child's API, not the foreign listener
 - **AND** a separate headless browser CI test proves that the actual built app calls the successful child's API; the demo command and `--check` do not require a browser
 - **AND** readiness sends no HTTP bytes to the foreign listener, even if it can answer `/startupz`
+- **AND** a retry on the same root starts only after the failed attempt has a clean stop receipt or separately verified bind-rollback proof
 
 #### Scenario: Served asset does not identify the owned API
 - **WHEN** the console serves a missing, invalid or mismatched configuration asset
@@ -155,7 +156,9 @@ With `--exit-on-stdin-close`, `natsdev stream` SHALL cancel setup and close its 
 
 ### Requirement: Demo run ownership and shutdown
 
-Each demo SHALL have a private run folder and its own embedded PostgreSQL and JetStream. Cleanup SHALL remove a folder only under its exclusive run lock, with verified directory and lock identities and proof that its children and postmaster stopped. It SHALL preserve the lock file and SHALL NOT start a delayed child in a removed or retired folder.
+Each demo SHALL have a private run folder, PostgreSQL and JetStream. Cleanup SHALL remove it only under its exclusive lock with verified path identities and proof all children and the postmaster stopped. The lock persists; delayed launches SHALL NOT enter removed or retired folders.
+
+Final bind rollback proof SHALL match the run and data directory identities, token and exact server, and prove every writer stopped. A candidate SHALL NOT allow retry, reuse or deletion.
 
 #### Scenario: Completed run releases its resources
 - **WHEN** a fresh `--check` run succeeds
@@ -184,9 +187,19 @@ Each demo SHALL have a private run folder and its own embedded PostgreSQL and Je
 - **WHEN** a sweep sees a live postmaster after the run lock is released, or an earlier launch reaches the lock after its folder was swept
 - **THEN** the sweep preserves the live cluster and the delayed launch refuses to start in the removed folder
 
-#### Scenario: Launch started without a clean shutdown receipt
-- **WHEN** a started server is killed before PostgreSQL publishes its PID, or exits without a clean shutdown receipt
+#### Scenario: Launch started without shutdown proof
+- **WHEN** a started server is killed before PostgreSQL publishes its PID, or exits without a clean shutdown receipt or verified bind rollback
 - **THEN** cleanup preserves and reports the run and refuses to reuse its cluster
+
+#### Scenario: Pre-ready bind rollback permits retry
+- **WHEN** pinned Serverpod rethrows only the cached bind error for the selected port and the run verifies the attempt, writers, and witnessed postmaster and socket have stopped
+- **THEN** check mode records final rollback proof before starting any replacement in that root
+- **AND** the foreign listener receives no HTTP bytes
+
+#### Scenario: A bind rollback cannot be proved
+- **WHEN** a pre-ready bind failure has another error, incomplete observation, stale proof, an unwitnessed, reused or still-live database process, missing or remaining socket evidence, or an extra writer; the parent dies after the candidate; or the failure occurs after readiness
+- **THEN** the demo keeps the root, never starts a replacement there, and reports the failure
+- **AND** a later sweep preserves a root with only a candidate, even if its processes have since stopped
 
 #### Scenario: Run path or lock is substituted
 - **WHEN** the run folder, lock file or database directory no longer matches the checked identity during cleanup
