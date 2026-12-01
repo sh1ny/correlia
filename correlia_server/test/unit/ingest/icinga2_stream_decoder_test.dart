@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:correlia_server/src/event/canonical_event.dart';
-import 'package:correlia_server/src/event/event_timestamp.dart';
 import 'package:correlia_server/src/event/identity.dart';
 import 'package:correlia_server/src/ingest/bootstrap.dart';
 import 'package:correlia_server/src/ingest/icinga2/stream/decoder.dart';
