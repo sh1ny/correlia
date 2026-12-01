@@ -105,7 +105,7 @@
 - [x] 6.2 Wire the browser test as a separate step in Linux verification. Keep Chrome out of both demo modes and the default test invocation. Turn the stolen-port row green only after both the server/asset and browser checks pass.
 - [x] 6.3 Run `mise run check` and the named demo e2e tests, applying the gaming rule before heavy local work. Leave verification of these checks on the PR head to the CI gate below.
 - [x] 6.4 Check that the runbook uses the same four firing rows and recovery behavior as the test table. Leave the day-long real-feed criterion to the milestone owner.
-- [ ] 6.5 [user] Follow `docs/runbooks/enrichment-demo.md` and run `mise run demo:enrichment`. Open the printed console URL and check four firing rows: **Demo checkout latency**, **Demo Ruler capacity**, **demo-icinga!disk CRITICAL**, **Demo certificate expiry**. Press Enter in the terminal and confirm the same page clears without a reload. Stop with Ctrl-C and confirm the command releases its private run.
+- [x] 6.5 [user] Follow `docs/runbooks/enrichment-demo.md` and run `mise run demo:enrichment`. Open the printed console URL and check four firing rows: **Demo checkout latency**, **Demo Ruler capacity**, **demo-icinga!disk CRITICAL**, **Demo certificate expiry**. Press Enter in the terminal and confirm the same page clears without a reload. Stop with Ctrl-C and confirm the command releases its private run.
 
 ## 7. Broker and stream identity
 
