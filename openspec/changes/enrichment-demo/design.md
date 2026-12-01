@@ -166,6 +166,14 @@ TIER: FULL
 - **Important:** no, this preserves the approved snapshot contract
 - **Chosen by:** user approved the fix on item 224, event `e6344`; agent selected the generation check.
 
+### D18: Require the ready server's own acknowledgement for a check pass
+
+- **Choice:** In check mode, send the bounded stop command over the exact ready server's stdin lease. Only the server may mark its clean receipt intentional, and only if command plus EOF triggered shutdown before a signal did. A late exit notification cannot replace the acknowledgement. Bare EOF still permits safe sweeping, and pre-ready bind rollback keeps its separate proof.
+- **Rejected:** Treat an ordinary clean exit as proof that the runner requested it.
+- **Reversal cost:** low
+- **Important:** yes, this changes what check-mode success proves
+- **Chosen by:** user, item 224, event `e6492`: "Fix round 9".
+
 ### Decision summary
 
 | # | Decision | Choice | Rejected | Reversal cost | Important | Chosen by |
@@ -190,6 +198,7 @@ TIER: FULL
 | D15 | Bind rollback | Prove the exact pre-ready `EADDRINUSE` rollback separately | Preserve the root and rerun from revision 1 in another root | Medium | yes | user |
 | D16 | Broker trust | Unique per-run certificate, optional output trust root, verified on reconnect | Listener-only check or process-aware Go transports | Medium | yes | user (`e6344`) |
 | D17 | Retained stream identity | Check the stream generation with one retained-read deadline | Match counts and sequence bounds alone | Low | no | user approved fix; agent chose mechanism |
+| D18 | Check-mode Serverpod stop | Require the exact server's acknowledgement; preserve ordinary sweep proof | Credit any clean exit | Low | yes | user |
 
 ## Assumptions
 

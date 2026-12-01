@@ -190,6 +190,11 @@ Final bind rollback proof SHALL match the run and data directory identities, tok
 #### Scenario: Completed run releases its resources
 - **WHEN** a fresh `--check` run succeeds
 - **THEN** its processes and listeners exit, its private run folder is removed, and its lock file remains
+- **AND** each ready server's verified clean receipt acknowledges the intentional stop command over that attempt's stdin lease
+
+#### Scenario: An unexpected clean server exit precedes the final stop
+- **WHEN** the current server exits cleanly after verification but before receiving the intentional stop command, even if its exit notification is delayed
+- **THEN** check mode fails without printing a pass, and cleanup can still sweep the proved stopped run
 
 #### Scenario: Foreground Ctrl-C while starting or ready
 - **WHEN** the terminal sends a foreground-group interrupt during startup or while the demo is ready
