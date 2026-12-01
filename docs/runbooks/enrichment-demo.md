@@ -13,6 +13,8 @@ The interactive server uses ports 8080 for the API, 8081 for Insights and 8082 f
 
 The printed URLs use loopback, but Serverpod's development listeners are not limited to loopback. Run the demo on a trusted development host and do not forward those ports.
 
+`CORRELIA_EXIT_ON_STDIN_CLOSE=1` is for a supervisor that keeps the server's stdin pipe open. Do not set it in a service unit that connects stdin to `/dev/null`. EOF requests shutdown as soon as the server starts. With the opt-in, Correlia also handles SIGINT and SIGTERM and exits 0 after a clean stop.
+
 ## Check the live console
 
 1. Wait for the firing table and the `Console:` line. Open that URL. Check that the live console lists these four alerts:
