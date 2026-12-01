@@ -74,6 +74,94 @@ else:
     }
   });
 
+  for (final leaveWriter in [false, true]) {
+    test(
+      leaveWriter
+          ? 'A surviving server writer blocks reuse after the ordinary receipt'
+          : 'Server guard forwards EOF, reaps its child and allows a proved sweep',
+      () async {
+        final run = await reserve();
+        final child = await run.launch(
+          'server',
+          DemoLaunchMode.server,
+          '/usr/bin/python3',
+          [
+            '-I',
+            '-B',
+            '-c',
+            '''
+import json, os, sys
+receipt, token, leave_writer, cleanup = sys.argv[1:]
+if leave_writer == 'true':
+    os.mkfifo(cleanup, 0o600)
+    ready, ready_writer = os.pipe()
+    if os.fork() == 0:
+        os.setsid()
+        os.close(ready)
+        print(f'writer {os.getpid()}', flush=True)
+        for fd in (0, 1, 2):
+            os.close(fd)
+        os.close(ready_writer)
+        os.close(os.open(cleanup, os.O_RDONLY))
+        os._exit(0)
+    os.close(ready_writer)
+    assert not os.read(ready, 1)
+print(f'server {os.getpid()}', flush=True)
+assert not sys.stdin.buffer.read(1)
+with open(receipt, 'x', encoding='utf-8', opener=lambda path, flags: os.open(path, flags, 0o600)) as proof:
+    proof.write(json.dumps({'attempt': token}) + '\\n')
+''',
+            run.receipt('server').path,
+            run.attemptToken('server'),
+            '$leaveWriter',
+            p.join(run.directory.path, 'writer-cleanup'),
+          ],
+        );
+        int? writer;
+        if (leaveWriter) {
+          final line = await child.waitForLine(RegExp(r'^writer \d+$'));
+          writer = int.parse(line.split(' ').last);
+        }
+        try {
+          expect(
+            await child.waitForLine(RegExp(r'^server \d+$')),
+            'server ${child.pid}',
+          );
+          await child.closeInput();
+          expect(await child.exited, leaveWriter ? isNot(0) : 0);
+          expect(Directory('/proc/${child.pid}').existsSync(), isFalse);
+          if (writer != null) {
+            expect(Directory('/proc/$writer').existsSync(), isFalse);
+          }
+          final writerProof = File(
+            p.join(run.directory.path, 'attempts/server.tree'),
+          );
+          expect(writerProof.existsSync(), !leaveWriter);
+          await run.release();
+          final result = await sweep(run.id);
+          if (leaveWriter) {
+            expect(result.retained, contains(run.id));
+          } else {
+            expect(result.removed, contains(run.id));
+          }
+        } finally {
+          if (leaveWriter && Directory('/proc/$writer').existsSync()) {
+            // Release our fixture if the launch guard did not reap it. Do not
+            // signal a PID that could have been reused.
+            await Process.run('/usr/bin/python3', [
+              '-I',
+              '-B',
+              '-c',
+              'import os, sys; os.close(os.open(sys.argv[1], os.O_WRONLY | os.O_NONBLOCK))',
+              p.join(run.directory.path, 'writer-cleanup'),
+            ]);
+          }
+          await child.stop();
+        }
+      },
+    );
+  }
+
   test(
     'Exited adopted child cannot make the guard signal another process',
     () async {

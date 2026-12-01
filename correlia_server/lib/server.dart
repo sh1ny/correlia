@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'src/generated/serverpod.dart';
+import 'src/runtime/demo_lifecycle.dart';
 import 'src/runtime/process_options.dart';
 import 'src/runtime/console_subsystem.dart';
 import 'src/runtime/registry.dart';
@@ -24,7 +25,10 @@ const Duration _defaultRootLockTimeout = Duration(seconds: 60);
 /// With `CORRELIA_EXIT_ON_STDIN_CLOSE=1`, EOF is recorded before startup may
 /// advance. A real child's `Recorded stdin EOF` acknowledgement precedes
 /// release of any startup gate in the harness.
-Future<void> run(List<String> args) async {
+///
+/// The private development launcher can supply [demo] to own its config and
+/// observe shutdown. Ordinary startup does not opt into those hooks.
+Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
   final environment = Platform.environment;
   final options = switch (ProcessOptions.parse(
     args,
@@ -33,6 +37,14 @@ Future<void> run(List<String> args) async {
     final ProcessOptionsError error => _exitWith(error.message, error.exitCode),
     final ProcessOptions options => options,
   };
+  if (demo != null &&
+      (options.runMode != 'development' ||
+          environment['CORRELIA_EXIT_ON_STDIN_CLOSE'] != '1')) {
+    _exitWith(
+      'Private demo startup requires development mode with an stdin lease.',
+      ExitCodes.usage,
+    );
+  }
   void log(String line) => stderr.writeln('[correlia] $line');
   log('Run mode: ${options.runMode}; process role: ${options.role.name}');
 
@@ -70,6 +82,10 @@ Future<void> run(List<String> args) async {
   late final Serverpod pod;
   pod = Serverpod(
     options.serverpodArgs,
+    serverDirectory: demo?.serverDirectory,
+    experimentalFeatures: demo == null
+        ? null
+        : ExperimentalFeatures(diagnosticEventHandlers: [demo.diagnostics]),
     // Machine bearers are checked only by the operator endpoint. They must
     // never establish a Serverpod user session.
     authenticationHandler: (_, _) async => null,
@@ -118,6 +134,7 @@ Future<void> run(List<String> args) async {
     ],
     port: ServerpodAdapter(
       pod,
+      startInGuardedZone: demo == null,
       schemaLockTimeout: switches.schemaLockTimeout ?? defaultSchemaLockTimeout,
       partitionCutoverTimeoutSeconds: options.partitionCutoverTimeoutSeconds,
       startGateForTest: _testStartGate(
@@ -132,9 +149,10 @@ Future<void> run(List<String> args) async {
   );
 
   var status = 0;
-  switch (await runtime.start(
+  final start = await runtime.start(
     stopRequested: stdinEof == null ? null : () => stdinEof.isCompleted,
-  )) {
+  );
+  switch (start) {
     case Started():
       if (stdinEof == null) return;
       await stdinEof.future;
@@ -145,15 +163,33 @@ Future<void> run(List<String> args) async {
       stderr.writeln(failed.stackTrace);
       status = failed.exitCode;
   }
+  if (demo != null) {
+    try {
+      await demo.beforeShutdown(start);
+    } on Object catch (error) {
+      log('Could not witness private demo shutdown: $error');
+      status = ExitCodes.failure;
+    }
+  }
+  Object? shutdownError;
   try {
     await pod.shutdown(exitProcess: false);
   } catch (error) {
+    shutdownError = error;
     stderr.writeln(
       status == 0
           ? 'Shutdown failed: $error'
           : 'Shutdown after failed start also failed: $error',
     );
     status = ExitCodes.failure;
+  }
+  if (demo != null) {
+    try {
+      await demo.afterShutdown(shutdownError);
+    } on Object catch (error) {
+      log('Could not record private demo shutdown: $error');
+      status = ExitCodes.failure;
+    }
   }
   await stderr.flush();
   exit(status);

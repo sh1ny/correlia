@@ -17,7 +17,10 @@ enum DemoLaunchMode {
   /// A one-shot command, reaped together with any adopted descendants.
   guard,
 
-  /// The server itself owns stdin EOF and writes a clean shutdown receipt.
+  /// A one-shot command whose own cancellation watches the stdin lease.
+  managed,
+
+  /// A guarded server that owns its stdin EOF and writes a clean receipt.
   server,
 
   /// The broker owns stdin EOF and writes a clean shutdown receipt.
@@ -99,8 +102,9 @@ final class DemoRun {
       }) {
         await shim.cancelMessages();
         final status = await shim.exited.timeout(_startupLimit);
-        if (status != 0)
+        if (status != 0) {
           throw StateError('Demo sweep failed with exit $status');
+        }
         return (
           removed: removed.cast<String>(),
           retained: retained.cast<String, String>(),
@@ -145,6 +149,49 @@ final class DemoRun {
   File receipt(String name) =>
       File(p.join(directory.path, 'attempts', '$name.stop'));
 
+  /// Binds the private server entry point to its native launch record.
+  List<String> serverArguments(String name) => [
+    _helper.absolute.path,
+    _checkout.path,
+    id,
+    name,
+  ];
+
+  /// Proves a stopped server attempt and publishes verified rollback, if any.
+  ///
+  /// Only the exact guard's exit and selected ports may supply final proof.
+  Future<({bool clean, int? bindPort})> verifyServerStop(
+    String name,
+    DemoChild child,
+    Iterable<int> ports,
+  ) async {
+    final server = child.serverIdentity!;
+    await child.exited.timeout(_startupLimit);
+    final shim = await _Shim.start(_helper, [
+      'server-stop',
+      _checkout.path,
+      id,
+      name,
+      '${server.pid}',
+      '${server.started}',
+      for (final port in ports) '$port',
+    ]);
+    try {
+      final result = jsonDecode(await shim.nextLine());
+      final status = await shim.exited.timeout(_startupLimit);
+      if ((status, result) case (
+        0,
+        {'clean': final bool clean, 'bindPort': final int? port},
+      )) {
+        return (clean: clean, bindPort: port);
+      }
+      throw StateError('Could not prove shutdown of $name; kept run $id');
+    } finally {
+      await shim.closeInput();
+      await shim.cancelMessages();
+    }
+  }
+
   /// Starts a pinned child outside the terminal's foreground process group.
   Future<DemoChild> launch(
     String name,
@@ -153,7 +200,9 @@ final class DemoRun {
     List<String> arguments, {
     Directory? workingDirectory,
     Map<String, String>? environment,
+    Duration startupTimeout = _startupLimit,
   }) async {
+    final clock = Stopwatch()..start();
     final shim = await _Shim.start(
       _helper,
       [
@@ -169,24 +218,57 @@ final class DemoRun {
       ],
       workingDirectory: workingDirectory,
       environment: environment,
+      timeout: startupTimeout,
     );
+    ({int pid, int started})? server;
+    if (mode == DemoLaunchMode.server) {
+      try {
+        final value = jsonDecode(
+          await shim.nextLine(timeout: startupTimeout - clock.elapsed),
+        );
+        if (value case {
+          'pid': final int pid,
+          'started': final int started,
+          'attempt': final String token,
+        } when pid > 0 && started >= 0 && token == attemptToken(name)) {
+          server = (pid: pid, started: started);
+        } else {
+          throw StateError('Invalid Correlia server process identity');
+        }
+      } catch (_) {
+        await shim.stop(guarded: true);
+        rethrow;
+      }
+    }
     await shim.cancelMessages();
     return DemoChild._(
       shim,
       File(p.join(directory.path, '$name.out')),
       File(p.join(directory.path, '$name.log')),
+      server,
+      mode == DemoLaunchMode.server || mode == DemoLaunchMode.managed,
     );
   }
 }
 
 /// A demo child with bounded captured output and an exact signal handle.
 final class DemoChild {
-  DemoChild._(this._shim, this.stdoutFile, this.stderrFile);
+  DemoChild._(
+    this._shim,
+    this.stdoutFile,
+    this.stderrFile,
+    this.serverIdentity,
+    this._forwardsLease,
+  );
 
   final _Shim _shim;
+  final bool _forwardsLease;
 
-  /// The exact launch PID, preserved when a direct launcher execs its target.
-  int get pid => _shim.process.pid;
+  /// The server PID and Linux start ticks acknowledged before its `exec`.
+  final ({int pid, int started})? serverIdentity;
+
+  /// The target server PID, or the direct launcher PID for other launches.
+  int get pid => serverIdentity?.pid ?? _shim.process.pid;
 
   /// The complete process exit code. A guard also reaps its own log drain.
   Future<int> get exited => _shim.exited;
@@ -202,7 +284,7 @@ final class DemoChild {
 
   /// Stops the exact owned child, escalating only through its pinned handle.
   Future<int> stop({Duration grace = const Duration(seconds: 30)}) =>
-      _shim.stop(grace: grace);
+      _shim.stop(grace: grace, guarded: _forwardsLease);
 
   /// Waits for a matching stdout or diagnostic line, without a pipe to the parent.
   Future<String> waitForLine(
@@ -225,16 +307,19 @@ final class DemoChild {
           for (var index = 0; index < block.length; index++) {
             if (block[index] != 10) continue;
             line.add(Uint8List.sublistView(block, begin, index));
-            if (line.length > _maxLine)
+            if (line.length > _maxLine) {
               throw StateError('Demo child line exceeds the output bound');
+            }
             final decoded = utf8.decode(line.takeBytes(), allowMalformed: true);
             if (pattern.allMatches(decoded).isNotEmpty) return decoded;
             begin = index + 1;
           }
-          if (begin < block.length)
+          if (begin < block.length) {
             line.add(Uint8List.sublistView(block, begin));
-          if (line.length > _maxLine)
+          }
+          if (line.length > _maxLine) {
             throw StateError('Demo child line exceeds the output bound');
+          }
           continue;
         }
         if (done) break;
@@ -260,7 +345,9 @@ final class _Shim {
     List<String> args, {
     Directory? workingDirectory,
     Map<String, String>? environment,
+    Duration timeout = _startupLimit,
   }) async {
+    final clock = Stopwatch()..start();
     final token = Random.secure().nextInt(1 << 32).toRadixString(16);
     final process = await Process.start(
       _python,
@@ -275,15 +362,15 @@ final class _Shim {
     final diagnostics = process.stderr
         .transform(const Utf8Decoder(allowMalformed: true))
         .join();
-    final start = Stopwatch()..start();
     Future<void> expect(String line) async {
-      if (!await messages.moveNext().timeout(_startupLimit - start.elapsed)) {
+      if (!await messages.moveNext().timeout(timeout - clock.elapsed)) {
         throw StateError(
-          'Demo launcher failed before handshake: ${await diagnostics.timeout(_startupLimit - start.elapsed)}',
+          'Demo launcher failed before handshake: ${await diagnostics.timeout(timeout - clock.elapsed)}',
         );
       }
-      if (messages.current != line)
+      if (messages.current != line) {
         throw StateError('Unexpected demo launcher handshake');
+      }
     }
 
     _Pidfd? handle;
@@ -291,7 +378,7 @@ final class _Shim {
       await expect('handle $token');
       handle = _Pidfd.open(process.pid);
       process.stdin.writeln(token);
-      await process.stdin.flush().timeout(_startupLimit - start.elapsed);
+      await process.stdin.flush().timeout(timeout - clock.elapsed);
       await expect('pinned $token');
       return _Shim(process, handle, messages, diagnostics);
     } catch (_) {
@@ -310,9 +397,12 @@ final class _Shim {
   late final Future<int> exited;
   Future<void>? _closing;
 
-  Future<String> nextLine() async {
-    if (!await _messages.moveNext().timeout(_startupLimit)) {
-      throw StateError('Demo ${process.pid}: ${await _diagnostics}');
+  Future<String> nextLine({Duration timeout = _startupLimit}) async {
+    final clock = Stopwatch()..start();
+    if (!await _messages.moveNext().timeout(timeout)) {
+      throw StateError(
+        'Demo ${process.pid}: ${await _diagnostics.timeout(timeout - clock.elapsed)}',
+      );
     }
     return _messages.current;
   }
@@ -329,13 +419,24 @@ final class _Shim {
     }
   }
 
-  Future<int> stop({Duration grace = const Duration(seconds: 30)}) async {
+  Future<int> stop({
+    Duration grace = const Duration(seconds: 30),
+    bool guarded = false,
+  }) async {
     await closeInput();
     try {
       return await exited.timeout(grace);
     } on TimeoutException {
-      _handle.kill();
-      return exited.timeout(const Duration(seconds: 5));
+      if (guarded) {
+        _handle.send(ProcessSignal.sigterm);
+        try {
+          return await exited.timeout(const Duration(seconds: 4));
+        } on TimeoutException {
+          // A wedged guard cannot provide writer-stop proof.
+        }
+      }
+      _handle.send(ProcessSignal.sigkill);
+      return exited.timeout(Duration(seconds: guarded ? 1 : 5));
     }
   }
 }
@@ -365,9 +466,8 @@ final class _Pidfd {
 
   int _fd;
 
-  void kill() {
-    if (_fd >= 0)
-      _pidfdSend(_fd, ProcessSignal.sigkill.signalNumber, nullptr, 0);
+  void send(ProcessSignal signal) {
+    if (_fd >= 0) _pidfdSend(_fd, signal.signalNumber, nullptr, 0);
   }
 
   void close() {

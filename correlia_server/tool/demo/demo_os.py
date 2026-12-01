@@ -113,6 +113,18 @@ def write_record(parent, name, value):
     os.fsync(parent)
 
 
+def publish_record(parent, name, value):
+    pending = f".{name}-{secrets.token_hex(4)}"
+    write_record(parent, pending, value)
+    rename_noreplace(parent, pending, name)
+    os.fsync(parent)
+
+
+def process_start_ticks(pid):
+    with open(f"/proc/{pid}/stat", "rb") as info:
+        return int(info.read().rsplit(b")", 1)[1].split()[19])
+
+
 def flock(fd, operation, *, until=None):
     while True:
         try:
@@ -152,27 +164,145 @@ def pg_process(pg):
         return False
 
 
-def prove_stop(root, token_prefix):
+def prove_stop(root, pg, run_state, *, server_only=False):
     with closed(directory("attempts", root)) as attempts:
         with os.scandir(attempts) as records:
             for i, record in enumerate(records):
-                if i >= 2 * ATTEMPTS:
+                if i >= 5 * ATTEMPTS:
                     raise Unsafe("too many launch records")
                 name, dot, suffix = record.name.rpartition(".")
-                if not dot or not ATTEMPT.fullmatch(name) or suffix not in ("start", "stop"):
+                if not dot or not ATTEMPT.fullmatch(name) or suffix not in ("start", "stop", "tree", "rollback", "verified"):
                     raise Unsafe("unreadable launch record")
-                if suffix == "stop":
+                if suffix != "start":
                     continue
-                token = f"{token_prefix}:{name}"
-                if record_at(attempts, record.name) != {"attempt": token}:
-                    raise Unsafe(f"unverified launch: {name}")
-                try:
-                    proof = record_at(attempts, f"{name}.stop")
-                except FileNotFoundError:
-                    return name
-                if proof != {"attempt": token}:
+                token = f"{run_state['id']}:{name}"
+                launch = record_at(attempts, record.name)
+                expected = {"attempt": token}
+                if launch != expected:
+                    check_launch(launch, run_state, token)
+                    if server_stop(root, pg, attempts, name, launch) is None:
+                        return name
+                elif not server_only and optional_record(attempts, f"{name}.stop") != expected:
                     return name
     return None
+
+
+def optional_record(parent, name):
+    try:
+        return record_at(parent, name)
+    except FileNotFoundError:
+        return None
+
+
+def check_launch(launch, state, token):
+    if not isinstance(launch, dict):
+        raise Unsafe(f"missing server launch: {token}")
+    pid, started = launch.get("pid"), launch.get("started")
+    expected = {**state, "attempt": token, "pid": pid, "started": started}
+    if not positive_int(pid) or not positive_int(started) or launch != expected:
+        raise Unsafe(f"unverified server launch: {token}")
+
+
+def positive_int(value):
+    return type(value) is int and value > 0
+
+
+def valid_port(value):
+    return positive_int(value) and value <= 65535
+
+
+def pg_socket_name(port):
+    return f".s.PGSQL.{port}"
+
+
+def witness_postmaster(root, pg, root_path):
+    with closed(os.open("postmaster.pid", os.O_RDONLY | FILE, dir_fd=pg)) as pid_file:
+        info = os.fstat(pid_file)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != UID:
+            raise Unsafe("invalid private postmaster PID file")
+        lines = os.pread(pid_file, RECORD_BYTES, 0).split(b"\n")
+    if len(lines) < 6 or not lines[0].isdigit() or not lines[3].isdigit():
+        raise Unsafe("invalid private postmaster coordinates")
+    pid, port = int(lines[0]), int(lines[3])
+    data_path, socket_path = (os.fsencode(f"{root_path}/{part}") for part in ("pgdata", "run"))
+    # Pinned embedded Postgres normally binds `../run` relative to PGDATA.
+    if (not positive_int(pid) or not valid_port(port) or lines[1] != data_path
+            or os.path.normpath(os.path.join(data_path, lines[4])) != socket_path):
+        raise Unsafe("postmaster did not enter the private database and socket paths")
+    start = process_start_ticks(pid)
+    with open(f"/proc/{pid}/cmdline", "rb") as command:
+        argv = command.read(RECORD_BYTES).split(b"\0")
+    if (len(argv) < 3 or os.path.basename(argv[0]) != b"postgres" or argv[1:3] != [b"-D", data_path]
+            or os.stat(f"/proc/{pid}").st_uid != UID):
+        raise Unsafe("cannot witness the private postmaster process")
+    with closed(directory("run", root)) as socket_dir:
+        endpoint = pg_socket_name(port)
+        socket_info = os.stat(endpoint, dir_fd=socket_dir, follow_symlinks=False)
+        with closed(regular(endpoint + ".lock", socket_dir)) as socket_lock:
+            if (not stat.S_ISSOCK(socket_info.st_mode) or socket_info.st_uid != UID
+                    or os.pread(socket_lock, RECORD_BYTES, 0).split(b"\n", 1)[0].strip() != lines[0]
+                    or process_start_ticks(pid) != start):
+                raise Unsafe("cannot witness the private database socket and its owner")
+            return {"pgPid": pid, "pgStarted": start, "pgPort": port, "socketDir": identity(socket_dir),
+                    "socket": [socket_info.st_dev, socket_info.st_ino], "socketLock": identity(socket_lock)}
+
+
+def proc_absent(pid):
+    try:
+        os.stat(f"/proc/{pid}")
+        return False
+    except FileNotFoundError:
+        return True
+
+
+def witness_is_gone(root, pg, witness):
+    if not isinstance(witness, dict) or set(witness) != {"pgPid", "pgStarted", "pgPort", "socketDir", "socket", "socketLock"}:
+        return False
+    pid, port = witness["pgPid"], witness["pgPort"]
+    if not positive_int(pid) or not positive_int(witness["pgStarted"]) or not valid_port(port):
+        return False
+    for key in ("socketDir", "socket", "socketLock"):
+        value = witness[key]
+        if not isinstance(value, list) or len(value) != 2 or not all(positive_int(part) for part in value):
+            return False
+    if not proc_absent(pid) or present(pg, "postmaster.pid"):
+        return False
+    with closed(directory("run", root)) as socket_dir:
+        endpoint = pg_socket_name(port)
+        return (identity(socket_dir) == witness["socketDir"]
+                and not present(socket_dir, endpoint) and not present(socket_dir, endpoint + ".lock"))
+
+
+def server_stop(root, pg, attempts, name, launch, *, publish=False, selected_ports=()):
+    if (optional_record(attempts, f"{name}.tree") != launch
+            or not proc_absent(launch["pid"]) or present(pg, "postmaster.pid")):
+        return None
+    clean = optional_record(attempts, f"{name}.stop")
+    if clean is not None:
+        expected = {"attempt": launch["attempt"]}
+        if clean == expected:
+            return {"clean": True, "bindPort": None}
+        port = clean.get("bindPort")
+        if clean == {**expected, "bindPort": port} and valid_port(port) and (not publish or port in selected_ports):
+            return {"clean": True, "bindPort": port}
+        return None
+    candidate = optional_record(attempts, f"{name}.rollback")
+    if candidate is None:
+        return None
+    bind_port, witness = candidate.get("bindPort"), candidate.get("witness")
+    if (candidate != {"launch": launch, "bindPort": bind_port, "witness": witness}
+            or not valid_port(bind_port) or not witness_is_gone(root, pg, witness)):
+        return None
+    final = optional_record(attempts, f"{name}.verified")
+    if publish:
+        if bind_port not in selected_ports:
+            return None
+        if final is None:
+            publish_record(attempts, f"{name}.verified", candidate)
+            final = candidate
+    if final != candidate:
+        return None
+    return {"clean": False, "bindPort": bind_port}
 
 
 def remove_contents(fd, budget, pg_identity=None):
@@ -260,8 +390,8 @@ class Catalog:
             with closed(directory(run_id, self.runs)) as root:
                 with closed(directory("pgdata", root, create=True)) as pg:
                     value = {"id": run_id, "root": identity(root), "lock": identity(lock), "pg": identity(pg)}
-                with closed(directory("attempts", root, create=True)):
-                    pass
+                for part in ("attempts", "run"):
+                    os.close(directory(part, root, create=True))
                 write_record(root, "identity", value)
             return lock, value, report["retained"]
         except BaseException:
@@ -329,7 +459,7 @@ class Catalog:
                             self.active.add(run_id)
                             return "private postmaster is still live"
                         try:
-                            unproven = prove_stop(root, run_id)
+                            unproven = prove_stop(root, pg, observed)
                         except (Unsafe, OSError):
                             self.active.add(run_id)
                             raise
@@ -444,18 +574,43 @@ def exec_target(argv, writers, *, guard=False):
     os.execvpe(argv[0], argv, os.environ)
 
 
-def guard_target(argv, logger, writers, attempts, name, token):
+def guard_target(argv, logger, writers, attempts, name, token, server_state=None, *, managed=False):
+    gate = os.pipe() if server_state is not None else None
+    forwards_lease = managed or gate is not None
     command = os.fork()
     if command == 0:
         try:
-            exec_target(argv, writers, guard=True)
+            if gate is not None:
+                os.close(gate[1])
+                with closed(gate[0]) as release:
+                    if os.read(release, 1) != b"1":
+                        os._exit(1)
+            exec_target(argv, writers, guard=not forwards_lease)
         except OSError as error:
             os.write(2, f"exec failed: {error.strerror}\n".encode())
             os._exit(1)
     for writer in writers:
         os.close(writer)
     first_stop = None
-    input_open = True
+    input_open = not forwards_lease
+    launch = None
+
+    def request_stop(_signal, _frame):
+        nonlocal first_stop
+        if first_stop is None:
+            first_stop = time.monotonic()
+
+    if forwards_lease:
+        signal.signal(signal.SIGTERM, request_stop)
+        os.close(0)  # Only the managed target retains the runner's EOF lease reader.
+    if gate is not None:
+        os.close(gate[0])
+        with closed(gate[1]) as release:
+            launch = {**server_state, "attempt": token, "pid": command, "started": process_start_ticks(command)}
+            publish_record(attempts, f"{name}.start", launch)
+            print(json.dumps(launch), flush=True)
+            os.close(1)
+            os.write(release, b"1")
     status = {}
     signalled = set()
     while True:
@@ -472,8 +627,11 @@ def guard_target(argv, logger, writers, attempts, name, token):
             # The command and the bounded log drain both have to be accounted for.
             if command not in status or status.get(logger) != 0:
                 return 1
-            write_record(attempts, f"{name}.stop", {"attempt": token})
             result = status[command]
+            if launch is None:
+                write_record(attempts, f"{name}.stop", {"attempt": token})
+            elif first_stop is None and result >= 0:
+                publish_record(attempts, f"{name}.tree", launch)
             return (128 - result if result < 0 else result) or (1 if first_stop is not None else 0)
         children = direct_children()
         def writer(child):
@@ -485,7 +643,7 @@ def guard_target(argv, logger, writers, attempts, name, token):
         else:
             time.sleep(0.02)
         if command in status and any(map(writer, children)) and first_stop is None:
-            first_stop = time.monotonic()  # A build left a descendant: stop it, do not report success.
+            first_stop = time.monotonic()  # A target left a descendant; stop it without proof.
         if first_stop is not None:
             elapsed = time.monotonic() - first_stop
             if elapsed >= 5:
@@ -523,16 +681,84 @@ def launch(base, run_id, mode, name, lock_identity, root_identity, argv):
         except (Unsafe, OSError):
             return 76
         os.set_inheritable(hold, True)
-        if mode == "guard":
+        server_state = None
+        if mode == "server":
+            with closed(directory("pgdata", root)) as pg:
+                server_state = {"id": run_id, "root": root_identity, "lock": lock_identity, "pg": identity(pg)}
+                if record_at(root, "identity") != server_state:
+                    raise Unsafe("changed private database identity")
+                unproven = prove_stop(root, pg, server_state, server_only=True)
+                if unproven:
+                    raise Unsafe(f"private database cannot be reused: {unproven} lacks shutdown proof")
+        if mode != "nats":
             libc = ctypes.CDLL(None, use_errno=True)
             if libc.prctl(36, 1, 0, 0, 0):  # PR_SET_CHILD_SUBREAPER
-                raise Unsafe("cannot own detached helper descendants")
-        write_record(attempts, f"{name}.start", {"attempt": token})
+                raise Unsafe("cannot own detached launch descendants")
+        if mode != "server":
+            write_record(attempts, f"{name}.start", {"attempt": token})
         logger, writers = capture(root, name)
-        if mode == "guard":
-            return guard_target(argv, logger, writers, attempts, name, token)
+        if mode != "nats":
+            return guard_target(argv, logger, writers, attempts, name, token, server_state, managed=mode == "managed")
         exec_target(argv, writers)
     raise AssertionError("exec returned")
+
+
+@contextlib.contextmanager
+def locked_attempt(base, run_id, name):
+    if not RUN.fullmatch(run_id) or not ATTEMPT.fullmatch(name):
+        raise Unsafe("unknown run or attempt name")
+    catalog = Catalog(base)
+    with catalog.stack as stack:
+        catalog.open_layout()
+        lock_name = run_id + ".lock"
+        lock = stack.enter_context(closed(regular(lock_name, catalog.locks, os.O_RDWR)))
+        if not flock(lock, fcntl.LOCK_SH) or os.fstat(lock).st_size:
+            raise Unsafe("cannot hold the private run for shutdown evidence")
+        same_entry(catalog.locks, lock_name, lock)
+        root = stack.enter_context(closed(directory(run_id, catalog.runs)))
+        pg = stack.enter_context(closed(directory("pgdata", root)))
+        attempts = stack.enter_context(closed(directory("attempts", root)))
+        state = {"id": run_id, "root": identity(root), "lock": identity(lock), "pg": identity(pg)}
+        if record_at(root, "identity") != state:
+            raise Unsafe("changed run or database identity")
+        launch = record_at(attempts, f"{name}.start")
+        check_launch(launch, state, f"{run_id}:{name}")
+        yield root, pg, attempts, launch
+
+
+def child_evidence(action, base, run_id, name, arguments):
+    with locked_attempt(base, run_id, name) as (root, pg, attempts, launch):
+        pid = os.getppid()
+        if launch["pid"] != pid or launch["started"] != process_start_ticks(pid):
+            raise Unsafe("only the exact server can record shutdown evidence")
+        if action == "witness" and not arguments:
+            path = os.path.realpath(f"{base}/.serverpod/demo/{run_id}")
+            print(json.dumps(witness_postmaster(root, pg, path)), flush=True)
+        elif action == "clean" and len(arguments) <= 1:
+            receipt = {"attempt": launch["attempt"]}
+            if arguments:
+                port = int(arguments[0])
+                if not valid_port(port):
+                    raise Unsafe("invalid port in clean shutdown receipt")
+                receipt["bindPort"] = port
+            publish_record(attempts, f"{name}.stop", receipt)
+        elif action == "rollback" and len(arguments) == 2 and valid_port(int(arguments[0])):
+            candidate = {"launch": launch, "bindPort": int(arguments[0]), "witness": json.loads(arguments[1])}
+            publish_record(attempts, f"{name}.rollback", candidate)
+        else:
+            return 2
+    return 0
+
+
+def verify_server_stop(base, run_id, name, pid, started, ports):
+    with locked_attempt(base, run_id, name) as (root, pg, attempts, launch):
+        if launch["pid"] != pid or launch["started"] != started:
+            raise Unsafe("stale server stop proof")
+        proof = server_stop(root, pg, attempts, name, launch, publish=True, selected_ports=ports)
+        if proof is None:
+            raise Unsafe(f"no proved shutdown of server attempt {name}; kept run {run_id}")
+        print(json.dumps(proof), flush=True)
+    return 0
 
 
 def handshake(token):
@@ -545,6 +771,8 @@ def handshake(token):
 
 
 def main(args):
+    if len(args) >= 5 and args[0] == "server-evidence":
+        return child_evidence(*args[1:5], args[5:])
     if len(args) < 3:
         return 2
     token, command, base, *rest = args
@@ -566,8 +794,11 @@ def main(args):
         return 0
     if command == "launch" and len(rest) >= 6:
         run_id, mode, name, lock, root, *argv = rest
-        if RUN.fullmatch(run_id) and ATTEMPT.fullmatch(name) and mode in ("guard", "server", "nats"):
+        if RUN.fullmatch(run_id) and ATTEMPT.fullmatch(name) and mode in ("guard", "managed", "server", "nats"):
             return launch(base, run_id, mode, name, json.loads(lock), json.loads(root), argv)
+    if command == "server-stop" and len(rest) == 7:
+        run_id, name, target_pid, started, *ports = rest
+        return verify_server_stop(base, run_id, name, int(target_pid), int(started), {int(p) for p in ports})
     return 2
 
 

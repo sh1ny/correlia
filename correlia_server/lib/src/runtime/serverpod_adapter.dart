@@ -12,6 +12,7 @@ final class ServerpodAdapter implements ServerpodPort {
     this.schemaLockTimeout = defaultSchemaLockTimeout,
     this.partitionCutoverTimeoutSeconds = defaultPartitionCutoverTimeoutSeconds,
     this.startGateForTest,
+    this.startInGuardedZone = true,
   });
 
   /// The wrapped server.
@@ -25,6 +26,12 @@ final class ServerpodAdapter implements ServerpodPort {
 
   /// An optional test-only gate before the port reports startup complete.
   final Future<void> Function()? startGateForTest;
+
+  /// Whether Serverpod should exit inside its own startup error handler.
+  ///
+  /// Only the private demo opts out so Correlia can observe a failed start
+  /// and await teardown of the embedded database.
+  final bool startInGuardedZone;
 
   static int _taskCounter = 0;
 
@@ -43,7 +50,7 @@ final class ServerpodAdapter implements ServerpodPort {
     if (!pod.webServer.hasApp) {
       pod.webServer.addRoute(_NotFoundRoute(), '/**');
     }
-    await pod.start();
+    await pod.start(runInGuardedZone: startInGuardedZone);
     final session = await pod.createSession(enableLogging: false);
     try {
       await initializeSchema(
