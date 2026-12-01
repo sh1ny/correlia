@@ -153,6 +153,10 @@ Setup, inspection and publishing SHALL authenticate every connection to the priv
 - **AND** an output plugin reconnect cannot publish to that broker or acknowledge delivery through it
 - **AND** the demo fails and stops its owned children instead of switching brokers
 
+#### Scenario: An alternate broker endpoint is advertised
+- **WHEN** a broker advertises an address other than the configured URL
+- **THEN** private-trust setup, automated and printed inspection, and publishing never dial the alternate address, even on reconnect
+
 #### Scenario: The broker exits at a phase boundary
 - **WHEN** the broker exits while the demo waits for Enter or after its final check-mode verification but before the exact broker receives the intentional stop request, even if its exit notification is delayed
 - **THEN** the demo reports a failure, exits non-zero and stops its owned children without starting recoveries or reporting a check-mode pass, respectively
@@ -232,6 +236,10 @@ Final bind rollback proof SHALL match the run and data directory identities, tok
 - **WHEN** a pre-ready bind failure has another error, incomplete observation, stale proof, an unwitnessed, reused or still-live database process, missing or remaining socket evidence, or an extra writer; the parent dies after the candidate; or the failure occurs after readiness
 - **THEN** the demo keeps the root, never starts a replacement there, and reports the failure
 - **AND** a later sweep preserves a root with only a candidate, even if its processes have since stopped
+
+#### Scenario: An adopted writer is reaped after the failed server
+- **WHEN** the guard adopts and reaps a descendant that outlives the exact pre-ready failed server
+- **THEN** that reap does not make the bind rollback eligible for retry, reuse or sweeping
 
 #### Scenario: Run path or lock is substituted
 - **WHEN** the run folder, lock file or database directory no longer matches the checked identity during cleanup

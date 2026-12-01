@@ -2,12 +2,9 @@
 
 ## Metadata
 
-- **Round:** 9
-- **Prior round:** Round 8 required repairs to broker exit ordering, retained-stream recreation tests, and TLS validation and compatibility tests.
-- **Reviewer:** Codex, independent read-only design review.
-- **Reviewed:** D16, D17, A8, C11, the NATS inspection protocol, both spec deltas, and task group 7. I checked D15 and task 6.5 for preservation. Runtime qualification remains pending. [Design](design.md) · [Workspace tooling delta](specs/workspace-tooling/spec.md) · [NATS integration delta](specs/integration-nats/spec.md) · [Tasks](tasks.md)
+Independent design review round 11 for `enrichment-demo`. Reviewed decision D19 and the Threat model in `design.md`, the `workspace-tooling` and `integration-nats` spec deltas, and the applicable acceptance map and owner task in `tasks.md`. This review covers planning artifacts only. Implementation and test results remain unverified. [D19](design.md#d19-review-the-demo-as-a-local-single-user-command) · [Threat model](design.md#threat-model) · [Workspace tooling delta](specs/workspace-tooling/spec.md) · [NATS integration delta](specs/integration-nats/spec.md) · [Tasks](tasks.md)
 
-- **Receipt:** Codex CLI 0.172.0; OMP skipped as the current runtime; model and thinking left at CLI defaults (actual settings not reported); process group `session`; no extra arguments or settings overlay.
+- **Receipt:** Codex CLI 0.172.0; OMP skipped as the current runtime. Requested and actual model and reasoning settings were not reported beyond the CLI defaults. No extra arguments or settings overlay.
 
 ## Findings
 
@@ -17,7 +14,13 @@ None.
 
 ### Moderate
 
-None.
+None. The current planning artifacts address both changes required in round 10.
+
+1. The threat model scopes connected-socket verification to demo-controlled HTTP clients, including the simulator CLI. The separate headless browser check still exercises the built Flutter app after a forced API bind retry at the same web origin, with ordinary caching. It checks that the app reaches the successful API, renders its fixture row, and sends no API request to the port thief. [Threat model](design.md#threat-model) · [Browser check](design.md#owned-serverpod-and-browser-paths) · [Tasks](tasks.md#6-browser-validation-and-owner-check)
+2. The NATS deltas require private-trust clients to stay on the configured endpoint, even if an advertised alternate uses the same CA. The pending test plan observes TCP dials to an alternate loopback address advertised by a real private NATS topology. It covers setup, inspection, and publishing reconnect while a real outbox row is pending. Zero dials is the acceptance criterion, so an attempted connection that fails TLS would still fail the test. [Workspace tooling scenario](specs/workspace-tooling/spec.md#scenario-an-alternate-broker-endpoint-is-advertised) · [NATS integration scenario](specs/integration-nats/spec.md#scenario-an-alternate-broker-endpoint-is-advertised) · [Test map](tasks.md)
+3. The adopted-writer scenario and its pending process-test row cover a descendant that outlives the exact server after a pre-ready bind failure and is subsequently reaped. The spec explicitly requires that the later reap leave rollback ineligible for retry, reuse, and sweeping. [Workspace tooling scenario](specs/workspace-tooling/spec.md#scenario-an-adopted-writer-is-reaped-after-the-failed-server) · [Test map](tasks.md)
+
+The planning diff leaves the accepted guards intact, including path and listener identity, writer and shutdown proof, same-port broker replacement rejection, and the intentional stop acknowledgements. Task 6.5 remains unchanged, unchecked, and owner-only. Both new test-map rows correctly remain pending until implementation and verification. [Design](design.md) · [Workspace tooling delta](specs/workspace-tooling/spec.md) · [Tasks](tasks.md#6-browser-validation-and-owner-check)
 
 ### Suggestions
 
@@ -27,15 +30,12 @@ None.
 
 VERDICT: APPROVE
 
+CHANGES_APPLIED: n/a
+
 ## Required Changes
 
 None.
 
-CHANGES_APPLIED: n/a
-
 ## Rebuttals
 
-1. **Broker exit ordering.** D16 and the workspace tooling delta make receipt of the stop command by the exact broker attempt the intentional-stop boundary. The broker attests receipt over its owned stdin lease, and the guard proves exit, reaping, and log drain. Check mode waits for both proofs and remaining owned-resource cleanup before printing a pass. Bare EOF still permits clean shutdown and later sweep. Task 7.2 keeps the Enter-wait case and forces the final-phase broker exit before intentional stop, with exit notification delayed across that boundary. It requires a non-zero exit, owned-child teardown, and suppression of the applicable action in each case: recoveries or the pass message. [D16](design.md#d16-authenticate-the-demo-broker-on-every-connection) · [Private demo broker](specs/workspace-tooling/spec.md#requirement-private-demo-broker) · [Group 7](tasks.md#7-broker-and-stream-identity)
-2. **Retained-stream recreation.** Task 7.1 uses event barriers after capture and before consumer setup, and during an active retained read. Replacement payloads are distinguishable and reuse sequence numbers. The setup case must fail on fresh generation metadata. The reset case must observe a replacement payload at per-row validation before the generation failure. Both require non-zero exit and no replacement payload on stdout. Qualification fails if immediate recreation on the pinned broker can repeat the full creation timestamp. D17 keeps one deadline and preserves explicit-count behavior. [D17](design.md#d17-bind-a-retained-read-to-its-stream-generation) · [Inspection protocol](design.md#nats-inspection-and-stream-setup) · [Workspace tooling delta](specs/workspace-tooling/spec.md) · [Group 7](tasks.md#7-broker-and-stream-identity)
-3. **TLS validation and compatibility.** Task 7.2 requires rejection before any dial when a valid CA precedes malformed or unexpected PEM material. It names private-root success, wrong IP SAN under the configured CA, and ambient-root-only success with the field omitted and rejection with it set. It retains omitted-field plain NATS and credentials coverage. The same-port replacement case still requires an observed reconnect with pending work and checks for stream changes, printed rows, stored publishes, and acknowledgements. This preserves the owner's per-run TLS choice in `e6344` and C11's ordinary trust behavior when the optional setting is absent. [D16](design.md#d16-authenticate-the-demo-broker-on-every-connection) · [Optional private NATS trust root](specs/integration-nats/spec.md#requirement-optional-private-nats-trust-root) · [Group 7](tasks.md#7-broker-and-stream-identity)
-4. **Earlier owner decisions.** D15 still permits private database root reuse only after attempt-specific rollback proof. Task 6.5 remains unchecked and owner-only. [D15](design.md#d15-prove-a-pre-ready-bind-rollback-separately) · [Task 6.5](tasks.md#6-browser-validation-and-owner-check)
+None.

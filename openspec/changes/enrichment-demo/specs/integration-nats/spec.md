@@ -22,6 +22,10 @@ The output plugin SHALL accept `tls_ca_pem`, an optional bundle of public PEM CA
 - **WHEN** the configured connection drops and a broker on that address presents an untrusted certificate
 - **THEN** the plugin does not publish to it or acknowledge delivery through it
 
+#### Scenario: An alternate broker endpoint is advertised
+- **WHEN** a broker advertises a different endpoint and `tls_ca_pem` is configured
+- **THEN** initial configuration and reconnect dial only the configured URL, even if the alternate endpoint uses the same CA
+
 #### Scenario: The trust root is omitted
 - **WHEN** `tls_ca_pem` is absent
 - **THEN** the existing TLS or non-TLS connection and credentials handling is unchanged

@@ -175,6 +175,14 @@ TIER: FULL
 - **Important:** yes, this changes what check-mode success proves
 - **Chosen by:** user, item 224, event `e6492`: "Fix round 9".
 
+### D19: Review the demo as a local, single-user command
+
+- **Choice:** Apply the threat model below when reviewing this change. Preserve the existing ownership and destination checks. Record findings outside the threat model in the follow-up issue list rather than blocking this change.
+- **Rejected:** Treat the demo as a sandbox for mutually hostile local users or processes.
+- **Reversal cost:** medium
+- **Important:** yes, sets the scope of review and of the demo's isolation promises
+- **Chosen by:** user, item 224, event `e6557`: "Fix both, add a threat model to scope the review".
+
 ### Decision summary
 
 | # | Decision | Choice | Rejected | Reversal cost | Important | Chosen by |
@@ -200,6 +208,21 @@ TIER: FULL
 | D16 | Broker trust | Unique per-run certificate, optional output trust root, verified on reconnect | Listener-only check or process-aware Go transports | Medium | yes | user (`e6344`) |
 | D17 | Retained stream identity | Check the stream generation with one retained-read deadline | Match counts and sequence bounds alone | Low | no | user approved fix; agent chose mechanism |
 | D18 | Check-mode Serverpod stop | Require the exact server's acknowledgement; preserve ordinary sweep proof | Credit any clean exit | Low | yes | user |
+| D19 | Threat model | Local, single-user command with explicit isolation boundaries | Hostile-user sandbox | Medium | yes | user |
+
+## Threat model
+
+The demo runs under one trusted Linux account in a trusted checkout. It sends synthetic alerts and uses disposable credentials, databases, brokers and bundles. It is not a production deployment or a way to run untrusted plugins.
+
+**In scope.** Handle interrupted commands, parent death, overlapping runs, stale roots, and foreign listeners on the selected ports. Fail closed if a path identity, listener identity, the state of an owned writer, or shutdown proof cannot be established. Demo-controlled HTTP, including the simulator CLI, verifies the connected socket before sending HTTP bytes or credentials. The separate browser test checks that the bundle uses the new API after a bind retry at the same web origin. Private-trust NATS setup, inspection and publishing may dial only the configured endpoint, including on reconnect, and must authenticate it against the configured CA. The demo must not change real monitoring feeds, adjacent development services, the checkout's default console bundle, or another run's files.
+
+**Out of scope.** A hostile process with the demo user's privileges can modify the checkout, executables, credentials or runtime files, or interfere with processes and sockets beyond the identity and ownership checks specified here. Root compromise, compromised dependencies and hostile multi-user hosting are also out of scope. The operator runs the development console on a trusted host and does not expose its ports to an untrusted network. An operator's browser does not verify socket ownership if they reopen a stale URL after the demo stops. These limits do not remove the guards against path substitution, port takeover or unproved shutdown while the demo runs.
+
+Classify a review finding against this threat model and the accepted scenarios. Record out-of-scope concerns in a follow-up issue list; an in-scope finding retains its ordinary priority and gate.
+
+### Follow-up issue list
+
+- If Correlia ever needs a demo on a shared or hostile development host, design and review containment for untrusted plugins and protection against deliberate same-UID tampering. The local demo does not promise either.
 
 ## Assumptions
 
