@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 
 	"github.com/nats-io/nats-server/v2/server"
@@ -55,6 +56,7 @@ func serve(args []string) error {
 	maxStore := flags.Int64("max-store", 1<<30, "maximum JetStream file storage in bytes")
 	stopFile := flags.String("shutdown-receipt", "", "private demo receipt path")
 	attempt := flags.String("attempt-token", "", "private demo attempt token")
+	caFile := flags.String("demo-tls-ca", "", "write the run's public CA and require TLS")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -65,7 +67,12 @@ func serve(args []string) error {
 	}
 	lease, release := context.WithCancel(context.Background())
 	defer release()
-	watchEOF(os.Stdin, release)
+	var intentional atomic.Bool
+	if *stopFile != "" {
+		watchBrokerLease(os.Stdin, release, &intentional)
+	} else {
+		watchEOF(os.Stdin, release)
+	}
 	if err := os.MkdirAll(*store, 0700); err != nil {
 		return fmt.Errorf("NATS storage: %w", err)
 	}
@@ -73,22 +80,30 @@ func serve(args []string) error {
 	if listenPort == 0 {
 		listenPort = server.RANDOM_PORT
 	}
-	s, err := server.NewServer(&server.Options{
+	options := &server.Options{
 		Host: "127.0.0.1", Port: listenPort, JetStream: true,
 		NoSigs:       *stopFile != "", // A private broker's stdin lease owns orderly shutdown.
 		LogSizeLimit: 1 << 20, LogMaxFiles: 2,
 		StoreDir: *store, LogFile: filepath.Join(*store, "nats.log"),
 		JetStreamMaxMemory: 64 << 20, JetStreamMaxStore: *maxStore,
 		Authorization: *token, MaxPayload: int32(*maxPayload),
-	})
+	}
+	if *caFile != "" {
+		var err error
+		options.TLSConfig, err = demoTLS(*caFile)
+		if err != nil {
+			return fmt.Errorf("NATS startup: private TLS: %w", err)
+		}
+	}
+	s, err := server.NewServer(options)
 	if err != nil {
 		return fmt.Errorf("NATS startup: %w", err)
 	}
 	s.ConfigureLogger()
-	return serveBroker(lease, s, os.Stdout, *stopFile, *attempt, brokerReadyLimit, brokerStopLimit)
+	return serveBroker(lease, s, os.Stdout, *stopFile, *attempt, &intentional, brokerReadyLimit, brokerStopLimit)
 }
 
-func serveBroker(lease context.Context, s *server.Server, stdout io.Writer, stopFile, attempt string, readyLimit, stopLimit time.Duration) error {
+func serveBroker(lease context.Context, s *server.Server, stdout io.Writer, stopFile, attempt string, intentional *atomic.Bool, readyLimit, stopLimit time.Duration) error {
 	readyDeadline := time.Now().Add(readyLimit)
 	started := make(chan struct{})
 	go func() {
@@ -131,7 +146,7 @@ func serveBroker(lease context.Context, s *server.Server, stdout io.Writer, stop
 		return errors.Join(result, errors.New("NATS shutdown: broker did not stop in time"))
 	case <-stopped:
 		if stopFile != "" {
-			result = errors.Join(result, writeReceipt(stopFile, attempt))
+			result = errors.Join(result, writeReceipt(stopFile, attempt, result == nil && intentional != nil && intentional.Load()))
 		}
 		return result
 	}
@@ -149,13 +164,26 @@ func watchEOF(input io.Reader, cancel context.CancelFunc) {
 	}()
 }
 
-func writeReceipt(path, attempt string) error {
+const brokerStopCommand = "stop\n"
+
+func watchBrokerLease(input io.Reader, cancel context.CancelFunc, intentional *atomic.Bool) {
+	go func() {
+		command, err := io.ReadAll(io.LimitReader(input, int64(len(brokerStopCommand)+1)))
+		intentional.Store(err == nil && string(command) == brokerStopCommand)
+		cancel()
+	}()
+}
+
+func writeReceipt(path, attempt string, intentional bool) error {
 	f, err := os.CreateTemp(filepath.Dir(path), ".nats-stop-")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(f.Name())
-	err = json.NewEncoder(f).Encode(map[string]string{"attempt": attempt})
+	err = json.NewEncoder(f).Encode(struct {
+		Attempt     string `json:"attempt"`
+		Intentional bool   `json:"intentional,omitempty"`
+	}{attempt, intentional})
 	if err == nil {
 		err = f.Sync()
 	}
@@ -187,6 +215,7 @@ func connect(args []string, name string) (*nats.Conn, *flag.FlagSet, error) {
 func stream(args []string) error {
 	flags := flag.NewFlagSet("stream", flag.ContinueOnError)
 	url := flags.String("url", "", "NATS server URL")
+	caFile := flags.String("tls-ca", "", "public CA file for this TLS server")
 	managed := flags.Bool("exit-on-stdin-close", false, "cancel setup when stdin closes")
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -199,15 +228,15 @@ func stream(args []string) error {
 	if *managed {
 		watchEOF(os.Stdin, cancel)
 	}
-	err := setupStream(ctx, *url)
+	err := setupStream(ctx, *url, *caFile)
 	if *managed && errors.Is(ctx.Err(), context.Canceled) {
 		return nil
 	}
 	return err
 }
 
-func setupStream(ctx context.Context, url string) error {
-	nc, err := connectWithin(ctx, url)
+func setupStream(ctx context.Context, url, caFile string) error {
+	nc, err := connectWithin(ctx, url, caFile)
 	if err != nil {
 		return err
 	}

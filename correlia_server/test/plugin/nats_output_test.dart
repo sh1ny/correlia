@@ -194,6 +194,7 @@ void main() {
   Future<OutputPluginConnection> connect(
     NatsTestServer nats, {
     Map<String, List<int>> secrets = const {},
+    String? tlsRoot,
   }) async {
     final connection = await OutputPluginConnection.start(
       executable: executable,
@@ -201,6 +202,7 @@ void main() {
         jsonEncode({
           'server': nats.url.toString(),
           'stream': 'CORRELIA_EVENTS',
+          'tls_ca_pem': ?tlsRoot,
         }),
       ),
       secrets: secrets,
@@ -214,8 +216,13 @@ void main() {
     String? tenant,
     int? padding,
     bool critical = false,
+    String? id,
   }) {
     final envelope = eventFixture();
+    if (id != null) {
+      envelope['id'] = id;
+      (envelope['data']! as Map<String, Object?>)['event_id'] = id;
+    }
     if (trace) envelope['traceparent'] = _trace;
     if (tenant != null) {
       (envelope['data']! as Map<String, Object?>)['tenant'] = tenant;
@@ -392,6 +399,115 @@ void main() {
       ),
     );
   });
+
+  test(
+    'private TLS covers setup, inspection and a same-port publisher reconnect',
+    () async {
+      final tool = '${Directory.current.parent.path}/build/plugins/natsdev';
+      Future<ProcessResult> cli(
+        String command,
+        NatsTestServer peer,
+        String root, [
+        List<String> flags = const [],
+      ]) => Process.run(tool, [
+        command,
+        '--url',
+        '${peer.url}',
+        '--tls-ca',
+        root,
+        ...flags,
+      ]);
+
+      final original = await NatsTestServer.start(tls: true);
+      servers.add(original);
+      final ca = original.rootCertificate.readAsStringSync();
+      final originalPath = original.rootCertificate.path;
+      final roots = Directory.systemTemp.createTempSync('nats-replacement-');
+      addTearDown(() => roots.deleteSync(recursive: true));
+      final trusted = File('${roots.path}/original.pem')..writeAsStringSync(ca);
+      final setup = await cli('stream', original, originalPath);
+      expect(setup.exitCode, 0, reason: '${setup.stderr}');
+      final connection = await connect(original, tlsRoot: ca);
+      expect(
+        (await connection.deliver([event()])).single.outcome,
+        OutputPluginOutcome.acknowledged,
+      );
+      expect(
+        (await cli('consume', original, originalPath, [
+          '--count',
+          '1',
+        ])).exitCode,
+        0,
+      );
+
+      await original.close();
+      final disconnected = Stopwatch()..start();
+      while ((await connection.health()).serving) {
+        if (disconnected.elapsed > const Duration(seconds: 30)) {
+          fail('The existing plugin did not notice the original broker closed');
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+      }
+      final decoy = await NatsTestServer.start(
+        port: original.url.port,
+        tls: true,
+      );
+      servers.add(decoy);
+      final value = event(
+        critical: true,
+        id: 'b6fe3b73-ec2d-5dd3-b104-11f2ec79469c',
+      );
+      final failedSetup = await cli('stream', decoy, trusted.path);
+      expect(failedSetup.exitCode, isNot(0));
+      final unset = await cli('consume', decoy, decoy.rootCertificate.path);
+      expect(unset.exitCode, isNot(0));
+      expect(unset.stderr, contains('stream not found'));
+
+      final ownSetup = await cli('stream', decoy, decoy.rootCertificate.path);
+      expect(ownSetup.exitCode, 0, reason: '${ownSetup.stderr}');
+      final decoyOutput = await connect(
+        decoy,
+        tlsRoot: decoy.rootCertificate.readAsStringSync(),
+      );
+      final sentinel = event(padding: 129);
+      expect(
+        (await decoyOutput.deliver([sentinel])).single.outcome,
+        OutputPluginOutcome.acknowledged,
+      );
+      final rejected = await cli('consume', decoy, trusted.path);
+      expect(rejected.exitCode, isNot(0));
+      expect(rejected.stdout, isEmpty);
+      final log = File('${decoy.scratch.path}/store/nats.log');
+      int handshakes() =>
+          'TLS handshake error:'.allMatches(log.readAsStringSync()).length;
+      final baseline = handshakes();
+      final pending = connection.deliver([value]);
+      // The replacement now has the expected stream. No inspection command
+      // is running here, so a new TLS alert witnesses the publisher reconnect.
+      final clock = Stopwatch()..start();
+      while (handshakes() <= baseline) {
+        if (clock.elapsed > const Duration(seconds: 30)) {
+          fail(
+            'The plugin did not attempt TLS on the replacement: ${log.readAsStringSync()}',
+          );
+        }
+        if ((await connection.health()).serving) {
+          fail('The existing plugin accepted the replacement broker');
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+      }
+      expect((await pending).single.outcome, OutputPluginOutcome.retryable);
+      expect(
+        (await connection.deliver([value])).single.outcome,
+        OutputPluginOutcome.retryable,
+      );
+      final observed = await cli('consume', decoy, decoy.rootCertificate.path);
+      expect(observed.exitCode, 0, reason: '${observed.stderr}');
+      expect(observed.stdout, contains('x' * 129));
+      expect((observed.stdout as String).trimRight().split('\n'), hasLength(1));
+    },
+    timeout: const Timeout(Duration(minutes: 2)),
+  );
 
   test('stdin_stays_open', () async {
     final (nats, _) = await server();

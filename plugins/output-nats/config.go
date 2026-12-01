@@ -19,14 +19,15 @@ import (
 const subjectPrefix = "correlia.v1.ev.>"
 
 type natsConfig struct {
-	Server string `json:"server"`
-	Stream string `json:"stream"`
+	Server   string          `json:"server"`
+	Stream   string          `json:"stream"`
+	TLSCAPEM json.RawMessage `json:"tls_ca_pem"`
 }
 
 func (*outputServices) GetMetadata(context.Context, *pluginv1.GetMetadataRequest) (*pluginv1.GetMetadataResponse, error) {
 	return &pluginv1.GetMetadataResponse{
 		Name: "output-nats", Version: "1.0.0", Kinds: []string{"output"},
-		ConfigSchemaJson: []byte(`{"type":"object","additionalProperties":false,"required":["server","stream"],"properties":{"server":{"type":"string"},"stream":{"type":"string"}}}`),
+		ConfigSchemaJson: []byte(`{"type":"object","additionalProperties":false,"required":["server","stream"],"properties":{"server":{"type":"string"},"stream":{"type":"string"},"tls_ca_pem":{"type":"string"}}}`),
 	}, nil
 }
 
@@ -80,6 +81,13 @@ func (s *outputServices) Configure(ctx context.Context, req *pluginv1.ConfigureR
 	options := []nats.Option{
 		nats.Timeout(5 * time.Second), nats.MaxReconnects(-1),
 		nats.ErrorHandler(func(*nats.Conn, *nats.Subscription, error) {}),
+	}
+	if config.TLSCAPEM != nil {
+		trust := privateNATSTLS(config.TLSCAPEM, u)
+		if trust == nil {
+			return rejected("tls_ca_pem", "invalid_config"), nil
+		}
+		options = append(options, nats.Secure(trust))
 	}
 	if token := secrets["token"]; len(token) > 0 {
 		options = append(options, nats.Token(string(token)))

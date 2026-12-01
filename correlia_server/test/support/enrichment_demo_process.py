@@ -7,8 +7,10 @@ import pty
 import re
 import runpy
 import select
+import shlex
 import signal
 import socket
+import subprocess
 import sys
 import time
 
@@ -22,14 +24,18 @@ DONE = 'Verified all eight delivered observations. The live console is clear.'
 
 
 class Terminal:
-    def __init__(self, *, check=False):
+    def __init__(self, *, check=False, broker_test=None):
         self.end = time.monotonic() + DEADLINE
         self.output = bytearray()
         self.status = None
         self.pid, self.tty = pty.fork()
         if self.pid == 0:
-            os.chdir(HERE.parent)
-            argv = ['mise', 'run', 'demo:enrichment'] + (['--check'] if check else [])
+            if broker_test is None:
+                os.chdir(HERE.parent)
+                argv = ['mise', 'run', 'demo:enrichment'] + (['--check'] if check else [])
+            else:
+                argv = ['mise', 'exec', '--', 'dart',
+                        'test/support/enrichment_demo_broker_driver.dart', broker_test]
             os.execvp(argv[0], argv)
 
     def __enter__(self):
@@ -88,7 +94,7 @@ class Terminal:
 
     @property
     def broker_port(self):
-        return int(re.search(r"Inspect JetStream: .*nats://127\.0\.0\.1:(\d+)", self.text)[1])
+        return int(re.search(r"Inspect JetStream: .*(?:nats|tls)://127\.0\.0\.1:(\d+)", self.text)[1])
 
 
 def require_stopped(*ports):
@@ -123,6 +129,11 @@ def foreground(starting):
             terminal.until(PROMPT)
             terminal.send(b'\r')
             terminal.until(DONE)
+            command = re.search(r'^Inspect JetStream: (.+)$', terminal.text, re.M)[1]
+            args = shlex.split(command)
+            assert '--tls-ca' in args
+            observed = subprocess.run(args + ['--count', '8'], capture_output=True, timeout=40, check=True)
+            assert len(observed.stdout.splitlines()) == 8
         terminal.send(b'\x03')  # Terminal driver sends SIGINT to the foreground group.
         # mise may return SIGINT's shell status even after the Dart child
         # completed its full shutdown handler.
@@ -153,7 +164,7 @@ def children(pid):
             continue
 
 
-def runner(root_pid):
+def runner(root_pid, entry=b'tool/demo/enrichment_demo.dart'):
     todo = [root_pid]
     seen = set()
     found = []
@@ -166,7 +177,7 @@ def runner(root_pid):
         try:
             args = (proc / 'cmdline').read_bytes().split(b'\0')
             stat = (proc / 'stat').read_bytes().rsplit(b')', 1)[1].split()[19]
-            if os.path.basename(args[0]) in (b'dart', b'dartvm') and b'tool/demo/enrichment_demo.dart' in args[1:]:
+            if os.path.basename(args[0]) in (b'dart', b'dartvm') and entry in args[1:]:
                 found.append((pid, stat))
             todo.extend(children(pid))
         except FileNotFoundError:
@@ -204,6 +215,36 @@ def parent_dies():
         assert not root.exists()
 
 
+def loses_broker(check):
+    with Terminal(broker_test='before-stop' if check else 'while-waiting') as terminal:
+        terminal.until('Inspect JetStream:')
+        port = terminal.broker_port
+        if not check:
+            terminal.until(PROMPT)
+            pid, started = runner(terminal.pid, b'test/support/enrichment_demo_broker_driver.dart')
+            handle = os.pidfd_open(pid)
+            try:
+                now = pathlib.Path(f'/proc/{pid}/stat').read_bytes().rsplit(b')', 1)[1].split()[19]
+                assert now == started
+                signal.pidfd_send_signal(handle, signal.SIGUSR1)
+            finally:
+                os.close(handle)
+        assert terminal.join() != 0
+        assert 'Fixture broker stopped on unrequested EOF.' in terminal.text
+        assert 'JetStream' in terminal.text
+        assert ('intentional stop receipt' if check else 'Demo failed:') in terminal.text
+        assert DONE not in terminal.text
+        if check:
+            assert terminal.text.index('alertmanager resolved') < terminal.text.index('Fixture broker stopped on unrequested EOF.')
+            web_port = int(re.search(r'^Console: http://127\.0\.0\.1:(\d+)/$', terminal.text, re.M)[1])
+            require_stopped(web_port)
+        else:
+            assert 'alertmanager resolved' not in terminal.text
+            require_stopped(8080, 8081, 8082)
+        require_stopped(port)
+        released(terminal)
+
+
 def concurrent_checks():
     with Terminal(check=True) as one, Terminal(check=True) as two:
         while one.status is None or two.status is None:
@@ -231,5 +272,9 @@ if __name__ == '__main__':
         parent_dies()
     elif scenario == 'concurrent-checks':
         concurrent_checks()
+    elif scenario == 'broker-loss-on-enter':
+        loses_broker(False)
+    elif scenario == 'broker-loss-at-completion':
+        loses_broker(True)
     else:
         raise ValueError(f'unknown demo process scenario: {scenario}')

@@ -182,8 +182,13 @@ def prove_stop(root, pg, run_state, *, server_only=False):
                     check_launch(launch, run_state, token)
                     if server_stop(root, pg, attempts, name, launch) is None:
                         return name
-                elif not server_only and optional_record(attempts, f"{name}.stop") != expected:
-                    return name
+                elif not server_only:
+                    stopped = optional_record(attempts, f"{name}.stop")
+                    if stopped != expected and not (
+                        name == "jetstream" and isinstance(stopped, dict) and stopped.get("intentional") is True
+                        and stopped == {**expected, "intentional": True}
+                    ):
+                        return name
     return None
 
 

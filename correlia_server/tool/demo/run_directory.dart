@@ -282,6 +282,9 @@ final class DemoChild {
   /// Closes the parent end of the child's stdin pipe once.
   Future<void> closeInput() => _shim.closeInput();
 
+  /// Asks the exact broker to acknowledge intentional shutdown before EOF.
+  Future<void> requestIntentionalStop() => _shim.requestIntentionalStop();
+
   /// Stops the exact owned child, escalating only through its pinned handle.
   Future<int> stop({Duration grace = const Duration(seconds: 30)}) =>
       _shim.stop(grace: grace, guarded: _forwardsLease);
@@ -408,6 +411,12 @@ final class _Shim {
   }
 
   Future<void> cancelMessages() => _messages.cancel();
+
+  Future<void> requestIntentionalStop() async {
+    if (_closing != null) return;
+    process.stdin.write('stop\n');
+    await process.stdin.flush().timeout(_startupLimit);
+  }
 
   Future<void> closeInput() => _closing ??= _close();
 

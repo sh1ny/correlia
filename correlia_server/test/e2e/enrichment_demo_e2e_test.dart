@@ -57,12 +57,12 @@ void main() {
         final verified = '$kind replay ${listed![1]} #${listed[2]}: $outcome.';
         expect(log.indexOf(verified), greaterThan(listed.end));
       }
-      expect(
-        log,
-        contains(
-          'Verified all eight delivered observations. The live console is clear.',
-        ),
+      final pass = log.indexOf(
+        'Verified all eight delivered observations. The live console is clear.',
       );
+      final released = log.indexOf('Released demo run');
+      expect(released, greaterThanOrEqualTo(0), reason: log);
+      expect(pass, greaterThan(released), reason: 'pass must follow cleanup');
       final id = RegExp(
         r'^Demo run ([a-f0-9]{12})$',
         multiLine: true,
@@ -95,6 +95,14 @@ void main() {
     (
       'parent-killed',
       'killed demo parent leaves a stopped server and broker for the next sweep',
+    ),
+    (
+      'broker-loss-on-enter',
+      'Unexpected broker exit wakes the interactive demo',
+    ),
+    (
+      'broker-loss-at-completion',
+      'Broker loss before intentional stop prevents the check-mode pass',
     ),
     ('concurrent-checks', 'concurrent mise checks use independent stacks'),
   ]) {

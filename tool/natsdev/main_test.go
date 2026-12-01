@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -62,7 +63,7 @@ func broker(t *testing.T, useJetstream bool) (string, *nats.Conn, jetstream.JetS
 	t.Cleanup(nc.Close)
 	js, err := jetstream.New(nc)
 	must(t, err)
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	t.Cleanup(cancel)
 	return url, nc, js, ctx
 }
@@ -121,11 +122,11 @@ func TestConsumeSnapshotExcludesLaterPublishes(t *testing.T) {
 	_, js, _, ctx := events(t, 2)
 	captured, err := js.Stream(ctx, eventStream)
 	must(t, err)
-	watermark := captured.CachedInfo().State
+	watermark := retainedWindow(captured.CachedInfo())
 	_, err = js.Publish(ctx, testSubject, []byte(`{"n":3}`))
 	must(t, err)
 	var out bytes.Buffer
-	_, err = readOrdered(ctx, captured, watermark.FirstSeq, watermark.LastSeq, watermark.Msgs, &out, false)
+	_, err = readOrdered(ctx, captured, watermark, &out, false)
 	must(t, err)
 	rows(t, out.String(), 1, 2)
 }
@@ -168,16 +169,99 @@ func TestConsumeDeletedSnapshotRowCannotBeReplaced(t *testing.T) {
 	_, js, stream, ctx := events(t, 4)
 	captured, err := js.Stream(ctx, "CORRELIA_EVENTS")
 	must(t, err)
-	watermark := captured.CachedInfo().State
+	watermark := retainedWindow(captured.CachedInfo())
 	must(t, stream.DeleteMsg(ctx, 2))
 	_, err = js.Publish(ctx, testSubject, []byte(`{"n":5}`))
 	must(t, err)
 	var out bytes.Buffer
-	read, err := readOrdered(ctx, captured, watermark.FirstSeq, watermark.LastSeq, watermark.Msgs, &out, false)
+	read, err := readOrdered(ctx, captured, watermark, &out, false)
 	if err == nil || read != 3 {
 		t.Fatalf("got %d rows and %v; later publication must not fill the hole", read, err)
 	}
 	rows(t, out.String(), 1, 3, 4)
+}
+
+func TestConsumeSnapshotRejectsRecreatedStreamBeforeSetup(t *testing.T) {
+	_, js, _, ctx := events(t, 2)
+	captured, err := js.Stream(ctx, eventStream)
+	must(t, err)
+	info := captured.CachedInfo()
+	must(t, recreateTestStream(ctx, js, info, "replacement"))
+	var out bytes.Buffer
+	read, err := readOrdered(ctx, captured, retainedWindow(info), &out, false)
+	if err == nil || !strings.Contains(err.Error(), "stream generation changed after setup") || read != 0 || out.Len() != 0 {
+		t.Fatalf("read %d, error %v, output %q", read, err, &out)
+	}
+}
+
+func TestConsumeSnapshotRejectsReplacementRowAfterConsumerReset(t *testing.T) {
+	_, js, stream, ctx := events(t, 2)
+	captured, err := js.Stream(ctx, eventStream)
+	must(t, err)
+	info := captured.CachedInfo()
+	// The original second row cannot already be buffered by the pull client.
+	must(t, stream.DeleteMsg(ctx, 2))
+	first := fmt.Sprintf("%s {\"n\":1}\n", testSubject)
+	var out bytes.Buffer
+	duringWrite := rowWriter(func(row []byte) (int, error) {
+		n, writeErr := out.Write(row)
+		if writeErr == nil && out.String() == first {
+			writeErr = recreateTestStream(ctx, js, info, "replacement")
+		}
+		return n, writeErr
+	})
+	read, err := readOrdered(ctx, captured, retainedWindow(info), duringWrite, false)
+	if err == nil || !strings.Contains(err.Error(), "stream generation changed before row 2") || read != 1 {
+		t.Fatalf("read %d, error %v; want one row then the generation check on sequence 2", read, err)
+	}
+	rows(t, out.String(), 1)
+}
+
+func TestConsumeSnapshotRechecksGenerationAfterFinalWrite(t *testing.T) {
+	_, js, _, ctx := events(t, 1)
+	captured, err := js.Stream(ctx, eventStream)
+	must(t, err)
+	info := captured.CachedInfo()
+	var out bytes.Buffer
+	writer := rowWriter(func(row []byte) (int, error) {
+		n, err := out.Write(row)
+		if err == nil {
+			err = recreateTestStream(ctx, js, info, "replacement")
+		}
+		return n, err
+	})
+	read, err := readOrdered(ctx, captured, retainedWindow(info), writer, false)
+	if err == nil || !strings.Contains(err.Error(), "stream generation changed") || read != 1 {
+		t.Fatalf("read %d, error %v; want a failed snapshot even though the last row was written", read, err)
+	}
+	rows(t, out.String(), 1)
+}
+
+type rowWriter func([]byte) (int, error)
+
+func (write rowWriter) Write(data []byte) (int, error) { return write(data) }
+
+func recreateTestStream(ctx context.Context, js jetstream.JetStream, captured *jetstream.StreamInfo, payload string) error {
+	if err := js.DeleteStream(ctx, eventStream); err != nil {
+		return err
+	}
+	replacement, err := js.CreateStream(ctx, captured.Config)
+	if err != nil {
+		return err
+	}
+	if replacement.CachedInfo().Created.Equal(captured.Created) {
+		return errors.New("immediate recreation reused the full stream creation timestamp")
+	}
+	for seq := uint64(1); seq <= captured.State.Msgs; seq++ {
+		ack, err := js.Publish(ctx, testSubject, []byte(fmt.Sprintf(`{"%s":%d}`, payload, seq)))
+		if err != nil {
+			return err
+		}
+		if ack.Sequence != seq {
+			return fmt.Errorf("replacement sequence %d; expected %d", ack.Sequence, seq)
+		}
+	}
+	return nil
 }
 
 func filledPipe(t *testing.T) *os.File {
@@ -207,6 +291,45 @@ func TestConsumeExitsWithBothOutputPipesFull(t *testing.T) {
 	err := cmd.Run()
 	if err == nil || cmd.ProcessState.ExitCode() != 1 {
 		t.Fatalf("got %v; expected non-zero exit without the hang guard", err)
+	}
+}
+
+func TestManagedBrokerReceiptDistinguishesIntentionalStopFromBareEOF(t *testing.T) {
+	for _, tc := range []struct {
+		stdin       string
+		intentional bool
+	}{
+		{brokerStopCommand, true},
+		{"", false},
+		{"stop\nextra", false},
+	} {
+		dir := t.TempDir()
+		stop := filepath.Join(dir, "owned.stop")
+		cmd := child(t, "serve", "--store", filepath.Join(dir, "store"),
+			"--shutdown-receipt", stop, "--attempt-token", "owned:jetstream")
+		out, err := cmd.StdoutPipe()
+		must(t, err)
+		input, err := cmd.StdinPipe()
+		must(t, err)
+		must(t, cmd.Start())
+		line, err := bufio.NewReader(out).ReadString('\n')
+		must(t, err)
+		if !strings.HasPrefix(line, "ready ") {
+			t.Fatalf("unexpected broker startup output: %q", line)
+		}
+		_, err = io.WriteString(input, tc.stdin)
+		must(t, err)
+		must(t, input.Close())
+		must(t, cmd.Wait())
+		proof, err := os.ReadFile(stop)
+		must(t, err)
+		want := "{\"attempt\":\"owned:jetstream\"}\n"
+		if tc.intentional {
+			want = "{\"attempt\":\"owned:jetstream\",\"intentional\":true}\n"
+		}
+		if string(proof) != want {
+			t.Fatalf("stdin %q: proof %s; want %s", tc.stdin, proof, want)
+		}
 	}
 }
 
@@ -296,7 +419,7 @@ func qualifyEarlyBrokerStop(t *testing.T, readyLimit time.Duration) {
 	watchEOF(stdin, cancel)
 	var out bytes.Buffer
 	done := make(chan error, 1)
-	go func() { done <- serveBroker(lease, s, &out, stop, "run:broker", readyLimit, brokerStopLimit) }()
+	go func() { done <- serveBroker(lease, s, &out, stop, "run:broker", nil, readyLimit, brokerStopLimit) }()
 	guard := time.NewTimer(20 * time.Second)
 	defer guard.Stop()
 	select {

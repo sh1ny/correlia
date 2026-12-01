@@ -6,6 +6,7 @@ import 'package:correlia_client/correlia_client.dart';
 import 'package:correlia_server/event.dart';
 import 'package:correlia_server/src/runtime/process_options.dart';
 import 'package:crypto/crypto.dart';
+import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 
 import 'evidence.dart';
@@ -19,9 +20,19 @@ import 'run_directory.dart';
 
 const _stageLimit = Duration(seconds: 60);
 const _buildLimit = Duration(minutes: 5);
+const _verified =
+    'Verified all eight delivered observations. The live console is clear.';
+const _brokerName = 'jetstream';
 
 /// Runs the simulated M2 integration exercise, never reaching live feeds.
-Future<void> main(List<String> args) async {
+Future<void> main(List<String> args) => runEnrichmentDemo(args);
+
+/// Runs the production demo with optional process-test barriers.
+Future<void> runEnrichmentDemo(
+  List<String> args, {
+  @visibleForTesting Future<void> Function(DemoChild)? beforeBrokerStopForTest,
+  @visibleForTesting Future<int> Function(DemoChild)? brokerExitForTest,
+}) async {
   final check = switch (args) {
     [] => false,
     ['--check'] => true,
@@ -47,7 +58,14 @@ Future<void> main(List<String> args) async {
       stderr.writeln('Kept earlier demo ${entry.key}: ${entry.value}');
     }
     stdout.writeln('Demo run ${run.id}');
-    demo = _Demo(run, checkout, cancellation, check: check);
+    demo = _Demo(
+      run,
+      checkout,
+      cancellation,
+      check: check,
+      beforeBrokerStopForTest: beforeBrokerStopForTest,
+      brokerExitForTest: brokerExitForTest,
+    );
     await demo.exercise();
   } on DemoStartCancelled {
     stdout.writeln('Stopping demo.');
@@ -84,15 +102,24 @@ Future<void> main(List<String> args) async {
     for (final signal in signals) {
       await signal.cancel();
     }
+    if (cancellation.failure case final failure? when exitCode == 0) {
+      stderr.writeln('Demo failed: $failure');
+      exitCode = 1;
+    }
+    if (exitCode == 0 && demo?._verifiedForCheck == true) {
+      stdout.writeln(_verified);
+    }
   }
 }
 
 final class _Cancellation {
   final _stop = Completer<void>();
   DemoChild? active;
+  StateError? failure;
   bool get requested => _stop.isCompleted;
 
-  void request() {
+  void request([StateError? cause]) {
+    failure ??= cause;
     if (requested) return;
     _stop.complete();
     final child = active;
@@ -100,35 +127,55 @@ final class _Cancellation {
   }
 
   void check() {
+    if (failure case final cause?) throw cause;
     if (requested) throw const DemoStartCancelled();
   }
 
-  Future<bool> next(StreamIterator<String> input) =>
-      Future.any([input.moveNext(), _stop.future.then((_) => false)]);
+  Future<bool> next(StreamIterator<String> input) async {
+    final received = await Future.any([
+      input.moveNext(),
+      _stop.future.then((_) => false),
+    ]);
+    if (failure case final cause?) throw cause;
+    return received;
+  }
 }
 
 final class _Demo {
-  _Demo(this._run, this._checkout, this._cancel, {required this.check})
-    : inputs = DemoInputs(_run.directory),
-      _server = DemoServer(_run, _checkout),
-      console = Directory(p.join(_run.directory.path, 'console'));
+  _Demo(
+    this._run,
+    this._checkout,
+    this._cancel, {
+    required this.check,
+    this.beforeBrokerStopForTest,
+    this.brokerExitForTest,
+  }) : inputs = DemoInputs(_run.directory),
+       _server = DemoServer(_run, _checkout),
+       console = Directory(p.join(_run.directory.path, 'console'));
 
   final DemoRun _run;
   final Directory _checkout;
   final _Cancellation _cancel;
   final bool check;
+  final Future<void> Function(DemoChild)? beforeBrokerStopForTest;
+  final Future<int> Function(DemoChild)? brokerExitForTest;
   final DemoInputs inputs;
   final Directory console;
   final DemoServer _server;
   DemoServerSession? _session;
   Client? _operatorClient;
   DemoChild? _broker;
+  LinuxProcess? _brokerOwner;
+  bool _stoppingBroker = false;
+  bool _verifiedForCheck = false;
   DemoLoopbacks? _fixtures;
   late final Uri _nats;
+  late final String _natsTrustRoot;
   late final String _pluginDigest;
   var _consumeNumber = 0;
 
   String get _root => _run.directory.path;
+  File get _natsCA => File(p.join(_root, 'nats-root.pem'));
   String get _natsdev => p.join(_root, 'natsdev');
   DemoServerSession get _ready => _session!;
   DemoLoopbacks get _fixture => _fixtures!;
@@ -388,7 +435,7 @@ final class _Demo {
     _table(firing);
     stdout.writeln('Console: ${_ready.web}');
     stdout.writeln(
-      'Inspect JetStream: ${_quote(_natsdev)} consume --url ${_quote('$_nats')}',
+      'Inspect JetStream: ${_quote(_natsdev)} consume --url ${_quote('$_nats')} --tls-ca ${_quote(_natsCA.path)}',
     );
 
     StreamIterator<String>? input;
@@ -402,7 +449,7 @@ final class _Demo {
         );
         if (!await _cancel.next(input)) throw const DemoStartCancelled();
       }
-      _cancel.check();
+      _checkBroker();
       final end = DateTime.now().toUtc();
       final recovery = [
         for (final source in DemoSource.values)
@@ -422,10 +469,13 @@ final class _Demo {
         'recoveries',
         'no extra delivery',
       );
+      _checkBroker();
       _table(recovery);
-      stdout.writeln(
-        'Verified all eight delivered observations. The live console is clear.',
-      );
+      if (check) {
+        _verifiedForCheck = true;
+        return;
+      }
+      stdout.writeln(_verified);
       if (input != null) {
         stdout.writeln(
           'Check the same console page without reloading. Press Ctrl-C to stop.',
@@ -442,6 +492,7 @@ final class _Demo {
   Future<File> _revision(int number, String? expected) => inputs.revision(
     number,
     expected,
+    natsTrustRoot: _natsTrustRoot,
     nats: _nats,
     fixtures: _fixture.origin,
     pluginDigest: _pluginDigest,
@@ -478,9 +529,8 @@ final class _Demo {
 
   Future<void> _startBroker() async {
     _cancel.check();
-    const name = 'jetstream';
     final broker = _broker = await _run.launch(
-      name,
+      _brokerName,
       DemoLaunchMode.nats,
       _natsdev,
       [
@@ -490,17 +540,29 @@ final class _Demo {
         '--max-store',
         '${32 << 20}',
         '--shutdown-receipt',
-        _run.receipt(name).path,
+        _run.receipt(_brokerName).path,
         '--attempt-token',
-        _run.attemptToken(name),
+        _run.attemptToken(_brokerName),
+        '--demo-tls-ca',
+        _natsCA.path,
       ],
+    );
+    final exit = brokerExitForTest?.call(broker) ?? broker.exited;
+    unawaited(
+      exit.then((code) {
+        if (!_stoppingBroker && !_cancel.requested) {
+          _cancel.request(
+            StateError('JetStream exited unexpectedly (code $code)'),
+          );
+        }
+      }),
     );
     _cancel.active = broker;
     final String line;
     try {
       if (_cancel.requested) await broker.closeInput();
       line = await broker.waitForLine(
-        RegExp(r'^ready nats://127\.0\.0\.1:[0-9]+$'),
+        RegExp(r'^ready tls://127\.0\.0\.1:[0-9]+$'),
       );
     } on Object {
       _cancel.check();
@@ -508,18 +570,18 @@ final class _Demo {
     } finally {
       _cancel.active = null;
     }
+    _cancel.check();
     _nats = Uri.parse(line.substring('ready '.length));
     final identity = broker.targetIdentity!;
-    requireDemo(
-      LinuxProcess(identity.pid, identity.started).ownsListener(_nats.port),
-      true,
-      'JetStream',
-      'owned listener',
-    );
+    _brokerOwner = LinuxProcess(identity.pid, identity.started);
+    _checkBroker();
+    _natsTrustRoot = await _natsCA.readAsString();
     final setup = await _command('stream', _natsdev, [
       'stream',
       '--url',
       '$_nats',
+      '--tls-ca',
+      _natsCA.path,
       '--exit-on-stdin-close',
     ], mode: DemoLaunchMode.managed);
     requireDemo(
@@ -528,6 +590,13 @@ final class _Demo {
       'JetStream',
       'managed stream setup',
     );
+  }
+
+  void _checkBroker() {
+    _cancel.check();
+    if (!_brokerOwner!.ownsListener(_nats.port)) {
+      throw StateError('JetStream no longer owns its private listener');
+    }
   }
 
   Future<String> _activeSnapshot(int revision) async {
@@ -624,6 +693,8 @@ final class _Demo {
       'consume',
       '--url',
       '$_nats',
+      '--tls-ca',
+      _natsCA.path,
       '--with-sequence',
     ]);
     final result = <RetainedDemoEvent>[];
@@ -792,7 +863,25 @@ final class _Demo {
     }
     if (_broker case final broker?) {
       await stop('JetStream', () async {
-        requireDemo(await broker.stop(), 0, 'JetStream', 'clean exit');
+        await beforeBrokerStopForTest?.call(broker);
+        final ready = _brokerOwner != null && _cancel.failure == null;
+        _stoppingBroker = true;
+        try {
+          if (ready) await broker.requestIntentionalStop();
+        } finally {
+          requireDemo(await broker.stop(), 0, 'JetStream', 'clean exit');
+        }
+        if (ready) {
+          final proof = jsonDecode(
+            await _run.receipt(_brokerName).readAsString(),
+          );
+          final proved = switch (proof) {
+            {'attempt': final String token, 'intentional': true} =>
+              token == _run.attemptToken(_brokerName),
+            _ => false,
+          };
+          requireDemo(proved, true, 'JetStream', 'intentional stop receipt');
+        }
       });
     }
   }

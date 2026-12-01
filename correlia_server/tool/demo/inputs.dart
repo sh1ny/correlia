@@ -69,6 +69,7 @@ final class DemoInputs {
     int number,
     String? expected, {
     required Uri nats,
+    required String natsTrustRoot,
     required Uri fixtures,
     required String pluginDigest,
   }) async {
@@ -124,7 +125,11 @@ final class DemoInputs {
             'kind': 'plugin',
             'plugin': 'output-nats',
             'sha256': pluginDigest,
-            'config': {'server': '$nats', 'stream': 'CORRELIA_EVENTS'},
+            'config': {
+              'server': '$nats',
+              'stream': 'CORRELIA_EVENTS',
+              'tls_ca_pem': natsTrustRoot,
+            },
             'secret_refs': <String, String>{},
           },
           {

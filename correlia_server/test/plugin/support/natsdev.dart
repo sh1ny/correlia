@@ -30,10 +30,14 @@ final class NatsTestServer {
   ///
   /// [storePath] overrides the storage path for startup failure tests. The
   /// caller owns that path; only this server's private scratch is removed.
+  /// Specify [port] to exercise replacement of a particular listener.
+  /// Set [tls] to generate a private test CA alongside the broker's storage.
   static Future<NatsTestServer> start({
     String? storePath,
     String? token,
     int? maxPayload,
+    int port = 0,
+    bool tls = false,
   }) async {
     final created = Process.runSync('mktemp', [
       '-d',
@@ -54,11 +58,12 @@ final class NatsTestServer {
         [
           'serve',
           '--port',
-          '0',
+          '$port',
           '--store',
           storePath ?? '${scratch.path}/store',
           if (token != null) ...['--token', token],
           if (maxPayload != null) ...['--max-payload', '$maxPayload'],
+          if (tls) ...['--demo-tls-ca', '${scratch.path}/root.pem'],
         ],
         environment: const <String, String>{},
         includeParentEnvironment: false,
@@ -90,7 +95,7 @@ final class NatsTestServer {
         throw FormatException('unexpected readiness line: $line');
       }
       final url = Uri.parse(line.substring(6));
-      if (url.scheme != 'nats' ||
+      if (url.scheme != (tls ? 'tls' : 'nats') ||
           url.host != '127.0.0.1' ||
           !url.hasPort ||
           url.port == 0) {
@@ -136,6 +141,9 @@ final class NatsTestServer {
 
   /// The exact server process id.
   int get pid => _process.pid;
+
+  /// The public CA written when this broker was started with TLS enabled.
+  File get rootCertificate => File('${scratch.path}/root.pem');
 
   /// Stops the owned server and removes its scratch directory.
   Future<void> close() async {

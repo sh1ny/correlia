@@ -46,6 +46,18 @@ Add the required output `id` and `sha256`, and route a source to it. `server` is
 
 Authentication is optional. For token authentication, set `secret_refs` to `{"token":"nats-token-v1"}`. For NATS credentials-file authentication, use `{"creds":"nats-creds-v1"}` and store the complete credentials file contents as that secret's bytes. These forms are mutually exclusive. Entries may use the bootstrap secret file's `{"bytes":"<unpadded base64url>"}` representation; see the bootstrap documentation for its bounds and rotation rules. Never put credentials in the server URL, plugin config, command line, environment, or logs. Configure sends resolved secret bytes separately to the plugin. Wrong credentials are reported as `nats_auth_failed` without the credential.
 
+### Trust a private CA
+
+For a TLS listener whose certificate chains to a private CA, set `config.server` to its `tls://` URL and `config.tls_ca_pem` to the contents of the public CA bundle. Use the hostname or IP address listed in the broker's certificate. For example, update an output definition stored as JSON:
+
+```sh
+jq --rawfile ca nats-ca.pem \
+  '.config.server = "tls://nats.example.net:4222" | .config.tls_ca_pem = $ca' \
+  nats-output.json > nats-output-with-tls.json
+```
+
+In YAML, use a literal block (`tls_ca_pem: |`) to preserve the PEM line breaks. The field holds only public CA certificates, not a path, private key or client credential. It replaces the system roots on the first connection and every reconnect. Omit it to keep system trust for TLS; do not set it on a `nats://` URL. Configure tokens and credentials separately in `secret_refs` as usual.
+
 ## Delivery and operations
 
 Subjects are `correlia.v1.ev.<tenant>.<kind>.<source_kind>.<severity>`. Each token must be nonempty ASCII letters, digits, `_` or `-`. The body is the exact stored structured CloudEvents JSON; `Nats-Msg-Id` is the event id and CloudEvents attributes are copied into headers. An event is acknowledged only after JetStream confirms storage, including a duplicate acknowledgement. The plugin bounds a batch's publish acknowledgements to ten seconds.
