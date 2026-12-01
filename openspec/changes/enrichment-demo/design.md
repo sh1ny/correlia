@@ -124,6 +124,7 @@ TIER: FULL
 ### D13: Bound active and abandoned runs
 
 - **Choice:** Allow at most two active demos and eight retained roots per checkout. Check those limits before starting another run. Cap private JetStream storage and diagnostics. Refuse when an active or unproven root prevents reclaiming capacity.
+- **Admission proof:** A run consumes an active slot until its lock and writers are verified. If verification fails, keep the folder and count the slot as active. A verified retired folder waiting for deletion consumes only a retained slot.
 - **Rejected:** Let each run allocate a fresh server, cluster, broker and console with no checkout-wide limits. Repeated interruption or concurrent commands could exhaust the host.
 - **Reversal cost:** low
 - **Important:** yes, changes concurrent CLI admission and disk limits

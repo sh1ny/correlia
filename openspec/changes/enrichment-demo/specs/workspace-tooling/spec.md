@@ -253,3 +253,8 @@ The demo SHALL admit at most two active runs and retain at most eight run folder
 #### Scenario: The active or retained limit is reached
 - **WHEN** another invocation cannot free capacity without reclaiming an active or unproven run
 - **THEN** it refuses before creating another run folder or starting a server and reports the exhausted limit
+
+#### Scenario: An active lock entry is replaced
+- **WHEN** a run's lock or writer state cannot be proved
+- **THEN** the demo keeps the folder and counts it toward the active limit
+- **AND** a verified retired folder awaiting deletion counts only toward the retained limit
