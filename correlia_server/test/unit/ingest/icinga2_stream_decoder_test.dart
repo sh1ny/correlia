@@ -4,6 +4,7 @@ import 'package:correlia_server/src/event/canonical_event.dart';
 import 'package:correlia_server/src/event/identity.dart';
 import 'package:correlia_server/src/ingest/bootstrap.dart';
 import 'package:correlia_server/src/ingest/icinga2/stream/decoder.dart';
+import 'package:correlia_server/src/pipeline/pipeline.dart';
 import 'package:test/test.dart';
 
 import '../../support/icinga2_stream_decode_fixture.dart';
@@ -61,6 +62,23 @@ void main() {
   Map<String, Object?> state(String output) => latest.firstWhere(
     (item) => item['type'] == 'StateChange' && _check(item)['output'] == output,
   );
+
+  test('captured_acknowledgement_replay_is_fresh_at_a_far_future_receipt', () {
+    final now = DateTime.utc(2100);
+    final original = latest.firstWhere(
+      (item) => item['type'] == 'AcknowledgementSet',
+    );
+    final replay = replayCapturedAcknowledgement(now);
+    final sourceTime = _event(replay).sourceTime!;
+
+    expect(
+      classifyEvidence(_event(original).sourceTime!, now),
+      EvidenceDisposition.late,
+    );
+    expect(classifyEvidence(sourceTime, now), EvidenceDisposition.ready);
+    expect(sourceTime, EventTimestamp.parse(now.toIso8601String()));
+    expect(replay, {...original, 'timestamp': replay['timestamp']});
+  });
 
   test('host_raw_warning', () {
     final input = _withState(state('host HARD problem'), {'state': 1});
