@@ -207,7 +207,7 @@ Future<PluginHostDeathObservation> observePluginHostDeath(
   PluginProcessIdentity? decoyIdentity;
   int? pidfd;
   var pluginExitConfirmed = false;
-  Object? proofFailure;
+  (Object, StackTrace)? proofFailure;
   StreamIterator<String>? lines;
   Future<void>? stderrDone;
   Future<List<void>>? decoyDrains;
@@ -351,8 +351,8 @@ Future<PluginHostDeathObservation> observePluginHostDeath(
       socketUid: socketUid,
       tlsProtocol: tlsProtocol as String?,
     );
-  } on Object catch (error) {
-    proofFailure = error;
+  } on Object catch (error, stackTrace) {
+    proofFailure = (error, stackTrace);
     rethrow;
   } finally {
     try {
@@ -440,8 +440,13 @@ Future<PluginHostDeathObservation> observePluginHostDeath(
       await stderrDone;
       if (attempt.existsSync()) await attempt.delete(recursive: true);
     } on Object catch (cleanupError) {
-      if (proofFailure == null) rethrow;
-      throw StateError('$proofFailure; teardown failed: $cleanupError');
+      if (proofFailure case (final error, final stackTrace)) {
+        Error.throwWithStackTrace(
+          StateError('$error; teardown failed: $cleanupError'),
+          stackTrace,
+        );
+      }
+      rethrow;
     } finally {
       if (pidfd != null) _close(pidfd);
     }
