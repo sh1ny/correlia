@@ -16,6 +16,61 @@ const _futureDay = '2030-02-01';
 const _otherDay = '2030-02-02';
 const _outside = '2030-02-06';
 
+const _partitionOrder = #partitionOrder;
+
+// Keep real transactions, SQL, and result handling. Completion order is not
+// a deadline test; the separate timeout cases still use Serverpod unchanged.
+final class _PartitionOrderDatabase implements Database {
+  const _PartitionOrderDatabase(this._inner);
+
+  final Database _inner;
+
+  @override
+  Future<R> transaction<R>(
+    TransactionFunction<R> transactionFunction, {
+    TransactionSettings? settings,
+  }) => _inner.transaction(transactionFunction, settings: settings);
+
+  @override
+  Future<int> unsafeSimpleExecute(
+    String query, {
+    int? timeoutInSeconds,
+    Transaction? transaction,
+  }) => _inner.unsafeSimpleExecute(
+    query.startsWith('SET LOCAL lock_timeout=')
+        ? 'SET LOCAL lock_timeout=0; SET LOCAL statement_timeout=0'
+        : query,
+    transaction: transaction,
+  );
+
+  @override
+  Future<DatabaseResult> unsafeQuery(
+    String query, {
+    int? timeoutInSeconds,
+    Transaction? transaction,
+    QueryParameters? parameters,
+  }) => _inner.unsafeQuery(
+    query,
+    transaction: transaction,
+    parameters: parameters,
+  );
+
+  @override
+  Future<int> unsafeExecute(
+    String query, {
+    int? timeoutInSeconds,
+    Transaction? transaction,
+    QueryParameters? parameters,
+  }) => _inner.unsafeExecute(
+    query,
+    transaction: transaction,
+    parameters: parameters,
+  );
+
+  @override
+  Object? noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 Future<int?> _reserve(Session session, String day, DateTime now) async =>
     (await session.db.unsafeQuery(
           "SELECT correlia_reserve_partition('raw_inbox',@day::date,@now)",
@@ -340,11 +395,40 @@ void main() {
           final session = builder.build();
           await initializeIngestSchema(session);
           final year = newerFails ? 2031 : 2030;
+          // Reproduce DDL cancellation without waiting for a real deadline.
+          // The order-only sessions must reach the actual CREATE unarmed.
+          await session.db.unsafeSimpleExecute('''
+            CREATE FUNCTION test_partition_order_without_sql_deadlines()
+              RETURNS event_trigger LANGUAGE plpgsql AS \$\$
+            BEGIN
+              IF (current_setting('statement_timeout') <> '0'
+                  OR current_setting('lock_timeout') <> '0')
+                AND EXISTS (SELECT 1 FROM pg_event_trigger_ddl_commands()
+                  WHERE objid=to_regclass('events_${year}0901')) THEN
+                RAISE EXCEPTION USING ERRCODE='57014',
+                  MESSAGE='partition order must not depend on a SQL deadline';
+              END IF;
+            END
+            \$\$;
+            CREATE EVENT TRIGGER test_partition_order_without_sql_deadlines
+              ON ddl_command_end WHEN TAG IN ('CREATE TABLE')
+              EXECUTE FUNCTION test_partition_order_without_sql_deadlines();
+          ''');
+          addTearDown(
+            () => session.db.unsafeSimpleExecute('''
+            DROP EVENT TRIGGER test_partition_order_without_sql_deadlines;
+            DROP FUNCTION test_partition_order_without_sql_deadlines();
+          '''),
+          );
+          Session orderSession() => runZoned(
+            builder.build,
+            zoneValues: {_partitionOrder: true},
+          );
           final gate = ContentionGate();
           final reserved = Completer<void>();
           final first = gate.run(
             () => MaintenanceRepository(
-              builder.build(),
+              orderSession(),
               beforePartitionAttachForTest: () async {
                 reserved.complete();
                 await gate.future;
@@ -357,7 +441,7 @@ void main() {
               first.then((_) => fail('The first reservation was not parked')),
             ]);
             final newer = MaintenanceRepository(
-              session,
+              orderSession(),
               beforePartitionAttachForTest: newerFails
                   ? () async => throw StateError('test attach failure')
                   : null,
@@ -381,9 +465,15 @@ void main() {
 
             await gate.join();
             await first;
+            final outstanding = await session.db.unsafeQuery('''
+              SELECT attempt_id, problem FROM pipeline_partition_retry
+              WHERE parent_name='events' AND day='$year-09-01'
+            ''');
             expect(
               await _writeEvent(session, '$year-09-01'),
               'events_${year}0901',
+              reason:
+                  'Retry state after the older attach: ${outstanding.toList()}',
             );
             final report = await ops.status();
             expect(
@@ -666,6 +756,9 @@ void main() {
         );
       });
     },
+    databaseInterceptor: (_, db) => Zone.current[_partitionOrder] == true
+        ? _PartitionOrderDatabase(db)
+        : db,
     rollbackDatabase: RollbackDatabase.disabled,
     testGroupTagsOverride: ['db'],
   );
