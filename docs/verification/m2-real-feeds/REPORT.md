@@ -86,11 +86,18 @@ d() { mise exec -- python3 drive.py "$@"; }
 c() { mise exec -- docker compose "$@"; }
 p() {
   local -a pg
-  local pg_bin
+  local psql
   readarray -t pg < "$LAB/pgdata/postmaster.pid" || return
   [[ "${pg[1]}" == "$LAB/pgdata" && -S "$LAB/run/.s.PGSQL.${pg[3]}" ]] || return 1
-  pg_bin=$(dirname "$(awk -F '"' '{print $1}' "$LAB/pgdata/postmaster.opts" | xargs)")
-  mise exec -- "$pg_bin/psql" -X -v ON_ERROR_STOP=1 -h "$LAB/run" -p "${pg[3]}" -U postgres -d correlia "$@"
+  psql=$(mise exec -- python3 -c '
+from pathlib import Path
+import shlex
+import sys
+
+opts = Path(sys.argv[1]).read_text()
+print(Path(shlex.split(opts)[0]).with_name("psql"))
+' "$LAB/pgdata/postmaster.opts") || return
+  mise exec -- "$psql" -X -v ON_ERROR_STOP=1 -h "$LAB/run" -p "${pg[3]}" -U postgres -d correlia "$@"
 }
 ```
 
