@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:test/test.dart';
 
 import '../../support/child_server.dart';
@@ -74,5 +76,31 @@ void main() {
         isFalse,
       );
     });
+  });
+
+  test('a vanished descriptor does not hide a live listener', () async {
+    final scratch = Directory.systemTemp.createTempSync('correlia-proc-fd-');
+    addTearDown(() => scratch.deleteSync(recursive: true));
+    final listener = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(listener.close);
+    final port = listener.port;
+    final fd = File('${scratch.path}/unrelated').openSync(mode: FileMode.write);
+    final List<FileSystemEntity> entries;
+    try {
+      entries = Directory('/proc/self/fd').listSync(followLinks: false);
+    } finally {
+      fd.closeSync();
+    }
+
+    final links = entries.whereType<Link>();
+    final tcp = File('/proc/net/tcp').readAsStringSync();
+    final tcp6 = File('/proc/net/tcp6').readAsStringSync();
+    final live = readSocketDescriptors(links);
+    expect(live.vanished, greaterThan(0));
+    expect(ownsListeningSocket(port, tcp, tcp6, live.targets), isTrue);
+
+    await listener.close();
+    final closed = readSocketDescriptors(links);
+    expect(ownsListeningSocket(port, tcp, tcp6, closed.targets), isFalse);
   });
 }

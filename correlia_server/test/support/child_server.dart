@@ -378,21 +378,31 @@ final class ChildServer {
     }
   }
 
-  bool _ownsApiListener() {
+  ({
+    bool owned,
+    int? listed,
+    int? vanished,
+    FileSystemException? error,
+  })
+  _apiListenerOwnership() {
+    int? listed;
+    int? vanished;
     try {
-      final links = Directory('/proc/$pid/fd')
-          .listSync(followLinks: false)
-          .whereType<Link>()
-          .map((link) => link.targetSync())
-          .toSet();
-      return ownsListeningSocket(
+      final links = Directory(
+        '/proc/$pid/fd',
+      ).listSync(followLinks: false).whereType<Link>();
+      final descriptors = readSocketDescriptors(links);
+      listed = descriptors.listed;
+      vanished = descriptors.vanished;
+      final owned = ownsListeningSocket(
         apiPort,
         File('/proc/net/tcp').readAsStringSync(),
         File('/proc/net/tcp6').readAsStringSync(),
-        links,
+        descriptors.targets,
       );
-    } on FileSystemException {
-      return false;
+      return (owned: owned, listed: listed, vanished: vanished, error: null);
+    } on FileSystemException catch (error) {
+      return (owned: false, listed: listed, vanished: vanished, error: error);
     }
   }
 
@@ -413,7 +423,7 @@ final class ChildServer {
           identical(process, _process) &&
           !hasExited &&
           !_stopping &&
-          _ownsApiListener() &&
+          _apiListenerOwnership().owned &&
           DateTime.now().isBefore(_deadline)) {
         _ready = true;
         return;
@@ -435,13 +445,31 @@ final class ChildServer {
       final request = await client.get('localhost', apiPort, '/startupz');
       final response = await request.close();
       await response.drain<void>();
-      if (response.statusCode != 200 ||
-          !identical(process, _process) ||
-          hasExited ||
-          _stopping ||
-          !_ownsApiListener()) {
+      final status = response.statusCode;
+      final replaced = !identical(process, _process);
+      final exited = hasExited;
+      final stopping = _stopping;
+      final ownership = replaced || exited || stopping
+          ? null
+          : _apiListenerOwnership();
+      if (status != HttpStatus.ok || ownership?.owned != true) {
+        final failures = [
+          if (status != HttpStatus.ok) '/startupz returned HTTP $status',
+          if (replaced) 'attempt replaced',
+          if (exited) 'child exited',
+          if (stopping) 'child stopping',
+          if (ownership == null)
+            'API listener ownership not checked (attempt inactive)'
+          else
+            'API listener ownership: ${ownership.owned ? 'matched' : 'no match'} '
+                '(listed=${ownership.listed ?? 'unknown'}, '
+                'vanished=${ownership.vanished ?? 'unknown'}, '
+                'matched=${ownership.owned ? 1 : 0})'
+                '${ownership.error == null ? '' : ': ${ownership.error}'}',
+        ];
         throw StateError(
-          'Startup receipt did not match the running child:\n$output',
+          'Startup receipt did not match the running child '
+          '(pid ${process.pid}): ${failures.join('; ')}\n$output',
         );
       }
       _ready = true;
@@ -497,6 +525,27 @@ final class ChildServer {
 bool isBindFailure(String output) =>
     output.contains('Failed to bind socket') ||
     output.contains('Address already in use');
+
+/// Reads the targets of enumerated Linux process descriptor links.
+///
+/// A descriptor may close between listing the directory and reading its link.
+/// Skip only that missing entry; it supplies no evidence of socket ownership.
+({Set<String> targets, int listed, int vanished}) readSocketDescriptors(
+  Iterable<Link> links,
+) {
+  final targets = <String>{};
+  var listed = 0;
+  var vanished = 0;
+  for (final link in links) {
+    listed++;
+    try {
+      targets.add(link.targetSync());
+    } on PathNotFoundException {
+      vanished++;
+    }
+  }
+  return (targets: targets, listed: listed, vanished: vanished);
+}
 
 /// Whether [fdTargets] owns a listening inode for [port] in Linux TCP tables.
 ///

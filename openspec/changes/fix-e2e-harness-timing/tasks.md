@@ -12,13 +12,13 @@ Owner build approval: "Build it" (item 263, event `e7177`).
 | workspace-tooling → Child server tests budget their own deadlines | New child server test without a timeout | `tool/test/server_test_timeouts_test.dart` | `a test without a timeout is reported with its line` | green |
 | workspace-tooling → A child's exit and readiness describe the child the test owns | Caller waits on exit and readiness together | `correlia_server/test/e2e/child_server_harness_e2e_test.dart` | `exit_and_readiness_race_sees_retried_attempt` | green |
 | workspace-tooling → A child's exit and readiness describe the child the test owns | Another server answers on the stolen API port | `correlia_server/test/e2e/child_server_harness_e2e_test.dart` | `stolen_api_port_answering_200_is_not_ready` | green |
-| workspace-tooling → A child's exit and readiness describe the child the test owns | An unrelated descriptor closes during ownership inspection | `correlia_server/test/unit/support/child_server_test.dart` | `a vanished descriptor does not hide a live listener` | red |
+| workspace-tooling → A child's exit and readiness describe the child the test owns | An unrelated descriptor closes during ownership inspection | `correlia_server/test/unit/support/child_server_test.dart` | `a vanished descriptor does not hide a live listener` | green |
 | workspace-tooling → A child's exit and readiness describe the child the test owns | Teardown while a retry is pending | `correlia_server/test/e2e/child_server_harness_e2e_test.dart` | `stop_during_pending_retry_starts_no_further_attempt` | green |
 
 ## 1. Listener ownership
 
-- [ ] 1.1 Extract the shared descriptor reader with the old all-or-nothing behavior, then add the real `/proc/self/fd` regression. Verify it fails at the vanished descriptor while the live socket remains open.
-- [ ] 1.2 Implement per-entry handling and receipt diagnostics (D1). Apply C1 in the `workspace-tooling` delta. Run the listener support tests, the ingress pressure scenario, and the ownership and retry caller scenarios in the test map; flip the descriptor row green.
+- [x] 1.1 Extract the shared descriptor reader with the old all-or-nothing behavior, then add the real `/proc/self/fd` regression. Verify it fails at the vanished descriptor while the live socket remains open.
+- [x] 1.2 Implement per-entry handling and receipt diagnostics (D1). Apply C1 in the `workspace-tooling` delta. Run the listener support tests, the ingress pressure scenario, and the ownership and retry caller scenarios in the test map; flip the descriptor row green.
 
 ## 2. Controlled startup deadline
 
