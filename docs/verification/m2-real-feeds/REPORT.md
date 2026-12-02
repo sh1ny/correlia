@@ -1,6 +1,6 @@
 # M2 real-feeds exit check
 
-All 13 lab scenarios passed. The run found two gaps in the setup docs and no product mismatch. For item 260, "a day" meant covering the requested scenarios with released monitoring software, not running the feeds for 24 hours. Individual scenarios took seconds to minutes. The owner still needs to confirm the [M2 exit criterion](../../../openspec/roadmap.md#now-m2---icinga2-thanos-and-the-ingest-track).
+All 13 lab scenarios passed. The run found two gaps in the setup docs and no product mismatch. For this exit check, "a day" meant covering the requested scenarios with released monitoring software, not running the feeds for 24 hours. Individual scenarios took seconds to minutes. The owner accepted this run as the [M2 real-feeds exit result](../../../openspec/roadmap.md) on 2026-12-02.
 
 ## Versions and setup
 
@@ -41,10 +41,10 @@ Times are UTC on 2026-12-02. The table uses eight-character prefixes for fingerp
 
 This lab did not test Thanos Ruler as a sender, retention expiry, sustained capacity, the dead-letter replay API, or output delivery failures. The milestone's named automated tests are separate from this live coverage.
 
-## Setup findings
+## Setup findings and fixes
 
-1. The [real Alertmanager runbook](../../runbooks/alertmanager-compatibility.md#isolated-real-alertmanager-check) sets `CORRELIA_INGEST_CONFIG` and `CORRELIA_INGEST_SECRETS` but omits `CORRELIA_SECRET_KEY_FILE` from the server launch. A private instance needs the external key as described in [Bootstrap and rotation](../../ingest-pipeline.md#bootstrap-and-rotation). The fixture generates and passes that key.
-2. The [Icinga sender setup](../../ingest-pipeline.md#icinga2-sender-setup) describes acknowledgement notifications but does not say how to trigger one through the Icinga API. Without `notify: true`, `acknowledge-problem` produced only a stream event. With `notify: true`, Icinga also ran the webhook sender. The lab driver needs `objects/query/Downtime` for manual removal. The production stream consumer does not need that grant.
+1. The [real Alertmanager runbook](../../runbooks/alertmanager-compatibility.md#isolated-real-alertmanager-check) now generates a private encryption key and passes `CORRELIA_SECRET_KEY_FILE` to the server. It previously set only `CORRELIA_INGEST_CONFIG` and `CORRELIA_INGEST_SECRETS`, though [Bootstrap and rotation](../../ingest-pipeline.md#bootstrap-and-rotation) requires the key.
+2. The [Icinga sender setup](../../ingest-pipeline.md#trigger-an-acknowledgement-through-the-icinga-api) now shows how to trigger a webhook acknowledgement from the API. Without `notify: true`, `acknowledge-problem` produced only a stream event. With `notify: true`, Icinga also ran the webhook sender. The guide also names the grant the lab driver needs for manual downtime removal and keeps it separate from the stream consumer's grants.
 
 ## Rerun
 
