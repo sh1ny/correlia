@@ -8,7 +8,7 @@ Owner build approval: "Build it" (item 263, event `e7177`).
 |---|---|---|---|---|
 | workspace-tooling → Child server tests budget their own deadlines | Slow but healthy child under full-suite load | `tool/test/server_test_timeouts_test.dart` | `every server child test declares its own timeout` (mechanical check; Linux CI covers the loaded runner) | green |
 | workspace-tooling → Child server tests budget their own deadlines | Child never becomes ready | `correlia_server/test/e2e/child_server_harness_e2e_test.dart` | `never_ready_fails_with_harness_error` | green |
-| workspace-tooling → Child server tests budget their own deadlines | Readiness deadline while a real child is held in startup | `correlia_server/test/e2e/child_server_harness_e2e_test.dart` | `never_ready_fails_with_harness_error` | red |
+| workspace-tooling → Child server tests budget their own deadlines | Readiness deadline while a real child is held in startup | `correlia_server/test/e2e/child_server_harness_e2e_test.dart` | `never_ready_fails_with_harness_error` | green |
 | workspace-tooling → Child server tests budget their own deadlines | New child server test without a timeout | `tool/test/server_test_timeouts_test.dart` | `a test without a timeout is reported with its line` | green |
 | workspace-tooling → A child's exit and readiness describe the child the test owns | Caller waits on exit and readiness together | `correlia_server/test/e2e/child_server_harness_e2e_test.dart` | `exit_and_readiness_race_sees_retried_attempt` | green |
 | workspace-tooling → A child's exit and readiness describe the child the test owns | Another server answers on the stolen API port | `correlia_server/test/e2e/child_server_harness_e2e_test.dart` | `stolen_api_port_answering_200_is_not_ready` | green |
@@ -22,8 +22,8 @@ Owner build approval: "Build it" (item 263, event `e7177`).
 
 ## 2. Controlled startup deadline
 
-- [ ] 2.1 Write the gated real-child regression with registered teardown and a manual clock (D2). Verify it detects a harness that still uses runner time to decide expiry.
-- [ ] 2.2 Apply the same injected clock to all readiness deadline operations and document C3 at the clock parameter. Apply C2 in the `workspace-tooling` delta. Run the gated regression, the harness tests, and `server_test_timeouts_test.dart`; flip the gated row green. Check formatting and analysis on the changed Dart files.
+- [x] 2.1 Write the gated real-child regression with registered teardown and a manual clock (D2). Verify it detects a harness that still uses runner time to decide expiry.
+- [x] 2.2 Apply the same injected clock to all readiness deadline operations and document C3 at the clock parameter. Apply C2 in the `workspace-tooling` delta. Run the gated regression, the harness tests, and `server_test_timeouts_test.dart`; flip the gated row green. Check formatting and analysis on the changed Dart files.
 
 ## Workflow follow-up
 

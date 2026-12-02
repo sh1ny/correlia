@@ -52,24 +52,78 @@ void main() {
   }, timeout: _timeout);
 
   test('never_ready_fails_with_harness_error', () async {
-    await _withDatabase((db, children, logs) async {
-      final child = await ChildServer.startOnSharedCluster(
-        serverDir: Directory.current,
-        database: db,
-        readyTimeout: const Duration(milliseconds: 1),
+    final serverDir = Directory.current;
+    final database = await SharedClusterDatabase.create(serverDir);
+    addTearDown(database.drop);
+    final scratch = Directory.systemTemp.createTempSync(
+      'correlia-never-ready-',
+    );
+    addTearDown(() => scratch.deleteSync(recursive: true));
+    Future<ChildServer>? starting;
+    addTearDown(() async {
+      // Start errors are reported in the test body; then there is no child.
+      final child = await starting?.then<ChildServer?>(
+        (child) => child,
+        onError: (Object _) => null,
       );
-      children.add(child);
-      await expectLater(
+      if (child != null && !child.hasExited) {
+        child.kill();
+        await child.exitCode;
+      }
+    });
+    final gatePath = '${scratch.path}/start.gate';
+    final gate = File(gatePath).openSync(mode: FileMode.write);
+    addTearDown(gate.close); // Release before child teardown (LIFO).
+    await gate.lock();
+
+    const readyTimeout = Duration(minutes: 1);
+    // Keep fake time distinct from wall time so a mixed-clock check fails.
+    var now = DateTime.utc(2100);
+    starting = ChildServer.startOnSharedCluster(
+      serverDir: serverDir,
+      database: database,
+      logs: scratch,
+      readyTimeout: readyTimeout,
+      readyClock: () => now,
+      environment: {'CORRELIA_TEST_SUBSYSTEM_START_GATE': gatePath},
+    );
+    final child = await starting;
+    const waiting = 'test subsystem start gate: waiting';
+    const opened = 'test subsystem start gate: open';
+    await child.waitForOutput(RegExp(waiting), timeout: null);
+    now = now.add(readyTimeout);
+    await HttpOverrides.runZoned(
+      () => expectLater(
         child.waitUntilReady(),
         throwsA(
           isA<StateError>().having(
             (e) => e.message,
             'message',
-            allOf(contains('not ready in'), contains('Output:')),
+            allOf(
+              contains('not ready in'),
+              contains('Output:'),
+              contains(waiting),
+            ),
           ),
         ),
-      );
-    });
+      ),
+      createHttpClient: (_) => fail('readiness probed HTTP after expiry'),
+    );
+
+    final closed = child.closeStdin(deadline: null);
+    const eof = 'Recorded stdin EOF';
+    await child.waitForOutput(RegExp(eof), timeout: null);
+    expect(child.output, isNot(contains(opened)), reason: child.output);
+
+    await gate.unlock();
+    expect(await closed, 0, reason: child.output);
+    final output = child.output;
+    expect(
+      output.indexOf(eof),
+      lessThan(output.indexOf(opened)),
+      reason: output,
+    );
+    expect(output, isNot(contains('Ready to serve')), reason: output);
   }, timeout: _timeout);
 
   test('lost_api_port_is_retried_on_fresh_ports', () async {

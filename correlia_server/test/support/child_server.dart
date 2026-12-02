@@ -34,6 +34,7 @@ final class ChildServer {
     required List<String> vmArgs,
     required Map<String, String> environment,
     required Duration readyTimeout,
+    required DateTime Function() readyClock,
     required this._portPicker,
     required this._logDirectory,
     required this._deleteLogDirectory,
@@ -41,7 +42,8 @@ final class ChildServer {
        _vmArgs = List.of(vmArgs),
        _environment = Map.of(environment),
        _readyTimeout = readyTimeout,
-       _deadline = DateTime.now().add(readyTimeout);
+       _readyClock = readyClock,
+       _deadline = readyClock().add(readyTimeout);
 
   /// Starts the server in [serverDir] on the cluster [root].
   ///
@@ -86,6 +88,8 @@ final class ChildServer {
   /// It owns no cluster root and takes no root lock. Without Serverpod's
   /// embedded supervisor it exits 0 on SIGTERM. [readyTimeout] bounds all
   /// startup attempts. [portPicker] injects port selection for tests.
+  /// [readyClock] supplies time for creating, shortening and checking the
+  /// readiness deadline, including lost-port retries, but not log file names.
   /// Tests budget at least `n × (readiness deadline + 30 s shutdown) + 60 s`
   /// for sequential children; children started together count once.
   /// An optional [logs] directory is kept for full-output assertions.
@@ -98,6 +102,7 @@ final class ChildServer {
     Map<String, String> environment = const {},
     List<String> vmArgs = const [],
     Duration readyTimeout = const Duration(seconds: 60),
+    @visibleForTesting DateTime Function() readyClock = DateTime.now,
     Directory? logs,
     @visibleForTesting Future<int> Function()? portPicker,
   }) => _spawn(
@@ -106,6 +111,7 @@ final class ChildServer {
     executable: executable,
     vmArgs: vmArgs,
     readyTimeout: readyTimeout,
+    readyClock: readyClock,
     portPicker: portPicker,
     logs: logs,
     environment: {
@@ -123,6 +129,7 @@ final class ChildServer {
     required List<String> vmArgs,
     String? executable,
     required Duration readyTimeout,
+    DateTime Function() readyClock = DateTime.now,
     required Map<String, String> environment,
     Future<int> Function()? portPicker,
     Directory? logs,
@@ -136,6 +143,7 @@ final class ChildServer {
       vmArgs: vmArgs,
       environment: environment,
       readyTimeout: readyTimeout,
+      readyClock: readyClock,
       portPicker: portPicker ?? _freePort,
       logDirectory: logDirectory,
       deleteLogDirectory: logs == null,
@@ -153,7 +161,7 @@ final class ChildServer {
     final apiPort = await _portPicker();
     final webPort = await _portPicker();
     final insightsPort = await _portPicker();
-    if (_stopping || (_attempts > 0 && !DateTime.now().isBefore(_deadline))) {
+    if (_stopping || (_attempts > 0 && !_hasStartupBudget)) {
       return;
     }
     final log = File(
@@ -206,7 +214,7 @@ final class ChildServer {
     if (!_ready &&
         !_stopping &&
         _attempts < 3 &&
-        DateTime.now().isBefore(_deadline) &&
+        _hasStartupBudget &&
         isBindFailure(output)) {
       final lost = 'api=$_apiPort web=$_webPort insights=$_insightsPort';
       _lostPorts.add(lost);
@@ -261,6 +269,7 @@ final class ChildServer {
   final List<String> _vmArgs;
   final Map<String, String> _environment;
   final Duration _readyTimeout;
+  final DateTime Function() _readyClock;
   DateTime _deadline;
   final Future<int> Function() _portPicker;
   final Directory _logDirectory;
@@ -277,6 +286,8 @@ final class ChildServer {
   final List<String> _lostPorts = [];
   final Queue<String> _output = Queue();
   final List<(RegExp, Completer<void>)> _waiters = [];
+
+  bool get _hasStartupBudget => _readyClock().isBefore(_deadline);
 
   /// The API port of the current attempt, stable after [waitUntilReady].
   int get apiPort => _apiPort;
@@ -414,17 +425,17 @@ final class ChildServer {
   Future<void> waitUntilReady([Duration? timeout]) async {
     final limit = timeout ?? _readyTimeout;
     if (timeout != null) {
-      final shortened = DateTime.now().add(timeout);
+      final shortened = _readyClock().add(timeout);
       if (shortened.isBefore(_deadline)) _deadline = shortened;
     }
-    while (!hasExited && DateTime.now().isBefore(_deadline)) {
+    while (!hasExited && _hasStartupBudget) {
       final process = _process;
       if (await statusOf('/startupz') == 200 &&
           identical(process, _process) &&
           !hasExited &&
           !_stopping &&
           _apiListenerOwnership().owned &&
-          DateTime.now().isBefore(_deadline)) {
+          _hasStartupBudget) {
         _ready = true;
         return;
       }
