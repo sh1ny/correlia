@@ -504,11 +504,9 @@ void main() {
     'password_echoed_after_a_successful_subscription',
     () => _withFixture((f) async {
       await f.start();
-      final ack = capturedStreamEvents(
-        streamCaptures.last,
-      ).firstWhere((e) => e['type'] == 'AcknowledgementSet');
-      ack['comment'] = 'before $_password after';
       await f.upstream.send('{"broken":"$_password');
+      final ack = replayCapturedAcknowledgement(DateTime.now().toUtc());
+      ack['comment'] = 'before $_password after';
       await f.upstream.send(jsonEncode(ack));
       f.upstream.releaseSync.complete();
       await f.until(
@@ -559,17 +557,16 @@ void main() {
   test(
     'escaped_password_is_redacted_in_stream_and_sync',
     () => _withFixture((f) async {
+      await f.start();
+      final senderTime = DateTime.now().toUtc();
       final object = _withOutput(
-        streamDbCheck(DateTime.now().toUtc(), sync: true, host: 'repair-host'),
+        streamDbCheck(senderTime, sync: true, host: 'repair-host'),
         'before $_password after',
       );
       f.upstream.services = _escaped({
         'results': [object],
       });
-      await f.start();
-      final ack = capturedStreamEvents(
-        streamCaptures.last,
-      ).firstWhere((e) => e['type'] == 'AcknowledgementSet');
+      final ack = replayCapturedAcknowledgement(senderTime);
       ack['comment'] = 'before $_password after';
       await f.upstream.send(_escaped(ack));
       f.upstream.releaseSync.complete();
