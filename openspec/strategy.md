@@ -86,6 +86,7 @@ is a candidate question.
 
 - close M1 2026-11-18: autonomous (source: setting)
 - roadmap cuts 2026-11-23: autonomous (source: setting); the owner's four cuts of 2026-11-22, relayed by the coordinator
+- close M2 2026-12-02: important (source: setting)
 
 | # | Run | Decision | Choice | Rejected | Reason | Important | Chosen by |
 |---|---|---|---|---|---|---|---|
@@ -101,3 +102,5 @@ is a candidate question.
 | R10 | roadmap cuts | Where the review cap lives | `review.preship_max_rounds: 4` in `openspec/specwright.yaml`, read by a patched `specwright-review` skill, with the rule in `AGENTS.md` | Prose in the roadmap only | Specwright 0.19.0 has no round-cap setting and hard-codes 2; only a key the skill reads changes what the review loop does | no | agent |
 | R11 | roadmap cuts | M3 exit check for the packaging | An agent check that compose starts Correlia from the image and an Alertmanager webhook shows up as an incident in the list | No new exit criterion | The pulled-forward packaging needs a test that proves it runs | no | agent |
 | R12 | roadmap cuts | Questions the cuts force | D32 (what the minimal image includes), D33 (which M8 plugin items stay in M10), D34 (what the incident list shows), D35 (what a review round counts), D36 (the plugin protocol surface frozen at 1.0): each as its recorded default | Deciding them in the plan without the owner | The owner accepted every default on 2026-11-23 | yes | user |
+| R13 | close M2 | M2 user criterion evidence | The owner accepted the [Docker real-feeds run](https://github.com/sh1ny/correlia/pull/99) on 2026-12-02 | A 24-hour run against the owner's monitoring feeds | The owner had no working feeds. The lab used released Icinga 2, Prometheus, Alertmanager and Thanos to cover the requested scenarios. | yes | user |
+| R14 | close M2 | M3 change order | Rules and group keys, incident state, correlation pipeline, manual operations, read-only console, then minimal packaging | A single PR for incident correlation, operations and the console | Group the existing M3 scope by what each change needs. D32 keeps packaging last. | no | agent |
