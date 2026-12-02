@@ -1,0 +1,70 @@
+name: correlia-m2-real-feeds
+
+services:
+  icinga:
+    image: icinga/icinga2:2.16.6
+    network_mode: host
+    environment:
+      ICINGA_MASTER: '1'
+      ICINGA_CN: localhost
+    command: [icinga2, daemon, -c, /fixtures/icinga2.conf]
+    volumes:
+      - icinga:/data
+      - ./icinga2.conf:/fixtures/icinga2.conf:ro
+      - ../../../contrib/icinga2:/fixtures/contrib:ro
+      - ${LAB:?Set LAB}/icinga-private:/run/lab-input:ro
+      - ${LAB:?Set LAB}/bin/correlia-icinga2-notify:/usr/local/bin/correlia-icinga2-notify:ro
+
+  prometheus:
+    image: prom/prometheus:v3.9.1
+    network_mode: host
+    command:
+      - --config.file=/etc/prometheus/lab.yml
+      - --web.listen-address=127.0.0.1:19090
+      - --web.external-url=http://127.0.0.1:19090
+      - --storage.tsdb.path=/prometheus
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/lab.yml:ro
+      - ./rules.yml:/etc/prometheus/rules.yml:ro
+      - prometheus:/prometheus
+
+  alertmanager:
+    image: prom/alertmanager:v0.35.0
+    # The loopback-only fixture reads a mode-0600 bearer bind mount.
+    user: '0:0'
+    network_mode: host
+    command:
+      - --config.file=/etc/alertmanager/lab.yml
+      - --storage.path=/alertmanager
+      - --web.listen-address=127.0.0.1:19093
+      - --web.external-url=http://127.0.0.1:19093
+      - --cluster.listen-address=
+    volumes:
+      - ./alertmanager.yml:/etc/alertmanager/lab.yml:ro
+      - ${LAB:?Set LAB}/am-token:/run/am-token:ro
+      - alertmanager:/alertmanager
+
+  sidecar:
+    image: quay.io/thanos/thanos:v0.42.5
+    network_mode: host
+    command:
+      - sidecar
+      - --prometheus.url=http://127.0.0.1:19090
+      - --grpc-address=127.0.0.1:19101
+      - --http-address=127.0.0.1:19102
+    depends_on: [prometheus]
+
+  query:
+    image: quay.io/thanos/thanos:v0.42.5
+    network_mode: host
+    command:
+      - query
+      - --endpoint=127.0.0.1:19101
+      - --grpc-address=127.0.0.1:19103
+      - --http-address=127.0.0.1:19104
+    depends_on: [sidecar]
+
+volumes:
+  icinga:
+  prometheus:
+  alertmanager:

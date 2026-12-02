@@ -80,11 +80,12 @@ test -n "$NATS_URL" || { echo 'NATS is not ready yet'; false; }
 SUB_PID=$!
 ```
 
-Wait for `ready` in `"$DEMO_DIR/sub.log"` before sending alerts: the subscriber is live-only. Create the source token, separate mode-0600 secret file, and plugin-pinned bootstrap. The token file is mounted read-only into Alertmanager and must not be printed or committed.
+Wait for `ready` in `"$DEMO_DIR/sub.log"` before sending alerts: the subscriber is live-only. Create a source token and a separate encryption key for this private database. The token file is mounted read-only into Alertmanager. Keep both files and the secret import out of Git and logs.
 
 ```bash
 umask 077
 openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\n' > "$DEMO_DIR/token"
+(set -o noclobber; openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\n' > "$DEMO_DIR/correlia-secret.key")
 export PLUGIN_SHA="$(sha256sum "$CORRELIA_PLUGIN_DIR/output-nats" | cut -d' ' -f1)"
 python3 - <<'PY'
 import json, os
@@ -103,7 +104,7 @@ config = {'format_version': 1, 'revision': 1,
                'secret_refs': {}}]}
 (p / 'ingest.json').write_text(json.dumps(config))
 PY
-chmod 600 "$DEMO_DIR/token" "$DEMO_DIR/secrets.json"
+chmod 600 "$DEMO_DIR/token" "$DEMO_DIR/secrets.json" "$DEMO_DIR/correlia-secret.key"
 ```
 
 Start the server in a **second terminal**, from the repository root. Replace `DEMO_DIR` with the path printed by `echo "$DEMO_DIR"` in the first terminal; it contains no credential itself. Keep this terminal open and wait for startup and migrations to finish. Server output is redirected to a file so the process does not lose its logging pipe.
@@ -113,6 +114,7 @@ export DEMO_DIR=/tmp/correlia-am-e2e-REPLACE_ME
 export CORRELIA_PLUGIN_DIR="$DEMO_DIR/plugins"
 export CORRELIA_INGEST_CONFIG="$DEMO_DIR/ingest.json"
 export CORRELIA_INGEST_SECRETS="$DEMO_DIR/secrets.json"
+export CORRELIA_SECRET_KEY_FILE="$DEMO_DIR/correlia-secret.key"
 export SERVERPOD_API_SERVER_PORT=18080 SERVERPOD_INSIGHTS_SERVER_PORT=18081
 export SERVERPOD_WEB_SERVER_PORT=18082 SERVERPOD_DATABASE_PORT=0
 export SERVERPOD_DATABASE_DATA_PATH="$DEMO_DIR/pgdata"

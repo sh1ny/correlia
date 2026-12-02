@@ -1141,6 +1141,12 @@ input from its arguments, refuses a non-empty environment (`environment`), and h
 Exit status 0 means Correlia answered 202; 1 is any other HTTP status, 2 a configuration or argument error, and
 3 a connection, TLS or deadline failure.
 
+### Trigger an acknowledgement through the Icinga API
+
+When testing the webhook, include `"notify": true` in the JSON body of `POST /v1/actions/acknowledge-problem`, along with the object type, filter, author and comment. Without `notify`, setting the acknowledgement can produce `AcknowledgementSet` in Event Streams without running the webhook sender.
+
+To remove a downtime through `POST /v1/actions/remove-downtime`, the API user driving the test needs `actions/remove-downtime` and `objects/query/Downtime`. These grants belong to the test or operator account, not to the [Event Streams consumer](#icinga-2-event-streams-setup).
+
 ### Host requirements
 
 - **Loader variables.** Icinga 2's service environment must not set dynamic loader variables (`LD_PRELOAD`,
