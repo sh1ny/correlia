@@ -262,6 +262,12 @@ timeout of its own.
 - **THEN** the test fails with the harness's readiness error and the child's output, not with a test-runner
   timeout
 
+#### Scenario: Readiness deadline while a real child is held in startup
+- **WHEN** a real child is held in startup and the test advances the harness's readiness clock to its deadline
+- **THEN** the harness reports its readiness error with the child's startup output
+- **AND** the child acknowledges stdin EOF before the test releases startup, then exits without reporting ready
+- **AND** no real-time deadline determines any of these expected outcomes
+
 #### Scenario: New child server test without a timeout
 - **WHEN** a test file that starts a child server declares a test with no timeout of its own
 - **THEN** `mise run check` fails and names that file and line
@@ -300,6 +306,11 @@ killing a child SHALL stop further retries and act on its current attempt.
 - **WHEN** the process that took a child's API port answers the readiness endpoint with success
 - **THEN** the harness does not declare the child ready on that port, retries the child on fresh ports, and the
   child's reported API port is not the stolen one
+
+#### Scenario: An unrelated descriptor closes during ownership inspection
+- **WHEN** the child's readiness endpoint answers with success and one of the child's unrelated descriptors closes after enumeration but before inspection
+- **THEN** the harness still recognizes the listener if a remaining descriptor matches the listening socket on the child's API port
+- **AND** a missing descriptor alone does not establish listener ownership
 
 #### Scenario: Teardown while a retry is pending
 - **WHEN** a test stops or kills a child while a lost-port retry is being started
