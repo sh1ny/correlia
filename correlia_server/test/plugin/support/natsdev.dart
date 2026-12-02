@@ -30,10 +30,17 @@ final class NatsTestServer {
   ///
   /// [storePath] overrides the storage path for startup failure tests. The
   /// caller owns that path; only this server's private scratch is removed.
+  /// Specify [port] to exercise replacement of a particular listener.
+  /// Set [tls] to generate a private test CA alongside the broker's storage.
+  /// [advertiseAlternate] starts the TLS test topology instead of a standalone
+  /// broker, so an ordinary route announces that alternate TCP endpoint.
   static Future<NatsTestServer> start({
     String? storePath,
     String? token,
     int? maxPayload,
+    int port = 0,
+    bool tls = false,
+    String? advertiseAlternate,
   }) async {
     final created = Process.runSync('mktemp', [
       '-d',
@@ -49,18 +56,51 @@ final class NatsTestServer {
     final stderrBytes = <int>[];
     final stderrDone = Completer<void>();
     try {
+      final checkout = Directory.current.parent.path;
+      final clustered = advertiseAlternate != null;
+      final binary = clustered
+          ? '${scratch.path}/natsdev-fixture'
+          : '$checkout/build/plugins/natsdev';
+      if (clustered) {
+        final compiled = await Process.run('mise', [
+          'exec',
+          '--',
+          'go',
+          '-C',
+          '$checkout/tool/natsdev',
+          'test',
+          '-mod=readonly',
+          '-c',
+          '-o',
+          binary,
+        ]);
+        if (compiled.exitCode != 0) {
+          throw NatsStartupException(
+            'cannot compile topology fixture: ${compiled.stderr}',
+          );
+        }
+      }
       process = await Process.start(
-        '${Directory.current.parent.path}/build/plugins/natsdev',
-        [
-          'serve',
-          '--port',
-          '0',
-          '--store',
-          storePath ?? '${scratch.path}/store',
-          if (token != null) ...['--token', token],
-          if (maxPayload != null) ...['--max-payload', '$maxPayload'],
-        ],
-        environment: const <String, String>{},
+        binary,
+        clustered
+            ? [r'-test.run=^TestNatsDevTopologyFixture$']
+            : [
+                'serve',
+                '--port',
+                '$port',
+                '--store',
+                storePath ?? '${scratch.path}/store',
+                if (token != null) ...['--token', token],
+                if (maxPayload != null) ...['--max-payload', '$maxPayload'],
+                if (tls) ...['--demo-tls-ca', '${scratch.path}/root.pem'],
+              ],
+        environment: {
+          if (advertiseAlternate case final alternate?) ...{
+            'CORRELIA_NATSDEV_TEST_ALTERNATE': alternate,
+            'CORRELIA_NATSDEV_TEST_PORT': '$port',
+            'CORRELIA_NATSDEV_TEST_ROOT': scratch.path,
+          },
+        },
         includeParentEnvironment: false,
       );
       process.stderr.listen(
@@ -85,12 +125,12 @@ final class NatsTestServer {
           .transform(utf8.decoder)
           .transform(const LineSplitter())
           .first
-          .timeout(const Duration(seconds: 15));
+          .timeout(Duration(seconds: clustered ? 90 : 15));
       if (!line.startsWith('ready ')) {
         throw FormatException('unexpected readiness line: $line');
       }
       final url = Uri.parse(line.substring(6));
-      if (url.scheme != 'nats' ||
+      if (url.scheme != (tls ? 'tls' : 'nats') ||
           url.host != '127.0.0.1' ||
           !url.hasPort ||
           url.port == 0) {
@@ -136,6 +176,9 @@ final class NatsTestServer {
 
   /// The exact server process id.
   int get pid => _process.pid;
+
+  /// The public CA written when this broker was started with TLS enabled.
+  File get rootCertificate => File('${scratch.path}/root.pem');
 
   /// Stops the owned server and removes its scratch directory.
   Future<void> close() async {

@@ -16,7 +16,13 @@ import 'package:correlia_client/correlia_client.dart';
 
 import 'simulate_cli.dart';
 
-Future<void> main(List<String> args) async {
+Future<void> main(List<String> args) => runSimulator(args);
+
+/// Runs the public simulator command, optionally over a run-owned transport.
+Future<void> runSimulator(
+  List<String> args, {
+  Client Function(String server)? connect,
+}) async {
   // The client is built only when the call is made, after runSimulate has
   // checked the arguments, since its constructor asserts on a bad URL.
   Client? client;
@@ -24,7 +30,9 @@ Future<void> main(List<String> args) async {
     exitCode = await runSimulate(
       args,
       ({eventJson, eventId, observedAt, disposition, draftMatcher}) =>
-          (client ??= Client(serverOption(args))).ruleSimulator.simulate(
+          (client ??= (connect ?? Client.new)(
+            serverOption(args),
+          )).ruleSimulator.simulate(
             eventJson: eventJson,
             eventId: eventId,
             observedAt: observedAt,

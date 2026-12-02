@@ -7,9 +7,15 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:correlia_server/event.dart';
+import 'package:correlia_server/src/output/delivery_permit.dart';
+import 'package:correlia_server/src/output/output_relay.dart';
 import 'package:correlia_server/src/plugin/output_plugin_connection.dart';
+import 'package:serverpod/serverpod.dart';
 import 'package:test/test.dart';
 
+import '../integration/test_tools/serverpod_test_tools.dart';
+import '../support/ingest_schema.dart';
+import '../support/secret_fixture.dart';
 import '../unit/event/fixture.dart';
 import 'support/natsdev.dart';
 
@@ -194,6 +200,7 @@ void main() {
   Future<OutputPluginConnection> connect(
     NatsTestServer nats, {
     Map<String, List<int>> secrets = const {},
+    String? tlsRoot,
   }) async {
     final connection = await OutputPluginConnection.start(
       executable: executable,
@@ -201,6 +208,7 @@ void main() {
         jsonEncode({
           'server': nats.url.toString(),
           'stream': 'CORRELIA_EVENTS',
+          'tls_ca_pem': ?tlsRoot,
         }),
       ),
       secrets: secrets,
@@ -214,8 +222,13 @@ void main() {
     String? tenant,
     int? padding,
     bool critical = false,
+    String? id,
   }) {
     final envelope = eventFixture();
+    if (id != null) {
+      envelope['id'] = id;
+      (envelope['data']! as Map<String, Object?>)['event_id'] = id;
+    }
     if (trace) envelope['traceparent'] = _trace;
     if (tenant != null) {
       (envelope['data']! as Map<String, Object?>)['tenant'] = tenant;
@@ -392,6 +405,267 @@ void main() {
       ),
     );
   });
+
+  withServerpod(
+    'NATS transport and durable delivery',
+    (builder, _) {
+      test(
+        'A same-port broker cannot receive a queued delivery during reconnect',
+        () async {
+          final session = builder.build();
+          await initializeIngestSchema(session);
+          const output = '7ea3fa00-a4b4-4c65-9a9d-bfcbdc505b57';
+          const digest =
+              'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+          final value = event(
+            critical: true,
+            id: 'b6fe3b73-ec2d-5dd3-b104-11f2ec79469c',
+          );
+          final inserted = await session.db.unsafeQuery(
+            '''INSERT INTO outbox
+          (created_at,delivery_id,event_observed_at,event_id,event_disposition,output_id,
+           config_snapshot_id,output_kind,definition_digest,payload)
+          VALUES (clock_timestamp(),gen_random_uuid(),clock_timestamp(),CAST(@event AS uuid),
+           'ready',CAST(@output AS uuid),'snapshot','plugin',@digest,@payload)
+          RETURNING delivery_id::text''',
+            parameters: QueryParameters.named({
+              'event': value.id,
+              'output': output,
+              'digest': digest,
+              'payload': Uint8List.fromList(value.payload),
+            }),
+          );
+          final deliveryId = inserted.single[0]! as String;
+          Future<(String, int)> pendingWork() async {
+            final rows = await session.db.unsafeQuery(
+              'SELECT status,attempt_count FROM outbox WHERE delivery_id=CAST(@id AS uuid)',
+              parameters: QueryParameters.named({'id': deliveryId}),
+            );
+            return (rows.single[0]! as String, rows.single[1]! as int);
+          }
+
+          final tool = '${Directory.current.parent.path}/build/plugins/natsdev';
+          Future<ProcessResult> cli(
+            String command,
+            NatsTestServer peer,
+            String root, [
+            List<String> flags = const [],
+          ]) async {
+            final arguments = [
+              '--url',
+              '${peer.url}',
+              '--tls-ca',
+              root,
+              ...flags,
+            ];
+            if (!flags.contains('--exit-on-stdin-close')) {
+              return Process.run(tool, [command, ...arguments]);
+            }
+            final child = await Process.start(tool, [command, ...arguments]);
+            final output = child.stdout.transform(utf8.decoder).join();
+            final errors = child.stderr.transform(utf8.decoder).join();
+            try {
+              final code = await child.exitCode.timeout(
+                const Duration(seconds: 45),
+              );
+              return ProcessResult(child.pid, code, await output, await errors);
+            } on TimeoutException {
+              child.kill(ProcessSignal.sigkill);
+              await child.exitCode;
+              rethrow;
+            } finally {
+              await child.stdin.close();
+            }
+          }
+
+          final original = await NatsTestServer.start(tls: true);
+          servers.add(original);
+          final ca = original.rootCertificate.readAsStringSync();
+          final originalPath = original.rootCertificate.path;
+          final roots = Directory.systemTemp.createTempSync(
+            'nats-replacement-',
+          );
+          addTearDown(() => roots.deleteSync(recursive: true));
+          final trusted = File('${roots.path}/original.pem')
+            ..writeAsStringSync(ca);
+          final setup = await cli('stream', original, originalPath);
+          expect(setup.exitCode, 0, reason: '${setup.stderr}');
+          final connection = await connect(original, tlsRoot: ca);
+          expect(
+            (await connection.deliver([event()])).single.outcome,
+            OutputPluginOutcome.acknowledged,
+          );
+          expect(
+            (await cli('consume', original, originalPath, [
+              '--count',
+              '1',
+            ])).exitCode,
+            0,
+          );
+
+          await original.close();
+          expect(await pendingWork(), ('queued', 0));
+          final alternate = await ServerSocket.bind(
+            InternetAddress.loopbackIPv4,
+            0,
+          );
+          final attempts = <int>[];
+          final acceptedPorts = StreamController<int>.broadcast();
+          final accepts = alternate.listen((socket) {
+            attempts.add(socket.remotePort);
+            acceptedPorts.add(socket.remotePort);
+            socket.destroy();
+          });
+          addTearDown(() async {
+            await accepts.cancel();
+            await alternate.close();
+            await acceptedPorts.close();
+          });
+          final routedPeer = await NatsTestServer.start(
+            port: original.url.port,
+            tls: true,
+            advertiseAlternate: '127.0.0.1:${alternate.port}',
+          );
+          servers.add(routedPeer);
+          final routedSetup = await cli('stream', routedPeer, trusted.path, [
+            '--exit-on-stdin-close',
+          ]);
+          expect(routedSetup.exitCode, isNot(0));
+          final routedInspection = await cli(
+            'consume',
+            routedPeer,
+            trusted.path,
+          );
+          expect(routedInspection.exitCode, isNot(0));
+          expect(routedInspection.stdout, isEmpty);
+          await expectLater(
+            connect(routedPeer, tlsRoot: ca),
+            throwsA(
+              isA<OutputPluginException>().having(
+                (error) => error.pluginErrorClass,
+                'plugin class',
+                'nats_unavailable',
+              ),
+            ),
+          );
+          final log = File('${routedPeer.scratch.path}/store/nats.log');
+          int handshakes() =>
+              'TLS handshake error:'.allMatches(log.readAsStringSync()).length;
+          final baseline = handshakes();
+          final observedHandshake = Completer<void>();
+          void observe() {
+            if (!observedHandshake.isCompleted &&
+                handshakes() >= baseline + 2) {
+              observedHandshake.complete();
+            }
+          }
+
+          // Two new TLS alerts bracket a reconnect cycle. Only the original
+          // publisher can produce them now, with the same outbox row pending.
+          final changes = log.parent.watch().listen((event) {
+            if (event.path == log.path) observe();
+          });
+          try {
+            observe();
+            await observedHandshake.future.timeout(const Duration(seconds: 45));
+          } finally {
+            await changes.cancel();
+          }
+          expect(await pendingWork(), ('queued', 0));
+          expect((await connection.health()).serving, isFalse);
+          // Return to a standalone, usable JetStream broker for the stream
+          // and delivery assertions. The same publisher stays disconnected.
+          await routedPeer.close();
+          final decoy = await NatsTestServer.start(
+            port: original.url.port,
+            tls: true,
+          );
+          servers.add(decoy);
+          final failedSetup = await cli('stream', decoy, trusted.path);
+          expect(failedSetup.exitCode, isNot(0));
+          final unset = await cli('consume', decoy, decoy.rootCertificate.path);
+          expect(unset.exitCode, isNot(0));
+          expect(unset.stderr, contains('stream not found'));
+          final ownSetup = await cli(
+            'stream',
+            decoy,
+            decoy.rootCertificate.path,
+          );
+          expect(ownSetup.exitCode, 0, reason: '${ownSetup.stderr}');
+
+          final decoyOutput = await connect(
+            decoy,
+            tlsRoot: decoy.rootCertificate.readAsStringSync(),
+          );
+          final sentinel = event(padding: 129);
+          expect(
+            (await decoyOutput.deliver([sentinel])).single.outcome,
+            OutputPluginOutcome.acknowledged,
+          );
+          final rejected = await cli('consume', decoy, trusted.path);
+          expect(rejected.exitCode, isNot(0));
+          expect(rejected.stdout, isEmpty);
+          final permit = DeliveryPermitSource().acquire()!;
+          try {
+            final repository = OutputRelayRepository(session, noSigningKey);
+            final batch = (await repository.claim(
+              output,
+              readyDigests: {digest},
+              permit: permit,
+            ))!;
+            final dispatch = batch.claims.single;
+            expect(dispatch.deliveryId, deliveryId);
+            expect(dispatch.eventId, value.id);
+            final outcome = (await connection.deliver([
+              OutputPluginEvent(dispatch.eventId, dispatch.payload),
+            ])).single;
+            expect(outcome.outcome, OutputPluginOutcome.retryable);
+            expect(
+              await repository.completeBatch(batch, [
+                DeliveryRetryable(outcome.errorClass),
+              ]),
+              isTrue,
+            );
+          } finally {
+            permit.release();
+          }
+          expect(await pendingWork(), ('queued', 1));
+          final observed = await cli(
+            'consume',
+            decoy,
+            decoy.rootCertificate.path,
+          );
+          expect(observed.exitCode, 0, reason: '${observed.stderr}');
+          expect(observed.stdout, contains('x' * 129));
+          expect(
+            (observed.stdout as String).trimRight().split('\n'),
+            hasLength(1),
+          );
+          await connection.stop();
+          await decoyOutput.stop();
+          // The clients have finished. Accept a marker behind any previous
+          // dials, then check that it was the only connection.
+          final marker = await Socket.connect(
+            InternetAddress.loopbackIPv4,
+            alternate.port,
+          );
+          try {
+            if (!attempts.contains(marker.port)) {
+              await acceptedPorts.stream
+                  .firstWhere((port) => port == marker.port)
+                  .timeout(const Duration(seconds: 45));
+            }
+            expect(attempts, [marker.port]);
+          } finally {
+            marker.destroy();
+          }
+        },
+        timeout: const Timeout(Duration(minutes: 5)),
+      );
+    },
+    rollbackDatabase: RollbackDatabase.disabled,
+    testGroupTagsOverride: ['plugin'],
+  );
 
   test('stdin_stays_open', () async {
     final (nats, _) = await server();

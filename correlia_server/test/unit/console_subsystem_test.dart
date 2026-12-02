@@ -87,6 +87,21 @@ void main() {
   });
 
   group('forRunMode', () {
+    test('Demo bundle is accepted only in development', () {
+      for (final mode in ['development', 'test', 'staging', 'production']) {
+        final subsystem = ConsoleSubsystem.forRunMode(
+          mode,
+          {'CORRELIA_DEMO_CONSOLE_DIR': appDir.path},
+          log: logged.add,
+        );
+        expect(
+          subsystem.appDir.path,
+          mode == 'development' ? appDir.path : ConsoleSubsystem.defaultAppDir,
+          reason: mode,
+        );
+      }
+    });
+
     test('serves CORRELIA_TEST_CONSOLE_DIR in run mode test', () {
       final subsystem = ConsoleSubsystem.forRunMode(
         'test',

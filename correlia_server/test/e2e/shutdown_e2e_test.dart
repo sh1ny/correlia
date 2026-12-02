@@ -14,6 +14,273 @@ import '../support/shared_cluster.dart';
 
 void main() {
   test(
+    'EOF stops a ready embedded server and its postmaster',
+    () async {
+      final serverDir = Directory.current;
+      final root = E2eRoot(serverDir, 'shutdown-ready-on-eof');
+      final child = await ChildServer.start(
+        serverDir: serverDir,
+        root: root.dir,
+      );
+      try {
+        await child.waitForReadyEvent();
+        final postmaster = int.parse(
+          root.postmasterPid.readAsLinesSync().first,
+        );
+        final processDir = Directory('/proc/$postmaster');
+        expect(processDir.existsSync(), isTrue);
+        expect(await child.closeStdin(deadline: null), 0, reason: child.output);
+        expect(processDir.existsSync(), isFalse);
+        expect(root.postmasterPid.existsSync(), isFalse);
+        expect(await child.statusOf('/startupz'), isNull);
+        final output = child.output;
+        expect(RegExp('Stopped console').allMatches(output), hasLength(1));
+        expect(
+          output.indexOf('Stopped console'),
+          lessThan(
+            output.indexOf('SERVERPOD shutdown completed'),
+          ),
+        );
+      } finally {
+        await tearDownChildren([child], root: root);
+      }
+    },
+    timeout: const Timeout(Duration(minutes: 3)),
+  );
+
+  test(
+    'EOF acknowledgement precedes release of the port or subsystem gate',
+    () async {
+      final serverDir = Directory.current;
+      for (final (step, fails) in [
+        ('port', false),
+        ('subsystem', false),
+        ('subsystem', true),
+      ]) {
+        final database = await SharedClusterDatabase.create(serverDir);
+        final scratch = Directory.systemTemp.createTempSync('correlia-start-');
+        final path = p.join(scratch.path, 'start');
+        final gate = File(path).openSync(mode: FileMode.write);
+        await gate.lock();
+        ChildServer? child;
+        Future<int>? closed;
+        try {
+          child = await ChildServer.startOnSharedCluster(
+            serverDir: serverDir,
+            database: database,
+            environment: {
+              'CORRELIA_TEST_${step.toUpperCase()}_START_GATE': path,
+              if (fails) 'CORRELIA_TEST_FAIL_START_GATE': '1',
+            },
+          );
+          await child.waitForOutput(
+            RegExp('test $step start gate: waiting|Ready to serve'),
+            timeout: null,
+          );
+          expect(child.output, contains('test $step start gate: waiting'));
+          closed = child.closeStdin(deadline: null);
+          await child.waitForOutput(
+            RegExp('Recorded stdin EOF|SERVERPOD shutdown completed'),
+            timeout: null,
+          );
+          expect(child.output, contains('Recorded stdin EOF'));
+          expect(child.output, isNot(contains('test $step start gate: open')));
+        } finally {
+          await gate.close();
+          try {
+            if (child != null) {
+              final code = await (closed ?? child.closeStdin());
+              if (closed != null) {
+                final output = child.output;
+                expect(code, fails ? 1 : 0, reason: output);
+                expect(output, isNot(contains('Ready to serve')));
+                expect(output, isNot(contains('Started console')));
+                if (fails) {
+                  expect(output, contains('injected start gate failure'));
+                } else if (step == 'subsystem') {
+                  expect(
+                    RegExp('Stopped test-start-gate').allMatches(output),
+                    hasLength(1),
+                    reason: output,
+                  );
+                }
+              }
+            }
+          } finally {
+            scratch.deleteSync(recursive: true);
+            await database.drop();
+          }
+        }
+      }
+    },
+    timeout: const Timeout(Duration(minutes: 6)),
+  );
+
+  test(
+    'Serverpod bind failure after EOF reaches ordered shutdown',
+    () async {
+      final serverDir = Directory.current;
+      final database = await SharedClusterDatabase.create(serverDir);
+      addTearDown(database.drop);
+      final scratch = Directory.systemTemp.createTempSync('correlia-bind-eof-');
+      addTearDown(() => scratch.deleteSync(recursive: true));
+      final gatePath = p.join(scratch.path, 'start');
+      final held = await ServerSocket.bind(InternetAddress.anyIPv6, 0);
+      addTearDown(held.close);
+      final gate = File(gatePath).openSync(mode: FileMode.write);
+      await gate.lock();
+      var gateClosed = false;
+      ChildServer? child;
+      try {
+        var index = 0;
+        child = await ChildServer.startOnSharedCluster(
+          serverDir: serverDir,
+          database: database,
+          portPicker: () async => ++index == 2 ? held.port : 0,
+          environment: {'CORRELIA_TEST_PORT_START_GATE': gatePath},
+        );
+        await child.waitForOutput(
+          RegExp('test port start gate: waiting'),
+          timeout: null,
+        );
+        final stopped = child.closeStdin(deadline: null);
+        await child.waitForOutput(RegExp('Recorded stdin EOF'), timeout: null);
+        expect(child.output, isNot(contains('test port start gate: open')));
+        await gate.close();
+        gateClosed = true;
+
+        expect(await stopped, 1, reason: child.output);
+        final output = child.output;
+        expect(child.attempts, 1);
+        expect(output, contains('Failed to bind socket, port ${held.port}'));
+        expect(output, isNot(contains('Ready to serve')));
+        expect(output, isNot(contains('Started console')));
+        final failure = output.indexOf('Failed to start serverpod');
+        expect(
+          failure,
+          greaterThan(output.indexOf('Recorded stdin EOF')),
+          reason: output,
+        );
+        final shutdown = RegExp(
+          'SERVERPOD initiating shutdown',
+        ).allMatches(output).single;
+        expect(shutdown.start, greaterThan(failure), reason: output);
+        expect(
+          output.indexOf('SERVERPOD shutdown completed'),
+          greaterThan(shutdown.end),
+          reason: output,
+        );
+      } finally {
+        if (!gateClosed) {
+          await gate.close();
+        }
+        if (child != null) {
+          await tearDownChildren([child]);
+        }
+      }
+    },
+    timeout: const Timeout(Duration(minutes: 3)),
+  );
+
+  test(
+    'SIGTERM during EOF shutdown waits for the same subsystem stop',
+    () async {
+      final serverDir = Directory.current;
+      final database = await SharedClusterDatabase.create(serverDir);
+      final scratch = Directory.systemTemp.createTempSync('correlia-stop-');
+      final path = p.join(scratch.path, 'stop');
+      final gate = File(path).openSync(mode: FileMode.write);
+      await gate.lock();
+      ChildServer? child;
+      Future<int>? eof;
+      Future<int>? signal;
+      try {
+        child = await ChildServer.startOnSharedCluster(
+          serverDir: serverDir,
+          database: database,
+          environment: {
+            'CORRELIA_TEST_STOP_GATE': path,
+            'CORRELIA_TEST_STOP_PROBE': '1',
+          },
+        );
+        await child.waitForReadyEvent();
+        eof = child.closeStdin(deadline: null);
+        await child.waitForOutput(RegExp('test gate: waiting'), timeout: null);
+        signal = child.stop(deadline: null);
+        await child.waitForOutput(
+          RegExp(r'SIGTERM \(15\) received'),
+          timeout: null,
+        );
+      } finally {
+        await gate.close();
+        try {
+          if (child != null) {
+            if (eof == null || signal == null) {
+              await child.closeStdin();
+            } else {
+              expect(await eof, 0, reason: child.output);
+              expect(await signal, 0, reason: child.output);
+              final output = child.output;
+              for (final step in [
+                'SERVERPOD initiating shutdown',
+                'test gate: open',
+                'test probe: ${database.name} ',
+                'Stopped test-stop-hooks',
+                'Stopped console',
+                'SERVERPOD shutdown completed',
+              ]) {
+                expect(step.allMatches(output), hasLength(1), reason: output);
+              }
+              expect(
+                output.indexOf('test probe:'),
+                lessThan(output.indexOf('Stopped console')),
+              );
+            }
+          }
+        } finally {
+          scratch.deleteSync(recursive: true);
+          await database.drop();
+        }
+      }
+    },
+    timeout: const Timeout(Duration(minutes: 3)),
+  );
+
+  test(
+    'Closed stdin does not stop a server without opt-in',
+    () async {
+      final serverDir = Directory.current;
+      final database = await SharedClusterDatabase.create(serverDir);
+      ChildServer? child;
+      try {
+        child = await ChildServer.startOnSharedCluster(
+          serverDir: serverDir,
+          database: database,
+          executable: '/usr/bin/env',
+          args: [
+            '-u',
+            'CORRELIA_EXIT_ON_STDIN_CLOSE',
+            Platform.resolvedExecutable,
+            'bin/main.dart',
+            '--mode',
+            'test',
+            '--apply-migrations',
+          ],
+        );
+        final closed = child.closeStdin(deadline: null);
+        await child.waitForOutput(RegExp('Ready to serve'), timeout: null);
+        expect(await child.statusOf('/startupz'), 200, reason: child.output);
+        expect(await child.stop(deadline: null), 0, reason: child.output);
+        expect(await closed, 0);
+      } finally {
+        if (child != null && !child.hasExited) await child.stop();
+        await database.drop();
+      }
+    },
+    timeout: const Timeout(Duration(minutes: 3)),
+  );
+
+  test(
     'SIGTERM stops subsystems before the pool closes and exits 0',
     () async {
       final serverDir = Directory.current;

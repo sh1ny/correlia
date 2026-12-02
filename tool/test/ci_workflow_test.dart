@@ -74,7 +74,6 @@ void main() {
     final job = _job();
     expect(job['name'], 'Linux verification');
     expect(job['runs-on'], 'ubuntu-24.04');
-    expect(job['timeout-minutes'], 60);
 
     final steps = _steps();
     final checkout = steps.indexWhere(

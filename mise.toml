@@ -109,6 +109,11 @@ description = "Build the Flutter console into correlia_server/web/app (served by
 run = "flutter build web --base-href / --output ../correlia_server/web/app"
 dir = "correlia_flutter"
 
+[tasks."demo:enrichment"]
+description = "Verify simulated M2 alerts, enrichment, queues and the live console"
+run = "exec dart tool/demo/enrichment_demo.dart"
+dir = "correlia_server"
+
 [tasks.check]
 description = "Pre-push gate: OpenSpec, doctor, analysis, format, generated code, fast tests (stops at the first failure)"
 run = [
@@ -122,6 +127,8 @@ run = [
   "dart run tool/bin/tool.dart test",
   "cd tool && dart test",
   "cd correlia_icinga2_notify && dart test -P fast",
+  "go -C tool/natsdev test ./...",
+  "go -C plugins test ./output-nats",
   "cd correlia_flutter && flutter test --no-pub",
 ]
 depends = ["setup", "proto:setup"]

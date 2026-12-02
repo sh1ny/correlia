@@ -27,9 +27,11 @@ dependencies:
 dev_dependencies:
   correlia_client:
     path: ../correlia_client
+  http: 1.6.0
   lints: '>=3.0.0 <7.0.0'
   protoc_plugin: 25.1.0
   serverpod_cli: 4.1.0
+  serverpod_shared: 4.1.0
   serverpod_test: 4.1.0
   test: ^1.25.5
 

@@ -32,6 +32,12 @@ final class Started extends StartResult {
   const Started();
 }
 
+/// Startup stopped before all steps completed.
+final class StartCancelled extends StartResult {
+  /// Creates the result.
+  const StartCancelled();
+}
+
 /// Serverpod or a subsystem failed to start.
 final class StartFailed extends StartResult {
   /// Creates the result.
@@ -105,7 +111,11 @@ final class RoleRuntime {
 
   /// Mounts routes, starts Serverpod, registers the shutdown callback and
   /// starts each subsystem in order.
-  Future<StartResult> start() async {
+  ///
+  /// If [stopRequested] reports cancellation, finishes the in-flight step
+  /// but starts no later step and leaves startup health false.
+  Future<StartResult> start({bool Function()? stopRequested}) async {
+    if (stopRequested?.call() == true) return const StartCancelled();
     log(
       'Process role: ${role.name}; subsystems: '
       '${subsystems.map((s) => s.name).join(', ')}',
@@ -119,6 +129,7 @@ final class RoleRuntime {
 
     port.addShutdownTask(_stopStarted);
     startup.shutdownCallbackRegistered = true;
+    if (stopRequested?.call() == true) return const StartCancelled();
 
     for (final subsystem in subsystems) {
       try {
@@ -128,6 +139,7 @@ final class RoleRuntime {
       }
       _started.add(subsystem);
       log('Started ${subsystem.name}');
+      if (stopRequested?.call() == true) return const StartCancelled();
     }
     startup.subsystemsStarted = true;
     log('Ready to serve');
