@@ -1,0 +1,11 @@
+groups:
+  - name: lab
+    rules:
+      - alert: LabDiskPressure
+        expr: lab_disk_fill_percent >= 70
+        labels: {severity: warning}
+        annotations: {summary: 'Lab disk above warning threshold'}
+      - alert: LabDiskPressure
+        expr: lab_disk_fill_percent >= 90
+        labels: {severity: critical}
+        annotations: {summary: 'Lab disk above critical threshold'}
