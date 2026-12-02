@@ -394,8 +394,9 @@ Future<PluginHostDeathObservation> observePluginHostDeath(
           // The host may already have exited.
         }
       }
-      if (hostIdentity != null)
+      if (hostIdentity != null) {
         hostIdentity.signalIfExact(ProcessSignal.sigkill);
+      }
       if (hostProcess != null) {
         await hostProcess.exitCode.timeout(_bound);
         await hostProcess.stdin.close();
