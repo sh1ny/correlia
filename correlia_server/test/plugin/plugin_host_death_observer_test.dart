@@ -1,0 +1,49 @@
+import 'package:test/test.dart';
+
+import 'support/plugin_host_death_observer.dart';
+import 'support/plugin_process_identity.dart';
+import 'support/plugin_process_listing.dart';
+
+void main() {
+  const pollIn = 1;
+  const pollHup = 0x10;
+  final plugin = PluginProcessIdentity(pid: 42, startTime: 100);
+
+  PluginProcessSnapshot snapshot(String state, {int startTime = 100}) =>
+      PluginProcessSnapshot(
+        identity: PluginProcessIdentity(pid: plugin.pid, startTime: startTime),
+        parentPid: 1,
+        state: state,
+      );
+
+  bool confirms(int events, PluginProcessSnapshot? sampled) =>
+      confirmsWatchedPluginExit(plugin, events, sampled);
+
+  for (final state in ['Z', 'X']) {
+    test('accepts a confirmed exact child in state $state', () {
+      expect(confirms(pollIn, snapshot(state)), isTrue);
+    });
+    test('rejects a reused PID in state $state', () {
+      expect(confirms(pollIn, snapshot(state, startTime: 101)), isFalse);
+    });
+  }
+
+  test('accepts an absent entry after the pidfd signals exit', () {
+    expect(confirms(pollIn | pollHup, null), isTrue);
+  });
+
+  for (final state in ['R', 'S']) {
+    test('rejects a live child in state $state despite a readable pidfd', () {
+      expect(confirms(pollIn, snapshot(state)), isFalse);
+    });
+  }
+
+  test('rejects state X without a readable pidfd', () {
+    expect(confirms(0, snapshot('X')), isFalse);
+    expect(confirms(pollHup, snapshot('X')), isFalse);
+  });
+
+  test('rejects an absent entry without a readable pidfd', () {
+    expect(confirms(0, null), isFalse);
+  });
+}
