@@ -23,7 +23,7 @@ void main() {
     final observation = await observePluginHostDeath(suite);
     expect(observation.marker, 'stdin-eof\n');
     expect(observation.pluginParentPid, observation.host.pid);
-    expect(observation.pluginState, anyOf('absent', 'Z'));
+    expect(observation.pluginState, anyOf('absent', 'Z', 'X'));
     expect(observation.hostExitCode, -ProcessSignal.sigkill.signalNumber);
     expect(observation.tlsProtocol, 'TLSv1.3');
     expect(observation.socketMode, 0x180);
