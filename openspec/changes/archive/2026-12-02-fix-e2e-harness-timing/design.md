@@ -38,6 +38,22 @@ TIER: FULL
 - **Important:** no. An optional testing clock does not change the default or require any caller to pass it.
 - **Chosen by:** agent.
 
+### D3: Build the demo RPC client after the bind retry settles
+
+- **Choice:** Wait for the owned readiness receipt before making the client. Hold an API listener that answers 503 on the first selected port. Verify the child replaces that attempt, then run the existing generated RPC checks against the replacement. The forced collision adds a launch, so the test freezes the harness readiness clock rather than spending a real startup budget on the first attempt's bind failure; `ChildServer`'s three-attempt cap and the test timeout bound it.
+- **Rejected:** Retry the RPC or patch the generated client. Neither is needed once the fixture uses the final port.
+- **Reversal cost:** Low.
+- **Important:** no. This is a local test correction, with no change to the client or retry policy.
+- **Chosen by:** agent.
+
+### D4: Keep partition completion order independent of SQL deadlines
+
+- **Choice:** Run the two completion-order cases through Serverpod's database interceptor. Only the participating repository sessions replace the `SET LOCAL` timeouts with zero and omit per-statement client overrides. Keep real SQL and PostgreSQL transactions, and retain the driver's default hang guard. Use an event trigger scoped to the older target partition to raise PostgreSQL's cancellation code `57014` if either native deadline is still armed. Keep actual timeout-policy cases on unmodified sessions.
+- **Rejected:** Raise SQL deadlines or accept `events_default`. The first ties correctness to provider speed; the second no longer proves the older attach committed.
+- **Reversal cost:** Low. The interceptor and trigger live in the test file and are scoped to one pair of cases.
+- **Important:** no. This preserves application behavior and runs the same DDL and outcome writes in the ordering tests.
+- **Chosen by:** agent.
+
 ### Decision summary
 
 | # | Decision | Choice | Rejected | Reversal cost | Important | Chosen by |
@@ -45,10 +61,14 @@ TIER: FULL
 | S1 | Scope | Fix the two, list the rest | Migrate all remaining callers | Low | yes | user |
 | D1 | Listener ownership | Ignore only vanished descriptors | Retry or trust the log alone | Low | no | agent |
 | D2 | Readiness deadline evidence | Manual clock, real startup and EOF barriers | More seconds or a process double | Low | no | agent |
+| S2 | CI follow-up scope | Fix stale demo port and partition ordering | Rerun or migrate other callers | Low | yes | user |
+| D3 | Demo client | Capture the API port after owned readiness | Retry RPC or change generated client | Low | no | agent |
+| D4 | Partition ordering | Remove real SQL deadlines from ordering actors only | Extend deadlines or accept default routing | Low | no | agent |
 
 ## Assumptions
 
 - **A1:** Attribution of run `46918044270` is unproven because the old error did not say which predicate failed. The new `/proc` test verifies the descriptor-close race on Linux; the fix and tests do not depend on the CI run having hit that particular race. Depends on it: none.
+- **A2:** The original September failure logged only the resulting partition, not the retry row or the SQL cancellation reason. The controlled `57014` rollback reproduced the exact routing failure with `statement_timeout` in the retry row. The CI log cannot distinguish that path from another attach rejection. Depends on it: none.
 
 ## Carried constraints
 
@@ -145,6 +165,12 @@ flowchart LR
 | Test clock input and existing startup gate | Yes | Separates expiry and graceful teardown from VM launch time while keeping real file locks and EOF. |
 | HTTP retry, fewer concurrency slots, larger per-step timeout | No | None gives evidence of readiness or graceful exit. |
 | New product hook or child fixture process | No | The real entry point already has the required test-mode gate and EOF acknowledgement. |
+
+## CI follow-up evidence
+
+- In [PR #101's first run](https://github.com/sh1ny/correlia/actions/runs/46938393986/job/143665984479), the harness logged a lost-port retry with both API and web set to `43853`. The demo called `/deadLetter/list` on that same port after readiness because it built `operatorClient` first. The client stores a URL derived from the attempt's current port (`correlia_server/test/support/queue_operator.dart:30-33`; `correlia_server/test/support/child_server.dart:292-296`). The controlled first-attempt collision reproduced this as HTTP 503 from the held socket.
+- In [PR #99's rerun](https://github.com/sh1ny/correlia/actions/runs/46918044270/job/143650283400), the September insert returned `events_default`. The ordering barriers do not overlap the older and newer DDL; they run the older attach after the newer outcome. `prepareOne` applies a 500 ms lock timeout and a one-second statement timeout around that DDL and records cancellation after rollback, so awaiting it is not proof of an attach (`correlia_server/lib/src/pipeline/maintenance.dart:127-133,166-171,342-375`). The test now includes the retry row in the routing assertion's failure diagnostics.
+- Each demo collision uses one held HTTP socket until teardown. Each partition case installs one trigger in its private test database, releases and joins the older actor before teardown removes the trigger, and leaves other sessions on their original timeout path. Neither case retries a failed assertion or changes the application timeout.
 
 ## Risks / Trade-offs
 

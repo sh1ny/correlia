@@ -31,10 +31,34 @@ void main() {
           if (accept && !acknowledged.isCompleted) acknowledged.complete();
         });
         final operators = await operatorCredentials('$gate-creds');
+        final occupiedApi = await HttpServer.bind(InternetAddress.anyIPv6, 0);
+        addTearDown(() => occupiedApi.close(force: true));
+        occupiedApi.listen((request) {
+          request.response.statusCode = HttpStatus.serviceUnavailable;
+          unawaited(request.response.close());
+        });
+        // The forced collision must not depend on how fast the first VM reaches
+        // bind; the test timeout is the hang guard.
+        final readyAt = DateTime.now();
+        var firstPick = true;
         final server = await ChildServer.startOnSharedCluster(
           serverDir: Directory.current,
           database: db,
+          readyClock: () => readyAt,
           vmArgs: const ['-Dcorrelia.testHooks=true'],
+          portPicker: () async {
+            if (firstPick) {
+              firstPick = false;
+              return occupiedApi.port;
+            }
+            final socket = await ServerSocket.bind(
+              InternetAddress.loopbackIPv4,
+              0,
+            );
+            final port = socket.port;
+            await socket.close();
+            return port;
+          },
           environment: {
             ...env,
             'CORRELIA_DEAD_LETTER_CREDENTIALS_FILE': operators.path,
@@ -42,6 +66,9 @@ void main() {
           },
         );
         children.add(server);
+        await server.waitForReadyEvent();
+        expect(server.attempts, greaterThan(1));
+        expect(server.apiPort, isNot(occupiedApi.port));
         final client = operatorClient(server);
         final dbConnection = await outputConnection(db);
         final changes = StreamIterator(
@@ -60,7 +87,6 @@ void main() {
               (lane) => lane.outputId == outputId,
             );
         try {
-          await server.waitForReadyEvent();
           await dbConnection.execute('''
           CREATE FUNCTION demo_delivery_notify() RETURNS trigger AS \$\$
             BEGIN

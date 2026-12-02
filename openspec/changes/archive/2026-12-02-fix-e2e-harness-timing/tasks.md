@@ -25,6 +25,11 @@ Owner build approval: "Build it" (item 263, event `e7177`).
 - [x] 2.1 Write the gated real-child regression with registered teardown and a manual clock (D2). Verify it detects a harness that still uses runner time to decide expiry.
 - [x] 2.2 Apply the same injected clock to all readiness deadline operations and document C3 at the clock parameter. Apply C2 in the `workspace-tooling` delta. Run the gated regression, the harness tests, and `server_test_timeouts_test.dart`; flip the gated row green. Check formatting and analysis on the changed Dart files.
 
+## 3. CI follow-up
+
+- [x] 3.1 Force a first-attempt API bind collision in `enrichment_demo_evidence_e2e_test.dart`. Verify the original client hits HTTP 503, then build it after readiness and verify the full demo replay succeeds.
+- [x] 3.2 Use a PostgreSQL event trigger to cancel the older partition's DDL if either SQL deadline is armed. Verify the original fixture routes to `events_default` with `statement_timeout` in its retry row. Run both completion-order actors without per-statement deadlines and verify the partition maintenance tests pass, including the separate timeout cases.
+
 ## Workflow follow-up
 
 - Run Claude pre-ship review, ship and watch the PR, and archive on its branch. Leave the PR unmerged.
