@@ -11,6 +11,7 @@ import 'plugin_process_identity.dart';
 import 'plugin_process_listing.dart';
 
 const _bound = Duration(seconds: 5);
+const _pollIn = 1;
 
 final class _PollFd extends Struct {
   @Int32()
@@ -53,7 +54,7 @@ int _pollPidfd((int, int) arguments) {
   try {
     entry.ref
       ..fd = fd
-      ..events = 1;
+      ..events = _pollIn;
     final result = poll(entry, 1, milliseconds);
     if (result < 0) throw StateError('pidfd poll failed');
     return result == 0 ? 0 : entry.ref.revents;
@@ -65,11 +66,24 @@ int _pollPidfd((int, int) arguments) {
 Future<int> _waitPidfd(int fd, Duration timeout) =>
     Isolate.run(() => _pollPidfd((fd, timeout.inMilliseconds)));
 
-bool _isRunning(PluginProcessIdentity identity) {
+/// Checks whether the captured pidfd and final process snapshot confirm exit.
+bool confirmsWatchedPluginExit(
+  PluginProcessIdentity expected,
+  int pollEvents,
+  PluginProcessSnapshot? snapshot,
+) =>
+    pollEvents & _pollIn != 0 &&
+    (snapshot == null ||
+        (snapshot.identity == expected &&
+            (snapshot.state == 'Z' || snapshot.state == 'X')));
+
+bool _isRunning(PluginProcessIdentity identity, {int cleanupPollEvents = 0}) {
   final snapshot = readPluginProcessSnapshot(identity.pid);
   return snapshot != null &&
       snapshot.identity == identity &&
-      snapshot.state != 'Z';
+      snapshot.state != 'Z' &&
+      (cleanupPollEvents == 0 ||
+          !confirmsWatchedPluginExit(identity, cleanupPollEvents, snapshot));
 }
 
 /// Facts captured during a direct host-death experiment before teardown.
@@ -167,6 +181,10 @@ final class PluginHostDeathObservation {
 /// Proves that killing the direct Dart host causes its watched child to exit.
 ///
 /// Plaintext is available only when explicitly requested for diagnostics.
+///
+/// Teardown does not signal or resample a watched child whose exit the pidfd
+/// and final snapshot confirmed. If teardown also fails, the error includes
+/// the original proof failure.
 Future<PluginHostDeathObservation> observePluginHostDeath(
   PluginFixtureSuite suite, {
   bool diagnosticPlaintext = false,
@@ -188,6 +206,8 @@ Future<PluginHostDeathObservation> observePluginHostDeath(
   PluginProcessIdentity? pluginIdentity;
   PluginProcessIdentity? decoyIdentity;
   int? pidfd;
+  var pluginExitConfirmed = false;
+  (Object, StackTrace)? proofFailure;
   StreamIterator<String>? lines;
   Future<void>? stderrDone;
   Future<List<void>>? decoyDrains;
@@ -286,10 +306,13 @@ Future<PluginHostDeathObservation> observePluginHostDeath(
         : '<absent>';
     final decoyAfter = _isRunning(decoyIdentity);
     final elapsed = stopwatch.elapsed;
-    if (pollResult & 1 == 0 ||
+    pluginExitConfirmed = confirmsWatchedPluginExit(
+      pluginIdentity,
+      pollResult,
+      finalSnapshot,
+    );
+    if (!pluginExitConfirmed ||
         elapsed > _bound ||
-        (finalSnapshot != null &&
-            (finalSnapshot.identity != pluginIdentity || state != 'Z')) ||
         marker != 'stdin-eof\n' ||
         !decoyAfter) {
       throw StateError(
@@ -328,97 +351,104 @@ Future<PluginHostDeathObservation> observePluginHostDeath(
       socketUid: socketUid,
       tlsProtocol: tlsProtocol as String?,
     );
+  } on Object catch (error, stackTrace) {
+    proofFailure = (error, stackTrace);
+    rethrow;
   } finally {
-    // Only after all proof observations, or a failure, may teardown signal a child.
-    if (pluginIdentity == null) {
-      final receipt = File('${attempt.path}/spawned.json');
-      if (receipt.existsSync()) {
-        try {
-          final value = jsonDecode(receipt.readAsStringSync());
-          if (value is Map<String, Object?> &&
-              value['pid'] is int &&
-              value['startTime'] is int) {
-            pluginIdentity = PluginProcessIdentity(
-              pid: value['pid']! as int,
-              startTime: value['startTime']! as int,
-            );
+    try {
+      // Only after all proof observations, or a failure, may teardown signal a child.
+      if (pluginIdentity == null) {
+        final receipt = File('${attempt.path}/spawned.json');
+        if (receipt.existsSync()) {
+          try {
+            final value = jsonDecode(receipt.readAsStringSync());
+            if (value is Map<String, Object?> &&
+                value['pid'] is int &&
+                value['startTime'] is int) {
+              pluginIdentity = PluginProcessIdentity(
+                pid: value['pid']! as int,
+                startTime: value['startTime']! as int,
+              );
+            }
+          } on FormatException {
+            // A partially written receipt is not an identity.
           }
-        } on FormatException {
-          // A partially written receipt is not an identity.
         }
       }
-    }
-    // Capture children when startup failed before the spawned receipt.
-    final unreportedChildren = <PluginProcessIdentity>[];
-    if (pluginIdentity == null &&
-        hostIdentity != null &&
-        hostIdentity.matchesCurrentProcess()) {
-      try {
-        final children = File(
-          '/proc/${hostIdentity.pid}/task/${hostIdentity.pid}/children',
-        ).readAsStringSync().trim().split(RegExp(r'\s+'));
-        for (final child in children) {
-          final childPid = int.tryParse(child);
-          if (childPid == null) continue;
-          final identity = PluginProcessIdentity.read(childPid);
-          if (identity != null) unreportedChildren.add(identity);
+      // Capture children when startup failed before the spawned receipt.
+      final unreportedChildren = <PluginProcessIdentity>[];
+      if (pluginIdentity == null &&
+          hostIdentity != null &&
+          hostIdentity.matchesCurrentProcess()) {
+        try {
+          final children = File(
+            '/proc/${hostIdentity.pid}/task/${hostIdentity.pid}/children',
+          ).readAsStringSync().trim().split(RegExp(r'\s+'));
+          for (final child in children) {
+            final childPid = int.tryParse(child);
+            if (childPid == null) continue;
+            final identity = PluginProcessIdentity.read(childPid);
+            if (identity != null) unreportedChildren.add(identity);
+          }
+        } on FileSystemException {
+          // The host may already have exited.
         }
-      } on FileSystemException {
-        // The host may already have exited.
       }
-    }
-    if (hostIdentity != null) hostIdentity.signalIfExact(ProcessSignal.sigkill);
-    if (hostProcess != null) {
-      await hostProcess.exitCode.timeout(_bound);
-      await hostProcess.stdin.close();
-    }
-    for (final identity in unreportedChildren) {
-      final current = readPluginProcessSnapshot(identity.pid);
-      if (current == null ||
-          current.identity != identity ||
-          current.state == 'Z') {
-        continue;
+      if (hostIdentity != null) {
+        hostIdentity.signalIfExact(ProcessSignal.sigkill);
       }
-      final childFd = _openPidfd(identity);
-      try {
-        identity.signalIfExact(ProcessSignal.sigkill);
-        await _waitPidfd(childFd, _bound);
-        if (_isRunning(identity)) {
-          throw StateError('owned child remains alive: $identity');
+      if (hostProcess != null) {
+        await hostProcess.exitCode.timeout(_bound);
+        await hostProcess.stdin.close();
+      }
+      for (final identity in unreportedChildren) {
+        if (!_isRunning(identity)) {
+          continue;
         }
-      } finally {
-        _close(childFd);
+        final childFd = _openPidfd(identity);
+        try {
+          identity.signalIfExact(ProcessSignal.sigkill);
+          final cleanupPoll = await _waitPidfd(childFd, _bound);
+          if (_isRunning(identity, cleanupPollEvents: cleanupPoll)) {
+            throw StateError('owned child remains alive: $identity');
+          }
+        } finally {
+          _close(childFd);
+        }
       }
-    }
-    if (pluginIdentity != null) {
-      final current = readPluginProcessSnapshot(pluginIdentity.pid);
-      if (current != null &&
-          current.identity == pluginIdentity &&
-          current.state != 'Z') {
+      if (pluginIdentity != null &&
+          !pluginExitConfirmed &&
+          _isRunning(pluginIdentity)) {
         pidfd ??= _openPidfd(pluginIdentity);
         pluginIdentity.signalIfExact(ProcessSignal.sigkill);
-        await _waitPidfd(pidfd, _bound);
+        final cleanupPoll = await _waitPidfd(pidfd, _bound);
+        if (_isRunning(pluginIdentity, cleanupPollEvents: cleanupPoll)) {
+          throw StateError(
+            'owned plugin remains alive after cleanup: $pluginIdentity',
+          );
+        }
       }
-      final after = readPluginProcessSnapshot(pluginIdentity.pid);
-      if (after != null &&
-          after.identity == pluginIdentity &&
-          after.state != 'Z') {
-        throw StateError(
-          'owned plugin remains alive after cleanup: $pluginIdentity',
+      if (decoyIdentity != null) {
+        decoyIdentity.signalIfExact(ProcessSignal.sigkill);
+      }
+      if (decoyProcess != null) {
+        await decoyProcess.exitCode.timeout(_bound);
+        await decoyProcess.stdin.close();
+      }
+      await decoyDrains;
+      await lines?.cancel();
+      await stderrDone;
+      if (attempt.existsSync()) await attempt.delete(recursive: true);
+    } on Object catch (cleanupError) {
+      if (proofFailure case (final error, final stackTrace)) {
+        Error.throwWithStackTrace(
+          StateError('$error; teardown failed: $cleanupError'),
+          stackTrace,
         );
       }
+      rethrow;
+    } finally {
+      if (pidfd != null) _close(pidfd);
     }
-    if (pidfd != null) _close(pidfd);
-    if (decoyIdentity != null) {
-      decoyIdentity.signalIfExact(ProcessSignal.sigkill);
-    }
-    if (decoyProcess != null) {
-      await decoyProcess.exitCode.timeout(_bound);
-      await decoyProcess.stdin.close();
-    }
-    await decoyDrains;
-    await lines?.cancel();
-    await stderrDone;
-    if (attempt.existsSync()) await attempt.delete(recursive: true);
   }
 }
