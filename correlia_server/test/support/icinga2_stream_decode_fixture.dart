@@ -20,6 +20,16 @@ List<Map<String, Object?>> capturedStreamEvents(String release) => [
     jsonDecode(line) as Map<String, Object?>,
 ];
 
+/// Gives a live replay [senderTime] without changing the stored capture.
+Map<String, Object?> replayCapturedAcknowledgement(DateTime senderTime) {
+  final event = capturedStreamEvents(
+    streamCaptures.last,
+  ).firstWhere((event) => event['type'] == 'AcknowledgementSet');
+  event['timestamp'] =
+      senderTime.microsecondsSinceEpoch / Duration.microsecondsPerSecond;
+  return event;
+}
+
 /// Looks up the last projected check of an object by its reported result.
 Map<String, Object?> capturedStreamSync(String release, String collection) {
   final response =
