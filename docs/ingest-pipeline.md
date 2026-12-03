@@ -684,6 +684,18 @@ active snapshot run. A draft is checked like new published rule content, includi
 headers or credentials. Query actions make real requests after the simulator closes its read
 transaction. Simulation writes no configuration, events or deliveries.
 
+Set `includeCorrelation: true` to preview published correlation rules, or send
+`draftCorrelation` with a replacement `correlation` section as JSON (at most
+64 KiB). A draft implies opt-in and does not change the matcher source. The
+`correlation` result is absent unless requested. It names its own rule source and
+shows each rule's priority, condition outcomes, group namespace and digest,
+readable key parts, and configured threshold and cap. A missing group field is
+reported with its selector; a missing distinct-host field contributes no host.
+Preview uses the final simulated event, not the stored enrichment, and shares
+the matcher's regex and time budgets. Rules left unattempted at the cutoff are
+shown as such. These are candidate groups, not incident assignments: the
+simulator reads no incident state and makes no lifecycle decisions.
+
 The result carries:
 
 - `ruleSource` (`active` or `draft`), and the active snapshot's ID and revision when a snapshot is active. A draft
@@ -721,11 +733,12 @@ RPC error.
 | Code | Field | Cause |
 |---|---|---|
 | `invalid_input` | `eventJson`, `eventId`, `observedAt` or `disposition` | Both or neither way of naming the event, a partial or malformed key, an unknown disposition, or an `observedAt` that is not an RFC 3339 timestamp with an offset |
-| `too_large` | `eventJson` or `draftMatcher` | Pasted event text over the wire bound of 256 KiB, or a draft over 64 KiB. Text within the bound whose canonical form is over it gets the event's own `event_too_large` error on `event` |
+| `too_large` | `eventJson`, `draftMatcher` or `draftCorrelation` | Pasted event text over the wire bound of 256 KiB, or a draft over 64 KiB. Text within the bound whose canonical form is over it gets the event's own `event_too_large` error on `event` |
 | `invalid_unicode` | `eventJson` | The pasted event text holds a UTF-16 surrogate that is not part of a pair. It is refused before the text is encoded, so the value is never replaced with U+FFFD |
-| `invalid_json` | `draftMatcher` | The draft is not JSON |
+| `invalid_json` | `draftMatcher` or `draftCorrelation` | The draft is not JSON |
 | an event validation code | the event field path | The pasted event fails validation |
 | a matcher validation code | the matcher field path | The draft fails the checks of publication, such as `reserved_key:correlia.noise_class;use_classify_or_rename_the_label` |
+| a correlation validation code | the correlation field path | The correlation section fails the checks of publication, such as a duplicate rule ID or missing group selector |
 | `event_not_found` | `eventId` | No stored event has that key |
 | `raw_unavailable` | `eventId` | The stored event's raw row is gone or cannot be decoded again, including when its processing snapshot is gone or its decode settings no longer parse or have the wrong shape (such as a source without its namespace, or a source enabled twice), or when a stream row's admission snapshot is not JSON or lists its source twice |
 | `ambiguous_member` | `eventId` | No member of the decoded raw row matches the stored event, or the raw row holds several differing events with that ID and the stored event does not tell which one was kept |
@@ -744,6 +757,17 @@ mise exec -- dart run tool/simulate.dart --event-id <event-id> --observed-at <ob
 # A pasted CloudEvent JSON file, optionally with a draft matcher section
 mise exec -- dart run tool/simulate.dart --event event.json --draft draft-matcher.json
 ```
+
+To see a correlation trace, run from `correlia_server`:
+
+```sh
+mise exec -- dart run tool/simulate.dart --event event.json --correlation
+```
+
+For a matching `site` rule, the trace starts with `correlation: active` and
+`correlation rule site (priority 0): matched`. It prints the candidate's digest,
+key fields and threshold. Use `--draft-correlation correlation.json` to show
+the draft instead and `--json` for the same decisions as structured data.
 
 It prints the rule source and snapshot, then each rule with its outcome, the condition tree (each leaf with its
 field, operator, outcome and reason), each action's effect, and the final kind, labels with origins, links,

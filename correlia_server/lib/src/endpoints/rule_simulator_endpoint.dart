@@ -5,7 +5,7 @@ import '../feed/feed_runtime.dart';
 import '../generated/protocol.dart';
 import '../ingest/ingest_startup.dart';
 
-/// Read-only simulation of one event against the active or a draft matcher.
+/// Read-only simulation of one event, with an opt-in correlation preview.
 class RuleSimulatorEndpoint extends Endpoint {
   /// A simulation writes no session log, like the mapping preview.
   @override
@@ -20,6 +20,9 @@ class RuleSimulatorEndpoint extends Endpoint {
   /// [SimulationError] in the result. The console access policy throws, and an
   /// infrastructure failure, such as a database timeout, reaches the caller as
   /// an RPC error.
+  ///
+  /// [includeCorrelation] previews the published rules; [draftCorrelation]
+  /// supplies a replacement JSON section and implies opt-in.
   Future<RuleSimulationResult> simulate(
     Session session, {
     String? eventJson,
@@ -27,6 +30,8 @@ class RuleSimulatorEndpoint extends Endpoint {
     String? observedAt,
     String? disposition,
     String? draftMatcher,
+    bool? includeCorrelation,
+    String? draftCorrelation,
   }) {
     ConsoleAccessPolicy.check(
       session.serverpod.runMode,
@@ -40,6 +45,8 @@ class RuleSimulatorEndpoint extends Endpoint {
       observedAt: observedAt,
       disposition: disposition,
       draftMatcher: draftMatcher,
+      includeCorrelation: includeCorrelation,
+      draftCorrelation: draftCorrelation,
     );
   }
 }

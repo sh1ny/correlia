@@ -187,13 +187,20 @@ final class CorrelationDocument {
       final byPriority = b.$2.priority.compareTo(a.$2.priority);
       return byPriority == 0 ? a.$1.compareTo(b.$1) : byPriority;
     });
+    final snapshot = Map<String, Object?>.unmodifiable({
+      'language': 'matcher',
+      'version': 1,
+      'rules': List<Map<String, Object?>>.unmodifiable(encoded),
+    });
+    // Materialized defaults also count. Publication must not create a
+    // snapshot that exceeds the reader's bound.
+    if (!fromSnapshot) {
+      nodes = 0;
+      measure(snapshot, 1);
+    }
     return CorrelationDocument._(
       List.unmodifiable(parsed.map((entry) => entry.$2)),
-      Map.unmodifiable({
-        'language': 'matcher',
-        'version': 1,
-        'rules': List<Map<String, Object?>>.unmodifiable(encoded),
-      }),
+      snapshot,
     );
   }
 }

@@ -12,6 +12,7 @@
 // ignore_for_file: no_leading_underscores_for_library_prefixes
 import 'package:correlia_client/src/protocol/protocol.dart' as _iowdjkrj;
 import 'package:serverpod_client/serverpod_client.dart' as _isc;
+import 'correlation_preview.dart' as _i0wpsa5t;
 import 'rule_trace.dart' as _ingcfw9t;
 import 'simulated_label.dart' as _i3ntsck3;
 import 'simulated_link.dart' as _ieclo1rh;
@@ -44,6 +45,7 @@ abstract class RuleSimulationResult
     this.storedLabelOrigins,
     this.storedEnrichmentErrors,
     this.storedBudgetNote,
+    this.correlation,
   });
 
   factory RuleSimulationResult({
@@ -70,6 +72,7 @@ abstract class RuleSimulationResult
     List<_i3ntsck3.SimulatedLabel>? storedLabelOrigins,
     List<_iy99nx4o.StoredEnrichmentError>? storedEnrichmentErrors,
     String? storedBudgetNote,
+    _i0wpsa5t.CorrelationPreview? correlation,
   }) = _RuleSimulationResultImpl;
 
   factory RuleSimulationResult.fromJson(
@@ -140,6 +143,11 @@ abstract class RuleSimulationResult
                   jsonSerialization['storedEnrichmentErrors'],
                 ),
       storedBudgetNote: jsonSerialization['storedBudgetNote'] as String?,
+      correlation: jsonSerialization['correlation'] == null
+          ? null
+          : _iowdjkrj.Protocol().deserialize<_i0wpsa5t.CorrelationPreview>(
+              jsonSerialization['correlation'],
+            ),
     );
   }
 
@@ -189,6 +197,8 @@ abstract class RuleSimulationResult
 
   String? storedBudgetNote;
 
+  _i0wpsa5t.CorrelationPreview? correlation;
+
   /// Returns a shallow copy of this [RuleSimulationResult]
   /// with some or all fields replaced by the given arguments.
   @_isc.useResult
@@ -220,6 +230,8 @@ abstract class RuleSimulationResult
     List<_iy99nx4o.StoredEnrichmentError>? storedEnrichmentErrors =
         const _isc.$UndefinedList<_iy99nx4o.StoredEnrichmentError>(),
     String? storedBudgetNote,
+    _i0wpsa5t.CorrelationPreview? correlation =
+        const _UndefinedRuleSimulationResult$correlation(),
   });
   @override
   Map<String, dynamic> toJson() {
@@ -257,6 +269,7 @@ abstract class RuleSimulationResult
           valueToJson: (v) => v.toJson(),
         ),
       if (storedBudgetNote != null) 'storedBudgetNote': storedBudgetNote,
+      if (correlation != null) 'correlation': correlation?.toJson(),
     };
   }
 
@@ -302,6 +315,7 @@ abstract class RuleSimulationResult
           valueToJson: (v) => v.toJsonForProtocol(),
         ),
       if (storedBudgetNote != null) 'storedBudgetNote': storedBudgetNote,
+      if (correlation != null) 'correlation': correlation?.toJsonForProtocol(),
     };
   }
 
@@ -316,6 +330,11 @@ class _Undefined {}
 class _UndefinedRuleSimulationResult$error extends _isc.UndefinedSentinel
     implements _izi5l5xj.SimulationError {
   const _UndefinedRuleSimulationResult$error();
+}
+
+class _UndefinedRuleSimulationResult$correlation extends _isc.UndefinedSentinel
+    implements _i0wpsa5t.CorrelationPreview {
+  const _UndefinedRuleSimulationResult$correlation();
 }
 
 class _RuleSimulationResultImpl extends RuleSimulationResult {
@@ -343,6 +362,7 @@ class _RuleSimulationResultImpl extends RuleSimulationResult {
     List<_i3ntsck3.SimulatedLabel>? storedLabelOrigins,
     List<_iy99nx4o.StoredEnrichmentError>? storedEnrichmentErrors,
     String? storedBudgetNote,
+    _i0wpsa5t.CorrelationPreview? correlation,
   }) : super._(
          error: error,
          ruleSource: ruleSource,
@@ -367,6 +387,7 @@ class _RuleSimulationResultImpl extends RuleSimulationResult {
          storedLabelOrigins: storedLabelOrigins,
          storedEnrichmentErrors: storedEnrichmentErrors,
          storedBudgetNote: storedBudgetNote,
+         correlation: correlation,
        );
 
   /// Returns a shallow copy of this [RuleSimulationResult]
@@ -401,6 +422,8 @@ class _RuleSimulationResultImpl extends RuleSimulationResult {
     List<_iy99nx4o.StoredEnrichmentError>? storedEnrichmentErrors =
         const _isc.$UndefinedList<_iy99nx4o.StoredEnrichmentError>(),
     Object? storedBudgetNote = _Undefined,
+    _i0wpsa5t.CorrelationPreview? correlation =
+        const _UndefinedRuleSimulationResult$correlation(),
   }) {
     return RuleSimulationResult(
       error: error is _isc.UndefinedSentinel ? this.error?.copyWith() : error,
@@ -445,6 +468,9 @@ class _RuleSimulationResultImpl extends RuleSimulationResult {
       storedBudgetNote: storedBudgetNote is String?
           ? storedBudgetNote
           : this.storedBudgetNote,
+      correlation: correlation is _isc.UndefinedSentinel
+          ? this.correlation?.copyWith()
+          : correlation,
     );
   }
 }

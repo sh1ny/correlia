@@ -33,6 +33,38 @@ Future<CorrelationMatch> _match(
         as CorrelationMatch;
 
 void main() {
+  test('section size limit applies to the canonical snapshot too', () {
+    Map<String, Object?> section(int leaves) => correlationSection([
+      for (var index = 0; index < 31; index++)
+        correlationRule(
+          'rule-$index',
+          _host,
+          when: {
+            'all': List.filled(leaves, {'field': 'summary', 'op': 'exists'}),
+          },
+        ),
+    ]);
+    expect(
+      () => CorrelationDocument.parse(section(41)),
+      throwsA(
+        isA<CorrelationDocumentError>().having(
+          (e) => e.code,
+          'code',
+          'shape_bound',
+        ),
+      ),
+    );
+    final doc = CorrelationDocument.parse(section(40));
+    final roundTrip = CorrelationDocument.parse(
+      jsonDecode(jsonEncode(doc.snapshotJson)),
+      fromSnapshot: true,
+    );
+    expect(
+      roundTrip.rules.map((rule) => rule.id),
+      doc.rules.map((rule) => rule.id),
+    );
+  });
+
   test('selects all eligible rules by priority then file order', () async {
     final got = await evaluate([
       correlationRule('tie-one', _host),

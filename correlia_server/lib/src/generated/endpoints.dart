@@ -317,6 +317,16 @@ class Endpoints extends _is.EndpointDispatch {
               type: _is.getType<String?>(),
               nullable: true,
             ),
+            'includeCorrelation': _is.ParameterDescription(
+              name: 'includeCorrelation',
+              type: _is.getType<bool?>(),
+              nullable: true,
+            ),
+            'draftCorrelation': _is.ParameterDescription(
+              name: 'draftCorrelation',
+              type: _is.getType<String?>(),
+              nullable: true,
+            ),
           },
           call:
               (
@@ -332,6 +342,8 @@ class Endpoints extends _is.EndpointDispatch {
                         observedAt: params['observedAt'],
                         disposition: params['disposition'],
                         draftMatcher: params['draftMatcher'],
+                        includeCorrelation: params['includeCorrelation'],
+                        draftCorrelation: params['draftCorrelation'],
                       ),
         ),
       },

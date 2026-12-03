@@ -1,5 +1,8 @@
 import 'dart:convert';
 
+import '../correlation/correlation_document.dart';
+import '../correlation/correlation_evaluation.dart';
+import '../correlation/group_key.dart';
 import '../event/canonical_event.dart';
 import '../event/cloud_event.dart';
 import '../event/validation.dart';
@@ -163,6 +166,12 @@ RuleSimulationResult simulationFailure(
   notes: [],
 );
 
+/// The chosen document and its source when correlation preview is requested.
+typedef SimulationCorrelation = ({
+  SimulationRuleSource source,
+  CorrelationDocument document,
+});
+
 /// Simulates [event] against [document] with budgets that start now.
 ///
 /// Creates a regex worker unless [worker] is given, bounds optional work by
@@ -172,6 +181,7 @@ Future<RuleSimulationResult> simulateWithFreshBudgets({
   required CanonicalEvent event,
   required MatcherDocument document,
   required SimulationContext context,
+  SimulationCorrelation? correlation,
   MatcherRegexWorker? worker,
   Duration Function()? elapsed,
   Duration optionalBudget = simulationOptionalBudget,
@@ -188,6 +198,7 @@ Future<RuleSimulationResult> simulateWithFreshBudgets({
       event: event,
       document: document,
       context: context,
+      correlation: correlation,
       regexTest: row.matches,
       capture: row.capture,
       optionalRemaining: remaining,
@@ -225,6 +236,7 @@ Future<RuleSimulationResult> simulateRules({
   required MatcherRegexTest regexTest,
   required MatcherCapture capture,
   required Duration Function() optionalRemaining,
+  SimulationCorrelation? correlation,
   int fanoutLimit = pipelineFanoutLimit,
   MatcherQueryPhase? queryPhase,
 }) async {
@@ -398,10 +410,23 @@ Future<RuleSimulationResult> simulateRules({
       ),
     );
   }
+  final preview = correlation == null
+      ? null
+      : await _previewCorrelation(
+          correlation,
+          current,
+          regexTest,
+          optionalRemaining,
+          matcherStop: baselineOver
+              ? 'batch_bound'
+              : timedOut
+              ? 'matcher_cutoff'
+              : null,
+        );
 
   final notes = <String>[
     if (rules.isEmpty && context.ruleSource == SimulationRuleSource.active)
-      'No rules are active.',
+      preview == null ? 'No rules are active.' : 'No matcher rules are active.',
     if (context.sourceAbsent)
       "The event's source is not in the active snapshot, so the route "
           'baseline is empty and every route a rule adds shows as added.',
@@ -458,8 +483,97 @@ Future<RuleSimulationResult> simulateRules({
               ),
           ],
     storedBudgetNote: stored == null ? null : simulationStoredBudgetNote,
+    correlation: preview,
   );
 }
+
+Future<CorrelationPreview> _previewCorrelation(
+  SimulationCorrelation correlation,
+  CanonicalEvent event,
+  MatcherRegexTest regexTest,
+  Duration Function() remaining, {
+  required String? matcherStop,
+}) async {
+  String? stop = matcherStop;
+  final decisions = await evaluateCorrelationRules(
+    correlation.document,
+    event,
+    regexTest: regexTest,
+    explain: true,
+    skipAll: matcherStop != null,
+    expired: () {
+      final expired = remaining() <= Duration.zero;
+      if (expired) stop = 'correlation_cutoff';
+      return expired;
+    },
+  );
+  return CorrelationPreview(
+    source: correlation.source.name,
+    stopReason: stop,
+    note:
+        'Preview reads no incident state. It does not predict joins, '
+        'threshold crossings, or new incidents.',
+    rules: [for (final decision in decisions) _previewRule(event, decision)],
+  );
+}
+
+CorrelationRulePreview _previewRule(
+  CanonicalEvent event,
+  CorrelationDecision decision,
+) {
+  final rule = decision.rule;
+  final key = decision is CorrelationMatch ? decision.key : null;
+  final hostField = rule.threshold.hostField;
+  final host = key == null ? null : hostField?.read(event);
+  final (outcome, failure, missing) = switch (decision) {
+    CorrelationMatch() => (ruleOutcomeMatched, null, null),
+    CorrelationNotMatched() => (ruleOutcomeNotMatched, null, null),
+    CorrelationMissingGroup(:final selector) => (
+      'missing group',
+      null,
+      selector,
+    ),
+    CorrelationFailed(:final code) => (ruleOutcomeFailed, code, null),
+    CorrelationNotAttempted() => (ruleOutcomeNotAttempted, null, null),
+  };
+  return CorrelationRulePreview(
+    ruleId: rule.id,
+    priority: rule.priority,
+    outcome: outcome,
+    failureCode: failure,
+    missingSelector: missing,
+    conditions: decision.trace == null
+        ? []
+        : _flatten(
+            decision.trace!,
+            cutoff: failure == 'correlation_cutoff' ? failure : null,
+          ),
+    groupNamespace: key?.namespace,
+    groupDigest: key?.digest,
+    parts: key == null
+        ? []
+        : [for (final part in key.parts) _previewPart(part)],
+    thresholdCount: rule.threshold.count,
+    thresholdUnit: rule.threshold.unit.wire,
+    thresholdHostField: hostField?.path,
+    thresholdHostNamespace: host == null ? null : event.namespace,
+    thresholdHost: host == null
+        ? null
+        : _previewPart(host.display(hostField!.path)),
+    thresholdNote: key != null && hostField != null && host == null
+        ? 'Missing threshold host field; no host contribution.'
+        : null,
+    maxOpenSeconds: rule.maxOpenSeconds,
+  );
+}
+
+CorrelationGroupPartPreview _previewPart(CorrelationGroupPart part) =>
+    CorrelationGroupPartPreview(
+      selector: part.selector,
+      value: part.value,
+      truncated: part.truncated,
+      isDigest: part.isDigest,
+    );
 
 ActionTrace _actionTrace(
   int index,

@@ -17,6 +17,9 @@ import 'alert_snapshot.dart' as _iz3t21fy;
 import 'alert_view.dart' as _i897ft9c;
 import 'condition_trace.dart' as _i0ehnxud;
 import 'console_access_denied_exception.dart' as _i25sduw2;
+import 'correlation_group_part_preview.dart' as _i56gwpgu;
+import 'correlation_preview.dart' as _i0wpsa5t;
+import 'correlation_rule_preview.dart' as _iexlqsx2;
 import 'feed_entry.dart' as _iywqxrq6;
 import 'feed_page.dart' as _ijrqdfur;
 import 'feed_wake_up.dart' as _ivrec9rl;
@@ -49,6 +52,9 @@ export 'alert_snapshot.dart';
 export 'alert_view.dart';
 export 'condition_trace.dart';
 export 'console_access_denied_exception.dart';
+export 'correlation_group_part_preview.dart';
+export 'correlation_preview.dart';
+export 'correlation_rule_preview.dart';
 export 'feed_entry.dart';
 export 'feed_page.dart';
 export 'feed_wake_up.dart';
@@ -96,6 +102,9 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_i897ft9c.AlertView>,
           _isc.getType<_i0ehnxud.ConditionTrace>,
           _isc.getType<_i25sduw2.ConsoleAccessDeniedException>,
+          _isc.getType<_i56gwpgu.CorrelationGroupPartPreview>,
+          _isc.getType<_i0wpsa5t.CorrelationPreview>,
+          _isc.getType<_iexlqsx2.CorrelationRulePreview>,
           _isc.getType<_iywqxrq6.FeedEntry>,
           _isc.getType<_ijrqdfur.FeedPage>,
           _isc.getType<_ivrec9rl.FeedWakeUp>,
@@ -128,6 +137,9 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_i897ft9c.AlertView?>,
           _isc.getType<_i0ehnxud.ConditionTrace?>,
           _isc.getType<_i25sduw2.ConsoleAccessDeniedException?>,
+          _isc.getType<_i56gwpgu.CorrelationGroupPartPreview?>,
+          _isc.getType<_i0wpsa5t.CorrelationPreview?>,
+          _isc.getType<_iexlqsx2.CorrelationRulePreview?>,
           _isc.getType<_iywqxrq6.FeedEntry?>,
           _isc.getType<_ijrqdfur.FeedPage?>,
           _isc.getType<_ivrec9rl.FeedWakeUp?>,
@@ -156,6 +168,9 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_izi5l5xj.SimulationError?>,
           _isc.getType<_iy99nx4o.StoredEnrichmentError?>,
           _isc.getType<List<_i897ft9c.AlertView>>,
+          _isc.getType<List<_iexlqsx2.CorrelationRulePreview>>,
+          _isc.getType<List<_i0ehnxud.ConditionTrace>>,
+          _isc.getType<List<_i56gwpgu.CorrelationGroupPartPreview>>,
           _isc.getType<List<_iywqxrq6.FeedEntry>>,
           _isc.getType<Map<String, int>>,
           _isc.getType<List<_i20s3xik.MappingPreviewEvent>>,
@@ -171,7 +186,6 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<List<_i3ntsck3.SimulatedLabel>?>,
           _isc.getType<List<_iy99nx4o.StoredEnrichmentError>>,
           _isc.getType<List<_iy99nx4o.StoredEnrichmentError>?>,
-          _isc.getType<List<_i0ehnxud.ConditionTrace>>,
           _isc.getType<List<_ikn0wxo5.ActionTrace>>,
         ],
         modules: const [],
@@ -181,6 +195,9 @@ class Protocol extends _isc.SerializationManager
           'AlertView',
           'ConditionTrace',
           'ConsoleAccessDeniedException',
+          'CorrelationGroupPartPreview',
+          'CorrelationPreview',
+          'CorrelationRulePreview',
           'FeedEntry',
           'FeedPage',
           'FeedWakeUp',
@@ -249,6 +266,15 @@ class Protocol extends _isc.SerializationManager
     }
     if (t == _i25sduw2.ConsoleAccessDeniedException) {
       return _i25sduw2.ConsoleAccessDeniedException.fromJson(data) as T;
+    }
+    if (t == _i56gwpgu.CorrelationGroupPartPreview) {
+      return _i56gwpgu.CorrelationGroupPartPreview.fromJson(data) as T;
+    }
+    if (t == _i0wpsa5t.CorrelationPreview) {
+      return _i0wpsa5t.CorrelationPreview.fromJson(data) as T;
+    }
+    if (t == _iexlqsx2.CorrelationRulePreview) {
+      return _iexlqsx2.CorrelationRulePreview.fromJson(data) as T;
     }
     if (t == _iywqxrq6.FeedEntry) {
       return _iywqxrq6.FeedEntry.fromJson(data) as T;
@@ -348,6 +374,22 @@ class Protocol extends _isc.SerializationManager
     if (t == _isc.getType<_i25sduw2.ConsoleAccessDeniedException?>()) {
       return (data != null
               ? _i25sduw2.ConsoleAccessDeniedException.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _isc.getType<_i56gwpgu.CorrelationGroupPartPreview?>()) {
+      return (data != null
+              ? _i56gwpgu.CorrelationGroupPartPreview.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _isc.getType<_i0wpsa5t.CorrelationPreview?>()) {
+      return (data != null ? _i0wpsa5t.CorrelationPreview.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_iexlqsx2.CorrelationRulePreview?>()) {
+      return (data != null
+              ? _iexlqsx2.CorrelationRulePreview.fromJson(data)
               : null)
           as T;
     }
@@ -481,6 +523,24 @@ class Protocol extends _isc.SerializationManager
               .toList()
           as T;
     }
+    if (t == List<_iexlqsx2.CorrelationRulePreview>) {
+      return (data as List)
+              .map((e) => deserialize<_iexlqsx2.CorrelationRulePreview>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_i0ehnxud.ConditionTrace>) {
+      return (data as List)
+              .map((e) => deserialize<_i0ehnxud.ConditionTrace>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_i56gwpgu.CorrelationGroupPartPreview>) {
+      return (data as List)
+              .map((e) => deserialize<_i56gwpgu.CorrelationGroupPartPreview>(e))
+              .toList()
+          as T;
+    }
     if (t == List<_iywqxrq6.FeedEntry>) {
       return (data as List)
               .map((e) => deserialize<_iywqxrq6.FeedEntry>(e))
@@ -572,12 +632,6 @@ class Protocol extends _isc.SerializationManager
               : null)
           as T;
     }
-    if (t == List<_i0ehnxud.ConditionTrace>) {
-      return (data as List)
-              .map((e) => deserialize<_i0ehnxud.ConditionTrace>(e))
-              .toList()
-          as T;
-    }
     if (t == List<_ikn0wxo5.ActionTrace>) {
       return (data as List)
               .map((e) => deserialize<_ikn0wxo5.ActionTrace>(e))
@@ -594,6 +648,9 @@ class Protocol extends _isc.SerializationManager
       _i897ft9c.AlertView => 'AlertView',
       _i0ehnxud.ConditionTrace => 'ConditionTrace',
       _i25sduw2.ConsoleAccessDeniedException => 'ConsoleAccessDeniedException',
+      _i56gwpgu.CorrelationGroupPartPreview => 'CorrelationGroupPartPreview',
+      _i0wpsa5t.CorrelationPreview => 'CorrelationPreview',
+      _iexlqsx2.CorrelationRulePreview => 'CorrelationRulePreview',
       _iywqxrq6.FeedEntry => 'FeedEntry',
       _ijrqdfur.FeedPage => 'FeedPage',
       _ivrec9rl.FeedWakeUp => 'FeedWakeUp',
@@ -646,6 +703,12 @@ class Protocol extends _isc.SerializationManager
         return 'ConditionTrace';
       case _i25sduw2.ConsoleAccessDeniedException():
         return 'ConsoleAccessDeniedException';
+      case _i56gwpgu.CorrelationGroupPartPreview():
+        return 'CorrelationGroupPartPreview';
+      case _i0wpsa5t.CorrelationPreview():
+        return 'CorrelationPreview';
+      case _iexlqsx2.CorrelationRulePreview():
+        return 'CorrelationRulePreview';
       case _iywqxrq6.FeedEntry():
         return 'FeedEntry';
       case _ijrqdfur.FeedPage():
@@ -724,6 +787,15 @@ class Protocol extends _isc.SerializationManager
     }
     if (dataClassName == 'ConsoleAccessDeniedException') {
       return deserialize<_i25sduw2.ConsoleAccessDeniedException>(data['data']);
+    }
+    if (dataClassName == 'CorrelationGroupPartPreview') {
+      return deserialize<_i56gwpgu.CorrelationGroupPartPreview>(data['data']);
+    }
+    if (dataClassName == 'CorrelationPreview') {
+      return deserialize<_i0wpsa5t.CorrelationPreview>(data['data']);
+    }
+    if (dataClassName == 'CorrelationRulePreview') {
+      return deserialize<_iexlqsx2.CorrelationRulePreview>(data['data']);
     }
     if (dataClassName == 'FeedEntry') {
       return deserialize<_iywqxrq6.FeedEntry>(data['data']);

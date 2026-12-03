@@ -36,20 +36,20 @@ Paths in this table are relative to `correlia_server/`.
 | An optional cap limits admission of new members | Invalid cap | `test/unit/correlation/policy_test.dart` | rejects invalid caps with their field path | green |
 | Evaluate policy from the supplied rule version | Two versions of one rule give their own admission answers | `test/unit/correlation/policy_test.dart` | same rule ID uses each supplied admission policy | green |
 | Evaluate policy from the supplied rule version | An edited or removed rule's earlier version still answers | `test/db/correlation_publication_test.dart` | earlier policy crosses after rule replacement or removal | green |
-| Preview correlation on the simulated final event | An enrichment changes the correlation decision | `test/unit/simulator/correlation_simulation_test.dart` | group reads simulated matcher output | red |
-| Preview correlation on the simulated final event | Stored event was enriched under a different snapshot | `test/db/rule_simulator_rpc_test.dart` | active preview groups current enrichment and preserves stored evidence | red |
-| Preview correlation on the simulated final event | No opt-in keeps the existing result | `test/db/rule_simulator_rpc_test.dart` | existing RPC callers see no correlation fields | red |
-| Preview correlation on the simulated final event | Draft validation rejects unknown or oversized input | `test/db/rule_simulator_test.dart` | invalid correlation draft fails before matcher evaluation | red |
-| Preview correlation on the simulated final event | An empty active or draft section has no rules | `test/db/rule_simulator_rpc_test.dart` | empty active and draft sections report their source | red |
-| Show the decisions without reading incident state | More than one rule selects a group | `test/unit/simulator/correlation_simulation_test.dart` | preview retains multiple groups with policy in order | red |
-| Show the decisions without reading incident state | A group field is missing | `test/unit/simulator/correlation_simulation_test.dart` | missing selector appears without blocking later rules | red |
-| Show the decisions without reading incident state | Optional evaluation time expires during a preview | `test/unit/simulator/correlation_simulation_test.dart` | cutoff preserves completed decisions only | red |
-| Show the decisions without reading incident state | The matcher stage spent the regex budget | `test/unit/simulator/correlation_simulation_test.dart` | exhausted matcher regex allowance carries into correlation | red |
-| Show the decisions without reading incident state | The matcher stage stopped before correlation | `test/unit/simulator/correlation_simulation_test.dart` | matcher cutoff and baseline bound leave correlation not attempted | red |
-| Show the decisions without reading incident state | Distinct-host rule without a host value | `test/unit/simulator/correlation_simulation_test.dart` | matching group explains missing distinct-host contribution | red |
-| Show the decisions without reading incident state | Preview leaves durable state untouched | `test/db/rule_simulator_rpc_test.dart` | stored draft preview writes no durable state | red |
-| Expose correlation preview in the existing simulator CLI | Preview published or draft correlation from the CLI | `test/unit/tool/simulate_cli_test.dart` | prints active and draft correlation in text and JSON | red |
-| Expose correlation preview in the existing simulator CLI | Oversized draft file fails before calling the server | `test/unit/tool/simulate_cli_test.dart` | rejects oversized correlation draft before RPC | red |
+| Preview correlation on the simulated final event | An enrichment changes the correlation decision | `test/unit/simulator/correlation_simulation_test.dart` | group reads simulated matcher output | green |
+| Preview correlation on the simulated final event | Stored event was enriched under a different snapshot | `test/db/rule_simulator_rpc_test.dart` | active preview groups current enrichment and preserves stored evidence | green |
+| Preview correlation on the simulated final event | No opt-in keeps the existing result | `test/db/rule_simulator_rpc_test.dart` | existing RPC callers see no correlation fields | green |
+| Preview correlation on the simulated final event | Draft validation rejects unknown or oversized input | `test/db/rule_simulator_test.dart` | invalid correlation draft fails before matcher evaluation | green |
+| Preview correlation on the simulated final event | An empty active or draft section has no rules | `test/db/rule_simulator_rpc_test.dart` | empty active and draft sections report their source | green |
+| Show the decisions without reading incident state | More than one rule selects a group | `test/unit/simulator/correlation_simulation_test.dart` | preview retains multiple groups with policy in order | green |
+| Show the decisions without reading incident state | A group field is missing | `test/unit/simulator/correlation_simulation_test.dart` | missing selector appears without blocking later rules | green |
+| Show the decisions without reading incident state | Optional evaluation time expires during a preview | `test/unit/simulator/correlation_simulation_test.dart` | cutoff preserves completed decisions only | green |
+| Show the decisions without reading incident state | The matcher stage spent the regex budget | `test/unit/simulator/correlation_simulation_test.dart` | exhausted matcher regex allowance carries into correlation | green |
+| Show the decisions without reading incident state | The matcher stage stopped before correlation | `test/unit/simulator/correlation_simulation_test.dart` | matcher cutoff and baseline bound leave correlation not attempted | green |
+| Show the decisions without reading incident state | Distinct-host rule without a host value | `test/unit/simulator/correlation_simulation_test.dart` | matching group explains missing distinct-host contribution | green |
+| Show the decisions without reading incident state | Preview leaves durable state untouched | `test/db/rule_simulator_rpc_test.dart` | stored draft preview writes no durable state | green |
+| Expose correlation preview in the existing simulator CLI | Preview published or draft correlation from the CLI | `test/unit/tool/simulate_cli_test.dart` | prints active and draft correlation in text and JSON | green |
+| Expose correlation preview in the existing simulator CLI | Oversized draft file fails before calling the server | `test/unit/tool/simulate_cli_test.dart` | rejects oversized correlation draft before RPC | green |
 
 ## 1. Record incident constraints
 
@@ -70,9 +70,9 @@ Paths in this table are relative to `correlia_server/`.
 
 ## 4. Extend the existing simulator and CLI
 
-- [ ] 4.1 Write and observe red for the unit, RPC, read-only and CLI scenarios in the test map. Use manual time and regex control for budget cases, never elapsed-time assertions or sleeps.
-- [ ] 4.2 Extend the RPC and regenerate its client, model classes and test bindings. Evaluate the preview after matcher simulation, using the same evaluator and existing budgets. Carry C5. Distinguish missing matcher rules from missing correlation rules in opted-in results only. Verify the unit and RPC scenarios and re-run matcher and query simulator callers.
-- [ ] 4.3 Add CLI flags and render the typed preview with the existing escaping and limits. Verify text and JSON, active and draft, local oversize refusal, and the existing CLI tests. Document an invocation and its expected trace.
+- [x] 4.1 Write and observe red for the unit, RPC, read-only and CLI scenarios in the test map. Use manual time and regex control for budget cases, never elapsed-time assertions or sleeps.
+- [x] 4.2 Extend the RPC and regenerate its client, model classes and test bindings. Evaluate the preview after matcher simulation, using the same evaluator and existing budgets. Carry C5. Distinguish missing matcher rules from missing correlation rules in opted-in results only. Verify the unit and RPC scenarios and re-run matcher and query simulator callers.
+- [x] 4.3 Add CLI flags and render the typed preview with the existing escaping and limits. Verify text and JSON, active and draft, local oversize refusal, and the existing CLI tests. Document an invocation and its expected trace.
 
 ## Workflow follow-up
 
