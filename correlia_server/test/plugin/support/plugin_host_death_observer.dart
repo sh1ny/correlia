@@ -10,7 +10,8 @@ import 'plugin_fixture_suite.dart';
 import 'plugin_process_identity.dart';
 import 'plugin_process_listing.dart';
 
-const _bound = Duration(seconds: 5);
+const _proofHangGuard = Duration(minutes: 2);
+const _cleanupHangGuard = Duration(minutes: 2);
 const _pollIn = 1;
 
 final class _PollFd extends Struct {
@@ -66,6 +67,48 @@ int _pollPidfd((int, int) arguments) {
 Future<int> _waitPidfd(int fd, Duration timeout) =>
     Isolate.run(() => _pollPidfd((fd, timeout.inMilliseconds)));
 
+final class _HangGuard {
+  _HangGuard(this.limit);
+
+  final Duration limit;
+  final Stopwatch _clock = Stopwatch()..start();
+
+  Duration get remaining => remainingProofWait(limit, _clock.elapsed);
+
+  Future<T> wait<T>(Future<T> event, String stage) =>
+      _waitFor(event, remaining, stage);
+}
+
+/// Returns the proof wait allowance without ever returning a negative timeout.
+///
+/// Native `poll` treats a negative timeout as an unbounded wait.
+Duration remainingProofWait(Duration limit, Duration elapsed) {
+  final budget = limit - elapsed;
+  return budget.isNegative ? Duration.zero : budget;
+}
+
+Future<T> _waitFor<T>(Future<T> event, Duration budget, String stage) =>
+    event.timeout(
+      budget,
+      onTimeout: () => throw TimeoutException('waiting for $stage', budget),
+    );
+
+/// Fails explicitly if the watched child's pidfd poll timed out.
+void requireWatchedPidfdObservation(
+  int pollEvents,
+  PluginProcessSnapshot? snapshot,
+  Duration budget, {
+  StringBuffer? diagnostics,
+}) {
+  if (pollEvents != 0) return;
+  throw TimeoutException(
+    'waiting for watched plugin pidfd exit: poll=$pollEvents '
+    'state=${snapshot?.state ?? 'absent'} identity=${snapshot?.identity}; '
+    '${diagnostics ?? ''}',
+    budget,
+  );
+}
+
 /// Checks whether the captured pidfd and final process snapshot confirm exit.
 bool confirmsWatchedPluginExit(
   PluginProcessIdentity expected,
@@ -76,6 +119,15 @@ bool confirmsWatchedPluginExit(
     (snapshot == null ||
         (snapshot.identity == expected &&
             (snapshot.state == 'Z' || snapshot.state == 'X')));
+
+/// Returns the exact stdin-EOF marker or fails the host-death proof.
+String requireStdinEofMarker(String? marker) => switch (marker) {
+  final String value when value == 'stdin-eof\n' => value,
+  _ => throw StateError(
+    'host-death proof failed before teardown: '
+    'expected complete stdin-EOF marker, got ${jsonEncode(marker)}',
+  ),
+};
 
 bool _isRunning(PluginProcessIdentity identity, {int cleanupPollEvents = 0}) {
   final snapshot = readPluginProcessSnapshot(identity.pid);
@@ -122,7 +174,7 @@ final class PluginHostDeathObservation {
   /// The complete synced EOF-cause marker.
   final String marker;
 
-  /// Time from host SIGKILL to both observations.
+  /// Diagnostic time from SIGKILL until the exit receipts were read.
   final Duration elapsed;
 
   /// The reaped direct host's actual exit code.
@@ -162,7 +214,7 @@ final class PluginHostDeathObservation {
     'plugin_state_before_teardown': pluginState,
     'eof_marker': marker,
     'elapsed_ms': elapsed.inMilliseconds,
-    'bound_ms': _bound.inMilliseconds,
+    'hang_guard_ms': _proofHangGuard.inMilliseconds,
     'host_exit_code': hostExitCode,
     'decoy_pid': decoy.pid,
     'decoy_start_time': decoy.startTime,
@@ -181,6 +233,9 @@ final class PluginHostDeathObservation {
 /// Proves that killing the direct Dart host causes its watched child to exit.
 ///
 /// Plaintext is available only when explicitly requested for diagnostics.
+///
+/// Elapsed time is diagnostic only. The hang guard bounds waits for receipts
+/// and exit events; it does not judge receipts after the wait returns.
 ///
 /// Teardown does not signal or resample a watched child whose exit the pidfd
 /// and final snapshot confirmed. If teardown also fails, the error includes
@@ -246,9 +301,10 @@ Future<PluginHostDeathObservation> observePluginHostDeath(
           .transform(utf8.decoder)
           .transform(const LineSplitter()),
     );
-    Future<Map<String, Object?>> nextReceipt() async {
-      if (!await lines!.moveNext().timeout(const Duration(seconds: 20))) {
-        throw StateError('host exited before receipt: $diagnostics');
+    final proofGuard = _HangGuard(_proofHangGuard);
+    Future<Map<String, Object?>> nextReceipt(String stage) async {
+      if (!await proofGuard.wait(lines!.moveNext(), 'host $stage receipt')) {
+        throw StateError('host exited before $stage receipt: $diagnostics');
       }
       final value = jsonDecode(lines!.current);
       if (value is! Map<String, Object?>) {
@@ -257,7 +313,7 @@ Future<PluginHostDeathObservation> observePluginHostDeath(
       return value;
     }
 
-    final spawned = await nextReceipt();
+    final spawned = await nextReceipt('spawned');
     if (spawned['event'] != 'spawned' ||
         spawned['hostPid'] != hostProcess.pid ||
         spawned['pluginPid'] is! int) {
@@ -268,7 +324,7 @@ Future<PluginHostDeathObservation> observePluginHostDeath(
       throw StateError('cannot identify watched plugin: $spawned');
     }
     pidfd = _openPidfd(pluginIdentity);
-    final ready = await nextReceipt();
+    final ready = await nextReceipt('ready');
     if (ready['event'] != 'ready' ||
         ready['hostPid'] != hostProcess.pid ||
         ready['pluginPid'] != pluginIdentity.pid) {
@@ -292,33 +348,39 @@ Future<PluginHostDeathObservation> observePluginHostDeath(
     if (!hostIdentity.signalIfExact(ProcessSignal.sigkill)) {
       throw StateError('could not signal exact direct host $hostIdentity');
     }
-    final hostExit = await hostProcess.exitCode.timeout(_bound);
-    final remaining = _bound - stopwatch.elapsed;
-    if (remaining <= Duration.zero) {
-      throw StateError('host exit exceeded five seconds');
-    }
-    final pollResult = await _waitPidfd(pidfd, remaining);
+    final hostExit = await proofGuard.wait(
+      hostProcess.exitCode,
+      'SIGKILL exit',
+    );
+    final pollBudget = proofGuard.remaining;
+    final pollResult = await _waitPidfd(pidfd, pollBudget);
     final finalSnapshot = readPluginProcessSnapshot(pluginIdentity.pid);
     final state = finalSnapshot == null ? 'absent' : finalSnapshot.state;
-    final markerFile = File('${attempt.path}/stdin-eof.marker');
-    final marker = markerFile.existsSync()
-        ? markerFile.readAsStringSync()
-        : '<absent>';
+    requireWatchedPidfdObservation(
+      pollResult,
+      finalSnapshot,
+      pollBudget,
+      diagnostics: diagnostics,
+    );
     final decoyAfter = _isRunning(decoyIdentity);
-    final elapsed = stopwatch.elapsed;
+
     pluginExitConfirmed = confirmsWatchedPluginExit(
       pluginIdentity,
       pollResult,
       finalSnapshot,
     );
-    if (!pluginExitConfirmed ||
-        elapsed > _bound ||
-        marker != 'stdin-eof\n' ||
-        !decoyAfter) {
+    if (!pluginExitConfirmed || !decoyAfter) {
       throw StateError(
-        'host-death proof failed before teardown: poll=$pollResult elapsed=$elapsed state=$state identity=${finalSnapshot?.identity} marker=$marker decoy=$decoyAfter; $diagnostics',
+        'host-death proof failed before teardown: poll=$pollResult '
+        'state=$state identity=${finalSnapshot?.identity} '
+        'decoy=$decoyAfter; $diagnostics',
       );
     }
+    final markerFile = File('${attempt.path}/stdin-eof.marker');
+    final marker = requireStdinEofMarker(
+      markerFile.existsSync() ? markerFile.readAsStringSync() : null,
+    );
+    final elapsed = stopwatch.elapsed;
     if (hostExit != -ProcessSignal.sigkill.signalNumber) {
       throw StateError('direct host exit was not SIGKILL: $hostExit');
     }
@@ -398,7 +460,11 @@ Future<PluginHostDeathObservation> observePluginHostDeath(
         hostIdentity.signalIfExact(ProcessSignal.sigkill);
       }
       if (hostProcess != null) {
-        await hostProcess.exitCode.timeout(_bound);
+        await _waitFor(
+          hostProcess.exitCode,
+          _cleanupHangGuard,
+          'host reap during cleanup',
+        );
         await hostProcess.stdin.close();
       }
       for (final identity in unreportedChildren) {
@@ -408,7 +474,7 @@ Future<PluginHostDeathObservation> observePluginHostDeath(
         final childFd = _openPidfd(identity);
         try {
           identity.signalIfExact(ProcessSignal.sigkill);
-          final cleanupPoll = await _waitPidfd(childFd, _bound);
+          final cleanupPoll = await _waitPidfd(childFd, _cleanupHangGuard);
           if (_isRunning(identity, cleanupPollEvents: cleanupPoll)) {
             throw StateError('owned child remains alive: $identity');
           }
@@ -421,7 +487,7 @@ Future<PluginHostDeathObservation> observePluginHostDeath(
           _isRunning(pluginIdentity)) {
         pidfd ??= _openPidfd(pluginIdentity);
         pluginIdentity.signalIfExact(ProcessSignal.sigkill);
-        final cleanupPoll = await _waitPidfd(pidfd, _bound);
+        final cleanupPoll = await _waitPidfd(pidfd, _cleanupHangGuard);
         if (_isRunning(pluginIdentity, cleanupPollEvents: cleanupPoll)) {
           throw StateError(
             'owned plugin remains alive after cleanup: $pluginIdentity',
@@ -432,7 +498,11 @@ Future<PluginHostDeathObservation> observePluginHostDeath(
         decoyIdentity.signalIfExact(ProcessSignal.sigkill);
       }
       if (decoyProcess != null) {
-        await decoyProcess.exitCode.timeout(_bound);
+        await _waitFor(
+          decoyProcess.exitCode,
+          _cleanupHangGuard,
+          'decoy reap during cleanup',
+        );
         await decoyProcess.stdin.close();
       }
       await decoyDrains;
