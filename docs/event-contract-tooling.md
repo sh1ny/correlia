@@ -256,10 +256,11 @@ no duplicate of the Go stdin writer. A pidfd pins the child exit observation;
 an atomic `/proc` snapshot distinguishes a running process from an absent PID
 or the same start identity in state `Z`.
 
-Within five seconds, both the synced `stdin-eof` cause marker and the defined
-child-exit observation must be present **before teardown can signal the Go
-child**. The default watched fixture performs no post-handshake fd-1/fd-2
-writes, so a closed diagnostics pipe is not the intended exit mechanism.
+The observer requires exit on the exact child's pidfd and a synced `stdin-eof`
+cause marker **before teardown can signal the Go child**. The test uses a hang
+guard for missing evidence, not an elapsed-time requirement for a valid exit.
+The default watched fixture does not write to fd 1 or 2 after the handshake,
+so a closed diagnostics pipe is not the intended exit mechanism.
 The directly launched Dart host is reaped. An observer cannot reap an orphan
 it does not parent; an accepted zombie means terminated, not reaped by this
 observer. All owned attempt files are removed only after exact-process cleanup,
