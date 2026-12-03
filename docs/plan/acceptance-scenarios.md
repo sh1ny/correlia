@@ -42,12 +42,12 @@ an interleaving. These tests clean up their own rows.
 
 | Id | Scenario | Expected | First in |
 |---|---|---|---|
-| COR-1 | Two concurrent distinct problems enter one group (legacy acceptance 1) | Exactly one open incident; both memberships persist; exactly one threshold-crossing work item | M3 |
+| COR-1 | Two concurrent distinct problems enter one uncapped group (legacy acceptance 1) | Exactly one open incident; both memberships persist; exactly one threshold-crossing work item | M3 |
 | COR-2 | Insert races a concurrent close of the same incident (legacy B2) | The event opens a new incident or joins the right one; never a 500 | M3 |
 | COR-3 | Host-only alert plus two service alerts on the same host; one service recovers; then the host recovers (legacy acceptance 4) | Service recovery removes only that service; host recovery clears that host's objects only; the incident resolves only when membership is empty; members beyond the display cap still count | M3 |
 | COR-4 | One recovery resolves N incidents (legacy B4) | The result reports a count per effect (shrunk, resolved) | M3 |
-| COR-5 | Correlation window: alerts keep arriving forever (a window that slides on every alert never closes) | A group has a maximum open duration and a quiet period; after either, a new incident starts and the old one links to it | M3 |
-| COR-6 | 10,000 alerts for one group in 60 s (hot group) | One incident; no lost membership; no deadlock; serialization retries visible in metrics | M3 (correctness), M10 (latency target) |
+| COR-5 | Keep sending matching alerts while one member is still firing. Repeat with an intentionally capped rule, then send another observation of an active member and a distinct matching alert after the cap. | The uncapped group keeps one incident. The capped incident keeps its active members and stops admitting new ones. The distinct alert opens or joins a linked successor. Re-sent firing observations do not roll an active alert into a new incident. Each incident resolves automatically only after its own members clear. The cap uses observed time. | M3 |
+| COR-6 | 10,000 alerts for one uncapped group in 60 s (hot group) | One incident; no lost membership; no deadlock; serialization retries visible in metrics | M3 (correctness), M10 (latency target) |
 | COR-7 | Manual close while alerts are still firing | Policy from open decision D6; tested both ways once chosen | M3 |
 | COR-8 | Re-acknowledge by another user (legacy B10) | Ownership transfers; the ledger keeps both actions with their actors and times | M4 |
 | COR-9 | Merge, split, expiry or a recovery races a concurrent join of the same alert through another rule, including a join committed between the writer's group-lock membership check and its alert-row lock | The post-alert-lock revalidation finds the new group, rolls back and restarts with it; the recovery leaves no active membership behind; no lost join | M3 |
