@@ -46,4 +46,11 @@ void main() {
   test('rejects an absent entry without a readable pidfd', () {
     expect(confirms(0, null), isFalse);
   });
+
+  test('an exact exit without a valid stdin EOF marker fails proof', () {
+    for (final marker in [null, 'stdin-eof', 'stdin-eof\nnot-stdin-eof\n']) {
+      expect(() => requireStdinEofMarker(marker), throwsA(isA<StateError>()));
+    }
+    expect(requireStdinEofMarker('stdin-eof\n'), 'stdin-eof\n');
+  });
 }
