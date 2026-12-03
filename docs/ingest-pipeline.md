@@ -651,6 +651,18 @@ Correlation rules in this release can be previewed; they do not create or change
 A section can hold up to 32 rules with at most eight group fields per rule. Priority is a
 signed 32-bit integer. Threshold counts and cap seconds are positive signed 32-bit integers.
 
+Set `expected_active_snapshot` to the current snapshot ID when first adding, editing, removing or
+restoring a nonempty correlation section. Use explicit `null` when no snapshot is active.
+To restore rules, publish the earlier section at a higher revision with the current source
+and output configuration. An empty section is equivalent to omission. Spelling out defaults or
+reordering `same_labels.keys` alone does not change the snapshot. Pending work keeps its original pin.
+
+Upgrade offline. Pause admission, drain pending inbox work and the outbox, then stop every older
+process and its supervisor before starting the new release. Schema step 20 raises the publisher
+protocol to 4, so older binaries cannot publish a revision that drops correlation rules.
+Do not downgrade a binary against a database that has applied step 20. Restore prior rules with
+the current release instead.
+
 ### Simulate rules against an event
 
 The rule simulator shows what the matcher rules would do to one event, rule by rule and condition by condition,

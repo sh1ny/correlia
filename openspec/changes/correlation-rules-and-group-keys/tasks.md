@@ -6,11 +6,11 @@ Paths in this table are relative to `correlia_server/`.
 
 | Requirement | Scenario | Test file | Test name | State |
 |---|---|---|---|---|
-| Publish correlation rules with the ingest configuration | Publish and restore a correlation section | `test/db/correlation_publication_test.dart` | publishes and restores while retaining an old raw pin | red |
-| Publish correlation rules with the ingest configuration | Stale or omitted expectation for a rule edit | `test/db/correlation_publication_test.dart` | guards correlation additions edits and removals | red |
-| Publish correlation rules with the ingest configuration | Exact restart with no rules | `test/unit/ingest/bootstrap_test.dart` | empty correlation preserves existing snapshot bytes | red |
-| Publish correlation rules with the ingest configuration | Explicit defaults canonicalize | `test/db/correlation_publication_test.dart` | explicit defaults and label order preserve snapshot identity | red |
-| Publish correlation rules with the ingest configuration | Invalid rule blocks publication | `test/db/correlation_publication_test.dart` | invalid correlation cannot activate | red |
+| Publish correlation rules with the ingest configuration | Publish and restore a correlation section | `test/db/correlation_publication_test.dart` | publishes and restores while retaining an old raw pin | green |
+| Publish correlation rules with the ingest configuration | Stale or omitted expectation for a rule edit | `test/db/correlation_publication_test.dart` | guards correlation additions edits and removals | green |
+| Publish correlation rules with the ingest configuration | Exact restart with no rules | `test/unit/ingest/bootstrap_test.dart` | empty correlation preserves existing snapshot bytes | green |
+| Publish correlation rules with the ingest configuration | Explicit defaults canonicalize | `test/db/correlation_publication_test.dart` | explicit defaults and label order preserve snapshot identity | green |
+| Publish correlation rules with the ingest configuration | Invalid rule blocks publication | `test/db/correlation_publication_test.dart` | invalid correlation cannot activate | green |
 | Select every eligible rule in priority order | Overlapping rules with a priority tie | `test/unit/correlation/rules_test.dart` | selects all eligible rules by priority then file order | green |
 | Select every eligible rule in priority order | Higher-priority rule cannot produce a group | `test/unit/correlation/rules_test.dart` | missing grouping does not suppress later rules | green |
 | Hash a structured group key | ID-1 delimiter-bearing tuples | `test/unit/correlation/rules_test.dart` | ID-1 distinguishes delimiter-bearing tuples | green |
@@ -28,14 +28,14 @@ Paths in this table are relative to `correlia_server/`.
 | Count threshold contributions per rule | Recovery, stale event and duplicate cannot inflate the count | `test/unit/correlation/policy_test.dart` | no new contribution for recovery stale or duplicate | green |
 | Count threshold contributions per rule | Crossing at, above, and while already over the threshold | `test/unit/correlation/policy_test.dart` | crossing requires rising from below threshold | green |
 | Count threshold contributions per rule | The count drops below and recrosses | `test/unit/correlation/policy_test.dart` | a later increase can recross | green |
-| Fence configuration publishers that do not understand correlation rules | An older publisher attempts to erase correlation rules | `test/db/correlation_publication_test.dart` | publisher version three cannot remove correlation | red |
-| Fence configuration publishers that do not understand correlation rules | The current publisher changes the configuration | `test/db/correlation_publication_test.dart` | publishes and restores while retaining an old raw pin | red |
+| Fence configuration publishers that do not understand correlation rules | An older publisher attempts to erase correlation rules | `test/db/correlation_publication_test.dart` | publisher version three cannot remove correlation | green |
+| Fence configuration publishers that do not understand correlation rules | The current publisher changes the configuration | `test/db/correlation_publication_test.dart` | publishes and restores while retaining an old raw pin | green |
 | An optional cap limits admission of new members | COR-5 uncapped policy keeps admitting | `test/unit/correlation/policy_test.dart` | uncapped admission is independent of observed age | green |
 | An optional cap limits admission of new members | COR-5 cap boundary and active-member exemption | `test/unit/correlation/policy_test.dart` | cap expires at the nanosecond boundary only for new members | green |
 | An optional cap limits admission of new members | Only observed time is an input | `test/unit/correlation/policy_test.dart` | observed time controls admission | green |
 | An optional cap limits admission of new members | Invalid cap | `test/unit/correlation/policy_test.dart` | rejects invalid caps with their field path | green |
 | Evaluate policy from the supplied rule version | Two versions of one rule give their own admission answers | `test/unit/correlation/policy_test.dart` | same rule ID uses each supplied admission policy | green |
-| Evaluate policy from the supplied rule version | An edited or removed rule's earlier version still answers | `test/db/correlation_publication_test.dart` | earlier policy crosses after rule replacement or removal | red |
+| Evaluate policy from the supplied rule version | An edited or removed rule's earlier version still answers | `test/db/correlation_publication_test.dart` | earlier policy crosses after rule replacement or removal | green |
 | Preview correlation on the simulated final event | An enrichment changes the correlation decision | `test/unit/simulator/correlation_simulation_test.dart` | group reads simulated matcher output | red |
 | Preview correlation on the simulated final event | Stored event was enriched under a different snapshot | `test/db/rule_simulator_rpc_test.dart` | active preview groups current enrichment and preserves stored evidence | red |
 | Preview correlation on the simulated final event | No opt-in keeps the existing result | `test/db/rule_simulator_rpc_test.dart` | existing RPC callers see no correlation fields | red |
@@ -64,9 +64,9 @@ Paths in this table are relative to `correlia_server/`.
 
 ## 3. Publish and fence snapshots
 
-- [ ] 3.1 Write and observe red for the correlation DB and bootstrap compatibility tests. Prove rejected publications preserve the active snapshot, restoration leaves pins unchanged, and the startup runtime copy preserves the correlation snapshot ID.
-- [ ] 3.2 Carry C6: add the section under the existing CAS guard and schema step 20 to fence old publishers. Migrate version-3 fixtures in decoder dispatch, matcher reserved label, ingress e2e, secret-store e2e and fileless worker tests. Leave historical steps at their historical versions. Verify with the focused publication, bootstrap and affected caller tests.
-- [ ] 3.3 Update offline upgrade and rollback instructions for publisher version 4, with config examples. Verify the documented publisher state transitions against the DB tests.
+- [x] 3.1 Write and observe red for the correlation DB and bootstrap compatibility tests. Prove rejected publications preserve the active snapshot, restoration leaves pins unchanged, and the startup runtime copy preserves the correlation snapshot ID.
+- [x] 3.2 Carry C6: add the section under the existing CAS guard and schema step 20 to fence old publishers. Migrate version-3 fixtures in decoder dispatch, matcher reserved label, ingress e2e, secret-store e2e and fileless worker tests. Leave historical steps at their historical versions. Verify with the focused publication, bootstrap and affected caller tests.
+- [x] 3.3 Update offline upgrade and rollback instructions for publisher version 4, with config examples. Verify the documented publisher state transitions against the DB tests.
 
 ## 4. Extend the existing simulator and CLI
 

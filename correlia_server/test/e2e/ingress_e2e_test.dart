@@ -4,6 +4,7 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:correlia_server/src/ingest/config_repository.dart';
 import 'package:crypto/crypto.dart';
 import 'package:postgres/postgres.dart' as pg;
 import 'package:test/test.dart';
@@ -284,7 +285,9 @@ void main() {
       expect(await _post(child, path, bearer: _token), 202);
       final next = fixture.input(2, includeSource: false);
       await db.runTx((tx) async {
-        await tx.execute("SET LOCAL correlia.publisher_version = '3'");
+        await tx.execute(
+          "SET LOCAL correlia.publisher_version = '$configurationPublisherVersion'",
+        );
         await tx.execute(
           pg.Sql.named(
             'INSERT INTO ingest_config_snapshot ("snapshotId", revision, "publicJson") VALUES (@id:text, 2, @json:text)',
