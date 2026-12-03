@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:test/test.dart';
@@ -8,6 +9,8 @@ const _miseSha = 'd5574b52816a478f9d4e6529a3f6ff17a8a36785';
 
 File get _workflowFile =>
     File('${Directory.current.parent.path}/.github/workflows/ci.yml');
+
+final _ci = _workflow();
 
 /// Reads the workflow as plain Dart maps and lists.
 Map<String, Object?> _workflow() {
@@ -33,14 +36,25 @@ Map<String, Object?> _map(Object? value) {
   return value;
 }
 
-Map<String, Object?> _job() {
-  final jobs = _map(_workflow()['jobs']);
-  expect(jobs, hasLength(1), reason: 'exactly one job');
-  return _map(jobs.values.single);
-}
+const _gateId = 'linux-verification';
+const _receiptArg = r' --file-reporter "json:$RUNNER_TEMP/ci-tests.json"';
+const _commands = {
+  'check': 'mise run check',
+  'fast': 'mise exec -- dart test -x "db || e2e || plugin || load"$_receiptArg',
+  'db': 'mise run test -- --tags db$_receiptArg',
+  'e2e': 'mise run test -- --tags e2e$_receiptArg',
+  'plugin': 'mise run test -- --tags plugin$_receiptArg',
+  'icinga2-sender': 'mise exec -- dart test$_receiptArg',
+  'chrome':
+      'mise exec -- dart test tool/demo/test/browser_enrichment_demo_test.dart'
+      '$_receiptArg',
+};
 
-List<Map<String, Object?>> _steps() {
-  final steps = _job()['steps'];
+Map<String, Object?> _jobs() => _map(_ci['jobs']);
+Map<String, Object?> _job(String id) => _map(_jobs()[id]);
+
+List<Map<String, Object?>> _steps(String job) {
+  final steps = _job(job)['steps'];
   if (steps is! List<Object?>) fail('steps is not a list');
   return [for (final step in steps) _map(step)];
 }
@@ -59,10 +73,42 @@ int _indexOfRun(List<Map<String, Object?>> steps, String command) {
   return matches.single;
 }
 
+String _envPrefix(String job) => job.replaceAll('-', '_').toUpperCase();
+
+Map<String, String> _successfulJobs() => {
+  for (final job in _commands.keys) ...{
+    '${_envPrefix(job)}_RESULT': 'success',
+    '${_envPrefix(job)}_VERIFIED': 'success',
+  },
+};
+
+Future<ProcessResult> _execute(
+  Map<String, Object?> step,
+  Map<String, String> env,
+) => Process.run(
+  '/bin/bash',
+  ['-e', '-o', 'pipefail', '-c', _run(step)!],
+  environment: env,
+);
+
+Future<ProcessResult> _gate(Map<String, String> env) =>
+    _execute(_steps(_gateId).single, env);
+
+String _testDone({
+  String result = 'success',
+  bool hidden = false,
+  bool skipped = false,
+}) => jsonEncode({
+  'type': 'testDone',
+  'testID': 1,
+  'result': result,
+  'hidden': hidden,
+  'skipped': skipped,
+});
+
 void main() {
-  test('job_runs_check_then_test_all_on_pr_and_main', () {
-    final workflow = _workflow();
-    final on = _map(workflow['on']);
+  test('runs on pull requests, main pushes and manual dispatch', () {
+    final on = _map(_ci['on']);
     expect(
       on.keys,
       unorderedEquals(['pull_request', 'push', 'workflow_dispatch']),
@@ -70,103 +116,160 @@ void main() {
     expect(_map(on['pull_request'])['branches'], ['main']);
     expect(_map(on['push'])['branches'], ['main']);
     expect(on, isNot(contains('pull_request_target')));
-
-    final job = _job();
-    expect(job['name'], 'Linux verification');
-    expect(job['runs-on'], 'ubuntu-24.04');
-
-    final steps = _steps();
-    final checkout = steps.indexWhere(
-      (s) => '${s['uses']}'.startsWith('actions/checkout@'),
-    );
-    final mise = steps.indexWhere(
-      (s) => '${s['uses']}'.startsWith('jdx/mise-action@'),
-    );
-    // A fresh Flutter SDK has no flutter.version.json until the `flutter`
-    // command first runs; the first bare `dart` call cannot resolve the
-    // workspace's Flutter package without it.
-    final flutter = _indexOfRun(steps, 'mise exec -- flutter --version');
-    final check = _indexOfRun(steps, 'mise run check');
-    final testAll = _indexOfRun(steps, 'mise run test:all');
-    expect(checkout, greaterThanOrEqualTo(0));
-    expect(checkout, lessThan(mise));
-    expect(mise, lessThan(flutter));
-    expect(flutter, lessThan(check));
-    expect(check, lessThan(testAll));
-    for (final step in steps) {
-      expect(step['name'], isA<String>(), reason: 'every step is named');
-    }
   });
 
-  test('gate_failure_fails_job_before_test_all', () {
-    final steps = _steps();
-    final check = steps[_indexOfRun(steps, 'mise run check')];
-    final testAll = steps[_indexOfRun(steps, 'mise run test:all')];
-    expect(check, isNot(contains('continue-on-error')));
-    expect(check, isNot(contains('if')));
-    // Without an `if`, a failed gate skips every later step.
-    expect(testAll, isNot(contains('if')));
+  test('the seven verification jobs are independent and required', () {
+    final gate = _job(_gateId);
+    expect(gate['name'], 'Linux verification');
+    expect(gate['needs'], unorderedEquals(_commands.keys));
     expect(
-      _indexOfRun(steps, 'mise run check'),
-      lessThan(steps.indexOf(testAll)),
+      gate['needs'],
+      unorderedEquals(_jobs().keys.where((id) => id != _gateId)),
+    );
+    expect(gate['if'], r'${{ always() }}');
+    expect(gate, isNot(contains('continue-on-error')));
+    final env = _map(_steps(_gateId).single['env']);
+    for (final MapEntry(key: job, value: command) in _commands.entries) {
+      final lane = _job(job);
+      expect(lane['runs-on'], 'ubuntu-24.04');
+      expect(lane, isNot(contains('needs')));
+      expect(lane, isNot(contains('if')));
+      expect(lane, isNot(contains('continue-on-error')));
+      final steps = _steps(job);
+      final run = steps[_indexOfRun(steps, command)];
+      expect(run, isNot(contains('if')));
+      expect(run, isNot(contains('continue-on-error')));
+      expect(
+        _map(lane['outputs'])['verified'],
+        r'${{ steps.verify.outcome }}',
+      );
+      final proof = steps.singleWhere((step) => step['id'] == 'verify');
+      if (job == 'check') {
+        expect(proof, same(run));
+      } else {
+        expect(steps.indexOf(run), lessThan(steps.indexOf(proof)));
+      }
+      final prefix = _envPrefix(job);
+      expect(env['${prefix}_RESULT'], '\${{ needs.$job.result }}');
+      expect(env['${prefix}_VERIFIED'], '\${{ needs.$job.outputs.verified }}');
+    }
+    expect(
+      _steps(
+        'chrome',
+      ).firstWhere((s) => _run(s) == _commands['chrome'])['working-directory'],
+      'correlia_server',
+    );
+    expect(
+      _steps(
+        'fast',
+      ).firstWhere((s) => _run(s) == _commands['fast'])['working-directory'],
+      'correlia_server',
+    );
+    expect(
+      _steps('icinga2-sender').firstWhere(
+        (s) => _run(s) == _commands['icinga2-sender'],
+      )['working-directory'],
+      'correlia_icinga2_notify',
     );
   });
 
-  test('test_all_failure_fails_job_and_load_never_runs', () {
-    expect(_job(), isNot(contains('continue-on-error')));
-    final steps = _steps();
-    for (final step in steps) {
-      expect(step, isNot(contains('continue-on-error')));
-      final run = _run(step);
-      if (run == null) continue;
-      expect(run, isNot(contains('|| true')));
-      expect(run, isNot(contains('load')));
-    }
-    final testAll = steps[_indexOfRun(steps, 'mise run test:all')];
-    expect('${testAll['if']}', isNot(matches(RegExp('always|failure'))));
-    expect(testAll, isNot(contains('if')));
-    expect(_workflowFile.readAsStringSync(), isNot(contains('--tags')));
+  test('all seven successful jobs pass Linux verification', () async {
+    final result = await _gate(_successfulJobs());
+    expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
   });
 
-  test('toolchain_comes_from_mise_with_pinned_actions', () {
-    final steps = _steps();
-    final sha = RegExp(r'^[\w.-]+/[\w.-]+@[0-9a-f]{40}$');
-    final uses = [
-      for (final step in steps)
-        if (step['uses'] case final String value) value,
-    ];
-    expect(uses, hasLength(2), reason: 'only checkout and mise-action');
-    for (final value in uses) {
-      expect(value, matches(sha));
+  test('a failed check gate fails Linux verification', () async {
+    final env = _successfulJobs()..['CHECK_RESULT'] = 'failure';
+    final result = await _gate(env);
+    expect(result.exitCode, isNot(0));
+    expect('${result.stdout}${result.stderr}', contains('check:'));
+  });
+
+  test('a failed test job fails Linux verification', () async {
+    for (final job in _commands.keys.where((id) => id != 'check')) {
+      final env = _successfulJobs()..['${_envPrefix(job)}_RESULT'] = 'failure';
+      final result = await _gate(env);
+      expect(result.exitCode, isNot(0), reason: 'failed job $job');
+      expect('${result.stdout}${result.stderr}', contains('$job:'));
     }
+  });
 
-    final checkout = steps.singleWhere(
-      (s) => '${s['uses']}'.startsWith('actions/checkout@'),
+  test(
+    'cancelled, skipped, and missing evidence fail Linux verification',
+    () async {
+      for (final (key, value) in [
+        ('DB_RESULT', 'cancelled'),
+        ('DB_RESULT', 'skipped'),
+        ('DB_RESULT', ''),
+        ('DB_VERIFIED', ''),
+        ('DB_VERIFIED', 'skipped'),
+      ]) {
+        final env = _successfulJobs()..[key] = value;
+        final result = await _gate(env);
+        expect(result.exitCode, isNot(0), reason: '$key=$value');
+        expect('${result.stdout}${result.stderr}', contains('db:'));
+      }
+    },
+  );
+
+  test('test receipts require a real pass', () async {
+    final scratch = Directory.systemTemp.createTempSync('correlia-ci-receipt-');
+    addTearDown(() => scratch.deleteSync(recursive: true));
+    final report = File('${scratch.path}/ci-tests.json');
+    final verify = _steps('db').singleWhere((s) => s['id'] == 'verify');
+    final env = {'RUNNER_TEMP': scratch.path};
+    for (final (name, events) in [
+      ('missing', null),
+      ('empty', ''),
+      ('hidden', _testDone(hidden: true)),
+      ('skipped', _testDone(skipped: true)),
+      ('failure', _testDone(result: 'failure')),
+    ]) {
+      if (events != null) report.writeAsStringSync('$events\n');
+      final result = await _execute(verify, env);
+      expect(result.exitCode, isNot(0), reason: '$name receipt');
+      expect('${result.stdout}${result.stderr}', contains('test'));
+    }
+    report.writeAsStringSync('${_testDone(skipped: true)}\n${_testDone()}\n');
+    final result = await _execute(verify, env);
+    expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
+    final noJq = await _execute(verify, {...env, 'PATH': scratch.path});
+    expect(noJq.exitCode, isNot(0));
+    expect('${noJq.stdout}${noJq.stderr}', contains('jq'));
+  });
+
+  test('each test job uses the pinned setup and verifies its runner', () {
+    expect(
+      _map(_ci['env'])['MISE_TRUSTED_CONFIG_PATHS'],
+      r'${{ github.workspace }}',
     );
-    expect(checkout['uses'], 'actions/checkout@$_checkoutSha');
-    expect(_map(checkout['with'])['persist-credentials'], false);
-
-    final mise = steps.singleWhere(
-      (s) => '${s['uses']}'.startsWith('jdx/mise-action@'),
-    );
-    expect(mise['uses'], 'jdx/mise-action@$_miseSha');
-    final with_ = _map(mise['with']);
-    expect(with_['version'].toString(), '2026.11.8');
-    expect(with_['install'], true);
-    expect(with_['cache'], true);
-
-    final trusted =
-        [
-          _workflow()['env'],
-          _job()['env'],
-        ].whereType<Map<String, Object?>>().map(
-          (e) => e['MISE_TRUSTED_CONFIG_PATHS'],
-        );
-    expect(trusted, contains(r'${{ github.workspace }}'));
+    for (final job in _commands.keys) {
+      final steps = _steps(job);
+      final actions = steps.where((s) => s.containsKey('uses')).toList();
+      expect(actions.map((s) => s['uses']), [
+        'actions/checkout@$_checkoutSha',
+        'jdx/mise-action@$_miseSha',
+      ]);
+      expect(_map(actions.first['with'])['persist-credentials'], false);
+      final mise = _map(actions.last['with']);
+      expect(mise['version'].toString(), '2026.11.8');
+      expect(mise['install'], true);
+      expect(mise['cache'], true);
+      final flutter = _indexOfRun(steps, 'mise exec -- flutter --version');
+      final check = _indexOfRun(
+        steps,
+        job == 'check' ? 'mise run check' : 'mise run doctor',
+      );
+      expect(steps.indexOf(actions.last), lessThan(flutter));
+      expect(flutter, lessThan(check));
+      if (job != 'check') {
+        expect(check, lessThan(_indexOfRun(steps, _commands[job]!)));
+      }
+    }
   });
 
   test('pr_runs_share_a_cancelling_group', () {
-    final concurrency = _map(_workflow()['concurrency']);
+    final concurrency = _map(_ci['concurrency']);
     expect(
       concurrency['group'],
       r'ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}',
@@ -179,7 +282,7 @@ void main() {
   });
 
   test('main_pushes_get_unique_uncancelled_groups', () {
-    final concurrency = _map(_workflow()['concurrency']);
+    final concurrency = _map(_ci['concurrency']);
     // Outside pull requests the PR number is empty, so the group falls back
     // to the run id, which is unique per run.
     expect(
@@ -194,8 +297,10 @@ void main() {
   });
 
   test('token_is_read_only_without_secrets', () {
-    expect(_workflow()['permissions'], {'contents': 'read'});
-    expect(_job(), isNot(contains('permissions')));
+    expect(_ci['permissions'], {'contents': 'read'});
+    for (final job in _jobs().values) {
+      expect(_map(job), isNot(contains('permissions')));
+    }
     expect(_workflowFile.readAsStringSync(), isNot(contains('secrets.')));
   });
 
@@ -203,7 +308,7 @@ void main() {
     // The plugin host's foreign-owner socket test starts its fixture under
     // `unshare --user --map-root-user --map-auto`; Ubuntu 24.04 runners
     // restrict unprivileged user namespaces through AppArmor by default.
-    final steps = _steps();
+    final steps = _steps('plugin');
     final userns = steps.indexWhere((step) {
       final run = _run(step);
       return run != null &&
@@ -227,6 +332,12 @@ void main() {
         lessThan(run.indexOf('unshare --user')),
       );
     }
-    expect(userns, lessThan(_indexOfRun(steps, 'mise run test:all')));
+    expect(userns, lessThan(_indexOfRun(steps, _commands['plugin']!)));
+    final chrome = _steps('chrome');
+    final sandbox = _indexOfRun(
+      chrome,
+      'sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0',
+    );
+    expect(sandbox, lessThan(_indexOfRun(chrome, _commands['chrome']!)));
   });
 }
