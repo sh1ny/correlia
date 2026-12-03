@@ -1,7 +1,5 @@
-# Linux verification for every pull request to main and every push to main.
-# It installs the pinned toolchain through mise, then runs the same gate and
-# test tiers as local development: `mise run check`, then `mise run test:all`.
-# The `load` tier is never run here.
+# Run the local check gate, every non-load tier, and the real Chrome demo
+# independently on Linux. Only the final Linux verification job is required.
 #
 # Least privilege: the repository is public and fork PRs run this file, so the
 # token is read-only, no secrets are used, and checkout keeps no credentials.
@@ -29,39 +27,108 @@ env:
   MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
 
 jobs:
-  linux-verification:
-    name: Linux verification
+  check:
+    name: Check gate
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    outputs: &verified
+      verified: ${{ steps.verify.outcome }}
     steps:
-      - name: Check out the repository
+      - &checkout
+        name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Install the pinned toolchain with mise
+      - &mise
+        name: Install the pinned toolchain with mise
         uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
         with:
           version: 2026.11.8
           install: true
           cache: true
 
-      # A fresh Flutter SDK writes bin/cache/flutter.version.json only when the
-      # `flutter` command first runs, and the first bare `dart` call deletes
-      # it. Without it, pub cannot resolve the workspace's Flutter package, so
-      # `mise run check` (which starts with `dart run`) fails on a new runner.
-      - name: Prepare the Flutter SDK
+      # On a fresh runner, pub cannot resolve the workspace's Flutter package
+      # until Flutter writes bin/cache/flutter.version.json.
+      - &flutter
+        name: Prepare the Flutter SDK
         run: mise exec -- flutter --version
 
-      - name: Check gate
+      - id: verify
+        name: Run mise check
         run: mise run check
 
-      # The plugin host's foreign-owner socket test runs its fixture under
-      # `unshare --user --map-root-user --map-auto`. Ubuntu 24.04 restricts
-      # unprivileged user namespaces through AppArmor; lift that on this
-      # throwaway runner, check the uidmap helpers and the runner's subordinate
-      # ID ranges that `--map-auto` needs, and prove unshare works, so a missing
-      # prerequisite fails here by name instead of as a test assertion.
+  fast:
+    name: Fast server tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    outputs: *verified
+    steps:
+      - *checkout
+      - *mise
+      - *flutter
+      - &doctor
+        name: Verify the runner toolchain
+        run: mise run doctor
+      - name: Prepare server test configuration
+        run: mise run setup
+      # Match test:all minus the three tagged jobs and load. The local fast
+      # preset also excludes integration and would narrow CI's test selection.
+      - name: Run the other non-load server tests
+        working-directory: correlia_server
+        run: mise exec -- dart test -x "db || e2e || plugin || load" --file-reporter "json:$RUNNER_TEMP/ci-tests.json"
+      - &verify-test
+        id: verify
+        name: Require a passing test case
+        shell: bash
+        run: |
+          command -v jq >/dev/null || { echo "::error::jq is required to verify test execution"; exit 1; }
+          if ! jq -ne 'any(inputs; .type == "testDone" and .hidden == false and .skipped == false and .result == "success")' \
+              "$RUNNER_TEMP/ci-tests.json" >/dev/null; then
+            echo "::error::No successful, non-skipped test case was recorded"
+            exit 1
+          fi
+
+  db:
+    name: Database tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    outputs: *verified
+    steps:
+      - *checkout
+      - *mise
+      - *flutter
+      - *doctor
+      - name: Run the db tier
+        run: mise run test -- --tags db --file-reporter "json:$RUNNER_TEMP/ci-tests.json"
+      - *verify-test
+
+  e2e:
+    name: End-to-end tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    outputs: *verified
+    steps:
+      - *checkout
+      - *mise
+      - *flutter
+      - *doctor
+      - name: Run the e2e tier
+        run: mise run test -- --tags e2e --file-reporter "json:$RUNNER_TEMP/ci-tests.json"
+      - *verify-test
+
+  plugin:
+    name: Plugin tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    outputs: *verified
+    steps:
+      - *checkout
+      - *mise
+      - *flutter
+      - *doctor
+      # The foreign-owner socket case uses unshare with --map-auto. Check
+      # prerequisites on this throwaway runner before running the plugin tier.
       - name: Allow unprivileged user namespaces
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
@@ -69,10 +136,79 @@ jobs:
           grep -q "^$(id -un):" /etc/subuid || { echo "::error::no /etc/subuid range for $(id -un)"; exit 1; }
           grep -q "^$(id -un):" /etc/subgid || { echo "::error::no /etc/subgid range for $(id -un)"; exit 1; }
           unshare --user --map-root-user --map-auto -- true
+      - name: Run the plugin tier
+        run: mise run test -- --tags plugin --file-reporter "json:$RUNNER_TEMP/ci-tests.json"
+      - *verify-test
 
-      - name: Test tiers (fast, db, e2e, plugin)
-        run: mise run test:all
+  icinga2-sender:
+    name: Icinga2 sender tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    outputs: *verified
+    steps:
+      - *checkout
+      - *mise
+      - *flutter
+      - *doctor
+      - name: Run the full Icinga2 sender suite
+        working-directory: correlia_icinga2_notify
+        run: mise exec -- dart test --file-reporter "json:$RUNNER_TEMP/ci-tests.json"
+      - *verify-test
 
+  chrome:
+    name: Real Chrome demo
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    outputs: *verified
+    steps:
+      - *checkout
+      - *mise
+      - *flutter
+      - *doctor
+      - name: Allow Chrome to create its sandbox namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Enrichment demo console in Chrome
         working-directory: correlia_server
-        run: mise exec -- dart test tool/demo/test/browser_enrichment_demo_test.dart
+        run: mise exec -- dart test tool/demo/test/browser_enrichment_demo_test.dart --file-reporter "json:$RUNNER_TEMP/ci-tests.json"
+      - *verify-test
+
+  linux-verification:
+    name: Linux verification
+    needs: [check, fast, db, e2e, plugin, icinga2-sender, chrome]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every verification job to pass
+        shell: bash
+        env:
+          CHECK_RESULT: ${{ needs.check.result }}
+          CHECK_VERIFIED: ${{ needs.check.outputs.verified }}
+          FAST_RESULT: ${{ needs.fast.result }}
+          FAST_VERIFIED: ${{ needs.fast.outputs.verified }}
+          DB_RESULT: ${{ needs.db.result }}
+          DB_VERIFIED: ${{ needs.db.outputs.verified }}
+          E2E_RESULT: ${{ needs.e2e.result }}
+          E2E_VERIFIED: ${{ needs.e2e.outputs.verified }}
+          PLUGIN_RESULT: ${{ needs.plugin.result }}
+          PLUGIN_VERIFIED: ${{ needs.plugin.outputs.verified }}
+          ICINGA2_SENDER_RESULT: ${{ needs.icinga2-sender.result }}
+          ICINGA2_SENDER_VERIFIED: ${{ needs.icinga2-sender.outputs.verified }}
+          CHROME_RESULT: ${{ needs.chrome.result }}
+          CHROME_VERIFIED: ${{ needs.chrome.outputs.verified }}
+        run: |
+          failed=0
+          require_job() {
+            if [[ "$2" != success || "$3" != success ]]; then
+              echo "::error::$1: result=${2:-missing}, verified=${3:-missing}"
+              failed=1
+            fi
+          }
+          require_job check "$CHECK_RESULT" "$CHECK_VERIFIED"
+          require_job fast "$FAST_RESULT" "$FAST_VERIFIED"
+          require_job db "$DB_RESULT" "$DB_VERIFIED"
+          require_job e2e "$E2E_RESULT" "$E2E_VERIFIED"
+          require_job plugin "$PLUGIN_RESULT" "$PLUGIN_VERIFIED"
+          require_job icinga2-sender "$ICINGA2_SENDER_RESULT" "$ICINGA2_SENDER_VERIFIED"
+          require_job chrome "$CHROME_RESULT" "$CHROME_VERIFIED"
+          exit "$failed"

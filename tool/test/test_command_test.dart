@@ -195,11 +195,37 @@ void main() {
         result.ran,
         unorderedEquals([
           'fast tier case',
+          'integration-only case',
           'db tier case',
           'e2e tier case',
           'plugin tier case',
         ]),
       );
+    });
+
+    test('parallel CI selectors cover the full non-load test set', () async {
+      final all = await _tool(['--all']);
+      expect(all.exit, 0);
+
+      final fast = _CapturingLauncher();
+      expect(
+        await fast([
+          '-x',
+          'db || e2e || plugin || load',
+          '--reporter',
+          'json',
+        ], _fixture()),
+        0,
+      );
+      final selected = _ranTests(fast.stdoutText.toString()).toSet();
+      for (final tier in ['db', 'e2e', 'plugin']) {
+        final result = await _tool(['--tags', tier]);
+        expect(result.exit, 0);
+        selected.addAll(result.ran);
+      }
+      expect(selected, unorderedEquals(all.ran));
+      expect(selected, contains('integration-only case'));
+      expect(selected, isNot(contains('load tier case')));
     });
 
     test('--tags dbb exits non-zero', () async {
