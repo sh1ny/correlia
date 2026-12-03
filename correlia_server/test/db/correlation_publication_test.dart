@@ -195,6 +195,70 @@ void main() {
         },
       );
 
+      test('snapshot selectors round trip through JSONB', () async {
+        const key = 'site\u0000!^~';
+        const selector = 'labels.$key';
+        final active = await publish(
+          _config(
+            1,
+            expected: (id: null),
+            correlation: correlationSection([
+              correlationRule('fields', {
+                'kind': 'fields',
+                'fields': [selector],
+              }),
+              correlationRule('host', {'kind': 'same_host', 'field': selector}),
+              correlationRule('service', {
+                'kind': 'same_service',
+                'field': selector,
+              }),
+              correlationRule(
+                'labels',
+                {
+                  'kind': 'same_labels',
+                  'keys': [key],
+                },
+                threshold: {
+                  'count': 2,
+                  'unit': 'distinct_hosts',
+                  'host_field': selector,
+                },
+              ),
+            ]),
+          ),
+        );
+        // Stream admission reads the sources by casting the whole snapshot.
+        final rows = await session.db.unsafeQuery('''
+          SELECT source->>'id'
+          FROM ingest_active_config a JOIN ingest_config_snapshot c USING ("snapshotId")
+          CROSS JOIN LATERAL jsonb_array_elements(c."publicJson"::jsonb->'sources') source
+          WHERE a.singleton=1
+        ''');
+        expect(rows.single[0], fixtures.sourceId);
+        final stored = await repository.snapshot(active.snapshotId);
+        final rules = CorrelationDocument.parse(
+          stored['correlation'],
+          fromSnapshot: true,
+        ).rules;
+        final event = correlationEvent(labels: {key: 'actual'});
+        for (final rule in rules) {
+          expect(
+            rule.grouping.selectors.single.read(event)?.display(selector).value,
+            'actual',
+            reason: rule.id,
+          );
+        }
+        expect(rules.last.threshold.hostField!.path, selector);
+        expect(
+          rules.last.threshold.contribution(
+            event,
+            activeMember: true,
+            applied: true,
+          ),
+          isNotNull,
+        );
+      });
+
       test('invalid correlation cannot activate', () async {
         final active = await publish(_config(1));
         final valid = correlationRule('r', _labels);

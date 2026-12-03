@@ -27,6 +27,9 @@ const ruleOutcomeFailed = 'failed';
 /// The rule outcome of a rule the simulation never evaluated.
 const ruleOutcomeNotAttempted = 'not attempted';
 
+/// The rule matched, but a required dimension of its group key was absent.
+const ruleOutcomeMissingGroup = 'missing group';
+
 /// The statement that added routes are not checked for delivery eligibility.
 const simulationRouteNote =
     'Routes are hypothetical: delivery eligibility is not evaluated.';
@@ -529,7 +532,7 @@ CorrelationRulePreview _previewRule(
     CorrelationMatch() => (ruleOutcomeMatched, null, null),
     CorrelationNotMatched() => (ruleOutcomeNotMatched, null, null),
     CorrelationMissingGroup(:final selector) => (
-      'missing group',
+      ruleOutcomeMissingGroup,
       null,
       selector,
     ),

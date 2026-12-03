@@ -150,10 +150,15 @@ final class CorrelationDocument {
       } on FormatException {
         _bad(conditionField, 'matcher_encoding');
       }
-      final (grouping, groupJson) = _group(rule['group_by'], '$field.group_by');
+      final (grouping, groupJson) = _group(
+        rule['group_by'],
+        '$field.group_by',
+        fromSnapshot: fromSnapshot,
+      );
       final (threshold, thresholdJson) = _threshold(
         rule['threshold'],
         '$field.threshold',
+        fromSnapshot: fromSnapshot,
       );
       final cap = rule.containsKey('max_open_seconds')
           ? _number(rule['max_open_seconds'], '$field.max_open_seconds')
@@ -211,8 +216,9 @@ const _service = 'identity_fields.service';
 
 (CorrelationGrouping, Map<String, Object?>) _group(
   Object? input,
-  String field,
-) {
+  String field, {
+  required bool fromSnapshot,
+}) {
   final raw = _object(input, const {
     'kind',
     'fields',
@@ -222,13 +228,14 @@ const _service = 'identity_fields.service';
   }, field);
   final kind = raw['kind'];
   final (selectors, across, normalized) = switch (kind) {
-    'fields' => _explicitGroup(raw, field),
+    'fields' => _explicitGroup(raw, field, fromSnapshot: fromSnapshot),
     'same_host' => _oneGroup(
       raw,
       field,
       kind as String,
       _host,
       allowShared: false,
+      fromSnapshot: fromSnapshot,
     ),
     'same_service' => _oneGroup(
       raw,
@@ -236,8 +243,9 @@ const _service = 'identity_fields.service';
       kind as String,
       _service,
       allowShared: true,
+      fromSnapshot: fromSnapshot,
     ),
-    'same_labels' => _labelGroup(raw, field),
+    'same_labels' => _labelGroup(raw, field, fromSnapshot: fromSnapshot),
     _ => _bad('$field.kind', 'group_kind'),
   };
   return (
@@ -248,14 +256,18 @@ const _service = 'identity_fields.service';
 
 typedef _GroupConfiguration = (List<GroupSelector>, bool, Map<String, Object?>);
 
-_GroupConfiguration _explicitGroup(Map<String, Object?> raw, String field) {
+_GroupConfiguration _explicitGroup(
+  Map<String, Object?> raw,
+  String field, {
+  required bool fromSnapshot,
+}) {
   _keys(raw, const {'kind', 'fields'}, field);
   final paths = _list(raw['fields'], '$field.fields', min: 1, max: 8);
   final selectors = <GroupSelector>[];
   final names = <String>{};
   for (final (index, value) in paths.indexed) {
     final at = '$field.fields[$index]';
-    final selector = _selector(value, at);
+    final selector = _selector(_selectorText(value, at, fromSnapshot), at);
     if (!names.add(selector.path)) _bad(at, 'duplicate');
     selectors.add(selector);
   }
@@ -264,7 +276,9 @@ _GroupConfiguration _explicitGroup(Map<String, Object?> raw, String field) {
     false,
     {
       'kind': 'fields',
-      'fields': List<String>.unmodifiable(selectors.map((s) => s.path)),
+      'fields': List<String>.unmodifiable(
+        selectors.map((s) => encodeMatcherText(s.path)),
+      ),
     },
   );
 }
@@ -275,10 +289,15 @@ _GroupConfiguration _oneGroup(
   String kind,
   String fallback, {
   required bool allowShared,
+  required bool fromSnapshot,
 }) {
   _keys(raw, {'kind', 'field', if (allowShared) 'across_namespaces'}, field);
   final selector = _selector(
-    raw.containsKey('field') ? raw['field'] : fallback,
+    _selectorText(
+      raw.containsKey('field') ? raw['field'] : fallback,
+      '$field.field',
+      fromSnapshot,
+    ),
     '$field.field',
   );
   final across = allowShared && _scope(raw, field);
@@ -287,22 +306,27 @@ _GroupConfiguration _oneGroup(
     across,
     {
       'kind': kind,
-      'field': selector.path,
+      'field': encodeMatcherText(selector.path),
       if (allowShared) 'across_namespaces': across,
     },
   );
 }
 
-_GroupConfiguration _labelGroup(Map<String, Object?> raw, String field) {
+_GroupConfiguration _labelGroup(
+  Map<String, Object?> raw,
+  String field, {
+  required bool fromSnapshot,
+}) {
   _keys(raw, const {'kind', 'keys', 'across_namespaces'}, field);
   final paths = _list(raw['keys'], '$field.keys', min: 1, max: 8);
   final selectors = <(List<int>, GroupSelector)>[];
   final keys = <String>{};
   for (final (index, value) in paths.indexed) {
     final at = '$field.keys[$index]';
-    if (value is! String) _bad(at, 'selector_field');
-    if (!keys.add(value)) _bad(at, 'duplicate');
-    selectors.add((utf8.encode(value), _selector('labels.$value', at)));
+    final key = _selectorText(value, at, fromSnapshot);
+    if (!keys.add(key)) _bad(at, 'duplicate');
+    final selector = _selector('labels.$key', at);
+    selectors.add((utf8.encode(key), selector));
   }
   selectors.sort((a, b) => _compareBytes(a.$1, b.$1));
   final ordered = [for (final (_, selector) in selectors) selector];
@@ -313,7 +337,9 @@ _GroupConfiguration _labelGroup(Map<String, Object?> raw, String field) {
     {
       'kind': 'same_labels',
       'keys': List<String>.unmodifiable(
-        ordered.map((s) => s.path.substring('labels.'.length)),
+        ordered.map(
+          (s) => encodeMatcherText(s.path.substring('labels.'.length)),
+        ),
       ),
       'across_namespaces': across,
     },
@@ -338,8 +364,9 @@ bool _scope(Map<String, Object?> raw, String field) {
 
 (CorrelationThreshold, Map<String, Object?>) _threshold(
   Object? input,
-  String field,
-) {
+  String field, {
+  required bool fromSnapshot,
+}) {
   final raw = _object(input, const {'count', 'unit', 'host_field'}, field);
   final count = _number(raw['count'], '$field.count');
   final unit = raw.containsKey('unit')
@@ -355,7 +382,11 @@ bool _scope(Map<String, Object?> raw, String field) {
   }
   final host = unit == ThresholdUnit.distinctHosts
       ? _selector(
-          raw.containsKey('host_field') ? raw['host_field'] : _host,
+          _selectorText(
+            raw.containsKey('host_field') ? raw['host_field'] : _host,
+            '$field.host_field',
+            fromSnapshot,
+          ),
           '$field.host_field',
         )
       : null;
@@ -364,13 +395,24 @@ bool _scope(Map<String, Object?> raw, String field) {
     Map.unmodifiable({
       'count': count,
       'unit': unit.wire,
-      'host_field': ?host?.path,
+      if (host != null) 'host_field': encodeMatcherText(host.path),
     }),
   );
 }
 
-GroupSelector _selector(Object? raw, String field) {
+// JSONB readers cast the whole public snapshot, including the selectors.
+// Use the reversible encoding already used for matcher condition strings.
+String _selectorText(Object? raw, String field, bool fromSnapshot) {
   if (raw is! String) _bad(field, 'selector_field');
+  if (!fromSnapshot) return raw;
+  try {
+    return decodeMatcherText(raw);
+  } on FormatException {
+    _bad(field, 'matcher_encoding');
+  }
+}
+
+GroupSelector _selector(String raw, String field) {
   try {
     return GroupSelector.parse(raw);
   } on EventValidationError catch (error) {
