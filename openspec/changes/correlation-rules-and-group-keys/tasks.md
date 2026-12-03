@@ -53,8 +53,8 @@ Paths in this table are relative to `correlia_server/`.
 
 ## 1. Record incident constraints
 
-- [ ] 1.1 Record ADR 0037 and update the architecture index and group-lock description. Carry C2, C3, C4, C7, C8 and C10; verify the links and `mise exec -- openspec validate correlation-rules-and-group-keys --strict`.
-- [ ] 1.2 Verify the COR-5, D28, D30 and D37 planning updates match ADR 0037. Leave full incident acceptance and recorded replay at M3 close.
+- [x] 1.1 Record ADR 0037 and update the architecture index and group-lock description. Carry C2, C3, C4, C7, C8 and C10; verify the links and `mise exec -- openspec validate correlation-rules-and-group-keys --strict`.
+- [x] 1.2 Verify the COR-5, D28, D30 and D37 planning updates match ADR 0037. Leave full incident acceptance and recorded replay at M3 close.
 
 ## 2. Implement correlation rules and policy
 
