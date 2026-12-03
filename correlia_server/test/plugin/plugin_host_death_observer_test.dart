@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:test/test.dart';
 
 import 'support/plugin_host_death_observer.dart';
@@ -52,5 +54,26 @@ void main() {
       expect(() => requireStdinEofMarker(marker), throwsA(isA<StateError>()));
     }
     expect(requireStdinEofMarker('stdin-eof\n'), 'stdin-eof\n');
+  });
+
+  test('an expired guard still accepts an observed exit', () {
+    final budget = remainingProofWait(
+      const Duration(minutes: 2),
+      const Duration(minutes: 3),
+    );
+    expect(budget, Duration.zero);
+    requireWatchedPidfdObservation(pollIn, null, budget);
+    expect(confirms(pollIn, null), isTrue);
+  });
+
+  test('an empty pidfd poll reports an explicit hang', () {
+    expect(
+      () => requireWatchedPidfdObservation(0, snapshot('S'), Duration.zero),
+      throwsA(
+        isA<TimeoutException>()
+            .having((error) => error.duration, 'wait budget', Duration.zero)
+            .having((error) => error.message, 'reason', contains('pidfd exit')),
+      ),
+    );
   });
 }

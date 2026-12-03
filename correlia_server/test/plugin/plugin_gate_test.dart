@@ -52,7 +52,7 @@ void main() {
       stdout.writeln(jsonEncode(report.toJson()));
     },
     skip: Platform.isLinux ? false : 'Linux process receipts required',
-    timeout: const Timeout(Duration(minutes: 10)),
+    timeout: const Timeout(Duration(minutes: 15)),
   );
 
   test(
@@ -133,6 +133,6 @@ void main() {
       );
     },
     skip: Platform.isLinux ? false : 'Linux process receipts required',
-    timeout: const Timeout(Duration(minutes: 10)),
+    timeout: const Timeout(Duration(minutes: 15)),
   );
 }

@@ -26,7 +26,7 @@ Manual branch gate: the pinned Specwright 0.39.1 binary reported interface 3. It
 ### D1: One budget for proof waits
 
 - **Choice:** Give the observer one two-minute hang budget for the receipt reads and exit waits starting at the first receipt wait. Clamp the remaining budget to zero. A zero-timeout pidfd `poll` still reports whether the child has already exited. Judge it on its returned events. Raise a named hang error only if a receipt read, host exit, or pidfd wait does not complete within the armed wait. Never compare elapsed time after a wait returns. Await the native poll before closing its descriptor. Report `elapsed_ms` only as diagnostics; replace the misleading `bound_ms` evidence field with `hang_guard_ms`.
-- Give teardown a separate shared two-minute hang guard starting on entry to `finally`. It replaces the existing five-second waits for the host and decoy reaps and for the exact plugin or unreported-child pidfd polls (`correlia_server/test/plugin/support/plugin_host_death_observer.dart:397-436`). The lifecycle test's runner timeout is five minutes, above the sum of both guards with one minute for launch and teardown overhead. The two gate tests that invoke the observer use ten minutes to also cover the other three gate criteria.
+- Give each cleanup wait a fresh two-minute guard. A slow host reap must not spend the wait for a child just sent SIGKILL. This replaces the existing five-second waits for the host and decoy reaps and for the exact plugin or unreported-child pidfd polls (`correlia_server/test/plugin/support/plugin_host_death_observer.dart:397-436` at the branch base). The lifecycle test's runner timeout is ten minutes, leaving time for proof, launch and normal fixture cleanup. The two gate tests that invoke the observer use fifteen minutes to cover the rest of the gate.
 - **Rejected:** A timeout around the entire asynchronous observer without bounding native `poll`. That timeout cannot cancel an in-flight poll safely before cleanup closes the pidfd. Raising every existing wait separately also keeps multiple proof budgets.
 - **Reversal cost:** Low.
 - **Important:** no. This is test-only wait and report plumbing. It sets no product deadline.
@@ -38,7 +38,7 @@ Manual branch gate: the pinned Specwright 0.39.1 binary reported interface 3. It
 |---|---|---|---|---|---|---|
 | S1 | Watched-child exit requirement | Exact exit and EOF proof, no product elapsed-time deadline | Define and enforce a deadline after SIGKILL | Medium | yes | user |
 | S2 | Current guide | Correct the five-second statement; keep archived evidence and normal shutdown text | Leave the current guide in conflict with the spec | Low | yes | user |
-| D1 | Proof waits | Shared proof wait budget clamped to zero, separate cleanup guard, longer runner limits | Non-cancelling outer timeout or independent proof budgets | Low | no | agent |
+| D1 | Proof waits | Shared proof wait budget clamped to zero, fresh guard for each cleanup wait, longer runner limits | Non-cancelling outer timeout, independent proof budgets or shared cleanup budget | Low | no | agent |
 
 ## Assumptions
 
@@ -115,8 +115,8 @@ flowchart LR
 | Resource | Bound | At the bound | Timeout | At 10x / 100x |
 |---|---|---|---|---|
 | Proof | Two receipts, one host exit, one pidfd poll, one marker | Name the wait that hung. At zero remaining time native `poll` can still report an already-exited child. | Shared two-minute budget, clamped to zero, not an exit latency assertion | No extra samples or retries under load |
-| Fixture processes and files | One host, watched child, decoy, and private attempt directory on the normal path | Cleanup waits for owned process exit before deleting files. | Separate shared two-minute cleanup guard, clamped to zero | Each invocation uses separate identities, descriptors, and paths |
-| Runner | One lifecycle proof or one gate report | Outer runner limit leaves time for named proof and cleanup failures first. | Five minutes for host death; ten minutes for gate tests that also run host death | No retries |
+| Fixture processes and files | One host, watched child, decoy, and private attempt directory on the normal path | Cleanup waits for owned process exit before deleting files. | Separate two-minute guard for each cleanup wait | Each invocation uses separate identities, descriptors, and paths |
+| Runner | One lifecycle proof or one gate report | Outer runner limit leaves time for named proof and cleanup failures first. | Ten minutes for host death; fifteen minutes for gate tests that also run host death | No retries |
 
 ## Flow & State Gaps (FULL)
 

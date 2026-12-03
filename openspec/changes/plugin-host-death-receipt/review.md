@@ -2,62 +2,103 @@
 
 ## Metadata
 
-- **Round:** 2
-- **Prior round:** 1 (FULL design, `APPROVE_WITH_CHANGES`, six Required Changes)
-- **Reviewer:** cross-model Claude CLI via Specwright `review run`
-- **Scope of this round:** I re-checked only the six Required Changes from round 1. I did not look for new findings.
-- **Reviewed:** `openspec/changes/plugin-host-death-receipt/{proposal.md,design.md,specs/external-plugin-host/spec.md}`; `correlia_server/test/plugin/support/plugin_host_death_observer.dart:390-453`; `correlia_server/test/plugin/plugin_lifecycle_test.dart:1-53`; `correlia_server/test/plugin/plugin_gate_test.dart:18-137`; `correlia_server/test/plugin/support/plugin_gate_report.dart:161`; `correlia_server/test/plugin/fixtures/go/internal/fixture/control.go:118-130`; `docs/event-contract-tooling.md:255-281`.
-- **Scope gate:** The owner allows the correction to the live guide (S2). It does not allow production code changes or normal shutdown changes. Nothing in the revised artifacts changes production code or normal shutdown grace.
+- **Round:** 3
+- **Prior rounds:**
+  - Round 1: FULL design, `APPROVE_WITH_CHANGES`, six Required Changes.
+  - Round 2: all six re-checked and marked applied (`CHANGES_APPLIED: yes`), still `APPROVE_WITH_CHANGES`.
+- **Trigger:** KintsugiReview feedback on PR #102.
+- **Reviewer:** cross-model Claude CLI through Specwright `review run`.
+- **Scope of this round:** only the D1 revision:
+  - a fresh two-minute guard for each cleanup wait, replacing the shared teardown budget;
+  - runner limits of ten minutes for the lifecycle test and fifteen minutes for the gate tests;
+  - the new zero-budget and named pidfd hang tests.
+
+  Not re-opened: the single two-minute proof guard, the approved delta spec, and normal shutdown (C3, the 7 s assertion, bounded grace).
+- **Reviewed:**
+  - `openspec/changes/plugin-host-death-receipt/{design.md,review.md,proposal.md,tasks.md,specs/external-plugin-host/spec.md}`
+  - `correlia_server/test/plugin/support/plugin_host_death_observer.dart`
+  - `correlia_server/test/plugin/plugin_host_death_observer_test.dart`
+  - `correlia_server/test/plugin/plugin_lifecycle_test.dart`
+  - `correlia_server/test/plugin/plugin_gate_test.dart`
+  - `correlia_server/test/plugin/support/plugin_gate_report.dart:128-198`
+- **Limitation:** shell access was disabled, so I did not read the `git diff`. I judged the revision against round 2's description of the earlier text (`review.md:38-42`).
+
+## Round 2 record
+
+Round 2 found these changes applied:
+
+- **RC1:** the proof budget is clamped to zero and judged on returned poll events.
+- **RC2:** a shared two-minute teardown guard replaces the four five-second `_bound` waits.
+- **RC3:** a five-minute lifecycle limit and ten-minute limits for gate tests `:55` and `:136`.
+- **RC4:** the live guide is corrected under S2.
+- **RC5:** ADR and marker citations are fixed.
+- **RC6:** C3 is carried as a deliberate gap.
+
+## KintsugiReview feedback (PR #102)
+
+I don't have the PR comments themselves. These findings are reconstructed from `design.md:29`, `design.md:41` and `tasks.md:17`:
+
+1. **Shared cleanup budget starves the child wait.** Under one shared budget, a slow host reap could use up the time left for the pidfd wait on a child that had just been sent SIGKILL. That would report a false cleanup failure, or leave the child unconfirmed.
+2. **Runner limits too short.** Separate guards raise the worst-case teardown time, so the round-2 limits of 5 and 10 minutes no longer exceed observer guard time plus the rest of each test.
+3. **Missing boundary tests.** Nothing tested that a zero proof budget still accepts an exit that has already happened, or that a poll with no events raises a named hang error instead of a generic proof failure.
 
 ## Findings
 
-Round 1 findings and their dispositions are unchanged:
+All three feedback points are addressed. I have no Critical or Moderate findings.
 
-- **Critical 1** (a hang guard nested inside the 30 s default test timeout): addressed by Required Changes 2 and 3.
-- **Moderate 1** (an exhausted budget rejects a valid exit): addressed by Required Change 1.
-- **Moderate 2** (the cleanup bound has no name): addressed by Required Change 2.
-- **Moderate 3** (the live guide contradicts the new requirement): addressed by Required Change 4.
-- **Moderate 4** (ADR citation and missing citations): addressed by Required Change 5.
-- **Moderate 5** (the 7 s shutdown assertion is not carried as a constraint): addressed by Required Change 6.
-- **Suggestions 1–4:** optional, not re-checked. Design.md:20 now covers Suggestion 3 by declaring `openspec/specs/integration-nats/spec.md:78` out of scope.
+**Fresh guard for each cleanup wait: verified.**
+- D1 (`design.md:29`) and the Fixture row in Resource Bounds (`design.md:118`) both say "a separate two-minute guard for each cleanup wait".
+- The code matches: `_cleanupHangGuard` (`plugin_host_death_observer.dart:14`) is passed directly to each wait:
+  - host reap at `:463-467`;
+  - each unreported-child pidfd poll at `:477`;
+  - the exact-plugin pidfd poll at `:490`;
+  - decoy reap at `:501-505`.
+- No shared stopwatch carries over into `finally`, so a slow host reap can no longer use up the wait for the plugin child.
+- The proof path still uses one `_HangGuard(_proofHangGuard)` (`:304`) for both receipts, host exit and the pidfd poll (`:306`, `:351-356`). That is unchanged, as intended.
+
+**Runner limits: verified, and the arithmetic holds.**
+- Worst case for host death is 2 min of proof plus 2 min for the host reap, then one of the following, plus 2 min for the decoy reap:
+  - the plugin pidfd wait (2 min), or
+  - the unreported-child loop (2 min per child).
+
+  These two are mutually exclusive. The loop only fills when `pluginIdentity` is still null after `spawned.json` is recovered (`:422-458`), and the plugin branch requires `pluginIdentity != null` (`:485`). The fixture host spawns one child, so the worst case is about 8 min.
+- **Lifecycle test:** `plugin_lifecycle_test.dart:39` sets 10 min. That leaves about 2 min for credentials, `mktemp` and launch; the build runs in `setUpAll`.
+- **Gate tests:** `plugin_gate_test.dart:55` and `:136` set 15 min. That covers host death plus handshake, TLS, delivery, `observePluginShutdown` (`plugin_gate_report.dart:121-183`) and, at `:136`, `observeDiagnosticSocketRefusal`.
+- **Test `:82`:** it correctly stays at 2 min. With TLS failing and no plaintext, it never reaches host death (`plugin_gate_report.dart:133-135`).
+- **Docs:** the Runner row (`design.md:119`) and the Test runner row in Failure & Visibility (`design.md:111`) match.
+
+**Zero-budget test: verified.**
+- `an expired guard still accepts an observed exit` (`plugin_host_death_observer_test.dart:59-67`) checks three things:
+  - `remainingProofWait(2 min, 3 min)` returns `Duration.zero`, not a negative value (which native `poll` would treat as an unbounded wait; `:82-88`);
+  - `requireWatchedPidfdObservation` accepts `POLLIN` at that zero budget;
+  - `confirmsWatchedPluginExit` accepts it.
+- This matches D1's "clamp to zero; judge on returned events" (`design.md:28`).
+
+**Named pidfd hang test: verified.**
+- `an empty pidfd poll reports an explicit hang` (`:69-78`) asserts a `TimeoutException` whose duration is the wait budget and whose message contains `pidfd exit`. That matches `requireWatchedPidfdObservation` (`plugin_host_death_observer.dart:97-110`) and D1's "named hang error".
+- A poll with events but no `POLLIN` still goes through `confirmsWatchedPluginExit` and fails the proof with a `StateError`, as the spec's "Exit evidence does not confirm the exact child" scenario requires.
+
+**Consistency checks.**
+- **Summary row:** D1 in the summary table (`design.md:41`) now rejects a "shared cleanup budget". This agrees with the body.
+- **Risks:** "Keep teardown separate so it can still finish when the proof budget is spent" (`design.md:135`) still holds.
+- **Unchanged items:** `tasks.md:17` records the feedback round without changing the test map. The delta spec, proposal S1/S2 and C1–C3 are unchanged in substance.
+
+### Suggestions (non-blocking)
+
+1. **Record the arithmetic.** Add the worst-case sum (2 + 2 + 2 + 2 = 8 min, with the unreported-child loop costing 2 min per child) to the Runner row so the next limit change can be checked without reading the code.
+2. **Remaining unbounded awaits.** `hostProcess.stdin.close()`, `decoyDrains`, `lines.cancel()` and `stderrDone` (`plugin_host_death_observer.dart:468,506-510`) have no observer guard; the runner limit is their only backstop. This round didn't change them and it is acceptable for test code. A sentence in Failure & Visibility would make it explicit.
+3. **Zero-budget test uses no real poll.** The test exercises the pure helpers and never issues a real `poll(fd, 1, 0)` on an exited pidfd. That kernel behaviour is standard, so this is optional.
+4. **Possibly stale line ranges (outside this round's scope).** Some observer line ranges in Triage and Context (`design.md:7-12,18`) don't match the current file; for example, pidfd acquisition is now at `:326`. Only `design.md:29` says its range refers to the branch base. Either re-point the ranges or label them "at the branch base".
 
 ## Verdict
 
-VERDICT: APPROVE_WITH_CHANGES
+VERDICT: APPROVE
 
 ## Required Changes
 
-1. **Exhausted budget: applied.** D1 (design.md:28) now does all of the following:
-   - clamps the remaining budget to zero;
-   - treats a zero-timeout pidfd `poll` as a valid observation, judged on the events it returns;
-   - raises a named hang error only when a receipt read, host exit or pidfd wait does not complete within its armed wait;
-   - never compares elapsed time after a wait returns.
+None.
 
-   The Proof row in Resource Bounds (design.md:117) and the D1 summary row (design.md:41) match.
-
-2. **Cleanup guard: applied.** D1 (design.md:29) adds a separate shared two-minute teardown guard, starting when `finally` is entered. It replaces the five-second waits at `plugin_host_death_observer.dart:397-436`, a range that covers all four `_bound` uses (lines 401, 411, 424, 435). The Fixture processes row (design.md:118) names this guard instead of "retains its own safety bounds".
-
-3. **Test-timeout ordering: applied.**
-   - **Lifecycle test:** gets a five-minute runner timeout. That exceeds the 2 min proof guard plus the 2 min cleanup guard plus 1 min for launch and teardown.
-   - **Gate tests:** the tests at `plugin_gate_test.dart:55` and `:136` move to ten minutes. These are the only gate tests that reach host death, because the 2-minute test at `:82` leaves criteria 2 and 3 `notRun`.
-   - **New rows:** a Runner row in Resource Bounds (design.md:119) and a Test runner row in Failure & Visibility (design.md:111) record the risk that `tearDownAll` deletes the scratch root while processes are still alive.
-
-4. **Live guide: applied.**
-   - **Proposal:** What Changes (proposal.md:12) and S2 name `docs/event-contract-tooling.md`, and Impact (proposal.md:26) lists "the current guide to the spike".
-   - **Design:** design.md:20 cites `docs/event-contract-tooling.md:259-261`. It says the guide will describe the exact pidfd exit, the marker and a test hang guard instead of the five-second condition, and that the archived evidence link and the normal shutdown text stay as written.
-   - **Scope gate:** this correction is within what the owner allowed.
-
-5. **Citations: applied.**
-   - **ADRs line:** design.md:139 now reads "ADR 0023 (supersedes ADR 0022)".
-   - **No-deadline claim:** Context (design.md:18) cites `docs/adr/0020-plugin-architecture.md:82-86` and `docs/adr/0023-native-openssl-plugin-probe.md:50-51`.
-   - **Synced marker:** Context cites `control.go:123-129`. I checked that those lines write `stdin-eof\n` and then call `file.Sync()`.
-
-6. **C3 carried constraint: applied.** C3 (design.md:51) keeps two things outside #97: the uncooperative test's separate seven-second assertion (`plugin_lifecycle_test.dart:47-50`) and normal stop's bounded grace.
-   - **Kind:** deliberate gap.
-   - **Destination:** a comment above the uncooperative assertion in `plugin_lifecycle_test.dart`.
-   - **Owner basis:** this comes from S1 ("keep normal shutdown grace"). C3 does not repeat the words "owner-retained", but nothing is missing in substance.
-
-CHANGES_APPLIED: yes
+CHANGES_APPLIED: n/a
 
 ## Rebuttals
 

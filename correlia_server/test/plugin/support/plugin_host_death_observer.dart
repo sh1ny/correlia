@@ -73,18 +73,40 @@ final class _HangGuard {
   final Duration limit;
   final Stopwatch _clock = Stopwatch()..start();
 
-  Duration get remaining {
-    final budget = limit - _clock.elapsed;
-    return budget.isNegative ? Duration.zero : budget;
-  }
+  Duration get remaining => remainingProofWait(limit, _clock.elapsed);
 
-  Future<T> wait<T>(Future<T> event, String stage) {
-    final budget = remaining;
-    return event.timeout(
+  Future<T> wait<T>(Future<T> event, String stage) =>
+      _waitFor(event, remaining, stage);
+}
+
+/// Returns the proof wait allowance without ever returning a negative timeout.
+///
+/// Native `poll` treats a negative timeout as an unbounded wait.
+Duration remainingProofWait(Duration limit, Duration elapsed) {
+  final budget = limit - elapsed;
+  return budget.isNegative ? Duration.zero : budget;
+}
+
+Future<T> _waitFor<T>(Future<T> event, Duration budget, String stage) =>
+    event.timeout(
       budget,
       onTimeout: () => throw TimeoutException('waiting for $stage', budget),
     );
-  }
+
+/// Fails explicitly if the watched child's pidfd poll timed out.
+void requireWatchedPidfdObservation(
+  int pollEvents,
+  PluginProcessSnapshot? snapshot,
+  Duration budget, {
+  StringBuffer? diagnostics,
+}) {
+  if (pollEvents != 0) return;
+  throw TimeoutException(
+    'waiting for watched plugin pidfd exit: poll=$pollEvents '
+    'state=${snapshot?.state ?? 'absent'} identity=${snapshot?.identity}; '
+    '${diagnostics ?? ''}',
+    budget,
+  );
 }
 
 /// Checks whether the captured pidfd and final process snapshot confirm exit.
@@ -334,13 +356,12 @@ Future<PluginHostDeathObservation> observePluginHostDeath(
     final pollResult = await _waitPidfd(pidfd, pollBudget);
     final finalSnapshot = readPluginProcessSnapshot(pluginIdentity.pid);
     final state = finalSnapshot == null ? 'absent' : finalSnapshot.state;
-    if (pollResult == 0) {
-      throw TimeoutException(
-        'waiting for watched plugin pidfd exit: poll=$pollResult '
-        'state=$state identity=${finalSnapshot?.identity}; $diagnostics',
-        pollBudget,
-      );
-    }
+    requireWatchedPidfdObservation(
+      pollResult,
+      finalSnapshot,
+      pollBudget,
+      diagnostics: diagnostics,
+    );
     final decoyAfter = _isRunning(decoyIdentity);
 
     pluginExitConfirmed = confirmsWatchedPluginExit(
@@ -397,7 +418,6 @@ Future<PluginHostDeathObservation> observePluginHostDeath(
     rethrow;
   } finally {
     try {
-      final cleanupGuard = _HangGuard(_cleanupHangGuard);
       // Only after all proof observations, or a failure, may teardown signal a child.
       if (pluginIdentity == null) {
         final receipt = File('${attempt.path}/spawned.json');
@@ -440,8 +460,9 @@ Future<PluginHostDeathObservation> observePluginHostDeath(
         hostIdentity.signalIfExact(ProcessSignal.sigkill);
       }
       if (hostProcess != null) {
-        await cleanupGuard.wait(
+        await _waitFor(
           hostProcess.exitCode,
+          _cleanupHangGuard,
           'host reap during cleanup',
         );
         await hostProcess.stdin.close();
@@ -453,7 +474,7 @@ Future<PluginHostDeathObservation> observePluginHostDeath(
         final childFd = _openPidfd(identity);
         try {
           identity.signalIfExact(ProcessSignal.sigkill);
-          final cleanupPoll = await _waitPidfd(childFd, cleanupGuard.remaining);
+          final cleanupPoll = await _waitPidfd(childFd, _cleanupHangGuard);
           if (_isRunning(identity, cleanupPollEvents: cleanupPoll)) {
             throw StateError('owned child remains alive: $identity');
           }
@@ -466,7 +487,7 @@ Future<PluginHostDeathObservation> observePluginHostDeath(
           _isRunning(pluginIdentity)) {
         pidfd ??= _openPidfd(pluginIdentity);
         pluginIdentity.signalIfExact(ProcessSignal.sigkill);
-        final cleanupPoll = await _waitPidfd(pidfd, cleanupGuard.remaining);
+        final cleanupPoll = await _waitPidfd(pidfd, _cleanupHangGuard);
         if (_isRunning(pluginIdentity, cleanupPollEvents: cleanupPoll)) {
           throw StateError(
             'owned plugin remains alive after cleanup: $pluginIdentity',
@@ -477,8 +498,9 @@ Future<PluginHostDeathObservation> observePluginHostDeath(
         decoyIdentity.signalIfExact(ProcessSignal.sigkill);
       }
       if (decoyProcess != null) {
-        await cleanupGuard.wait(
+        await _waitFor(
           decoyProcess.exitCode,
+          _cleanupHangGuard,
           'decoy reap during cleanup',
         );
         await decoyProcess.stdin.close();

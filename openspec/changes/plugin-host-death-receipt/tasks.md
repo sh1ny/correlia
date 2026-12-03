@@ -14,6 +14,8 @@
 - [x] 1.1 Add the missing and invalid EOF marker regressions before changing the observer. Update the real lifecycle test to assert evidence with no elapsed threshold. Run the observer unit test and record the red result without waiting five seconds or inducing a slow runner.
 - [x] 1.2 Require the exact child exit and EOF marker before teardown (C1). Implement D1's bounded waits and diagnostic elapsed time (C2). Adjust the lifecycle and gate runner timeouts to leave time for cleanup, retain the separate uncooperative shutdown assertion (C3), and correct the current guide under S2. Verify with `plugin_host_death_observer_test.dart`, `plugin_lifecycle_test.dart`, `plugin_gate_test.dart`, Dart analysis, and OpenSpec validation.
 
+The PR feedback round adds two boundary checks in `plugin_host_death_observer_test.dart`: zero remaining proof time still accepts a readable exit, and a poll with no events fails with a named hang error. It also checks that the real-process callers still pass after giving cleanup waits separate guards.
+
 ## Workflow follow-up
 
 - Run Claude pre-ship review. The PR closes #97 and names test rules 1 and 4.

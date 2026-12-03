@@ -36,7 +36,7 @@ void main() {
       stdout.writeln(jsonEncode(observation.toJson()));
     },
     skip: Platform.isLinux ? false : 'Linux process receipts required',
-    timeout: const Timeout(Duration(minutes: 5)),
+    timeout: const Timeout(Duration(minutes: 10)),
   );
 
   test('uncooperative child is forcibly stopped and reaped', () async {
