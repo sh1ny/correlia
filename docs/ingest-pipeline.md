@@ -611,6 +611,46 @@ Icinga 2 webhook table in [Mapping](#mapping) gives the kind for each notificati
 
 A `classify` action (see above) adds the noise class hint on top of the kind; it never replaces it.
 
+### Define correlation rules
+
+The optional top-level `correlation` section in format-version-2 ingest config uses the matcher
+condition language. Every eligible rule selects a group. Higher `priority` values run first, and
+rules with the same priority run in file order. The default priority is zero.
+
+```yaml correlation-example
+correlation:
+  language: matcher
+  version: 1
+  rules:
+    - id: icinga-host
+      when: {field: observer.source_kind, op: equals, value: icinga2}
+      group_by: {kind: same_host}
+      threshold: {count: 3}
+    - id: redis-across-hosts
+      when: {field: labels.alertname, op: equals, value: RedisDown}
+      group_by: {kind: same_labels, keys: [alertname, cluster]}
+      threshold: {count: 2, unit: distinct_hosts, host_field: labels.instance}
+      max_open_seconds: 3600
+```
+
+In the first rule, `same_host` uses `identity_fields.host` and the alert namespace. `same_service`
+uses `identity_fields.service` to group across hosts. Both accept a different field with `field`.
+`same_labels` groups by the listed label keys, regardless of their order. Only `same_service` and
+`same_labels` accept `across_namespaces: true`. For an ordered tuple, use `kind: fields` with a
+`fields` list, for example `[identity_fields.host, identity_fields.service]`. Group fields can
+read `identity_fields`, `labels`, or `resource`. A missing field prevents that rule from selecting
+a group. A present empty label still contributes its value.
+
+Set a positive `threshold.count`. The default unit is `distinct_active_alerts`. `distinct_hosts`
+counts active namespace/host pairs and contributes nothing for a missing host. Its default
+`host_field` is `identity_fields.host`. `observations` counts distinct applied firing event IDs
+for one incident. `max_open_seconds`, when set, limits admission of new members by observed time.
+The cap does not move or end an active member. If omitted, the rule has no cap or quiet period.
+Correlation rules in this release can be previewed; they do not create or change incidents.
+
+A section can hold up to 32 rules with at most eight group fields per rule. Priority is a
+signed 32-bit integer. Threshold counts and cap seconds are positive signed 32-bit integers.
+
 ### Simulate rules against an event
 
 The rule simulator shows what the matcher rules would do to one event, rule by rule and condition by condition,

@@ -1,0 +1,247 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:correlia_server/event.dart';
+import 'package:correlia_server/src/correlation/correlation_document.dart';
+import 'package:correlia_server/src/correlation/correlation_evaluation.dart';
+import 'package:test/test.dart';
+import 'package:yaml/yaml.dart';
+
+import 'fixture.dart';
+
+const _host = {'kind': 'same_host'};
+const _service = {'kind': 'same_service'};
+const _fields = {
+  'kind': 'fields',
+  'fields': ['identity_fields.host', 'identity_fields.service'],
+};
+
+Future<List<CorrelationDecision>> evaluate(
+  List<Map<String, Object?>> rules,
+  CanonicalEvent event,
+) => evaluateCorrelationRules(
+  CorrelationDocument.parse(correlationSection(rules)),
+  event,
+  regexTest: (_, _) => throw StateError('unexpected regex'),
+);
+
+Future<CorrelationMatch> _match(
+  Map<String, Object?> grouping,
+  CanonicalEvent event,
+) async =>
+    (await evaluate([correlationRule('r', grouping)], event)).single
+        as CorrelationMatch;
+
+void main() {
+  test('selects all eligible rules by priority then file order', () async {
+    final got = await evaluate([
+      correlationRule('tie-one', _host),
+      correlationRule('first', _host, priority: 2),
+      correlationRule('tie-two', _service, priority: 0),
+    ], correlationEvent());
+    expect(got.every((item) => item is CorrelationMatch), isTrue);
+    expect(got.map((item) => item.rule.id), ['first', 'tie-one', 'tie-two']);
+  });
+
+  test('missing grouping does not suppress later rules', () async {
+    final got = await evaluate([
+      correlationRule('service', _service, priority: 2),
+      correlationRule('host', _host),
+    ], correlationEvent(service: null));
+    expect(got.first, isA<CorrelationMissingGroup>());
+    expect(got.last, isA<CorrelationMatch>());
+    expect(got.last.rule.id, 'host');
+  });
+
+  test('ID-1 distinguishes delimiter-bearing tuples', () async {
+    final a = (await _match(
+      _fields,
+      correlationEvent(host: 'a|service=b', service: 'c'),
+    )).key;
+    final b = (await _match(
+      _fields,
+      correlationEvent(host: 'a', service: 'b|service=c'),
+    )).key;
+    expect(
+      a.digest,
+      '32b726beb4ecc3679cca9a513f7a46d4f479877b92987dd283c22e1d1fa17a54',
+    );
+    expect(b.digest, isNot(a.digest));
+    expect(a.parts.map((part) => part.value), ['a|service=b', 'c']);
+    expect(b.parts.map((part) => part.value), ['a', 'b|service=c']);
+  });
+
+  test('reevaluating an earlier grouping keeps its key', () async {
+    final event = correlationEvent();
+    final before = (await _match(_host, event)).key.digest;
+    final after = (await _match(_fields, event)).key.digest;
+    expect(after, isNot(before));
+    expect((await _match(_host, event)).key.digest, before);
+  });
+
+  test('distinguishes digest form from inline digest text', () async {
+    final digest = IdentityComponent.fromText('a' * 1500);
+    final a = (await _match(
+      _host,
+      correlationEvent(identity: {'host': digest}),
+    )).key;
+    final b = (await _match(
+      _host,
+      correlationEvent(host: a.parts.single.value),
+    )).key;
+    expect(a.parts.single.isDigest, isTrue);
+    expect(b.parts.single.isDigest, isFalse);
+    expect(a.digest, isNot(b.digest));
+  });
+
+  test('display truncation does not truncate identity', () async {
+    const group = {
+      'kind': 'same_labels',
+      'keys': ['label'],
+    };
+    final prefix = 'x' * 256;
+    final a = (await _match(
+      group,
+      correlationEvent(labels: {'label': '${prefix}A'}),
+    )).key;
+    final b = (await _match(
+      group,
+      correlationEvent(labels: {'label': '${prefix}B'}),
+    )).key;
+    expect(a.parts.single.truncated, isTrue);
+    expect(b.parts.single.truncated, isTrue);
+    expect(a.parts.single.value, b.parts.single.value);
+    expect(a.digest, isNot(b.digest));
+  });
+
+  test('same service groups across hosts', () async {
+    final a = correlationEvent(host: 'a');
+    final b = correlationEvent(host: 'b');
+    expect(
+      (await _match(_service, a)).key.digest,
+      (await _match(_service, b)).key.digest,
+    );
+    expect(
+      (await _match(_host, a)).key.digest,
+      isNot((await _match(_host, b)).key.digest),
+    );
+  });
+
+  test('label-set keys ignore other labels and map order', () async {
+    const group = {
+      'kind': 'same_labels',
+      'keys': ['site', 'tier'],
+    };
+    final a = correlationEvent(
+      labels: {'site': 'eu', 'tier': 'db', 'other': '1'},
+    );
+    final b = correlationEvent(
+      labels: {'tier': 'db', 'other': '2', 'site': 'eu'},
+    );
+    expect(
+      (await _match(group, a)).key.digest,
+      (await _match(group, b)).key.digest,
+    );
+  });
+
+  test('host-only event reports missing service', () async {
+    final result = await evaluate([
+      correlationRule('r', _service),
+    ], correlationEvent(service: null));
+    expect(
+      (result.single as CorrelationMissingGroup).selector,
+      'identity_fields.service',
+    );
+  });
+
+  test('empty and missing labels have different outcomes', () async {
+    const group = {
+      'kind': 'same_labels',
+      'keys': ['site'],
+    };
+    final rule = [correlationRule('r', group)];
+    final have = (await evaluate(
+      rule,
+      correlationEvent(labels: {'site': ''}),
+    )).single;
+    final missing = (await evaluate(rule, correlationEvent())).single;
+    expect((have as CorrelationMatch).key.parts.single.value, '');
+    expect((missing as CorrelationMissingGroup).selector, 'labels.site');
+  });
+
+  test('helpers scope by namespace unless allowed to share', () async {
+    final a = correlationEvent(labels: {'site': 'eu'});
+    final b = correlationEvent(namespace: 'other', labels: {'site': 'eu'});
+    for (final group in [
+      _host,
+      _service,
+      {
+        'kind': 'same_labels',
+        'keys': ['site'],
+      },
+    ]) {
+      expect(
+        (await _match(group, a)).key.digest,
+        isNot((await _match(group, b)).key.digest),
+      );
+      if (group['kind'] != 'same_host') {
+        final shared = {...group, 'across_namespaces': true};
+        expect(
+          (await _match(shared, a)).key.digest,
+          (await _match(shared, b)).key.digest,
+        );
+      }
+    }
+  });
+
+  test('explicit instance label supplies host identity', () async {
+    const group = {'kind': 'same_host', 'field': 'labels.instance'};
+    final a = correlationEvent(
+      host: null,
+      service: 'redis',
+      labels: {'instance': 'x'},
+    );
+    final b = correlationEvent(
+      host: null,
+      service: 'disk',
+      labels: {'instance': 'x'},
+    );
+    expect(
+      (await _match(group, a)).key.digest,
+      (await _match(group, b)).key.digest,
+    );
+  });
+
+  test(
+    'documented YAML examples match Icinga and Alertmanager fields',
+    () async {
+      final doc = File('../docs/ingest-pipeline.md').readAsStringSync();
+      final yaml = RegExp(
+        r'```yaml correlation-example\n([\s\S]*?)\n```',
+      ).firstMatch(doc)!.group(1)!;
+      final config =
+          jsonDecode(jsonEncode(loadYaml(yaml))) as Map<String, Object?>;
+      final document = CorrelationDocument.parse(config['correlation']);
+      Future<List<CorrelationMatch>> matches(CanonicalEvent event) async =>
+          (await evaluateCorrelationRules(
+            document,
+            event,
+            regexTest: (_, _) => throw StateError('unexpected regex'),
+          )).whereType<CorrelationMatch>().toList();
+      final icinga = (await matches(correlationEvent())).single;
+      final alertmanager = (await matches(
+        correlationEvent(
+          sourceKind: 'alertmanager',
+          labels: {'alertname': 'RedisDown', 'cluster': 'one', 'instance': 'a'},
+        ),
+      )).single;
+      expect(icinga.rule.id, 'icinga-host');
+      expect(icinga.key.parts.single.value, 'host-a');
+      expect(alertmanager.rule.id, 'redis-across-hosts');
+      expect(alertmanager.key.parts.map((part) => part.value), [
+        'RedisDown',
+        'one',
+      ]);
+    },
+  );
+}

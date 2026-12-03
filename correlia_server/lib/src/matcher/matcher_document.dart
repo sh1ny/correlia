@@ -196,7 +196,7 @@ final class MatcherDocument {
         _bad('$field.id', 'identifier');
       }
       if (!ids.add(id)) _bad('$field.id', 'duplicate');
-      final conditionJson = _conditionText(
+      final conditionJson = transformMatcherConditionText(
         rule['when'],
         persisted ? decodeMatcherText : (s) => s,
       );
@@ -253,7 +253,10 @@ final class MatcherDocument {
       public.add(
         Map.unmodifiable({
           'id': id,
-          'when': _conditionText(conditionJson, encodeMatcherText),
+          'when': transformMatcherConditionText(
+            conditionJson,
+            encodeMatcherText,
+          ),
           'actions': List<Map<String, Object?>>.unmodifiable(encodedActions),
         }),
       );
@@ -448,31 +451,6 @@ Map<String, Object?> _queryTargetJson(QueryTarget target) => Map.unmodifiable({
   if (target.tenantHeader case (:final name, :final value))
     'tenant_header': Map<String, String>.unmodifiable({name: value}),
 });
-
-Object? _conditionText(
-  Object? value,
-  String Function(String) transform,
-) => switch (value) {
-  <String, Object?>{'field': final field} => Map<String, Object?>.unmodifiable({
-    for (final entry in value.entries)
-      entry.key: switch ((entry.key, entry.value)) {
-        ('value', final String text) => transform(text),
-        ('value', final List<Object?> items) => List<Object?>.unmodifiable([
-          for (final item in items) item is String ? transform(item) : item,
-        ]),
-        ('field', _) when field is String => transform(field),
-        _ => entry.value,
-      },
-  }),
-  final Map<String, Object?> map => Map<String, Object?>.unmodifiable({
-    for (final entry in map.entries)
-      entry.key: _conditionText(entry.value, transform),
-  }),
-  final List<Object?> list => List<Object?>.unmodifiable([
-    for (final item in list) _conditionText(item, transform),
-  ]),
-  _ => value,
-};
 
 /// One staged mutation or route request in a matcher rule.
 sealed class MatcherAction {

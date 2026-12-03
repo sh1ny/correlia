@@ -455,6 +455,8 @@ final class _Field {
   final String? Function(CanonicalEvent, String?) fromEvent;
   final String? key;
 
+  // Group selectors have their own catalog. Extending it must not change
+  // this catalog or its stored-event SQL projection.
   static _Field parse(String name) {
     final field = _fields[name];
     if (field != null) return field;
@@ -545,6 +547,32 @@ final _fields = <String, _Field>{
         ('observer.version', _Type.text, (e) => e.observer.version),
       ])
     path: _Field(path, type, (event, _) => read(event)),
+};
+
+/// Transforms condition paths and operands during snapshot encoding or decoding.
+Object? transformMatcherConditionText(
+  Object? value,
+  String Function(String) transform,
+) => switch (value) {
+  <String, Object?>{'field': final field} => Map<String, Object?>.unmodifiable({
+    for (final entry in value.entries)
+      entry.key: switch ((entry.key, entry.value)) {
+        ('value', final String text) => transform(text),
+        ('value', final List<Object?> items) => List<Object?>.unmodifiable([
+          for (final item in items) item is String ? transform(item) : item,
+        ]),
+        ('field', _) when field is String => transform(field),
+        _ => entry.value,
+      },
+  }),
+  final Map<String, Object?> map => Map<String, Object?>.unmodifiable({
+    for (final entry in map.entries)
+      entry.key: transformMatcherConditionText(entry.value, transform),
+  }),
+  final List<Object?> list => List<Object?>.unmodifiable([
+    for (final item in list) transformMatcherConditionText(item, transform),
+  ]),
+  _ => value,
 };
 
 final _v4 = RegExp(r'^(?:0|[1-9][0-9]{0,2})(?:\.(?:0|[1-9][0-9]{0,2})){3}$');

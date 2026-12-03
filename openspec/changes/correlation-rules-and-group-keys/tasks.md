@@ -11,30 +11,30 @@ Paths in this table are relative to `correlia_server/`.
 | Publish correlation rules with the ingest configuration | Exact restart with no rules | `test/unit/ingest/bootstrap_test.dart` | empty correlation preserves existing snapshot bytes | red |
 | Publish correlation rules with the ingest configuration | Explicit defaults canonicalize | `test/db/correlation_publication_test.dart` | explicit defaults and label order preserve snapshot identity | red |
 | Publish correlation rules with the ingest configuration | Invalid rule blocks publication | `test/db/correlation_publication_test.dart` | invalid correlation cannot activate | red |
-| Select every eligible rule in priority order | Overlapping rules with a priority tie | `test/unit/correlation/rules_test.dart` | selects all eligible rules by priority then file order | red |
-| Select every eligible rule in priority order | Higher-priority rule cannot produce a group | `test/unit/correlation/rules_test.dart` | missing grouping does not suppress later rules | red |
-| Hash a structured group key | ID-1 delimiter-bearing tuples | `test/unit/correlation/rules_test.dart` | ID-1 distinguishes delimiter-bearing tuples | red |
-| Hash a structured group key | A group-by edit changes the computed key | `test/unit/correlation/rules_test.dart` | reevaluating an earlier grouping keeps its key | red |
-| Hash a structured group key | An identity component is stored as a digest | `test/unit/correlation/rules_test.dart` | distinguishes digest form from inline digest text | red |
-| Hash a structured group key | Long values share the same visible prefix | `test/unit/correlation/rules_test.dart` | display truncation does not truncate identity | red |
-| Group without topology data | Same service across two hosts | `test/unit/correlation/rules_test.dart` | same service groups across hosts | red |
-| Group without topology data | Group by a selected label set | `test/unit/correlation/rules_test.dart` | label-set keys ignore other labels and map order | red |
-| Group without topology data | Missing host or service | `test/unit/correlation/rules_test.dart` | host-only event reports missing service | red |
-| Group without topology data | A present empty label is not missing | `test/unit/correlation/rules_test.dart` | empty and missing labels have different outcomes | red |
-| Group without topology data | Separate namespaces unless explicitly shared for grouping | `test/unit/correlation/rules_test.dart` | helpers scope by namespace unless allowed to share | red |
-| Group without topology data | An explicit selector supplies a host value | `test/unit/correlation/rules_test.dart` | explicit instance label supplies host identity | red |
-| Count threshold contributions per rule | An active alert updates without adding a member | `test/unit/correlation/policy_test.dart` | stable fingerprint and distinct applied event IDs | red |
-| Count threshold contributions per rule | Hosts are distinct by namespace and unknown hosts add zero | `test/unit/correlation/policy_test.dart` | distinct hosts are scoped by namespace and missing adds none | red |
-| Count threshold contributions per rule | Recovery, stale event and duplicate cannot inflate the count | `test/unit/correlation/policy_test.dart` | no new contribution for recovery stale or duplicate | red |
-| Count threshold contributions per rule | Crossing at, above, and while already over the threshold | `test/unit/correlation/policy_test.dart` | crossing requires rising from below threshold | red |
-| Count threshold contributions per rule | The count drops below and recrosses | `test/unit/correlation/policy_test.dart` | a later increase can recross | red |
+| Select every eligible rule in priority order | Overlapping rules with a priority tie | `test/unit/correlation/rules_test.dart` | selects all eligible rules by priority then file order | green |
+| Select every eligible rule in priority order | Higher-priority rule cannot produce a group | `test/unit/correlation/rules_test.dart` | missing grouping does not suppress later rules | green |
+| Hash a structured group key | ID-1 delimiter-bearing tuples | `test/unit/correlation/rules_test.dart` | ID-1 distinguishes delimiter-bearing tuples | green |
+| Hash a structured group key | A group-by edit changes the computed key | `test/unit/correlation/rules_test.dart` | reevaluating an earlier grouping keeps its key | green |
+| Hash a structured group key | An identity component is stored as a digest | `test/unit/correlation/rules_test.dart` | distinguishes digest form from inline digest text | green |
+| Hash a structured group key | Long values share the same visible prefix | `test/unit/correlation/rules_test.dart` | display truncation does not truncate identity | green |
+| Group without topology data | Same service across two hosts | `test/unit/correlation/rules_test.dart` | same service groups across hosts | green |
+| Group without topology data | Group by a selected label set | `test/unit/correlation/rules_test.dart` | label-set keys ignore other labels and map order | green |
+| Group without topology data | Missing host or service | `test/unit/correlation/rules_test.dart` | host-only event reports missing service | green |
+| Group without topology data | A present empty label is not missing | `test/unit/correlation/rules_test.dart` | empty and missing labels have different outcomes | green |
+| Group without topology data | Separate namespaces unless explicitly shared for grouping | `test/unit/correlation/rules_test.dart` | helpers scope by namespace unless allowed to share | green |
+| Group without topology data | An explicit selector supplies a host value | `test/unit/correlation/rules_test.dart` | explicit instance label supplies host identity | green |
+| Count threshold contributions per rule | An active alert updates without adding a member | `test/unit/correlation/policy_test.dart` | stable fingerprint and distinct applied event IDs | green |
+| Count threshold contributions per rule | Hosts are distinct by namespace and unknown hosts add zero | `test/unit/correlation/policy_test.dart` | distinct hosts are scoped by namespace and missing adds none | green |
+| Count threshold contributions per rule | Recovery, stale event and duplicate cannot inflate the count | `test/unit/correlation/policy_test.dart` | no new contribution for recovery stale or duplicate | green |
+| Count threshold contributions per rule | Crossing at, above, and while already over the threshold | `test/unit/correlation/policy_test.dart` | crossing requires rising from below threshold | green |
+| Count threshold contributions per rule | The count drops below and recrosses | `test/unit/correlation/policy_test.dart` | a later increase can recross | green |
 | Fence configuration publishers that do not understand correlation rules | An older publisher attempts to erase correlation rules | `test/db/correlation_publication_test.dart` | publisher version three cannot remove correlation | red |
 | Fence configuration publishers that do not understand correlation rules | The current publisher changes the configuration | `test/db/correlation_publication_test.dart` | publishes and restores while retaining an old raw pin | red |
-| An optional cap limits admission of new members | COR-5 uncapped policy keeps admitting | `test/unit/correlation/policy_test.dart` | uncapped admission is independent of observed age | red |
-| An optional cap limits admission of new members | COR-5 cap boundary and active-member exemption | `test/unit/correlation/policy_test.dart` | cap expires at the nanosecond boundary only for new members | red |
-| An optional cap limits admission of new members | Only observed time is an input | `test/unit/correlation/policy_test.dart` | observed time controls admission | red |
-| An optional cap limits admission of new members | Invalid cap | `test/unit/correlation/policy_test.dart` | rejects invalid caps with their field path | red |
-| Evaluate policy from the supplied rule version | Two versions of one rule give their own admission answers | `test/unit/correlation/policy_test.dart` | same rule ID uses each supplied admission policy | red |
+| An optional cap limits admission of new members | COR-5 uncapped policy keeps admitting | `test/unit/correlation/policy_test.dart` | uncapped admission is independent of observed age | green |
+| An optional cap limits admission of new members | COR-5 cap boundary and active-member exemption | `test/unit/correlation/policy_test.dart` | cap expires at the nanosecond boundary only for new members | green |
+| An optional cap limits admission of new members | Only observed time is an input | `test/unit/correlation/policy_test.dart` | observed time controls admission | green |
+| An optional cap limits admission of new members | Invalid cap | `test/unit/correlation/policy_test.dart` | rejects invalid caps with their field path | green |
+| Evaluate policy from the supplied rule version | Two versions of one rule give their own admission answers | `test/unit/correlation/policy_test.dart` | same rule ID uses each supplied admission policy | green |
 | Evaluate policy from the supplied rule version | An edited or removed rule's earlier version still answers | `test/db/correlation_publication_test.dart` | earlier policy crosses after rule replacement or removal | red |
 | Preview correlation on the simulated final event | An enrichment changes the correlation decision | `test/unit/simulator/correlation_simulation_test.dart` | group reads simulated matcher output | red |
 | Preview correlation on the simulated final event | Stored event was enriched under a different snapshot | `test/db/rule_simulator_rpc_test.dart` | active preview groups current enrichment and preserves stored evidence | red |
@@ -58,9 +58,9 @@ Paths in this table are relative to `correlia_server/`.
 
 ## 2. Implement correlation rules and policy
 
-- [ ] 2.1 Write and observe red for `test/unit/correlation/rules_test.dart` and `policy_test.dart`. Cover ID-1, helper and priority behavior, the counting policy and all observed-time boundaries. Include a group-key golden vector and rejection of an integer cap above 2147483647.
-- [ ] 2.2 Implement the typed document, separate selector catalog, structured digest and selection, cap and contribution policies. Carry C1 and C9. Prove the new unit tests pass; rerun the matcher condition tests if extracting shared code.
-- [ ] 2.3 Document rule syntax, bounds, selector examples for Icinga2 and Alertmanager, and the difference between contribution and state. Run the exact config examples in the rule tests.
+- [x] 2.1 Write and observe red for `test/unit/correlation/rules_test.dart` and `policy_test.dart`. Cover ID-1, helper and priority behavior, the counting policy and all observed-time boundaries. Include a group-key golden vector and rejection of an integer cap above 2147483647.
+- [x] 2.2 Implement the typed document, separate selector catalog, structured digest and selection, cap and contribution policies. Carry C1 and C9. Prove the new unit tests pass; rerun the matcher condition tests if extracting shared code.
+- [x] 2.3 Document rule syntax, bounds, selector examples for Icinga2 and Alertmanager, and the difference between contribution and state. Run the exact config examples in the rule tests.
 
 ## 3. Publish and fence snapshots
 
