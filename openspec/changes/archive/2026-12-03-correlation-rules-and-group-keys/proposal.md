@@ -51,4 +51,4 @@ Correlia adds correlation rule configuration and a read-only preview. Incident c
 
 ### Added
 
-- Configure ordered rule matches, structured group keys, per-rule thresholds, and an optional maximum age for admitting new incident members. Preview the decisions by opting in to correlation in the existing rule simulator.
+- Configure ordered rule matches, structured group keys, per-rule thresholds, and an optional maximum age for admitting new incident members. Preview the decisions by opting in to correlation in the existing rule simulator. ([#103](https://github.com/sh1ny/correlia/pull/103))
