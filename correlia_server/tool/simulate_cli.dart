@@ -28,6 +28,8 @@ typedef SimulateCall =
       String? observedAt,
       String? disposition,
       String? draftMatcher,
+      bool? includeCorrelation,
+      String? draftCorrelation,
     });
 
 ArgParser _parser() => ArgParser()
@@ -43,6 +45,15 @@ ArgParser _parser() => ArgParser()
     help: 'Disposition of the stored event, when it has one.',
   )
   ..addOption('draft', help: 'File with a draft matcher section as JSON.')
+  ..addFlag(
+    'correlation',
+    negatable: false,
+    help: 'Preview the active correlation rules.',
+  )
+  ..addOption(
+    'draft-correlation',
+    help: 'Preview a correlation section from a JSON file.',
+  )
   ..addOption('server', defaultsTo: defaultServer, help: 'Server URL.')
   ..addFlag('json', negatable: false, help: 'Print the result as JSON.')
   ..addFlag('help', abbr: 'h', negatable: false, help: 'Show this usage.');
@@ -65,7 +76,7 @@ String serverOption(List<String> args) {
 /// envelope bound. A larger file fails locally with `too_large`.
 const eventFileLimit = 262144;
 
-/// The most bytes of a `--draft` file the CLI sends: the server's draft bound.
+/// The most bytes the CLI sends for each draft file: the server's draft bound.
 const draftFileLimit = 64 * 1024;
 
 /// Reads at most [maxBytes] plus one byte of [path], so a file over a limit is
@@ -109,7 +120,7 @@ bool isServerUrl(String server) => switch (Uri.tryParse(server)) {
 /// Reads the pasted event and draft files through [readFile] (default: the
 /// file system), at most their limit plus one byte each; a file over
 /// [eventFileLimit] or [draftFileLimit] fails locally with `too_large` on
-/// `eventJson` or `draftMatcher`, as the server would. It then calls
+/// `eventJson`, `draftMatcher` or `draftCorrelation`, as the server would. It then calls
 /// [simulate], and writes the trace to [out] or, with
 /// `--json`, the result document. Errors go to [err]: `error: <code>` and
 /// `field: <field>`, exit [simulationFailedExit]; a usage error prints the
@@ -171,6 +182,7 @@ Future<int> runSimulate(
   final draftFile = results.option('draft');
   final String? eventJson;
   final String? draft;
+  final String? draftCorrelation;
   String? tooLarge;
   String? load(String? path, String field, int limit) {
     if (path == null || tooLarge != null) return null;
@@ -189,6 +201,11 @@ Future<int> runSimulate(
   try {
     eventJson = load(eventFile, 'eventJson', eventFileLimit);
     draft = load(draftFile, 'draftMatcher', draftFileLimit);
+    draftCorrelation = load(
+      results.option('draft-correlation'),
+      'draftCorrelation',
+      draftFileLimit,
+    );
   } on FileSystemException catch (e) {
     return usage('Cannot read ${e.path ?? 'a file'}: ${e.message}');
   }
@@ -207,6 +224,8 @@ Future<int> runSimulate(
       observedAt: observedAt,
       disposition: results.option('disposition'),
       draftMatcher: draft,
+      includeCorrelation: results.flag('correlation') ? true : null,
+      draftCorrelation: draftCorrelation,
     );
   } on Exception catch (e) {
     _EscapingSink(err).writeln('error: the simulate call failed: $e');
@@ -247,29 +266,17 @@ void writeTrace(RuleSimulationResult result, StringSink sink) {
     _ => '',
   };
   out.writeln('rules: ${result.ruleSource}$snapshot');
-  if (result.noRulesActive) out.writeln('no rules are active');
+  if (result.noRulesActive) {
+    out.writeln(
+      result.correlation == null
+          ? 'no rules are active'
+          : 'no matcher rules are active',
+    );
+  }
   for (final rule in result.trace) {
     final code = rule.failureCode == null ? '' : ' (${rule.failureCode})';
     out.writeln('rule ${rule.ruleId}: ${rule.outcome}$code');
-    final depths = <int>[];
-    for (final condition in rule.conditions) {
-      final depth = switch (condition.parentIndex) {
-        final parent? when parent >= 0 && parent < depths.length =>
-          depths[parent] + 1,
-        _ => 0,
-      };
-      depths.add(depth);
-      final subject = switch ((condition.field, condition.op)) {
-        (null, null) => condition.kind,
-        (final field, final op) => [?field, ?op].join(' '),
-      };
-      final reason = condition.failureCode == null
-          ? ''
-          : ' (${condition.failureCode})';
-      out.writeln(
-        '  ${'  ' * (depth + 1)}$subject: ${condition.outcome}$reason',
-      );
-    }
+    _writeConditions(out, rule.conditions);
     for (final action in rule.actions) {
       final applied = action.applied ? 'applied' : 'not applied';
       out.writeln(
@@ -336,6 +343,73 @@ void writeTrace(RuleSimulationResult result, StringSink sink) {
   }
   if (result.storedBudgetNote case final note?) {
     out.writeln('stored budget note: $note');
+  }
+  if (result.correlation case final preview?) _writeCorrelation(out, preview);
+}
+
+void _writeCorrelation(_EscapingSink out, CorrelationPreview preview) {
+  out.writeln('correlation: ${preview.source}');
+  if (preview.rules.isEmpty) out.writeln('no correlation rules to preview');
+  if (preview.stopReason case final reason?) {
+    out.writeln('correlation stopped: $reason');
+  }
+  for (final rule in preview.rules) {
+    final code = rule.failureCode == null ? '' : ' (${rule.failureCode})';
+    out.writeln(
+      'correlation rule ${rule.ruleId} (priority ${rule.priority}): ${rule.outcome}$code',
+    );
+    _writeConditions(out, rule.conditions);
+    if (rule.missingSelector case final missing?) {
+      out.writeln('  missing group field: $missing');
+    }
+    if (rule.groupDigest case final digest?) {
+      out.writeln(
+        '  group: $digest (${rule.groupNamespace ?? 'across namespaces'})',
+      );
+      for (final part in rule.parts) {
+        out.writeln('    ${part.selector} = ${_partValue(part)}');
+      }
+    }
+    out.writeln('  threshold: ${rule.thresholdCount} ${rule.thresholdUnit}');
+    if (rule.thresholdHostField case final field?) {
+      final host = rule.thresholdHost;
+      out.writeln(
+        host == null
+            ? '  threshold host field: $field'
+            : '  threshold host: $field = ${_partValue(host)} (${rule.thresholdHostNamespace})',
+      );
+    }
+    if (rule.thresholdNote case final note?) out.writeln('  $note');
+    if (rule.maxOpenSeconds case final seconds?) {
+      out.writeln('  new-member cap: ${seconds}s from opening');
+    }
+  }
+  out.writeln('correlation note: ${preview.note}');
+}
+
+String _partValue(CorrelationGroupPartPreview part) =>
+    '${part.value}${part.isDigest ? ' (digest)' : ''}'
+    '${part.truncated ? ' (truncated)' : ''}';
+
+void _writeConditions(_EscapingSink out, List<ConditionTrace> conditions) {
+  final depths = <int>[];
+  for (final condition in conditions) {
+    final depth = switch (condition.parentIndex) {
+      final parent? when parent >= 0 && parent < depths.length =>
+        depths[parent] + 1,
+      _ => 0,
+    };
+    depths.add(depth);
+    final subject = switch ((condition.field, condition.op)) {
+      (null, null) => condition.kind,
+      (final field, final op) => [?field, ?op].join(' '),
+    };
+    final reason = condition.failureCode == null
+        ? ''
+        : ' (${condition.failureCode})';
+    out.writeln(
+      '  ${'  ' * (depth + 1)}$subject: ${condition.outcome}$reason',
+    );
   }
 }
 

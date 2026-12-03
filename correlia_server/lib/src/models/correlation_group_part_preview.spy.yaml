@@ -1,0 +1,6 @@
+class: CorrelationGroupPartPreview
+fields:
+  selector: String
+  value: String
+  truncated: bool, default=false
+  isDigest: bool, default=false

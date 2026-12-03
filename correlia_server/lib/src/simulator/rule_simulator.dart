@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:serverpod/serverpod.dart';
 
+import '../correlation/correlation_document.dart';
 import '../event/canonical_event.dart';
 import '../generated/protocol.dart' hide ConditionTrace;
 import '../ingest/config_repository.dart';
@@ -12,8 +13,7 @@ import 'rule_simulation.dart';
 import 'simulation_input.dart';
 import 'stored_event_lookup.dart';
 
-/// The most bytes of draft matcher text a request may carry, as for the ingest
-/// configuration file.
+/// The most bytes of one draft section, as for the ingest configuration file.
 const simulationDraftLimit = 64 * 1024;
 
 /// The error code of a draft that is not JSON.
@@ -57,6 +57,9 @@ final class RuleSimulator {
   /// as JSON text. An input or lookup failure is a [SimulationError] in the
   /// result. A database failure, such as a failed transaction or query, is
   /// thrown, and the endpoint returns it as an RPC error.
+  ///
+  /// [includeCorrelation] previews the published correlation section.
+  /// [draftCorrelation] supplies a replacement section as JSON and opts in.
   Future<RuleSimulationResult> simulate(
     Session session, {
     String? eventJson,
@@ -64,6 +67,8 @@ final class RuleSimulator {
     String? observedAt,
     String? disposition,
     String? draftMatcher,
+    bool? includeCorrelation,
+    String? draftCorrelation,
   }) async {
     final source = draftMatcher == null
         ? SimulationRuleSource.active
@@ -83,6 +88,28 @@ final class RuleSimulator {
       case AcceptedSimulationInput(request: final accepted):
         request = accepted;
     }
+    CorrelationDocument? correlationDraft;
+    if (draftCorrelation != null) {
+      if (utf8.encode(draftCorrelation).length > simulationDraftLimit) {
+        return failure(
+          SimulationError(code: simulationTooLarge, field: 'draftCorrelation'),
+        );
+      }
+      try {
+        correlationDraft = CorrelationDocument.parse(
+          jsonDecode(draftCorrelation),
+        );
+      } on FormatException {
+        return failure(
+          SimulationError(
+            code: simulationInvalidJson,
+            field: 'draftCorrelation',
+          ),
+        );
+      } on CorrelationDocumentError catch (error) {
+        return failure(SimulationError(code: error.code, field: error.field));
+      }
+    }
     final Object? draftJson;
     if (draftMatcher == null) {
       draftJson = null;
@@ -101,18 +128,32 @@ final class RuleSimulator {
       }
     }
     final loaded = await session.db.transaction(
-      (tx) => _load(session, tx, request, draftMatcher != null, draftJson),
+      (tx) => _load(
+        session,
+        tx,
+        request,
+        draftMatcher != null,
+        draftJson,
+        includeCorrelation == true,
+        correlationDraft,
+      ),
       settings: const TransactionSettings(
         isolationLevel: IsolationLevel.repeatableRead,
       ),
     );
     return switch (loaded) {
       _Failed(:final error) => failure(error),
-      _Loaded(:final event, :final document, :final context) =>
+      _Loaded(
+        :final event,
+        :final document,
+        :final context,
+        :final correlation,
+      ) =>
         simulateWithFreshBudgets(
           event: event,
           document: document,
           context: context,
+          correlation: correlation,
           worker: regexWorker,
           elapsed: elapsed,
           optionalBudget: optionalBudget,
@@ -128,6 +169,8 @@ final class RuleSimulator {
     SimulationRequest request,
     bool hasDraft,
     Object? draftJson,
+    bool includeCorrelation,
+    CorrelationDocument? correlationDraft,
   ) async {
     await session.db.unsafeSimpleExecute(
       'SET TRANSACTION READ ONLY',
@@ -196,6 +239,27 @@ final class RuleSimulator {
     } on MatcherDocumentError catch (error) {
       return _Failed(simulationErrorFromDocument(error));
     }
+    SimulationCorrelation? correlation;
+    if (correlationDraft != null) {
+      correlation = (
+        source: SimulationRuleSource.draft,
+        document: correlationDraft,
+      );
+    } else if (includeCorrelation) {
+      try {
+        correlation = (
+          source: SimulationRuleSource.active,
+          document: snapshot?.containsKey('correlation') ?? false
+              ? CorrelationDocument.parse(
+                  snapshot!['correlation'],
+                  fromSnapshot: true,
+                )
+              : CorrelationDocument.empty,
+        );
+      } on CorrelationDocumentError catch (error) {
+        return _Failed(SimulationError(code: error.code, field: error.field));
+      }
+    }
     final sources =
         (snapshot?['sources'] as List<Object?>? ?? const <Object?>[])
             .cast<Map<String, Object?>>();
@@ -219,6 +283,7 @@ final class RuleSimulator {
         sourceAbsent: source == null,
         stored: stored,
       ),
+      correlation,
     );
   }
 }
@@ -233,8 +298,9 @@ final class _Failed extends _Load {
 }
 
 final class _Loaded extends _Load {
-  const _Loaded(this.event, this.document, this.context);
+  const _Loaded(this.event, this.document, this.context, this.correlation);
   final CanonicalEvent event;
   final MatcherDocument document;
   final SimulationContext context;
+  final SimulationCorrelation? correlation;
 }

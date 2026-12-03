@@ -19,6 +19,9 @@ import 'alert_snapshot.dart' as _iz3t21fy;
 import 'alert_view.dart' as _i897ft9c;
 import 'condition_trace.dart' as _i0ehnxud;
 import 'console_access_denied_exception.dart' as _i25sduw2;
+import 'correlation_group_part_preview.dart' as _i56gwpgu;
+import 'correlation_preview.dart' as _i0wpsa5t;
+import 'correlation_rule_preview.dart' as _iexlqsx2;
 import 'delivery_attempt.dart' as _ihd6gt0n;
 import 'feed_entry.dart' as _iywqxrq6;
 import 'feed_page.dart' as _ijrqdfur;
@@ -68,6 +71,9 @@ export 'alert_snapshot.dart';
 export 'alert_view.dart';
 export 'condition_trace.dart';
 export 'console_access_denied_exception.dart';
+export 'correlation_group_part_preview.dart';
+export 'correlation_preview.dart';
+export 'correlation_rule_preview.dart';
 export 'delivery_attempt.dart';
 export 'feed_entry.dart';
 export 'feed_page.dart';
@@ -131,6 +137,9 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_i897ft9c.AlertView>,
           _is.getType<_i0ehnxud.ConditionTrace>,
           _is.getType<_i25sduw2.ConsoleAccessDeniedException>,
+          _is.getType<_i56gwpgu.CorrelationGroupPartPreview>,
+          _is.getType<_i0wpsa5t.CorrelationPreview>,
+          _is.getType<_iexlqsx2.CorrelationRulePreview>,
           _is.getType<_ihd6gt0n.DeliveryAttempt>,
           _is.getType<_iywqxrq6.FeedEntry>,
           _is.getType<_ijrqdfur.FeedPage>,
@@ -180,6 +189,9 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_i897ft9c.AlertView?>,
           _is.getType<_i0ehnxud.ConditionTrace?>,
           _is.getType<_i25sduw2.ConsoleAccessDeniedException?>,
+          _is.getType<_i56gwpgu.CorrelationGroupPartPreview?>,
+          _is.getType<_i0wpsa5t.CorrelationPreview?>,
+          _is.getType<_iexlqsx2.CorrelationRulePreview?>,
           _is.getType<_ihd6gt0n.DeliveryAttempt?>,
           _is.getType<_iywqxrq6.FeedEntry?>,
           _is.getType<_ijrqdfur.FeedPage?>,
@@ -224,6 +236,9 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_iy99nx4o.StoredEnrichmentError?>,
           _is.getType<_ix76ovok.TransportKey?>,
           _is.getType<List<_i897ft9c.AlertView>>,
+          _is.getType<List<_iexlqsx2.CorrelationRulePreview>>,
+          _is.getType<List<_i0ehnxud.ConditionTrace>>,
+          _is.getType<List<_i56gwpgu.CorrelationGroupPartPreview>>,
           _is.getType<List<_iywqxrq6.FeedEntry>>,
           _is.getType<Map<String, int>>,
           _is.getType<List<_i20s3xik.MappingPreviewEvent>>,
@@ -239,7 +254,6 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<List<_i3ntsck3.SimulatedLabel>?>,
           _is.getType<List<_iy99nx4o.StoredEnrichmentError>>,
           _is.getType<List<_iy99nx4o.StoredEnrichmentError>?>,
-          _is.getType<List<_i0ehnxud.ConditionTrace>>,
           _is.getType<List<_ikn0wxo5.ActionTrace>>,
         ],
         modules: const [_isp.Protocol.new],
@@ -250,6 +264,9 @@ class Protocol extends _is.DatabaseSerializationManager
           'AlertView',
           'ConditionTrace',
           'ConsoleAccessDeniedException',
+          'CorrelationGroupPartPreview',
+          'CorrelationPreview',
+          'CorrelationRulePreview',
           'DeliveryAttempt',
           'FeedEntry',
           'FeedPage',
@@ -1637,6 +1654,15 @@ class Protocol extends _is.DatabaseSerializationManager
     if (t == _i25sduw2.ConsoleAccessDeniedException) {
       return _i25sduw2.ConsoleAccessDeniedException.fromJson(data) as T;
     }
+    if (t == _i56gwpgu.CorrelationGroupPartPreview) {
+      return _i56gwpgu.CorrelationGroupPartPreview.fromJson(data) as T;
+    }
+    if (t == _i0wpsa5t.CorrelationPreview) {
+      return _i0wpsa5t.CorrelationPreview.fromJson(data) as T;
+    }
+    if (t == _iexlqsx2.CorrelationRulePreview) {
+      return _iexlqsx2.CorrelationRulePreview.fromJson(data) as T;
+    }
     if (t == _ihd6gt0n.DeliveryAttempt) {
       return _ihd6gt0n.DeliveryAttempt.fromJson(data) as T;
     }
@@ -1786,6 +1812,22 @@ class Protocol extends _is.DatabaseSerializationManager
     if (t == _is.getType<_i25sduw2.ConsoleAccessDeniedException?>()) {
       return (data != null
               ? _i25sduw2.ConsoleAccessDeniedException.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _is.getType<_i56gwpgu.CorrelationGroupPartPreview?>()) {
+      return (data != null
+              ? _i56gwpgu.CorrelationGroupPartPreview.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _is.getType<_i0wpsa5t.CorrelationPreview?>()) {
+      return (data != null ? _i0wpsa5t.CorrelationPreview.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_iexlqsx2.CorrelationRulePreview?>()) {
+      return (data != null
+              ? _iexlqsx2.CorrelationRulePreview.fromJson(data)
               : null)
           as T;
     }
@@ -1999,6 +2041,24 @@ class Protocol extends _is.DatabaseSerializationManager
               .toList()
           as T;
     }
+    if (t == List<_iexlqsx2.CorrelationRulePreview>) {
+      return (data as List)
+              .map((e) => deserialize<_iexlqsx2.CorrelationRulePreview>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_i0ehnxud.ConditionTrace>) {
+      return (data as List)
+              .map((e) => deserialize<_i0ehnxud.ConditionTrace>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_i56gwpgu.CorrelationGroupPartPreview>) {
+      return (data as List)
+              .map((e) => deserialize<_i56gwpgu.CorrelationGroupPartPreview>(e))
+              .toList()
+          as T;
+    }
     if (t == List<_iywqxrq6.FeedEntry>) {
       return (data as List)
               .map((e) => deserialize<_iywqxrq6.FeedEntry>(e))
@@ -2090,12 +2150,6 @@ class Protocol extends _is.DatabaseSerializationManager
               : null)
           as T;
     }
-    if (t == List<_i0ehnxud.ConditionTrace>) {
-      return (data as List)
-              .map((e) => deserialize<_i0ehnxud.ConditionTrace>(e))
-              .toList()
-          as T;
-    }
     if (t == List<_ikn0wxo5.ActionTrace>) {
       return (data as List)
               .map((e) => deserialize<_ikn0wxo5.ActionTrace>(e))
@@ -2123,6 +2177,9 @@ class Protocol extends _is.DatabaseSerializationManager
       _i897ft9c.AlertView => 'AlertView',
       _i0ehnxud.ConditionTrace => 'ConditionTrace',
       _i25sduw2.ConsoleAccessDeniedException => 'ConsoleAccessDeniedException',
+      _i56gwpgu.CorrelationGroupPartPreview => 'CorrelationGroupPartPreview',
+      _i0wpsa5t.CorrelationPreview => 'CorrelationPreview',
+      _iexlqsx2.CorrelationRulePreview => 'CorrelationRulePreview',
       _ihd6gt0n.DeliveryAttempt => 'DeliveryAttempt',
       _iywqxrq6.FeedEntry => 'FeedEntry',
       _ijrqdfur.FeedPage => 'FeedPage',
@@ -2193,6 +2250,12 @@ class Protocol extends _is.DatabaseSerializationManager
         return 'ConditionTrace';
       case _i25sduw2.ConsoleAccessDeniedException():
         return 'ConsoleAccessDeniedException';
+      case _i56gwpgu.CorrelationGroupPartPreview():
+        return 'CorrelationGroupPartPreview';
+      case _i0wpsa5t.CorrelationPreview():
+        return 'CorrelationPreview';
+      case _iexlqsx2.CorrelationRulePreview():
+        return 'CorrelationRulePreview';
       case _ihd6gt0n.DeliveryAttempt():
         return 'DeliveryAttempt';
       case _iywqxrq6.FeedEntry():
@@ -2310,6 +2373,15 @@ class Protocol extends _is.DatabaseSerializationManager
     }
     if (dataClassName == 'ConsoleAccessDeniedException') {
       return deserialize<_i25sduw2.ConsoleAccessDeniedException>(data['data']);
+    }
+    if (dataClassName == 'CorrelationGroupPartPreview') {
+      return deserialize<_i56gwpgu.CorrelationGroupPartPreview>(data['data']);
+    }
+    if (dataClassName == 'CorrelationPreview') {
+      return deserialize<_i0wpsa5t.CorrelationPreview>(data['data']);
+    }
+    if (dataClassName == 'CorrelationRulePreview') {
+      return deserialize<_iexlqsx2.CorrelationRulePreview>(data['data']);
     }
     if (dataClassName == 'DeliveryAttempt') {
       return deserialize<_ihd6gt0n.DeliveryAttempt>(data['data']);

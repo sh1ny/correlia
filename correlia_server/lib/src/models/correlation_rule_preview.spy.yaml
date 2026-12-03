@@ -1,0 +1,18 @@
+class: CorrelationRulePreview
+fields:
+  ruleId: String
+  priority: int
+  outcome: String
+  failureCode: String?
+  missingSelector: String?
+  conditions: List<ConditionTrace>
+  groupNamespace: String?
+  groupDigest: String?
+  parts: List<CorrelationGroupPartPreview>
+  thresholdCount: int
+  thresholdUnit: String
+  thresholdHostField: String?
+  thresholdHostNamespace: String?
+  thresholdHost: CorrelationGroupPartPreview?
+  thresholdNote: String?
+  maxOpenSeconds: int?

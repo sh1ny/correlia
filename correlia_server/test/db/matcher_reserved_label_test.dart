@@ -105,7 +105,7 @@ Future<void> _asPublisher(
   Future<void> Function(Transaction) write,
 ) => session.db.transaction((transaction) async {
   await session.db.unsafeSimpleExecute(
-    "SET LOCAL correlia.publisher_version = '3'",
+    "SET LOCAL correlia.publisher_version = '$configurationPublisherVersion'",
     transaction: transaction,
   );
   await write(transaction);

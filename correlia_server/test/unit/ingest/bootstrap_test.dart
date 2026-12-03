@@ -3,7 +3,47 @@ import 'dart:convert';
 import 'package:correlia_server/src/ingest/bootstrap.dart';
 import 'package:test/test.dart';
 
+import '../correlation/fixture.dart';
+
 void main() {
+  const bareV2 = {
+    'format_version': 2,
+    'revision': 1,
+    'sources': <Object?>[],
+    'outputs': <Object?>[],
+  };
+  test('empty correlation preserves existing snapshot bytes', () {
+    final before = IngestBootstrap.parse(
+      bareV2,
+      <String, Object?>{},
+      runMode: 'test',
+    );
+    final after = IngestBootstrap.parse(
+      {...bareV2, 'correlation': correlationSection([])},
+      <String, Object?>{},
+      runMode: 'test',
+    );
+    expect(after.publicJson, before.publicJson);
+    expect(after.snapshotId, before.snapshotId);
+  });
+
+  test('startup runtime copy keeps the snapshot identity for new rules', () {
+    final config = IngestBootstrap.parse(
+      {
+        ...bareV2,
+        'correlation': correlationSection([
+          correlationRule('r', {'kind': 'same_host'}),
+        ]),
+      },
+      <String, Object?>{},
+      runMode: 'test',
+    );
+    final runtime = config.withoutImport();
+    expect(runtime.publicJson, config.publicJson);
+    expect(runtime.snapshotId, config.snapshotId);
+    expect(runtime.publicJson, contains('"correlation":'));
+  });
+
   final token = base64Url.encode(List<int>.filled(32, 7)).replaceAll('=', '');
   const sourceId = '11111111-1111-4111-8111-111111111111';
   const outputId = '22222222-2222-4222-8222-222222222222';

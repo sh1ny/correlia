@@ -113,6 +113,10 @@ List<SchemaStep> get schemaSteps => [
     File('schema/0018_pipeline_partitions.sql').readAsStringSync(),
   ),
   SchemaStep(19, File('schema/0019_query_matcher.sql').readAsStringSync()),
+  SchemaStep(
+    20,
+    File('schema/0020_correlation_publisher.sql').readAsStringSync(),
+  ),
 ];
 
 /// Installs the publisher-version trigger and backfill boundaries in one

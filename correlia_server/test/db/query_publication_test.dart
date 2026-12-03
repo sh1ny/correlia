@@ -742,7 +742,7 @@ void main() {
       test('version_three_waits_for_version_two_inventory', () async {
         final step = schemaSteps.singleWhere((step) => step.version == 19);
         await session.db.unsafeSimpleExecute(
-          '''DELETE FROM correlia_schema_versions WHERE version=19;
+          '''DELETE FROM correlia_schema_versions WHERE version IN (19, 20);
         DROP TABLE ingest_query_matcher_snapshot;
         ALTER TABLE raw_inbox DROP COLUMN lease_token, DROP COLUMN lease_until;''',
         );

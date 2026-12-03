@@ -573,6 +573,8 @@ class _RuleSimulatorEndpoint {
     String? observedAt,
     String? disposition,
     String? draftMatcher,
+    bool? includeCorrelation,
+    String? draftCorrelation,
   }) async {
     return _ist.callAwaitableFunctionAndHandleExceptions(() async {
       var _localUniqueSession =
@@ -591,6 +593,8 @@ class _RuleSimulatorEndpoint {
             'observedAt': observedAt,
             'disposition': disposition,
             'draftMatcher': draftMatcher,
+            'includeCorrelation': includeCorrelation,
+            'draftCorrelation': draftCorrelation,
           }),
           serializationManager: _serializationManager,
         );

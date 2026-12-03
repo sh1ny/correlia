@@ -611,6 +611,58 @@ Icinga 2 webhook table in [Mapping](#mapping) gives the kind for each notificati
 
 A `classify` action (see above) adds the noise class hint on top of the kind; it never replaces it.
 
+### Define correlation rules
+
+The optional top-level `correlation` section in format-version-2 ingest config uses the matcher
+condition language. Every eligible rule selects a group. Higher `priority` values run first, and
+rules with the same priority run in file order. The default priority is zero.
+
+```yaml correlation-example
+correlation:
+  language: matcher
+  version: 1
+  rules:
+    - id: icinga-host
+      when: {field: observer.source_kind, op: equals, value: icinga2}
+      group_by: {kind: same_host}
+      threshold: {count: 3}
+    - id: redis-across-hosts
+      when: {field: labels.alertname, op: equals, value: RedisDown}
+      group_by: {kind: same_labels, keys: [alertname, cluster]}
+      threshold: {count: 2, unit: distinct_hosts, host_field: labels.instance}
+      max_open_seconds: 3600
+```
+
+In the first rule, `same_host` uses `identity_fields.host` and the alert namespace. `same_service`
+uses `identity_fields.service` to group across hosts. Both accept a different field with `field`.
+`same_labels` groups by the listed label keys, regardless of their order. Only `same_service` and
+`same_labels` accept `across_namespaces: true`. For an ordered tuple, use `kind: fields` with a
+`fields` list, for example `[identity_fields.host, identity_fields.service]`. Group fields can
+read `identity_fields`, `labels`, or `resource`. A missing field prevents that rule from selecting
+a group. A present empty label still contributes its value.
+
+Set a positive `threshold.count`. The default unit is `distinct_active_alerts`. `distinct_hosts`
+counts active namespace/host pairs and contributes nothing for a missing host. Its default
+`host_field` is `identity_fields.host`. `observations` counts distinct applied firing event IDs
+for one incident. `max_open_seconds`, when set, limits admission of new members by observed time.
+The cap does not move or end an active member. If omitted, the rule has no cap or quiet period.
+Correlation rules in this release can be previewed; they do not create or change incidents.
+
+A section can hold up to 32 rules with at most eight group fields per rule. Priority is a
+signed 32-bit integer. Threshold counts and cap seconds are positive signed 32-bit integers.
+
+Set `expected_active_snapshot` to the current snapshot ID when first adding, editing, removing or
+restoring a nonempty correlation section. Use explicit `null` when no snapshot is active.
+To restore rules, publish the earlier section at a higher revision with the current source
+and output configuration. An empty section is equivalent to omission. Spelling out defaults or
+reordering `same_labels.keys` alone does not change the snapshot. Pending work keeps its original pin.
+
+Upgrade offline. Pause admission, drain pending inbox work and the outbox, then stop every older
+process and its supervisor before starting the new release. Schema step 20 raises the publisher
+protocol to 4, so older binaries cannot publish a revision that drops correlation rules.
+Do not downgrade a binary against a database that has applied step 20. Restore prior rules with
+the current release instead.
+
 ### Simulate rules against an event
 
 The rule simulator shows what the matcher rules would do to one event, rule by rule and condition by condition,
@@ -631,6 +683,18 @@ active snapshot run. A draft is checked like new published rule content, includi
 `correlia.noise_class` key. It cannot declare `query_targets` or change the active destinations,
 headers or credentials. Query actions make real requests after the simulator closes its read
 transaction. Simulation writes no configuration, events or deliveries.
+
+Set `includeCorrelation: true` to preview published correlation rules, or send
+`draftCorrelation` with a replacement `correlation` section as JSON (at most
+64 KiB). A draft implies opt-in and does not change the matcher source. The
+`correlation` result is absent unless requested. It names its own rule source and
+shows each rule's priority, condition outcomes, group namespace and digest,
+readable key parts, and configured threshold and cap. A missing group field is
+reported with its selector; a missing distinct-host field contributes no host.
+Preview uses the final simulated event, not the stored enrichment, and shares
+the matcher's regex and time budgets. Rules left unattempted at the cutoff are
+shown as such. These are candidate groups, not incident assignments: the
+simulator reads no incident state and makes no lifecycle decisions.
 
 The result carries:
 
@@ -669,11 +733,12 @@ RPC error.
 | Code | Field | Cause |
 |---|---|---|
 | `invalid_input` | `eventJson`, `eventId`, `observedAt` or `disposition` | Both or neither way of naming the event, a partial or malformed key, an unknown disposition, or an `observedAt` that is not an RFC 3339 timestamp with an offset |
-| `too_large` | `eventJson` or `draftMatcher` | Pasted event text over the wire bound of 256 KiB, or a draft over 64 KiB. Text within the bound whose canonical form is over it gets the event's own `event_too_large` error on `event` |
+| `too_large` | `eventJson`, `draftMatcher` or `draftCorrelation` | Pasted event text over the wire bound of 256 KiB, or a draft over 64 KiB. Text within the bound whose canonical form is over it gets the event's own `event_too_large` error on `event` |
 | `invalid_unicode` | `eventJson` | The pasted event text holds a UTF-16 surrogate that is not part of a pair. It is refused before the text is encoded, so the value is never replaced with U+FFFD |
-| `invalid_json` | `draftMatcher` | The draft is not JSON |
+| `invalid_json` | `draftMatcher` or `draftCorrelation` | The draft is not JSON |
 | an event validation code | the event field path | The pasted event fails validation |
 | a matcher validation code | the matcher field path | The draft fails the checks of publication, such as `reserved_key:correlia.noise_class;use_classify_or_rename_the_label` |
+| a correlation validation code | the correlation field path | The correlation section fails the checks of publication, such as a duplicate rule ID or missing group selector |
 | `event_not_found` | `eventId` | No stored event has that key |
 | `raw_unavailable` | `eventId` | The stored event's raw row is gone or cannot be decoded again, including when its processing snapshot is gone or its decode settings no longer parse or have the wrong shape (such as a source without its namespace, or a source enabled twice), or when a stream row's admission snapshot is not JSON or lists its source twice |
 | `ambiguous_member` | `eventId` | No member of the decoded raw row matches the stored event, or the raw row holds several differing events with that ID and the stored event does not tell which one was kept |
@@ -692,6 +757,17 @@ mise exec -- dart run tool/simulate.dart --event-id <event-id> --observed-at <ob
 # A pasted CloudEvent JSON file, optionally with a draft matcher section
 mise exec -- dart run tool/simulate.dart --event event.json --draft draft-matcher.json
 ```
+
+To see a correlation trace, run from `correlia_server`:
+
+```sh
+mise exec -- dart run tool/simulate.dart --event event.json --correlation
+```
+
+For a matching `site` rule, the trace starts with `correlation: active` and
+`correlation rule site (priority 0): matched`. It prints the candidate's digest,
+key fields and threshold. Use `--draft-correlation correlation.json` to show
+the draft instead and `--json` for the same decisions as structured data.
 
 It prints the rule source and snapshot, then each rule with its outcome, the condition tree (each leaf with its
 field, operator, outcome and reason), each action's effect, and the final kind, labels with origins, links,

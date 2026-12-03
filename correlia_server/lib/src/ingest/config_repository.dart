@@ -10,6 +10,9 @@ import 'bootstrap.dart';
 import 'matcher_content_digest.dart';
 import 'secret_reuse.dart';
 
+/// The current configuration publisher protocol version.
+const configurationPublisherVersion = 4;
+
 /// A rejected activation containing only public snapshot identities and revisions.
 final class SnapshotActivationError implements Exception {
   const SnapshotActivationError(
@@ -167,7 +170,7 @@ final class IngestConfigRepository {
           transaction: transaction,
         );
         await session.db.unsafeSimpleExecute(
-          "SET LOCAL correlia.publisher_version = '3'",
+          "SET LOCAL correlia.publisher_version = '$configurationPublisherVersion'",
           transaction: transaction,
         );
         // Startup has normally filled the digests already; a publication first
@@ -189,13 +192,6 @@ final class IngestConfigRepository {
         }
         final active = await _activeSnapshot(transaction, lock: true);
         if (active?['snapshotId'] != input.snapshotId) {
-          final old = active == null
-              ? null
-              : (jsonDecode(active['publicJson']! as String)
-                    as Map<String, Object?>)['matcher'];
-          final replacement = input.matcher.isEmpty
-              ? null
-              : input.matcher.snapshotJson;
           final expectation = input.expectation;
           if (expectation != null) {
             if (expectation.snapshotId != active?['snapshotId']) {
@@ -205,12 +201,26 @@ final class IngestConfigRepository {
                 'snapshot_mismatch',
               );
             }
-          } else if (sha256Digest(old) != sha256Digest(replacement)) {
-            throw const BootstrapError(
-              'config',
-              'expected_active_snapshot',
-              'required',
-            );
+          } else {
+            final old = active == null
+                ? null
+                : jsonDecode(active['publicJson']! as String)
+                      as Map<String, Object?>;
+            final matcher = input.matcher.isEmpty
+                ? null
+                : input.matcher.snapshotJson;
+            final correlation = input.correlation.isEmpty
+                ? null
+                : input.correlation.snapshotJson;
+            if (sha256Digest(old?['matcher']) != sha256Digest(matcher) ||
+                sha256Digest(old?['correlation']) !=
+                    sha256Digest(correlation)) {
+              throw const BootstrapError(
+                'config',
+                'expected_active_snapshot',
+                'required',
+              );
+            }
           }
         }
         if (active != null && active['snapshotId'] != input.snapshotId) {

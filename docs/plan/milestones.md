@@ -152,13 +152,13 @@ proven fixed.
   - matcher selection;
   - structured group-by keys (canonical tuple hash plus display parts);
   - threshold policy per rule (D4);
-  - time window with a maximum open duration and a quiet period (COR-5);
+  - no age cap by default; an optional observed-time cap stops admitting new incident members without ending the incident (COR-5);
   - priority order;
   - a per-rule simulator.
 - **Incident lifecycle:** open → resolved/closed; acknowledgement orthogonal to status; manual close policy
-  (D6); expiry; reopen-or-link policy.
-- **Data model:** `incidents`, `incident_alerts` (relational membership, no JSON blobs), the partial unique
-  index on the open group key, and the activity ledger for every change.
+  (D6); cap transition and reopen-or-link policy.
+- **Data model:** `incidents`, relational `incident_alerts`, one incident admitting new members per group
+  enforced by a partial unique index, and the activity ledger for every change.
 - **Concurrency:** one transaction per event batch; serialization retries; hot-group handling (COR-6).
 - **Severity:** current severity (the max of active members) vs peak severity, shown separately.
 - **Incident outputs:** incident events on NATS (`correlia.v1.incident.*`) and webhook out.

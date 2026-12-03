@@ -7,6 +7,7 @@ import 'package:crypto/crypto.dart';
 import 'package:ffi/ffi.dart';
 import 'package:yaml/yaml.dart';
 
+import '../correlation/correlation_document.dart';
 import '../event/canonical_event.dart';
 import '../event/validation.dart';
 import '../event_generated/correlia/event/v1/event_bounds.dart';
@@ -159,6 +160,7 @@ final class IngestBootstrap {
     List<IngestOutput> outputs,
     this.mappings,
     this.matcher,
+    this.correlation,
     this.pipelinePolicy,
     this.expectation,
     Map<String, Uint8List> secrets,
@@ -176,6 +178,9 @@ final class IngestBootstrap {
   /// Rules persisted with the source and output registry.
   final MatcherDocument matcher;
 
+  /// Correlation rules pinned with the rest of the configuration.
+  final CorrelationDocument correlation;
+
   /// The versioned policy shared by workers, admission and maintenance.
   final PipelinePolicy pipelinePolicy;
 
@@ -188,6 +193,7 @@ final class IngestBootstrap {
     this.outputs,
     this.mappings,
     this.matcher,
+    this.correlation,
     this.pipelinePolicy,
     this.expectation,
   ) : _secrets = const {};
@@ -199,6 +205,7 @@ final class IngestBootstrap {
     outputs,
     mappings,
     matcher,
+    correlation,
     pipelinePolicy,
     null,
   );
@@ -222,6 +229,8 @@ final class IngestBootstrap {
     if (mappings.isNotEmpty)
       'mappings': [for (final mapping in mappings.values) mapping.toJson()],
     if (!matcher.isEmpty) 'matcher': _canonical(matcher.snapshotJson),
+    if (!correlation.isEmpty)
+      'correlation': _canonical(correlation.snapshotJson),
     if (pipelinePolicy.snapshotJson() case final policy when policy.isNotEmpty)
       'pipeline_operations': policy,
   });
@@ -288,6 +297,7 @@ final class IngestBootstrap {
           'namespaces',
           'mappings',
           'matcher',
+          'correlation',
           'expected_active_snapshot',
           'pipeline_operations',
         },
@@ -439,6 +449,9 @@ final class IngestBootstrap {
               },
             )
           : MatcherDocument.empty;
+      final correlation = root.containsKey('correlation')
+          ? CorrelationDocument.parse(root['correlation'])
+          : CorrelationDocument.empty;
       final policy = root.containsKey('pipeline_operations')
           ? PipelinePolicy._parse(root['pipeline_operations'], outputIds)
           : PipelinePolicy._defaults;
@@ -454,6 +467,7 @@ final class IngestBootstrap {
         outputs,
         mappings,
         matcher,
+        correlation,
         policy,
         root.containsKey('expected_active_snapshot')
             ? (snapshotId: expected as String?)
@@ -469,6 +483,8 @@ final class IngestBootstrap {
         error.code,
         missingOutputId: error.missingOutputId,
       );
+    } on CorrelationDocumentError catch (error) {
+      throw BootstrapError('config', error.field, error.code);
     } catch (_) {
       throw const BootstrapError('config', r'$', 'invalid');
     }

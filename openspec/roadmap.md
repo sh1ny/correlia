@@ -29,10 +29,10 @@ correlation group. Operators can inspect those incidents in a read-only console.
 
 **Changes** (in order; each about one PR):
 1. `correlation-rules-and-group-keys`: rule selection and priority, structured group keys, topology-free
-   grouping helpers, per-rule thresholds (D4), maximum durations and quiet periods, and a rule simulator.
+   grouping helpers, per-rule thresholds (D4), an optional age cap on admitting new members, and a rule simulator.
 2. `incident-state-and-lifecycle`: open, resolved and closed states; acknowledgement separate from
-   status; manual close (D6), expiry and reopen-or-link policy; relational membership, unique open
-   group keys, the activity ledger, and current and peak severity.
+   status; manual close (D6), the cap transition and reopen-or-link policy; relational membership, one
+   incident admitting new members per group, the activity ledger, and current and peak severity.
 3. `incident-correlation-pipeline`: apply each event batch in one transaction, including membership,
    incident state, and delivery intents for NATS and webhook outputs. Cover concurrent mutations,
    serialization retries and hot groups.

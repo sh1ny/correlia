@@ -1,0 +1,6 @@
+class: CorrelationPreview
+fields:
+  source: String
+  rules: List<CorrelationRulePreview>
+  stopReason: String?
+  note: String

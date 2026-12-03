@@ -29,7 +29,15 @@ Future<void> runSimulator(
   try {
     exitCode = await runSimulate(
       args,
-      ({eventJson, eventId, observedAt, disposition, draftMatcher}) =>
+      ({
+        eventJson,
+        eventId,
+        observedAt,
+        disposition,
+        draftMatcher,
+        includeCorrelation,
+        draftCorrelation,
+      }) =>
           (client ??= (connect ?? Client.new)(
             serverOption(args),
           )).ruleSimulator.simulate(
@@ -38,6 +46,8 @@ Future<void> runSimulator(
             observedAt: observedAt,
             disposition: disposition,
             draftMatcher: draftMatcher,
+            includeCorrelation: includeCorrelation,
+            draftCorrelation: draftCorrelation,
           ),
       stdout,
       stderr,

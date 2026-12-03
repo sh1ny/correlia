@@ -19,6 +19,7 @@ import '../integration/test_tools/serverpod_test_tools.dart';
 import '../support/icinga2_pipeline.dart' show clearPipelineTables;
 import '../support/ingest_schema.dart';
 import '../support/secret_fixture.dart';
+import '../unit/correlation/fixture.dart';
 import '../unit/event/fixture.dart';
 import '../unit/ingest/alertmanager_decoder_test.dart' as payload;
 import 'ingest_config_test.dart' as fixture;
@@ -42,7 +43,11 @@ Map<String, Object?> _rule(
   'actions': actions,
 };
 
-Future<void> _publish(Session session, Object matcher) async {
+Future<void> _publish(
+  Session session,
+  Object matcher, {
+  Object? correlation,
+}) async {
   final repository = IngestConfigRepository(
     session,
     secretStore: testSecretStore,
@@ -74,9 +79,11 @@ Future<void> _publish(Session session, Object matcher) async {
           },
       ],
       'matcher': matcher,
+      'correlation': ?correlation,
     },
     {'token': fixture.token(1), 'key': fixture.token(2)},
     runMode: 'test',
+    clock: () => support.now,
   );
 }
 
@@ -138,6 +145,104 @@ void main() {
         FeedRuntime.role = ProcessRole.api;
         addTearDown(() => FeedRuntime.role = previous);
       });
+
+      test('existing RPC callers see no correlation fields', () async {
+        await _publish(
+          session,
+          _matcher([]),
+          correlation: correlationSection([
+            correlationRule('enabled', {'kind': 'same_host'}),
+          ]),
+        );
+        final result = await client.ruleSimulator.simulate(
+          eventJson: jsonEncode(eventFixture()),
+        );
+        expect(result.error, isNull);
+        expect(result.notes, contains('No rules are active.'));
+        expect(result.toJson(), isNot(contains('correlation')));
+      });
+
+      test('empty active and draft sections report their source', () async {
+        await _publish(session, _matcher([]));
+        final pasted = jsonEncode(eventFixture());
+        final active = await client.ruleSimulator.simulate(
+          eventJson: pasted,
+          includeCorrelation: true,
+        );
+        expect(active.error, isNull);
+        expect(active.correlation!.source, 'active');
+        expect(active.correlation!.rules, isEmpty);
+        expect(active.notes, contains('No matcher rules are active.'));
+
+        await _publish(
+          session,
+          _matcher([]),
+          correlation: correlationSection([
+            correlationRule('published', {
+              'kind': 'fields',
+              'fields': ['labels.site'],
+            }),
+          ]),
+        );
+        final draft = await client.ruleSimulator.simulate(
+          eventJson: pasted,
+          draftCorrelation: jsonEncode(correlationSection([])),
+        );
+        expect(draft.error, isNull);
+        expect(draft.correlation!.source, 'draft');
+        expect(draft.correlation!.rules, isEmpty);
+      });
+
+      test(
+        'active preview groups current enrichment and preserves stored evidence',
+        () async {
+          await support.seed(session, [
+            payload.alert(
+              startsAt: support.now.toIso8601String(),
+              labels: {'alertname': 'Example'},
+            ),
+          ]);
+          final worker = PipelineRepository(
+            session,
+            clock: () => support.now,
+            elapsedForTest: () => Duration.zero,
+          );
+          expect(await worker.pinOne(), isTrue);
+          expect(await worker.processOne(), isTrue);
+          final old = (await IngestConfigRepository(
+            session,
+          ).activeSnapshot())?['snapshotId'];
+          await _publish(
+            session,
+            _matcher([
+              _rule('updated', [
+                {'type': 'set_label', 'key': 'site', 'value': 'new'},
+              ]),
+            ]),
+            correlation: correlationSection([
+              correlationRule('site', {
+                'kind': 'same_labels',
+                'keys': ['site'],
+              }),
+            ]),
+          );
+          final event = (await session.db.unsafeQuery(
+            'SELECT event_id::text, observed_at FROM events',
+          )).single;
+          final result = await client.ruleSimulator.simulate(
+            eventId: event[0]! as String,
+            observedAt: (event[1]! as DateTime).toUtc().toIso8601String(),
+            includeCorrelation: true,
+          );
+          expect(result.error, isNull);
+          expect(result.storedSnapshotId, old);
+          expect(result.snapshotId, isNot(old));
+          expect(labelMap(result.storedLabels!), containsPair('active', '1'));
+          expect(labelMap(result.storedLabels!), isNot(contains('site')));
+          expect(result.correlation!.source, 'active');
+          expect(result.correlation!.rules.single.parts.single.value, 'new');
+        },
+      );
 
       test('refused_outside_the_local_console_policy', () async {
         FeedRuntime.role = ProcessRole.worker;
@@ -273,7 +378,7 @@ void main() {
         );
       });
 
-      test('simulation_leaves_stored_state_unchanged', () async {
+      test('stored draft preview writes no durable state', () async {
         await support.seed(session, [
           payload.alert(
             startsAt: '2026-11-10T12:00:00Z',
@@ -291,6 +396,7 @@ void main() {
           'SELECT event_id::text, observed_at FROM events',
         )).single;
         final before = await _state(session);
+        final beforeLogs = await _sessionLogs(session, 'ruleSimulator');
         expect(before['events'], hasLength(1));
         expect(before['outbox'], isNotEmpty);
 
@@ -305,12 +411,23 @@ void main() {
               ]),
             ]),
           ),
+          draftCorrelation: jsonEncode(
+            correlationSection([
+              correlationRule('draft-label', {
+                'kind': 'same_labels',
+                'keys': ['draft'],
+              }),
+            ]),
+          ),
         );
         expect(result.error, isNull);
         expect(result.ruleSource, 'draft');
         expect(labelMap(result.finalLabels), containsPair('draft', 'yes'));
         expect(result.addedRoutes, [_outB]);
+        expect(result.correlation!.source, 'draft');
+        expect(result.correlation!.rules.single.parts.single.value, 'yes');
         expect(await _state(session), before);
+        expect(await _sessionLogs(session, 'ruleSimulator'), beforeLogs);
       });
 
       test('published_query_and_draft_agree_without_simulation_writes', () async {

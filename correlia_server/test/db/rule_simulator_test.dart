@@ -756,6 +756,29 @@ SELECT observed_at,event_id,'future_dated',raw_observed_at,raw_id,source_id,conf
         expect(big.error?.field, 'draftMatcher');
       });
 
+      test(
+        'invalid correlation draft fails before matcher evaluation',
+        () async {
+          for (final (draft, code, field) in [
+            ('not json', 'invalid_json', 'draftCorrelation'),
+            (' ' * (64 * 1024 + 1), 'too_large', 'draftCorrelation'),
+            (
+              '{"language":"matcher","version":1,"rules":[],"unknown":true}',
+              'unexpected_field',
+              'correlation',
+            ),
+          ]) {
+            final result = await RuleSimulator().simulate(
+              session,
+              eventJson: _pasted(),
+              draftCorrelation: draft,
+            );
+            expect((result.error?.code, result.error?.field), (code, field));
+            expect(result.trace, isEmpty);
+          }
+        },
+      );
+
       test('a_draft_equal_to_earlier_content_is_still_new', () async {
         final benign = _matcher([
           _rule('example', _anySummary, [_label('team', 'ops')]),

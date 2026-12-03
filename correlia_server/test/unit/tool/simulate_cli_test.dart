@@ -17,11 +17,14 @@ typedef _Call = ({
   String? observedAt,
   String? disposition,
   String? draftMatcher,
+  String? draftCorrelation,
+  bool? includeCorrelation,
 });
 
 rpc.RuleSimulationResult _result({
   rpc.SimulationError? error,
   List<rpc.RuleTrace>? trace,
+  rpc.CorrelationPreview? correlation,
 }) => rpc.RuleSimulationResult(
   error: error,
   ruleSource: 'active',
@@ -90,6 +93,7 @@ rpc.RuleSimulationResult _result({
   storedEnrichmentErrors: [
     rpc.StoredEnrichmentError(stage: 'regex', code: 'budget', message: 'slow'),
   ],
+  correlation: correlation,
 );
 
 class _Harness {
@@ -109,6 +113,8 @@ class _Harness {
           String? observedAt,
           String? disposition,
           String? draftMatcher,
+          String? draftCorrelation,
+          bool? includeCorrelation,
         }) async {
           calls.add((
             eventJson: eventJson,
@@ -116,6 +122,8 @@ class _Harness {
             observedAt: observedAt,
             disposition: disposition,
             draftMatcher: draftMatcher,
+            draftCorrelation: draftCorrelation,
+            includeCorrelation: includeCorrelation,
           ));
           return result;
         },
@@ -136,6 +144,79 @@ class _Harness {
 const _id = '11111111-1111-4111-8111-111111111111';
 
 void main() {
+  test('prints active and draft correlation in text and JSON', () async {
+    for (final (source, args) in [
+      ('active', ['--correlation']),
+      ('draft', ['--draft-correlation', 'corr.json', '--json']),
+    ]) {
+      final h = _Harness(
+        _result(
+          correlation: rpc.CorrelationPreview(
+            source: source,
+            note: 'No incident state is read.',
+            rules: [
+              rpc.CorrelationRulePreview(
+                ruleId: 'site',
+                priority: 2,
+                outcome: 'matched',
+                conditions: [],
+                thresholdCount: 3,
+                thresholdUnit: 'observations',
+                groupDigest: 'example-digest',
+                parts: [
+                  rpc.CorrelationGroupPartPreview(
+                    selector: 'labels.site',
+                    value: 'blue\nerror: forged',
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+      const file = '{"language":"matcher","version":1,"rules":[]}';
+      expect(
+        await h.run(
+          ['--event-id', _id, '--observed-at', 'T', ...args],
+          files: {'corr.json': file},
+        ),
+        0,
+      );
+      expect(h.err.toString(), isEmpty);
+      if (source == 'active') {
+        expect(h.calls.single.includeCorrelation, isTrue);
+        expect(h.calls.single.draftCorrelation, isNull);
+        expect(h.out.toString(), contains('correlation: active'));
+        expect(h.out.toString(), contains(r'blue\nerror: forged'));
+        expect(h.out.toString().split('\n'), isNot(contains('error: forged')));
+      } else {
+        expect(h.calls.single.draftCorrelation, file);
+        final json = jsonDecode(h.out.toString()) as Map<String, Object?>;
+        expect(json['correlation'], containsPair('source', 'draft'));
+      }
+    }
+  });
+
+  test('rejects oversized correlation draft before RPC', () async {
+    final h = _Harness(_result());
+    expect(
+      await h.run(
+        [
+          '--event-id',
+          _id,
+          '--observed-at',
+          'T',
+          '--draft-correlation',
+          'big.json',
+        ],
+        files: {'big.json': ' ' * (64 * 1024 + 1)},
+      ),
+      isNonZero,
+    );
+    expect(h.calls, isEmpty);
+    expect(h.err.toString(), contains('field: draftCorrelation'));
+  });
+
   group('readable output', () {
     test(
       'prints rules, condition leaves, actions and the final state',
@@ -565,6 +646,8 @@ void main() {
         String? observedAt,
         String? disposition,
         String? draftMatcher,
+        String? draftCorrelation,
+        bool? includeCorrelation,
       }) => throw Exception('connection refused'),
       StringBuffer(),
       err,
