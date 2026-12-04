@@ -109,17 +109,11 @@ void main() {
           );
           await run.start();
           final candidate = run.now();
-          final receipts = await countRows(
-            run.session,
-            'icinga2_admitted_batch',
-          );
+          final receipts = await run.receiptCount();
           await run.send('last', bodyPadding: 60 * 1024);
           await run.expectStoragePause(candidate, protectedRows: 2);
           await checkEnvelope();
-          expect(
-            await countRows(run.session, 'icinga2_admitted_batch'),
-            receipts,
-          );
+          expect(await run.receiptCount(), receipts);
           expect(await countRows(run.session, 'outbox'), 1);
           await run.retryArmed();
           await run.advance(const Duration(seconds: 1));
@@ -139,10 +133,7 @@ void main() {
           expect(accepted, hasLength(3));
           expect(accepted.toSet(), hasLength(3));
           expect(run.acknowledged, accepted);
-          expect(
-            await countRows(run.session, 'icinga2_admitted_batch'),
-            receipts + 1,
-          );
+          expect(await run.receiptCount(), receipts + 1);
         },
         timeout: const Timeout(Duration(minutes: 5)),
       );
@@ -166,8 +157,10 @@ void main() {
           await run.start();
           final lease = await run.leaseStatus();
           final candidate = run.now();
+          final receipts = await run.receiptCount();
           await run.send('candidate', bodyPadding: 60 * 1024);
           await run.expectStoragePause(candidate);
+          expect(await run.receiptCount(), receipts);
           await run.retryArmed();
           await run.advance(const Duration(seconds: 1));
           await run.retryArmed();
@@ -176,6 +169,7 @@ void main() {
           await run.reclaim();
           await run.advance(const Duration(seconds: 1));
           await run.waitForRaw(candidate);
+          expect(await run.receiptCount(), receipts + 1);
           final candidateIds = await run.drain();
           expect(candidateIds, hasLength(1));
           expect(run.acknowledged, [...earlierIds, ...candidateIds]);
@@ -407,6 +401,8 @@ final class _StreamRun {
 
   Future<void> waitForRaw(DateTime observed) =>
       changes.until(() => hasRaw(observed));
+
+  Future<int> receiptCount() => countRows(session, 'icinga2_admitted_batch');
 
   Future<void> expectStoragePause(
     DateTime observed, {
