@@ -19,11 +19,14 @@ CREATE TABLE pipeline_storage_child (
 );
 CREATE INDEX pipeline_storage_child_parent ON pipeline_storage_child(parent);
 INSERT INTO pipeline_storage_child
-SELECT tableoid,'raw_inbox',sum(octet_length(body)),
-  count(*) FILTER (WHERE status='pending')*correlia_completion_allowance()
-FROM raw_inbox GROUP BY tableoid
-UNION ALL SELECT tableoid,'events',sum(octet_length(payload)),0 FROM events GROUP BY tableoid
-UNION ALL SELECT tableoid,'outbox',sum(octet_length(payload)),0 FROM outbox GROUP BY tableoid;
+SELECT * FROM (
+  SELECT tableoid,'raw_inbox',sum(octet_length(body)),
+    count(*) FILTER (WHERE status='pending')*correlia_completion_allowance()
+  FROM raw_inbox GROUP BY tableoid
+  UNION ALL SELECT tableoid,'events',sum(octet_length(payload)),0 FROM events GROUP BY tableoid
+  UNION ALL SELECT tableoid,'outbox',sum(octet_length(payload)),0 FROM outbox GROUP BY tableoid
+) AS stored(child,parent,retained,reserved)
+WHERE retained<>0 OR reserved<>0;
 UPDATE pipeline_disk_sample SET sampled_at='-infinity',database_bytes=0,
   (retained_bytes,reserved_bytes)=(SELECT coalesce(sum(retained_bytes),0),coalesce(sum(reserved_bytes),0)
     FROM pipeline_storage_child);

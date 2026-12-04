@@ -875,8 +875,18 @@ void main() {
           await session.db.seedStorageSimpleExecute('''
           INSERT INTO raw_inbox(observed_at,raw_id,source_id,body,body_sha256,content_type)
           VALUES ('2030-01-02 UTC',gen_random_uuid(),gen_random_uuid(),'pending'::bytea,'digest','application/json');
+          INSERT INTO outbox(created_at,delivery_id,event_observed_at,event_id,event_disposition,
+            output_id,config_snapshot_id,target_url,signing_key_ref,signing_key_commitment,payload,status)
+          VALUES ('2030-01-02 UTC',gen_random_uuid(),'2030-01-02 UTC',gen_random_uuid(),'ready',
+            gen_random_uuid(),'seed','https://example.test/events','key','commitment',''::bytea,'delivered');
           UPDATE pipeline_queue_policy SET disk_budget_bytes=1;
         ''');
+          expect(
+            (await session.db.unsafeQuery('''
+              SELECT tableoid::regclass::text FROM outbox WHERE created_at='2030-01-02 UTC'
+            ''')).single[0],
+            'outbox_default',
+          );
           final before = await _evidence(session);
           final seed = schemaSteps.singleWhere((step) => step.version == 22);
           await expectLater(
@@ -910,6 +920,17 @@ void main() {
             )).single[0],
             isTrue,
           );
+          expect(
+            await session.db.unsafeQuery(
+              "SELECT 1 FROM pipeline_storage_child WHERE child='outbox_default'::regclass",
+            ),
+            isEmpty,
+          );
+          await session.db.unsafeSimpleExecute('''
+            DELETE FROM outbox WHERE created_at='2030-01-02 UTC';
+            TRUNCATE outbox_default;
+          ''');
+          await reconcileStorage(session);
         },
       );
     },
