@@ -23,6 +23,7 @@ import '../support/ingest_schema.dart';
 import '../support/secret_fixture.dart';
 import '../unit/ingest/alertmanager_decoder_test.dart' as payload;
 import 'ingest_config_test.dart' show token;
+import '../support/storage_budget.dart';
 
 const _alertmanagerId = '11111111-1111-4111-8111-111111111111';
 const _icinga2Id = '33333333-3333-4333-8333-333333333333';
@@ -117,7 +118,7 @@ void main() {
         String? pin,
       }) async {
         final id = const Uuid().v4();
-        await session.db.unsafeExecute(
+        await session.db.seedStorageExecute(
           '''INSERT INTO raw_inbox
 (observed_at,raw_id,source_id,body,body_sha256,content_type,config_snapshot_id)
 VALUES (@time,CAST(@id AS uuid),CAST(@source AS uuid),@body,@digest,'application/json',@pin)''',

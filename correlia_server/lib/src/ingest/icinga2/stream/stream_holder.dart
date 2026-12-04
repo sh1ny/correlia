@@ -133,9 +133,15 @@ final class _StreamHolder {
         snapshot = target.snapshotId;
         continue;
       }
-      if (result == StreamAdmissionResult.atCapacity) {
+      if (result == StreamAdmissionResult.atCapacity ||
+          result == StreamAdmissionResult.storagePressure) {
         attempt.paused = true;
-        await attempt.state(StreamConsumerState.paused);
+        await attempt.state(
+          StreamConsumerState.paused,
+          error: result == StreamAdmissionResult.storagePressure
+              ? 'storage'
+              : null,
+        );
       } else if (result == StreamAdmissionResult.committed && attempt.paused) {
         attempt.paused = false;
         await attempt.state(
@@ -270,7 +276,7 @@ final class _StreamAttempt {
 
   DecodeRequest _request() {
     final target = holder.target;
-    final now = DateTime.now().toUtc();
+    final now = (holder.owner._receiptClock ?? DateTime.now)().toUtc();
     final at = EventTimestamp.parse(now.toIso8601String());
     return DecodeRequest(
       bytes: _redactorBytes,
@@ -300,6 +306,7 @@ final class _StreamAttempt {
         ca: target.ca,
         isLive: () => _live,
         headerDeadline: holder.owner._headerDeadline,
+        headerSchedule: holder.owner._headerSchedule,
       );
       final response = await http.subscribe(
         _lease.sourceId,
@@ -315,6 +322,7 @@ final class _StreamAttempt {
         request: _request(),
         policy: target.options.stateTypePolicy,
         redactor: redactor,
+        receiptClock: holder.owner._receiptClock,
         monotonic: holder.owner._readerClock,
         schedule: holder.owner._readerSchedule,
         connectionId: id,
@@ -359,7 +367,7 @@ final class _StreamAttempt {
         await state(StreamConsumerState.backoff, error: reason);
       }
       if (_connectedAt case final connected?) {
-        connectedFor = holder.owner._watch.elapsed - connected;
+        connectedFor = holder.owner._elapsed() - connected;
       }
     }
   }
@@ -421,7 +429,7 @@ final class _StreamAttempt {
     var next = Duration.zero;
     try {
       while (_live) {
-        final now = holder.owner._watch.elapsed;
+        final now = holder.owner._elapsed();
         var waitFor = holder.owner.revisionInterval;
         await progress.markStalled(_lease);
         if (!_live) return;
@@ -444,7 +452,7 @@ final class _StreamAttempt {
             case SyncStartDisposition.started:
               _oversize = false;
               due = false;
-              final started = holder.owner._watch.elapsed;
+              final started = holder.owner._elapsed();
               final target = holder.target;
               next = started + target.options.syncInterval;
               final current = syncId = start.syncId!;
@@ -454,6 +462,7 @@ final class _StreamAttempt {
                 request: _request(),
                 policy: target.options.stateTypePolicy,
                 redactor: redactor,
+                receiptClock: holder.owner._receiptClock,
                 monotonic: holder.owner._readerClock,
                 schedule: holder.owner._readerSchedule,
                 connectionId: id,
@@ -485,7 +494,7 @@ final class _StreamAttempt {
                 return;
               }
               if (!_live) return;
-              _connectedAt ??= holder.owner._watch.elapsed;
+              _connectedAt ??= holder.owner._elapsed();
               await state(
                 paused
                     ? StreamConsumerState.paused

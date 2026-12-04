@@ -12,6 +12,7 @@ import 'package:test/test.dart';
 import 'package:correlia_server/src/schema/schema_steps.dart' show schemaSteps;
 
 import '../support/child_server.dart';
+import '../support/output_process.dart' show OutputFixtureStorage;
 import '../support/shared_cluster.dart';
 
 const _source = '11111111-1111-4111-8111-111111111111';
@@ -361,9 +362,8 @@ void main() {
         'subject': newSubject,
         'data': {'description': 'before\u0000after'},
       });
-      Future<void> insert(String payload) async {
-        await connection.execute(
-          Sql.named('''
+      Future<void> insert(String payload, {bool metered = false}) async {
+        final sql = Sql.named('''
 INSERT INTO events
   (observed_at, event_id, disposition, raw_observed_at, raw_id, source_id,
    config_snapshot_id, source_time, payload)
@@ -371,9 +371,13 @@ VALUES
   (CURRENT_TIMESTAMP, gen_random_uuid(), 'ready', CURRENT_TIMESTAMP,
    gen_random_uuid(), @source::uuid, 'upgrade-fixture', CURRENT_TIMESTAMP,
    convert_to(@payload::text, 'UTF8'))
-'''),
-          parameters: {'source': _source, 'payload': payload},
-        );
+''');
+        final parameters = {'source': _source, 'payload': payload};
+        if (metered) {
+          await connection.seedPayload(sql, parameters: parameters);
+        } else {
+          await connection.execute(sql, parameters: parameters);
+        }
       }
 
       await insert(oldPayload);
@@ -395,7 +399,7 @@ VALUES
         )).single[0],
         indexOid,
       );
-      await insert(newPayload);
+      await insert(newPayload, metered: true);
       await connection.runTx((tx) async {
         await tx.execute('SET LOCAL enable_seqscan=off');
         const lookup =

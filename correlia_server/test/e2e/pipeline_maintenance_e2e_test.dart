@@ -44,7 +44,7 @@ void main() {
         final api = await start('api');
         expect(api.output, isNot(contains('Started pipeline-maintenance')));
         // The API is ready and can write, but never claims a maintenance batch.
-        await connection.execute('''
+        await connection.seedPayload('''
           INSERT INTO outbox (created_at,delivery_id,event_observed_at,event_id,event_disposition,
             output_id,config_snapshot_id,target_url,signing_key_ref,signing_key_commitment,
             payload,status,terminal_at)

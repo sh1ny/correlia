@@ -69,7 +69,7 @@ final class TombstoneSweep {
         await bound();
         final state = (await tx.execute(
           pg.Sql.named('''
-          SELECT * FROM correlia_advance_raw_cutoff(COALESCE(CAST(@now AS timestamptz),clock_timestamp()))
+          SELECT * FROM correlia_advance_raw_cutoff(COALESCE(CAST(@now AS timestamptz),correlia_now()))
         '''),
           parameters: {'now': clock?.call()},
           timeout: remaining(),

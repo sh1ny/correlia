@@ -36,7 +36,7 @@ Future<bool> lockStreamLease(TxSession tx, StreamLease lease) async {
           AND generation = @generation:int8
         FOR SHARE
       )
-      SELECT 1 FROM held WHERE "expiresAt" > clock_timestamp()
+      SELECT 1 FROM held WHERE "expiresAt" > correlia_now()
     '''),
     parameters: {
       'source': lease.sourceId,
@@ -86,8 +86,8 @@ class StreamLeaseStore {
           Sql.named('''
             UPDATE icinga2_stream_lease
             SET holder = @holder:text, generation = generation + 1,
-                "expiresAt" = clock_timestamp() + interval '30 seconds'
-            WHERE "sourceId" = @source:uuid AND "expiresAt" <= clock_timestamp()
+                "expiresAt" = correlia_now() + interval '30 seconds'
+            WHERE "sourceId" = @source:uuid AND "expiresAt" <= correlia_now()
             RETURNING generation
           '''),
           parameters: {'source': sourceId, 'holder': holder},
@@ -127,8 +127,8 @@ class StreamLeaseStore {
               FOR NO KEY UPDATE
             )
             UPDATE icinga2_stream_lease AS lease
-            SET "expiresAt"=clock_timestamp()+@seconds:int4*interval '1 second'
-            FROM held WHERE lease.id=held.id AND held."expiresAt">clock_timestamp()
+            SET "expiresAt"=correlia_now()+@seconds:int4*interval '1 second'
+            FROM held WHERE lease.id=held.id AND held."expiresAt">correlia_now()
           '''),
           parameters: {
             'source': lease.sourceId,

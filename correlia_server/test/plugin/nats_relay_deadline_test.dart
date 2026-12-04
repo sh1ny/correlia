@@ -19,6 +19,7 @@ import '../support/jetstream_inspector.dart';
 import '../support/secret_fixture.dart';
 import '../unit/event/fixture.dart';
 import 'support/natsdev.dart';
+import '../support/storage_budget.dart';
 
 const _output = '11111111-1111-4111-8111-111111111111';
 const _digest =
@@ -31,7 +32,7 @@ void main() {
       test('batch_over_its_deadline', () async {
         final session = builder.build();
         await initializeIngestSchema(session);
-        await session.db.unsafeSimpleExecute(
+        await session.db.seedStorageSimpleExecute(
           'DELETE FROM delivery_attempts; DELETE FROM outbox',
         );
         final nats = await NatsTestServer.start();
@@ -60,7 +61,7 @@ void main() {
           final envelope = eventFixture();
           final id = envelope['id'] as String;
           final payload = Uint8List.fromList(utf8.encode(jsonEncode(envelope)));
-          await session.db.unsafeExecute(
+          await session.db.seedStorageExecute(
             '''INSERT INTO outbox
           (created_at,delivery_id,event_observed_at,event_id,event_disposition,output_id,
            config_snapshot_id,output_kind,definition_digest,payload)

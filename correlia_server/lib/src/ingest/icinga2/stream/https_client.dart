@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import '../../tls_socket.dart';
 import 'subscription.dart';
+import 'stream_reader.dart' show ReaderScheduler;
 import 'sync_reader.dart';
 
 /// A bounded, non-diagnostic transport failure.
@@ -26,8 +27,10 @@ final class IcingaStreamHttpClient {
     required List<int> ca,
     bool Function()? isLive,
     this.headerDeadline = const Duration(seconds: 10),
+    ReaderScheduler? headerSchedule,
   }) : _basicToken = _encodeBasicToken(username, password),
        _isLive = isLive ?? _alwaysLive,
+       _scheduleHeader = headerSchedule ?? _scheduleTimer,
        _context = SecurityContext(withTrustedRoots: false)
          ..setTrustedCertificatesBytes(ca)
          ..minimumTlsProtocolVersion = TlsProtocolVersion.tls1_2 {
@@ -52,11 +55,15 @@ final class IcingaStreamHttpClient {
 
   final bool Function() _isLive;
   final SecurityContext _context;
+  final ReaderScheduler _scheduleHeader;
   final Duration headerDeadline;
   final _transactions = <_HttpTransaction>{};
   bool _closed = false;
 
   static bool _alwaysLive() => true;
+
+  static void Function() _scheduleTimer(Duration delay, void Function() fire) =>
+      Timer(delay, fire).cancel;
 
   static String _encodeBasicToken(String username, List<int> password) {
     final user = utf8.encode(username);
@@ -101,13 +108,16 @@ final class IcingaStreamHttpClient {
     if (!_live) throw const StreamHttpFailure('interrupted');
     final transaction = _HttpTransaction(_context, _liveCheck, authorize);
     _transactions.add(transaction);
-    final timer = Timer(headerDeadline, () => transaction.abort('timeout'));
+    final cancelHeader = _scheduleHeader(
+      headerDeadline,
+      () => transaction.abort('timeout'),
+    );
     try {
       final response = await Future.any([
         _send(transaction, path, body, overrideGet),
         transaction.cancelled,
       ]);
-      timer.cancel();
+      cancelHeader();
       if (rejectStatus && response.statusCode != HttpStatus.ok) {
         transaction.abort('interrupted');
         _transactions.remove(transaction);
@@ -123,7 +133,7 @@ final class IcingaStreamHttpClient {
       }
       return SyncResponse(response.statusCode, _body(response, transaction));
     } on StreamHttpFailure catch (error) {
-      timer.cancel();
+      cancelHeader();
       transaction.abort('interrupted');
       _transactions.remove(transaction);
       if (overrideGet && error.code == 'timeout') {
@@ -131,7 +141,7 @@ final class IcingaStreamHttpClient {
       }
       rethrow;
     } on Object catch (error) {
-      timer.cancel();
+      cancelHeader();
       transaction.abort('interrupted');
       _transactions.remove(transaction);
       throw StreamHttpFailure(

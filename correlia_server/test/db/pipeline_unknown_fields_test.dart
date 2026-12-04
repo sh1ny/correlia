@@ -14,6 +14,7 @@ import '../support/ingest_schema.dart';
 import '../unit/ingest/alertmanager_decoder_test.dart' as payload;
 import 'ingest_config_test.dart' as fixture;
 import 'pipeline_test.dart' as support;
+import '../support/storage_budget.dart';
 
 void main() {
   withServerpod(
@@ -39,7 +40,7 @@ void main() {
           'secret_record',
           'ingest_source_credential',
         ]) {
-          await session.db.unsafeSimpleExecute('DELETE FROM "$table"');
+          await session.db.deleteFixtureRows(table);
         }
         await IngestConfigRepository(
           session,
@@ -62,7 +63,7 @@ void main() {
             }),
           ),
         );
-        await session.db.unsafeExecute(
+        await session.db.seedStorageExecute(
           '''INSERT INTO raw_inbox
 (observed_at,raw_id,source_id,body,body_sha256,content_type)
 VALUES (@time,CAST(@id AS uuid),CAST(@source AS uuid),@body,@digest,'application/json')''',
@@ -120,7 +121,7 @@ VALUES (@time,CAST(@id AS uuid),CAST(@source AS uuid),@body,@digest,'application
         ]);
         expect(logs.single, isNot(contains('newField')));
         expect(logs.single, isNot(contains('never-log-this-value')));
-        await builder.build().db.unsafeSimpleExecute(
+        await builder.build().db.seedStorageSimpleExecute(
           'DELETE FROM activity; DELETE FROM alerts; DELETE FROM observation_keys; DELETE FROM outbox; DELETE FROM events; DELETE FROM raw_inbox',
         );
         logs.clear();

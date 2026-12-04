@@ -362,6 +362,11 @@ final class IngestConfigRepository {
           parameters: QueryParameters.named({'id': input.snapshotId}),
           transaction: transaction,
         );
+        await session.db.unsafeQuery(
+          'SELECT correlia_storage_fence_policy()',
+          transaction: transaction,
+          timeoutInSeconds: 5,
+        );
         return input;
       });
     } on BootstrapError {

@@ -18,6 +18,7 @@ import '../integration/test_tools/serverpod_test_tools.dart';
 import '../support/ingest_schema.dart';
 import '../support/secret_fixture.dart';
 import 'support/plugin_fixture_support.dart';
+import '../support/storage_budget.dart';
 
 void main() {
   withServerpod(
@@ -80,7 +81,7 @@ void main() {
               secretStore: testSecretStore,
             );
             await repository.publish(old);
-            await session.db.unsafeExecute(
+            await session.db.seedStorageExecute(
               '''INSERT INTO outbox
           (created_at,delivery_id,event_observed_at,event_id,event_disposition,output_id,
            config_snapshot_id,payload,output_kind,definition_digest)

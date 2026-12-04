@@ -189,6 +189,9 @@ run in every role unless they are switched off:
     `pipeline_output_demand`, `pipeline_output_commitment` and `pipeline_event_reference`: committed queue
     policy, pending reservations, sampled storage, output counts, deferred demand and historical references
     (ADR 0035).
+  - The shared retained storage account tracks bytes by child and reserves completion capacity
+    for pending raw rows. Its offline seed counts existing payloads in place with all Correlia
+    writers stopped (ADR 0038).
   - `pipeline_overflow_notice`: durable overflow routing claims and sanitized evidence for
     Correlia-origin canonical alerts. No notice can bypass a destination's queue budget.
   - `pipeline_dead_letter`, `pipeline_retired_delivery`, `pipeline_retention_cursor`,
@@ -223,7 +226,7 @@ run in every role unless they are switched off:
 | Decode | Per-event time budget | Raw row fails | `pipeline_failures` row with error | Protected dead-letter RPC; console in M4 |
 | Enrichment | Per-rule regex timeout; per-plugin deadline | Rule skipped and recorded | Soft: `pipeline.enrichment_errors[]` | Event detail; per-rule error counter |
 | Correlation group size | Unbounded membership, relational; display capped | n/a | Group lock serializes writers; deadlock/lock-timeout retries (5) then batch split, then pipeline failure | Metrics: lock waits, retries, hot groups |
-| Ingest storage | DB-size watermark (default 85 % of the configured budget) | 503 + `Retry-After`; pull sources pause | Accepted work is never dropped | Protected queue status; `/readyz` degraded on disk pressure |
+| Ingest storage | Retained payloads plus pending completion allowances, and a separate projection from sampled database size. Both use the same watermark (default 85% of the configured budget). | 503 + `Retry-After`; pull sources pause | Accepted work keeps its allowance; raw replay must reserve again | Protected queue status; `/readyz` degraded on storage pressure |
 | Output storage | Per output: 500k rows / 1 GiB, queued, delivering and dead combined | `discard_new` (default) skips excess intents; `block_ingest` defers the raw transaction and returns 503 on new ingress | Other outputs still receive their intents under `discard_new` | Ledger, routed overflow notice, protected queue status |
 | Observation dedup | `observation_keys` kept until max(first seen, source time) + 7 d + 5 min; source time at most 24 h ahead | Pruned by retention; later retries are `late`; far-future observations quarantined `future_dated` | n/a | `duplicate_observation` and `future_dated` counters |
 | Dead letters | Retention 14 d (configurable) | Expired without replay: discarded, count written to the ledger | n/a | Ledger and protected dead-letter RPC |
@@ -294,6 +297,7 @@ Accepted ADRs only.
 | [0035](../docs/adr/0035-durable-queue-operations.md) | Scoped dead-letter operations, shared queue pressure, retention and offline partition cutover | none (refines 0016, 0030) |
 | [0036](../docs/adr/0036-query-matcher-and-leased-processing.md) | Prometheus and Thanos instant matcher queries, active targets in the simulator, keyed bearer reuse and leased evaluation outside the processing transaction | none (extends 0032–0034) |
 | [0037](../docs/adr/0037-correlation-rules-and-admission-caps.md) | Structured rule-group keys, opening policy, and an optional age cap on admitting new members | 0017 open-incident uniqueness and lookup only; the state and lock protocol remain in force |
+| [0038](../docs/adr/0038-shared-retained-storage-budget.md) | Shared retained payload ceiling, pending completion allowance, projected database usage and stopped-writer seed | none (refines 0016 and 0035) |
 
 ### Superseded ADRs
 

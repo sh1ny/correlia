@@ -26,6 +26,7 @@ import '../unit/ingest/alertmanager_decoder_test.dart' as payload;
 import 'ingest_config_test.dart' as config;
 import 'pipeline_routing_test.dart' show secondOutput;
 import 'pipeline_test.dart' as raw;
+import '../support/storage_budget.dart';
 
 const _first = config.outputId;
 const _second = secondOutput;
@@ -101,7 +102,7 @@ Future<void> _oldIntents(
   int payloadBytes = 1,
 }) async {
   final parsed = snapshot.outputs.first as WebhookIngestOutput;
-  await session.db.unsafeExecute(
+  await session.db.seedStorageExecute(
     '''
     INSERT INTO outbox(created_at,delivery_id,event_observed_at,event_id,event_disposition,
       output_id,config_snapshot_id,target_url,signing_key_ref,signing_key_commitment,payload)
@@ -338,7 +339,7 @@ void main() {
           },
         );
         await _oldIntents(session, snapshot, _first, 1, payloadBytes: budget);
-        await session.db.unsafeExecute(
+        await session.db.seedStorageExecute(
           '''
           INSERT INTO outbox(created_at,delivery_id,event_observed_at,event_id,event_disposition,
             output_id,config_snapshot_id,target_url,signing_key_ref,signing_key_commitment,payload,status)
@@ -559,75 +560,66 @@ void main() {
           await session.db.unsafeExecute(
             "UPDATE pipeline_disk_sample SET sampled_at='-infinity'",
           );
-          final witness = await PostgresLockWitness.start(session);
-          addTearDown(witness.close);
+          expect(
+            (await session.db.unsafeQuery(
+              'SELECT correlia_reserve_raw(1)',
+            )).single[0],
+            'output',
+          );
           final gate = ContentionGate();
+          final sampled = Completer<void>();
           final sampler = builder.build();
-          final admitting = builder.build();
-          final sampleReady = Completer<LockActor>();
-          final admitReady = Completer<LockActor>();
-          final holding = gate.run(
+          final checking = gate.run(
             () => sampler.db.transaction((tx) async {
-              final actor = await pooledLockActor(sampler, tx);
-              await sampler.db.unsafeQuery(
-                'SELECT 1 FROM pipeline_disk_sample FOR UPDATE',
-                transaction: tx,
-              );
-              sampleReady.complete(actor);
+              final ticket =
+                  (await sampler.db.unsafeQuery(
+                        'SELECT correlia_storage_measure()',
+                        transaction: tx,
+                      )).single[0]!
+                      as String;
+              sampled.complete();
               await gate.future;
+              expect(
+                (await sampler.db.unsafeQuery(
+                  'SELECT correlia_reserve_raw(1)',
+                  transaction: tx,
+                )).single[0],
+                isNull,
+              );
+              final candidate = await tx.createSavepoint();
+              await sampler.db.unsafeExecute('''
+              INSERT INTO raw_inbox(observed_at,raw_id,source_id,body,body_sha256,content_type)
+              VALUES (correlia_now(),gen_random_uuid(),gen_random_uuid(),'x'::bytea,'digest','application/json')
+            ''', transaction: tx);
+              final fits = (await sampler.db.unsafeQuery(
+                "SELECT correlia_storage_settle('accept',@ticket::jsonb)",
+                parameters: QueryParameters.named({'ticket': ticket}),
+                transaction: tx,
+              )).single[0];
+              await candidate.rollback();
+              return fits;
             }),
           );
-          try {
-            final holder = await Future.any([
-              sampleReady.future,
-              holding.then<LockActor>((_) => fail('Sample was not held')),
-            ]);
-            const reserve = 'SELECT correlia_reserve_raw(1)';
-            final checking = gate.run(
-              () => admitting.db.transaction((tx) async {
-                admitReady.complete(
-                  await pooledLockActor(
-                    admitting,
-                    tx,
-                    waiter: SqlTimeouts.poolDefault,
-                  ),
-                );
-                return (await admitting.db.unsafeQuery(
-                  reserve,
-                  transaction: tx,
-                )).single[0];
-              }),
-            );
-            final waiter = await Future.any([
-              admitReady.future,
-              checking.then<LockActor>(
-                (_) => fail('Admission did not wait for a sample'),
-              ),
-            ]);
-            await witness.blockedBy(
-              waiter,
-              holder,
-              checking,
-              statement: reserve,
-            );
-            await _publish(
-              session,
-              2,
-              budgets: {
-                _first: {'max_rows': 2000, 'overflow_policy': 'block_ingest'},
-              },
-              pressure: {'disk_budget_bytes': 1},
-            );
-            await gate.join();
-            await holding;
-            expect(await checking, 'output');
-            expect(
-              (await session.db.unsafeQuery(reserve)).single[0],
-              'storage',
-            );
-          } finally {
-            await gate.join();
-          }
+          await Future.any([
+            sampled.future,
+            checking.then<void>((_) => fail('No sample ticket')),
+          ]);
+          await _publish(
+            session,
+            2,
+            budgets: {
+              _first: {'max_rows': 2000, 'overflow_policy': 'block_ingest'},
+            },
+            pressure: {'disk_budget_bytes': 1},
+          );
+          await gate.join();
+          expect(await checking, isFalse);
+          expect(
+            (await session.db.unsafeQuery(
+              'SELECT count(*) FROM raw_inbox',
+            )).single[0],
+            0,
+          );
         },
       );
 
@@ -1977,7 +1969,7 @@ void main() {
             schemaSteps.where((step) => step.version < 18).toList(),
           );
           const priorOutput = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
-          await session.db.unsafeSimpleExecute('''
+          await session.db.seedStorageSimpleExecute('''
         INSERT INTO events (observed_at,event_id,disposition,raw_observed_at,raw_id,source_id,
           config_snapshot_id,source_time,payload)
         VALUES ('2026-11-10 23:00 UTC',gen_random_uuid(),'ready','2026-11-10 23:00 UTC',

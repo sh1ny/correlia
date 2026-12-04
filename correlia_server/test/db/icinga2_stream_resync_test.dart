@@ -20,6 +20,7 @@ import '../support/icinga2_pipeline.dart';
 import '../support/icinga2_stream_pipeline.dart';
 import '../support/icinga2_test_db_changes.dart';
 import '../support/stream_reader_clock.dart';
+import '../support/storage_budget.dart';
 
 final class _Backoffs {
   var _next = Completer<void Function()>();
@@ -469,7 +470,7 @@ void main() {
         final backoffs = _Backoffs();
         final status = await start(clock: clock, backoffs: backoffs);
         await ready(status);
-        await session.db.unsafeExecute('''
+        await session.db.seedStorageExecute('''
           INSERT INTO raw_inbox (raw_id, source_id, observed_at, body, body_sha256, content_type, status)
           SELECT gen_random_uuid(), '$icinga2DbSourceId', clock_timestamp(),
             '{}'::bytea, repeat('0',64), 'application/json', 'failed' FROM generate_series(1,99)
@@ -496,7 +497,7 @@ void main() {
         expect((await status.read(icinga2DbSourceId))!.servedResyncSeq, 0);
         await expireSpacing();
         clock.advance(const Duration(seconds: 30));
-        await session.db.unsafeExecute(
+        await session.db.seedStorageExecute(
           "DELETE FROM raw_inbox WHERE status='failed'",
         );
         await backoffs.retry();

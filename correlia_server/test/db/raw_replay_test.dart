@@ -20,6 +20,7 @@ import '../support/icinga2_stream_fixture.dart';
 import '../support/icinga2_stream_pipeline.dart';
 import '../support/postgres_lock_witness.dart';
 import '../support/secret_fixture.dart';
+import '../support/storage_budget.dart';
 import 'ingest_config_test.dart' as cfg;
 
 void main() {
@@ -66,13 +67,53 @@ void main() {
         String pin, {
         bool legacy = false,
       }) async {
-        await session.db.unsafeSimpleExecute('''
+        await session.db.seedStorageSimpleExecute('''
         SELECT correlia_record_raw_failure(observed_at,raw_id,source_id,'$pin','processing_exhausted',NULL,observed_at)
         FROM raw_inbox WHERE raw_id='$id';
         UPDATE raw_inbox SET status='failed',config_snapshot_id='$pin',attempt_count=5,legacy_failure=$legacy
         WHERE raw_id='$id';
       ''');
       }
+
+      test('storage_refusal_keeps_failed_occurrence_and_body_charge', () async {
+        await installStorageFixture(session, now);
+        final input = await publishGenericConfig(session, now: now);
+        final id = await admitGeneric(session, input, 'invalid', now);
+        expect(await worker().pinOne(), isTrue);
+        expect(await worker().processOne(), isTrue);
+        final failed = await failure();
+        final original = await reconcileStorage(session);
+        expect(original, (retained: 7, reserved: 0));
+        await session.db.unsafeExecute(
+          'UPDATE pipeline_queue_policy SET disk_budget_bytes=1',
+        );
+        expect(
+          (await replay(failed.occurrence)).items.single.outcome,
+          'storage_pressure',
+        );
+        expect((await failure()).toJson(), failed.toJson());
+        expect(await reconcileStorage(session), original);
+        expect(
+          await session.db.unsafeQuery(
+            "SELECT 1 FROM activity WHERE change_kind='dead_letter_replayed'",
+          ),
+          isEmpty,
+        );
+        await session.db.unsafeExecute(
+          'UPDATE pipeline_queue_policy SET disk_budget_bytes=NULL',
+        );
+        expect((await replay(failed.occurrence)).queued, 1);
+        expect(await reconcileStorage(session), (
+          retained: 7,
+          reserved: pipelineFanoutLimit,
+        ));
+        expect(
+          (await session.db.unsafeQuery(
+            'SELECT raw_id::text FROM raw_inbox',
+          )).single[0],
+          id,
+        );
+      });
 
       test('dur_13_mapping_fix_repins_at_replay', () async {
         final first = await publishGenericConfig(
@@ -303,7 +344,7 @@ void main() {
           )).single[0],
           0,
         );
-        await session.db.unsafeExecute(
+        await session.db.seedStorageExecute(
           "UPDATE raw_inbox SET status='done' WHERE status='pending'",
         );
         final started = now;

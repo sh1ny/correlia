@@ -80,9 +80,9 @@ void main() {
         required int confirmations,
         required int repairs,
         required int tombstones,
+        int rowCount = 100,
       }) async {
         const rowSize = 100;
-        const rowCount = 100;
         final running = await progress.start(lease, connectionId: _connection);
         expect(running.disposition, SyncStartDisposition.started);
         final id = running.syncId!;
@@ -122,7 +122,7 @@ void main() {
           await progress.finish(
             lease,
             id,
-            const SyncReadReport(counts: {'objects': rowCount * rowSize}),
+            SyncReadReport(counts: {'objects': rowCount * rowSize}),
           ),
           isTrue,
         );
@@ -141,6 +141,21 @@ void main() {
           ),
         );
       }
+
+      test('no_change_sync_has_no_downstream_payload_charge', () async {
+        await runSync(
+          confirmations: 0,
+          repairs: 0,
+          tombstones: 100,
+          rowCount: 1,
+        );
+        final bytes = (await session.db.unsafeQuery('''
+          SELECT coalesce((SELECT sum(octet_length(payload)) FROM events),0),
+            coalesce((SELECT sum(octet_length(payload)) FROM outbox),0)
+        ''')).single;
+        expect(bytes.toList(), [0, 0]);
+        expect(await countRows(session, 'raw_inbox'), 0);
+      });
 
       test('steady_installation', () async {
         await runSync(confirmations: 0, repairs: 0, tombstones: 10000);

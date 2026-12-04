@@ -43,7 +43,7 @@ An authorized caller SHALL be able to page pipeline failures and delivery dead l
 
 ### Requirement: Bounded replay selection and audit
 
-An authorized caller SHALL replay one named occurrence or one bounded batch by explicit filter. Replay SHALL recheck status and expiry and take a shared pending slot for each raw row it requeues. It SHALL report queued, refused and continuation results. The count queued and verified actor SHALL commit with the successful changes.
+An authorized caller SHALL replay one named occurrence or one bounded batch by explicit filter. Replay SHALL recheck status and expiry and take a shared pending slot and storage allowance for each raw row it requeues. It SHALL report queued, refused and continuation results. The count queued and verified actor SHALL commit with the successful changes.
 
 #### Scenario: Bulk replay by filter
 - **WHEN** a machine replays a filter matching more than one batch of pipeline failures or dead deliveries
@@ -72,6 +72,12 @@ An authorized caller SHALL replay one named occurrence or one bounded batch by e
 #### Scenario: Replay competes for the last pending slot
 - **WHEN** a raw replay and a new admission race for the last pending slot
 - **THEN** only one uses the slot, the count stays at the cap, and a replay refused for capacity retains the original failure without recording a successful replay
+
+#### Scenario: Raw replay cannot reserve completion capacity
+- **GIVEN** a failed raw row remains unexpired and its original body still counts against storage
+- **WHEN** an explicit replay cannot reserve its downstream bytes
+- **THEN** the response reports storage pressure, leaves the failure, expiry and audit history unchanged, and queues nothing for that occurrence
+- **AND** after capacity returns, replay can reserve space without charging a second copy of the raw body
 
 ### Requirement: Current configuration for pipeline replay
 
@@ -115,7 +121,7 @@ Delivery replay SHALL requeue the same intent with its original bytes, event and
 
 ### Requirement: Protected operational status
 
-The operator RPC SHALL report inbox depth and oldest pending age, database pressure, bounded per-output usage and discard counts, and the last completed maintenance outcome. It SHALL also report at most one active sanitized failure per fixed maintenance job, cleared when that job next succeeds. Partition retry status remains separate. Status SHALL expose why admission is blocked without including sender data or secrets.
+The operator RPC SHALL report inbox depth and oldest pending age, storage pressure and its sampled, retained and reserved bytes, bounded per-output usage and discard counts, and the last completed maintenance outcome. It SHALL report at most one active sanitized failure per maintenance job, cleared by its next success. Partition retry status remains separate. It SHALL expose blocking reasons without sender data or secrets.
 
 #### Scenario: Pressure and recovery visible to the demo
 - **WHEN** inbox or output pressure arises and later clears
@@ -136,3 +142,7 @@ The operator RPC SHALL report inbox depth and oldest pending age, database press
 #### Scenario: An earlier maintenance failure reports after recovery
 - **WHEN** a failed batch rolls back, a newer attempt of that same job succeeds, and the earlier failure tries to report
 - **THEN** the delayed failure does not replace the newer outcome or reappear as an active failure
+
+#### Scenario: Reporting retained and reserved bytes
+- **WHEN** a pending row fails and an unrelated output delivery is acknowledged but not reclaimed
+- **THEN** status reports the released completion allowance without subtracting the failed raw body or acknowledged output copy from retained bytes

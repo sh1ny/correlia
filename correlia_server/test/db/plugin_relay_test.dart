@@ -14,6 +14,7 @@ import 'package:test/test.dart';
 import '../integration/test_tools/serverpod_test_tools.dart';
 import '../support/ingest_schema.dart';
 import '../support/secret_fixture.dart';
+import '../support/storage_budget.dart';
 
 const output = '11111111-1111-4111-8111-111111111111';
 const webhook = '11111111-1111-4111-8111-111111111112';
@@ -50,7 +51,7 @@ Future<void> seedPlugin(
   int first = 1,
   String digest = digestA,
 }) async {
-  await session.db.unsafeExecute(
+  await session.db.seedStorageExecute(
     '''INSERT INTO outbox
       (created_at, delivery_id, event_observed_at, event_id, event_disposition,
        output_id, config_snapshot_id, output_kind, definition_digest, payload)
@@ -72,7 +73,7 @@ Future<void> seedPlugin(
 
 Future<void> seedWebhook(Session session) async {
   await seedSigningSecret(session, 'key', key);
-  await session.db.unsafeExecute(
+  await session.db.seedStorageExecute(
     '''INSERT INTO outbox
       (created_at, delivery_id, event_observed_at, event_id, event_disposition,
        output_id, config_snapshot_id, target_url, signing_key_ref,
@@ -112,7 +113,7 @@ void main() {
       setUp(() async {
         final session = builder.build();
         await initializeIngestSchema(session);
-        await session.db.unsafeSimpleExecute(
+        await session.db.seedStorageSimpleExecute(
           'DELETE FROM delivery_attempts; DELETE FROM outbox; DELETE FROM secret_record',
         );
       });
@@ -378,7 +379,7 @@ void main() {
       test('oversized_oldest_does_not_block_definition', () async {
         final session = builder.build();
         await seedPlugin(session, count: 2);
-        await session.db.unsafeSimpleExecute(
+        await session.db.seedStorageSimpleExecute(
           '''UPDATE outbox SET payload=decode('010203','hex')
           WHERE delivery_id=(SELECT delivery_id FROM outbox ORDER BY created_at,delivery_id LIMIT 1)''',
         );
@@ -420,7 +421,7 @@ void main() {
       test('only_oversized_commits_deadletters', () async {
         final session = builder.build();
         await seedPlugin(session);
-        await session.db.unsafeSimpleExecute(
+        await session.db.seedStorageSimpleExecute(
           "UPDATE outbox SET payload=decode('010203','hex')",
         );
         final permit = DeliveryPermitSource().acquire()!;
@@ -457,7 +458,7 @@ void main() {
       test('oversized_rejection_rolls_back_on_readiness_loss', () async {
         final session = builder.build();
         await seedPlugin(session);
-        await session.db.unsafeSimpleExecute(
+        await session.db.seedStorageSimpleExecute(
           "UPDATE outbox SET payload=decode('010203','hex')",
         );
         final source = DeliveryPermitSource();

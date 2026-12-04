@@ -23,6 +23,8 @@ abstract class QueueStatus
     this.oldestPendingAgeSeconds,
     required this.pendingMaxAgeSeconds,
     this.databaseBytes,
+    int? retainedBytes,
+    int? reservedBytes,
     this.diskBudgetBytes,
     required this.diskWatermarkPercent,
     this.pressure,
@@ -31,7 +33,8 @@ abstract class QueueStatus
     required this.partitionDegraded,
     this.maintenance,
     required this.maintenanceFailures,
-  });
+  }) : retainedBytes = retainedBytes ?? 0,
+       reservedBytes = reservedBytes ?? 0;
 
   factory QueueStatus({
     required int pendingRows,
@@ -39,6 +42,8 @@ abstract class QueueStatus
     int? oldestPendingAgeSeconds,
     required int pendingMaxAgeSeconds,
     int? databaseBytes,
+    int? retainedBytes,
+    int? reservedBytes,
     int? diskBudgetBytes,
     required int diskWatermarkPercent,
     String? pressure,
@@ -57,6 +62,8 @@ abstract class QueueStatus
           jsonSerialization['oldestPendingAgeSeconds'] as int?,
       pendingMaxAgeSeconds: jsonSerialization['pendingMaxAgeSeconds'] as int,
       databaseBytes: jsonSerialization['databaseBytes'] as int?,
+      retainedBytes: jsonSerialization['retainedBytes'] as int?,
+      reservedBytes: jsonSerialization['reservedBytes'] as int?,
       diskBudgetBytes: jsonSerialization['diskBudgetBytes'] as int?,
       diskWatermarkPercent: jsonSerialization['diskWatermarkPercent'] as int,
       pressure: jsonSerialization['pressure'] as String?,
@@ -92,6 +99,10 @@ abstract class QueueStatus
 
   int? databaseBytes;
 
+  int retainedBytes;
+
+  int reservedBytes;
+
   int? diskBudgetBytes;
 
   int diskWatermarkPercent;
@@ -117,6 +128,8 @@ abstract class QueueStatus
     int? oldestPendingAgeSeconds,
     int? pendingMaxAgeSeconds,
     int? databaseBytes,
+    int? retainedBytes,
+    int? reservedBytes,
     int? diskBudgetBytes,
     int? diskWatermarkPercent,
     String? pressure,
@@ -137,6 +150,8 @@ abstract class QueueStatus
         'oldestPendingAgeSeconds': oldestPendingAgeSeconds,
       'pendingMaxAgeSeconds': pendingMaxAgeSeconds,
       if (databaseBytes != null) 'databaseBytes': databaseBytes,
+      'retainedBytes': retainedBytes,
+      'reservedBytes': reservedBytes,
       if (diskBudgetBytes != null) 'diskBudgetBytes': diskBudgetBytes,
       'diskWatermarkPercent': diskWatermarkPercent,
       if (pressure != null) 'pressure': pressure,
@@ -160,6 +175,8 @@ abstract class QueueStatus
         'oldestPendingAgeSeconds': oldestPendingAgeSeconds,
       'pendingMaxAgeSeconds': pendingMaxAgeSeconds,
       if (databaseBytes != null) 'databaseBytes': databaseBytes,
+      'retainedBytes': retainedBytes,
+      'reservedBytes': reservedBytes,
       if (diskBudgetBytes != null) 'diskBudgetBytes': diskBudgetBytes,
       'diskWatermarkPercent': diskWatermarkPercent,
       if (pressure != null) 'pressure': pressure,
@@ -193,6 +210,8 @@ class _QueueStatusImpl extends QueueStatus {
     int? oldestPendingAgeSeconds,
     required int pendingMaxAgeSeconds,
     int? databaseBytes,
+    int? retainedBytes,
+    int? reservedBytes,
     int? diskBudgetBytes,
     required int diskWatermarkPercent,
     String? pressure,
@@ -207,6 +226,8 @@ class _QueueStatusImpl extends QueueStatus {
          oldestPendingAgeSeconds: oldestPendingAgeSeconds,
          pendingMaxAgeSeconds: pendingMaxAgeSeconds,
          databaseBytes: databaseBytes,
+         retainedBytes: retainedBytes,
+         reservedBytes: reservedBytes,
          diskBudgetBytes: diskBudgetBytes,
          diskWatermarkPercent: diskWatermarkPercent,
          pressure: pressure,
@@ -227,6 +248,8 @@ class _QueueStatusImpl extends QueueStatus {
     Object? oldestPendingAgeSeconds = _Undefined,
     int? pendingMaxAgeSeconds,
     Object? databaseBytes = _Undefined,
+    int? retainedBytes,
+    int? reservedBytes,
     Object? diskBudgetBytes = _Undefined,
     int? diskWatermarkPercent,
     Object? pressure = _Undefined,
@@ -245,6 +268,8 @@ class _QueueStatusImpl extends QueueStatus {
           : this.oldestPendingAgeSeconds,
       pendingMaxAgeSeconds: pendingMaxAgeSeconds ?? this.pendingMaxAgeSeconds,
       databaseBytes: databaseBytes is int? ? databaseBytes : this.databaseBytes,
+      retainedBytes: retainedBytes ?? this.retainedBytes,
+      reservedBytes: reservedBytes ?? this.reservedBytes,
       diskBudgetBytes: diskBudgetBytes is int?
           ? diskBudgetBytes
           : this.diskBudgetBytes,

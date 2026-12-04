@@ -21,6 +21,7 @@ import '../support/secret_fixture.dart';
 import '../unit/ingest/alertmanager_decoder_test.dart' as payload;
 import 'ingest_config_test.dart' as fixture;
 import 'pipeline_test.dart' as support;
+import '../support/storage_budget.dart';
 
 const _when = {'field': 'summary', 'op': 'exists'};
 Map<String, Object?> _rule(
@@ -320,12 +321,12 @@ void main() {
             final filler = worker(endpoint);
             await seedAndPin(filler, [_alert('fill')]);
             expect(await filler.processOne(), isTrue);
-            await session.db.unsafeExecute(
+            await session.db.seedStorageExecute(
               "DELETE FROM raw_inbox WHERE status='done'",
             );
             // Fill the remaining lane with real outbox rows while preserving
             // the production minimum for a blocking destination.
-            await session.db.unsafeExecute('''
+            await session.db.seedStorageExecute('''
               INSERT INTO outbox(created_at,delivery_id,event_observed_at,event_id,
                 event_disposition,output_id,config_snapshot_id,target_url,
                 signing_key_ref,signing_key_commitment,payload)
@@ -379,7 +380,7 @@ void main() {
             expect(before['pin'], snap.snapshotId);
             await publish([]);
             if (path == 'deferral') {
-              await session.db.unsafeExecute('DELETE FROM outbox');
+              await session.db.seedStorageExecute('DELETE FROM outbox');
             }
             leaseNow = leaseNow.add(const Duration(seconds: 30));
             final replaced = Completer<void>();
@@ -444,8 +445,8 @@ void main() {
                   .labels['sample'],
               '3',
             );
-            await session.db.unsafeExecute('DELETE FROM raw_inbox');
-            await session.db.unsafeExecute('DELETE FROM outbox');
+            await session.db.seedStorageExecute('DELETE FROM raw_inbox');
+            await session.db.seedStorageExecute('DELETE FROM outbox');
           } finally {
             await replacementGate.join();
             await gate.join();
@@ -832,7 +833,7 @@ void main() {
                   'SELECT octet_length(payload) FROM events',
                 )).single[0]!
                 as int;
-        await session.db.unsafeExecute('DELETE FROM raw_inbox');
+        await session.db.seedStorageExecute('DELETE FROM raw_inbox');
         await publish([
           _rule('context', [_query('up{alert="{{labels.alertname}}"}')]),
         ], target: endpoint.url);

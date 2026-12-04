@@ -15,6 +15,7 @@ import '../support/secret_fixture.dart';
 import '../unit/ingest/alertmanager_decoder_test.dart' as payload;
 import 'ingest_config_test.dart' as config;
 import 'pipeline_test.dart' as fixture;
+import '../support/storage_budget.dart';
 
 final _now = DateTime.utc(2026, 10, 1);
 const _source = 'e1000000-0000-4000-8000-000000000001';
@@ -82,14 +83,14 @@ Future<Object?> _dropOldPartition(
 }
 
 Future<void> _raw(Session session, int id, String status) async {
-  await session.db.unsafeSimpleExecute('''
+  await session.db.seedStorageSimpleExecute('''
     INSERT INTO raw_inbox(observed_at,raw_id,source_id,body,body_sha256,content_type,status)
     VALUES ('$_old','${_id(id)}','$_source',decode('ff','hex'),'digest','application/json','$status');
   ''');
 }
 
 Future<void> _event(Session session, int id) async {
-  await session.db.unsafeSimpleExecute('''
+  await session.db.seedStorageSimpleExecute('''
     INSERT INTO events(observed_at,event_id,disposition,raw_observed_at,raw_id,source_id,
       config_snapshot_id,source_time,payload)
     VALUES ('$_old','${_id(id)}','ready','$_old','${_id(99)}','$_source','fixture','$_old',
@@ -105,8 +106,12 @@ Future<void> _intent(
   String created = _old,
   String output = _output,
   Transaction? tx,
+  bool settle = true,
 }) async {
-  await session.db.unsafeSimpleExecute(
+  final insert = settle
+      ? session.db.seedStorageSimpleExecute
+      : session.db.unsafeSimpleExecute;
+  await insert(
     '''
     INSERT INTO outbox(created_at,delivery_id,event_observed_at,event_id,event_disposition,
       output_id,config_snapshot_id,target_url,signing_key_ref,signing_key_commitment,payload,status,terminal_at)
@@ -119,7 +124,7 @@ Future<void> _intent(
 }
 
 Future<void> _failure(Session session, int id, {String seen = _old}) async {
-  await session.db.unsafeSimpleExecute('''
+  await session.db.seedStorageSimpleExecute('''
     INSERT INTO pipeline_failures ("rawObservedAt","rawId","errorClass","createdAt")
     VALUES ('$_old','${_id(id)}','invalid_json','$seen');
     SELECT correlia_record_raw_failure('$_old','${_id(id)}','$_source',NULL,'invalid_json',NULL,'$seen');
@@ -180,7 +185,7 @@ void main() {
         );
         expect(await worker.pinOne(), isTrue);
         expect(await worker.pinOne(), isTrue);
-        final failed = (await session.db.unsafeQuery('''
+        final failed = (await session.db.seedStorageQuery('''
           WITH candidate AS (SELECT raw_id FROM raw_inbox WHERE status='pending' ORDER BY raw_id LIMIT 1),
           failed AS (
             UPDATE raw_inbox SET status='failed' WHERE raw_id=(SELECT raw_id FROM candidate)
@@ -503,7 +508,7 @@ void main() {
       }
 
       test('full_sweep_revisits_retention_lanes_before_idling', () async {
-        await session.db.unsafeSimpleExecute('''
+        await session.db.seedStorageSimpleExecute('''
           INSERT INTO outbox(created_at,delivery_id,event_observed_at,event_id,event_disposition,
             output_id,config_snapshot_id,target_url,signing_key_ref,signing_key_commitment,
             payload,status,terminal_at)
@@ -760,7 +765,7 @@ void main() {
 
       test('drained_outbox_drop_does_not_scan_heap', () async {
         await prepareOldOutbox();
-        await session.db.unsafeSimpleExecute('''
+        await session.db.seedStorageSimpleExecute('''
           ALTER TABLE $_oldOutbox SET (autovacuum_enabled=false);
           INSERT INTO outbox(created_at,delivery_id,event_observed_at,event_id,event_disposition,
             output_id,config_snapshot_id,target_url,signing_key_ref,signing_key_commitment,payload,status,terminal_at)
@@ -883,7 +888,7 @@ void main() {
           await _intent(session, 3, 'delivered', tx: tx);
           await insert.rollback();
           final delete = await tx.createSavepoint();
-          await session.db.unsafeExecute(
+          await session.db.seedStorageExecute(
             "DELETE FROM outbox WHERE delivery_id='${_id(101)}'",
             transaction: tx,
           );
@@ -1046,7 +1051,7 @@ void main() {
           'raw_inbox_default': '2026-01-02 UTC',
         };
         for (final MapEntry(key: child, value: at) in children.entries) {
-          final row = (await session.db.unsafeQuery('''
+          final row = (await session.db.seedStorageQuery('''
             INSERT INTO raw_inbox(observed_at,raw_id,source_id,body,body_sha256,content_type)
             VALUES ('$at',gen_random_uuid(),'$_source',decode('ff','hex'),'digest','application/json')
             RETURNING tableoid::regclass::text
@@ -1082,7 +1087,7 @@ void main() {
         )).single[0];
         expect(await pending(), 2);
         expect(
-          await session.db.unsafeExecute(
+          await session.db.seedStorageExecute(
             "DELETE FROM raw_inbox WHERE status='pending'",
           ),
           2,
@@ -1120,9 +1125,13 @@ void main() {
         final written = Completer<void>();
         final holding = gate.run(
           () => writer.db.transaction((tx) async {
-            await _intent(writer, 2, 'delivered', tx: tx);
+            await _intent(writer, 2, 'delivered', tx: tx, settle: false);
             written.complete();
             await gate.future;
+            await writer.db.unsafeQuery(
+              "SELECT correlia_storage_settle('accept')",
+              transaction: tx,
+            );
           }),
         );
         try {
@@ -1250,7 +1259,9 @@ void main() {
         expect(await _column(session, 'SELECT key FROM transport_keys'), [
           'still-live',
         ]);
-        await session.db.unsafeExecute("UPDATE raw_inbox SET status='done'");
+        await session.db.seedStorageExecute(
+          "UPDATE raw_inbox SET status='done'",
+        );
         expect(await _maintain(session, 'observation'), 1);
       });
 

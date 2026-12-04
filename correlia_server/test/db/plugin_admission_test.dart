@@ -16,6 +16,7 @@ import 'package:test/test.dart';
 import '../integration/test_tools/serverpod_test_tools.dart';
 import '../support/ingest_schema.dart';
 import '../unit/ingest/alertmanager_decoder_test.dart' as payload;
+import '../support/storage_budget.dart';
 
 String id(int n) => '00000000-0000-4000-8000-${n.toString().padLeft(12, '0')}';
 
@@ -61,7 +62,7 @@ Future<void> seed(Session session, int source, int generation) async {
       ),
     ),
   );
-  await session.db.unsafeExecute(
+  await session.db.seedStorageExecute(
     '''INSERT INTO raw_inbox
     (observed_at,raw_id,source_id,body,body_sha256,content_type)
     VALUES (@time,CAST(@id AS uuid),CAST(@source AS uuid),@body,@digest,'application/json')''',

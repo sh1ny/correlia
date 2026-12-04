@@ -27,6 +27,7 @@ import '../support/icinga2_stream_pipeline.dart';
 import '../support/postgres_lock_witness.dart';
 import '../support/secret_fixture.dart';
 import '../support/stream_reader_clock.dart';
+import '../support/storage_budget.dart';
 
 const _connection = 'aaaaaaaa-0000-4000-8000-000000000001';
 const _nextConnection = 'aaaaaaaa-0000-4000-8000-000000000002';
@@ -537,7 +538,7 @@ void main() {
           id,
           const SyncReadReport(counts: {'objects': 1}),
         );
-        await session.db.unsafeExecute(
+        await session.db.seedStorageExecute(
           "DELETE FROM raw_inbox WHERE status='done'",
         );
         final row = (await progress.read(id))!;

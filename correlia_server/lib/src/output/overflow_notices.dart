@@ -4,6 +4,7 @@ import 'package:correlia_server/event.dart';
 import 'package:crypto/crypto.dart';
 import 'package:serverpod/serverpod.dart';
 
+import '../pipeline/storage_budget.dart';
 import 'queue_intents.dart';
 
 final _noticeSource = SourceContext(
@@ -32,6 +33,14 @@ final class OverflowNotices {
       "SET LOCAL statement_timeout='5s'; SET LOCAL lock_timeout='2s'",
       transaction: tx,
     );
+    final ticket =
+        (await session.db.unsafeQuery(
+              '''SELECT CASE WHEN EXISTS (SELECT 1 FROM pipeline_overflow_notice WHERE NOT handled)
+         THEN correlia_storage_measure() END''',
+              transaction: tx,
+              timeoutInSeconds: 5,
+            )).single[0]
+            as String?;
     final pending = (await session.db.unsafeQuery(
       '''SELECT activity_id,output_id::text,occurred_at,evidence
       FROM pipeline_overflow_notice WHERE NOT handled
@@ -109,6 +118,7 @@ final class OverflowNotices {
       for (final dest in destinations)
         if (caps[dest.id]?.fits(1, payload.length) ?? false) dest,
     ];
+    final candidate = fitting.isEmpty ? null : await tx.createSavepoint();
     if (fitting.isNotEmpty) {
       await session.db.unsafeExecute(
         '''INSERT INTO events (observed_at,event_id,disposition,source_id,config_snapshot_id,
@@ -128,7 +138,7 @@ final class OverflowNotices {
       await lockOutputCommitments(session, tx, pin, fitting.map((d) => d.id));
       final created =
           (await session.db.unsafeQuery(
-                'SELECT clock_timestamp()',
+                'SELECT correlia_now()',
                 transaction: tx,
                 timeoutInSeconds: 5,
               )).single[0]!
@@ -143,12 +153,22 @@ final class OverflowNotices {
         ));
       }
     }
-    await session.db.unsafeExecute(
+    Future<void> markHandled() => session.db.unsafeExecute(
       'UPDATE pipeline_overflow_notice SET handled=true WHERE activity_id=@id',
       parameters: QueryParameters.named({'id': activity}),
       transaction: tx,
       timeoutInSeconds: 5,
     );
+    await markHandled();
+    if (candidate != null) {
+      if (await settleStorageAdmission(session, tx, ticket)) {
+        await candidate.release();
+      } else {
+        await candidate.rollback();
+        await markHandled();
+        await publishStorageSample(session, tx, ticket);
+      }
+    }
     return true;
   });
 }

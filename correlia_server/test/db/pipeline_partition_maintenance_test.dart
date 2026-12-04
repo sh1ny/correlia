@@ -11,6 +11,7 @@ import '../support/ingest_schema.dart';
 import '../support/postgres_lock_witness.dart' show ContentionGate;
 import '../support/secret_fixture.dart';
 import 'ingest_config_test.dart' as config;
+import '../support/storage_budget.dart';
 
 const _futureDay = '2030-02-01';
 const _otherDay = '2030-02-02';
@@ -102,7 +103,7 @@ Future<bool> _fail(
         as bool;
 
 Future<String> _write(Session session, String when) async =>
-    (await session.db.unsafeQuery('''
+    (await session.db.seedStorageQuery('''
       INSERT INTO raw_inbox(observed_at,raw_id,source_id,body,body_sha256,content_type,status)
       VALUES (@when::timestamptz,gen_random_uuid(),gen_random_uuid(),decode('01','hex'),
         'digest','application/json','done') RETURNING tableoid::regclass::text
@@ -110,7 +111,7 @@ Future<String> _write(Session session, String when) async =>
         as String;
 
 Future<String> _writeEvent(Session session, String day) async =>
-    (await session.db.unsafeQuery('''
+    (await session.db.seedStorageQuery('''
       INSERT INTO events(observed_at,event_id,disposition,raw_observed_at,raw_id,source_id,
         config_snapshot_id,source_time,payload)
       VALUES (@at,gen_random_uuid(),'ready',@at,gen_random_uuid(),gen_random_uuid(),'fixture',@at,
@@ -255,7 +256,7 @@ void main() {
             ''')).single[0],
             'lock_timeout',
           );
-          await session.db.unsafeExecute(
+          await session.db.seedStorageExecute(
             "DELETE FROM events WHERE observed_at='$_futureDay UTC'",
           );
           final restarted = MaintenanceRepository(builder.build());
@@ -690,7 +691,7 @@ void main() {
         final initial = (await _reserve(session, day, DateTime.utc(2000)))!;
         expect(await _attach(session, day, initial), isTrue);
         expect(await _write(session, day), 'raw_inbox_20000101');
-        await session.db.unsafeExecute(
+        await session.db.seedStorageExecute(
           "UPDATE raw_inbox SET status='done' WHERE observed_at='2000-01-01 UTC'",
         );
         final gate = ContentionGate();

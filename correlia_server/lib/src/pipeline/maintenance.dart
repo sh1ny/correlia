@@ -146,7 +146,7 @@ final class MaintenanceRepository {
     '''
         WITH ordered AS MATERIALIZED (SELECT pg_advisory_xact_lock(1129271902))
         INSERT INTO pipeline_maintenance_outcome AS prior (lane,attempt_fence,outcome,finished_at,affected)
-        SELECT @lane,@attempt::bigint,@outcome,clock_timestamp(),@count::integer FROM ordered
+        SELECT @lane,@attempt::bigint,@outcome,correlia_now(),@count::integer FROM ordered
         ON CONFLICT (lane) DO UPDATE SET
           attempt_fence=greatest(prior.attempt_fence,excluded.attempt_fence),
           outcome=excluded.outcome,finished_at=excluded.finished_at,affected=excluded.affected,
@@ -221,7 +221,7 @@ final class MaintenanceRepository {
         attempt = id;
         final count =
             (await session.db.unsafeQuery(
-                  'SELECT correlia_maintain(@lane,clock_timestamp(),$_candidateCap)',
+                  'SELECT correlia_maintain(@lane,correlia_now(),$_candidateCap)',
                   parameters: QueryParameters.named({'lane': lane}),
                   transaction: tx,
                   timeoutInSeconds: 4,
@@ -244,7 +244,7 @@ final class MaintenanceRepository {
   Future<void> dropOld(String parent, {DateTime? nowForTest}) async {
     final lane = 'drop_partition:$parent';
     final args = QueryParameters.named({'parent': parent, 'now': nowForTest});
-    const now = 'coalesce(@now::timestamptz,clock_timestamp())';
+    const now = 'coalesce(@now::timestamptz,correlia_now())';
     final reservation = await _reservePartition(lane, (tx) async {
       return (await session.db.unsafeQuery(
         'SELECT child_name,attempt_id FROM correlia_reserve_drop(@parent,$now)',
@@ -304,7 +304,7 @@ final class MaintenanceRepository {
         '''
         DELETE FROM pipeline_partition_retry WHERE (parent_name,day) IN (
           SELECT parent_name,day FROM pipeline_partition_retry
-          WHERE day < (coalesce(@now::timestamptz,clock_timestamp()) AT TIME ZONE 'UTC')::date
+          WHERE day < (coalesce(@now::timestamptz,correlia_now()) AT TIME ZONE 'UTC')::date
           ORDER BY day,parent_name LIMIT 16 FOR UPDATE SKIP LOCKED)
       ''',
         parameters: clock,
@@ -314,7 +314,7 @@ final class MaintenanceRepository {
       return (await session.db.unsafeQuery(
         '''
         WITH instant AS MATERIALIZED (
-          SELECT coalesce(@now::timestamptz,clock_timestamp()) AS at
+          SELECT coalesce(@now::timestamptz,correlia_now()) AS at
         ), candidates AS MATERIALIZED (
           SELECT parent,today+lead AS day FROM
             unnest(ARRAY['raw_inbox','events','outbox']) parent
@@ -359,7 +359,7 @@ final class MaintenanceRepository {
       await session.db.transaction((tx) async {
         await _limits(tx, ddl: true);
         final recorded = await session.db.unsafeQuery(
-          'SELECT correlia_partition_failed(@parent,@day::date,@attempt,@problem,coalesce(@now::timestamptz,clock_timestamp()))',
+          'SELECT correlia_partition_failed(@parent,@day::date,@attempt,@problem,coalesce(@now::timestamptz,correlia_now()))',
           parameters: QueryParameters.named({
             ...parameters,
             'problem': problem,

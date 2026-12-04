@@ -12,6 +12,7 @@ import '../support/postgres_lock_witness.dart';
 import '../support/secret_fixture.dart';
 import 'ingest_config_test.dart' as fixture;
 import 'output_relay_test.dart' as delivery;
+import '../support/storage_budget.dart';
 
 final _now = DateTime.utc(2026, 11, 25);
 const _other = '11111111-aaaa-4aaa-8aaa-111111111111';
@@ -23,7 +24,11 @@ Future<void> _seed(
   String code = 'invalid_json',
   String failedAt = '2026-11-24 UTC',
   Transaction? transaction,
-}) => session.db.unsafeSimpleExecute('''
+  bool settle = true,
+}) =>
+    (settle
+    ? session.db.seedStorageSimpleExecute
+    : session.db.unsafeSimpleExecute)('''
       WITH inserted AS (
         INSERT INTO raw_inbox(observed_at,raw_id,source_id,body,body_sha256,content_type,status)
         SELECT '2026-11-10 UTC',gen_random_uuid(),'$source',decode('ff','hex'),'digest','application/json','failed'
@@ -169,9 +174,14 @@ void main() {
               1,
               failedAt: '2026-11-24 06:00 UTC',
               transaction: tx,
+              settle: false,
             );
             inserted.complete(holder);
             await gate.future;
+            await writer.db.unsafeQuery(
+              "SELECT correlia_storage_settle('accept')",
+              transaction: tx,
+            );
           }),
         );
         try {

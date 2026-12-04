@@ -25,6 +25,7 @@ import '../support/postgres_lock_witness.dart' show ContentionGate;
 import '../support/secret_fixture.dart';
 import '../unit/event/fixture.dart';
 import '../unit/ingest/alertmanager_decoder_test.dart' as payload;
+import '../support/storage_budget.dart';
 
 const _removedOutput = '22222222-2222-4222-8222-222222222222';
 
@@ -336,7 +337,7 @@ matcher:
             payload.groupOf([payload.alert(startsAt: '2026-11-01T00:00:00Z')]),
           ),
         );
-        await session.db.unsafeExecute(
+        await session.db.seedStorageExecute(
           '''
 INSERT INTO raw_inbox (observed_at, raw_id, source_id, body, body_sha256, content_type)
 VALUES ('2026-11-01T00:00:00Z', '$source', '$source', @body, @digest, 'application/json')
@@ -554,7 +555,7 @@ FROM outbox WHERE config_snapshot_id = '${original.snapshotId}'
           runMode: 'test',
         );
         const newRaw = '55555555-5555-4555-8555-555555555555';
-        await session.db.unsafeSimpleExecute('''
+        await session.db.seedStorageSimpleExecute('''
 INSERT INTO raw_inbox (observed_at, raw_id, source_id, body, body_sha256, content_type)
 VALUES (now(), '$newRaw', '$source', ''::bytea, 'none', 'application/json')
 ''');
@@ -654,7 +655,7 @@ VALUES (now(), '$newRaw', '$source', ''::bytea, 'none', 'application/json')
               ]),
             ),
           );
-          await session.db.unsafeExecute(
+          await session.db.seedStorageExecute(
             '''
 INSERT INTO raw_inbox (observed_at, raw_id, source_id, body, body_sha256, content_type)
 VALUES (@observed, @id::uuid, '$source', @body, @digest, 'application/json')
@@ -907,7 +908,7 @@ SELECT config_snapshot_id, payload FROM events WHERE source_id='$source' ORDER B
           final b = await activating;
           await rejected;
           expect((await initial.activeSnapshot())?['snapshotId'], b.snapshotId);
-          await observer.db.unsafeSimpleExecute('''
+          await observer.db.seedStorageSimpleExecute('''
 INSERT INTO raw_inbox (observed_at, raw_id, source_id, body, body_sha256, content_type)
 VALUES (now(), '44444444-4444-4444-8444-444444444444',
         '44444444-4444-4444-8444-444444444444', ''::bytea, 'none', 'application/json')

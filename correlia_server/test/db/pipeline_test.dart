@@ -17,6 +17,7 @@ import '../support/icinga2_pipeline.dart';
 import '../support/ingest_schema.dart';
 import '../unit/ingest/alertmanager_decoder_test.dart' as payload;
 import 'ingest_config_test.dart' as fixture;
+import '../support/storage_budget.dart';
 
 final now = DateTime.utc(2026, 11, 10, 12);
 
@@ -28,7 +29,7 @@ Future<void> seed(
   final body = Uint8List.fromList(
     utf8.encode(jsonEncode(payload.groupOf(alerts))),
   );
-  await session.db.unsafeExecute(
+  await session.db.seedStorageExecute(
     '''INSERT INTO raw_inbox
 (observed_at,raw_id,source_id,body,body_sha256,content_type)
 VALUES (@time,CAST(@id AS uuid),CAST(@source AS uuid),@body,@digest,'application/json')''',
@@ -70,7 +71,7 @@ void main() {
           'secret_record',
           'ingest_source_credential',
         ]) {
-          await session.db.unsafeSimpleExecute('DELETE FROM "$table"');
+          await session.db.deleteFixtureRows(table);
         }
         await IngestConfigRepository(
           session,

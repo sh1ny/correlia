@@ -128,7 +128,7 @@ capture matrix. Versions 2.13–2.15 can use close-delimited event responses;
 | Pipeline row deadline | 10 seconds for a claimed raw row |
 | Flush interval | 1 second from the first item; one batch per consumer in flight |
 | `max_pending_rows` | 1,000 by default, 100–10,000; includes failed rows and can overshoot by one in-flight batch |
-| Reader stall | 30 seconds, including pauses at the cap or an unavailable insert slot; silence when reading is healthy |
+| Reader stall | 30 seconds, including pauses at the per-source cap, shared storage pressure or an unavailable insert slot; silence when reading is healthy |
 | Excess read lag | More than 60 seconds over that connection's lowest lag, sustained for 120 seconds |
 | TCP connect through response headers | 10 seconds total, including TLS; separate for each subscription or query |
 | TCP keepalive | 60 seconds idle, then six probes at 10-second intervals |
@@ -155,8 +155,10 @@ drain. Disconnecting drops that upstream queue. A gap can lose acknowledgement,
 downtime and flapping events and intermediate states; sync repairs current
 state only. Distinct results with equal execution starts need not converge.
 An object removed from Icinga 2 keeps its alert; absence from sync does not
-resolve it. Retained rows grow until pruned or handled; failed rows consume
-the same admission budget as pending rows.
+resolve it. Pending and failed rows count toward the per-source cap. Even a
+stream that processes and delivers every batch can pause when retained bodies,
+events and output copies fill the [shared storage budget](#shared-pressure-and-queue-policy).
+Stream status shows `paused` with the reason `storage` for that refusal.
 
 The manual full-input test (`mise run test -- --tags load`) measured
 **335.65 events/s** committed over the final 5 minutes of a 10-minute run.
@@ -215,10 +217,10 @@ delivered entries, the replay or retention window starts at cutover. The default
 for dead entries and 7 days for delivered entries. The upgrade leaves attempt history unchanged.
 Deliveries that become terminal after cutover use the recorded transition time.
 
-The partition script has a one-hour execution timeout. Set
+Each stopped-writer step has a one-hour client execution deadline. Set
 `CORRELIA_PARTITION_CUTOVER_TIMEOUT_SECONDS` to a larger positive integer on the upgraded process if
-the database needs a longer maintenance window. This changes only the partition script's client
-deadline. The 30-second PostgreSQL lock timeout and other startup query deadlines are unchanged.
+either the partition cutover or the retained storage seed needs longer. This does not change the
+30-second PostgreSQL lock timeout or the deadlines for other schema steps.
 
 Wait for startup before restarting writers. If the schema step fails, its table changes and
 version record roll back together. Clear the blocking transaction or fix the cause and restart the
@@ -239,8 +241,9 @@ can be dropped during that wait. A drop still rechecks retention and protection 
 the DDL locks. Outbox drops check exact counts per child and output without scanning
 the payload heap. A writer can delay cleanup of its own count without holding up another output.
 Target the `raw_inbox` parent for writes so the admission cutoff and pending count apply.
-The database rejects direct writes to raw children and truncation of nonempty outbox
-children because those operations can leave queue usage, failure entries or references behind.
+The database rejects direct writes to raw children. It also rejects direct truncation of raw or
+event children and of nonempty outbox children. Truncate the parent during offline repair to
+reset its counters.
 
 For offline repair, stop all writers first. In one transaction use the maintenance advisory
 lock `1129271900` and the `correlia_reserve_partition` and `correlia_attach_partition` SQL
@@ -248,6 +251,25 @@ functions with one parent and one UTC date. The second function checks both the 
 and the default child, and registers the partition in the same transaction as attachment.
 If the reserve call returns `NULL`, check the catalog and respect any active retry deadline.
 Never detach the default child or move protected rows to make validation pass.
+
+## Offline retained storage seed
+
+Stop every API, worker and combined process before starting the first upgraded process.
+Schema step [`0022`](../correlia_server/schema/0022_retained_storage.sql) counts existing raw
+bodies, canonical events and all output copies in place. It adds one completion allowance per
+pending raw row. It does not copy payloads, change identities or restart retention windows.
+The scan time grows with the retained inventory; set aside an offline maintenance window
+even if the partition cutover has already run.
+
+The seed and its schema version commit together. Wait for startup before restarting other roles.
+If the seed puts the installation over its watermark, admission pauses while already accepted
+work and retention continue. Protected queue status shows the pressure. Do not restart old binaries
+after the seed. Use a pre-upgrade backup if a return to the old version is required.
+
+Use the retention jobs to reclaim payloads in normal operation. If an offline repair removes
+or shrinks payloads directly on a parent table, run `SELECT correlia_storage_settle('reclaim')`
+in the same transaction before `COMMIT`. Without settlement the database rejects the write with
+`CR002`. This does not make work that is still protected by retention eligible for deletion.
 
 ## Shared pressure and queue policy
 
@@ -259,7 +281,7 @@ unchanged. Adjusting a budget does not change an output's definition digest.
 |---|---:|
 | `pending_max_rows` | 50,000 |
 | `pending_max_age_seconds` | 30 |
-| `disk_budget_bytes` | Omitted: no disk watermark |
+| `disk_budget_bytes` | Omitted: account for bytes without enforcing a storage watermark |
 | `disk_watermark_percent` | 85 |
 | `raw_retention_days` | 30 |
 | `event_retention_days` | 90 |
@@ -280,14 +302,33 @@ returns `409`; a different key is subject to admission pressure. Leased pulls pa
 shared limits and retain their batch for retry. Queue limits complement the per-process
 request-rate limiter; they do not replace it.
 
-Disk pressure uses `pg_database_size(current_database())` with a shared one-second sample.
-A request refused for disk pressure keeps the fresh measurement but no receipt. Disk pressure also
-causes `/readyz` to return `503` on `api` and `all`; `/livez` and `/startupz` do not depend on the
-watermark. This is a database budget, not a free-space check for the host or its WAL volume.
+The storage watermark is `floor(disk_budget_bytes × disk_watermark_percent / 100)`. Before
+admitting new work, Correlia checks two totals against it:
+
+- Retained raw bodies, canonical event payloads and every retained output copy, plus a 16 MiB
+  completion allowance for each pending raw row. The candidate must fit with both its body and
+  its allowance. At the default 85% watermark, a 10 GiB budget fits at most about 540 pending rows
+  before counting bodies or existing payloads.
+- A shared one-second `pg_database_size(current_database())` sample, plus writes committed
+  since sampling began and allowances still outstanding. Admission adds the proposed writes
+  to that projection before accepting them. A refused request can refresh the sample without
+  keeping a receipt.
+
+Candidate-free pressure on either total causes `/readyz` to return `503` on `api` and `all`.
+`/livez` and `/startupz` do not depend on the watermark. Protected queue status reports sampled,
+retained and reserved bytes separately. This budget is not a physical disk quota. Indexes, WAL
+and unrelated writes can affect physical use. Deleting rows releases their retained charge at
+commit, but PostgreSQL can keep the allocated pages, so the physical sample may not fall.
+
+Processing uses the allowance already reserved, even after a budget reduction. A failed raw row
+keeps its body charge and releases only the completion allowance. Raw replay reserves another
+allowance, without charging the body again. A `storage_pressure` replay refusal leaves the failure,
+expiry and audit history unchanged. Delivery replay uses the copy already charged.
 
 Queued, delivering and dead intents consume one slot and the length of the exact stored
 CloudEvent. Successful delivery or dead-letter expiry frees that capacity. A budget reduction
 does not purge existing work: the output may remain over budget until enough intents leave.
+Delivered copies still count toward the shared storage watermark until retention removes them.
 
 `discard_new` drops only new intents that do not fit and increments the output's durable
 discard count. The same transaction appends one `output_discarded` ledger row per affected
@@ -304,7 +345,8 @@ attempt records a `processing_exhausted` dead letter.
 An output opens one overflow episode per period of saturation or refusal. The activity
 ledger records the episode before the worker tries to route a sanitized Correlia alert to
 the other active outputs. Routing tries once: it skips a destination if its capacity row is
-locked or it has no room. Skipped destinations do not receive the same notice later. The
+locked or it has no room. If the event and its copies do not fit the shared storage budget, the
+worker stores neither the event nor any copies. Skipped destinations do not receive the same notice later. The
 notice does not alter alert state or generate another notice. It carries a reference and hash
 of its ledger evidence, not sender data. The ledger shows the episode even when no other
 output can take the notice.

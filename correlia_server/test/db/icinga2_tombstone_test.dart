@@ -16,6 +16,7 @@ import '../support/icinga2_pipeline.dart';
 import '../support/icinga2_stream_pipeline.dart';
 import '../support/ingest_schema.dart';
 import '../support/postgres_lock_witness.dart';
+import '../support/storage_budget.dart';
 
 void main() {
   final cluster = LockWitnessCluster();
@@ -77,7 +78,7 @@ void main() {
       ).runOnce();
 
       Future<void> rawAt(Session writer, DateTime receipt, {Transaction? tx}) =>
-          writer.db.unsafeExecute(
+          writer.db.seedStorageExecute(
             '''INSERT INTO raw_inbox
           (observed_at,raw_id,source_id,body,body_sha256,content_type)
           VALUES (@receipt,gen_random_uuid(),'$icinga2OtherDbSourceId',decode('00','hex'),'test','application/json')''',
@@ -127,7 +128,9 @@ void main() {
         await rawAt(session, fence.add(const Duration(seconds: 1)));
         expect(await sweep(), 0);
         expect(await countRows(session, 'alerts'), 1);
-        await session.db.unsafeExecute("UPDATE raw_inbox SET status='done'");
+        await session.db.seedStorageExecute(
+          "UPDATE raw_inbox SET status='done'",
+        );
         expect(await sweep(), 1);
       });
 
@@ -138,7 +141,7 @@ void main() {
           '''UPDATE raw_admission_cutoff SET cutoff=@cutoff''',
           parameters: QueryParameters.named({'cutoff': boundary}),
         );
-        await session.db.unsafeQuery('''
+        await session.db.seedStorageQuery('''
           WITH failed AS (
             UPDATE raw_inbox SET status='failed' RETURNING observed_at,raw_id,source_id
           )
@@ -321,7 +324,7 @@ void main() {
         await session.db.unsafeExecute('DELETE FROM observation_keys');
         expect(await sweep(), 0);
         expect((await theAlert(session))['silent_tombstone'], true);
-        await session.db.unsafeExecute('DELETE FROM events');
+        await session.db.seedStorageExecute('DELETE FROM events');
         expect(await sweep(), 1);
       });
 
@@ -524,7 +527,9 @@ void main() {
         await writing;
         expect(await waiting, 0);
         expect(await countRows(session, 'alerts'), 1);
-        await session.db.unsafeExecute("UPDATE raw_inbox SET status='done'");
+        await session.db.seedStorageExecute(
+          "UPDATE raw_inbox SET status='done'",
+        );
         const advisory = 678124;
         await session.db.unsafeSimpleExecute('''
           CREATE FUNCTION wait_after_cutoff_update() RETURNS trigger LANGUAGE plpgsql AS \$\$

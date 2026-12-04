@@ -9,6 +9,7 @@ import 'package:test/test.dart';
 import '../integration/test_tools/serverpod_test_tools.dart';
 import '../support/ingest_schema.dart';
 import 'ingest_config_test.dart' as fixture;
+import '../support/storage_budget.dart';
 
 void main() {
   withServerpod(
@@ -27,7 +28,7 @@ void main() {
           'secret_record',
           'ingest_source_credential',
         ]) {
-          await session.db.unsafeSimpleExecute('DELETE FROM "$table"');
+          await session.db.deleteFixtureRows(table);
         }
         await IngestConfigRepository(
           session,
@@ -83,7 +84,9 @@ void main() {
           await submit(2, now.add(const Duration(minutes: 9))),
           AdmissionOutcome.conflict,
         );
-        await session.db.unsafeExecute("UPDATE raw_inbox SET status='done'");
+        await session.db.seedStorageExecute(
+          "UPDATE raw_inbox SET status='done'",
+        );
         expect(
           await submit(2, now.add(const Duration(minutes: 10))),
           AdmissionOutcome.accepted,

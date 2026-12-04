@@ -406,7 +406,8 @@ final class SyncReader {
         switch (result) {
           case null || StreamAdmissionResult.committed:
             return;
-          case StreamAdmissionResult.atCapacity:
+          case StreamAdmissionResult.atCapacity ||
+              StreamAdmissionResult.storagePressure:
             break;
           case StreamAdmissionResult.configChanged:
             _end(SyncReadProblem.configChanged);

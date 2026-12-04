@@ -103,7 +103,11 @@ final class Icinga2StreamSupervisor {
     void Function()? afterRevisionPassForTest,
     void Function(SyncStartDisposition)? onSyncDecisionForTest,
     ReaderScheduler? syncScheduleForTest,
+    DateTime Function()? receiptClockForTest,
+    Duration Function()? supervisorClockForTest,
+    ReaderScheduler? revisionScheduleForTest,
     Duration? headerDeadlineForTest,
+    ReaderScheduler? headerScheduleForTest,
     Future<void> Function(pg.TxSession)? beforeCapacityLockForTest,
     Future<void> Function(pg.TxSession, StreamRawBatch)? beforeRawWriteForTest,
     void Function(StreamRawBatch, pg.ServerException)? rawWriteErrorForTest,
@@ -126,6 +130,9 @@ final class Icinga2StreamSupervisor {
        _onConsumerOpen = runMode == 'test' ? onConsumerOpenForTest : null,
        _onSyncDecision = runMode == 'test' ? onSyncDecisionForTest : null,
        _syncSchedule = runMode == 'test' ? syncScheduleForTest : null,
+       _receiptClock = runMode == 'test' ? receiptClockForTest : null,
+       _supervisorClock = runMode == 'test' ? supervisorClockForTest : null,
+       _revisionSchedule = runMode == 'test' ? revisionScheduleForTest : null,
        _afterAcquisitionScan = runMode == 'test'
            ? afterAcquisitionScanForTest
            : null,
@@ -135,6 +142,7 @@ final class Icinga2StreamSupervisor {
            : null,
        _beforeRawWrite = runMode == 'test' ? beforeRawWriteForTest : null,
        _rawWriteError = runMode == 'test' ? rawWriteErrorForTest : null,
+       _headerSchedule = runMode == 'test' ? headerScheduleForTest : null,
        _headerDeadline =
            (runMode == 'test' ? headerDeadlineForTest : null) ??
            const Duration(seconds: 10);
@@ -162,13 +170,18 @@ final class Icinga2StreamSupervisor {
   final void Function()? _afterRevisionPass;
   final void Function(SyncStartDisposition)? _onSyncDecision;
   final ReaderScheduler? _syncSchedule;
+  final DateTime Function()? _receiptClock;
+  final Duration Function()? _supervisorClock;
+  final ReaderScheduler? _revisionSchedule;
+  final ReaderScheduler? _headerSchedule;
   final Duration _headerDeadline;
   final Future<void> Function(pg.TxSession, StreamRawBatch)? _beforeRawWrite;
   final void Function(StreamRawBatch, pg.ServerException)? _rawWriteError;
-  Duration _leaseNow() => _leaseClock?.call() ?? _watch.elapsed;
+  Duration _elapsed() => _supervisorClock?.call() ?? _watch.elapsed;
+  Duration _leaseNow() => _leaseClock?.call() ?? _elapsed();
   final _watch = Stopwatch()..start();
   final _active = <String, _StreamHolder>{};
-  Timer? _timer;
+  void Function()? _cancelRevision;
   pg.Connection? _maintenance;
   Future<void>? _refreshing;
   Future<void>? _pass;
@@ -177,8 +190,21 @@ final class Icinga2StreamSupervisor {
 
   /// Starts the revision check and acquisition loop, including an immediate pass.
   void start() {
-    if (_timer != null || _stopping) return;
-    _timer = Timer.periodic(revisionInterval, (_) => _schedulePass());
+    if (_cancelRevision != null || _stopping) return;
+    final schedule = _revisionSchedule;
+    if (schedule == null) {
+      _cancelRevision = Timer.periodic(
+        revisionInterval,
+        (_) => _schedulePass(),
+      ).cancel;
+    } else {
+      void tick() {
+        _cancelRevision = schedule(revisionInterval, tick);
+        _schedulePass();
+      }
+
+      _cancelRevision = schedule(revisionInterval, tick);
+    }
     _schedulePass();
   }
 
@@ -204,7 +230,7 @@ final class Icinga2StreamSupervisor {
           SELECT s."sourceId"::text FROM ingest_source s
           LEFT JOIN icinga2_stream_lease l USING ("sourceId")
           WHERE s.enabled AND s.mode='event_streams'
-            AND coalesce(l."expiresAt", '-infinity'::timestamp)<=clock_timestamp()
+            AND coalesce(l."expiresAt", '-infinity'::timestamp)<=correlia_now()
           ORDER BY s."sourceId"
         ''');
         final leases = StreamLeaseStore(db);
@@ -272,7 +298,7 @@ final class Icinga2StreamSupervisor {
       db,
       (tx) => tx.execute('''
       DELETE FROM icinga2_admitted_batch
-      WHERE "admittedAt"<=clock_timestamp()-interval '1 hour'
+      WHERE "admittedAt"<=correlia_now()-interval '1 hour'
     '''),
     );
     if (_stopping) return;
@@ -281,7 +307,7 @@ final class Icinga2StreamSupervisor {
       FROM icinga2_stream_lease l
       LEFT JOIN ingest_source s USING ("sourceId")
       LEFT JOIN icinga2_stream_status st USING ("sourceId")
-      WHERE NOT coalesce(s.enabled,false) AND l."expiresAt"<=clock_timestamp()
+      WHERE NOT coalesce(s.enabled,false) AND l."expiresAt"<=correlia_now()
         AND (st.state NOT IN ('retired','stopped') OR EXISTS (
           SELECT 1 FROM icinga2_sync_progress p
           WHERE p.source_id=l."sourceId" AND p.read_end_at IS NULL
@@ -297,7 +323,7 @@ final class Icinga2StreamSupervisor {
       db,
       (tx) => tx.execute('''
       DELETE FROM icinga2_sync_progress
-      WHERE read_end_at IS NOT NULL AND ended_at<=clock_timestamp()-interval '$streamSyncRetentionDays days'
+      WHERE read_end_at IS NOT NULL AND ended_at<=correlia_now()-interval '$streamSyncRetentionDays days'
         AND rows_done+rows_failed=rows_admitted
     '''),
     );
@@ -308,7 +334,7 @@ final class Icinga2StreamSupervisor {
 
   Future<void> _stop() async {
     _stopping = true;
-    _timer?.cancel();
+    _cancelRevision?.call();
     final maintenance = _maintenance;
     if (maintenance != null) unawaited(_forceClose(maintenance));
     final stopping = [for (final worker in _active.values) worker.stop()];

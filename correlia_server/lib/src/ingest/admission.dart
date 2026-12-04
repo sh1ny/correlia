@@ -4,6 +4,7 @@ import 'package:crypto/crypto.dart';
 import 'package:serverpod/serverpod.dart';
 import '../event/identity.dart' show transportKey;
 
+import '../pipeline/storage_budget.dart';
 import '../schema/ingest_records.dart';
 import 'bootstrap.dart';
 
@@ -130,6 +131,33 @@ final class IngestAdmission {
         'expires': observedAt.add(window),
         'raw': rawId,
       });
+      final ticket =
+          (await session.db.unsafeQuery(
+                '''SELECT CASE WHEN p.disk_budget_bytes IS NOT NULL AND NOT EXISTS (
+          SELECT 1 FROM transport_keys WHERE "sourceId"=@source::uuid
+            AND "key"=@key AND "expiresAt">@now
+        ) THEN correlia_storage_measure() END FROM pipeline_queue_policy p''',
+                parameters: QueryParameters.named({
+                  'source': sourceId,
+                  'key': key,
+                  'now': observedAt,
+                }),
+                transaction: tx,
+                timeoutInSeconds: 5,
+              )).single[0]
+              as String?;
+      final candidate = await tx.createSavepoint();
+      Future<void> refuse() async {
+        await session.db.unsafeQuery(
+          'SELECT correlia_check_refused_raw_receipt(@receipt)',
+          parameters: QueryParameters.named({'receipt': observedAt}),
+          transaction: tx,
+          timeoutInSeconds: 5,
+        );
+        await candidate.rollback();
+        await publishStorageSample(session, tx, ticket);
+      }
+
       final stopwatch = reservationElapsedForTest == null
           ? (Stopwatch()..start())
           : null;
@@ -205,23 +233,7 @@ WHERE "sourceId"=CAST(@source AS uuid) AND "key"=@key FOR UPDATE''',
         timeoutInSeconds: beforeCapacityLock == null ? 5 : 300,
       )).single[0];
       if (pressure != null) {
-        await session.db.unsafeQuery(
-          'SELECT correlia_check_refused_raw_receipt(@receipt)',
-          parameters: QueryParameters.named({'receipt': observedAt}),
-          transaction: tx,
-          timeoutInSeconds: 5,
-        );
-        // Only the receipt inserted by this transaction can be removed.
-        // Leave any expired winner and the shared disk sample intact.
-        if (inserted) {
-          await session.db.unsafeExecute(
-            '''DELETE FROM transport_keys
-WHERE "sourceId"=CAST(@source AS uuid) AND "key"=@key''',
-            parameters: QueryParameters.named({'source': sourceId, 'key': key}),
-            transaction: tx,
-            timeoutInSeconds: 5,
-          );
-        }
+        await refuse();
         return switch (pressure) {
           'inbox' => AdmissionOutcome.inboxPressure,
           'storage' => AdmissionOutcome.storagePressure,
@@ -250,6 +262,11 @@ WHERE "sourceId"=CAST(@source AS uuid) AND "key"=@key''',
         ),
         transaction: tx,
       );
+      if (!await settleStorageAdmission(session, tx, ticket)) {
+        await refuse();
+        return AdmissionOutcome.storagePressure;
+      }
+      await candidate.release();
       return AdmissionOutcome.accepted;
     });
   }

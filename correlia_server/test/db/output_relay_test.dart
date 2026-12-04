@@ -8,6 +8,7 @@ import 'package:test/test.dart';
 import '../integration/test_tools/serverpod_test_tools.dart';
 import '../support/ingest_schema.dart';
 import '../support/secret_fixture.dart';
+import '../support/storage_budget.dart';
 
 const output = '11111111-1111-4111-8111-111111111111';
 const delivery = '22222222-2222-4222-8222-222222222222';
@@ -21,7 +22,7 @@ Future<void> seed(
   bool storeKey = true,
 }) async {
   if (storeKey) await seedSigningSecret(session, ref, key);
-  await session.db.unsafeExecute(
+  await session.db.seedStorageExecute(
     '''INSERT INTO outbox
     (created_at,delivery_id,event_observed_at,event_id,event_disposition,output_id,
      config_snapshot_id,target_url,signing_key_ref,signing_key_commitment,payload)
@@ -45,7 +46,7 @@ void main() {
       setUp(() async {
         final session = builder.build();
         await initializeIngestSchema(session);
-        await session.db.unsafeSimpleExecute(
+        await session.db.seedStorageSimpleExecute(
           'DELETE FROM delivery_attempts; DELETE FROM outbox; DELETE FROM secret_record',
         );
       });
@@ -141,7 +142,7 @@ void main() {
             afterLockForTest: (tx) => session.db.unsafeSimpleExecute(r'''
               SET LOCAL TIME ZONE 'America/New_York';
               CREATE SCHEMA test_relay_recovery_clock;
-              CREATE FUNCTION test_relay_recovery_clock.clock_timestamp()
+              CREATE FUNCTION test_relay_recovery_clock.correlia_now()
               RETURNS timestamptz LANGUAGE sql AS $$
                 SELECT '2099-01-02 UTC'::timestamptz
               $$;
@@ -152,7 +153,7 @@ void main() {
         );
         addTearDown(
           () => session.db.unsafeSimpleExecute('''
-            DROP FUNCTION test_relay_recovery_clock.clock_timestamp();
+            DROP FUNCTION test_relay_recovery_clock.correlia_now();
             DROP SCHEMA test_relay_recovery_clock
           '''),
         );
@@ -193,7 +194,7 @@ void main() {
       test('concurrent_claims_for_one_output_are_isolated', () async {
         final session = builder.build();
         await seed(session);
-        await session.db.unsafeSimpleExecute("""
+        await session.db.seedStorageSimpleExecute("""
         INSERT INTO outbox (created_at, delivery_id, event_observed_at, event_id,
           event_disposition, output_id, config_snapshot_id, target_url,
           signing_key_ref, signing_key_commitment, payload)
@@ -220,7 +221,7 @@ void main() {
         await seed(session, ref: 'missing', storeKey: false);
         await seedSigningSecret(session, 'key', key);
         const healthy = '55555555-5555-4555-8555-555555555555';
-        await session.db.unsafeExecute(
+        await session.db.seedStorageExecute(
           '''
         INSERT INTO outbox (created_at, delivery_id, event_observed_at, event_id,
           event_disposition, output_id, config_snapshot_id, target_url,
@@ -251,7 +252,7 @@ void main() {
           commitment: sha256.convert(List<int>.filled(32, 9)).toString(),
         );
         const healthy = '55555555-5555-4555-8555-555555555555';
-        await session.db.unsafeExecute(
+        await session.db.seedStorageExecute(
           '''INSERT INTO outbox (created_at, delivery_id, event_observed_at, event_id,
             event_disposition, output_id, config_snapshot_id, target_url,
             signing_key_ref, signing_key_commitment, payload)
@@ -297,7 +298,7 @@ void main() {
         final session = builder.build();
         await seed(session, commitment: '0' * 64);
         const healthy = '66666666-6666-4666-8666-666666666666';
-        await session.db.unsafeExecute(
+        await session.db.seedStorageExecute(
           '''INSERT INTO outbox (created_at, delivery_id, event_observed_at, event_id,
             event_disposition, output_id, config_snapshot_id, target_url,
             signing_key_ref, signing_key_commitment, payload)

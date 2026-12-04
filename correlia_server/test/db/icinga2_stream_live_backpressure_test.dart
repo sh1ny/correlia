@@ -21,6 +21,7 @@ import '../support/icinga2_stream_pipeline.dart';
 import '../support/icinga2_test_db_changes.dart';
 import '../support/postgres_lock_witness.dart';
 import '../support/stream_reader_clock.dart';
+import '../support/storage_budget.dart';
 
 void main() {
   withServerpod(
@@ -47,7 +48,7 @@ void main() {
         await session.db.unsafeSimpleExecute('''
           CREATE SCHEMA backpressure_clock;
           CREATE TABLE backpressure_clock.instant AS SELECT clock_timestamp() AS value;
-          CREATE FUNCTION backpressure_clock.clock_timestamp()
+          CREATE FUNCTION backpressure_clock.correlia_now()
           RETURNS timestamptz VOLATILE LANGUAGE sql
           AS 'SELECT value FROM backpressure_clock.instant';
         ''');
@@ -193,7 +194,7 @@ void main() {
 
       test('pipeline_stopped', () async {
         await start();
-        await session.db.unsafeExecute('''
+        await session.db.seedStorageExecute('''
           INSERT INTO raw_inbox(observed_at,raw_id,source_id,body,body_sha256,content_type,status)
           SELECT clock_timestamp(),gen_random_uuid(),'$icinga2DbSourceId',decode('00','hex'),'seed','application/json','pending'
           FROM generate_series(1,100)

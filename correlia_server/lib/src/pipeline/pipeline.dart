@@ -38,6 +38,9 @@ part 'query_lease.dart';
 const pipelineRowDeadline = Duration(seconds: 10);
 
 /// The most bytes one raw row's retained events and their copies may take.
+///
+/// The bound covers final payloads, including matcher-added routes,
+/// diagnostics and replacements of staged quarantine payloads.
 const pipelineFanoutLimit = 16 * 1024 * 1024;
 
 /// The maximum source clock lead used by alert-state ordering.
@@ -701,6 +704,7 @@ WHERE observed_at=@observed AND raw_id=CAST(@id AS uuid)''',
           regex,
           refused,
         );
+        await _settleStorage(tx, claimDeadline);
         return true;
       });
       if (claimed case final raw? when raw.leased) {
@@ -754,6 +758,7 @@ WHERE observed_at=@observed AND raw_id=CAST(@id AS uuid)''',
             regex,
             refused,
           );
+          await _settleStorage(tx, commit);
         });
       }
       if (claimed != null) _retryCounts.remove(claimed!.retryKey);
@@ -1348,6 +1353,16 @@ ON CONFLICT (observed_at,event_id,disposition) DO NOTHING RETURNING event_id''',
     );
   }
 
+  Future<void> _settleStorage(Transaction tx, _Deadline deadline) async {
+    await _limits(tx, deadline);
+    await session.db.unsafeQuery(
+      "SELECT correlia_storage_settle('process')",
+      transaction: tx,
+      timeoutInSeconds: 5,
+    );
+    deadline.check();
+  }
+
   Future<void> _fail(
     Transaction tx,
     _Deadline deadline,
@@ -1358,7 +1373,7 @@ ON CONFLICT (observed_at,event_id,disposition) DO NOTHING RETURNING event_id''',
     await _lockRawPin(tx, deadline, raw);
     await _limits(tx, deadline);
     await session.db.unsafeQuery(
-      '''WITH sampled AS MATERIALIZED (SELECT clock_timestamp() AS failed_at),
+      '''WITH sampled AS MATERIALIZED (SELECT correlia_now() AS failed_at),
 failure AS (
   INSERT INTO pipeline_failures
     ("rawObservedAt","rawId","configSnapshotId","errorClass","fieldPath","createdAt")
@@ -1481,6 +1496,7 @@ AND lease_token IS NULL FOR UPDATE''',
           timeoutInSeconds: 5,
         );
         await _fail(tx, deadline, raw, 'processing_exhausted', null);
+        await _settleStorage(tx, deadline);
         _retryCounts.remove(raw.retryKey);
       } else {
         // Only scheduling hints live here; the durable next-attempt time and
