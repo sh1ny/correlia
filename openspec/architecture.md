@@ -191,7 +191,7 @@ run in every role unless they are switched off:
     (ADR 0035).
   - The shared retained storage account tracks bytes by child and reserves completion capacity
     for pending raw rows. Its offline seed counts existing payloads in place with all Correlia
-    writers stopped (ADR 0037).
+    writers stopped (ADR 0038).
   - `pipeline_overflow_notice`: durable overflow routing claims and sanitized evidence for
     Correlia-origin canonical alerts. No notice can bypass a destination's queue budget.
   - `pipeline_dead_letter`, `pipeline_retired_delivery`, `pipeline_retention_cursor`,

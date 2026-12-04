@@ -1,4 +1,4 @@
-# 0037: Shared retained storage budget
+# 0038: Shared retained storage budget
 
 - Status: Accepted
 - Refines: [0016](0016-durable-staged-pipeline.md), [0035](0035-durable-queue-operations.md)

@@ -38,7 +38,7 @@ const defaultSchemaLockTimeout = Duration(seconds: 30);
 const defaultPartitionCutoverTimeoutSeconds = 3600;
 
 const _partitionCutoverVersion = 18;
-const _retainedStorageVersion = 21;
+const _retainedStorageVersion = 22;
 
 /// A sanitized schema initialization failure.
 final class SchemaStepException implements Exception {

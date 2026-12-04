@@ -870,7 +870,7 @@ void main() {
           await _seed(session, placeholderLiveWork: false);
           await applySchemaSteps(session, [
             for (final step in schemaSteps)
-              if (step.version >= 18 && step.version <= 20) step,
+              if (step.version >= 18 && step.version <= 21) step,
           ]);
           await session.db.seedStorageSimpleExecute('''
           INSERT INTO raw_inbox(observed_at,raw_id,source_id,body,body_sha256,content_type)
@@ -878,10 +878,10 @@ void main() {
           UPDATE pipeline_queue_policy SET disk_budget_bytes=1;
         ''');
           final before = await _evidence(session);
-          final seed = schemaSteps.singleWhere((step) => step.version == 21);
+          final seed = schemaSteps.singleWhere((step) => step.version == 22);
           await expectLater(
             applySchemaSteps(session, [
-              SchemaStep(21, '${seed.sql}\nSELECT 1/0;'),
+              SchemaStep(seed.version, '${seed.sql}\nSELECT 1/0;'),
             ]),
             throwsA(isA<SchemaStepException>()),
           );
@@ -893,7 +893,7 @@ void main() {
           );
           expect(
             await session.db.unsafeQuery(
-              'SELECT version FROM correlia_schema_versions WHERE version=21',
+              'SELECT version FROM correlia_schema_versions WHERE version=22',
             ),
             isEmpty,
           );

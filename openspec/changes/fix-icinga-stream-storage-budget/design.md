@@ -57,7 +57,7 @@ TIER: FULL
 
 - C1. Count all stored copies until physical removal, and keep completion capacity with accepted work. Kind: invariant. Destination: spec: specs/durable-pipeline/spec.md → Requirement: Retained payload budget covers accepted work
 - C2. Keep the physical projection distinct from the strict logical ceiling. Kind: deliberate gap. Destination: spec: specs/source-ingress/spec.md → Requirement: Shared inbox and storage pressure
-- C3. Upgrade seeds the account in place with writers stopped. Kind: invariant. Destination: ADR 0037
+- C3. Upgrade seeds the account in place with writers stopped. Kind: invariant. Destination: ADR 0038
 - C4. Replay reserves completion capacity without duplicating the body charge or altering a refused failure. Kind: invariant. Destination: spec: specs/dead-letter-operations/spec.md → Requirement: Bounded replay selection and audit
 - C5. The final per-raw allowance must cover every stored downstream payload, including quarantine enrichment and matcher-added routes. Kind: invariant. Destination: doc comment: correlia_server/lib/src/pipeline/pipeline.dart pipelineFanoutLimit
 - C6. The two-boundary regression uses one clock for every exercised Dart and SQL time path, event barriers, a single real hang guard and fixture or shipped inputs. Kind: invariant. Destination: doc comment: correlia_server/test/db/icinga2_stream_storage_budget_test.dart main
@@ -171,4 +171,4 @@ flowchart LR
 ## ADRs
 
 - In force: ADR 0016 (budgets and retention), ADR 0030 (leased pull admission), ADR 0035 (shared pressure, output capacity and cutover), and ADR 0036 (query staging and processing pin).
-- During apply: ADR 0037 records strict payload accounting, the projected sample, the offline seed and raw replay capacity as refinements of ADRs 0016 and 0035. Update the architecture index in the same task.
+- During apply: ADR 0038 records strict payload accounting, the projected sample, the offline seed and raw replay capacity as refinements of ADRs 0016 and 0035. Update the architecture index in the same task.
