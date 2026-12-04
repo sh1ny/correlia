@@ -241,8 +241,9 @@ can be dropped during that wait. A drop still rechecks retention and protection 
 the DDL locks. Outbox drops check exact counts per child and output without scanning
 the payload heap. A writer can delay cleanup of its own count without holding up another output.
 Target the `raw_inbox` parent for writes so the admission cutoff and pending count apply.
-The database rejects direct writes to raw children and direct truncation of payload children.
-Use the parent for a controlled offline truncation so the corresponding counters reset too.
+The database rejects direct writes to raw children. It also rejects direct truncation of raw or
+event children and of nonempty outbox children. Truncate the parent during offline repair to
+reset its counters.
 
 For offline repair, stop all writers first. In one transaction use the maintenance advisory
 lock `1129271900` and the `correlia_reserve_partition` and `correlia_attach_partition` SQL
@@ -264,6 +265,11 @@ The seed and its schema version commit together. Wait for startup before restart
 If the seed puts the installation over its watermark, admission pauses while already accepted
 work and retention continue. Protected queue status shows the pressure. Do not restart old binaries
 after the seed. Use a pre-upgrade backup if a return to the old version is required.
+
+Use the retention jobs to reclaim payloads in normal operation. If an offline repair removes
+or shrinks payloads directly on a parent table, run `SELECT correlia_storage_settle('reclaim')`
+in the same transaction before `COMMIT`. Without settlement the database rejects the write with
+`CR002`. This does not make work that is still protected by retention eligible for deletion.
 
 ## Shared pressure and queue policy
 
