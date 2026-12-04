@@ -11,6 +11,8 @@ import 'package:correlia_server/src/ingest/icinga2/stream/lease.dart';
 import 'package:correlia_server/src/ingest/icinga2/stream/read_timing.dart';
 import 'package:correlia_server/src/ingest/icinga2/stream/redaction.dart';
 import 'package:correlia_server/src/ingest/icinga2/stream/stream_reader.dart';
+import 'package:correlia_server/src/pipeline/pipeline.dart'
+    show pipelineFanoutLimit;
 import 'package:postgres/postgres.dart' show Sql;
 import 'package:serverpod/serverpod.dart' show Uuid;
 import 'package:test/test.dart';
@@ -303,7 +305,7 @@ void main() {
             },
           }, receiver: 1);
           final api = await start('api', cfg);
-          await db.execute('''
+          await db.seedPayload('''
           INSERT INTO outbox(created_at,delivery_id,event_observed_at,event_id,event_disposition,
             output_id,config_snapshot_id,target_url,signing_key_ref,signing_key_commitment,payload)
           SELECT now(),gen_random_uuid(),now(),gen_random_uuid(),'ready','$outputId',
@@ -358,7 +360,7 @@ void main() {
                   'SELECT pg_database_size(current_database())',
                 )).single[0]!
                 as int;
-        final budget = original + 16 * 1024 * 1024;
+        final budget = original + pipelineFanoutLimit + 8 * 1024 * 1024;
         await db.execute('CREATE TABLE test_disk_padding (payload text)');
         await db.execute(
           'ALTER TABLE test_disk_padding ALTER COLUMN payload SET STORAGE PLAIN',
@@ -387,17 +389,46 @@ void main() {
                 as int;
         expect(before, greaterThan(budget));
         await db.execute('DROP TABLE test_disk_padding');
-        expect(
-          (await db.execute(
-            'SELECT pg_database_size(current_database())',
-          )).single[0],
-          lessThan(budget),
+        await db.execute('CREATE TABLE test_partial_padding (payload text)');
+        await db.execute(
+          'ALTER TABLE test_partial_padding ALTER COLUMN payload SET STORAGE PLAIN',
         );
+        await db.execute(
+          "INSERT INTO test_partial_padding SELECT repeat('x',4096) FROM generate_series(1,2048)",
+        );
+        await db.execute(
+          "UPDATE pipeline_disk_sample SET sampled_at='-infinity'",
+        );
+        expect((await _post(api, 'disk-too-small')).$1, 503);
+        final partial =
+            (await db.execute(
+                  'SELECT database_bytes FROM pipeline_disk_sample',
+                )).single[0]!
+                as int;
+        expect(partial, lessThan(budget));
+        expect(budget - partial, lessThan(pipelineFanoutLimit));
+        expect(
+          (await db.execute('SELECT count(*) FROM transport_keys')).single[0],
+          0,
+        );
+        await db.execute('DROP TABLE test_partial_padding');
+        final recoveredSize =
+            (await db.execute(
+                  'SELECT pg_database_size(current_database())',
+                )).single[0]!
+                as int;
+        expect(budget - recoveredSize, greaterThan(pipelineFanoutLimit));
         // Age the cache entry without changing its measured size or waiting.
         await db.execute(
           "UPDATE pipeline_disk_sample SET sampled_at='-infinity'",
         );
         expect((await _post(api, 'disk-too-small')).$1, 202);
+        expect(
+          (await db.execute(
+            'SELECT retained_bytes,reserved_bytes FROM pipeline_disk_sample',
+          )).single.toList(),
+          [greaterThan(0), pipelineFanoutLimit],
+        );
         expect(
           (await db.execute(
             'SELECT database_bytes FROM pipeline_disk_sample',

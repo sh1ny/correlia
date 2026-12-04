@@ -18,6 +18,7 @@ import '../support/ingest_schema.dart';
 import '../unit/ingest/alertmanager_decoder_test.dart' as payload;
 import 'ingest_config_test.dart' as fixture;
 import 'pipeline_test.dart' as pipeline;
+import '../support/storage_budget.dart';
 
 final base = DateTime.utc(2026, 11, 10, 12);
 
@@ -58,7 +59,7 @@ Future<void> reset(Session session, {bool excludeSeverity = false}) async {
     'secret_record',
     'ingest_source_credential',
   ]) {
-    await session.db.unsafeSimpleExecute('DELETE FROM "$table"');
+    await session.db.deleteFixtureRows(table);
   }
   final config = excludeSeverity
       ? IngestBootstrap.parse(
@@ -746,7 +747,7 @@ void main() {
         final doc = notice(at(10, 0));
         await deliverIcinga2(s, doc, at(10, 5));
         final before = await theAlert(s);
-        await s.db.unsafeSimpleExecute(r'''
+        await s.db.seedStorageSimpleExecute(r'''
           DELETE FROM outbox;
           DELETE FROM events;
           CREATE FUNCTION test_expire_observation() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -797,8 +798,8 @@ void main() {
         expect(before['status'], 'resolved');
         expect(before['version'], 2);
         // Retention arrives later: remove the expired evidence directly.
-        await s.db.unsafeSimpleExecute('DELETE FROM outbox');
-        await s.db.unsafeSimpleExecute('DELETE FROM events');
+        await s.db.seedStorageSimpleExecute('DELETE FROM outbox');
+        await s.db.seedStorageSimpleExecute('DELETE FROM events');
         await s.db.unsafeSimpleExecute('DELETE FROM observation_keys');
         final activity = await countRows(s, 'activity');
         // The firing observation of the same alert, redelivered 8 days later,

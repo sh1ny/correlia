@@ -21,6 +21,7 @@ import '../support/icinga2_pipeline.dart';
 import '../support/icinga2_stream_pipeline.dart';
 import '../support/icinga2_test_db_changes.dart';
 import '../support/secret_fixture.dart';
+import '../support/storage_budget.dart';
 import '../support/stream_reader_clock.dart';
 
 /// Runs the real leased stream against shipped fixtures with one Dart/SQL clock.
@@ -59,11 +60,139 @@ void main() {
           expect(await countRows(run.session, table), 0, reason: table);
         }
       }, timeout: const Timeout(Duration(minutes: 5)));
+
+      test(
+        'draining_stream_pauses_then_resumes_across_two_retention_boundaries',
+        () async {
+          final cap = _budget['disk_budget_bytes']! + pipelineFanoutLimit;
+          final run = await _StreamRun.open(
+            builder.build(),
+            policy: {
+              ..._budget,
+              'disk_budget_bytes': cap,
+              'pending_max_age_seconds': const Duration(days: 3).inSeconds,
+            },
+          );
+          await run.start();
+          final protected = await run.seedProtectedWork();
+          Future<void> checkEnvelope() async {
+            final charge = await reconcileStorage(run.session);
+            expect(charge.retained + charge.reserved, lessThanOrEqualTo(cap));
+          }
+
+          await checkEnvelope();
+          final accepted = <String>[];
+          final first = run.now();
+          await run.send('first');
+          await run.waitForRaw(first);
+          await checkEnvelope();
+          accepted.addAll(await run.drain());
+          await run.stop();
+          await run.advance(const Duration(days: 1, seconds: 1));
+          await run.start();
+          await run.reclaim();
+          expect(await countRows(run.session, 'outbox'), 0);
+          expect(await run.protectedWork(), protected);
+          await checkEnvelope();
+
+          final middle = run.now();
+          await run.send('middle', bodyPadding: 8 * 1024);
+          await run.waitForRaw(middle);
+          await checkEnvelope();
+          accepted.addAll(await run.drain());
+          await run.stop();
+          await run.advance(
+            middle
+                .add(const Duration(days: 1))
+                .subtract(const Duration(seconds: 1))
+                .difference(run.now()),
+          );
+          await run.start();
+          final candidate = run.now();
+          final receipts = await countRows(
+            run.session,
+            'icinga2_admitted_batch',
+          );
+          await run.send('last', bodyPadding: 60 * 1024);
+          await run.expectStoragePause(candidate, protectedRows: 2);
+          await checkEnvelope();
+          expect(
+            await countRows(run.session, 'icinga2_admitted_batch'),
+            receipts,
+          );
+          expect(await countRows(run.session, 'outbox'), 1);
+          await run.retryArmed();
+          await run.advance(const Duration(seconds: 1));
+          await run.retryArmed();
+          await run.reclaim();
+          expect(await countRows(run.session, 'outbox'), 1);
+          await run.advance(const Duration(seconds: 1));
+          await run.retryArmed();
+          await run.reclaim();
+          expect(await countRows(run.session, 'outbox'), 0);
+          expect(await run.protectedWork(), protected);
+          await checkEnvelope();
+          await run.advance(const Duration(seconds: 1));
+          await run.waitForRaw(candidate);
+          await checkEnvelope();
+          accepted.addAll(await run.drain());
+          expect(accepted, hasLength(3));
+          expect(accepted.toSet(), hasLength(3));
+          expect(run.acknowledged, accepted);
+          expect(
+            await countRows(run.session, 'icinga2_admitted_batch'),
+            receipts + 1,
+          );
+        },
+        timeout: const Timeout(Duration(minutes: 5)),
+      );
+
+      test(
+        'storage_pause_without_excess_lag_keeps_lease_and_receipt',
+        () async {
+          final run = await _StreamRun.open(builder.build(), policy: _budget);
+          await run.start();
+          final earlier = run.now();
+          await run.send('earlier', bodyPadding: 8 * 1024);
+          await run.waitForRaw(earlier);
+          final earlierIds = await run.drain();
+          await run.stop();
+          await run.advance(
+            earlier
+                .add(const Duration(days: 1))
+                .subtract(const Duration(seconds: 1))
+                .difference(run.now()),
+          );
+          await run.start();
+          final lease = await run.leaseStatus();
+          final candidate = run.now();
+          await run.send('candidate', bodyPadding: 60 * 1024);
+          await run.expectStoragePause(candidate);
+          await run.retryArmed();
+          await run.advance(const Duration(seconds: 1));
+          await run.retryArmed();
+          await run.advance(const Duration(seconds: 1));
+          await run.retryArmed();
+          await run.reclaim();
+          await run.advance(const Duration(seconds: 1));
+          await run.waitForRaw(candidate);
+          final candidateIds = await run.drain();
+          expect(candidateIds, hasLength(1));
+          expect(run.acknowledged, [...earlierIds, ...candidateIds]);
+          expect(await run.leaseStatus(), lease);
+        },
+        timeout: const Timeout(Duration(minutes: 5)),
+      );
     },
     rollbackDatabase: RollbackDatabase.disabled,
     testGroupTagsOverride: ['db'],
   );
 }
+
+const _budget = {
+  'disk_budget_bytes': pipelineFanoutLimit + 64 * 1024,
+  'disk_watermark_percent': 100,
+};
 
 final class _StreamRun {
   _StreamRun(this.session, this.peer, this.changes, this.snapshot);
@@ -77,6 +206,9 @@ final class _StreamRun {
   Icinga2StreamSupervisor? _supervisor;
   final _log = <String>[];
   int _starts = 0;
+  int _admissionTimers = 0;
+  var _timerArmed = Completer<void>();
+  int _seenRetry = 1;
 
   DateTime now() => streamDbNow.add(clock.elapsed);
   Duration elapsed() => clock.elapsed;
@@ -96,11 +228,16 @@ final class _StreamRun {
       INSERT INTO fixture_clock VALUES ('${streamDbNow.toIso8601String()}');
       CREATE OR REPLACE FUNCTION correlia_now() RETURNS timestamptz
         LANGUAGE sql VOLATILE AS 'SELECT instant FROM fixture_clock';
+      CREATE OR REPLACE FUNCTION correlia_measure_database() RETURNS bigint
+        LANGUAGE sql VOLATILE RETURN 0::bigint;
+      UPDATE pipeline_disk_sample SET sampled_at='-infinity';
     ''');
     addTearDown(
       () => session.db.unsafeSimpleExecute('''
       CREATE OR REPLACE FUNCTION correlia_now() RETURNS timestamptz
         LANGUAGE sql VOLATILE RETURN pg_catalog.clock_timestamp();
+      CREATE OR REPLACE FUNCTION correlia_measure_database() RETURNS bigint
+        LANGUAGE sql VOLATILE RETURN pg_database_size(current_database());
       DROP TABLE fixture_clock;
     '''),
     );
@@ -234,21 +371,94 @@ final class _StreamRun {
     clock.advance(by);
   }
 
-  Future<void> send(String service) async {
-    final armed = Completer<void>();
+  Future<void> send(String service, {int bodyPadding = 0}) async {
+    _admissionTimers = 0;
+    _seenRetry = 1;
     clock.onSchedule = (delay) {
-      if (delay == const Duration(seconds: 1) && !armed.isCompleted) {
-        armed.complete();
-      }
+      if (delay != const Duration(seconds: 1)) return;
+      _admissionTimers++;
+      final old = _timerArmed;
+      _timerArmed = Completer<void>();
+      old.complete();
     };
-    try {
-      await peer.send(streamDbCheck(now(), service: service));
-      await peer.checked(armed.future);
-    } finally {
-      clock.onSchedule = null;
+    final event = streamDbCheck(now(), service: service);
+    if (bodyPadding > 0) {
+      (event['check_result']! as Map<String, Object?>)['output'] =
+          'x' * bodyPadding;
+    }
+    await peer.send(event);
+    while (_admissionTimers == 0) {
+      await peer.checked(_timerArmed.future);
     }
     await advance(const Duration(seconds: 1));
   }
+
+  Future<void> retryArmed() async {
+    while (_admissionTimers <= _seenRetry) {
+      await peer.checked(_timerArmed.future);
+    }
+    _seenRetry++;
+  }
+
+  Future<bool> hasRaw(DateTime observed) async => (await session.db.unsafeQuery(
+    'SELECT 1 FROM raw_inbox WHERE observed_at=@at',
+    parameters: QueryParameters.named({'at': observed}),
+  )).isNotEmpty;
+
+  Future<void> waitForRaw(DateTime observed) =>
+      changes.until(() => hasRaw(observed));
+
+  Future<void> expectStoragePause(
+    DateTime observed, {
+    int protectedRows = 0,
+  }) async {
+    Future<bool> paused() async => (await session.db.unsafeQuery('''
+      SELECT 1 FROM icinga2_stream_status
+      WHERE state='paused' AND "lastErrorClass"='storage'
+    ''')).isNotEmpty;
+    await changes.until(() async => await paused() || await hasRaw(observed));
+    expect(
+      await hasRaw(observed),
+      isFalse,
+      reason: 'over-budget raw row committed',
+    );
+    expect(await paused(), isTrue);
+    expect(
+      await session.db.unsafeQuery('''
+      SELECT status FROM raw_inbox WHERE status IN ('pending','failed')
+    '''),
+      hasLength(protectedRows),
+    );
+  }
+
+  Future<List<List<Object?>>> seedProtectedWork() async {
+    await session.db.seedStorageSimpleExecute('''
+      INSERT INTO raw_inbox(observed_at,raw_id,source_id,body,body_sha256,content_type,status,next_attempt_at)
+      VALUES
+        (correlia_now()-interval '1 second', 'a0000000-0000-4000-8000-000000000001', '$icinga2DbSourceId',
+          'waiting'::bytea,'waiting','application/json','pending',correlia_now()+interval '3 days'),
+        (correlia_now()-interval '1 second', 'a0000000-0000-4000-8000-000000000002', '$icinga2DbSourceId',
+          'failed'::bytea,'failed','application/json','failed',NULL);
+      SELECT correlia_record_raw_failure(observed_at,raw_id,source_id,'$snapshot',
+        'invalid_json',NULL,correlia_now()) FROM raw_inbox WHERE status='failed';
+    ''');
+    return protectedWork();
+  }
+
+  Future<List<List<Object?>>> protectedWork() async => [
+    for (final row in await session.db.unsafeQuery('''
+      SELECT r.status,r.body,r.next_attempt_at,f.occurrence_id,f.failed_at
+      FROM raw_inbox r LEFT JOIN pipeline_dead_letter f
+        ON (r.observed_at,r.raw_id)=(f.work_at,f.work_id)
+      WHERE r.status IN ('pending','failed') ORDER BY r.status
+    '''))
+      row.toList(),
+  ];
+
+  Future<List<Object?>> leaseStatus() async => (await session.db.unsafeQuery('''
+    SELECT generation,"connectionId","lastGapSeq"
+    FROM icinga2_stream_lease JOIN icinga2_stream_status USING ("sourceId")
+  ''')).single.toList();
 
   Future<List<String>> drain() async {
     while (true) {
@@ -257,8 +467,9 @@ final class _StreamRun {
         clock: now,
         elapsedForTest: deadlineClock(),
       );
-      if (!await worker.pinOne()) break;
-      expect(await worker.processOne(), isTrue);
+      final pinned = await worker.pinOne();
+      final processed = await worker.processOne();
+      if (!pinned && !processed) break;
     }
     final ids = <String>[];
     final repository = OutputRelayRepository(

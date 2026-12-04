@@ -15,6 +15,7 @@ import '../support/icinga2_stream_fixture.dart';
 import '../support/ingest_schema.dart';
 import '../support/secret_fixture.dart';
 import 'ingest_config_test.dart' show sourceId, token;
+import '../support/storage_budget.dart';
 
 const _observed = 1794960000;
 final _now = DateTime.fromMillisecondsSinceEpoch(_observed * 1000, isUtc: true);
@@ -180,7 +181,7 @@ void main() {
               )).single[0]!
               as int;
 
-      Future<void> drainFixtureInbox() => session.db.unsafeExecute(
+      Future<void> drainFixtureInbox() => session.db.seedStorageExecute(
         "UPDATE raw_inbox SET status='done' WHERE status='pending'",
       );
 

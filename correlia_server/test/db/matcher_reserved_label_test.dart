@@ -18,6 +18,7 @@ import '../integration/test_tools/serverpod_test_tools.dart';
 import '../support/ingest_schema.dart';
 import '../support/secret_fixture.dart';
 import '../unit/ingest/alertmanager_decoder_test.dart' as payload;
+import '../support/storage_budget.dart';
 
 const _key = 'correlia.noise_class';
 const _source = 'bbbbbbbb-bbbb-4bbb-8bbb-777777777777';
@@ -284,7 +285,7 @@ Future<void> _insertRaw(Session session, int number, String summary) async {
       ]),
     ),
   );
-  await session.db.unsafeExecute(
+  await session.db.seedStorageExecute(
     '''INSERT INTO raw_inbox (observed_at, raw_id, source_id, body, body_sha256, content_type)
     VALUES (@observed, @id::uuid, '$_source', @body, @digest, 'application/json')''',
     parameters: QueryParameters.named({

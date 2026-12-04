@@ -17,6 +17,7 @@ import '../support/icinga2_stream_fixture.dart';
 import '../support/postgres_lock_witness.dart';
 import '../support/secret_fixture.dart';
 import '../support/secret_reuse_fixture.dart';
+import '../support/storage_budget.dart';
 
 const _streamId = '11111111-1111-4111-8111-111111111111';
 const _webhookId = '22222222-2222-4222-8222-222222222222';
@@ -236,7 +237,7 @@ void main() {
       });
 
       Future<void> pin({required bool plugin, required int seed}) =>
-          session.db.unsafeExecute(
+          session.db.seedStorageExecute(
             '''
             INSERT INTO outbox (created_at,delivery_id,event_observed_at,event_id,
               event_disposition,output_id,config_snapshot_id,target_url,

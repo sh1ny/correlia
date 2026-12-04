@@ -22,6 +22,7 @@ import 'package:test/test.dart';
 import '../integration/test_tools/serverpod_test_tools.dart';
 import '../support/ingest_schema.dart';
 import 'support/plugin_fixture_support.dart';
+import '../support/storage_budget.dart';
 
 const _webhookId = '11111111-1111-4111-8111-111111111111';
 const _pluginId = '22222222-2222-4222-8222-222222222222';
@@ -157,7 +158,7 @@ Future<void> runSecretOutputTest(
     jsonEncode(imported),
   );
   await initializeIngestSchema(session);
-  await session.db.unsafeSimpleExecute(
+  await session.db.seedStorageSimpleExecute(
     'DELETE FROM delivery_attempts; DELETE FROM outbox; '
     'DELETE FROM matcher_content_digest; '
     'DELETE FROM ingest_active_config; DELETE FROM ingest_config_snapshot; '
@@ -175,7 +176,7 @@ Future<void> runSecretOutputTest(
       final webhook = output is WebhookIngestOutput ? output : null;
       final plugin = output is PluginIngestOutput ? output : null;
       final eventId = const Uuid().v4();
-      await session.db.unsafeExecute(
+      await session.db.seedStorageExecute(
         '''INSERT INTO outbox (
                 created_at,delivery_id,event_observed_at,event_id,event_disposition,output_id,
                 config_snapshot_id,payload,output_kind,definition_digest,target_url,signing_key_ref,signing_key_commitment)
@@ -283,7 +284,7 @@ Future<void> runSecretOutputTest(
   if (m1 == null) await seed(pinned);
   if (shared) {
     const wrongOutput = '33333333-3333-4333-8333-333333333333';
-    await session.db.unsafeExecute('''
+    await session.db.seedStorageExecute('''
               INSERT INTO outbox (created_at,delivery_id,event_observed_at,event_id,event_disposition,
                 output_id,config_snapshot_id,payload,output_kind,target_url,signing_key_ref,signing_key_commitment)
               SELECT now(),gen_random_uuid(),event_observed_at,event_id,event_disposition,

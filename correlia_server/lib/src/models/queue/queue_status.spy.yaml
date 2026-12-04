@@ -5,6 +5,8 @@ fields:
   oldestPendingAgeSeconds: int?
   pendingMaxAgeSeconds: int
   databaseBytes: int?
+  retainedBytes: int, default=0
+  reservedBytes: int, default=0
   diskBudgetBytes: int?
   diskWatermarkPercent: int
   pressure: String?

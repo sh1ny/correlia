@@ -20,6 +20,7 @@ import '../support/secret_fixture.dart';
 import '../unit/ingest/alertmanager_decoder_test.dart' as payload;
 import 'ingest_config_test.dart' show outputId, pluginInput, sourceId, token;
 import 'pipeline_test.dart' as raw;
+import '../support/storage_budget.dart';
 
 Map<String, Object?> _config(int revision, [Map<String, Object?>? policy]) => {
   'format_version': 2,
@@ -62,7 +63,7 @@ Future<void> _outbox(
   String? commitment,
 }) async {
   final output = snapshot.outputs.single as WebhookIngestOutput;
-  await session.db.unsafeExecute(
+  await session.db.seedStorageExecute(
     '''INSERT INTO outbox (created_at,delivery_id,event_observed_at,event_id,
       event_disposition,output_id,config_snapshot_id,target_url,signing_key_ref,
       signing_key_commitment,payload)
@@ -85,7 +86,7 @@ Future<void> _pluginIntents(
   int count,
 ) async {
   final output = snapshot.outputs.single as PluginIngestOutput;
-  await session.db.unsafeExecute(
+  await session.db.seedStorageExecute(
     '''INSERT INTO outbox (created_at,delivery_id,event_observed_at,event_id,event_disposition,
       output_id,config_snapshot_id,output_kind,definition_digest,payload)
     SELECT transaction_timestamp(),gen_random_uuid(),transaction_timestamp(),gen_random_uuid(),
@@ -431,7 +432,7 @@ void main() {
             runMode: 'test',
           );
           final pinnedOutput = original.outputs.single as WebhookIngestOutput;
-          await session.db.unsafeExecute(
+          await session.db.seedStorageExecute(
             '''
           INSERT INTO outbox (created_at,delivery_id,event_observed_at,event_id,event_disposition,
             output_id,config_snapshot_id,target_url,signing_key_ref,signing_key_commitment,payload,status,dead_reason)

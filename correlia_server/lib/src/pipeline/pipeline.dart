@@ -704,6 +704,7 @@ WHERE observed_at=@observed AND raw_id=CAST(@id AS uuid)''',
           regex,
           refused,
         );
+        await _settleStorage(tx, claimDeadline);
         return true;
       });
       if (claimed case final raw? when raw.leased) {
@@ -757,6 +758,7 @@ WHERE observed_at=@observed AND raw_id=CAST(@id AS uuid)''',
             regex,
             refused,
           );
+          await _settleStorage(tx, commit);
         });
       }
       if (claimed != null) _retryCounts.remove(claimed!.retryKey);
@@ -1351,6 +1353,16 @@ ON CONFLICT (observed_at,event_id,disposition) DO NOTHING RETURNING event_id''',
     );
   }
 
+  Future<void> _settleStorage(Transaction tx, _Deadline deadline) async {
+    await _limits(tx, deadline);
+    await session.db.unsafeQuery(
+      "SELECT correlia_storage_settle('process')",
+      transaction: tx,
+      timeoutInSeconds: 5,
+    );
+    deadline.check();
+  }
+
   Future<void> _fail(
     Transaction tx,
     _Deadline deadline,
@@ -1484,6 +1496,7 @@ AND lease_token IS NULL FOR UPDATE''',
           timeoutInSeconds: 5,
         );
         await _fail(tx, deadline, raw, 'processing_exhausted', null);
+        await _settleStorage(tx, deadline);
         _retryCounts.remove(raw.retryKey);
       } else {
         // Only scheduling hints live here; the durable next-attempt time and

@@ -8,6 +8,7 @@ import 'package:serverpod/serverpod.dart';
 import '../generated/protocol.dart';
 import '../output/queue_intents.dart';
 import '../secrets/secret_store.dart';
+import 'storage_budget.dart';
 
 const _defaultPage = 50;
 const _maxPage = 100;
@@ -396,9 +397,15 @@ final class QueueOperations {
   ) async {
     var ready = <int, DatabaseResultRow>{};
     final outcomes = <int, String>{};
+    final raw = kind == QueueFailureKind.raw;
+    final sample = raw && page.isNotEmpty
+        ? (await tx.query(storageSampleSql)).single[0] as String?
+        : null;
+    final candidate = raw && page.isNotEmpty
+        ? await tx.tx.createSavepoint()
+        : null;
     if (page.isNotEmpty) {
       final ids = jsonEncode([for (final entry in page) entry.occurrence]);
-      final raw = kind == QueueFailureKind.raw;
       final table = raw ? 'raw_inbox' : 'outbox';
       final at = raw ? 'observed_at' : 'created_at';
       final id = raw ? 'raw_id' : 'delivery_id';
@@ -468,14 +475,7 @@ final class QueueOperations {
         }
       }
     }
-    final items = [
-      for (final entry in page)
-        QueueReplayItem(
-          occurrence: entry.occurrence,
-          outcome: outcomes[entry.occurrence]!,
-        ),
-    ];
-    final queued = items.where((item) => item.outcome == 'queued').length;
+    var queued = outcomes.values.where((outcome) => outcome == 'queued').length;
     if (queued > 0) {
       await tx.execute(
         '''
@@ -496,6 +496,36 @@ final class QueueOperations {
         }),
       );
     }
+    if (candidate != null) {
+      final parameters = QueryParameters.named({'ticket': sample});
+      if (queued > 0 &&
+          (await tx.query(
+                storageAdmissionSql,
+                parameters: parameters,
+              )).single[0] ==
+              false) {
+        await candidate.rollback();
+        if (sample != null) {
+          await tx.query(storageRefusalSql, parameters: parameters);
+        }
+        outcomes.updateAll(
+          (_, outcome) => outcome == 'queued' ? 'storage_pressure' : outcome,
+        );
+        queued = 0;
+      } else {
+        if (queued == 0 && sample != null) {
+          await tx.query(storageRefusalSql, parameters: parameters);
+        }
+        await candidate.release();
+      }
+    }
+    final items = [
+      for (final entry in page)
+        QueueReplayItem(
+          occurrence: entry.occurrence,
+          outcome: outcomes[entry.occurrence]!,
+        ),
+    ];
     return QueueReplayResult(
       queued: queued,
       refused: items.length - queued,
@@ -745,7 +775,18 @@ final class QueueOperations {
   }
 
   /// Reports bounded operational metadata and the same pressure as admission.
-  Future<QueueStatus> status() => _transaction((tx) async {
+  Future<QueueStatus> status() async {
+    final elapsed = _startDeadline();
+    // Release the sample fence before opening the tables inspected by status.
+    await _transaction(
+      (tx) => tx.query('SELECT correlia_storage_refresh()'),
+      elapsed: elapsed,
+      captureOnly: true,
+    );
+    return _transaction(_readStatus, elapsed: elapsed);
+  }
+
+  Future<QueueStatus> _readStatus(_QueueTransaction tx) async {
     final rows = await tx.query(
       '''
       WITH lanes AS MATERIALIZED (
@@ -758,20 +799,22 @@ final class QueueOperations {
       ), oldest AS MATERIALIZED (
         SELECT coalesce(queued_at,observed_at) AS queued FROM raw_inbox
         WHERE status='pending' ORDER BY queued LIMIT 1
-      ), measured AS MATERIALIZED (
-        SELECT p AS policy,correlia_sample_database(p.disk_budget_bytes) AS database_bytes
-        FROM pipeline_queue_policy p WHERE p.singleton=1
       ), summary AS MATERIALIZED (
-        SELECT (m.policy).pending_max_rows,(m.policy).pending_max_age_seconds,
-          (m.policy).disk_budget_bytes,(m.policy).disk_watermark_percent,
-          q.pending_rows,correlia_queue_pressure(m.policy,q.pending_rows,1,
-            EXISTS(SELECT 1 FROM lanes WHERE blocks),(SELECT queued FROM oldest),m.database_bytes),
+        SELECT p.pending_max_rows,p.pending_max_age_seconds,
+          p.disk_budget_bytes,p.disk_watermark_percent,q.pending_rows,
+          CASE WHEN correlia_storage_full(p,a) THEN 'storage'
+            ELSE correlia_queue_pressure(p,q.pending_rows,1,
+              EXISTS(SELECT 1 FROM lanes WHERE blocks),(SELECT queued FROM oldest))
+          END AS pressure,
           (SELECT greatest(0,floor(extract(epoch FROM correlia_now()-queued)))::bigint FROM oldest),
           EXISTS(SELECT 1 FROM pipeline_partition_retry r WHERE problem IS NOT NULL
             AND day>=(correlia_now() AT TIME ZONE 'UTC')::date
             AND NOT correlia_partition_covered(r.parent_name,r.day)),
-          m.database_bytes
-        FROM measured m CROSS JOIN pipeline_pending q WHERE q.singleton=1
+          CASE WHEN p.disk_budget_bytes IS NOT NULL AND a.sample_generation>0
+            THEN a.database_bytes END AS database_bytes,
+          a.retained_bytes,a.reserved_bytes
+        FROM pipeline_queue_policy p CROSS JOIN pipeline_disk_sample a
+        CROSS JOIN pipeline_pending q
       )
       SELECT s.*,l.output_id::text,l.max_rows,l.max_payload_bytes,l.overflow_policy,l.used_rows,l.used_bytes,
         l.discarded_count,l.overflow_activity_id,l.blocks
@@ -800,20 +843,22 @@ final class QueueOperations {
       oldestPendingAgeSeconds: row[6] as int?,
       partitionDegraded: row[7]! as bool,
       databaseBytes: row[8] as int?,
+      retainedBytes: row[9]! as int,
+      reservedBytes: row[10]! as int,
       outputsTruncated: rows.length > 64,
       outputs: [
-        if (row[9] != null)
+        if (row[11] != null)
           for (final lane in rows.take(64))
             QueueOutputStatus(
-              outputId: lane[9]! as String,
-              maxRows: lane[10]! as int,
-              maxPayloadBytes: lane[11]! as int,
-              overflowPolicy: lane[12]! as String,
-              usedRows: lane[13]! as int,
-              usedBytes: lane[14]! as int,
-              discardedCount: lane[15]! as int,
-              overflowActivityId: lane[16] as int?,
-              blocksIngress: lane[17]! as bool,
+              outputId: lane[11]! as String,
+              maxRows: lane[12]! as int,
+              maxPayloadBytes: lane[13]! as int,
+              overflowPolicy: lane[14]! as String,
+              usedRows: lane[15]! as int,
+              usedBytes: lane[16]! as int,
+              discardedCount: lane[17]! as int,
+              overflowActivityId: lane[18] as int?,
+              blocksIngress: lane[19]! as bool,
             ),
       ],
       maintenance: maintenance.isEmpty ? null : batch(maintenance.first),
@@ -822,5 +867,5 @@ final class QueueOperations {
           if (row[1] != 'ok') batch(row),
       ],
     );
-  });
+  }
 }

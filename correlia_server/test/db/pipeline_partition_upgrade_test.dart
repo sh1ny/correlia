@@ -17,6 +17,7 @@ import '../integration/test_tools/serverpod_test_tools.dart';
 import '../support/icinga2_delivery.dart' as icinga;
 import '../support/icinga2_pipeline.dart';
 import '../support/secret_fixture.dart';
+import '../support/storage_budget.dart';
 import '../unit/ingest/alertmanager_decoder_test.dart' as payload;
 import 'ingest_config_test.dart' as cfg;
 import 'pipeline_test.dart' as fixture;
@@ -65,7 +66,7 @@ Future<void> _activatePredecessor(
 });
 
 Future<void> _seed(Session session, {bool placeholderLiveWork = true}) async {
-  await session.db.unsafeSimpleExecute('''
+  await session.db.seedStorageSimpleExecute('''
     INSERT INTO raw_inbox (observed_at,raw_id,source_id,body,body_sha256,content_type,status,config_snapshot_id)
     SELECT '2020-01-01 UTC',id::uuid,'a0000000-0000-4000-8000-000000000001',
       decode('0102ff','hex'),'digest','application/json',status,'fixture-pin'
@@ -149,7 +150,7 @@ void main() {
                   parameters: QueryParameters.named({'pin': first.snapshotId}),
                 )).single[0]!
                 as String;
-        final legacyDelivery = (await session.db.unsafeQuery(
+        final legacyDelivery = (await session.db.seedStorageQuery(
           '''
           INSERT INTO outbox(created_at,delivery_id,event_observed_at,event_id,event_disposition,
             output_id,config_snapshot_id,target_url,signing_key_ref,signing_key_commitment,payload)
@@ -287,7 +288,7 @@ void main() {
         );
         await _activatePredecessor(session, snapshot);
         final destination = snapshot.outputs.first as WebhookIngestOutput;
-        await session.db.unsafeExecute(
+        await session.db.seedStorageExecute(
           '''
           INSERT INTO outbox(created_at,delivery_id,event_observed_at,event_id,event_disposition,
             output_id,config_snapshot_id,target_url,signing_key_ref,signing_key_commitment,payload)
@@ -362,7 +363,7 @@ void main() {
           icinga.delivery(set: {...document, 'host': 'pre-cutover-failure'}),
           observed,
         );
-        await session.db.unsafeSimpleExecute('''
+        await session.db.seedStorageSimpleExecute('''
           UPDATE raw_inbox SET status='failed' WHERE raw_id='$legacy';
           INSERT INTO pipeline_failures ("rawObservedAt","rawId","errorClass","createdAt")
           VALUES ('${observed.toIso8601String()}','$legacy','validation',clock_timestamp() AT TIME ZONE 'UTC')
@@ -461,7 +462,7 @@ void main() {
         );
         await _activatePredecessor(session, snapshot);
         await session.db.transaction((tx) async {
-          await session.db.unsafeSimpleExecute('''
+          await session.db.seedStorageSimpleExecute('''
             SET LOCAL TIME ZONE 'America/New_York';
             DELETE FROM pipeline_failures;
             DELETE FROM raw_inbox WHERE status='failed';
@@ -490,7 +491,7 @@ void main() {
             }),
             transaction: tx,
           );
-          await session.db.unsafeSimpleExecute('''
+          await session.db.seedStorageSimpleExecute('''
             INSERT INTO outbox (created_at,delivery_id,event_observed_at,event_id,event_disposition,
               output_id,config_snapshot_id,target_url,signing_key_ref,signing_key_commitment,
               payload,status,attempt_count,dead_reason)
@@ -703,7 +704,7 @@ void main() {
           WHERE singleton=1
         ''');
         await expectLater(
-          session.db.unsafeQuery('''
+          session.db.seedStorageQuery('''
             INSERT INTO raw_inbox (observed_at,raw_id,source_id,body,body_sha256,content_type)
             SELECT receipt,gen_random_uuid(),gen_random_uuid(),decode('02','hex'),
               'digest','application/json' FROM unnest(ARRAY[
@@ -854,6 +855,63 @@ void main() {
         await initializeSchema(session);
         expect(await _partitionedParents(session), _parents);
       });
+    },
+    rollbackDatabase: RollbackDatabase.disabled,
+    testGroupTagsOverride: ['db'],
+  );
+  withServerpod(
+    'offline retained storage upgrade',
+    (builder, _) {
+      test(
+        'offline_storage_seed_reconciles_all_children_and_rolls_back_on_error',
+        () async {
+          final session = builder.build();
+          await _predecessor(session);
+          await _seed(session, placeholderLiveWork: false);
+          await applySchemaSteps(session, [
+            for (final step in schemaSteps)
+              if (step.version >= 18 && step.version <= 20) step,
+          ]);
+          await session.db.seedStorageSimpleExecute('''
+          INSERT INTO raw_inbox(observed_at,raw_id,source_id,body,body_sha256,content_type)
+          VALUES ('2030-01-02 UTC',gen_random_uuid(),gen_random_uuid(),'pending'::bytea,'digest','application/json');
+          UPDATE pipeline_queue_policy SET disk_budget_bytes=1;
+        ''');
+          final before = await _evidence(session);
+          final seed = schemaSteps.singleWhere((step) => step.version == 21);
+          await expectLater(
+            applySchemaSteps(session, [
+              SchemaStep(21, '${seed.sql}\nSELECT 1/0;'),
+            ]),
+            throwsA(isA<SchemaStepException>()),
+          );
+          expect(
+            (await session.db.unsafeQuery(
+              "SELECT to_regclass('pipeline_storage_child')",
+            )).single[0],
+            isNull,
+          );
+          expect(
+            await session.db.unsafeQuery(
+              'SELECT version FROM correlia_schema_versions WHERE version=21',
+            ),
+            isEmpty,
+          );
+          expect(await _evidence(session), before);
+          await applySchemaSteps(session, [seed]);
+          expect(await _evidence(session), before);
+          expect(
+            (await reconcileStorage(session)).reserved,
+            pipelineFanoutLimit,
+          );
+          expect(
+            (await session.db.unsafeQuery(
+              'SELECT correlia_disk_pressure()',
+            )).single[0],
+            isTrue,
+          );
+        },
+      );
     },
     rollbackDatabase: RollbackDatabase.disabled,
     testGroupTagsOverride: ['db'],

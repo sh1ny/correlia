@@ -18,6 +18,7 @@ import '../support/icinga2_stream_fixture.dart';
 import '../support/icinga2_stream_pipeline.dart';
 import '../support/postgres_lock_witness.dart';
 import '../support/secret_fixture.dart';
+import '../support/storage_budget.dart';
 
 const _connectionId = 'aaaaaaaa-0000-4000-8000-000000000001';
 const _holderId = 'aaaaaaaa-0000-4000-8000-000000000002';
@@ -120,7 +121,7 @@ void main() {
         String source,
         int count, {
         String status = 'pending',
-      }) => session.db.unsafeExecute(
+      }) => session.db.seedStorageExecute(
         '''
       INSERT INTO raw_inbox(observed_at,raw_id,source_id,body,body_sha256,content_type,status)
       SELECT @observed,gen_random_uuid(),CAST(@source AS uuid),decode('00','hex'),'fixture','application/json',@status
@@ -509,7 +510,7 @@ void main() {
           ),
           StreamAdmissionResult.committed,
         );
-        await session.db.unsafeExecute(
+        await session.db.seedStorageExecute(
           '''UPDATE raw_inbox SET body=convert_to('{"format":"unsupported","origin":"sync"}','UTF8')''',
         );
         await processIcinga2(session, now);

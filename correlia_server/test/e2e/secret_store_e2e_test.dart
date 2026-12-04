@@ -336,7 +336,7 @@ void main() {
             ],
           }),
         );
-        await db.execute(
+        await db.seedPayload(
           Sql.named(
             '''INSERT INTO raw_inbox
             (observed_at,raw_id,source_id,body,body_sha256,content_type,config_snapshot_id)
@@ -493,7 +493,7 @@ void main() {
       final historical = jsonDecode(snapshotText) as Map<String, Object?>;
       final outputs = historical['outputs']! as List<Object?>;
       final digest = sha256Digest(outputs.single);
-      await db.execute(
+      await db.seedPayload(
         Sql.named('''
           INSERT INTO outbox (created_at,delivery_id,event_observed_at,event_id,event_disposition,
             output_id,config_snapshot_id,output_kind,definition_digest,payload,status,claim_id,lease_until)

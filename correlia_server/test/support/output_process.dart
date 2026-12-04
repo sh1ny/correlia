@@ -30,6 +30,24 @@ Future<Connection> outputConnection(SharedClusterDatabase database) =>
       settings: const ConnectionSettings(sslMode: SslMode.disable),
     );
 
+/// Seeds payload fixtures without bypassing the transaction's storage account.
+extension OutputFixtureStorage on Connection {
+  Future<void> seedPayload(
+    Object sql, {
+    Object? parameters,
+  }) => runTx((tx) async {
+    final ticket = (await tx.execute(
+      'SELECT correlia_storage_measure()',
+    )).single[0];
+    await tx.execute(sql, parameters: parameters);
+    final settled = await tx.execute(
+      Sql.named("SELECT correlia_storage_settle('accept',@ticket::jsonb)"),
+      parameters: {'ticket': TypedValue(Type.text, ticket)},
+    );
+    expect(settled.single[0], isTrue, reason: 'fixture exceeds storage budget');
+  });
+}
+
 Future<void> postOutputAlert(ChildServer child) async {
   final client = HttpClient();
   try {

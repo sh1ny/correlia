@@ -20,6 +20,7 @@ import '../support/ingest_schema.dart';
 import '../support/icinga2_stream_fixture.dart';
 import '../support/secret_fixture.dart';
 import 'ingest_config_test.dart' show token;
+import '../support/storage_budget.dart';
 
 const _alertmanagerId = '11111111-1111-4111-8111-111111111111';
 const _genericId = '22222222-2222-4222-8222-222222222222';
@@ -299,9 +300,13 @@ void main() {
         );
         // The fixture clock is fixed. Don't leave old pending work between
         // admissions in this test of routing, not queue pressure.
-        await session.db.unsafeExecute("UPDATE raw_inbox SET status='done'");
+        await session.db.seedStorageExecute(
+          "UPDATE raw_inbox SET status='done'",
+        );
         expect(await post('/hooks/icinga2/$_icinga2Id', bearer: 2), 202);
-        await session.db.unsafeExecute("UPDATE raw_inbox SET status='done'");
+        await session.db.seedStorageExecute(
+          "UPDATE raw_inbox SET status='done'",
+        );
         expect(await post('/hooks/generic/$_genericId', bearer: 3), 202);
         expect(await rawCount(), 3);
         // Each source answers only under its own kind's route.

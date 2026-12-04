@@ -25,6 +25,7 @@ import '../integration/test_tools/serverpod_test_tools.dart';
 import '../support/ingest_schema.dart';
 import '../support/secret_fixture.dart';
 import 'support/plugin_fixture_support.dart';
+import '../support/storage_budget.dart';
 
 const output = '22222222-2222-4222-8222-222222222222';
 
@@ -102,7 +103,7 @@ void main() {
           secretStore: testSecretStore,
         ).publish(bootstrap);
         final definition = bootstrap.outputs.single as PluginIngestOutput;
-        await session.db.unsafeExecute(
+        await session.db.seedStorageExecute(
           '''INSERT INTO outbox
         (created_at,delivery_id,event_observed_at,event_id,event_disposition,output_id,
          config_snapshot_id,payload,output_kind,definition_digest)
@@ -626,7 +627,7 @@ void main() {
         ).publish(bootstrap);
         final newDigest =
             (bootstrap.outputs.single as PluginIngestOutput).definitionDigest;
-        await session.db.unsafeExecute(
+        await session.db.seedStorageExecute(
           '''INSERT INTO outbox
         (created_at,delivery_id,event_observed_at,event_id,event_disposition,output_id,
          config_snapshot_id,payload,output_kind,definition_digest)
@@ -692,7 +693,7 @@ void main() {
             'output': output,
           }),
         );
-        await session.db.unsafeExecute(
+        await session.db.seedStorageExecute(
           '''INSERT INTO outbox
         (created_at,delivery_id,event_observed_at,event_id,event_disposition,output_id,
          config_snapshot_id,payload,output_kind,definition_digest)
@@ -752,7 +753,7 @@ void main() {
           DeliveryPermit? held;
           Future<void>? stopping;
           try {
-            await session.db.unsafeSimpleExecute(
+            await session.db.seedStorageSimpleExecute(
               "UPDATE outbox SET payload=convert_to('bytes-' || event_id::text,'UTF8')",
             );
             await supervisor.start();

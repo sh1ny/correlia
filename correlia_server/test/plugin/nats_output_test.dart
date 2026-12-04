@@ -18,6 +18,7 @@ import '../support/ingest_schema.dart';
 import '../support/secret_fixture.dart';
 import '../unit/event/fixture.dart';
 import 'support/natsdev.dart';
+import '../support/storage_budget.dart';
 
 const _trace = '00-11111111111111111111111111111111-2222222222222222-01';
 
@@ -421,7 +422,7 @@ void main() {
             critical: true,
             id: 'b6fe3b73-ec2d-5dd3-b104-11f2ec79469c',
           );
-          final inserted = await session.db.unsafeQuery(
+          final inserted = await session.db.seedStorageQuery(
             '''INSERT INTO outbox
           (created_at,delivery_id,event_observed_at,event_id,event_disposition,output_id,
            config_snapshot_id,output_kind,definition_digest,payload)

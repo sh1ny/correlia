@@ -300,7 +300,8 @@ final class StreamReader {
           switch (result) {
             case null || StreamAdmissionResult.committed:
               return;
-            case StreamAdmissionResult.atCapacity:
+            case StreamAdmissionResult.atCapacity ||
+                StreamAdmissionResult.storagePressure:
               break;
             case StreamAdmissionResult.leaseLost:
               _end(StreamReadEnd.leaseLost);

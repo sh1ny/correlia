@@ -19,6 +19,7 @@ import '../support/secret_fixture.dart';
 import '../unit/ingest/alertmanager_decoder_test.dart' as payload;
 import 'ingest_config_test.dart' as config_fixture;
 import 'pipeline_test.dart' as pipeline_fixture;
+import '../support/storage_budget.dart';
 
 final class _SchemaPort implements ServerpodPort {
   _SchemaPort(this.session);
@@ -183,7 +184,7 @@ Future<void> insertEvent(
   String id,
   String sourceTime, {
   String? effective,
-}) => session.db.unsafeSimpleExecute('''
+}) => session.db.seedStorageSimpleExecute('''
 INSERT INTO events
   (observed_at, event_id, disposition, raw_observed_at, raw_id, source_id,
    config_snapshot_id, source_time, payload${effective == null ? '' : ', effective_source_time'})
@@ -332,7 +333,7 @@ INSERT INTO baseline_marker VALUES ('preserved');
       test('activity_schema_populated_v1_upgrade', () async {
         final session = sessionBuilder.build();
         await applySchemaSteps(session, [schemaSteps.first]);
-        await session.db.unsafeSimpleExecute('''
+        await session.db.seedStorageSimpleExecute('''
 INSERT INTO raw_inbox
   (observed_at, raw_id, source_id, body, body_sha256, content_type)
 VALUES
@@ -432,7 +433,7 @@ VALUES
           'secret_record',
           'ingest_source_credential',
         ]) {
-          await session.db.unsafeSimpleExecute('DELETE FROM "$table"');
+          await session.db.deleteFixtureRows(table);
         }
         await IngestConfigRepository(
           session,
@@ -514,7 +515,7 @@ DELETE FROM correlia_schema_versions WHERE version = 4;
       test('plugin_schema_preserves_webhooks_and_enforces_kinds', () async {
         final session = sessionBuilder.build();
         await applySchemaSteps(session, schemaSteps.take(2).toList());
-        await session.db.unsafeSimpleExecute('''
+        await session.db.seedStorageSimpleExecute('''
 INSERT INTO outbox
  (created_at,delivery_id,event_observed_at,event_id,event_disposition,output_id,
   config_snapshot_id,target_url,signing_key_ref,signing_key_commitment,payload)
@@ -528,7 +529,7 @@ VALUES (now(),gen_random_uuid(),now(),gen_random_uuid(),'ready',gen_random_uuid(
         expect(old[0], 'webhook');
         expect(old[1], isNull);
         expect(old[2], 'https://example.com/events');
-        await session.db.unsafeSimpleExecute('''
+        await session.db.seedStorageSimpleExecute('''
 INSERT INTO outbox
  (created_at,delivery_id,event_observed_at,event_id,event_disposition,output_id,
   config_snapshot_id,output_kind,definition_digest,payload)

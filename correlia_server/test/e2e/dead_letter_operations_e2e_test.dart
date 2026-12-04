@@ -67,14 +67,14 @@ void main() {
       final pg = await outputConnection(db);
       final client = operatorClient(child);
       try {
-        await pg.execute('''
+        await pg.seedPayload('''
           WITH raw AS (
             INSERT INTO raw_inbox (observed_at,raw_id,source_id,body,body_sha256,content_type,status)
             VALUES (now(),gen_random_uuid(),'$outputSource',convert_to('raw-canary','UTF8'),'digest','application/json','failed')
             RETURNING observed_at,raw_id,source_id
           ) SELECT correlia_record_raw_failure(observed_at,raw_id,source_id,NULL,'invalid_json',NULL,now()) FROM raw
         ''');
-        await pg.execute('''
+        await pg.seedPayload('''
           INSERT INTO outbox (created_at,delivery_id,event_observed_at,event_id,event_disposition,output_id,
             config_snapshot_id,target_url,signing_key_ref,signing_key_commitment,payload,status,dead_reason)
           VALUES (now(),gen_random_uuid(),now(),gen_random_uuid(),'accepted','$outputId',
@@ -219,7 +219,7 @@ void main() {
       final pg = await outputConnection(db);
       final client = operatorClient(api);
       try {
-        await pg.execute('''
+        await pg.seedPayload('''
           WITH raw AS (
             INSERT INTO raw_inbox(observed_at,raw_id,source_id,body,body_sha256,content_type,status)
             SELECT now(),gen_random_uuid(),'$outputSource',decode('ff','hex'),'digest','application/json','failed'
@@ -291,7 +291,7 @@ void main() {
       await publisher.waitForReadyEvent();
       final pg = await outputConnection(db);
       try {
-        await pg.execute('''
+        await pg.seedPayload('''
           INSERT INTO outbox (created_at,delivery_id,event_observed_at,event_id,event_disposition,output_id,
             config_snapshot_id,target_url,signing_key_ref,signing_key_commitment,payload,status,dead_reason)
           SELECT now(),gen_random_uuid(),now(),gen_random_uuid(),'ready','$outputId',
@@ -370,7 +370,7 @@ void main() {
         final pg = await outputConnection(db);
         try {
           if (!enabled) {
-            await pg.execute('''
+            await pg.seedPayload('''
               WITH raw AS (
                 INSERT INTO raw_inbox (observed_at,raw_id,source_id,body,body_sha256,content_type,status)
                 VALUES (now(),gen_random_uuid(),'$outputSource',decode('ff','hex'),'digest','application/json','failed')

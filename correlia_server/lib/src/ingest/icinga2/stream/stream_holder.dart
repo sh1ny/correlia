@@ -133,9 +133,15 @@ final class _StreamHolder {
         snapshot = target.snapshotId;
         continue;
       }
-      if (result == StreamAdmissionResult.atCapacity) {
+      if (result == StreamAdmissionResult.atCapacity ||
+          result == StreamAdmissionResult.storagePressure) {
         attempt.paused = true;
-        await attempt.state(StreamConsumerState.paused);
+        await attempt.state(
+          StreamConsumerState.paused,
+          error: result == StreamAdmissionResult.storagePressure
+              ? 'storage'
+              : null,
+        );
       } else if (result == StreamAdmissionResult.committed && attempt.paused) {
         attempt.paused = false;
         await attempt.state(

@@ -10,6 +10,7 @@ import '../db/ingest_config_test.dart' show token;
 import 'icinga2_delivery.dart';
 import 'ingest_schema.dart';
 import 'secret_fixture.dart';
+import 'storage_budget.dart';
 
 /// The Icinga2 source the db tests deliver to.
 const icinga2DbSourceId = '33333333-3333-4333-8333-333333333333';
@@ -115,7 +116,7 @@ Future<String> seedIcinga2(
 }) async {
   final bytes = document is Uint8List ? document : body(document);
   final id = const Uuid().v4();
-  await session.db.unsafeExecute(
+  await session.db.seedStorageExecute(
     '''INSERT INTO raw_inbox
 (observed_at,raw_id,source_id,body,body_sha256,content_type)
 VALUES (@time,CAST(@id AS uuid),CAST(@source AS uuid),@body,@digest,'application/json')''',

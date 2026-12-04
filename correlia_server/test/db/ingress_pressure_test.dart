@@ -20,6 +20,7 @@ import '../support/icinga2_stream_pipeline.dart';
 import '../support/postgres_lock_witness.dart';
 import '../support/secret_fixture.dart';
 import 'ingest_config_test.dart' show sourceId, token;
+import '../support/storage_budget.dart';
 
 const _connection = 'aaaaaaaa-0000-4000-8000-000000000001';
 const _holder = 'aaaaaaaa-0000-4000-8000-000000000002';
@@ -269,7 +270,7 @@ void main() {
               'SELECT pending_rows FROM pipeline_pending FOR UPDATE NOWAIT',
               transaction: tx,
             );
-            await worker.db.unsafeExecute(
+            await worker.db.seedStorageExecute(
               "UPDATE raw_inbox SET status='done' WHERE status='pending'",
               transaction: tx,
             );
@@ -584,7 +585,7 @@ void main() {
         expect(await count(), [1, true]);
         await expectCommittedSample();
         await stale();
-        expect(await admit(batch()), StreamAdmissionResult.atCapacity);
+        expect(await admit(batch()), StreamAdmissionResult.storagePressure);
         expect(await count(), [2, true]);
         await expectCommittedSample();
       });
@@ -615,7 +616,9 @@ void main() {
           await webhook(first, 'reused', 'previous', observed: expired),
           AdmissionOutcome.accepted,
         );
-        await session.db.unsafeExecute("UPDATE raw_inbox SET status='done'");
+        await session.db.seedStorageExecute(
+          "UPDATE raw_inbox SET status='done'",
+        );
         final conflicted = Completer<void>();
         final gate = ContentionGate();
         final reading = IngestAdmission(
@@ -647,7 +650,9 @@ void main() {
           await webhook(first, 'reused', 'previous'),
           AdmissionOutcome.accepted,
         );
-        await session.db.unsafeExecute("UPDATE raw_inbox SET status='done'");
+        await session.db.seedStorageExecute(
+          "UPDATE raw_inbox SET status='done'",
+        );
         var elapsed = Duration.zero;
         final racing = IngestAdmission(
           builder.build(),

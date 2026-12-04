@@ -16,6 +16,7 @@ import '../support/icinga2_pipeline.dart';
 import '../support/icinga2_stream_decode_fixture.dart';
 import '../support/icinga2_stream_pipeline.dart';
 import '../support/stream_reader_clock.dart';
+import '../support/storage_budget.dart';
 
 void main() {
   withServerpod(
@@ -69,18 +70,19 @@ void main() {
         );
       }
 
-      Future<void> seed(int count, String status) => session.db.unsafeExecute(
-        '''
+      Future<void> seed(int count, String status) =>
+          session.db.seedStorageExecute(
+            '''
       INSERT INTO raw_inbox(observed_at,raw_id,source_id,body,body_sha256,content_type,status)
       SELECT @observed,gen_random_uuid(),'$icinga2DbSourceId',decode('00','hex'),'seed','application/json',@status
       FROM generate_series(1,@count)
     ''',
-        parameters: QueryParameters.named({
-          'observed': now,
-          'status': status,
-          'count': count,
-        }),
-      );
+            parameters: QueryParameters.named({
+              'observed': now,
+              'status': status,
+              'count': count,
+            }),
+          );
 
       Stream<List<int>> input(String wire) => Stream.value(utf8.encode(wire));
       String check() =>
@@ -128,8 +130,10 @@ void main() {
         };
         await paused.future;
         await retried.future;
-        await session.db.unsafeExecute('''UPDATE raw_inbox SET status='done'
-        WHERE raw_id=(SELECT raw_id FROM raw_inbox LIMIT 1)''');
+        await session.db.seedStorageExecute(
+          '''UPDATE raw_inbox SET status='done'
+        WHERE raw_id=(SELECT raw_id FROM raw_inbox LIMIT 1)''',
+        );
         clock.advance(const Duration(seconds: 1));
         expect(await running, StreamReadEnd.eof);
         expect(retries, [

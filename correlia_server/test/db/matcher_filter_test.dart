@@ -11,6 +11,7 @@ import 'package:test/test.dart';
 import '../integration/test_tools/serverpod_test_tools.dart';
 import '../support/ingest_schema.dart';
 import '../unit/event/fixture.dart';
+import '../support/storage_budget.dart';
 
 void main() {
   withServerpod(
@@ -165,7 +166,7 @@ SELECT correlia_matcher_data(convert_to(@doc, 'UTF8'))
             },
           };
           originals[disposition] = CanonicalEvent.fromJson(data);
-          await session.db.unsafeQuery(
+          await session.db.seedStorageQuery(
             '''
 INSERT INTO events
  (observed_at, event_id, disposition, raw_observed_at, raw_id, source_id,

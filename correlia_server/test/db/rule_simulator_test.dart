@@ -30,6 +30,7 @@ import '../unit/event/fixture.dart';
 import '../unit/ingest/alertmanager_decoder_test.dart' as payload;
 import 'ingest_config_test.dart' as fixture;
 import 'pipeline_test.dart' as support;
+import '../support/storage_budget.dart';
 
 const _source = fixture.sourceId;
 const _outA = fixture.outputId;
@@ -408,7 +409,7 @@ void main() {
         final copyBytes = CloudEvent(
           event: CanonicalEvent.fromJson(copy),
         ).toJsonBytes();
-        await session.db.unsafeExecute(
+        await session.db.seedStorageExecute(
           '''INSERT INTO events (observed_at,event_id,disposition,raw_observed_at,raw_id,source_id,config_snapshot_id,source_time,payload,state_outcome,effective_source_time)
 SELECT observed_at,event_id,'future_dated',raw_observed_at,raw_id,source_id,config_snapshot_id,source_time,@payload,state_outcome,effective_source_time FROM events''',
           parameters: QueryParameters.named({'payload': copyBytes}),
@@ -490,7 +491,7 @@ SELECT observed_at,event_id,'future_dated',raw_observed_at,raw_id,source_id,conf
             payload.groupOf([member('desc-a'), member('desc-b')]),
           ),
         );
-        await session.db.unsafeExecute(
+        await session.db.seedStorageExecute(
           'UPDATE raw_inbox SET body=@body WHERE raw_id=CAST(@raw AS uuid)',
           parameters: QueryParameters.named({
             'body': Uint8List.fromList(body),
@@ -549,7 +550,7 @@ SELECT observed_at,event_id,'future_dated',raw_observed_at,raw_id,source_id,conf
         await _publish(session);
         await _process(session, [_alert()]);
         final stored = (await _stored(session)).single;
-        await session.db.unsafeExecute('DELETE FROM raw_inbox');
+        await session.db.seedStorageExecute('DELETE FROM raw_inbox');
         final result = await _simulateStored(session, stored);
         expect(result.error?.code, 'raw_unavailable');
         expect(result.trace, isEmpty);
@@ -855,7 +856,7 @@ DELETE FROM correlia_schema_versions WHERE version IN (15, 16, 17)''',
         final body = utf8.encode(
           jsonEncode(payload.groupOf([_alert(description: 'changed')])),
         );
-        await session.db.unsafeExecute(
+        await session.db.seedStorageExecute(
           'UPDATE raw_inbox SET body=@body WHERE raw_id=CAST(@raw AS uuid)',
           parameters: QueryParameters.named({
             'body': Uint8List.fromList(body),

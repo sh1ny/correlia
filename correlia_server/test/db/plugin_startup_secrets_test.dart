@@ -7,6 +7,7 @@ import '../integration/test_tools/serverpod_test_tools.dart';
 import '../support/ingest_schema.dart';
 import '../support/secret_fixture.dart';
 import 'ingest_config_test.dart' as fixture;
+import '../support/storage_budget.dart';
 
 Future<void> addIntent(
   Session session,
@@ -15,7 +16,7 @@ Future<void> addIntent(
   String status, {
   String? commitment,
 }) async {
-  await session.db.unsafeExecute(
+  await session.db.seedStorageExecute(
     '''INSERT INTO outbox
     (created_at,delivery_id,event_observed_at,event_id,event_disposition,output_id,
      config_snapshot_id,output_kind,definition_digest,target_url,signing_key_ref,
@@ -77,7 +78,7 @@ void main() {
           'secret_record',
           'ingest_source_credential',
         ]) {
-          await session.db.unsafeSimpleExecute('DELETE FROM "$table"');
+          await session.db.deleteFixtureRows(table);
         }
       });
       test('restart_with_pending_unauthenticated_plugin_work', () async {

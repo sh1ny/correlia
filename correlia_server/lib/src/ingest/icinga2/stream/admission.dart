@@ -107,6 +107,7 @@ int streamEnvelopeBytes(
 enum StreamAdmissionResult {
   committed,
   atCapacity,
+  storagePressure,
   configChanged,
   leaseLost,
   receiptBehindCutoff,
@@ -165,6 +166,20 @@ final class ConsumerAdmission {
         if (await _isCommitted(tx, batchKey)) {
           return StreamAdmissionResult.committed;
         }
+        final ticket =
+            (await tx.execute('SELECT correlia_storage_measure()')).single[0]
+                as String?;
+        Future<void> publishSample() async {
+          if (ticket != null) {
+            await tx.execute(
+              pg.Sql.named(
+                "SELECT correlia_storage_settle('reclaim',CAST(@ticket AS jsonb))",
+              ),
+              parameters: {'ticket': ticket},
+            );
+          }
+        }
+
         final sourceArg = {'source': lease.sourceId};
         final source = await tx.execute(
           pg.Sql.named(
@@ -197,6 +212,7 @@ final class ConsumerAdmission {
             return StreamAdmissionResult.committed;
           }
           await _checkRefusedReceipt(tx, batch);
+          await publishSample();
           return StreamAdmissionResult.atCapacity;
         }
         if (batch.rows.isEmpty ||
@@ -205,6 +221,19 @@ final class ConsumerAdmission {
           throw ArgumentError('Invalid stream batch shape');
         }
         await afterFence?.call();
+        await tx.execute(
+          'SAVEPOINT storage_candidate',
+          queryMode: pg.QueryMode.simple,
+        );
+        Future<void> refuse() async {
+          await _checkRefusedReceipt(tx, batch);
+          await tx.execute(
+            'ROLLBACK TO SAVEPOINT storage_candidate',
+            queryMode: pg.QueryMode.simple,
+          );
+          await publishSample();
+        }
+
         final claimed = await tx.execute(
           pg.Sql.named(
             '''INSERT INTO icinga2_admitted_batch ("sourceId","batchId","admittedAt")
@@ -235,14 +264,7 @@ final class ConsumerAdmission {
           parameters: {'count': batch.rows.length},
         )).single[0];
         if (pressure != null) {
-          await _checkRefusedReceipt(tx, batch);
-          await tx.execute(
-            pg.Sql.named(
-              '''DELETE FROM icinga2_admitted_batch
-              WHERE "sourceId"=CAST(@source AS uuid) AND "batchId"=CAST(@batch AS uuid)''',
-            ),
-            parameters: batchKey,
-          );
+          await refuse();
           return StreamAdmissionResult.atCapacity;
         }
 
@@ -271,6 +293,22 @@ final class ConsumerAdmission {
           if (updated.isEmpty) throw StateError('Icinga2 sync is not reading');
         }
         await beforeCommit?.call(tx);
+        final fits =
+            (await tx.execute(
+                  pg.Sql.named(
+                    "SELECT correlia_storage_settle('accept',CAST(@ticket AS jsonb))",
+                  ),
+                  parameters: {'ticket': ticket},
+                )).single[0]!
+                as bool;
+        if (!fits) {
+          await refuse();
+          return StreamAdmissionResult.storagePressure;
+        }
+        await tx.execute(
+          'RELEASE SAVEPOINT storage_candidate',
+          queryMode: pg.QueryMode.simple,
+        );
         return StreamAdmissionResult.committed;
       });
     } on pg.ServerException catch (error) {

@@ -34,10 +34,11 @@ enum SchemaFailureClass {
 /// How long a schema transaction waits for any lock in production.
 const defaultSchemaLockTimeout = Duration(seconds: 30);
 
-/// Maximum client wait for the offline partition script unless overridden.
+/// Maximum client wait for each stopped-writer schema step unless overridden.
 const defaultPartitionCutoverTimeoutSeconds = 3600;
 
 const _partitionCutoverVersion = 18;
+const _retainedStorageVersion = 21;
 
 /// A sanitized schema initialization failure.
 final class SchemaStepException implements Exception {
@@ -118,6 +119,10 @@ List<SchemaStep> get schemaSteps => [
     File('schema/0020_correlation_publisher.sql').readAsStringSync(),
   ),
   SchemaStep(21, File('schema/0021_pipeline_clock.sql').readAsStringSync()),
+  SchemaStep(
+    _retainedStorageVersion,
+    File('schema/0022_retained_storage.sql').readAsStringSync(),
+  ),
 ];
 
 /// Installs the publisher-version trigger and backfill boundaries in one
@@ -138,7 +143,8 @@ SchemaStep get _publisherVersion2 => SchemaStep(
 /// Every transaction first sets `lock_timeout` to [lockTimeout], so waiting
 /// behind another starter or for a lock on a table fails with
 /// [SchemaFailureClass.lockTimeout] and records nothing.
-/// [partitionCutoverTimeoutSeconds] applies only to the offline partition SQL.
+/// [partitionCutoverTimeoutSeconds] applies to both the partition cutover and
+/// the retained storage seed.
 ///
 /// The caller must provide a session not already bound to a transaction.
 Future<void> applySchemaSteps(
@@ -189,7 +195,8 @@ Future<void> applySchemaSteps(
           transaction: transaction,
           timeoutInSeconds:
               stepTimeoutInSecondsForTest ??
-              (step.version == _partitionCutoverVersion
+              (step.version == _partitionCutoverVersion ||
+                      step.version == _retainedStorageVersion
                   ? partitionCutoverTimeoutSeconds
                   : null),
         );

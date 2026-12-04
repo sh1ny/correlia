@@ -18,6 +18,7 @@ import '../support/generic_webhook_fixture.dart';
 import '../support/icinga2_stream_fixture.dart';
 import '../support/ingest_schema.dart';
 import '../support/secret_fixture.dart';
+import '../support/storage_budget.dart';
 
 const sourceId = '11111111-1111-4111-8111-111111111111';
 const outputId = '22222222-2222-4222-8222-222222222222';
@@ -205,7 +206,7 @@ void main() {
           'secret_record',
           'ingest_source_credential',
         ]) {
-          await session.db.unsafeSimpleExecute('DELETE FROM "$table"');
+          await session.db.deleteFixtureRows(table);
         }
       });
       test('mode_change_refused', () async {
@@ -589,7 +590,7 @@ void main() {
         );
         final first = input(1);
         await repository.publish(first);
-        await session.db.unsafeExecute(
+        await session.db.seedStorageExecute(
           '''INSERT INTO outbox
         (created_at,delivery_id,event_observed_at,event_id,event_disposition,output_id,config_snapshot_id,target_url,signing_key_ref,signing_key_commitment,payload,status,attempt_count)
         VALUES (now(),'33333333-3333-4333-8333-333333333333',now(),'44444444-4444-4444-8444-444444444444','ready',
@@ -653,7 +654,7 @@ void main() {
         );
         final first = input(1);
         await repository.publish(first);
-        await session.db.unsafeExecute(
+        await session.db.seedStorageExecute(
           '''INSERT INTO outbox
         (created_at,delivery_id,event_observed_at,event_id,event_disposition,output_id,config_snapshot_id,target_url,signing_key_ref,signing_key_commitment,payload,status,attempt_count)
         SELECT now(),gen_random_uuid(),now(),gen_random_uuid(),'ready',gen_random_uuid(),@config,
