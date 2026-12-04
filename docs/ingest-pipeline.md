@@ -253,11 +253,12 @@ Never detach the default child or move protected rows to make validation pass.
 
 ## Offline retained storage seed
 
-Stop every API, worker and combined process before starting the first upgraded process. Schema
-step `0021` counts existing raw bodies, canonical events and all output copies in place. It adds
-one completion allowance per pending raw row. It does not copy payloads, change identities or
-restart retention windows. The scan time grows with the retained inventory; set aside an offline
-maintenance window even if the partition cutover has already run.
+Stop every API, worker and combined process before starting the first upgraded process.
+Schema step [`0022`](../correlia_server/schema/0022_retained_storage.sql) counts existing raw
+bodies, canonical events and all output copies in place. It adds one completion allowance per
+pending raw row. It does not copy payloads, change identities or restart retention windows.
+The scan time grows with the retained inventory; set aside an offline maintenance window
+even if the partition cutover has already run.
 
 The seed and its schema version commit together. Wait for startup before restarting other roles.
 If the seed puts the installation over its watermark, admission pauses while already accepted
