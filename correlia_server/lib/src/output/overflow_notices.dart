@@ -128,7 +128,7 @@ final class OverflowNotices {
       await lockOutputCommitments(session, tx, pin, fitting.map((d) => d.id));
       final created =
           (await session.db.unsafeQuery(
-                'SELECT clock_timestamp()',
+                'SELECT correlia_now()',
                 transaction: tx,
                 timeoutInSeconds: 5,
               )).single[0]!

@@ -91,7 +91,7 @@ FROM claimed''',
     await _limits(tx, deadline);
     await session.db.unsafeExecute(
       '''UPDATE raw_inbox SET attempt_revision=@revision, lease_token=@revision,
-  lease_until=coalesce(@now::timestamptz,clock_timestamp())+interval '30 seconds'
+  lease_until=coalesce(@now::timestamptz,correlia_now())+interval '30 seconds'
 WHERE observed_at=@observed AND raw_id=@id::uuid''',
       parameters: QueryParameters.named({
         'observed': raw.observed,
@@ -138,7 +138,7 @@ FROM raw_inbox WHERE observed_at=@observed AND raw_id=@id::uuid FOR UPDATE''',
     final now =
         leaseClockForTest?.call().toUtc() ??
         (await session.db.unsafeQuery(
-              'SELECT clock_timestamp()',
+              'SELECT correlia_now()',
               transaction: tx,
               timeoutInSeconds: 5,
             )).single[0]!
@@ -157,7 +157,7 @@ FROM raw_inbox WHERE observed_at=@observed AND raw_id=@id::uuid FOR UPDATE''',
       '''SELECT body,body_sha256 FROM raw_inbox WHERE observed_at=@observed AND raw_id=@id::uuid
   AND status='pending' AND config_snapshot_id=@pin AND processing_epoch=@epoch
   AND (NOT @leased::boolean OR (
-    lease_token=@revision AND lease_until>coalesce(@lease_now::timestamptz,clock_timestamp())
+    lease_token=@revision AND lease_until>coalesce(@lease_now::timestamptz,correlia_now())
   ))''',
       parameters: QueryParameters.named({
         'observed': raw.observed,

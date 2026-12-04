@@ -38,6 +38,9 @@ part 'query_lease.dart';
 const pipelineRowDeadline = Duration(seconds: 10);
 
 /// The most bytes one raw row's retained events and their copies may take.
+///
+/// The bound covers final payloads, including matcher-added routes,
+/// diagnostics and replacements of staged quarantine payloads.
 const pipelineFanoutLimit = 16 * 1024 * 1024;
 
 /// The maximum source clock lead used by alert-state ordering.
@@ -1358,7 +1361,7 @@ ON CONFLICT (observed_at,event_id,disposition) DO NOTHING RETURNING event_id''',
     await _lockRawPin(tx, deadline, raw);
     await _limits(tx, deadline);
     await session.db.unsafeQuery(
-      '''WITH sampled AS MATERIALIZED (SELECT clock_timestamp() AS failed_at),
+      '''WITH sampled AS MATERIALIZED (SELECT correlia_now() AS failed_at),
 failure AS (
   INSERT INTO pipeline_failures
     ("rawObservedAt","rawId","configSnapshotId","errorClass","fieldPath","createdAt")

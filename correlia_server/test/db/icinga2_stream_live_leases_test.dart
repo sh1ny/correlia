@@ -447,7 +447,7 @@ void main() {
           CREATE SCHEMA spacing_clock;
           CREATE TABLE spacing_clock.instant (value timestamptz);
           INSERT INTO spacing_clock.instant VALUES (clock_timestamp() + interval '1 day');
-          CREATE FUNCTION spacing_clock.clock_timestamp()
+          CREATE FUNCTION spacing_clock.correlia_now()
           RETURNS timestamptz VOLATILE LANGUAGE sql
           AS 'SELECT value FROM spacing_clock.instant';
         ''');
@@ -458,7 +458,7 @@ void main() {
         );
         await session.db.unsafeExecute('''
           UPDATE icinga2_sync_progress
-          SET started_at=spacing_clock.clock_timestamp()-interval '31 seconds'
+          SET started_at=spacing_clock.correlia_now()-interval '31 seconds'
           WHERE sync_id=CAST(@id AS uuid)
         ''', parameters: QueryParameters.named({'id': initial}));
         final scheduled = Completer<Duration>();

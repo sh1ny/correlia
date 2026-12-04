@@ -120,7 +120,7 @@ final class QueueOperations {
 
   Future<DateTime> _now(_QueueTransaction tx) async =>
       clock?.call().toUtc() ??
-      ((await tx.query('SELECT clock_timestamp()')).single[0]! as DateTime)
+      ((await tx.query('SELECT correlia_now()')).single[0]! as DateTime)
           .toUtc();
 
   Duration Function() _startDeadline() {
@@ -766,9 +766,9 @@ final class QueueOperations {
           (m.policy).disk_budget_bytes,(m.policy).disk_watermark_percent,
           q.pending_rows,correlia_queue_pressure(m.policy,q.pending_rows,1,
             EXISTS(SELECT 1 FROM lanes WHERE blocks),(SELECT queued FROM oldest),m.database_bytes),
-          (SELECT greatest(0,floor(extract(epoch FROM clock_timestamp()-queued)))::bigint FROM oldest),
+          (SELECT greatest(0,floor(extract(epoch FROM correlia_now()-queued)))::bigint FROM oldest),
           EXISTS(SELECT 1 FROM pipeline_partition_retry r WHERE problem IS NOT NULL
-            AND day>=(clock_timestamp() AT TIME ZONE 'UTC')::date
+            AND day>=(correlia_now() AT TIME ZONE 'UTC')::date
             AND NOT correlia_partition_covered(r.parent_name,r.day)),
           m.database_bytes
         FROM measured m CROSS JOIN pipeline_pending q WHERE q.singleton=1

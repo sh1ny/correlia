@@ -141,7 +141,7 @@ void main() {
             afterLockForTest: (tx) => session.db.unsafeSimpleExecute(r'''
               SET LOCAL TIME ZONE 'America/New_York';
               CREATE SCHEMA test_relay_recovery_clock;
-              CREATE FUNCTION test_relay_recovery_clock.clock_timestamp()
+              CREATE FUNCTION test_relay_recovery_clock.correlia_now()
               RETURNS timestamptz LANGUAGE sql AS $$
                 SELECT '2099-01-02 UTC'::timestamptz
               $$;
@@ -152,7 +152,7 @@ void main() {
         );
         addTearDown(
           () => session.db.unsafeSimpleExecute('''
-            DROP FUNCTION test_relay_recovery_clock.clock_timestamp();
+            DROP FUNCTION test_relay_recovery_clock.correlia_now();
             DROP SCHEMA test_relay_recovery_clock
           '''),
         );

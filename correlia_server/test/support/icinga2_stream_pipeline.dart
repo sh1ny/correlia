@@ -19,9 +19,12 @@ Future<String> publishStreamDb(
   bool shared = false,
   bool routed = true,
   String apiUrl = 'https://icinga.example:5665',
+  String outputUrl = 'http://127.0.0.1:9191/events',
   Map<String, Object?>? matcher,
   String? matcherOutput,
   Future<void> Function(Transaction)? beforePublicationWrites,
+  DateTime Function()? clock,
+  Map<String, Object?>? pipelineOperations,
 }) async {
   final source = streamSource(icinga2DbSourceId)
     ..['state_type_policy'] = policy
@@ -44,7 +47,8 @@ Future<String> publishStreamDb(
   ]);
   // These fixtures prescribe receipt times. Their stream fences and
   // reconciliation should not depend on the age of a checkout.
-  config['pipeline_operations'] = {'pending_max_age_seconds': 2147483647};
+  config['pipeline_operations'] =
+      pipelineOperations ?? {'pending_max_age_seconds': 2147483647};
   if (matcher != null) {
     config['matcher'] = matcher;
     config['expected_active_snapshot'] = null;
@@ -54,7 +58,7 @@ Future<String> publishStreamDb(
     {
       'id': icinga2DbOutputIds.first,
       'kind': 'webhook',
-      'url': 'http://127.0.0.1:9191/events',
+      'url': outputUrl,
       'signing_key_ref': 'stream-output-key',
     },
     if (matcherOutput != null)
@@ -83,7 +87,7 @@ Future<String> publishStreamDb(
                 'AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE',
         },
         runMode: 'test',
-        clock: () => streamDbNow,
+        clock: clock ?? () => streamDbNow,
       );
   return snapshot.snapshotId;
 }

@@ -47,7 +47,7 @@ void main() {
         await session.db.unsafeSimpleExecute('''
           CREATE SCHEMA backpressure_clock;
           CREATE TABLE backpressure_clock.instant AS SELECT clock_timestamp() AS value;
-          CREATE FUNCTION backpressure_clock.clock_timestamp()
+          CREATE FUNCTION backpressure_clock.correlia_now()
           RETURNS timestamptz VOLATILE LANGUAGE sql
           AS 'SELECT value FROM backpressure_clock.instant';
         ''');

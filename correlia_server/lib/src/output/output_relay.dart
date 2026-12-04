@@ -173,7 +173,7 @@ final class OutputRelayRepository {
             ELSE (CAST(@ready AS jsonb)->output_id::text ? definition_digest) IS TRUE END AS available
         FROM outbox
         WHERE status='queued'
-          AND (next_attempt_at IS NULL OR next_attempt_at<=clock_timestamp())
+          AND (next_attempt_at IS NULL OR next_attempt_at<=correlia_now())
           AND NOT (CAST(@busy AS jsonb) ? output_id::text)
           AND NOT EXISTS (SELECT 1 FROM outbox active
             WHERE active.output_id=outbox.output_id AND active.status='delivering')
@@ -211,7 +211,7 @@ final class OutputRelayRepository {
     final rows = await session.db.unsafeQuery(
       '''SELECT definition_digest FROM outbox
       WHERE output_id=CAST(@output AS uuid) AND output_kind='plugin' AND status='queued'
-      AND (next_attempt_at IS NULL OR next_attempt_at<=clock_timestamp())
+      AND (next_attempt_at IS NULL OR next_attempt_at<=correlia_now())
       AND CAST(@ready AS jsonb) ? definition_digest
       ORDER BY created_at,delivery_id LIMIT 1''',
       parameters: QueryParameters.named({
@@ -266,7 +266,7 @@ final class OutputRelayRepository {
               signing_key_ref,signing_key_commitment,created_at,delivery_id
             FROM outbox
             WHERE output_id=CAST(@output AS uuid) AND status='queued' AND output_kind='webhook'
-              AND (next_attempt_at IS NULL OR next_attempt_at<=clock_timestamp())
+              AND (next_attempt_at IS NULL OR next_attempt_at<=correlia_now())
               AND EXISTS (SELECT 1 FROM secret_record WHERE reference=signing_key_ref)
             ORDER BY signing_key_ref,signing_key_commitment,created_at,delivery_id
           ) pins ORDER BY created_at,delivery_id''',
@@ -310,7 +310,7 @@ final class OutputRelayRepository {
         final selected = await session.db.unsafeQuery(
           '''SELECT output_kind,definition_digest,signing_key_ref,signing_key_commitment
           FROM outbox WHERE output_id=CAST(@output AS uuid) AND status='queued'
-          AND (next_attempt_at IS NULL OR next_attempt_at<=clock_timestamp())
+          AND (next_attempt_at IS NULL OR next_attempt_at<=correlia_now())
           AND ((NOT @plugin AND output_kind='webhook' AND signing_key_ref=@ref
             AND signing_key_commitment=@commitment)
             OR (@plugin AND output_kind='plugin' AND CAST(@ready AS jsonb) ? definition_digest))
@@ -334,7 +334,7 @@ final class OutputRelayRepository {
         final candidates = await session.db.unsafeQuery(
           '''SELECT created_at,delivery_id::text,event_id::text,target_url,payload,attempt_count,retry_base
           FROM outbox WHERE output_id=CAST(@output AS uuid) AND status='queued'
-            AND (next_attempt_at IS NULL OR next_attempt_at<=clock_timestamp())
+            AND (next_attempt_at IS NULL OR next_attempt_at<=correlia_now())
             AND ((@plugin AND output_kind='plugin' AND definition_digest=@digest)
               OR (NOT @plugin AND output_kind='webhook' AND signing_key_ref=@ref
                 AND signing_key_commitment=@commitment))
@@ -354,7 +354,7 @@ final class OutputRelayRepository {
         await _timeout(tx, budget, claim: true);
         final lease =
             (await session.db.unsafeQuery(
-                  "SELECT clock_timestamp()+interval '30 seconds'",
+                  "SELECT correlia_now()+interval '30 seconds'",
                   transaction: tx,
                   timeoutInSeconds: 5,
                 )).single[0]
@@ -408,7 +408,7 @@ final class OutputRelayRepository {
           await session.db.unsafeExecute(
             '''INSERT INTO delivery_attempts ("outboxCreatedAt","deliveryId","attemptNumber","claimId","startedAt",outcome)
             VALUES (@created::timestamptz AT TIME ZONE 'UTC',@id::uuid,@number,@claim::uuid,
-              clock_timestamp() AT TIME ZONE 'UTC','started')''',
+              correlia_now() AT TIME ZONE 'UTC','started')''',
             parameters: QueryParameters.named({
               'created': created,
               'id': deliveryId,
@@ -520,7 +520,7 @@ final class OutputRelayRepository {
             SELECT o.output_id,o.event_observed_at,o.event_id,o.event_disposition
             FROM outbox o JOIN ($input) x ON (o.created_at,o.delivery_id)=(x.created,x.id)
             WHERE o.status='delivering' AND o.claim_id=@claim::uuid
-              AND o.lease_until>clock_timestamp() AND o.attempt_count=x.number
+              AND o.lease_until>correlia_now() AND o.attempt_count=x.number
             ORDER BY o.created_at,o.delivery_id FOR UPDATE OF o
           ), lanes AS MATERIALIZED (
             SELECT c.output_id FROM pipeline_output_capacity c
@@ -535,7 +535,7 @@ final class OutputRelayRepository {
             WHERE (SELECT count(*) FROM lanes)>0
             ORDER BY r.observed_at,r.event_id,r.disposition FOR UPDATE OF r
           )
-          SELECT (SELECT count(*) FROM held),(SELECT count(*) FROM refs),clock_timestamp()''',
+          SELECT (SELECT count(*) FROM held),(SELECT count(*) FROM refs),correlia_now()''',
           parameters: params,
           transaction: tx,
           timeoutInSeconds: 5,
@@ -555,7 +555,7 @@ final class OutputRelayRepository {
           WHERE a."outboxCreatedAt"=(x.created AT TIME ZONE 'UTC') AND a."deliveryId"=x.id
           AND a."attemptNumber"=x.number AND a."claimId"=CAST(@claim AS uuid) AND a.outcome='started'
           AND o.created_at=x.created AND o.delivery_id=x.id AND o.status='delivering'
-          AND o.claim_id=CAST(@claim AS uuid) AND o.lease_until>clock_timestamp()''',
+          AND o.claim_id=CAST(@claim AS uuid) AND o.lease_until>correlia_now()''',
           parameters: finished,
           transaction: tx,
           timeoutInSeconds: 5,
@@ -569,7 +569,7 @@ final class OutputRelayRepository {
           dead_reason=CASE WHEN x.status='dead' THEN x.error ELSE NULL END
           FROM ($input) x WHERE o.created_at=x.created AND o.delivery_id=x.id
           AND o.status='delivering' AND o.claim_id=CAST(@claim AS uuid)
-          AND o.lease_until>clock_timestamp()''',
+          AND o.lease_until>correlia_now()''',
           parameters: finished,
           transaction: tx,
           timeoutInSeconds: 5,
@@ -626,7 +626,7 @@ final class OutputRelayRepository {
       final delay = math.min(300, 1 << math.min(19, attemptsThisCycle - 1));
       // Sample once when applying the transition, not when selecting the lease.
       await session.db.unsafeExecute(
-        '''WITH sampled AS MATERIALIZED (SELECT clock_timestamp() AS finished),
+        '''WITH sampled AS MATERIALIZED (SELECT correlia_now() AS finished),
         recovered AS (
           UPDATE outbox SET status=@status,claim_id=NULL,lease_until=NULL,
             next_attempt_at=CASE WHEN @status='queued'

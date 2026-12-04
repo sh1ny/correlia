@@ -137,7 +137,7 @@ class StreamStatusStore {
                 CASE WHEN icinga2_stream_status."connectionSeq" > icinga2_stream_status."lastGapSeq" THEN 1 ELSE 0 END,
               "lastGapAt" = CASE
                 WHEN icinga2_stream_status."connectionSeq" > icinga2_stream_status."lastGapSeq"
-                THEN clock_timestamp() ELSE icinga2_stream_status."lastGapAt" END,
+                THEN correlia_now() ELSE icinga2_stream_status."lastGapAt" END,
               "lastGapSeq" = GREATEST(icinga2_stream_status."lastGapSeq", icinga2_stream_status."connectionSeq"),
               "connectionSeq" = icinga2_stream_status."connectionSeq" + 1,
               "connectionId" = EXCLUDED."connectionId",
@@ -163,12 +163,12 @@ class StreamStatusStore {
             INSERT INTO icinga2_stream_status
               ("sourceId", state, "lastErrorClass", "connectedAt")
             VALUES (CAST(@source AS uuid), @state, @error,
-              CASE WHEN @state = 'connected' THEN clock_timestamp() ELSE NULL END)
+              CASE WHEN @state = 'connected' THEN correlia_now() ELSE NULL END)
             ON CONFLICT ("sourceId") DO UPDATE SET
               state = EXCLUDED.state,
               "lastErrorClass" = EXCLUDED."lastErrorClass",
               "connectedAt" = CASE WHEN EXCLUDED.state = 'connected'
-                THEN clock_timestamp() ELSE icinga2_stream_status."connectedAt" END
+                THEN correlia_now() ELSE icinga2_stream_status."connectedAt" END
             WHERE @connection:text IS NULL OR icinga2_stream_status."connectionId"=@connection
           '''),
           parameters: {
@@ -191,7 +191,7 @@ class StreamStatusStore {
           Sql.named('''
             UPDATE icinga2_stream_status SET
               "gapCount" = "gapCount" + CASE WHEN "lastGapSeq" < @seq THEN 1 ELSE 0 END,
-              "lastGapAt" = CASE WHEN "lastGapSeq" < @seq THEN clock_timestamp() ELSE "lastGapAt" END,
+              "lastGapAt" = CASE WHEN "lastGapSeq" < @seq THEN correlia_now() ELSE "lastGapAt" END,
               "lastGapSeq" = GREATEST("lastGapSeq", @seq)
             WHERE "sourceId" = CAST(@source AS uuid)
               AND @seq > 0 AND @seq <= "connectionSeq"
@@ -251,8 +251,8 @@ class StreamStatusStore {
               WHERE "sourceId"=@source:uuid AND holder=@holder:text
                 AND generation=@generation:int8 FOR NO KEY UPDATE
             )
-            UPDATE icinga2_stream_lease l SET "expiresAt"=clock_timestamp()
-            FROM held WHERE l.id=held.id AND held."expiresAt">clock_timestamp()
+            UPDATE icinga2_stream_lease l SET "expiresAt"=correlia_now()
+            FROM held WHERE l.id=held.id AND held."expiresAt">correlia_now()
           '''),
           parameters: {
             'source': lease.sourceId,
@@ -266,7 +266,7 @@ class StreamStatusStore {
             UPDATE icinga2_stream_status SET state='stopped',
               "gapCount"="gapCount"+CASE WHEN "connectionSeq">"lastGapSeq" THEN 1 ELSE 0 END,
               "lastGapAt"=CASE WHEN "connectionSeq">"lastGapSeq"
-                THEN clock_timestamp() ELSE "lastGapAt" END,
+                THEN correlia_now() ELSE "lastGapAt" END,
               "lastGapSeq"=GREATEST("lastGapSeq","connectionSeq")
             WHERE "sourceId"=@source:uuid
           '''),
@@ -278,7 +278,7 @@ class StreamStatusStore {
   /// Effective state for a status row `s` with an optional lease row `l`.
   static const effectiveStateSql = '''
     CASE WHEN s.state IN ('connecting', 'syncing', 'connected', 'backoff', 'paused')
-      AND (l."sourceId" IS NULL OR l."expiresAt" <= clock_timestamp())
+      AND (l."sourceId" IS NULL OR l."expiresAt" <= correlia_now())
       THEN 'stale' ELSE s.state END
   ''';
 

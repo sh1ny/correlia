@@ -96,7 +96,7 @@ void main() {
           CREATE TABLE IF NOT EXISTS fixture_clock.instant (value timestamptz);
           TRUNCATE fixture_clock.instant;
           INSERT INTO fixture_clock.instant VALUES ('2026-01-01 00:00:00+00');
-          CREATE OR REPLACE FUNCTION fixture_clock.clock_timestamp()
+          CREATE OR REPLACE FUNCTION fixture_clock.correlia_now()
           RETURNS timestamptz VOLATILE LANGUAGE sql
           AS 'SELECT value FROM fixture_clock.instant';
         ''');
@@ -106,7 +106,7 @@ void main() {
           );
           expect(
             (await connection.execute('''
-            SELECT clock_timestamp() = fixture_clock.clock_timestamp()
+            SELECT clock_timestamp() = fixture_clock.correlia_now()
               AND clock_timestamp() = '2026-01-01 00:00:00+00'::timestamptz
           ''')).single[0],
             isTrue,

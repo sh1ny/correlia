@@ -130,7 +130,7 @@ class SyncProgressStore {
           final spacing = await tx.execute(
             Sql.named('''
         SELECT GREATEST(0, CEIL(EXTRACT(EPOCH FROM
-          (started_at + @spacing:int4 * interval '1 second' - clock_timestamp())) * 1000000))::bigint
+          (started_at + @spacing:int4 * interval '1 second' - correlia_now())) * 1000000))::bigint
         FROM icinga2_sync_progress WHERE source_id=@source:uuid
         ORDER BY started_at DESC LIMIT 1
       '''),
@@ -158,7 +158,7 @@ class SyncProgressStore {
         INSERT INTO icinga2_sync_progress
           (sync_id, source_id, generation, connection_id, phase, started_at)
         VALUES (gen_random_uuid(), @source:uuid, @generation:int8,
-          @connection:text, 'reading', clock_timestamp())
+          @connection:text, 'reading', correlia_now())
         RETURNING sync_id::text
       '''),
             parameters: {
@@ -209,7 +209,7 @@ class SyncProgressStore {
           final updated = await tx.execute(
             Sql.named('''
         UPDATE icinga2_sync_progress AS p SET
-          read_end_at=clock_timestamp(), read_problem=@problem:text,
+          read_end_at=correlia_now(), read_problem=@problem:text,
           counts=p.counts || COALESCE((
             SELECT jsonb_object_agg(k, COALESCE((p.counts->>k)::bigint, 0) + v::bigint)
             FROM jsonb_each_text(CAST(@counts:text AS jsonb)) AS entry(k,v)
@@ -293,7 +293,7 @@ class SyncProgressStore {
             WHERE "sourceId"=@source:uuid FOR UPDATE
           )
           SELECT 1 FROM held WHERE generation=@generation:int8
-            AND "expiresAt"<=clock_timestamp()
+            AND "expiresAt"<=correlia_now()
         '''),
       parameters: {'source': sourceId, 'generation': generation},
     );
@@ -314,7 +314,7 @@ class SyncProgressStore {
           UPDATE icinga2_stream_status SET
             "gapCount"="gapCount"+CASE WHEN "connectionSeq">"lastGapSeq" THEN 1 ELSE 0 END,
             "lastGapAt"=CASE WHEN "connectionSeq">"lastGapSeq"
-              THEN clock_timestamp() ELSE "lastGapAt" END,
+              THEN correlia_now() ELSE "lastGapAt" END,
             "lastGapSeq"=GREATEST("lastGapSeq", "connectionSeq"),
             "lastSyncId"=COALESCE("currentSyncId", "lastSyncId"),
             "currentSyncId"=NULL, state='retired'
@@ -331,7 +331,7 @@ class SyncProgressStore {
       Sql.named('''
       DELETE FROM icinga2_sync_progress WHERE source_id=@source:uuid
         AND read_end_at IS NOT NULL AND ended_at IS NOT NULL
-        AND ended_at<=clock_timestamp()-@days:int4 * interval '1 day'
+        AND ended_at<=correlia_now()-@days:int4 * interval '1 day'
         AND rows_done+rows_failed=rows_admitted
     '''),
       parameters: {'source': sourceId, 'days': streamSyncRetentionDays},
@@ -377,7 +377,7 @@ class SyncProgressStore {
 Future<void> _closeReading(TxSession tx, String syncId, String problem) async {
   await tx.execute(
     Sql.named('''
-    UPDATE icinga2_sync_progress SET read_end_at=clock_timestamp(), read_problem=@problem:text
+    UPDATE icinga2_sync_progress SET read_end_at=correlia_now(), read_problem=@problem:text
     WHERE sync_id=@sync:uuid AND read_end_at IS NULL
   '''),
     parameters: {'sync': syncId, 'problem': problem},

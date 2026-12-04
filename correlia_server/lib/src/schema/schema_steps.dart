@@ -117,6 +117,7 @@ List<SchemaStep> get schemaSteps => [
     20,
     File('schema/0020_correlation_publisher.sql').readAsStringSync(),
   ),
+  SchemaStep(21, File('schema/0021_pipeline_clock.sql').readAsStringSync()),
 ];
 
 /// Installs the publisher-version trigger and backfill boundaries in one

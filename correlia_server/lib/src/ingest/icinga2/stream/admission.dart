@@ -208,7 +208,7 @@ final class ConsumerAdmission {
         final claimed = await tx.execute(
           pg.Sql.named(
             '''INSERT INTO icinga2_admitted_batch ("sourceId","batchId","admittedAt")
-            VALUES (CAST(@source AS uuid),CAST(@batch AS uuid),clock_timestamp())
+            VALUES (CAST(@source AS uuid),CAST(@batch AS uuid),correlia_now())
             ON CONFLICT ("sourceId","batchId") DO NOTHING RETURNING id''',
           ),
           parameters: batchKey,
