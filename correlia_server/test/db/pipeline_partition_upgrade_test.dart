@@ -603,8 +603,8 @@ void main() {
           beforeCompletionLockForTest: (tx) => session.db.unsafeSimpleExecute(
             '''
             CREATE SCHEMA test_cutover_delivery_clock;
-            CREATE FUNCTION test_cutover_delivery_clock.clock_timestamp()
-            RETURNS timestamptz LANGUAGE sql AS \$\$
+            CREATE FUNCTION test_cutover_delivery_clock.correlia_now()
+            RETURNS timestamptz VOLATILE LANGUAGE sql AS \$\$
               SELECT CASE WHEN pg_trigger_depth()>0
                 THEN '${terminal.toIso8601String()}'::timestamptz
                 ELSE pg_catalog.clock_timestamp() END

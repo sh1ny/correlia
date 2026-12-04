@@ -106,8 +106,7 @@ void main() {
           );
           expect(
             (await connection.execute('''
-            SELECT clock_timestamp() = fixture_clock.correlia_now()
-              AND clock_timestamp() = '2026-01-01 00:00:00+00'::timestamptz
+            SELECT correlia_now() = '2026-01-01 00:00:00+00'::timestamptz
           ''')).single[0],
             isTrue,
           );
