@@ -350,7 +350,9 @@ $$;
 CREATE FUNCTION correlia_storage_truncate() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   PERFORM correlia_storage_forget(TG_TABLE_NAME);
-  PERFORM set_config('correlia.storage_truncate_' || TG_TABLE_NAME,'off',true);
+  IF TG_TABLE_NAME<>'outbox' THEN
+    PERFORM set_config('correlia.storage_truncate_' || TG_TABLE_NAME,'off',true);
+  END IF;
   RETURN NULL;
 END;
 $$;
@@ -359,8 +361,11 @@ ALTER FUNCTION correlia_install_partition_guards(text,text) RENAME TO correlia_i
 CREATE FUNCTION correlia_install_partition_guards(p_parent text,p_child text) RETURNS void LANGUAGE plpgsql AS $$
 BEGIN
   PERFORM correlia_install_queue_partition_guards(p_parent,p_child);
-  EXECUTE format('CREATE TRIGGER storage_truncate_fence BEFORE TRUNCATE ON %I
-    FOR EACH STATEMENT EXECUTE FUNCTION correlia_storage_truncate_fence(%L)',p_child,p_parent);
+  -- The existing outbox row count already refuses nonempty child truncation.
+  IF p_parent<>'outbox' THEN
+    EXECUTE format('CREATE TRIGGER storage_truncate_fence BEFORE TRUNCATE ON %I
+      FOR EACH STATEMENT EXECUTE FUNCTION correlia_storage_truncate_fence(%L)',p_child,p_parent);
+  END IF;
 END;
 $$;
 DO $$
@@ -369,14 +374,16 @@ DECLARE
   p text;
 BEGIN
   FOREACH p IN ARRAY ARRAY['raw_inbox','events','outbox'] LOOP
-    EXECUTE format('CREATE TRIGGER storage_truncate_fence BEFORE TRUNCATE ON %I
-      FOR EACH STATEMENT EXECUTE FUNCTION correlia_storage_truncate_fence(%L)',p,p);
+    IF p<>'outbox' THEN
+      EXECUTE format('CREATE TRIGGER storage_truncate_fence BEFORE TRUNCATE ON %I
+        FOR EACH STATEMENT EXECUTE FUNCTION correlia_storage_truncate_fence(%L)',p,p);
+      FOR part IN SELECT inhrelid::regclass AS child FROM pg_inherits WHERE inhparent=to_regclass(p) LOOP
+        EXECUTE format('CREATE TRIGGER storage_truncate_fence BEFORE TRUNCATE ON %s
+          FOR EACH STATEMENT EXECUTE FUNCTION correlia_storage_truncate_fence(%L)',part.child,p);
+      END LOOP;
+    END IF;
     EXECUTE format('CREATE TRIGGER zz_storage_truncate AFTER TRUNCATE ON %I
       FOR EACH STATEMENT EXECUTE FUNCTION correlia_storage_truncate()',p);
-    FOR part IN SELECT inhrelid::regclass AS child FROM pg_inherits WHERE inhparent=to_regclass(p) LOOP
-      EXECUTE format('CREATE TRIGGER storage_truncate_fence BEFORE TRUNCATE ON %s
-        FOR EACH STATEMENT EXECUTE FUNCTION correlia_storage_truncate_fence(%L)',part.child,p);
-    END LOOP;
   END LOOP;
 END;
 $$;

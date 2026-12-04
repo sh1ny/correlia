@@ -96,7 +96,7 @@ void main() {
           'secret_record',
           'ingest_source_credential',
         ]) {
-          await session.db.unsafeSimpleExecute('DELETE FROM "$table"');
+          await session.db.deleteFixtureRows(table);
         }
         await IngestConfigRepository(
           session,

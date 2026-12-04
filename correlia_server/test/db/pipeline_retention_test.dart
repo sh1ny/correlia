@@ -106,8 +106,12 @@ Future<void> _intent(
   String created = _old,
   String output = _output,
   Transaction? tx,
+  bool settle = true,
 }) async {
-  await session.db.seedStorageSimpleExecute(
+  final insert = settle
+      ? session.db.seedStorageSimpleExecute
+      : session.db.unsafeSimpleExecute;
+  await insert(
     '''
     INSERT INTO outbox(created_at,delivery_id,event_observed_at,event_id,event_disposition,
       output_id,config_snapshot_id,target_url,signing_key_ref,signing_key_commitment,payload,status,terminal_at)
@@ -1121,9 +1125,13 @@ void main() {
         final written = Completer<void>();
         final holding = gate.run(
           () => writer.db.transaction((tx) async {
-            await _intent(writer, 2, 'delivered', tx: tx);
+            await _intent(writer, 2, 'delivered', tx: tx, settle: false);
             written.complete();
             await gate.future;
+            await writer.db.unsafeQuery(
+              "SELECT correlia_storage_settle('accept')",
+              transaction: tx,
+            );
           }),
         );
         try {
