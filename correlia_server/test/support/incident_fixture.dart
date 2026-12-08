@@ -8,6 +8,9 @@ import 'package:test/test.dart';
 import '../unit/correlation/fixture.dart';
 import 'icinga2_pipeline.dart' show clearPipelineTables;
 
+/// A hook that runs inside a harness transaction.
+typedef TxHook = Future<void> Function(Session session, Transaction tx);
+
 /// The observed second every test time is counted from.
 final int baseSeconds = observed.seconds;
 
@@ -153,23 +156,41 @@ VALUES ('default', @name, 'firing', 'warning', @name, 'test', now(), 0, 0, 0, 0,
   String _rawId() =>
       '00000000-0000-4000-9000-${(_observation + 1000000).toString().padLeft(12, '0')}';
 
-  /// Applies [changes] in order in one transaction.
+  /// Applies [changes] in order in one transaction on [via], or this
+  /// harness's session.
+  ///
+  /// The hooks run inside the transaction: [onStart] first, [afterLock]
+  /// after the group locks and before the incident row locks, and
+  /// [beforeCommit] after the last change. [beforeQuery] is the writer's
+  /// per-statement hook.
   Future<List<IncidentChangeResult>> applyAll(
     List<AlertChange> changes, {
-    Future<void> Function()? beforeCommit,
-  }) => session.db.transaction((tx) async {
-    final writer = IncidentWriter(session, beforeQuery: () async {});
-    await writer.lockGroups(tx, await writer.groupsFor(tx, changes));
-    await writer.prepare(tx, changes);
-    final results = <IncidentChangeResult>[];
-    for (final change in changes) {
-      results.add(await writer.apply(tx, change, now: now));
-      lastEventId = change.event.eventId;
-      lastRawId = change.rawId;
-    }
-    await beforeCommit?.call();
-    return results;
-  });
+    Session? via,
+    TxHook? onStart,
+    TxHook? afterLock,
+    TxHook? beforeCommit,
+    Future<void> Function()? beforeQuery,
+  }) {
+    final db = via ?? session;
+    return db.db.transaction((tx) async {
+      await onStart?.call(db, tx);
+      final writer = IncidentWriter(
+        db,
+        beforeQuery: beforeQuery ?? () async {},
+      );
+      await writer.lockGroups(tx, await writer.groupsFor(tx, changes));
+      await afterLock?.call(db, tx);
+      await writer.prepare(tx, changes);
+      final results = <IncidentChangeResult>[];
+      for (final change in changes) {
+        results.add(await writer.apply(tx, change, now: now));
+        lastEventId = change.event.eventId;
+        lastRawId = change.rawId;
+      }
+      await beforeCommit?.call(db, tx);
+      return results;
+    });
+  }
 
   /// Applies one change in its own transaction.
   Future<IncidentChangeResult> apply(AlertChange change) async =>
@@ -198,7 +219,8 @@ VALUES ('default', @name, 'firing', 'warning', @name, 'test', now(), 0, 0, 0, 0,
   Future<IncidentChangeResult> clear(String name, {required int t}) async =>
       apply(await clearing(name, t: t));
 
-  /// Runs an operator action on [incidentId] in its own transaction.
+  /// Runs an operator action on [incidentId] in its own transaction on
+  /// [via], with the hooks of [applyAll].
   Future<OperatorOutcome> operate(
     int incidentId,
     Future<OperatorOutcome> Function(
@@ -206,18 +228,29 @@ VALUES ('default', @name, 'firing', 'warning', @name, 'test', now(), 0, 0, 0, 0,
       Transaction tx,
       DateTime now,
     )
-    action,
-  ) => session.db.transaction((tx) async {
-    final writer = IncidentWriter(session, beforeQuery: () async {});
-    await writer.lockGroups(tx, {await writer.groupOf(tx, incidentId)});
-    return action(writer, tx, now);
-  });
+    action, {
+    Session? via,
+    TxHook? onStart,
+    TxHook? afterLock,
+  }) {
+    final db = via ?? session;
+    return db.db.transaction((tx) async {
+      await onStart?.call(db, tx);
+      final writer = IncidentWriter(db, beforeQuery: () async {});
+      await writer.lockGroups(tx, {await writer.groupOf(tx, incidentId)});
+      await afterLock?.call(db, tx);
+      return action(writer, tx, now);
+    });
+  }
 
   /// Closes [incidentId] with its current version, or [version].
   Future<OperatorOutcome> close(
     int incidentId, {
     int? version,
     String actor = 'operator-a',
+    Session? via,
+    TxHook? onStart,
+    TxHook? afterLock,
   }) async {
     final expected = version ?? (await incident(incidentId))['version'] as int;
     return operate(
@@ -229,6 +262,9 @@ VALUES ('default', @name, 'firing', 'warning', @name, 'test', now(), 0, 0, 0, 0,
         actor: OperatorActor(actor),
         now: now,
       ),
+      via: via,
+      onStart: onStart,
+      afterLock: afterLock,
     );
   }
 

@@ -1,0 +1,407 @@
+@Timeout(Duration(minutes: 5))
+library;
+
+import 'dart:async';
+
+import 'package:correlia_server/src/incident/incident_writer.dart';
+import 'package:serverpod/serverpod.dart';
+import 'package:test/test.dart';
+
+import '../integration/test_tools/serverpod_test_tools.dart';
+import '../support/incident_fixture.dart';
+import '../support/postgres_lock_witness.dart';
+
+Matcher _refused(String code) =>
+    throwsA(isA<IncidentWriteError>().having((e) => e.code, 'code', code));
+
+void main() {
+  final cluster = LockWitnessCluster();
+  tearDownAll(cluster.close);
+  withServerpod(
+    'incident locking',
+    (builder, _) {
+      late IncidentHarness h;
+
+      setUp(() async {
+        final session = builder.build();
+        await IncidentHarness.reset(session);
+        h = IncidentHarness(session);
+      });
+
+      tearDown(() async => h.expectCountersMatch());
+
+      /// Runs [holder] until it parks, then [waiter] until the lock witness
+      /// sees it wait for the holder on [statement]; then releases both.
+      ///
+      /// [holder] gets `capture`, which records its backend identity, and
+      /// `park`, which reports it held and waits for the release.
+      Future<(Future<A>, Future<B>)> contend<A, B>(
+        Future<A> Function(TxHook capture, Future<void> Function() park) holder,
+        Future<B> Function(TxHook enter) waiter, {
+        String statement = 'pg_advisory_xact_lock',
+      }) async {
+        final witness = await PostgresLockWitness.start(h.session);
+        try {
+          final gate = ContentionGate();
+          final held = Completer<LockActor>();
+          LockActor? actor;
+          final first = gate.run(
+            () => holder(
+              (s, tx) async => actor = await pooledLockActor(s, tx),
+              () async {
+                held.complete(actor!);
+                await gate.future;
+              },
+            ),
+          );
+          final entered = Completer<LockActor>();
+          late Future<B> second;
+          try {
+            final blocker = await Future.any([
+              held.future,
+              first.then<LockActor>(
+                (_) => throw StateError('the holder did not park'),
+              ),
+            ]);
+            second = gate.run(
+              () => waiter(
+                (s, tx) async => entered.complete(
+                  await pooledLockActor(s, tx, waiter: SqlTimeouts.poolDefault),
+                ),
+              ),
+            );
+            final waiting = await Future.any([
+              entered.future,
+              second.then<LockActor>(
+                (_) => throw StateError('the waiter did not start'),
+              ),
+            ]);
+            await witness.blockedBy(
+              waiting,
+              blocker,
+              second,
+              statement: statement,
+              advisory: true,
+            );
+          } finally {
+            await gate.join();
+          }
+          return (first, second);
+        } finally {
+          await witness.close();
+        }
+      }
+
+      /// A holder that parks just before it commits.
+      TxHook parkBeforeCommit(
+        TxHook capture,
+        Future<void> Function() park,
+      ) => (s, tx) async {
+        await capture(s, tx);
+        await park();
+      };
+
+      Future<int> count(String table) async =>
+          (await h.rows('SELECT count(*) AS n FROM $table')).single['n'] as int;
+
+      test('cor1_concurrent_problems_enter_one_uncapped_group', () async {
+        h.publish([incidentRule('r', count: 2)]);
+        final x = await h.firing('x', t: 0);
+        final y = await h.firing('y', t: 1);
+        final (first, second) = await contend(
+          (capture, park) => h.applyAll(
+            [x],
+            via: builder.build(),
+            beforeCommit: parkBeforeCommit(capture, park),
+          ),
+          (enter) => h.applyAll([y], via: builder.build(), onStart: enter),
+        );
+        expect((await first).single.opened, 1);
+        expect((await second).single.joined, 1);
+        final id = (await h.incidentIds()).single;
+        expect(await h.activeIn('x'), [id]);
+        expect(await h.activeIn('y'), [id]);
+        expect((await h.incident(id))['crossed_version'], isNotNull);
+        expect(await h.ledger(id), [
+          (1, 'opened'),
+          (2, 'member_joined'),
+          (3, 'threshold_crossed'),
+        ]);
+      });
+
+      test('a_second_admitting_incident_is_rejected_by_the_store', () async {
+        await h.fire('x', t: 0);
+        final id = (await h.incidentIds()).single;
+        final activity = await count('activity');
+        await expectLater(
+          h.session.db.transaction((tx) async {
+            await h.session.db.unsafeExecute(
+              '''INSERT INTO activity (occurred_at, entity_kind, entity_id,
+entity_version, change_kind, actor_kind)
+VALUES (now(), 'incident', @id, 99, 'opened', 'pipeline')''',
+              parameters: QueryParameters.named({'id': id}),
+              transaction: tx,
+            );
+            await h.session.db.unsafeExecute(
+              '''INSERT INTO incidents (tenant, rule_id, group_digest, lock_key,
+group_namespace, display_parts, status, admission_open, opened_seconds,
+opened_nanos, snapshot_id, threshold_unit, threshold_count, host_selector,
+max_open_seconds, reopen_seconds, version, created_at, updated_at)
+SELECT tenant, rule_id, group_digest, lock_key, group_namespace,
+display_parts, 'open', true, opened_seconds, opened_nanos, snapshot_id,
+threshold_unit, threshold_count, host_selector, max_open_seconds,
+reopen_seconds, 1, now(), now() FROM incidents WHERE id = @id''',
+              parameters: QueryParameters.named({'id': id}),
+              transaction: tx,
+            );
+          }),
+          throwsA(isA<DatabaseQueryException>()),
+        );
+        expect(await h.incidentIds(), [id]);
+        expect(await count('activity'), activity);
+      });
+
+      group('cor2_a_join_races_a_close', () {
+        test('the close locks first', () async {
+          await h.fire('x', t: 0);
+          final a = (await h.incidentIds()).single;
+          final y = await h.firing('y', t: 1);
+          final (close, join) = await contend(
+            (capture, park) => h.close(
+              a,
+              via: builder.build(),
+              afterLock: (s, tx) async {
+                await capture(s, tx);
+                await park();
+              },
+            ),
+            (enter) => h.applyAll([y], via: builder.build(), onStart: enter),
+          );
+          expect(await close, OperatorOutcome.applied);
+          expect((await join).single.opened, 1);
+          final [_, b] = await h.incidentIds();
+          expect(await h.activeIn('y'), [b]);
+          expect(await h.links(), [(a, b, 'closed')]);
+          expect(await h.status(a), 'closed');
+        });
+
+        test('the join locks first', () async {
+          await h.fire('x', t: 0);
+          final a = (await h.incidentIds()).single;
+          final seen = (await h.incident(a))['version'] as int;
+          final y = await h.firing('y', t: 1);
+          final (join, close) = await contend(
+            (capture, park) => h.applyAll(
+              [y],
+              via: builder.build(),
+              beforeCommit: parkBeforeCommit(capture, park),
+            ),
+            (enter) => h.close(
+              a,
+              version: seen,
+              via: builder.build(),
+              onStart: enter,
+            ),
+          );
+          expect((await join).single.joined, 1);
+          await expectLater(close, _refused('stale_version'));
+          expect(await h.status(a), 'open');
+          expect(await h.close(a), OperatorOutcome.applied);
+          expect(await h.status(a), 'closed');
+          expect(await h.activeIn('y'), [a]);
+          expect(await h.incidentIds(), [a]);
+        });
+      });
+
+      test('two_multi_alert_transactions_in_opposite_group_order', () async {
+        const g1 = {'grp': 'g1'};
+        const g2 = {'grp': 'g2'};
+        await h.fire('seed-2', t: 0, labels: g2);
+        await h.fire('seed-1', t: 1, labels: g1);
+        final [i10, i20] = await h.incidentIds();
+        final forward = [
+          await h.firing('a1', t: 2, labels: g1),
+          await h.firing('a2', t: 3, labels: g2),
+        ];
+        final backward = [
+          await h.firing('b2', t: 4, labels: g2),
+          await h.firing('b1', t: 5, labels: g1),
+        ];
+        // Each change has one discovery statement; the holder parks before
+        // its fourth statement, its second group lock.
+        var statements = 0;
+        final (first, second) = await contend(
+          (capture, park) => h.applyAll(
+            forward,
+            via: builder.build(),
+            onStart: capture,
+            beforeQuery: () async {
+              if (++statements == forward.length + 2) await park();
+            },
+          ),
+          (enter) => h.applyAll(backward, via: builder.build(), onStart: enter),
+        );
+        expect([for (final r in await first) r.joined], [1, 1]);
+        expect([for (final r in await second) r.joined], [1, 1]);
+        expect(await h.activeIn('a1'), [i20]);
+        expect(await h.activeIn('b1'), [i20]);
+        expect(await h.activeIn('a2'), [i10]);
+        expect(await h.activeIn('b2'), [i10]);
+      });
+
+      test(
+        're_fires_into_each_other_s_groups_link_closed_incidents_without_deadlock',
+        () async {
+          const g1 = {'grp': 'g1'};
+          const g2 = {'grp': 'g2'};
+          await h.fire('x', t: 0, labels: g1);
+          final a = (await h.incidentIds()).last;
+          await h.close(a);
+          await h.fire('y', t: 1, labels: g2);
+          final b = (await h.incidentIds()).last;
+          await h.close(b);
+          await h.clear('x', t: 2);
+          await h.clear('y', t: 3);
+          final xInG2 = await h.firing('x', t: 4, labels: g2);
+          final yInG1 = await h.firing('y', t: 5, labels: g1);
+          final (first, second) = await contend(
+            (capture, park) => h.applyAll(
+              [xInG2],
+              via: builder.build(),
+              beforeCommit: parkBeforeCommit(capture, park),
+            ),
+            (enter) =>
+                h.applyAll([yInG1], via: builder.build(), onStart: enter),
+          );
+          expect((await first).single.opened, 1);
+          expect((await second).single.opened, 1);
+          final [_, _, xLanding, yLanding] = await h.incidentIds();
+          expect(await h.activeIn('x'), [xLanding]);
+          expect(await h.activeIn('y'), [yLanding]);
+          expect(
+            await h.links(),
+            containsAll([
+              (a, xLanding, 'closed'),
+              (b, yLanding, 'closed'),
+            ]),
+          );
+        },
+      );
+
+      test('a_link_insert_does_not_wait_for_an_incident_row_lock', () async {
+        await h.fire('x', t: 0);
+        await h.fire('y', t: 1, labels: {'grp': 'g2'});
+        final [a, b] = await h.incidentIds();
+        final repeat = await h.firing('x', t: 2);
+        final gate = ContentionGate();
+        final parked = Completer<void>();
+        final holder = gate.run(
+          () => h.applyAll(
+            [repeat],
+            via: builder.build(),
+            beforeCommit: (s, tx) async {
+              parked.complete();
+              await gate.future;
+            },
+          ),
+        );
+        try {
+          await Future.any([
+            parked.future,
+            holder.then<void>((_) => throw StateError('holder did not park')),
+          ]);
+          // A wait would end in a lock timeout, not a pass.
+          final linker = builder.build();
+          await linker.db.transaction((tx) async {
+            await linker.db.unsafeSimpleExecute(
+              "SET LOCAL lock_timeout = '2s'",
+              transaction: tx,
+            );
+            await linker.db.unsafeExecute(
+              '''INSERT INTO incident_links (predecessor_id, successor_id, reason,
+created_at) VALUES (@a, @b, 'resolved', now())''',
+              parameters: QueryParameters.named({'a': a, 'b': b}),
+              transaction: tx,
+            );
+          });
+        } finally {
+          await gate.join();
+        }
+        await holder;
+        expect(await h.links(), [(a, b, 'resolved')]);
+      });
+
+      test('a_batch_opens_an_incident_and_then_joins_it', () async {
+        h.publish([incidentRule('r', count: 3)]);
+        final results = await h.applyAll([
+          await h.firing('x', t: 0),
+          await h.firing('y', t: 1),
+        ]);
+        expect(results.first.opened, 1);
+        expect(results.last.joined, 1);
+        final id = (await h.incidentIds()).single;
+        expect(await h.activeIn('x'), [id]);
+        expect(await h.activeIn('y'), [id]);
+        expect(await h.ledger(id), [(1, 'opened'), (2, 'member_joined')]);
+      });
+
+      test('a_membership_that_moved_after_discovery_forces_a_retry', () async {
+        const g = {'grp': 'g'};
+        const hGroup = {'grp': 'h'};
+        await h.fire('w', t: 0, labels: hGroup);
+        final incidentH = (await h.incidentIds()).single;
+        final x = await h.firing('x', t: 3, labels: g);
+        final gate = Completer<void>();
+        final locked = Completer<void>();
+        final stale = h.applyAll(
+          [x],
+          via: builder.build(),
+          afterLock: (s, tx) async {
+            locked.complete();
+            await gate.future;
+          },
+        );
+        await Future.any([
+          locked.future,
+          stale.then<void>((_) => throw StateError('the writer did not park')),
+        ]);
+        await h.fire('x', t: 1, labels: hGroup);
+        await h.clear('x', t: 2);
+        expect(await h.activeIn('x'), isEmpty);
+        gate.complete();
+        await expectLater(stale, _refused('lock_set_stale'));
+        expect(await h.activeIn('x'), isEmpty);
+        final retry = await h.apply(x);
+        expect(retry.rejoined, 1);
+        expect(await h.activeIn('x'), [incidentH]);
+        expect((await h.incidentIds()), [incidentH]);
+      });
+
+      test('a_change_without_the_group_lock_fails', () async {
+        final x = await h.firing('x', t: 0);
+        await expectLater(
+          h.session.db.transaction((tx) async {
+            final writer = IncidentWriter(h.session, beforeQuery: () async {});
+            await writer.lockGroups(tx, {const GroupAddress('t', 'r', 'd')});
+            await writer.apply(tx, x, now: h.now);
+          }),
+          _refused('group_not_locked'),
+        );
+        await expectLater(
+          h.session.db.transaction((tx) async {
+            final writer = IncidentWriter(h.session, beforeQuery: () async {});
+            await writer.apply(tx, x, now: h.now);
+          }),
+          _refused('group_not_locked'),
+        );
+        expect(await h.incidentIds(), isEmpty);
+        expect(await count('incident_alerts'), 0);
+        expect(await count('activity'), 0);
+      });
+    },
+    rollbackDatabase: RollbackDatabase.disabled,
+    ephemeralDatabase: false,
+    configOverride: cluster.override,
+    testGroupTagsOverride: ['db'],
+  );
+}

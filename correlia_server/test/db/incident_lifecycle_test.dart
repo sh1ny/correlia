@@ -221,7 +221,7 @@ void main() {
         await expectLater(
           h.applyAll(
             [repeat],
-            beforeCommit: () async => throw StateError('rolled back'),
+            beforeCommit: (_, _) async => throw StateError('rolled back'),
           ),
           throwsStateError,
         );
