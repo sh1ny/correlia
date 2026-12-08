@@ -359,6 +359,31 @@ void main() {
           expect(await h.status(a), 'open');
         });
 
+        test('a_cap_refusal_inside_the_window_ends_admission', () async {
+          h.publish([incidentRule('r', cap: 300, reopen: 3600)]);
+          await h.fire('x', t: 0);
+          await h.clear('x', t: 100);
+          final a = (await h.incidentIds()).single;
+          final before = await h.incident(a);
+          expect(before['status'], 'resolved');
+          expect(before['admission_open'], isTrue);
+          final result = await h.fire('z', t: 400);
+          expect(result.reopened, 0);
+          expect(result.opened, 1);
+          final [_, b] = await h.incidentIds();
+          final after = await h.incident(a);
+          expect(after['status'], 'resolved');
+          expect(after['admission_open'], isFalse);
+          expect(after['version'], (before['version'] as int) + 1);
+          expect((await h.ledger(a)).last, (
+            (before['version'] as int) + 1,
+            'admission_ended',
+          ));
+          expect(await h.membership(a, 'z'), isNull);
+          expect(await h.activeIn('z'), [b]);
+          expect(await h.links(), [(a, b, 'cap')]);
+        });
+
         test(
           'an_incident_resolved_after_its_admission_ended_does_not_reopen',
           () async {

@@ -166,6 +166,57 @@ reopen_seconds, 1, now(), now() FROM incidents WHERE id = @id''',
         expect(await count('activity'), activity);
       });
 
+      test('a_second_active_membership_is_rejected_by_the_store', () async {
+        await h.fire('x', t: 0);
+        final id = (await h.incidentIds()).single;
+        final before = await h.membership(id, 'x');
+        await expectLater(
+          h.session.db.transaction((tx) async {
+            // A second incident of the group that does not admit, so only
+            // the membership index can refuse the row below.
+            final copy = await h.session.db.unsafeQuery(
+              '''INSERT INTO incidents (tenant, rule_id, group_digest, lock_key,
+group_namespace, display_parts, status, admission_open, admission_end,
+opened_seconds, opened_nanos, snapshot_id, threshold_unit, threshold_count,
+host_selector, max_open_seconds, reopen_seconds, version, created_at,
+updated_at)
+SELECT tenant, rule_id, group_digest, lock_key, group_namespace,
+display_parts, 'open', false, 'cap', opened_seconds, opened_nanos, snapshot_id,
+threshold_unit, threshold_count, host_selector, max_open_seconds,
+reopen_seconds, 1, now(), now() FROM incidents WHERE id = @id
+RETURNING id''',
+              parameters: QueryParameters.named({'id': id}),
+              transaction: tx,
+            );
+            await h.session.db.unsafeExecute(
+              '''INSERT INTO incident_alerts (incident_id, alert_id, rule_id,
+active, severity, host_key, first_joined_seconds, first_joined_nanos,
+last_joined_seconds, last_joined_nanos, join_seq)
+SELECT @copy, alert_id, rule_id, true, severity, host_key,
+first_joined_seconds, first_joined_nanos, last_joined_seconds,
+last_joined_nanos, join_seq + 1 FROM incident_alerts WHERE incident_id = @id''',
+              parameters: QueryParameters.named({
+                'id': id,
+                'copy': copy.single[0],
+              }),
+              transaction: tx,
+            );
+          }),
+          throwsA(
+            isA<DatabaseQueryException>()
+                .having((e) => e.code, 'code', '23505')
+                .having(
+                  (e) => '${e.constraintName} ${e.message}',
+                  'constraint',
+                  contains('incident_alerts_active_idx'),
+                ),
+          ),
+        );
+        expect(await h.incidentIds(), [id]);
+        expect(await h.membership(id, 'x'), before);
+        expect(await h.activeIn('x'), [id]);
+      });
+
       group('cor2_a_join_races_a_close', () {
         test('the close locks first', () async {
           await h.fire('x', t: 0);
