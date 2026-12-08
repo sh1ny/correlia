@@ -156,6 +156,26 @@ void main() {
         expect((await h.incident(a))['admission_open'], isTrue);
       });
 
+      test('rejoin_after_another_alert_ended_admission', () async {
+        h.publish([incidentRule('r', cap: 300)]);
+        await h.fire('x', t: 0);
+        await h.fire('y', t: 10);
+        final a = (await h.incidentIds()).single;
+        await h.clear('x', t: 20);
+        await h.fire('z', t: 600);
+        final [_, b] = await h.incidentIds();
+        expect(await h.activeIn('z'), [b]);
+        expect((await h.incident(a))['admission_open'], isFalse);
+        final result = await h.fire('x', t: 610);
+        expect(result.rejoined, 1);
+        expect(result.opened, 0);
+        expect(await h.activeIn('x'), [a]);
+        expect((await h.incident(a))['admission_open'], isFalse);
+        expect(await h.status(a), 'open');
+        expect(await h.incidentIds(), [a, b]);
+        expect(await h.links(), [(a, b, 'cap')]);
+      });
+
       test('a_new_alert_after_the_cap_does_not_rejoin', () async {
         h.publish([incidentRule('r', cap: 300)]);
         await h.fire('x', t: 0);

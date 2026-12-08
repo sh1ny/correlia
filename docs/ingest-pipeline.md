@@ -688,9 +688,11 @@ counts active namespace/host pairs and contributes nothing for a missing host. I
 `host_field` is `identity_fields.host`. `observations` counts distinct applied firing event IDs
 for one incident. `max_open_seconds`, when set, limits admission of new members by observed time.
 The cap does not move or end an active member. If omitted, the rule has no cap or quiet period.
-`reopen_seconds` (0 to 2147483647, default 300) sets how long after an automatic resolve a
-matching alert reopens the incident instead of opening a new linked one. Set it to 0 to turn
-reopening off. An incident keeps the window of the rule version that opened it.
+`reopen_seconds` (0 to 2147483647, default 300) bounds which matching alerts can reopen an
+automatically resolved incident: those observed before the resolve time plus this many seconds,
+including one observed before the resolve and processed after it. Inside the window, the opening
+rule version's cap can still refuse a new member, which then opens a cap-linked successor.
+Set it to 0 to turn reopening off. An incident keeps the window of the rule version that opened it.
 Correlation rules in this release can be previewed; the ingestion pipeline does not yet create
 or change incidents.
 

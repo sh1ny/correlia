@@ -50,6 +50,32 @@ void main() {
       });
 
       test(
+        'a_re_fire_after_close_reopens_a_successor_resolved_under_another_key',
+        () async {
+          await h.fire('x', t: 0, labels: labels);
+          final a = (await h.incidentIds()).single;
+          await h.close(a);
+          h.publish([
+            incidentRule('r', keys: ['alt']),
+          ]);
+          await h.fire('y', t: 1, labels: labels);
+          final [_, b] = await h.incidentIds();
+          await h.clear('y', t: 2);
+          expect(await h.status(b), 'resolved');
+          // B is in another group, so no succession link joins A to it.
+          expect(await h.links(), isEmpty);
+          await h.clear('x', t: 3);
+          final result = await h.fire('x', t: 4, labels: labels);
+          expect(result.reopened, 1);
+          expect(await h.status(b), 'open');
+          expect(await h.activeIn('x'), [b]);
+          expect(await h.links(), [(a, b, 'closed')]);
+          expect(await h.status(a), 'closed');
+          expect(await h.incidentIds(), [a, b]);
+        },
+      );
+
+      test(
         'a_re_fire_after_close_reopens_a_recently_resolved_successor',
         () async {
           await h.fire('x', t: 0);
