@@ -31,6 +31,7 @@ Every scenario of the three spec deltas. Paths are from the repository root. Inc
 | incident-lifecycle → The admission marker is a latch | A resolve keeps the marker | `correlia_server/test/db/incident_lifecycle_test.dart` | `a_resolve_keeps_the_marker` | green |
 | incident-lifecycle → The admission marker is a latch | A close clears the marker | `correlia_server/test/db/incident_lifecycle_test.dart` | `a_close_clears_the_marker` | green |
 | incident-lifecycle → Writers lock groups before incident rows | COR-2 a join races a close | `correlia_server/test/db/incident_locking_test.dart` | `cor2_a_join_races_a_close` | green |
+| incident-lifecycle → Writers lock groups before incident rows | A batch locks incident rows in ascending ID order | `correlia_server/test/db/incident_locking_test.dart` | `a_batch_locks_the_lower_incident_row_first` | green |
 | incident-lifecycle → Writers lock groups before incident rows | Two multi-alert transactions in opposite group order | `correlia_server/test/db/incident_locking_test.dart` | `two_multi_alert_transactions_in_opposite_group_order` | green |
 | incident-lifecycle → Writers lock groups before incident rows | Re-fires into each other's groups link closed incidents without deadlock | `correlia_server/test/db/incident_locking_test.dart` | `re_fires_into_each_other_s_groups_link_closed_incidents_without_deadlock` | green |
 | incident-lifecycle → Writers lock groups before incident rows | A link insert does not wait for an incident row lock | `correlia_server/test/db/incident_locking_test.dart` | `a_link_insert_does_not_wait_for_an_incident_row_lock` | green |
@@ -94,9 +95,11 @@ Every scenario of the three spec deltas. Paths are from the repository root. Inc
 | correlation-rules → Fence configuration publishers that do not understand correlation rules | The current publisher changes the configuration | `correlia_server/test/db/correlation_publication_test.dart` | `the_current_publisher_changes_the_configuration` | green |
 | correlation-rules → A rule sets a reopen window | Default and explicit default canonicalize | `correlia_server/test/unit/correlation/rules_test.dart` | `default_and_explicit_default_canonicalize` | green |
 | correlation-rules → A rule sets a reopen window | Zero is kept | `correlia_server/test/unit/correlation/rules_test.dart` | `zero_is_kept` | green |
+| correlation-rules → A rule sets a reopen window | The opening rule version supplies the window | `correlia_server/test/db/incident_admission_test.dart` | `the_window_is_the_one_stored_at_open` | green |
 | correlation-rules → A rule sets a reopen window | Invalid window | `correlia_server/test/unit/correlation/rules_test.dart` | `invalid_window` | green |
 | change-feed → Append-only activity ledger | Firing then resolved writes two entries | `correlia_server/test/db/activity_ledger_test.dart` | `firing_then_resolved_writes_two_entries` | green |
 | change-feed → Append-only activity ledger | Rolled-back change leaves no entry | `correlia_server/test/db/activity_ledger_test.dart` | `rolled_back_change_leaves_no_entry` | green |
+| change-feed → Append-only activity ledger | Rolled-back change leaves no entry | `correlia_server/test/db/incident_ledger_test.dart` | `a_rolled_back_change_leaves_no_state_or_entry` | green |
 | change-feed → Append-only activity ledger | An operator action names its actor | `correlia_server/test/db/incident_operator_test.dart` | `an_operator_action_names_its_actor` | green |
 | change-feed → Append-only activity ledger | An operator action without an actor is refused | `correlia_server/test/db/incident_operator_test.dart` | `an_operator_action_without_an_actor_is_refused` | green |
 ## 1. ADR and carried constraints

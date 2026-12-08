@@ -36,7 +36,7 @@ Acknowledging an `open` or `resolved` incident SHALL record the owner, the ackno
 
 ### Requirement: Operator changes carry the version they saw
 
-Acknowledge, unacknowledge and close SHALL take the incident version the operator saw. A version that is not current SHALL fail with `stale_version` and change nothing. Every change to an incident SHALL increase its version by one per recorded effect.
+Acknowledge, unacknowledge and close SHALL take the incident version the operator saw. A version that is not current SHALL fail with `stale_version` and change nothing. On a `closed` incident the closed outcomes come first, whatever the version: close reports `already_closed`, and acknowledge and unacknowledge fail with `incident_closed`. Every change to an incident SHALL increase its version by one per recorded effect.
 
 #### Scenario: A stale version is refused
 - **WHEN** an operator closes an incident with version 3 after a member joined and moved it to version 4
@@ -137,6 +137,10 @@ An incident SHALL admit new members only while it is `open` and its admission ma
 ### Requirement: Writers lock groups before incident rows
 
 Every change to an incident's status, membership, admission or counts SHALL hold the transaction-scoped lock of that incident's group. A transaction SHALL take all its group locks at once, in ascending lock-key order, before it locks any incident row, and SHALL take no group lock after that, and SHALL lock incident rows in ascending ID order. A change attempted on an incident whose group lock the writer does not hold SHALL fail without effect.
+
+#### Scenario: A batch locks incident rows in ascending ID order
+- **WHEN** a transaction's changes reach the higher-ID incident before the lower one, and another transaction holds the higher-ID row
+- **THEN** the transaction waits for the higher-ID row while it already holds the lower-ID row
 
 #### Scenario: COR-2 a join races a close
 - **WHEN** an operator closes the group's admitting incident with the version it read while another writer, on a separate connection, adds a new firing alert to the same group, in both lock orders
