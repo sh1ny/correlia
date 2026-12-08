@@ -1,6 +1,8 @@
 # 0017. State model: authoritative alert state, relational incidents, one mutation protocol and a lossless change feed
 
-- Status: accepted (2026-11-03)
+- Status: accepted (2026-11-03); partly superseded by [0037](0037-correlation-rules-and-admission-caps.md)
+  (open-incident uniqueness and lookup) and [0039](0039-incident-storage-and-lifecycle.md)
+  (`threshold_contributions`, `incident_transitions` and `FOR UPDATE` on incident rows)
 - Date: 2026-11-03
 - Supersedes: [0007](0007-alert-and-incident-state-model.md)
 

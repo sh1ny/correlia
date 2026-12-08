@@ -1,6 +1,7 @@
 # 0037. Correlation rules and admission caps
 
-- Status: accepted (2026-12-03)
+- Status: accepted (2026-12-03); observation counting extended by [0039](0039-incident-storage-and-lifecycle.md)
+  (the count continues after a reopen)
 - Date: 2026-12-03
 - Supersedes: [0017](0017-alert-and-incident-state-model.md)'s uniqueness and lookup of an open incident per group. Its state ownership and lock protocol remain in force.
 - Chosen by: user (item 295, 2026-12-03).
