@@ -107,8 +107,9 @@ void main() {
       test(
         'the_closed_link_is_still_owed_after_the_rule_is_removed_and_restored',
         () async {
-          final rule = incidentRule('r');
-          await h.fire('x', t: 0);
+          // R comes back with another group key, so plain succession inside
+          // A's group cannot supply the link.
+          await h.fire('x', t: 0, labels: labels);
           final a = (await h.incidentIds()).single;
           await h.close(a);
           await h.clear('x', t: 1);
@@ -118,14 +119,20 @@ void main() {
               when: {'field': 'labels.missing', 'op': 'exists'},
             ),
           ]);
-          await h.fire('x', t: 2);
+          await h.fire('x', t: 2, labels: labels);
           await h.clear('x', t: 3);
           expect(await h.incidentIds(), [a]);
           expect(await h.links(), isEmpty);
-          h.publish([rule]);
-          await h.fire('x', t: 4);
+          h.publish([
+            incidentRule('r', keys: ['alt']),
+          ]);
+          await h.fire('x', t: 4, labels: labels);
           final [_, b] = await h.incidentIds();
           expect(await h.activeIn('x'), [b]);
+          final digests = [
+            for (final id in [a, b]) (await h.incident(id))['group_digest'],
+          ];
+          expect(digests.first, isNot(digests.last));
           expect(await h.links(), [(a, b, 'closed')]);
         },
       );

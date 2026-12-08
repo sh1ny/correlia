@@ -412,6 +412,16 @@ void main() {
         final first = await publish(
           _config(1, correlation: _rules(), expected: (id: null)),
         );
+        await pipeline.seed(session, [
+          payload.alert(startsAt: pipeline.now.toIso8601String()),
+        ], observed: pipeline.now);
+        expect(
+          await PipelineRepository(
+            session,
+            elapsedForTest: () => Duration.zero,
+          ).pinOne(),
+          isTrue,
+        );
         final second = await publish(
           _config(
             2,
@@ -421,6 +431,10 @@ void main() {
             expected: (id: first.snapshotId),
           ),
         );
+        final pins = await session.db.unsafeQuery(
+          'SELECT config_snapshot_id FROM raw_inbox',
+        );
+        expect(pins.single[0], first.snapshotId);
         expect(
           (await repository.activeSnapshot())?['snapshotId'],
           second.snapshotId,
