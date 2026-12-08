@@ -146,12 +146,20 @@ VALUES ('default', @name, 'firing', 'warning', @name, 'test', now(), 0, 0, 0, 0,
   }
 
   /// A recovery change of alert [name].
-  Future<AlertCleared> clearing(String name, {required int t}) async =>
-      AlertCleared(
-        await alertId(name),
-        event(name, at: at(t), status: EventStatus.resolved),
-        _rawId(),
-      );
+  Future<AlertCleared> clearing(
+    String name, {
+    required int t,
+    Map<String, String> identity = const {},
+  }) async => AlertCleared(
+    await alertId(name),
+    event(
+      name,
+      at: at(t),
+      status: EventStatus.resolved,
+      identity: identity,
+    ),
+    _rawId(),
+  );
 
   String _rawId() =>
       '00000000-0000-4000-9000-${(_observation + 1000000).toString().padLeft(12, '0')}';
@@ -216,8 +224,11 @@ VALUES ('default', @name, 'firing', 'warning', @name, 'test', now(), 0, 0, 0, 0,
   );
 
   /// Clears alert [name] in its own transaction.
-  Future<IncidentChangeResult> clear(String name, {required int t}) async =>
-      apply(await clearing(name, t: t));
+  Future<IncidentChangeResult> clear(
+    String name, {
+    required int t,
+    Map<String, String> identity = const {},
+  }) async => apply(await clearing(name, t: t, identity: identity));
 
   /// Runs an operator action on [incidentId] in its own transaction on
   /// [via], with the hooks of [applyAll].

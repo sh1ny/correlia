@@ -202,9 +202,9 @@ run in every role unless they are switched off:
   - `pipeline_legacy_delivery_terminal`: terminal times for outbox intents that were already dead or
     delivered at cutover. The upgrade records those times without rewriting the payload tuples.
   - `incidents`, `incident_alerts`, `incident_hosts`, `incident_links`: schema step 0023 creates the
-    incident tables. Each needs a partial unique index with a `WHERE` clause (one open, admitting incident
-    per group; one active membership per alert and rule), which models cannot declare, and keeps one
-    schema owner. `incident_alerts` references the managed `alerts` table by foreign key (ADR 0039).
+    incident tables, which keep one schema owner. `incidents` and `incident_alerts` need partial unique
+    indexes with a `WHERE` clause (one open, admitting incident per group; one active membership per alert
+    and rule), which models cannot declare; the other two use ordinary primary keys. `incident_alerts` references the managed `alerts` table by foreign key (ADR 0039).
 
   `alerts` is a Serverpod-managed table with a unique tenant/fingerprint index.
 

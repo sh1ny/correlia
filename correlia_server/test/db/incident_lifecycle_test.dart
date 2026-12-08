@@ -1,6 +1,7 @@
 @Timeout(Duration(minutes: 5))
 library;
 
+import 'package:correlia_server/src/incident/incident_input.dart';
 import 'package:correlia_server/src/incident/incident_writer.dart';
 import 'package:correlia_server/src/state/alert_state_service.dart';
 import 'package:correlia_server/src/state/transition.dart';
@@ -66,15 +67,18 @@ void main() {
       });
 
       test('cor3_partial_recovery_shrinks_only_the_recovered_member', () async {
-        await h.fire('host', t: 0);
-        await h.fire('svc-1', t: 1);
-        await h.fire('svc-2', t: 2);
+        // One host alert and two service alerts of the same host.
+        const host = {'host': 'web-1'};
+        await h.fire('host', t: 0, identity: host);
+        await h.fire('svc-1', t: 1, identity: {...host, 'service': 'http'});
+        await h.fire('svc-2', t: 2, identity: {...host, 'service': 'disk'});
         final id = (await h.incidentIds()).single;
-        await h.clear('svc-1', t: 3);
+        expect((await h.incident(id))['active_members'], 3);
+        await h.clear('svc-1', t: 3, identity: {...host, 'service': 'http'});
         expect((await h.membership(id, 'svc-1'))!['active'], isFalse);
         expect((await h.membership(id, 'host'))!['active'], isTrue);
         expect((await h.membership(id, 'svc-2'))!['active'], isTrue);
-        await h.clear('host', t: 4);
+        await h.clear('host', t: 4, identity: host);
         expect((await h.membership(id, 'host'))!['active'], isFalse);
         expect((await h.membership(id, 'svc-2'))!['active'], isTrue);
         final incident = await h.incident(id);
@@ -162,8 +166,8 @@ void main() {
       });
 
       test('a_duplicate_observation_adds_nothing', () async {
-        // The alert writer classifies each delivery; only `applied` and
-        // `repaired` outcomes reach the incident writer.
+        // The alert writer classifies each delivery, and the production
+        // filter decides which outcomes reach the incident writer.
         final service = AlertStateService(
           h.session,
           skewAllowance: const Duration(minutes: 5),
@@ -180,8 +184,7 @@ void main() {
             ),
           );
           final outcome = decisions[event]!.outcome;
-          if (outcome == StreamOutcome.applied ||
-              outcome == StreamOutcome.repaired) {
+          if (reachesIncidentWriter(outcome)) {
             final rows = await h.rows(
               'SELECT id FROM alerts WHERE fingerprint = @f',
               {'f': event.fingerprint},

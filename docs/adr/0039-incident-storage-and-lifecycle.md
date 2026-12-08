@@ -20,8 +20,9 @@ The pipeline (change 3) and the operator API (change 4) call it later.
 
 ### Storage
 
-Schema step 0023 creates four SQL-owned tables. Each needs a partial unique index with a `WHERE` clause,
-which Serverpod models cannot declare, and each keeps one schema owner.
+Schema step 0023 creates four SQL-owned tables, so all four keep one schema owner. `incidents` and
+`incident_alerts` need partial unique indexes with a `WHERE` clause, which Serverpod models cannot
+declare; `incident_hosts` and `incident_links` use ordinary primary keys.
 
 - `incidents`: the group address `(tenant, rule_id, group_digest)`, the group lock key, display parts,
   status (`open`, `resolved`, `closed`), the admission marker, opening and resolve times, counters, the

@@ -232,9 +232,14 @@ reopen_seconds, 1, now(), now() FROM incidents WHERE id = @id''',
           await h.firing('b2', t: 4, labels: g2),
           await h.firing('b1', t: 5, labels: g1),
         ];
+        final keys = [
+          for (final id in [i10, i20])
+            (await h.incident(id))['lock_key'] as int,
+        ]..sort();
         // Each change has one discovery statement; the holder parks before
         // its fourth statement, its second group lock.
         var statements = 0;
+        Map<String, dynamic>? free;
         final (first, second) = await contend(
           (capture, park) => h.applyAll(
             forward,
@@ -245,7 +250,23 @@ reopen_seconds, 1, now(), now() FROM incidents WHERE id = @id''',
             },
           ),
           (enter) => h.applyAll(backward, via: builder.build(), onStart: enter),
+          whileBlocked: () async {
+            final probe = builder.build();
+            free = await probe.db.transaction(
+              (tx) async => (await probe.db.unsafeQuery(
+                '''SELECT pg_try_advisory_xact_lock(@low) AS low,
+pg_try_advisory_xact_lock(@high) AS high''',
+                parameters: QueryParameters.named({
+                  'low': keys.first,
+                  'high': keys.last,
+                }),
+                transaction: tx,
+              )).single.toColumnMap(),
+            );
+          },
         );
+        // The holder took the lower key first and the higher one is free.
+        expect(free, {'low': false, 'high': true});
         expect([for (final r in await first) r.joined], [1, 1]);
         expect([for (final r in await second) r.joined], [1, 1]);
         expect(await h.activeIn('a1'), [i20]);
