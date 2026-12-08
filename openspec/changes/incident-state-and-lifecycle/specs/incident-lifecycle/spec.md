@@ -78,6 +78,10 @@ When a member that was still firing when its incident was closed clears and late
 - **WHEN** X and Y are members of incident A with a 3600-second reopen window and both clear, so A resolves with its admission marker set; a rule edit sends X into incident B, an operator closes B while X fires, and X clears; a later edit restores A's grouping, Y fires within A's window and reopens A; and X fires again past A's cap
 - **THEN** X's original row in A is active again, A still admits, A gets the `closed` link from B, and no successor of A opens
 
+#### Scenario: A re-fire after close keeps an existing link
+- **WHEN** incident A's cap opens successor B with a `cap` link, A is closed while member X fires, and X clears and fires again while B admits it
+- **THEN** X is an active member of B, and A and B keep exactly one link, with reason `cap`
+
 #### Scenario: The closed link is still owed after the rule is removed and restored
 - **WHEN** incident A of rule R is closed while member X fires, X clears, R is removed, X fires and clears again, R is published again, and X fires
 - **THEN** X lands in an incident of R that gets the `closed` link from A, and the firing while R was absent created no incident and no link
