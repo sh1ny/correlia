@@ -428,7 +428,11 @@ closed_by = @actor''',
       tx,
       '''UPDATE incidents SET $update, version = version + 1, updated_at = @now
 WHERE id = @id RETURNING version''',
-      {'id': incidentId, 'actor': actor.reference, 'now': now},
+      {
+        'id': incidentId,
+        'now': now,
+        if (update.contains('@actor')) 'actor': actor.reference,
+      },
     );
     await _entry(
       tx,
