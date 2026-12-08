@@ -12,6 +12,7 @@ CanonicalEvent correlationEvent({
   Map<String, IdentityComponent>? identity,
   Map<String, String> labels = const {},
   EventStatus status = EventStatus.firing,
+  EventSeverity severity = EventSeverity.warning,
   EventTimestamp? observedAt,
 }) => CanonicalEvent.create(
   source: SourceContext(
@@ -21,7 +22,7 @@ CanonicalEvent correlationEvent({
   ),
   kind: EventKind.state,
   status: status,
-  severity: EventSeverity.warning,
+  severity: severity,
   summary: 'Example alert',
   identityFields:
       identity ??

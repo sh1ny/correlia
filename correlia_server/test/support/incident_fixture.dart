@@ -1,0 +1,355 @@
+import 'package:correlia_server/event.dart';
+import 'package:correlia_server/src/correlation/correlation_document.dart';
+import 'package:correlia_server/src/correlation/correlation_evaluation.dart';
+import 'package:correlia_server/src/incident/incident_writer.dart';
+import 'package:serverpod/serverpod.dart';
+import 'package:test/test.dart';
+
+import '../unit/correlation/fixture.dart';
+import 'icinga2_pipeline.dart' show clearPipelineTables;
+
+/// The observed second every test time is counted from.
+final int baseSeconds = observed.seconds;
+
+/// The observed time [seconds] after [baseSeconds], plus [nanos].
+EventTimestamp at(int seconds, [int nanos = 0]) =>
+    EventTimestamp.fromParts(baseSeconds + seconds, nanos);
+
+/// A rule grouping by the label keys [keys].
+Map<String, Object?> incidentRule(
+  String id, {
+  List<String> keys = const ['grp'],
+  int count = 10,
+  String unit = 'distinct_active_alerts',
+  String? hostField,
+  int? cap,
+  int? reopen,
+  Map<String, Object?>? when,
+}) => correlationRule(
+  id,
+  {'kind': 'same_labels', 'keys': keys},
+  threshold: {
+    'count': count,
+    'unit': unit,
+    'host_field': ?hostField,
+  },
+  cap: cap,
+  reopen: reopen,
+  when: when,
+);
+
+/// Drives the incident writer the way the pipeline will: one transaction per
+/// change, group locks first, then incident rows.
+final class IncidentHarness {
+  IncidentHarness(this.session);
+
+  final Session session;
+  final _alerts = <String, int>{};
+  final _clock = DateTime.utc(2026, 11, 10, 12);
+  var _observation = 0;
+  var _tick = 0;
+
+  /// The configuration whose rules select candidate groups.
+  CorrelationDocument document = CorrelationDocument.parse(
+    correlationSection([incidentRule('r')]),
+  );
+
+  /// The event ID and raw ID of the last change applied.
+  String? lastEventId;
+  String? lastRawId;
+
+  /// Empties the alert, activity and incident tables.
+  static Future<void> reset(Session session) async {
+    await clearPipelineTables(session);
+    await session.db.unsafeSimpleExecute(
+      'TRUNCATE incidents, incident_alerts, incident_hosts, incident_links CASCADE',
+    );
+  }
+
+  /// Replaces the published rules.
+  void publish(List<Map<String, Object?>> rules) {
+    document = CorrelationDocument.parse(correlationSection(rules));
+  }
+
+  /// The wall-clock time of the next write.
+  DateTime get now => _clock.add(Duration(seconds: _tick++));
+
+  /// The `alerts` row of [name], created on first use.
+  Future<int> alertId(String name) async {
+    final known = _alerts[name];
+    if (known != null) return known;
+    final rows = await session.db.unsafeQuery(
+      '''INSERT INTO alerts (tenant, fingerprint, status, severity, summary,
+"sourceInstance", "firingSince", "fenceEffectiveSeconds", "fenceEffectiveNanos",
+"fenceObservedSeconds", "fenceObservedNanos", "fenceEventId", "lastObservedAt",
+version, "createdAt", "updatedAt")
+VALUES ('default', @name, 'firing', 'warning', @name, 'test', now(), 0, 0, 0, 0,
+'00000000-0000-4000-8000-000000000001', now(), 1, now(), now()) RETURNING id''',
+      parameters: QueryParameters.named({'name': name}),
+    );
+    return _alerts[name] = rows.single[0] as int;
+  }
+
+  /// An applied observation of alert [name].
+  CanonicalEvent event(
+    String name, {
+    required EventTimestamp at,
+    EventStatus status = EventStatus.firing,
+    EventSeverity severity = EventSeverity.warning,
+    Map<String, String> labels = const {'grp': 'g1'},
+    Map<String, String> identity = const {},
+  }) => correlationEvent(
+    identity: identityComponents({'object': name, ...identity}),
+    labels: labels,
+    status: status,
+    severity: severity,
+    observation: 'o${_observation++}',
+    observedAt: at,
+  );
+
+  /// The candidate groups the current rules select for [event].
+  Future<List<CandidateGroup>> candidates(CanonicalEvent event) async => [
+    for (final decision in await evaluateCorrelationRules(
+      document,
+      event,
+      regexTest: (_, _) => throw StateError('unexpected regex'),
+    ))
+      if (decision case CorrelationMatch(:final rule, :final key))
+        CandidateGroup(rule, key, snapshotId: 'snapshot'),
+  ];
+
+  /// A firing change of alert [name].
+  Future<AlertFired> firing(
+    String name, {
+    required int t,
+    int nanos = 0,
+    EventSeverity severity = EventSeverity.warning,
+    Map<String, String> labels = const {'grp': 'g1'},
+    Map<String, String> identity = const {},
+  }) async {
+    final event = this.event(
+      name,
+      at: at(t, nanos),
+      severity: severity,
+      labels: labels,
+      identity: identity,
+    );
+    return AlertFired(
+      await alertId(name),
+      event,
+      _rawId(),
+      candidates: await candidates(event),
+    );
+  }
+
+  /// A recovery change of alert [name].
+  Future<AlertCleared> clearing(String name, {required int t}) async =>
+      AlertCleared(
+        await alertId(name),
+        event(name, at: at(t), status: EventStatus.resolved),
+        _rawId(),
+      );
+
+  String _rawId() =>
+      '00000000-0000-4000-9000-${(_observation + 1000000).toString().padLeft(12, '0')}';
+
+  /// Applies [changes] in order in one transaction.
+  Future<List<IncidentChangeResult>> applyAll(
+    List<AlertChange> changes, {
+    Future<void> Function()? beforeCommit,
+  }) => session.db.transaction((tx) async {
+    final writer = IncidentWriter(session, beforeQuery: () async {});
+    await writer.lockGroups(tx, await writer.groupsFor(tx, changes));
+    await writer.prepare(tx, changes);
+    final results = <IncidentChangeResult>[];
+    for (final change in changes) {
+      results.add(await writer.apply(tx, change, now: now));
+      lastEventId = change.event.eventId;
+      lastRawId = change.rawId;
+    }
+    await beforeCommit?.call();
+    return results;
+  });
+
+  /// Applies one change in its own transaction.
+  Future<IncidentChangeResult> apply(AlertChange change) async =>
+      (await applyAll([change])).single;
+
+  /// Fires alert [name] in its own transaction.
+  Future<IncidentChangeResult> fire(
+    String name, {
+    required int t,
+    int nanos = 0,
+    EventSeverity severity = EventSeverity.warning,
+    Map<String, String> labels = const {'grp': 'g1'},
+    Map<String, String> identity = const {},
+  }) async => apply(
+    await firing(
+      name,
+      t: t,
+      nanos: nanos,
+      severity: severity,
+      labels: labels,
+      identity: identity,
+    ),
+  );
+
+  /// Clears alert [name] in its own transaction.
+  Future<IncidentChangeResult> clear(String name, {required int t}) async =>
+      apply(await clearing(name, t: t));
+
+  /// Runs an operator action on [incidentId] in its own transaction.
+  Future<OperatorOutcome> operate(
+    int incidentId,
+    Future<OperatorOutcome> Function(
+      IncidentWriter writer,
+      Transaction tx,
+      DateTime now,
+    )
+    action,
+  ) => session.db.transaction((tx) async {
+    final writer = IncidentWriter(session, beforeQuery: () async {});
+    await writer.lockGroups(tx, {await writer.groupOf(tx, incidentId)});
+    return action(writer, tx, now);
+  });
+
+  /// Closes [incidentId] with its current version, or [version].
+  Future<OperatorOutcome> close(
+    int incidentId, {
+    int? version,
+    String actor = 'operator-a',
+  }) async {
+    final expected = version ?? (await incident(incidentId))['version'] as int;
+    return operate(
+      incidentId,
+      (writer, tx, now) => writer.close(
+        tx,
+        incidentId,
+        expectedVersion: expected,
+        actor: OperatorActor(actor),
+        now: now,
+      ),
+    );
+  }
+
+  /// Rows of [sql].
+  Future<List<Map<String, dynamic>>> rows(
+    String sql, [
+    Map<String, Object?> parameters = const {},
+  ]) async => [
+    for (final row in await session.db.unsafeQuery(
+      sql,
+      parameters: QueryParameters.named(parameters),
+    ))
+      row.toColumnMap(),
+  ];
+
+  /// The incident row [id].
+  Future<Map<String, dynamic>> incident(int id) async =>
+      (await rows('SELECT * FROM incidents WHERE id = @id', {'id': id})).single;
+
+  /// Every incident ID, oldest first.
+  Future<List<int>> incidentIds() async => [
+    for (final row in await rows('SELECT id FROM incidents ORDER BY id'))
+      row['id'] as int,
+  ];
+
+  /// The incident IDs of rule [ruleId], oldest first.
+  Future<List<int>> incidentsOf(String ruleId) async => [
+    for (final row in await rows(
+      'SELECT id FROM incidents WHERE rule_id = @rule ORDER BY id',
+      {'rule': ruleId},
+    ))
+      row['id'] as int,
+  ];
+
+  /// The status of incident [id].
+  Future<String> status(int id) async =>
+      (await incident(id))['status'] as String;
+
+  /// The membership row of alert [name] in incident [id], or null.
+  Future<Map<String, dynamic>?> membership(int id, String name) async {
+    final found = await rows(
+      'SELECT * FROM incident_alerts WHERE incident_id = @id AND alert_id = @alert',
+      {'id': id, 'alert': await alertId(name)},
+    );
+    return found.isEmpty ? null : found.single;
+  }
+
+  /// The incidents where alert [name] is an active member.
+  Future<List<int>> activeIn(String name) async => [
+    for (final row in await rows(
+      '''SELECT incident_id FROM incident_alerts
+WHERE alert_id = @alert AND active ORDER BY incident_id''',
+      {'alert': await alertId(name)},
+    ))
+      row['incident_id'] as int,
+  ];
+
+  /// The ledger of incident [id] as (version, change kind), in write order.
+  Future<List<(int, String)>> ledger(int id) async => [
+    for (final row in await rows(
+      '''SELECT entity_version, change_kind FROM activity
+WHERE entity_kind = 'incident' AND entity_id = @id ORDER BY id''',
+      {'id': id},
+    ))
+      (row['entity_version'] as int, row['change_kind'] as String),
+  ];
+
+  /// The links as (predecessor, successor, reason), ordered.
+  Future<List<(int, int, String)>> links() async => [
+    for (final row in await rows(
+      '''SELECT predecessor_id, successor_id, reason FROM incident_links
+ORDER BY predecessor_id, successor_id''',
+    ))
+      (
+        row['predecessor_id'] as int,
+        row['successor_id'] as int,
+        row['reason'] as String,
+      ),
+  ];
+
+  /// Asserts every incident's stored counters equal a recount of its
+  /// membership and host rows.
+  Future<void> expectCountersMatch() async {
+    final drift = await rows('''
+WITH recount AS (
+  SELECT i.id,
+    i.active_members = (SELECT count(*) FROM incident_alerts m
+      WHERE m.incident_id = i.id AND m.active) AS members_ok,
+    i.distinct_hosts = (SELECT count(*) FROM incident_hosts h
+      WHERE h.incident_id = i.id) AS hosts_ok,
+    NOT EXISTS (
+      SELECT 1 FROM incident_hosts h WHERE h.incident_id = i.id
+        AND h.members <> (SELECT count(*) FROM incident_alerts m
+          WHERE m.incident_id = i.id AND m.active AND m.host_key = h.host_key)
+    ) AND NOT EXISTS (
+      SELECT 1 FROM incident_alerts m WHERE m.incident_id = i.id AND m.active
+        AND m.host_key IS NOT NULL AND NOT EXISTS (
+          SELECT 1 FROM incident_hosts h
+          WHERE h.incident_id = i.id AND h.host_key = m.host_key)
+    ) AS host_refs_ok,
+    (i.active_critical, i.active_error, i.active_warning, i.active_info,
+     i.active_unknown) = (
+      SELECT count(*) FILTER (WHERE severity = 'critical'),
+        count(*) FILTER (WHERE severity = 'error'),
+        count(*) FILTER (WHERE severity = 'warning'),
+        count(*) FILTER (WHERE severity = 'info'),
+        count(*) FILTER (WHERE severity = 'unknown')
+      FROM incident_alerts m WHERE m.incident_id = i.id AND m.active
+    ) AS severities_ok,
+    i.current_severity IS NOT DISTINCT FROM (
+      SELECT m.severity FROM incident_alerts m
+      WHERE m.incident_id = i.id AND m.active
+      ORDER BY array_position(
+        ARRAY['critical','error','warning','info','unknown'], m.severity)
+      LIMIT 1
+    ) AS current_ok
+  FROM incidents i
+)
+SELECT * FROM recount
+WHERE NOT (members_ok AND hosts_ok AND host_refs_ok AND severities_ok
+  AND current_ok)''');
+    expect(drift, isEmpty, reason: 'stored counters differ from a recount');
+  }
+}

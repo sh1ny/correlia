@@ -1,0 +1,374 @@
+@Timeout(Duration(minutes: 5))
+library;
+
+import 'package:test/test.dart';
+
+import '../integration/test_tools/serverpod_test_tools.dart';
+import '../support/incident_fixture.dart';
+
+void main() {
+  withServerpod(
+    'incident admission',
+    (builder, _) {
+      late IncidentHarness h;
+
+      setUp(() async {
+        final session = builder.build();
+        await IncidentHarness.reset(session);
+        h = IncidentHarness(session);
+      });
+
+      tearDown(() async => h.expectCountersMatch());
+
+      const alt = {'grp': 'g1', 'alt': 'z'};
+
+      test('cor5_uncapped_group_keeps_one_incident', () async {
+        await h.fire('x', t: 0);
+        await h.fire('y', t: 1000);
+        await h.clear('y', t: 2000);
+        await h.fire('z', t: 100000);
+        await h.fire('w', t: 10000000);
+        final id = (await h.incidentIds()).single;
+        for (final name in ['x', 'z', 'w']) {
+          expect(await h.activeIn(name), [id]);
+        }
+        expect((await h.membership(id, 'y'))!['active'], isFalse);
+      });
+
+      test('a_repeated_firing_observation_changes_no_membership', () async {
+        h.publish([
+          incidentRule(
+            'r1',
+            unit: 'distinct_hosts',
+            count: 5,
+            hostField: 'labels.host',
+          ),
+        ]);
+        await h.fire('x', t: 0, labels: {'grp': 'g1', 'host': 'a'});
+        final id = (await h.incidentIds()).single;
+        final before = await h.incident(id);
+        final hostBefore = (await h.membership(id, 'x'))!['host_key'];
+        await h.fire('x', t: 1, labels: {'grp': 'g1', 'host': 'b'});
+        final after = await h.incident(id);
+        expect(await h.incidentIds(), [id]);
+        expect(await h.activeIn('x'), [id]);
+        expect(
+          after['observation_count'],
+          (before['observation_count'] as int) + 1,
+        );
+        expect(after['distinct_hosts'], 1);
+        final hostAfter = (await h.membership(id, 'x'))!['host_key'];
+        expect(hostAfter, allOf(isNotNull, isNot(hostBefore)));
+        expect(after['version'], before['version']);
+        expect(await h.ledger(id), [(1, 'opened')]);
+      });
+
+      test('a_repeat_that_causes_the_first_crossing', () async {
+        h.publish([incidentRule('r', unit: 'observations', count: 3)]);
+        await h.fire('x', t: 0);
+        final id = (await h.incidentIds()).single;
+        await h.fire('x', t: 1);
+        var incident = await h.incident(id);
+        expect(incident['observation_count'], 2);
+        expect(incident['version'], 1);
+        expect(incident['crossed_version'], isNull);
+        expect(await h.ledger(id), [(1, 'opened')]);
+        final result = await h.fire('x', t: 2);
+        incident = await h.incident(id);
+        expect(result.crossed, 1);
+        expect(incident['observation_count'], 3);
+        expect(incident['version'], 2);
+        expect(incident['crossed_version'], 2);
+        expect(await h.ledger(id), [(1, 'opened'), (2, 'threshold_crossed')]);
+      });
+
+      test('a_repeat_that_newly_matches_a_second_rule', () async {
+        h.publish([incidentRule('r1')]);
+        await h.fire('x', t: 0);
+        final r1 = (await h.incidentsOf('r1')).single;
+        h.publish([incidentRule('r1'), incidentRule('r2')]);
+        final result = await h.fire('x', t: 1);
+        expect(result.opened, 1);
+        expect(await h.incidentsOf('r1'), [r1]);
+        final r2 = (await h.incidentsOf('r2')).single;
+        expect(await h.activeIn('x'), [r1, r2]);
+        expect(await h.ledger(r2), [(1, 'opened')]);
+        expect(await h.ledger(r1), [(1, 'opened')]);
+      });
+
+      test('a_rule_edit_leaves_active_members_in_place', () async {
+        await h.fire('x', t: 0, labels: alt);
+        final a = (await h.incidentIds()).single;
+        h.publish([
+          incidentRule('r', keys: ['alt']),
+        ]);
+        await h.fire('x', t: 1, labels: alt);
+        expect(await h.incidentIds(), [a]);
+        expect(await h.activeIn('x'), [a]);
+      });
+
+      test('rejoin_after_a_rule_edit_changed_the_key', () async {
+        await h.fire('x', t: 0, labels: alt);
+        await h.fire('y', t: 1, labels: alt);
+        final a = (await h.incidentIds()).single;
+        await h.clear('x', t: 2);
+        h.publish([
+          incidentRule('r', keys: ['alt']),
+        ]);
+        await h.fire('w', t: 3, labels: alt);
+        final c = (await h.incidentIds()).last;
+        expect(c, isNot(a));
+        final result = await h.fire('x', t: 4, labels: alt);
+        expect(result.rejoined, 1);
+        expect(await h.activeIn('x'), [a]);
+        expect(await h.membership(c, 'x'), isNull);
+        expect(await h.incidentIds(), [a, c]);
+        expect((await h.ledger(a)).last.$2, 'member_rejoined');
+      });
+
+      test('a_removed_rule_does_not_reactivate_a_former_member', () async {
+        await h.fire('x', t: 0);
+        await h.fire('y', t: 1);
+        final a = (await h.incidentIds()).single;
+        await h.clear('x', t: 2);
+        h.publish([
+          incidentRule(
+            'other',
+            when: {'field': 'labels.missing', 'op': 'exists'},
+          ),
+        ]);
+        await h.fire('x', t: 3);
+        expect((await h.membership(a, 'x'))!['active'], isFalse);
+        expect(await h.activeIn('x'), isEmpty);
+        expect(await h.incidentIds(), [a]);
+      });
+
+      test('rejoin_past_the_cap', () async {
+        h.publish([incidentRule('r', cap: 300)]);
+        await h.fire('x', t: 0);
+        await h.fire('y', t: 10);
+        final a = (await h.incidentIds()).single;
+        await h.clear('x', t: 20);
+        await h.fire('x', t: 600);
+        expect(await h.activeIn('x'), [a]);
+        expect(await h.incidentIds(), [a]);
+        expect(await h.links(), isEmpty);
+        expect((await h.incident(a))['admission_open'], isTrue);
+      });
+
+      test('a_new_alert_after_the_cap_does_not_rejoin', () async {
+        h.publish([incidentRule('r', cap: 300)]);
+        await h.fire('x', t: 0);
+        final a = (await h.incidentIds()).single;
+        await h.fire('z', t: 600);
+        expect(await h.membership(a, 'z'), isNull);
+        final b = (await h.incidentIds()).last;
+        expect(b, isNot(a));
+        expect(await h.activeIn('z'), [b]);
+      });
+
+      test(
+        'a_former_member_reopens_past_the_cap_after_two_key_changes',
+        () async {
+          h.publish([incidentRule('r', cap: 60, reopen: 300)]);
+          await h.fire('x', t: 0, labels: alt);
+          final a = (await h.incidentIds()).single;
+          await h.clear('x', t: 10);
+          expect(await h.status(a), 'resolved');
+          h.publish([
+            incidentRule('r', keys: ['alt'], cap: 60, reopen: 300),
+          ]);
+          await h.fire('x', t: 20, labels: alt);
+          final b = (await h.incidentIds()).last;
+          expect(b, isNot(a));
+          await h.clear('x', t: 30);
+          h.publish([incidentRule('r', cap: 60, reopen: 300)]);
+          final result = await h.fire('x', t: 100, labels: alt);
+          expect(result.reopened, 1);
+          expect(await h.status(a), 'open');
+          final row = (await h.membership(a, 'x'))!;
+          expect(row['active'], isTrue);
+          expect(row['first_joined_seconds'], at(0).seconds);
+          expect(row['last_joined_seconds'], at(100).seconds);
+          expect(await h.incidentIds(), [a, b]);
+          expect((await h.incident(a))['admission_open'], isTrue);
+        },
+      );
+
+      test(
+        'a_former_member_rejoins_an_admitting_incident_that_is_not_its_latest',
+        () async {
+          h.publish([incidentRule('r', reopen: 3600)]);
+          await h.fire('x', t: 0, labels: alt);
+          await h.fire('y', t: 1, labels: alt);
+          final a = (await h.incidentIds()).single;
+          await h.clear('x', t: 2);
+          await h.clear('y', t: 3);
+          expect(await h.status(a), 'resolved');
+          h.publish([
+            incidentRule('r', keys: ['alt'], reopen: 60),
+          ]);
+          await h.fire('x', t: 10, labels: alt);
+          final b = (await h.incidentIds()).last;
+          await h.clear('x', t: 20);
+          expect(await h.status(b), 'resolved');
+          h.publish([incidentRule('r', reopen: 3600)]);
+          await h.fire('y', t: 200, labels: alt);
+          expect(await h.status(a), 'open');
+          final result = await h.fire('x', t: 210, labels: alt);
+          expect(result.rejoined, 1);
+          final row = (await h.membership(a, 'x'))!;
+          expect(row['active'], isTrue);
+          expect(row['first_joined_seconds'], at(0).seconds);
+          expect(row['last_joined_seconds'], at(210).seconds);
+          final rows = await h.rows(
+            'SELECT count(*) AS n FROM incident_alerts WHERE incident_id = @a AND alert_id = @x',
+            {'a': a, 'x': await h.alertId('x')},
+          );
+          expect(rows.single['n'], 1);
+          expect(await h.activeIn('x'), [a]);
+        },
+      );
+
+      group('cap', () {
+        setUp(() => h.publish([incidentRule('r', cap: 300)]));
+
+        Future<(int, int)> capped() async {
+          await h.fire('x', t: 0);
+          await h.fire('x', t: 400);
+          await h.fire('z', t: 400);
+          final [a, b] = await h.incidentIds();
+          return (a, b);
+        }
+
+        test('cor5_capped_incident_hands_new_alerts_to_a_successor', () async {
+          final (a, b) = await capped();
+          expect(await h.activeIn('x'), [a]);
+          expect(await h.activeIn('z'), [b]);
+          expect(await h.links(), [(a, b, 'cap')]);
+          final first = await h.incident(a);
+          expect(first['admission_open'], isFalse);
+          expect(first['admission_end'], 'cap');
+          expect(first['status'], 'open');
+          expect(await h.status(b), 'open');
+        });
+
+        test(
+          'admission_does_not_resume_for_an_earlier_observation_processed_late',
+          () async {
+            final (a, b) = await capped();
+            await h.fire('w', t: 100);
+            expect(await h.activeIn('w'), [b]);
+            expect(await h.membership(a, 'w'), isNull);
+            expect((await h.incident(a))['admission_open'], isFalse);
+          },
+        );
+
+        test('cor5_each_incident_resolves_only_on_its_own_members', () async {
+          final (a, b) = await capped();
+          await h.fire('w', t: 410);
+          await h.clear('z', t: 420);
+          await h.clear('w', t: 430);
+          expect(await h.status(b), 'resolved');
+          expect(await h.status(a), 'open');
+        });
+      });
+
+      group('reopen window', () {
+        Future<int> resolvedAt(int t) async {
+          await h.fire('x', t: 0);
+          await h.clear('x', t: t);
+          final a = (await h.incidentIds()).single;
+          expect(await h.status(a), 'resolved');
+          return a;
+        }
+
+        test('reopen_inside_the_window', () async {
+          final a = await resolvedAt(10);
+          final result = await h.fire('y', t: 10 + 299);
+          expect(result.reopened, 1);
+          expect(await h.incidentIds(), [a]);
+          expect(await h.status(a), 'open');
+          expect(await h.activeIn('y'), [a]);
+          expect((await h.incident(a))['resolved_seconds'], isNull);
+        });
+
+        test('after_the_window_a_linked_incident_opens', () async {
+          final a = await resolvedAt(10);
+          await h.fire('y', t: 10 + 300);
+          final [_, b] = await h.incidentIds();
+          expect(await h.activeIn('y'), [b]);
+          expect(await h.status(b), 'open');
+          expect(await h.status(a), 'resolved');
+          expect(await h.links(), [(a, b, 'resolved')]);
+        });
+
+        test(
+          'an_observation_from_before_the_resolve_processed_late_reopens',
+          () async {
+            final a = await resolvedAt(3700);
+            await h.fire('y', t: 3700 - 3600);
+            expect(await h.incidentIds(), [a]);
+            expect(await h.status(a), 'open');
+            expect(await h.activeIn('y'), [a]);
+          },
+        );
+
+        test('an_observation_at_the_exact_resolve_time_reopens', () async {
+          final a = await resolvedAt(10);
+          await h.fire('y', t: 10);
+          expect(await h.incidentIds(), [a]);
+          expect(await h.status(a), 'open');
+        });
+
+        test(
+          'an_incident_resolved_after_its_admission_ended_does_not_reopen',
+          () async {
+            h.publish([incidentRule('r', cap: 300)]);
+            await h.fire('x', t: 0);
+            await h.fire('z', t: 400);
+            final [a, b] = await h.incidentIds();
+            await h.clear('x', t: 500);
+            expect(await h.status(a), 'resolved');
+            await h.fire('w', t: 510);
+            expect(await h.status(a), 'resolved');
+            expect(await h.membership(a, 'w'), isNull);
+            expect(await h.activeIn('w'), [b]);
+          },
+        );
+
+        test('a_newer_admitting_incident_takes_a_late_alert', () async {
+          final a = await resolvedAt(10);
+          await h.fire('y', t: 10 + 301);
+          final [_, b] = await h.incidentIds();
+          await h.fire('z', t: 10 + 1);
+          expect(await h.activeIn('z'), [b]);
+          expect(await h.status(a), 'resolved');
+          expect(await h.incidentIds(), [a, b]);
+        });
+
+        test('a_window_of_zero_never_reopens', () async {
+          h.publish([incidentRule('r', reopen: 0)]);
+          final a = await resolvedAt(10);
+          await h.fire('x', t: 10, nanos: 1);
+          final [_, b] = await h.incidentIds();
+          expect(await h.activeIn('x'), [b]);
+          expect(await h.status(a), 'resolved');
+
+          const g2 = {'grp': 'g2'};
+          await h.fire('p', t: 0, labels: g2);
+          await h.clear('p', t: 10);
+          final c = (await h.incidentIds()).last;
+          await h.fire('q', t: 5, labels: g2);
+          final d = (await h.incidentIds()).last;
+          expect(d, isNot(c));
+          expect(await h.status(c), 'resolved');
+          expect(await h.activeIn('q'), [d]);
+          expect(await h.links(), [(a, b, 'resolved'), (c, d, 'resolved')]);
+        });
+      });
+    },
+    rollbackDatabase: RollbackDatabase.disabled,
+    testGroupTagsOverride: ['db'],
+  );
+}
