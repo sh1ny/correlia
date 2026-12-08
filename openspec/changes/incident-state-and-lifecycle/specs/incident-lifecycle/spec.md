@@ -178,6 +178,14 @@ Every change to an incident's status, membership, admission or counts SHALL hold
 - **WHEN** a writer asks to add a member to an incident whose group it did not lock
 - **THEN** the call fails with `group_not_locked` and nothing changes
 
+### Requirement: An operator transaction acts on one incident
+
+An operator transaction SHALL act on one incident only and apply no alert change, so its single incident row lock keeps the ascending row order. An operator action on a second incident, or one mixed with alert changes in either order, SHALL fail with `operator_scope` without effect.
+
+#### Scenario: An operator transaction acts on one incident
+- **WHEN** one transaction holding both groups acknowledges incident 20 and then incident 10, or mixes an acknowledgement with an alert change in either order
+- **THEN** the call fails with `operator_scope`, the transaction rolls back, and no incident, membership or ledger entry changes
+
 ### Requirement: The writer takes each applied alert change once
 
 The incident writer SHALL take only alert changes the alert writer applied: an applied or repaired observation, with its event ID. It SHALL never receive a duplicate, stale, late or future-dated observation or a silent confirm. Each event ID SHALL reach it at most once per committed transaction, so a counted observation is never counted twice.
@@ -353,6 +361,10 @@ For a distinct-host threshold, each applied firing observation of an active memb
 #### Scenario: A member's host changes
 - **WHEN** a rule counts distinct hosts with a threshold of three, two active members report host a and one reports host c, an applied firing observation of one host-a member then reports host b, and later one with no host value
 - **THEN** the incident crosses when host b is reported, with a `threshold_crossed` entry and one version step, and after the observation without a host it counts two hosts with no version step and no new entry
+
+#### Scenario: A NUL in a host selector opens its incident
+- **WHEN** a rule counts distinct hosts from a label whose name holds a NUL, and the events also carry a label whose name holds a literal `%00` in its place
+- **THEN** the incident opens, its stored selector is the reversibly encoded form, and only the NUL label's values count as hosts
 
 #### Scenario: An edited selector applies only to new incidents
 - **WHEN** incident A opened under a rule version selecting the host from `labels.instance`, a later version selects it from `identity_fields.host`, and two observations of the same group arrive, one joining A and one opening a successor after A's cap

@@ -31,7 +31,9 @@ declare; `incident_hosts` and `incident_links` use ordinary primary keys.
   `open`, admitting incident per group address.
   PostgreSQL text and `jsonb` cannot hold NUL, so the stored namespace and display parts show a NUL
   as `%00` (owner, 2026-12-09). The group digest and lock key hash the full value, so `a<NUL>b` and
-  `a%00b` remain different groups. Host contributions are digests and need no escaping.
+  `a%00b` remain different groups. Host contributions are digests and need no escaping. The stored host
+  selector uses the rule snapshot's reversible matcher encoding and is decoded on read, so a selector
+  with a NUL stays distinct from one holding a literal `%00`.
 - `incident_alerts`: one row per (incident, alert) with first and last join times, leave time, an active
   flag, the member's severity and host key, a `join_seq` renewed on every join and rejoin, and a
   `left_after_close` flag. A partial unique index allows one active membership per (alert, rule).
@@ -111,6 +113,10 @@ change to the encoding needs a coordinated migration of the stored keys.
   timeouts, and the deadline check before each statement. Change 4 must give each operator transaction an
   end-to-end deadline that rolls it back when exceeded, so an operator call cannot hold the feed watermark
   back.
+- **Operator scope.** An operator transaction acts on one incident only and applies no alert change, so
+  its single incident row lock cannot break the ascending row order. Change 4 sends each operator action
+  in its own transaction; a writer asked for a second incident, or for alert work after an operator
+  action (or the reverse), fails with `operator_scope`.
 - **One call per alert (C10).** The writer is called at most once at a time per alert. Change 3's
   alert-row lock serializes the calls for one alert.
 - **Fan-out (C12).** One recovery or firing update touches every active membership of the alert, across
