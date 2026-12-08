@@ -209,6 +209,32 @@ void main() {
         expect((await h.incident(id))['distinct_hosts'], 1);
       });
 
+      test('a_nul_in_a_host_selector_opens_its_incident', () async {
+        h.publish([
+          incidentRule(
+            'r',
+            unit: 'distinct_hosts',
+            count: 5,
+            hostField: 'labels.h\u0000~ost',
+          ),
+        ]);
+        Map<String, String> pair(String nul, String literal) => {
+          'grp': 'g1',
+          'h\u0000~ost': nul,
+          'h%00~ost': literal,
+        };
+        await h.fire('x', t: 0, labels: pair('a', 'b'));
+        final id = (await h.incidentIds()).single;
+        expect(
+          (await h.incident(id))['host_selector'],
+          'labels.h~!!~^^ost',
+        );
+        await h.fire('y', t: 1, labels: pair('a', 'c'));
+        expect((await h.incident(id))['distinct_hosts'], 1);
+        await h.fire('z', t: 2, labels: pair('d', 'b'));
+        expect((await h.incident(id))['distinct_hosts'], 2);
+      });
+
       test('a_member_s_host_changes', () async {
         h.publish([
           incidentRule(

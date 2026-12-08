@@ -7,6 +7,7 @@ import '../correlation/correlation_policy.dart';
 import '../correlation/group_key.dart';
 import '../event/canonical_event.dart';
 import '../event/event_timestamp.dart';
+import '../matcher/matcher_regex.dart';
 import 'incident_decider.dart';
 import 'lock_key.dart';
 
@@ -109,7 +110,7 @@ final class IncidentWriteError implements Exception {
   const IncidentWriteError(this.code, [this.incidentId]);
 
   /// One of `group_not_locked`, `lock_set_stale`, `stale_version`,
-  /// `incident_closed`, `actor_required` or `not_found`.
+  /// `incident_closed`, `actor_required`, `not_found` or `operator_scope`.
   final String code;
 
   /// The incident concerned, when there is one.
@@ -141,6 +142,10 @@ enum OperatorOutcome { applied, alreadyClosed }
 /// Use one writer per transaction: [lockGroups] takes the transaction's whole
 /// group lock set once, [prepare] locks the incident rows, then the caller
 /// applies changes in order. Every change to an incident needs its group lock.
+///
+/// An operator transaction acts on one incident only and applies no alert
+/// change, so its single row lock keeps the ascending row order. A writer that
+/// mixes the two, or acts on a second incident, fails with `operator_scope`.
 final class IncidentWriter {
   /// Creates a writer for one transaction.
   IncidentWriter(this.session, {required this.beforeQuery});
@@ -152,6 +157,26 @@ final class IncidentWriter {
   final Future<void> Function() beforeQuery;
 
   Set<int>? _locked;
+
+  /// The incident of this transaction's operator actions, once one ran.
+  int? _operated;
+
+  /// Whether this transaction prepared or applied an alert change.
+  bool _alertWork = false;
+
+  void _beginAlertWork() {
+    if (_operated case final id?) {
+      throw IncidentWriteError('operator_scope', id);
+    }
+    _alertWork = true;
+  }
+
+  void _beginOperatorAction(int incidentId) {
+    if (_alertWork || (_operated != null && _operated != incidentId)) {
+      throw IncidentWriteError('operator_scope', incidentId);
+    }
+    _operated = incidentId;
+  }
 
   /// The group lock keys this writer holds.
   Set<int> get lockedKeys => Set.unmodifiable(_locked ?? const <int>{});
@@ -252,6 +277,7 @@ JOIN incidents i ON i.id = latest.incident_id''',
   /// This is a lock plan only; each change re-reads its view under the locks.
   Future<void> prepare(Transaction tx, List<AlertChange> changes) async {
     final locked = _requireLocks();
+    _beginAlertWork();
     final ids = <int>{};
     for (final change in changes) {
       final rules = <String>[];
@@ -315,6 +341,7 @@ ORDER BY id FOR NO KEY UPDATE''',
     required DateTime now,
   }) async {
     final locked = _requireLocks();
+    _beginAlertWork();
     final result = IncidentChangeResult();
     final memberships = await _activeMemberships(tx, change.alertId, locked);
     switch (change) {
@@ -406,6 +433,7 @@ closed_by = @actor''',
       throw const IncidentWriteError('actor_required');
     }
     final locked = _requireLocks();
+    _beginOperatorAction(incidentId);
     final rows = await _query(
       tx,
       'SELECT status, version, lock_key FROM incidents WHERE id = @id',
@@ -769,7 +797,10 @@ VALUES (@tenant, @rule, @digest, @lock, @namespace, CAST(@parts AS jsonb),
         'snapshot': candidate.snapshotId,
         'unit': rule.threshold.unit.wire,
         'count': rule.threshold.count,
-        'host': rule.threshold.hostField?.path,
+        'host': switch (rule.threshold.hostField?.path) {
+          null => null,
+          final path => encodeMatcherText(path),
+        },
         'cap': rule.maxOpenSeconds,
         'reopen': rule.reopenSeconds,
         'now': now,
@@ -1074,7 +1105,7 @@ final class _Incident {
       ),
       hostField: switch (row['host_selector'] as String?) {
         null => null,
-        final path => GroupSelector.parse(path),
+        final path => GroupSelector.parse(decodeMatcherText(path)),
       },
     ),
   );
