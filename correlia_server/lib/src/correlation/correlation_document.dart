@@ -37,6 +37,7 @@ final class CorrelationRule {
     this.grouping,
     this.threshold,
     this._admission,
+    this.reopenSeconds,
   );
 
   /// The ID that scopes this rule's groups across configuration revisions.
@@ -55,6 +56,10 @@ final class CorrelationRule {
   final CorrelationThreshold threshold;
 
   final CorrelationAdmission _admission;
+
+  /// How long after an automatic resolve, in observed seconds, a matching
+  /// firing alert can reopen the incident; 0 turns reopening off.
+  final int reopenSeconds;
 
   /// The optional observed age cap for admitting a new member.
   int? get maxOpenSeconds => _admission.maxOpenSeconds;
@@ -78,6 +83,9 @@ final class CorrelationDocument {
   /// The absence of configured correlation rules.
   static const empty = CorrelationDocument._([], {});
 
+  /// The reopen window of a rule that does not set `reopen_seconds`.
+  static const defaultReopenSeconds = 300;
+
   /// Rules in descending priority, with ties in original file order.
   final List<CorrelationRule> rules;
 
@@ -88,6 +96,10 @@ final class CorrelationDocument {
   bool get isEmpty => rules.isEmpty;
 
   /// Parses authored correlation JSON or the canonical stored equivalent.
+  ///
+  /// `reopen_seconds` defaults to [defaultReopenSeconds] and the canonical
+  /// content omits it at that value, so a snapshot published before the field
+  /// existed keeps its bytes and ID and reads as the default.
   static CorrelationDocument parse(Object? input, {bool fromSnapshot = false}) {
     var nodes = 0;
     void measure(Object? node, int depth) {
@@ -128,6 +140,7 @@ final class CorrelationDocument {
         'group_by',
         'threshold',
         'max_open_seconds',
+        'reopen_seconds',
       }, field);
       final id = rule['id'];
       if (id is! String || !_identifier.hasMatch(id)) {
@@ -163,6 +176,9 @@ final class CorrelationDocument {
       final cap = rule.containsKey('max_open_seconds')
           ? _number(rule['max_open_seconds'], '$field.max_open_seconds')
           : null;
+      final reopen = rule.containsKey('reopen_seconds')
+          ? _number(rule['reopen_seconds'], '$field.reopen_seconds', min: 0)
+          : defaultReopenSeconds;
       parsed.add((
         index,
         CorrelationRule._(
@@ -172,6 +188,7 @@ final class CorrelationDocument {
           grouping,
           threshold,
           CorrelationAdmission(cap),
+          reopen,
         ),
       ));
       encoded.add(
@@ -185,6 +202,7 @@ final class CorrelationDocument {
           'group_by': groupJson,
           'threshold': thresholdJson,
           'max_open_seconds': ?cap,
+          if (reopen != defaultReopenSeconds) 'reopen_seconds': reopen,
         }),
       );
     }

@@ -92,9 +92,9 @@ Every scenario of the three spec deltas. Paths are from the repository root. Inc
 | correlation-rules → Fence configuration publishers that do not understand correlation rules | An older publisher attempts to erase correlation rules | `correlia_server/test/db/correlation_publication_test.dart` | `publisher version three cannot remove correlation` | green |
 | correlation-rules → Fence configuration publishers that do not understand correlation rules | The previous publisher cannot erase a reopen window | `correlia_server/test/db/publisher_version_test.dart` | `the_previous_publisher_cannot_erase_a_reopen_window` | red |
 | correlation-rules → Fence configuration publishers that do not understand correlation rules | The current publisher changes the configuration | `correlia_server/test/db/publisher_version_test.dart` | `the_current_publisher_changes_the_configuration` | red |
-| correlation-rules → A rule sets a reopen window | Default and explicit default canonicalize | `correlia_server/test/unit/correlation/rules_test.dart` | `default_and_explicit_default_canonicalize` | red |
-| correlation-rules → A rule sets a reopen window | Zero is kept | `correlia_server/test/unit/correlation/rules_test.dart` | `zero_is_kept` | red |
-| correlation-rules → A rule sets a reopen window | Invalid window | `correlia_server/test/unit/correlation/rules_test.dart` | `invalid_window` | red |
+| correlation-rules → A rule sets a reopen window | Default and explicit default canonicalize | `correlia_server/test/unit/correlation/rules_test.dart` | `default_and_explicit_default_canonicalize` | green |
+| correlation-rules → A rule sets a reopen window | Zero is kept | `correlia_server/test/unit/correlation/rules_test.dart` | `zero_is_kept` | green |
+| correlation-rules → A rule sets a reopen window | Invalid window | `correlia_server/test/unit/correlation/rules_test.dart` | `invalid_window` | green |
 | change-feed → Append-only activity ledger | Firing then resolved writes two entries | `correlia_server/test/db/activity_ledger_test.dart` | `firing_then_resolved_writes_two_entries` | green |
 | change-feed → Append-only activity ledger | Rolled-back change leaves no entry | `correlia_server/test/db/activity_ledger_test.dart` | `rolled_back_change_leaves_no_entry` | green |
 | change-feed → Append-only activity ledger | An operator action names its actor | `correlia_server/test/db/incident_operator_test.dart` | `an_operator_action_names_its_actor` | red |
@@ -107,8 +107,8 @@ Every scenario of the three spec deltas. Paths are from the repository root. Inc
 
 ## 2. Reopen window in rule configuration
 
-- [ ] 2.1 Write failing tests in `correlia_server/test/unit/correlation/rules_test.dart` for `default_and_explicit_default_canonicalize`, `zero_is_kept` and `invalid_window`; verify they fail because `reopen_seconds` is an unexpected field.
-- [ ] 2.2 Parse `reopen_seconds` (0 to 2147483647, default 300) in `CorrelationDocument.parse`, omit it from canonical content at 300, expose it on `CorrelationRule`, and add the C6 doc comment on `CorrelationDocument.parse`. Verify: the three tests pass, the existing correlation unit and publication tests still pass, and the rows turn green.
+- [x] 2.1 Write failing tests in `correlia_server/test/unit/correlation/rules_test.dart` for `default_and_explicit_default_canonicalize`, `zero_is_kept` and `invalid_window`; verify they fail because `reopen_seconds` is an unexpected field.
+- [x] 2.2 Parse `reopen_seconds` (0 to 2147483647, default 300) in `CorrelationDocument.parse`, omit it from canonical content at 300, expose it on `CorrelationRule`, and add the C6 doc comment on `CorrelationDocument.parse`. Verify: the three tests pass, the existing correlation unit and publication tests still pass, and the rows turn green.
 
 ## 3. Schema step 0023 and the publisher floor
 
