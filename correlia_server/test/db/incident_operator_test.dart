@@ -100,6 +100,10 @@ FROM activity WHERE entity_kind = 'incident' AND entity_id = @id
           unacknowledge(id, 'actor-b'),
           _refused('incident_closed'),
         );
+        await expectLater(
+          acknowledge(id, 'actor-b', version: 1),
+          _refused('incident_closed'),
+        );
         final after = await h.incident(id);
         expect(after['version'], before['version']);
         expect(after['owner_ref'], 'actor-a');
@@ -166,9 +170,11 @@ FROM activity WHERE entity_kind = 'incident' AND entity_id = @id
       test('closing_a_closed_incident_changes_nothing', () async {
         await h.fire('x', t: 0);
         final id = (await h.incidentIds()).single;
-        expect(await h.close(id), OperatorOutcome.applied);
+        final seen = (await h.incident(id))['version'] as int;
+        expect(await h.close(id, version: seen), OperatorOutcome.applied);
         final version = (await h.incident(id))['version'];
         expect(await h.close(id), OperatorOutcome.alreadyClosed);
+        expect(await h.close(id, version: seen), OperatorOutcome.alreadyClosed);
         expect((await h.incident(id))['version'], version);
         expect(
           (await h.ledger(id)).where((e) => e.$2 == 'closed'),

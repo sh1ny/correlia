@@ -34,11 +34,15 @@ void main() {
       /// sees it wait for the holder on [statement]; then releases both.
       ///
       /// [holder] gets `capture`, which records its backend identity, and
-      /// `park`, which reports it held and waits for the release.
+      /// `park`, which reports it held and waits for the release. With
+      /// [advisory] false the wait is on a row lock. [whileBlocked] runs after
+      /// the witness sees the wait and before the release.
       Future<(Future<A>, Future<B>)> contend<A, B>(
         Future<A> Function(TxHook capture, Future<void> Function() park) holder,
         Future<B> Function(TxHook enter) waiter, {
         String statement = 'pg_advisory_xact_lock',
+        bool advisory = true,
+        Future<void> Function()? whileBlocked,
       }) async {
         final witness = await PostgresLockWitness.start(h.session);
         try {
@@ -81,8 +85,9 @@ void main() {
               blocker,
               second,
               statement: statement,
-              advisory: true,
+              advisory: advisory,
             );
+            await whileBlocked?.call();
           } finally {
             await gate.join();
           }
@@ -247,6 +252,58 @@ reopen_seconds, 1, now(), now() FROM incidents WHERE id = @id''',
         expect(await h.activeIn('b1'), [i20]);
         expect(await h.activeIn('a2'), [i10]);
         expect(await h.activeIn('b2'), [i10]);
+      });
+
+      test('a_batch_locks_the_lower_incident_row_first', () async {
+        const g1 = {'grp': 'g1'};
+        const g2 = {'grp': 'g2'};
+        await h.fire('seed-2', t: 0, labels: g2);
+        await h.fire('seed-1', t: 1, labels: g1);
+        final [low, high] = await h.incidentIds();
+        // The batch meets the higher ID first, so only the sorted lock order
+        // takes the lower row before it waits on the higher one.
+        final batch = [
+          await h.firing('a1', t: 2, labels: g1),
+          await h.firing('a2', t: 3, labels: g2),
+        ];
+        Future<void> lockRow(
+          Session s,
+          Transaction tx,
+          int id,
+        ) => s.db.unsafeQuery(
+          'SELECT id FROM incidents WHERE id = @id FOR NO KEY UPDATE NOWAIT',
+          parameters: QueryParameters.named({'id': id}),
+          transaction: tx,
+        );
+        var lowHeld = false;
+        final (holder, writer) = await contend(
+          (capture, park) {
+            final s = builder.build();
+            return s.db.transaction((tx) async {
+              await capture(s, tx);
+              await lockRow(s, tx, high);
+              await park();
+            });
+          },
+          (enter) => h.applyAll(batch, via: builder.build(), onStart: enter),
+          statement: 'FOR NO KEY UPDATE',
+          advisory: false,
+          whileBlocked: () async {
+            final probe = builder.build();
+            try {
+              await probe.db.transaction(
+                (tx) => lockRow(probe, tx, low),
+              );
+            } on DatabaseQueryException catch (e) {
+              lowHeld = e.code == '55P03';
+            }
+          },
+        );
+        await holder;
+        expect([for (final r in await writer) r.joined], [1, 1]);
+        expect(lowHeld, isTrue);
+        expect(await h.activeIn('a1'), [high]);
+        expect(await h.activeIn('a2'), [low]);
       });
 
       test(

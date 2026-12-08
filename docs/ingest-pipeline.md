@@ -688,7 +688,11 @@ counts active namespace/host pairs and contributes nothing for a missing host. I
 `host_field` is `identity_fields.host`. `observations` counts distinct applied firing event IDs
 for one incident. `max_open_seconds`, when set, limits admission of new members by observed time.
 The cap does not move or end an active member. If omitted, the rule has no cap or quiet period.
-Correlation rules in this release can be previewed; they do not create or change incidents.
+`reopen_seconds` (0 to 2147483647, default 300) sets how long after an automatic resolve a
+matching alert reopens the incident instead of opening a new linked one. Set it to 0 to turn
+reopening off. An incident keeps the window of the rule version that opened it.
+Correlation rules in this release can be previewed; the ingestion pipeline does not yet create
+or change incidents.
 
 A section can hold up to 32 rules with at most eight group fields per rule. Priority is a
 signed 32-bit integer. Threshold counts and cap seconds are positive signed 32-bit integers.
@@ -702,8 +706,10 @@ reordering `same_labels.keys` alone does not change the snapshot. Pending work k
 Upgrade offline. Pause admission, drain pending inbox work and the outbox, then stop every older
 process and its supervisor before starting the new release. Schema step 20 raises the publisher
 protocol to 4, so older binaries cannot publish a revision that drops correlation rules.
-Do not downgrade a binary against a database that has applied step 20. Restore prior rules with
-the current release instead.
+Do not downgrade a binary against a database that has applied step 20. Schema step 23 raises the
+publisher protocol to 5, so a version-4 binary cannot publish a revision that drops
+`reopen_seconds`. Do not run or downgrade to a version-4 binary against a database that has applied
+step 23. Restore prior rules with the current release instead.
 
 ### Simulate rules against an event
 

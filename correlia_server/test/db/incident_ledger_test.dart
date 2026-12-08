@@ -60,6 +60,33 @@ ORDER BY id''',
         expect(await h.status(id), 'open');
       });
 
+      test('a_rolled_back_change_leaves_no_state_or_entry', () async {
+        h.publish([incidentRule('r', count: 1)]);
+        final x = await h.firing('x', t: 0);
+        const entriesSql =
+            "SELECT count(*) FROM activity WHERE entity_kind = 'incident'";
+        int? inside;
+        await expectLater(
+          h.applyAll(
+            [x],
+            beforeCommit: (s, tx) async {
+              final rows = await s.db.unsafeQuery(entriesSql, transaction: tx);
+              inside = rows.single[0] as int;
+              throw StateError('roll back');
+            },
+          ),
+          throwsStateError,
+        );
+        expect(inside, 2);
+        expect(await h.incidentIds(), isEmpty);
+        expect(await h.activeIn('x'), isEmpty);
+        expect((await h.rows(entriesSql)).single['count'], 0);
+        expect((await h.apply(x)).opened, 1);
+        final id = (await h.incidentIds()).single;
+        expect(await h.ledger(id), [(1, 'opened'), (2, 'threshold_crossed')]);
+        expect((await h.rows(entriesSql)).single['count'], 2);
+      });
+
       test('a_cap_successor_s_entries', () async {
         h.publish([incidentRule('r', count: 1, cap: 300)]);
         await h.fire('x', t: 0);

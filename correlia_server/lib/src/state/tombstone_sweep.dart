@@ -5,10 +5,11 @@ import 'package:postgres/postgres.dart' as pg;
 /// Reclaims only silent tombstones with no retained or potentially ready evidence.
 ///
 /// Incident membership rows (`incident_alerts`) reference `alerts` by ID, and
-/// an alert has at most one active membership per rule. Every member alert
-/// was firing when it joined, so it has alert activity and the activity guard
-/// below keeps its row. A change to this sweep must still keep every alert
-/// that `incident_alerts` references.
+/// an alert has at most one active membership per rule. Every active
+/// membership belongs to a firing alert: a clear ends the membership. Every
+/// member alert, active or former, therefore has alert activity, and the
+/// activity guard below keeps its row. A change to this sweep must still keep
+/// every alert that `incident_alerts` references.
 final class TombstoneSweep {
   /// Uses a dedicated connection owned by the caller.
   const TombstoneSweep(

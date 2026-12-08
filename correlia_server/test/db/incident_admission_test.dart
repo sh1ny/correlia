@@ -314,6 +314,24 @@ void main() {
           },
         );
 
+        test('the_window_is_the_one_stored_at_open', () async {
+          h.publish([incidentRule('r', reopen: 0)]);
+          final a = await resolvedAt(10);
+          h.publish([incidentRule('r', reopen: 300)]);
+          await h.fire('y', t: 20);
+          final [_, b] = await h.incidentIds();
+          expect(await h.status(a), 'resolved');
+          expect(await h.activeIn('y'), [b]);
+          expect(await h.links(), [(a, b, 'resolved')]);
+          expect((await h.incident(b))['reopen_seconds'], 300);
+          await h.clear('y', t: 30);
+          h.publish([incidentRule('r', reopen: 0)]);
+          await h.fire('z', t: 40);
+          expect(await h.incidentIds(), [a, b]);
+          expect(await h.status(b), 'open');
+          expect(await h.activeIn('z'), [b]);
+        });
+
         test('an_observation_at_the_exact_resolve_time_reopens', () async {
           final a = await resolvedAt(10);
           await h.fire('y', t: 10);
