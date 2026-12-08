@@ -118,8 +118,8 @@ Every scenario of the three spec deltas. Paths are from the repository root. Inc
 
 ## 4. Lock key and the pure decider
 
-- [ ] 4.1 Write failing unit tests in `correlia_server/test/unit/incident/lock_key_test.dart` for the C15 encoding (a fixed tuple gives a fixed signed 64-bit value; tenant, rule ID and digest each change it) and in `incident_decider_test.dart` for the selection order: active member, rejoin of an open latest membership, admitting join, cap refusal and successor, former-member exemption, reopen inside and outside the window, window 0, and link reasons. Verify they fail for missing code.
-- [ ] 4.2 Implement `lib/src/incident/lock_key.dart` and `lib/src/incident/incident_decider.dart`: a sealed view and sealed effects, the destination chosen before its host selector is evaluated (D5), D9 and D14 lookups, D4 folding including the final clear as one `resolved`. Verify: the unit tests pass and `mise exec -- dart analyze` is clean.
+- [x] 4.1 Write failing unit tests in `correlia_server/test/unit/incident/lock_key_test.dart` for the C15 encoding (a fixed tuple gives a fixed signed 64-bit value; tenant, rule ID and digest each change it) and in `incident_decider_test.dart` for the selection order: active member, rejoin of an open latest membership, admitting join, cap refusal and successor, former-member exemption, reopen inside and outside the window, window 0, and link reasons. Verify they fail for missing code.
+- [x] 4.2 Implement `lib/src/incident/lock_key.dart` and `lib/src/incident/incident_decider.dart`: a sealed view and sealed effects, the placement order with the D9 closed link and the D14 latest membership, the reopen window, severity order and the crossing check. The writer (group 5) evaluates the destination's host selector after placement (D5) and folds ledger entries (D4), including the final clear as one `resolved`. Verify: the unit tests pass and `mise exec -- dart analyze` is clean.
 
 ## 5. Incident writer: lifecycle, admission, counting and ledger
 
