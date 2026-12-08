@@ -143,6 +143,22 @@ void main() {
         expect(await h.incidentIds(), [a]);
       });
 
+      test('a_nul_in_a_grouping_value_opens_its_incident', () async {
+        await h.fire('x', t: 0, labels: {'grp': 'a\u0000b'});
+        await h.fire('y', t: 1, labels: {'grp': 'a%00b'});
+        await h.fire('w', t: 2, labels: {'grp': 'a\u0000b'});
+        final [a, b] = await h.incidentIds();
+        expect(await h.activeIn('x'), [a]);
+        expect(await h.activeIn('w'), [a]);
+        expect(await h.activeIn('y'), [b]);
+        final first = await h.incident(a);
+        final second = await h.incident(b);
+        expect(first['group_digest'], isNot(second['group_digest']));
+        expect(first['lock_key'], isNot(second['lock_key']));
+        final [part] = first['display_parts'] as List;
+        expect((part as Map)['value'], 'a%00b');
+      });
+
       test('rejoin_past_the_cap', () async {
         h.publish([incidentRule('r', cap: 300)]);
         await h.fire('x', t: 0);

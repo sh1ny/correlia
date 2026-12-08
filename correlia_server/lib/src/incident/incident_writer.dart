@@ -754,12 +754,12 @@ VALUES (@tenant, @rule, @digest, @lock, @namespace, CAST(@parts AS jsonb),
       {
         ..._groupParameters(group),
         'lock': group.lockKey,
-        'namespace': candidate.key.namespace,
+        'namespace': _displayText(candidate.key.namespace),
         'parts': jsonEncode([
           for (final part in candidate.key.parts)
             {
-              'selector': part.selector,
-              'value': part.value,
+              'selector': _displayText(part.selector),
+              'value': _displayText(part.value),
               'truncated': part.truncated,
               'digest': part.isDigest,
             },
@@ -834,6 +834,8 @@ peak_severity = @peak WHERE id = @id''',
     await _refreshCurrent(tx, incidentId);
   }
 
+  /// The member's host contribution: a hex digest of the host value, so a
+  /// NUL in the value never reaches the database.
   String? _hostKey(_Incident incident, CanonicalEvent event) =>
       incident.threshold.unit == ThresholdUnit.distinctHosts
       ? incident.threshold
@@ -1112,3 +1114,8 @@ final class _Incident {
     ),
   );
 }
+
+/// [text] as stored for display: PostgreSQL text and `jsonb` cannot hold
+/// NUL, so it becomes `%00`. The group digest and lock key keep the full
+/// value.
+String? _displayText(String? text) => text?.replaceAll('\u0000', '%00');

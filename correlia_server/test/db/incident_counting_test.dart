@@ -184,6 +184,31 @@ void main() {
         expect(incident['crossed_version'], isNotNull);
       });
 
+      test('a_nul_in_a_host_is_stored_and_stays_distinct', () async {
+        h.publish([
+          incidentRule(
+            'r',
+            unit: 'distinct_hosts',
+            count: 3,
+            hostField: 'labels.host',
+          ),
+        ]);
+        await h.fire('x', t: 0, labels: host('h\u0000'));
+        final id = (await h.incidentIds()).single;
+        await h.fire('y', t: 1, labels: host('h%00'));
+        await h.fire('z', t: 2, labels: host('h\u0000'));
+        expect((await h.incident(id))['distinct_hosts'], 2);
+        final hosts = await h.rows(
+          'SELECT host_key FROM incident_hosts WHERE incident_id = @id',
+          {'id': id},
+        );
+        expect(hosts, hasLength(2));
+        await h.clear('x', t: 3);
+        expect((await h.incident(id))['distinct_hosts'], 2);
+        await h.clear('z', t: 4);
+        expect((await h.incident(id))['distinct_hosts'], 1);
+      });
+
       test('a_member_s_host_changes', () async {
         h.publish([
           incidentRule(

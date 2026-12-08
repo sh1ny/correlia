@@ -29,6 +29,9 @@ declare; `incident_hosts` and `incident_links` use ordinary primary keys.
   crossing latch, current and peak severity, owner and version. It also holds the opening rule version's
   policy: threshold unit, count, host selector, cap and reopen window. A partial unique index allows one
   `open`, admitting incident per group address.
+  PostgreSQL text and `jsonb` cannot hold NUL, so the stored namespace and display parts show a NUL
+  as `%00` (owner, 2026-12-09). The group digest and lock key hash the full value, so `a<NUL>b` and
+  `a%00b` remain different groups. Host contributions are digests and need no escaping.
 - `incident_alerts`: one row per (incident, alert) with first and last join times, leave time, an active
   flag, the member's severity and host key, a `join_seq` renewed on every join and rejoin, and a
   `left_after_close` flag. A partial unique index allows one active membership per (alert, rule).

@@ -160,7 +160,15 @@ reopen_seconds, 1, now(), now() FROM incidents WHERE id = @id''',
               transaction: tx,
             );
           }),
-          throwsA(isA<DatabaseQueryException>()),
+          throwsA(
+            isA<DatabaseQueryException>()
+                .having((e) => e.code, 'code', '23505')
+                .having(
+                  (e) => '${e.constraintName} ${e.message}',
+                  'constraint',
+                  contains('incidents_admitting_idx'),
+                ),
+          ),
         );
         expect(await h.incidentIds(), [id]);
         expect(await count('activity'), activity);
