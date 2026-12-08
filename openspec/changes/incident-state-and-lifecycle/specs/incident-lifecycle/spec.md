@@ -67,11 +67,11 @@ When a member that was still firing when its incident was closed clears and late
 - **THEN** a new `open` incident holds it, linked to the closed incident as its predecessor with reason `closed`
 
 #### Scenario: A re-fire after close joins an admitting successor
-- **WHEN** incident A is closed while member X fires, another alert opens incident B in the same group, and X then clears and fires again while B is open
+- **WHEN** incident A is closed while member X fires, another alert opens incident B in the same group, and X then clears and fires again while B is open and B's cap admits X
 - **THEN** X is an active member of B, B is linked to A with reason `closed`, and A stays `closed`
 
 #### Scenario: A re-fire after close reopens a recently resolved successor
-- **WHEN** incident A is closed while member X fires, B opens in the same group and resolves, and X clears and fires again within B's reopen window
+- **WHEN** incident A is closed while member X fires, B opens in the same group and resolves, and X clears and fires again within B's reopen window and B's cap admits X
 - **THEN** B is `open` again with X as an active member, B is linked to A with reason `closed`, and A stays `closed`
 
 #### Scenario: A former member's own open incident wins over the closed incident's rule
