@@ -49,6 +49,23 @@ void main() {
         expect(await h.incidentIds(), [a, b]);
       });
 
+      test('a_re_fire_after_close_keeps_an_existing_cap_link', () async {
+        h.publish([incidentRule('r', cap: 300)]);
+        await h.fire('x', t: 0);
+        final a = (await h.incidentIds()).single;
+        await h.fire('y', t: 400);
+        final [_, b] = await h.incidentIds();
+        expect(await h.links(), [(a, b, 'cap')]);
+        await h.close(a);
+        await h.clear('x', t: 410);
+        expect((await h.membership(a, 'x'))!['left_after_close'], isTrue);
+        final result = await h.fire('x', t: 420);
+        expect(result.joined, 1);
+        expect(await h.activeIn('x'), [b]);
+        expect(await h.links(), [(a, b, 'cap')]);
+        expect(await h.status(a), 'closed');
+      });
+
       test(
         'a_re_fire_after_close_reopens_a_successor_resolved_under_another_key',
         () async {

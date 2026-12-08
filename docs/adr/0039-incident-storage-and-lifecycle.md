@@ -97,7 +97,10 @@ change to the encoding needs a coordinated migration of the stored keys.
   opposite orders. Also test a batch whose alert's latest membership moves to another group between
   discovery and the alert-row lock.
 - **Writer input (C7).** Pass only alert outcomes `applied` or `repaired`, each event ID at most once per
-  committed transaction, after ADR 0024's observation key insert. Never pass duplicate, stale, late or
+  committed transaction. Change 3 inserts ADR 0024's durable observation key in the same transaction
+  before it calls the incident writer, and calls the writer only for an event whose key insert was new.
+  That durable key, not the per-transaction limit, stops a later delivery from counting the same event
+  again. Filter outcomes with `reachesIncidentWriter`. Never pass duplicate, stale, late or
   future-dated observations or silent confirms. COR-1's single notification work item belongs to change 3:
   it inserts the intent keyed on (incident, `threshold_crossed`) in the transaction of the crossing.
 - **Deadlines (C8).** The writer sets no transaction deadline of its own. Carry the pipeline's row deadline
