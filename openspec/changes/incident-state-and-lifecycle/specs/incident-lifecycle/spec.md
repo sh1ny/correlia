@@ -96,11 +96,15 @@ When a member that was still firing when its incident was closed clears and late
 
 ### Requirement: Membership is relational
 
-Each incident SHALL record its members as one row per alert with the first join time, the last join time, the leave time and an active flag. An alert SHALL have at most one active membership per correlation rule. The member count and every threshold count SHALL count all members, with no display limit. Membership SHALL never be stored as a document on the incident.
+Each incident SHALL record its members as one row per alert with first join, last join and leave times and an active flag. An alert SHALL have at most one active membership per rule. The active member count and each threshold count SHALL include every active member or eligible contribution under the count's own rules, with no display limit. Membership SHALL never be a document on the incident.
 
 #### Scenario: COR-3 partial recovery shrinks only the recovered member
 - **WHEN** a host alert and two service alerts on the same host are members of one incident, one service recovers and then the host recovers
 - **THEN** after the first recovery only that service's membership is inactive, after the second the host's is too, and the incident stays `open` with one active member
+
+#### Scenario: A second active membership is rejected by the store
+- **WHEN** a write adds an active membership for an alert under a rule in a second incident while the alert's active membership under that rule remains
+- **THEN** the store refuses the write and the first membership is unchanged
 
 #### Scenario: COR-3 members beyond a display limit still count
 - **WHEN** an incident has more active members than any page of members a reader asks for
@@ -285,6 +289,10 @@ At the reopen step of the selection order, the group's latest incident, if resol
 #### Scenario: A window of zero never reopens
 - **WHEN** the rule's window is 0 and a member fires again one nanosecond after the resolve, or one observed before the resolve is processed after it
 - **THEN** a new linked incident opens in each case
+
+#### Scenario: A cap refusal inside the window ends admission
+- **WHEN** an automatically resolved incident still admits, its cap has passed, and a new alert fires within its reopen window
+- **THEN** the incident stays `resolved`, its admission ends with an `admission_ended` entry, and a new incident holds the alert, linked to it with reason `cap`
 
 ### Requirement: Recovery shrinks and resolves
 
