@@ -138,8 +138,8 @@ Every scenario of the three spec deltas. Paths are from the repository root. Inc
 
 ## 8. Integration
 
-- [ ] 8.1 Run `mise run check` and `mise run test -- --tags db`; verify both pass and every test map row is green.
-- [ ] 8.2 Run `mise exec -- openspec validate incident-state-and-lifecycle --strict`; verify it passes.
+- [x] 8.1 Run `mise run check` and `mise run test -- --tags db`; verify both pass and every test map row is green.
+- [x] 8.2 Run `mise exec -- openspec validate incident-state-and-lifecycle --strict`; verify it passes.
 
 ## Workflow follow-up
 
