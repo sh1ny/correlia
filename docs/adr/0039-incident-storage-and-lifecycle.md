@@ -74,8 +74,10 @@ and never replace an automatic one.
 ### Locks
 
 The lock set is per transaction. The caller discovers every group the transaction will touch through
-`IncidentWriter.groupsFor`: the candidate groups of each alert change, the groups of the alert's active
-memberships, and the group of its latest membership under each candidate rule. `lockGroups` locks them
+`IncidentWriter.groupsFor`: the candidate groups of each alert, the groups of the alert's active
+memberships, and the group of its latest membership under each candidate rule. Its input,
+`GroupDiscovery`, carries the tenant, the candidate groups and an optional alert ID, because discovery
+runs before the alert rows are locked: a first-seen alert has no row yet, and no memberships to find. `lockGroups` locks them
 once, in ascending lock-key order. `prepare` then locks the existing incident rows `FOR NO KEY UPDATE` in
 ascending ID order. That mode never conflicts with the `FOR KEY SHARE` lock a foreign-key check from
 `incident_links` takes, so a link insert does not wait for a writer that holds the predecessor's row. A
@@ -91,11 +93,11 @@ change to the encoding needs a coordinated migration of the stored keys.
 ### What change 3 must do
 
 - **Lock order (C2).** Run each batch transaction in this order:
-  1. discover the whole batch's group set through `groupsFor`;
+  1. discover the whole batch's group set through `groupsFor`, with no alert ID for a first-seen alert;
   2. lock it once through `lockGroups`;
   3. lock the alert rows;
-  4. re-check the active and latest membership lookups (COR-9), and roll back and retry when either needs
-     a group outside the set (`lock_set_stale`);
+  4. re-check the active and latest membership lookups (COR-9) with the stored alert IDs, and roll back
+     and retry when either needs a group outside the set (`lock_set_stale`); `prepare` runs both lookups;
   5. call `prepare` and apply the changes in order.
 
   Never take a group lock after `lockGroups`. Test two multi-alert batches that touch the same groups in
