@@ -90,7 +90,8 @@ writer remembers the transaction that took its group locks, and a write through 
 fails with `wrong_transaction` before any statement runs. The writer accepts writes only once every group
 lock is held: if `lockGroups` fails partway, later writes fail with `group_not_locked`. `prepare` runs once
 per transaction and records the changes it planned; `apply` refuses any other change, or any change
-before `prepare`, with `not_prepared`, so no row is locked outside the ascending plan.
+before `prepare`, with `not_prepared`, so no row is locked outside the ascending plan. `prepare` plans
+from its own copy of the batch, and a firing change keeps its own copy of its candidate groups.
 
 The lock key (C15) is the first eight bytes, as one signed 64-bit integer, of SHA-256 over the canonical
 tuple (`correlia.group-lock.v1`, tenant, rule ID, group digest). It is used with the single-`bigint`

@@ -198,6 +198,10 @@ Every change to an incident's status, membership, admission or counts SHALL hold
 - **WHEN** a writer that holds the group locks is asked to apply a change before `prepare`, or one that `prepare` did not list, or to `prepare` a second time
 - **THEN** each apply fails with `not_prepared` before any statement runs, the second `prepare` is refused, and no incident, membership or ledger entry changes
 
+#### Scenario: Inputs changed after prepare apply as planned
+- **WHEN** the caller replaces a batch entry while `prepare` runs, and empties the candidate list it built a firing change from after `prepare`
+- **THEN** the replacement change fails with `not_prepared`, and the planned change joins the group's incident with the candidates it had when it was created
+
 ### Requirement: An operator transaction acts on one incident
 
 An operator transaction SHALL act on one incident only and apply no alert change, so its single incident row lock keeps the ascending row order. An operator action on a second incident, or one mixed with alert changes in either order, SHALL fail with `operator_scope` without effect.
