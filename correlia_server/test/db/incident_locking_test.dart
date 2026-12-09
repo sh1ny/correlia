@@ -547,6 +547,46 @@ created_at) VALUES (@a, @b, 'resolved', now())''',
         },
       );
 
+      test('a_write_through_another_transaction_is_refused', () async {
+        await h.fire('x', t: 0);
+        final id = (await h.incidentIds()).single;
+        final before = await h.incident(id);
+        final activity = await count('activity');
+        final y = await h.firing('y', t: 1);
+        final writer = IncidentWriter(h.session, beforeQuery: () async {});
+        final group = await h.session.db.transaction((a) async {
+          final group = await writer.groupOf(a, id);
+          await writer.lockGroups(a, {group});
+          await expectLater(
+            builder.build().db.transaction(
+              (b) => writer.apply(b, y, now: h.now),
+            ),
+            _refused('wrong_transaction'),
+          );
+          return group;
+        });
+        expect(group.lockKey, before['lock_key']);
+        for (final write in <Future<Object?> Function(Transaction)>[
+          (b) => writer.prepare(b, [y]),
+          (b) => writer.apply(b, y, now: h.now),
+          (b) => writer.close(
+            b,
+            id,
+            expectedVersion: before['version'] as int,
+            actor: const OperatorActor('operator-a'),
+            now: h.now,
+          ),
+        ]) {
+          await expectLater(
+            h.session.db.transaction(write),
+            _refused('wrong_transaction'),
+          );
+        }
+        expect(await h.incident(id), before);
+        expect(await count('activity'), activity);
+        expect(await h.activeIn('y'), isEmpty);
+      });
+
       test('an_operator_transaction_acts_on_one_incident', () async {
         await h.fire('x', t: 0);
         await h.fire('y', t: 1, labels: const {'grp': 'g2'});

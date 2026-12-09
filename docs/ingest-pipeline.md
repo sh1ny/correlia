@@ -693,6 +693,12 @@ automatically resolved incident: those observed before the resolve time plus thi
 including one observed before the resolve and processed after it. Inside the window, the opening
 rule version's cap can still refuse a new member, which then opens a cap-linked successor.
 Set it to 0 to turn reopening off. An incident keeps the window of the rule version that opened it.
+The window is checked last. A firing alert first rejoins the open incident of its latest membership
+under the rule, then joins the group's admitting incident if the cap admits it. Only when neither
+applies can it reopen, and only the group's latest incident, and only if that incident resolved
+automatically with its admission still open. An alert inside an older incident's window therefore
+joins a newer admitting incident instead, and an incident whose admission ended (cap or close)
+never reopens.
 Correlation rules in this release can be previewed; the ingestion pipeline does not yet create
 or change incidents.
 

@@ -141,7 +141,8 @@ final class IncidentWriteError implements Exception {
   const IncidentWriteError(this.code, [this.incidentId]);
 
   /// One of `group_not_locked`, `lock_set_stale`, `stale_version`,
-  /// `incident_closed`, `actor_required`, `not_found` or `operator_scope`.
+  /// `incident_closed`, `actor_required`, `not_found`, `operator_scope` or
+  /// `wrong_transaction`.
   final String code;
 
   /// The incident concerned, when there is one.
@@ -188,6 +189,10 @@ final class IncidentWriter {
   final Future<void> Function() beforeQuery;
 
   Set<int>? _locked;
+
+  /// The transaction that took [_locked]; its advisory locks are the only
+  /// ones this writer can rely on.
+  Transaction? _transaction;
 
   /// The incident of this transaction's operator actions, once one ran.
   int? _operated;
@@ -300,6 +305,7 @@ JOIN incidents i ON i.id = latest.incident_id''',
       throw StateError('lockGroups runs once per transaction');
     }
     final keys = {for (final group in groups) group.lockKey}.toList()..sort();
+    _transaction = tx;
     _locked = keys.toSet();
     for (final key in keys) {
       await _query(tx, 'SELECT pg_advisory_xact_lock(@key)', {'key': key});
@@ -311,7 +317,7 @@ JOIN incidents i ON i.id = latest.incident_id''',
   ///
   /// This is a lock plan only; each change re-reads its view under the locks.
   Future<void> prepare(Transaction tx, List<AlertChange> changes) async {
-    final locked = _requireLocks();
+    final locked = _requireLocks(tx);
     _beginAlertWork();
     final ids = <int>{};
     for (final change in changes) {
@@ -375,7 +381,7 @@ ORDER BY id FOR NO KEY UPDATE''',
     AlertChange change, {
     required DateTime now,
   }) async {
-    final locked = _requireLocks();
+    final locked = _requireLocks(tx);
     _beginAlertWork();
     final result = IncidentChangeResult();
     final memberships = await _activeMemberships(tx, change.alertId, locked);
@@ -467,7 +473,7 @@ closed_by = @actor''',
     if (actor.reference.isEmpty) {
       throw const IncidentWriteError('actor_required');
     }
-    final locked = _requireLocks();
+    final locked = _requireLocks(tx);
     _beginOperatorAction(incidentId);
     final rows = await _query(
       tx,
@@ -510,10 +516,14 @@ WHERE id = @id RETURNING version''',
 
   // Pipeline effects.
 
-  Set<int> _requireLocks() {
+  /// The lock keys held by [tx]; any other transaction holds none of them.
+  Set<int> _requireLocks(Transaction tx) {
     final locked = _locked;
     if (locked == null) {
       throw const IncidentWriteError('group_not_locked');
+    }
+    if (!identical(tx, _transaction)) {
+      throw const IncidentWriteError('wrong_transaction');
     }
     return locked;
   }
