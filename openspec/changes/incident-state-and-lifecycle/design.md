@@ -311,11 +311,10 @@ erDiagram
 
 ## Pre-ship review scope
 
-The owner set this scope on 2026-12-09, after pre-ship round 16, for every later pre-ship review of this change:
+The owner set this scope on 2026-12-09, after pre-ship round 16, for every later pre-ship review of this change. The owner sorts findings against it.
 
 - In-process callers follow the documented order (`lockGroups`, then `prepare`, then `apply`) and do not mutate their inputs. Guards against misuse by Correlia's own code are out of scope.
 - In scope: bugs on the real call path (ingest, operator actions, and change 3 as ADR 0039 describes it), the spec and its requirements, test strength for real behaviour, and docs accuracy.
-- A finding outside that scope is a note, not a blocker: report it as P3 and say in its body that it is out of scope.
 
 ## ADRs
 

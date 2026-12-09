@@ -327,7 +327,7 @@ At the reopen step of the selection order, the group's latest incident, if resol
 - **THEN** a new linked incident opens in each case
 
 #### Scenario: A cap refusal inside the window ends admission
-- **WHEN** an automatically resolved incident still admits, its cap has passed, and a new alert fires within its reopen window
+- **WHEN** an incident resolved automatically while it admitted, so its admission marker is still set and it can reopen but admits no member, its cap has passed, and a new alert fires within its reopen window
 - **THEN** the incident stays `resolved`, its admission ends with an `admission_ended` entry, and a new incident holds the alert, linked to it with reason `cap`
 
 ### Requirement: Recovery shrinks and resolves
