@@ -150,6 +150,10 @@ Every change to an incident's status, membership, admission or counts SHALL hold
 - **WHEN** a transaction's changes reach the higher-ID incident before the lower one, and another transaction holds the higher-ID row
 - **THEN** the transaction waits for the higher-ID row while it already holds the lower-ID row
 
+#### Scenario: A recovery batch locks incident rows in ascending ID order
+- **WHEN** a transaction applies only cleared changes, which reach the higher-ID incident before the lower one through the alerts' memberships, and another transaction holds the higher-ID row
+- **THEN** the transaction waits for the higher-ID row while it already holds the lower-ID row, and both alerts leave their incidents after the release
+
 #### Scenario: COR-2 a join races a close
 - **WHEN** an operator closes the group's admitting incident with the version it read while another writer, on a separate connection, adds a new firing alert to the same group, in both lock orders
 - **THEN** neither call fails with anything but `stale_version`; when the close locks first, the alert opens a new incident linked to the closed one; when the join locks first, the alert stays attached, the close fails with `stale_version`, and the same close with the reloaded version succeeds
@@ -189,6 +193,10 @@ Every change to an incident's status, membership, admission or counts SHALL hold
 #### Scenario: A change without the group lock fails
 - **WHEN** a writer asks to add a member to an incident whose group it did not lock
 - **THEN** the call fails with `group_not_locked` and nothing changes
+
+#### Scenario: Apply takes only the changes prepare planned
+- **WHEN** a writer that holds the group locks is asked to apply a change before `prepare`, or one that `prepare` did not list, or to `prepare` a second time
+- **THEN** each apply fails with `not_prepared` before any statement runs, the second `prepare` is refused, and no incident, membership or ledger entry changes
 
 ### Requirement: An operator transaction acts on one incident
 
