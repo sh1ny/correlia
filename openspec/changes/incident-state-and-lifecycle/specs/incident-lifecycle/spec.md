@@ -182,6 +182,10 @@ Every change to an incident's status, membership, admission or counts SHALL hold
 - **WHEN** a transaction discovers no membership for alert X and locks group G, and before its lookups under lock another transaction commits X joining an incident in group H outside the lock set and then clearing, while another member keeps that incident open
 - **THEN** X has no active membership, `prepare` reports `lock_set_stale` before any incident row is locked, the caller rolls back, and the retry, discovering H, rejoins X to that incident
 
+#### Scenario: An active membership outside the lock set forces a retry
+- **WHEN** a transaction discovers alert X's groups under rule R and locks them, and before its lookups under lock another transaction commits X as an active member of an incident under rule S, whose group is outside the lock set
+- **THEN** `prepare` reports `lock_set_stale` before any incident row is locked, and X stays an active member of the S incident only
+
 #### Scenario: A failed lock set refuses writes
 - **WHEN** the per-statement hook fails while `lockGroups` takes the second of two group locks, and the caller keeps using the transaction
 - **THEN** an alert change and an operator close both fail with `group_not_locked`, a second `lockGroups` call is refused, and nothing changes
@@ -299,7 +303,7 @@ When the cap of the incident's opening rule version refuses a new member, the wr
 At the reopen step of the selection order, the group's latest incident, if resolved automatically with its admission marker still set, SHALL reopen and take an alert observed before its resolve time plus its reopen window. The window has no lower bound. A former member SHALL reopen it past the cap; a new alert the cap refuses SHALL end admission and open a successor. A window of 0 and a closed incident SHALL never reopen.
 
 #### Scenario: Reopen inside the window
-- **WHEN** an incident resolves at observed time T with a 300-second window and a matching alert observed at T+299 seconds fires
+- **WHEN** an incident resolves at observed time T with a 300-second window and a matching alert observed at T+299 seconds fires, and the incident stays below its threshold after that firing
 - **THEN** the same incident is `open` again with the alert as an active member; the firing does not cross the threshold, so its ledger gains exactly one entry, `reopened`, at the next version
 
 #### Scenario: After the window a linked incident opens
@@ -307,7 +311,7 @@ At the reopen step of the selection order, the group's latest incident, if resol
 - **THEN** a new `open` incident holds it, linked to the resolved one with reason `resolved`, and the resolved one stays `resolved`
 
 #### Scenario: An observation from before the resolve, processed late, reopens
-- **WHEN** an incident resolves at observed time T with a 300-second window and a matching alert observed at T-3600 seconds is processed after the resolve
+- **WHEN** an incident resolves at observed time T with a 300-second window and a matching alert observed at T-3600 seconds is processed after the resolve, and the incident stays below its threshold after that firing
 - **THEN** the same incident is `open` again with the alert as an active member; the firing does not cross the threshold, so its ledger gains exactly one entry, `reopened`, at the next version
 
 #### Scenario: An observation at the exact resolve time reopens
