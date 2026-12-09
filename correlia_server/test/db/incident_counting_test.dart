@@ -61,6 +61,32 @@ void main() {
         expect(await crossings(id), 1);
       });
 
+      test('a_reopen_keeps_the_crossing', () async {
+        h.publish([incidentRule('r', count: 2)]);
+        await h.fire('x', t: 0);
+        await h.fire('y', t: 1);
+        final id = (await h.incidentIds()).single;
+        final crossed = await h.incident(id);
+        expect(crossed['crossed_version'], isNotNull);
+        await h.clear('x', t: 2);
+        await h.clear('y', t: 3);
+        expect((await h.incident(id))['status'], 'resolved');
+        await h.fire('x', t: 4);
+        expect((await h.incident(id))['status'], 'open');
+        final result = await h.fire('y', t: 5);
+        expect(result.crossed, 0);
+        final incident = await h.incident(id);
+        expect(incident['active_members'], 2);
+        for (final column in [
+          'crossed_version',
+          'crossed_seconds',
+          'crossed_nanos',
+        ]) {
+          expect(incident[column], crossed[column], reason: column);
+        }
+        expect(await crossings(id), 1);
+      });
+
       test('threshold_of_one_crosses_at_once', () async {
         h.publish([
           incidentRule('alerts', count: 1),

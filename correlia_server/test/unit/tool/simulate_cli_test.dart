@@ -162,6 +162,7 @@ void main() {
                 conditions: [],
                 thresholdCount: 3,
                 thresholdUnit: 'observations',
+                reopenSeconds: 300,
                 groupDigest: 'example-digest',
                 parts: [
                   rpc.CorrelationGroupPartPreview(

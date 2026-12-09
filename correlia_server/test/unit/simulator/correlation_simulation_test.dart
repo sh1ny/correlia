@@ -82,6 +82,26 @@ void main() {
     expect(rule.parts.single.value, 'new');
   });
 
+  test('preview shows the effective reopen window', () async {
+    final result = await _simulate(
+      matcher: _matcher(_exists),
+      rules: CorrelationDocument.parse(
+        correlationSection([
+          correlationRule('off', _site, priority: 3, reopen: 0),
+          correlationRule('default', _site, priority: 2),
+          correlationRule('long', _site, priority: 1, reopen: 3600),
+        ]),
+      ),
+    );
+    expect(
+      {
+        for (final rule in result.correlation!.rules)
+          rule.ruleId: rule.reopenSeconds,
+      },
+      {'off': 0, 'default': 300, 'long': 3600},
+    );
+  });
+
   test('preview retains multiple groups with policy in order', () async {
     final result = await _simulate(
       matcher: _matcher(_exists),
