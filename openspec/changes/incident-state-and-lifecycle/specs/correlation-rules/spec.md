@@ -60,6 +60,10 @@ A rule SHALL accept an optional integer `reopen_seconds` from 0 to 2147483647, d
 - **WHEN** an incident opens under a rule with `reopen_seconds: 0` and resolves, the rule is published again with `reopen_seconds: 300` and the same group key, and a matching alert fires 10 seconds after the resolve
 - **THEN** a new incident opens, linked to the resolved one with reason `resolved`, and the resolved incident stays `resolved`
 
+#### Scenario: The preview shows the window
+- **WHEN** a simulation matches three rules that set `reopen_seconds` to 0, leave it out, and set it to 3600
+- **THEN** their previews show reopen windows of 0, 300 and 3600
+
 #### Scenario: Invalid window
 - **WHEN** a rule sets `reopen_seconds` to a negative number, a non-integer or 2147483648
 - **THEN** validation reports a field error naming `reopen_seconds` and nothing is published

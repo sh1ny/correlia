@@ -74,6 +74,7 @@ Every scenario of the three spec deltas. Paths are from the repository root. Inc
 | incident-lifecycle → Recovery shrinks and resolves | A clear for an alert with no membership changes nothing | `correlia_server/test/db/incident_lifecycle_test.dart` | `a_clear_for_an_alert_with_no_membership_changes_nothing` | green |
 | incident-lifecycle → Threshold crossing is a one-time latch | Threshold of three distinct active alerts | `correlia_server/test/db/incident_counting_test.dart` | `threshold_of_three_distinct_active_alerts` | green |
 | incident-lifecycle → Threshold crossing is a one-time latch | A re-crossing records nothing new | `correlia_server/test/db/incident_counting_test.dart` | `a_re_crossing_records_nothing_new` | green |
+| incident-lifecycle → Threshold crossing is a one-time latch | A reopen keeps the crossing | `correlia_server/test/db/incident_counting_test.dart` | `a_reopen_keeps_the_crossing` | green |
 | incident-lifecycle → Threshold crossing is a one-time latch | Threshold of one crosses at once | `correlia_server/test/db/incident_counting_test.dart` | `threshold_of_one_crosses_at_once` | green |
 | incident-lifecycle → Threshold crossing is a one-time latch | A host-less first alert under a host threshold of one | `correlia_server/test/db/incident_counting_test.dart` | `a_host_less_first_alert_under_a_host_threshold_of_one` | green |
 | incident-lifecycle → Threshold crossing is a one-time latch | Observation count survives clears and the cap | `correlia_server/test/db/incident_counting_test.dart` | `observation_count_survives_clears_and_the_cap` | green |
@@ -106,6 +107,7 @@ Every scenario of the three spec deltas. Paths are from the repository root. Inc
 | correlation-rules → A rule sets a reopen window | Default and explicit default canonicalize | `correlia_server/test/unit/correlation/rules_test.dart` | `default_and_explicit_default_canonicalize` | green |
 | correlation-rules → A rule sets a reopen window | Zero is kept | `correlia_server/test/unit/correlation/rules_test.dart` | `zero_is_kept` | green |
 | correlation-rules → A rule sets a reopen window | The opening rule version supplies the window | `correlia_server/test/db/incident_admission_test.dart` | `the_window_is_the_one_stored_at_open` | green |
+| correlation-rules → A rule sets a reopen window | The preview shows the window | `correlia_server/test/unit/simulator/correlation_simulation_test.dart` | `preview shows the effective reopen window` | green |
 | correlation-rules → A rule sets a reopen window | Invalid window | `correlia_server/test/unit/correlation/rules_test.dart` | `invalid_window` | green |
 | change-feed → Append-only activity ledger | Firing then resolved writes two entries | `correlia_server/test/db/activity_ledger_test.dart` | `firing_then_resolved_writes_two_entries` | green |
 | change-feed → Append-only activity ledger | Rolled-back change leaves no entry | `correlia_server/test/db/activity_ledger_test.dart` | `rolled_back_change_leaves_no_entry` | green |

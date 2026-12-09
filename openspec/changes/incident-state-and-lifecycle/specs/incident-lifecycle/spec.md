@@ -338,6 +338,10 @@ An incident SHALL start below threshold and count with its opening rule version'
 - **WHEN** a crossed incident drops to two active members and then gains a third again
 - **THEN** it is still crossed and there is still exactly one crossing record
 
+#### Scenario: A reopen keeps the crossing
+- **WHEN** a crossed incident resolves, reopens, and reaches its threshold again
+- **THEN** it keeps its original crossing time and version, and there is still exactly one crossing record
+
 #### Scenario: Threshold of one crosses at once
 - **WHEN** a rule counting distinct active alerts or observations with a threshold of one opens an incident
 - **THEN** the incident is crossed when it opens
