@@ -82,7 +82,9 @@ once, in ascending lock-key order. `prepare` then locks the existing incident ro
 ascending ID order. That mode never conflicts with the `FOR KEY SHARE` lock a foreign-key check from
 `incident_links` takes, so a link insert does not wait for a writer that holds the predecessor's row. A
 lookup under the locks that needs a group outside the set fails with the retryable `lock_set_stale`. A
-change to an incident whose group is not locked fails with `group_not_locked`, a programming error.
+change to an incident whose group is not locked fails with `group_not_locked`, a programming error. The
+writer remembers the transaction that took its group locks, and a write through any other transaction
+fails with `wrong_transaction` before any statement runs.
 
 The lock key (C15) is the first eight bytes, as one signed 64-bit integer, of SHA-256 over the canonical
 tuple (`correlia.group-lock.v1`, tenant, rule ID, group digest). It is used with the single-`bigint`

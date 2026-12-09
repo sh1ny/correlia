@@ -178,6 +178,10 @@ Every change to an incident's status, membership, admission or counts SHALL hold
 - **WHEN** a transaction discovers no membership for alert X and locks group G, and before its lookups under lock another transaction commits X joining an incident in group H outside the lock set and then clearing, while another member keeps that incident open
 - **THEN** X has no active membership, the writer reports `lock_set_stale`, the caller rolls back, and the retry, discovering H, rejoins X to that incident
 
+#### Scenario: A write through another transaction fails
+- **WHEN** a writer locks a group in one transaction and is then asked to prepare, apply or close through another transaction, while the first is still open or after it committed
+- **THEN** each call fails with `wrong_transaction` before any statement runs, and no incident, membership or ledger entry changes
+
 #### Scenario: A change without the group lock fails
 - **WHEN** a writer asks to add a member to an incident whose group it did not lock
 - **THEN** the call fails with `group_not_locked` and nothing changes
