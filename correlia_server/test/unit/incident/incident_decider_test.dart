@@ -13,6 +13,7 @@ IncidentFacts incident(
   AdmissionEnd? end,
   int openedAt = 0,
   int? resolvedAt,
+  int resolvedNanos = 0,
   int? cap,
   int reopen = 300,
 }) => IncidentFacts(
@@ -21,7 +22,7 @@ IncidentFacts incident(
   admissionOpen: admissionOpen,
   admissionEnd: end,
   openedAt: at(openedAt),
-  resolvedAt: resolvedAt == null ? null : at(resolvedAt),
+  resolvedAt: resolvedAt == null ? null : at(resolvedAt, resolvedNanos),
   policy: IncidentPolicy(
     threshold: const CorrelationThreshold(
       1,
@@ -126,6 +127,25 @@ void main() {
 
     test('at the window end a resolved link opens', () {
       final placement = decidePlacement(view(latest: resolved()), at(1300));
+      expect(placement, isA<OpenNew>());
+      expect(
+        (placement as OpenNew).link,
+        (predecessor: 3, reason: LinkReason.resolved),
+      );
+    });
+
+    test('the window end counts nanoseconds', () {
+      final latest = incident(
+        3,
+        status: IncidentStatus.resolved,
+        resolvedAt: 1000,
+        resolvedNanos: 500,
+      );
+      expect(
+        decidePlacement(view(latest: latest), at(1300, 499)),
+        isA<Reopen>(),
+      );
+      final placement = decidePlacement(view(latest: latest), at(1300, 500));
       expect(placement, isA<OpenNew>());
       expect(
         (placement as OpenNew).link,

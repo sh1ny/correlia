@@ -514,6 +514,29 @@ created_at) VALUES (@a, @b, 'resolved', now())''',
         expect((await h.incidentIds()), [incidentH]);
       });
 
+      test(
+        'a_first_seen_alert_locks_its_groups_before_its_row_exists',
+        () async {
+          h.publish([incidentRule('r')]);
+          final event = h.event('x', at: at(0));
+          final candidates = await h.candidates(event);
+          expect(await h.rows('SELECT id FROM alerts'), isEmpty);
+          final result = await h.session.db.transaction((tx) async {
+            final writer = IncidentWriter(h.session, beforeQuery: () async {});
+            final groups = await writer.groupsFor(tx, [
+              GroupDiscovery(tenant: event.tenant, candidates: candidates),
+            ]);
+            expect(groups, hasLength(1));
+            await writer.lockGroups(tx, groups);
+            final x = await h.firing('x', t: 0);
+            await writer.prepare(tx, [x]);
+            return writer.apply(tx, x, now: h.now);
+          });
+          expect(result.opened, 1);
+          expect(await h.activeIn('x'), await h.incidentIds());
+        },
+      );
+
       test('an_operator_transaction_acts_on_one_incident', () async {
         await h.fire('x', t: 0);
         await h.fire('y', t: 1, labels: const {'grp': 'g2'});

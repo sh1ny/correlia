@@ -95,6 +95,37 @@ final class AlertCleared extends AlertChange {
   const AlertCleared(super.alertId, super.event, super.rawId);
 }
 
+/// What group discovery needs about one alert of a batch, before its alert
+/// row is locked or, for a first-seen alert, created.
+final class GroupDiscovery {
+  /// Creates a discovery input. A first-seen alert has no [alertId] and so no
+  /// memberships to find.
+  const GroupDiscovery({
+    required this.tenant,
+    this.alertId,
+    this.candidates = const [],
+  });
+
+  /// The discovery input of an applied [change].
+  factory GroupDiscovery.of(AlertChange change) => GroupDiscovery(
+    tenant: change.event.tenant,
+    alertId: change.alertId,
+    candidates: switch (change) {
+      AlertFired(:final candidates) => candidates,
+      AlertCleared() => const [],
+    },
+  );
+
+  /// The tenant of the alert's event.
+  final String tenant;
+
+  /// The `alerts` row ID, or null for an alert not yet stored.
+  final int? alertId;
+
+  /// The groups rule evaluation selected, at most one per rule.
+  final List<CandidateGroup> candidates;
+}
+
 /// An operator identity from authentication.
 final class OperatorActor {
   /// Creates an actor.
@@ -196,22 +227,26 @@ final class IncidentWriter {
     return [for (final row in result) row.toColumnMap()];
   }
 
-  /// The groups a transaction applying [changes] must lock: candidate groups,
-  /// the groups of each alert's active memberships, and the group of its
+  /// The groups a transaction for [alerts] must lock: candidate groups, the
+  /// groups of each stored alert's active memberships, and the group of its
   /// latest membership under each candidate rule.
+  ///
+  /// It runs before the alert rows are locked, so a membership can move before
+  /// the lock; [prepare] repeats both lookups with the stored alert IDs and
+  /// reports `lock_set_stale` when one needs a group outside the set.
   Future<Set<GroupAddress>> groupsFor(
     Transaction tx,
-    List<AlertChange> changes,
+    List<GroupDiscovery> alerts,
   ) async {
     final groups = <GroupAddress>{};
-    for (final change in changes) {
+    for (final alert in alerts) {
       final rules = <String>[];
-      if (change case AlertFired(:final candidates)) {
-        for (final candidate in candidates) {
-          groups.add(_address(change.event.tenant, candidate));
-          rules.add(candidate.rule.id);
-        }
+      for (final candidate in alert.candidates) {
+        groups.add(_address(alert.tenant, candidate));
+        rules.add(candidate.rule.id);
       }
+      final alertId = alert.alertId;
+      if (alertId == null) continue;
       final rows = await _query(
         tx,
         '''SELECT i.tenant, i.rule_id, i.group_digest FROM incident_alerts m
@@ -225,7 +260,7 @@ CROSS JOIN LATERAL (
   ORDER BY m.join_seq DESC LIMIT 1
 ) latest
 JOIN incidents i ON i.id = latest.incident_id''',
-        {'alert': change.alertId, 'rules': rules},
+        {'alert': alertId, 'rules': rules},
       );
       for (final row in rows) {
         groups.add(

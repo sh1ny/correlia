@@ -186,7 +186,12 @@ VALUES ('default', @name, 'firing', 'warning', @name, 'test', now(), 0, 0, 0, 0,
         db,
         beforeQuery: beforeQuery ?? () async {},
       );
-      await writer.lockGroups(tx, await writer.groupsFor(tx, changes));
+      await writer.lockGroups(
+        tx,
+        await writer.groupsFor(tx, [
+          for (final change in changes) GroupDiscovery.of(change),
+        ]),
+      );
       await afterLock?.call(db, tx);
       await writer.prepare(tx, changes);
       final results = <IncidentChangeResult>[];
