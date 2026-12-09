@@ -663,6 +663,70 @@ created_at) VALUES (@a, @b, 'resolved', now())''',
         expect((await h.incidentIds()), [incidentH]);
       });
 
+      test(
+        'an_active_membership_outside_the_lock_set_forces_a_retry',
+        () async {
+          const g = {'grp': 'g'};
+          await h.fire('w', t: 0, labels: g);
+          final incidentW = (await h.incidentIds()).single;
+          final x = await h.firing('x', t: 3, labels: g);
+          expect(x.candidates.map((c) => c.rule.id), ['r']);
+          final gate = Completer<void>();
+          final locked = Completer<void>();
+          final other = builder.build();
+          final stale = other.db.transaction((tx) async {
+            final writer = IncidentWriter(other, beforeQuery: () async {});
+            await writer.lockGroups(
+              tx,
+              await writer.groupsFor(tx, [GroupDiscovery.of(x)]),
+            );
+            locked.complete();
+            await gate.future;
+            await writer.prepare(tx, [x]);
+            throw StateError('prepare accepted a stale lock plan');
+          });
+          await Future.any([
+            locked.future,
+            stale.then<void>(
+              (_) => throw StateError('the writer did not park'),
+            ),
+          ]);
+          // After discovery, x becomes an active member under rule s, whose
+          // group the parked writer never locked.
+          h.publish([
+            incidentRule('r'),
+            incidentRule('s', keys: ['alt']),
+          ]);
+          await h.fire('x', t: 1, labels: {'alt': 'a'});
+          final incidentS = (await h.incidentsOf('s')).single;
+          expect(await h.activeIn('x'), [incidentS]);
+          // W's row stays locked elsewhere until prepare returns: a prepare
+          // that locked a row before rejecting its plan would wait here.
+          final rowHeld = Completer<void>();
+          final blocker = builder.build();
+          final holding = blocker.db.transaction((tx) async {
+            await blocker.db.unsafeQuery(
+              'SELECT id FROM incidents WHERE id = @id FOR NO KEY UPDATE',
+              parameters: QueryParameters.named({'id': incidentW}),
+              transaction: tx,
+            );
+            rowHeld.complete();
+            await stale.then((_) {}, onError: (Object _) {});
+          });
+          await Future.any([
+            rowHeld.future,
+            holding.then<void>(
+              (_) => throw StateError('the row was not held'),
+            ),
+          ]);
+          gate.complete();
+          await expectLater(stale, _refused('lock_set_stale'));
+          await holding;
+          expect(await h.activeIn('x'), [incidentS]);
+          expect((await h.incident(incidentW))['version'], 1);
+        },
+      );
+
       test('a_failed_lock_set_leaves_the_writer_refusing_writes', () async {
         await h.fire('x', t: 0);
         await h.fire('y', t: 1, labels: const {'grp': 'g2'});
