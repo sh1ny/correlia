@@ -521,6 +521,12 @@ created_at) VALUES (@a, @b, 'resolved', now())''',
           final event = h.event('x', at: at(0));
           final candidates = await h.candidates(event);
           expect(await h.rows('SELECT id FROM alerts'), isEmpty);
+          final other = builder.build();
+          Future<int> visible(String table) async =>
+              (await other.db.unsafeQuery(
+                    'SELECT count(*) FROM $table',
+                  )).single[0]
+                  as int;
           final result = await h.session.db.transaction((tx) async {
             final writer = IncidentWriter(h.session, beforeQuery: () async {});
             final groups = await writer.groupsFor(tx, [
@@ -528,9 +534,13 @@ created_at) VALUES (@a, @b, 'resolved', now())''',
             ]);
             expect(groups, hasLength(1));
             await writer.lockGroups(tx, groups);
-            final x = await h.firing('x', t: 0);
+            final x = await h.firing('x', t: 0, transaction: tx);
             await writer.prepare(tx, [x]);
-            return writer.apply(tx, x, now: h.now);
+            final applied = await writer.apply(tx, x, now: h.now);
+            for (final table in ['alerts', 'incidents', 'incident_alerts']) {
+              expect(await visible(table), 0, reason: table);
+            }
+            return applied;
           });
           expect(result.opened, 1);
           expect(await h.activeIn('x'), await h.incidentIds());

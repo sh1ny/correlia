@@ -77,8 +77,9 @@ final class IncidentHarness {
   /// The wall-clock time of the next write.
   DateTime get now => _clock.add(Duration(seconds: _tick++));
 
-  /// The `alerts` row of [name], created on first use.
-  Future<int> alertId(String name) async {
+  /// The `alerts` row of [name], created on first use, inside [transaction]
+  /// when given.
+  Future<int> alertId(String name, {Transaction? transaction}) async {
     final known = _alerts[name];
     if (known != null) return known;
     final rows = await session.db.unsafeQuery(
@@ -89,6 +90,7 @@ version, "createdAt", "updatedAt")
 VALUES ('default', @name, 'firing', 'warning', @name, 'test', now(), 0, 0, 0, 0,
 '00000000-0000-4000-8000-000000000001', now(), 1, now(), now()) RETURNING id''',
       parameters: QueryParameters.named({'name': name}),
+      transaction: transaction,
     );
     return _alerts[name] = rows.single[0] as int;
   }
@@ -129,6 +131,7 @@ VALUES ('default', @name, 'firing', 'warning', @name, 'test', now(), 0, 0, 0, 0,
     EventSeverity severity = EventSeverity.warning,
     Map<String, String> labels = const {'grp': 'g1'},
     Map<String, String> identity = const {},
+    Transaction? transaction,
   }) async {
     final event = this.event(
       name,
@@ -138,7 +141,7 @@ VALUES ('default', @name, 'firing', 'warning', @name, 'test', now(), 0, 0, 0, 0,
       identity: identity,
     );
     return AlertFired(
-      await alertId(name),
+      await alertId(name, transaction: transaction),
       event,
       _rawId(),
       candidates: await candidates(event),
