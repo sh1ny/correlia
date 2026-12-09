@@ -105,9 +105,10 @@ change to the encoding needs a coordinated migration of the stored keys.
   1. discover the whole batch's group set through `groupsFor`, with no alert ID for a first-seen alert;
   2. lock it once through `lockGroups`;
   3. lock the alert rows;
-  4. re-check the active and latest membership lookups (COR-9) with the stored alert IDs, and roll back
-     and retry when either needs a group outside the set (`lock_set_stale`); `prepare` runs both lookups;
-  5. call `prepare` and apply the changes in order.
+  4. call `prepare` once: it repeats the active and latest membership lookups (COR-9) with the stored
+     alert IDs before it takes any incident row lock, and fails with `lock_set_stale` when either needs a
+     group outside the set; roll the batch back, before any change is applied, and retry;
+  5. apply the changes in order.
 
   Never take a group lock after `lockGroups`. Test two multi-alert batches that touch the same groups in
   opposite orders. Also test a batch whose alert's latest membership moves to another group between

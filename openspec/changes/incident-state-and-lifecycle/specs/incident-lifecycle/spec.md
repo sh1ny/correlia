@@ -446,6 +446,10 @@ Each visible incident effect SHALL write one activity entry with entity kind `in
 - **WHEN** a resolved incident below its threshold of two observations reopens on an observation that reaches the count
 - **THEN** its ledger gains exactly `reopened` at the next version and then `threshold_crossed`, and no `member_joined`
 
+#### Scenario: Each change kind names its actor and cause
+- **WHEN** an incident goes through every change kind: opened, joined, crossed, severity changed, left, rejoined, resolved, reopened, acknowledged, unacknowledged, admission ended and closed
+- **THEN** each entry has its own next version; pipeline entries name the pipeline actor with the causing event and raw IDs, and operator entries name the operator with no cause
+
 #### Scenario: A failed change leaves no entry
 - **WHEN** an operator close fails with `stale_version`
 - **THEN** no activity entry exists for it

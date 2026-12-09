@@ -228,9 +228,11 @@ sequenceDiagram
   participant PG as Postgres
   C->>W: groupsFor(batch), then lockGroups(all groups)
   W->>PG: pg_advisory_xact_lock(group lock keys ascending, once per transaction)
-  C->>W: prepare(batch)
-  W->>PG: load each change's view; lock the union of existing incident rows FOR NO KEY UPDATE by ascending id
-  C->>W: fired(alert, event, candidate groups), in batch order
+  C->>PG: lock the alert rows (change 3)
+  C->>W: prepare(batch), once
+  W->>PG: repeat the active and latest membership lookups; lock_set_stale if one needs a group outside the set
+  W->>PG: lock the union of existing incident rows FOR NO KEY UPDATE by ascending id
+  C->>W: apply(AlertFired(alert, event, candidate groups)), in batch order
   W->>W: decide destination, then evaluate its host selector (pure)
   W->>PG: insert or update incident, membership, hosts, links
   W->>PG: insert one activity row per effect
