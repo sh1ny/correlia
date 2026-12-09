@@ -300,7 +300,7 @@ At the reopen step of the selection order, the group's latest incident, if resol
 
 #### Scenario: Reopen inside the window
 - **WHEN** an incident resolves at observed time T with a 300-second window and a matching alert observed at T+299 seconds fires
-- **THEN** the same incident is `open` again with the alert as an active member, and its ledger gains exactly one entry, `reopened`, at the next version
+- **THEN** the same incident is `open` again with the alert as an active member; the firing does not cross the threshold, so its ledger gains exactly one entry, `reopened`, at the next version
 
 #### Scenario: After the window a linked incident opens
 - **WHEN** the matching alert is observed at T+300 seconds instead
@@ -308,7 +308,7 @@ At the reopen step of the selection order, the group's latest incident, if resol
 
 #### Scenario: An observation from before the resolve, processed late, reopens
 - **WHEN** an incident resolves at observed time T with a 300-second window and a matching alert observed at T-3600 seconds is processed after the resolve
-- **THEN** the same incident is `open` again with the alert as an active member, and its ledger gains exactly one entry, `reopened`, at the next version
+- **THEN** the same incident is `open` again with the alert as an active member; the firing does not cross the threshold, so its ledger gains exactly one entry, `reopened`, at the next version
 
 #### Scenario: An observation at the exact resolve time reopens
 - **WHEN** the matching alert is observed at exactly T
