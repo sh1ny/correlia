@@ -699,6 +699,9 @@ applies can it reopen, and only the group's latest incident, and only if that in
 automatically with its admission still open. An alert inside an older incident's window therefore
 joins a newer admitting incident instead, and an incident whose admission ended (cap or close)
 never reopens.
+The cap limits new members only. An alert that was once a member of the admitting incident, or of
+the resolved incident inside its window, rejoins or reopens it past the cap, even when its latest
+membership is in another incident; it never starts a cap-linked successor there.
 Correlation rules in this release can be previewed; the ingestion pipeline does not yet create
 or change incidents.
 
