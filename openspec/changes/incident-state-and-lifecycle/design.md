@@ -309,12 +309,9 @@ erDiagram
 - [Below-threshold incidents are invisible until consumers filter] → C5 places the filter in change 5 and M6; the latch is stored now.
 - [The lock key hash collides with a fixed advisory key] → the probability is 2^-64 per pair; collisions only serialize.
 
-## Pre-ship review scope
+## Caller assumptions
 
-The owner set this scope on 2026-12-09, after pre-ship round 16, for every later pre-ship review of this change. The owner sorts findings against it.
-
-- In-process callers follow the documented order (`lockGroups`, then `prepare`, then `apply`) and do not mutate their inputs. Guards against misuse by Correlia's own code are out of scope.
-- In scope: bugs on the real call path (ingest, operator actions, and change 3 as ADR 0039 describes it), the spec and its requirements, test strength for real behaviour, and docs accuracy.
+`IncidentWriter` trusts its in-process callers (owner, 2026-12-09): they call `lockGroups`, then `prepare`, then `apply` in that order, and they do not change a batch or a candidate list after passing it. The writer refuses the misuses that are cheap to detect (`group_not_locked`, `wrong_transaction`, `not_prepared`, `operator_scope`), but it does not defend further against misuse by Correlia's own code.
 
 ## ADRs
 

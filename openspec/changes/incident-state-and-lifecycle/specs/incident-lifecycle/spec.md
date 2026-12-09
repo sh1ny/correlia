@@ -300,7 +300,7 @@ At the reopen step of the selection order, the group's latest incident, if resol
 
 #### Scenario: Reopen inside the window
 - **WHEN** an incident resolves at observed time T with a 300-second window and a matching alert observed at T+299 seconds fires
-- **THEN** the same incident is `open` again with the alert as an active member
+- **THEN** the same incident is `open` again with the alert as an active member, and its ledger gains exactly one entry, `reopened`, at the next version
 
 #### Scenario: After the window a linked incident opens
 - **WHEN** the matching alert is observed at T+300 seconds instead
@@ -308,7 +308,7 @@ At the reopen step of the selection order, the group's latest incident, if resol
 
 #### Scenario: An observation from before the resolve, processed late, reopens
 - **WHEN** an incident resolves at observed time T with a 300-second window and a matching alert observed at T-3600 seconds is processed after the resolve
-- **THEN** the same incident is `open` again with the alert as an active member
+- **THEN** the same incident is `open` again with the alert as an active member, and its ledger gains exactly one entry, `reopened`, at the next version
 
 #### Scenario: An observation at the exact resolve time reopens
 - **WHEN** the matching alert is observed at exactly T
@@ -422,6 +422,10 @@ An incident SHALL store its rule ID, group digest, display parts, lock key and t
 - **WHEN** an incident opened under an uncapped rule version and a later version caps the rule at 60 seconds
 - **THEN** a new alert of the same group observed 600 seconds after opening still joins the incident
 
+#### Scenario: An edited threshold does not apply to an open incident
+- **WHEN** an incident opened below a threshold of two distinct active alerts, and a later version of the rule, with the same group keys, counts five observations
+- **THEN** a second alert joining the incident crosses the threshold under the opening policy, and the incident keeps its stored unit and count
+
 #### Scenario: A removed rule's member still updates its incident
 - **WHEN** the rule of an open incident is removed and an active member then changes from warning to critical
 - **THEN** the member's severity and the incident's current severity become critical, with no new incident
@@ -437,6 +441,10 @@ Each visible incident effect SHALL write one activity entry with entity kind `in
 #### Scenario: Opening and crossing at once
 - **WHEN** a rule counting distinct active alerts with a threshold of one opens an incident
 - **THEN** the ledger holds `opened` at version 1 and `threshold_crossed` at version 2, both naming the pipeline actor and causing event
+
+#### Scenario: A reopen that crosses
+- **WHEN** a resolved incident below its threshold of two observations reopens on an observation that reaches the count
+- **THEN** its ledger gains exactly `reopened` at the next version and then `threshold_crossed`, and no `member_joined`
 
 #### Scenario: A failed change leaves no entry
 - **WHEN** an operator close fails with `stale_version`
