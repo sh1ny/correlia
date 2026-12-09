@@ -106,6 +106,23 @@ void main() {
         await park();
       };
 
+      /// Whether another transaction could take each of [keys]: false means
+      /// a transaction holds it.
+      Future<List<bool>> groupLocksFree(List<int> keys) async {
+        final probe = builder.build();
+        return probe.db.transaction(
+          (tx) async => [
+            for (final key in keys)
+              (await probe.db.unsafeQuery(
+                    'SELECT pg_try_advisory_xact_lock(@key)',
+                    parameters: QueryParameters.named({'key': key}),
+                    transaction: tx,
+                  )).single[0]
+                  as bool,
+          ],
+        );
+      }
+
       Future<int> count(String table) async =>
           (await h.rows('SELECT count(*) AS n FROM $table')).single['n'] as int;
 
@@ -355,7 +372,12 @@ pg_try_advisory_xact_lock(@high) AS high''',
           parameters: QueryParameters.named({'id': id}),
           transaction: tx,
         );
+        final keys = [
+          for (final id in [low, high])
+            (await h.incident(id))['lock_key'] as int,
+        ];
         var lowHeld = false;
+        List<bool>? groupsFree;
         final (holder, writer) = await contend(
           (capture, park) {
             final s = builder.build();
@@ -377,9 +399,12 @@ pg_try_advisory_xact_lock(@high) AS high''',
             } on DatabaseQueryException catch (e) {
               lowHeld = e.code == '55P03';
             }
+            groupsFree = await groupLocksFree(keys);
           },
         );
         await holder;
+        // Both group locks were held before the first incident row lock.
+        expect(groupsFree, [false, false]);
         expect([for (final r in await writer) r.joined], [1, 1]);
         expect(lowHeld, isTrue);
         expect(await h.activeIn('a1'), [high]);
@@ -405,7 +430,12 @@ pg_try_advisory_xact_lock(@high) AS high''',
           parameters: QueryParameters.named({'id': id}),
           transaction: tx,
         );
+        final keys = [
+          for (final id in [low, high])
+            (await h.incident(id))['lock_key'] as int,
+        ];
         var lowHeld = false;
+        List<bool>? groupsFree;
         final (holder, writer) = await contend(
           (capture, park) {
             final s = builder.build();
@@ -427,9 +457,12 @@ pg_try_advisory_xact_lock(@high) AS high''',
             } on DatabaseQueryException catch (e) {
               lowHeld = e.code == '55P03';
             }
+            groupsFree = await groupLocksFree(keys);
           },
         );
         await holder;
+        // Both group locks were held before the first incident row lock.
+        expect(groupsFree, [false, false]);
         await writer;
         expect(lowHeld, isTrue);
         expect(await h.activeIn('seed-1'), isEmpty);
