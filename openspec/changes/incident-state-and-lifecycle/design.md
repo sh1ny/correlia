@@ -309,6 +309,14 @@ erDiagram
 - [Below-threshold incidents are invisible until consumers filter] → C5 places the filter in change 5 and M6; the latch is stored now.
 - [The lock key hash collides with a fixed advisory key] → the probability is 2^-64 per pair; collisions only serialize.
 
+## Pre-ship review scope
+
+The owner set this scope on 2026-12-09, after pre-ship round 16, for every later pre-ship review of this change:
+
+- In-process callers follow the documented order (`lockGroups`, then `prepare`, then `apply`) and do not mutate their inputs. Guards against misuse by Correlia's own code are out of scope.
+- In scope: bugs on the real call path (ingest, operator actions, and change 3 as ADR 0039 describes it), the spec and its requirements, test strength for real behaviour, and docs accuracy.
+- A finding outside that scope is a note, not a blocker: report it as P3 and say in its body that it is out of scope.
+
 ## ADRs
 
 - **In force, constraining this change:** ADR 0016, 0017 (lock order, ledger), 0019/0024 (identity), 0037 (admission caps, keys).
