@@ -793,6 +793,43 @@ created_at) VALUES (@a, @b, 'resolved', now())''',
         expect(await h.activeIn('z'), isEmpty);
       });
 
+      test('inputs_changed_after_prepare_apply_as_planned', () async {
+        await h.fire('x', t: 0);
+        final id = (await h.incidentIds()).single;
+        final fired = await h.firing('y', t: 1);
+        final candidates = [...fired.candidates];
+        final y = AlertFired(
+          fired.alertId,
+          fired.event,
+          fired.rawId,
+          candidates: candidates,
+        );
+        final z = await h.firing('z', t: 2);
+        final result = await h.session.db.transaction((tx) async {
+          final writer = IncidentWriter(h.session, beforeQuery: () async {});
+          await writer.lockGroups(
+            tx,
+            await writer.groupsFor(tx, [
+              GroupDiscovery.of(y),
+              GroupDiscovery.of(z),
+            ]),
+          );
+          final batch = <AlertChange>[y];
+          final preparing = writer.prepare(tx, batch);
+          batch[0] = z;
+          await preparing;
+          candidates.clear();
+          await expectLater(
+            writer.apply(tx, z, now: h.now),
+            _refused('not_prepared'),
+          );
+          return writer.apply(tx, y, now: h.now);
+        });
+        expect(result.joined, 1);
+        expect(await h.activeIn('y'), [id]);
+        expect(await h.activeIn('z'), isEmpty);
+      });
+
       test('a_change_without_the_group_lock_fails', () async {
         final x = await h.firing('x', t: 0);
         await expectLater(

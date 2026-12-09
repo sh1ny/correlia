@@ -77,13 +77,14 @@ sealed class AlertChange {
 
 /// An applied firing observation and the groups rule evaluation selected.
 final class AlertFired extends AlertChange {
-  /// Creates a firing change.
-  const AlertFired(
+  /// Creates a firing change with an unmodifiable copy of [candidates], so
+  /// the groups [IncidentWriter.prepare] planned are the ones applied.
+  AlertFired(
     super.alertId,
     super.event,
     super.rawId, {
-    required this.candidates,
-  });
+    required List<CandidateGroup> candidates,
+  }) : candidates = List.unmodifiable(candidates);
 
   /// At most one group per rule.
   final List<CandidateGroup> candidates;
@@ -339,8 +340,9 @@ JOIN incidents i ON i.id = latest.incident_id''',
       throw StateError('prepare runs once per transaction');
     }
     _prepareAttempted = true;
+    final batch = List<AlertChange>.unmodifiable(changes);
     final ids = <int>{};
-    for (final change in changes) {
+    for (final change in batch) {
       final rules = <String>[];
       final groups = <GroupAddress>[];
       if (change case AlertFired(:final candidates)) {
@@ -393,7 +395,7 @@ ORDER BY id FOR NO KEY UPDATE''',
         {'ids': ordered},
       );
     }
-    _planned = Set.identity()..addAll(changes);
+    _planned = Set.identity()..addAll(batch);
   }
 
   /// Applies one alert change: updates every active membership of the alert,
