@@ -40,6 +40,70 @@ ORDER BY id''',
         }
       });
 
+      test('every_change_kind_names_its_actor_and_cause', () async {
+        h.publish([incidentRule('r', count: 2, cap: 300, reopen: 300)]);
+        LedgerEntry pipelineEntry(int version, String kind) =>
+            (version, kind, 'pipeline', null, h.lastEventId, h.lastRawId);
+        Future<void> step(
+          int id,
+          Future<Object?> Function() action,
+          List<String> kinds, {
+          String? operator,
+        }) async {
+          final before = await h.entries(id);
+          final version = (await h.incident(id))['version'] as int;
+          expect(before.last.$1, version);
+          await action();
+          expect(await h.entries(id), [
+            ...before,
+            for (final (i, kind) in kinds.indexed)
+              operator == null
+                  ? pipelineEntry(version + i + 1, kind)
+                  : (version + i + 1, kind, 'operator', operator, null, null),
+          ], reason: kinds.join(', '));
+          expect((await h.incident(id))['version'], version + kinds.length);
+        }
+
+        await h.fire('x', t: 0);
+        final a = (await h.incidentIds()).single;
+        expect(await h.entries(a), [pipelineEntry(1, 'opened')]);
+        await step(a, () => h.fire('y', t: 1), [
+          'member_joined',
+          'threshold_crossed',
+        ]);
+        await step(
+          a,
+          () => h.fire('y', t: 2, severity: EventSeverity.critical),
+          ['severity_changed'],
+        );
+        await step(a, () => h.clear('y', t: 3), ['member_left']);
+        await step(a, () => h.fire('y', t: 4), ['member_rejoined']);
+        await step(a, () => h.clear('x', t: 5), ['member_left']);
+        await step(a, () => h.clear('y', t: 6), ['resolved']);
+        await step(a, () => h.fire('z', t: 7), ['reopened']);
+        await step(
+          a,
+          () => h.acknowledge(a, 'operator-a'),
+          ['acknowledged'],
+          operator: 'operator-a',
+        );
+        await step(
+          a,
+          () => h.unacknowledge(a, 'operator-b'),
+          ['unacknowledged'],
+          operator: 'operator-b',
+        );
+        await step(a, () => h.fire('w', t: 400), ['admission_ended']);
+        final [_, b] = await h.incidentIds();
+        expect(await h.entries(b), [pipelineEntry(1, 'opened')]);
+        await step(
+          a,
+          () => h.close(a, actor: 'operator-c'),
+          ['closed'],
+          operator: 'operator-c',
+        );
+      });
+
       test('a_failed_change_leaves_no_entry', () async {
         await h.fire('x', t: 0);
         await h.fire('y', t: 1);

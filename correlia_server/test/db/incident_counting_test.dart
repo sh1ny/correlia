@@ -230,6 +230,38 @@ void main() {
         expect(incident['crossed_version'], isNotNull);
       });
 
+      test('hosts_are_distinct_by_namespace_in_an_incident', () async {
+        h.publish([
+          incidentRule(
+            'r',
+            unit: 'distinct_hosts',
+            count: 5,
+            hostField: 'labels.host',
+            acrossNamespaces: true,
+          ),
+        ]);
+        await h.fire('disk', t: 0, labels: host('a'));
+        final id = (await h.incidentIds()).single;
+        await h.fire('cpu', t: 1, labels: host('a'));
+        await h.fire('other', t: 2, labels: host('a'), namespace: 'payments');
+        await h.fire('none', t: 3, labels: host(null));
+        expect(await h.incidentIds(), [id]);
+        final incident = await h.incident(id);
+        expect(incident['active_members'], 4);
+        expect(incident['distinct_hosts'], 2);
+        expect(
+          await h.rows(
+            'SELECT members FROM incident_hosts WHERE incident_id = @id '
+            'ORDER BY members',
+            {'id': id},
+          ),
+          [
+            {'members': 1},
+            {'members': 2},
+          ],
+        );
+      });
+
       test('a_nul_in_a_host_is_stored_and_stays_distinct', () async {
         h.publish([
           incidentRule(

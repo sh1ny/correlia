@@ -281,6 +281,11 @@ void main() {
             [valid, correlationRule('bad', _labels, cap: 0)],
             'correlation.rules[1].max_open_seconds',
           ),
+          for (final window in <Object?>[-1, 1.5, '300', 2147483648])
+            (
+              [valid, correlationRule('bad', _labels, reopen: window)],
+              'correlation.rules[1].reopen_seconds',
+            ),
         ]) {
           await expectLater(
             publish(
@@ -405,6 +410,64 @@ void main() {
           active.snapshotId,
         );
         expect(await activeReopenSeconds(), 0);
+      });
+
+      test('a_published_default_window_keeps_the_snapshot_id', () async {
+        Future<String> publishFresh(Object? reopen) async {
+          await clearPipelineTables(session);
+          final published = await publish(
+            _config(
+              1,
+              correlation: correlationSection([
+                correlationRule('r', _labels, reopen: reopen),
+              ]),
+              expected: (id: null),
+            ),
+          );
+          expect(
+            (await repository.activeSnapshot())?['snapshotId'],
+            published.snapshotId,
+          );
+          return published.snapshotId;
+        }
+
+        final omitted = await publishFresh(null);
+        final stored = await repository.snapshot(omitted);
+        expect(jsonEncode(stored['correlation']), isNot(contains('reopen')));
+        expect(await activeReopenSeconds(), 300);
+        final explicit = await publishFresh(300);
+        expect(explicit, omitted);
+        expect(
+          (await repository.snapshot(explicit))['correlation'],
+          stored['correlation'],
+        );
+      });
+
+      test('a_published_zero_window_is_kept', () async {
+        final zero = await publish(
+          _config(
+            1,
+            correlation: correlationSection([
+              correlationRule('r', _labels, reopen: 0),
+            ]),
+            expected: (id: null),
+          ),
+        );
+        final stored = await repository.snapshot(zero.snapshotId);
+        expect(
+          jsonEncode(stored['correlation']),
+          contains('"reopen_seconds":0'),
+        );
+        expect(await activeReopenSeconds(), 0);
+        await clearPipelineTables(session);
+        final standard = await publish(
+          _config(
+            1,
+            correlation: correlationSection([correlationRule('r', _labels)]),
+            expected: (id: null),
+          ),
+        );
+        expect(standard.snapshotId, isNot(zero.snapshotId));
       });
 
       test('the_current_publisher_changes_the_configuration', () async {

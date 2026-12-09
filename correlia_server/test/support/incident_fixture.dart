@@ -28,9 +28,14 @@ Map<String, Object?> incidentRule(
   int? cap,
   int? reopen,
   Map<String, Object?>? when,
+  bool acrossNamespaces = false,
 }) => correlationRule(
   id,
-  {'kind': 'same_labels', 'keys': keys},
+  {
+    'kind': 'same_labels',
+    'keys': keys,
+    if (acrossNamespaces) 'across_namespaces': true,
+  },
   threshold: {
     'count': count,
     'unit': unit,
@@ -40,6 +45,10 @@ Map<String, Object?> incidentRule(
   reopen: reopen,
   when: when,
 );
+
+/// One ledger entry: (version, change kind, actor kind, actor reference,
+/// cause event ID, cause raw ID).
+typedef LedgerEntry = (int, String, String, String?, String?, String?);
 
 /// Drives the incident writer the way the pipeline will: one transaction per
 /// change, group locks first, then incident rows.
@@ -103,7 +112,9 @@ VALUES ('default', @name, 'firing', 'warning', @name, 'test', now(), 0, 0, 0, 0,
     EventSeverity severity = EventSeverity.warning,
     Map<String, String> labels = const {'grp': 'g1'},
     Map<String, String> identity = const {},
+    String namespace = 'ops',
   }) => correlationEvent(
+    namespace: namespace,
     identity: identityComponents({'object': name, ...identity}),
     labels: labels,
     status: status,
@@ -132,6 +143,7 @@ VALUES ('default', @name, 'firing', 'warning', @name, 'test', now(), 0, 0, 0, 0,
     Map<String, String> labels = const {'grp': 'g1'},
     Map<String, String> identity = const {},
     Transaction? transaction,
+    String namespace = 'ops',
   }) async {
     final event = this.event(
       name,
@@ -139,6 +151,7 @@ VALUES ('default', @name, 'firing', 'warning', @name, 'test', now(), 0, 0, 0, 0,
       severity: severity,
       labels: labels,
       identity: identity,
+      namespace: namespace,
     );
     return AlertFired(
       await alertId(name, transaction: transaction),
@@ -220,6 +233,7 @@ VALUES ('default', @name, 'firing', 'warning', @name, 'test', now(), 0, 0, 0, 0,
     EventSeverity severity = EventSeverity.warning,
     Map<String, String> labels = const {'grp': 'g1'},
     Map<String, String> identity = const {},
+    String namespace = 'ops',
   }) async => apply(
     await firing(
       name,
@@ -228,6 +242,7 @@ VALUES ('default', @name, 'firing', 'warning', @name, 'test', now(), 0, 0, 0, 0,
       severity: severity,
       labels: labels,
       identity: identity,
+      namespace: namespace,
     ),
   );
 
@@ -284,6 +299,36 @@ VALUES ('default', @name, 'firing', 'warning', @name, 'test', now(), 0, 0, 0, 0,
       via: via,
       onStart: onStart,
       afterLock: afterLock,
+    );
+  }
+
+  /// Acknowledges [incidentId] as [actor] with its current version.
+  Future<OperatorOutcome> acknowledge(int incidentId, String actor) async {
+    final expected = (await incident(incidentId))['version'] as int;
+    return operate(
+      incidentId,
+      (writer, tx, now) => writer.acknowledge(
+        tx,
+        incidentId,
+        expectedVersion: expected,
+        actor: OperatorActor(actor),
+        now: now,
+      ),
+    );
+  }
+
+  /// Clears the owner of [incidentId] as [actor] with its current version.
+  Future<OperatorOutcome> unacknowledge(int incidentId, String actor) async {
+    final expected = (await incident(incidentId))['version'] as int;
+    return operate(
+      incidentId,
+      (writer, tx, now) => writer.unacknowledge(
+        tx,
+        incidentId,
+        expectedVersion: expected,
+        actor: OperatorActor(actor),
+        now: now,
+      ),
     );
   }
 
@@ -349,6 +394,26 @@ WHERE entity_kind = 'incident' AND entity_id = @id ORDER BY id''',
       {'id': id},
     ))
       (row['entity_version'] as int, row['change_kind'] as String),
+  ];
+
+  /// The ledger of incident [id] with each entry's actor and cause:
+  /// (version, change kind, actor kind, actor reference, cause event ID,
+  /// cause raw ID), in write order.
+  Future<List<LedgerEntry>> entries(int id) async => [
+    for (final row in await rows(
+      '''SELECT entity_version, change_kind, actor_kind, actor_ref,
+cause_event_id::text AS event, cause_raw_id::text AS raw FROM activity
+WHERE entity_kind = 'incident' AND entity_id = @id ORDER BY id''',
+      {'id': id},
+    ))
+      (
+        row['entity_version'] as int,
+        row['change_kind'] as String,
+        row['actor_kind'] as String,
+        row['actor_ref'] as String?,
+        row['event'] as String?,
+        row['raw'] as String?,
+      ),
   ];
 
   /// The links as (predecessor, successor, reason), ordered.

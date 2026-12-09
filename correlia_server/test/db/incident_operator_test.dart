@@ -92,6 +92,7 @@ FROM activity WHERE entity_kind = 'incident' AND entity_id = @id
         await acknowledge(id, 'actor-a');
         await h.close(id);
         final before = await h.incident(id);
+        final entries = await h.entries(id);
         await expectLater(
           acknowledge(id, 'actor-b'),
           _refused('incident_closed'),
@@ -107,6 +108,7 @@ FROM activity WHERE entity_kind = 'incident' AND entity_id = @id
         final after = await h.incident(id);
         expect(after['version'], before['version']);
         expect(after['owner_ref'], 'actor-a');
+        expect(await h.entries(id), entries);
       });
 
       test('a_reopen_keeps_the_owner', () async {
@@ -130,7 +132,9 @@ FROM activity WHERE entity_kind = 'incident' AND entity_id = @id
         expect((await h.incident(id))['version'], 3);
         await h.fire('w', t: 3);
         expect((await h.incident(id))['version'], 4);
+        final entries = await h.entries(id);
         await expectLater(h.close(id, version: 3), _refused('stale_version'));
+        expect(await h.entries(id), entries);
         final incident = await h.incident(id);
         expect(incident['status'], 'open');
         expect(incident['version'], 4);
@@ -145,11 +149,18 @@ FROM activity WHERE entity_kind = 'incident' AND entity_id = @id
         final incident = await h.incident(id);
         expect(incident['owner_ref'], 'actor-a');
         expect(incident['version'], version + 1);
-        await unacknowledge(id, 'actor-a');
+        final before = await h.entries(id);
+        await unacknowledge(id, 'actor-b');
         final cleared = await h.incident(id);
         expect(cleared['owner_ref'], isNull);
+        expect(cleared['acknowledged_by'], isNull);
+        expect(cleared['acknowledged_at'], isNull);
         expect(cleared['version'], version + 2);
         expect(cleared['status'], 'open');
+        expect(await h.entries(id), [
+          ...before,
+          (version + 2, 'unacknowledged', 'operator', 'actor-b', null, null),
+        ]);
       });
 
       test('cor7_close_while_alerts_still_fire', () async {
@@ -172,10 +183,20 @@ FROM activity WHERE entity_kind = 'incident' AND entity_id = @id
         final id = (await h.incidentIds()).single;
         final seen = (await h.incident(id))['version'] as int;
         expect(await h.close(id, version: seen), OperatorOutcome.applied);
-        final version = (await h.incident(id))['version'];
+        final version = (await h.incident(id))['version'] as int;
+        final entries = await h.entries(id);
+        expect(entries.last, (
+          version,
+          'closed',
+          'operator',
+          'operator-a',
+          null,
+          null,
+        ));
         expect(await h.close(id), OperatorOutcome.alreadyClosed);
         expect(await h.close(id, version: seen), OperatorOutcome.alreadyClosed);
         expect((await h.incident(id))['version'], version);
+        expect(await h.entries(id), entries);
         expect(
           (await h.ledger(id)).where((e) => e.$2 == 'closed'),
           hasLength(1),

@@ -1,6 +1,7 @@
 @Timeout(Duration(minutes: 5))
 library;
 
+import 'package:correlia_server/event.dart';
 import 'package:correlia_server/src/incident/incident_input.dart';
 import 'package:correlia_server/src/incident/incident_writer.dart';
 import 'package:correlia_server/src/state/alert_state_service.dart';
@@ -213,6 +214,76 @@ void main() {
         expect(after['active_members'], before['active_members']);
         expect(after['version'], before['version']);
         expect(await h.ledger(id), [(1, 'opened')]);
+      });
+
+      test('recovery_stale_and_duplicate_add_no_observation', () async {
+        h.publish([incidentRule('r', unit: 'observations', count: 10)]);
+        final service = AlertStateService(
+          h.session,
+          skewAllowance: const Duration(minutes: 5),
+          beforeQuery: () async {},
+        );
+        var raw = 0;
+        // Delivers [event] through the alert writer, and on to the incident
+        // writer only when the production filter lets its outcome through.
+        Future<StreamOutcome> deliver(
+          CanonicalEvent event, {
+          bool duplicate = false,
+        }) async {
+          final rawId =
+              '00000000-0000-4000-9000-${(++raw).toString().padLeft(12, '0')}';
+          final decisions = await h.session.db.transaction(
+            (tx) => service.apply(
+              tx,
+              [StateInput(event, duplicate: duplicate)],
+              rawId: rawId,
+              now: h.now,
+            ),
+          );
+          final outcome = decisions[event]!.outcome;
+          if (reachesIncidentWriter(outcome)) {
+            final rows = await h.rows(
+              'SELECT id FROM alerts WHERE fingerprint = @f',
+              {'f': event.fingerprint},
+            );
+            final alertId = rows.single['id'] as int;
+            await h.apply(
+              event.status == EventStatus.firing
+                  ? AlertFired(
+                      alertId,
+                      event,
+                      rawId,
+                      candidates: await h.candidates(event),
+                    )
+                  : AlertCleared(alertId, event, rawId),
+            );
+          }
+          return outcome;
+        }
+
+        final first = h.event('x', at: at(10));
+        expect(await deliver(first), StreamOutcome.applied);
+        final id = (await h.incidentIds()).single;
+        final opened = await h.incident(id);
+        expect(opened['observation_count'], 1);
+        expect(
+          await deliver(first, duplicate: true),
+          StreamOutcome.duplicateObservation,
+        );
+        expect(
+          await deliver(h.event('x', at: at(5))),
+          StreamOutcome.stale,
+        );
+        expect(await h.incident(id), opened);
+        final cleared = await deliver(
+          h.event('x', at: at(20), status: EventStatus.resolved),
+        );
+        expect(cleared, StreamOutcome.applied);
+        final resolved = await h.incident(id);
+        expect(resolved['status'], 'resolved');
+        expect(resolved['active_members'], 0);
+        expect(resolved['observation_count'], 1);
+        expect(await h.ledger(id), [(1, 'opened'), (2, 'resolved')]);
       });
 
       test('a_rolled_back_count_is_counted_once_on_retry', () async {
