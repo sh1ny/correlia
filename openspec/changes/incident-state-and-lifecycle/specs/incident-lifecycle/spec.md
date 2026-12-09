@@ -171,8 +171,8 @@ Every change to an incident's status, membership, admission or counts SHALL hold
 - **THEN** the first opens the incident and the second joins it, one incident exists with both members, and the ledger holds exactly `opened` at version 1 then `member_joined` at version 2
 
 #### Scenario: A first-seen alert locks its groups before its row exists
-- **WHEN** a transaction discovers the groups of an alert that has no stored row yet, from its candidate groups alone, locks them, and only then stores the alert and applies its firing change
-- **THEN** discovery returns the candidate group, the change opens the incident, and the alert is its active member
+- **WHEN** a transaction discovers the groups of an alert that has no stored row yet, from its candidate groups alone, locks them, and only then inserts the alert row and applies its firing change in the same transaction
+- **THEN** discovery returns the candidate group, no alert, incident or membership is visible to another connection before the commit, and after it the change has opened the incident with the alert as its active member
 
 #### Scenario: A membership that moved after discovery forces a retry
 - **WHEN** a transaction discovers no membership for alert X and locks group G, and before its lookups under lock another transaction commits X joining an incident in group H outside the lock set and then clearing, while another member keeps that incident open
