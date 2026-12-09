@@ -62,7 +62,7 @@ A rule SHALL accept an optional integer `reopen_seconds` from 0 to 2147483647, d
 
 #### Scenario: The preview shows the window
 - **WHEN** a simulation matches three rules that set `reopen_seconds` to 0, leave it out, and set it to 3600
-- **THEN** their previews show reopen windows of 0, 300 and 3600
+- **THEN** their previews show reopen windows of 0, 300 and 3600, and the simulate CLI's text output shows reopening off, a 300-second window and a 3600-second window
 
 #### Scenario: Invalid window
 - **WHEN** a rule sets `reopen_seconds` to a negative number, a non-integer or 2147483648

@@ -108,6 +108,7 @@ Every scenario of the three spec deltas. Paths are from the repository root. Inc
 | correlation-rules → A rule sets a reopen window | Zero is kept | `correlia_server/test/unit/correlation/rules_test.dart` | `zero_is_kept` | green |
 | correlation-rules → A rule sets a reopen window | The opening rule version supplies the window | `correlia_server/test/db/incident_admission_test.dart` | `the_window_is_the_one_stored_at_open` | green |
 | correlation-rules → A rule sets a reopen window | The preview shows the window | `correlia_server/test/unit/simulator/correlation_simulation_test.dart` | `preview shows the effective reopen window` | green |
+| correlation-rules → A rule sets a reopen window | The preview shows the window | `correlia_server/test/unit/tool/simulate_cli_test.dart` | `text shows each rule's reopen window` | green |
 | correlation-rules → A rule sets a reopen window | Invalid window | `correlia_server/test/unit/correlation/rules_test.dart` | `invalid_window` | green |
 | change-feed → Append-only activity ledger | Firing then resolved writes two entries | `correlia_server/test/db/activity_ledger_test.dart` | `firing_then_resolved_writes_two_entries` | green |
 | change-feed → Append-only activity ledger | Rolled-back change leaves no entry | `correlia_server/test/db/activity_ledger_test.dart` | `rolled_back_change_leaves_no_entry` | green |
