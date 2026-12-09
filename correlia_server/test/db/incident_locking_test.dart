@@ -386,6 +386,100 @@ pg_try_advisory_xact_lock(@high) AS high''',
         expect(await h.activeIn('a2'), [low]);
       });
 
+      test('a_recovery_batch_locks_the_lower_incident_row_first', () async {
+        await h.fire('seed-2', t: 0, labels: const {'grp': 'g2'});
+        await h.fire('seed-1', t: 1, labels: const {'grp': 'g1'});
+        final [low, high] = await h.incidentIds();
+        // Clears carry no candidates: prepare finds both rows only through
+        // the alerts' memberships, and meets the higher ID first.
+        final batch = [
+          await h.clearing('seed-1', t: 2),
+          await h.clearing('seed-2', t: 3),
+        ];
+        Future<void> lockRow(
+          Session s,
+          Transaction tx,
+          int id,
+        ) => s.db.unsafeQuery(
+          'SELECT id FROM incidents WHERE id = @id FOR NO KEY UPDATE NOWAIT',
+          parameters: QueryParameters.named({'id': id}),
+          transaction: tx,
+        );
+        var lowHeld = false;
+        final (holder, writer) = await contend(
+          (capture, park) {
+            final s = builder.build();
+            return s.db.transaction((tx) async {
+              await capture(s, tx);
+              await lockRow(s, tx, high);
+              await park();
+            });
+          },
+          (enter) => h.applyAll(batch, via: builder.build(), onStart: enter),
+          statement: 'FOR NO KEY UPDATE',
+          advisory: false,
+          whileBlocked: () async {
+            final probe = builder.build();
+            try {
+              await probe.db.transaction(
+                (tx) => lockRow(probe, tx, low),
+              );
+            } on DatabaseQueryException catch (e) {
+              lowHeld = e.code == '55P03';
+            }
+          },
+        );
+        await holder;
+        await writer;
+        expect(lowHeld, isTrue);
+        expect(await h.activeIn('seed-1'), isEmpty);
+        expect(await h.activeIn('seed-2'), isEmpty);
+      });
+
+      test('apply_takes_only_the_changes_prepare_planned', () async {
+        await h.fire('x', t: 0);
+        final id = (await h.incidentIds()).single;
+        final before = await h.incident(id);
+        final activity = await count('activity');
+        final y = await h.firing('y', t: 1);
+        final z = await h.firing('z', t: 2);
+        Future<void> run(
+          Future<void> Function(IncidentWriter writer, Transaction tx) body,
+        ) => h.session.db.transaction((tx) async {
+          final writer = IncidentWriter(h.session, beforeQuery: () async {});
+          await writer.lockGroups(
+            tx,
+            await writer.groupsFor(tx, [
+              GroupDiscovery.of(y),
+              GroupDiscovery.of(z),
+            ]),
+          );
+          await body(writer, tx);
+        });
+        await expectLater(
+          run((writer, tx) => writer.apply(tx, y, now: h.now)),
+          _refused('not_prepared'),
+        );
+        await expectLater(
+          run((writer, tx) async {
+            await writer.prepare(tx, [y]);
+            await writer.apply(tx, z, now: h.now);
+          }),
+          _refused('not_prepared'),
+        );
+        await expectLater(
+          run((writer, tx) async {
+            await writer.prepare(tx, [y]);
+            await writer.prepare(tx, [z]);
+          }),
+          throwsStateError,
+        );
+        expect(await h.incident(id), before);
+        expect(await count('activity'), activity);
+        expect(await h.activeIn('y'), isEmpty);
+        expect(await h.activeIn('z'), isEmpty);
+      });
+
       test(
         're_fires_into_each_other_s_groups_link_closed_incidents_without_deadlock',
         () async {
@@ -705,7 +799,7 @@ created_at) VALUES (@a, @b, 'resolved', now())''',
           h.session.db.transaction((tx) async {
             final writer = IncidentWriter(h.session, beforeQuery: () async {});
             await writer.lockGroups(tx, {const GroupAddress('t', 'r', 'd')});
-            await writer.apply(tx, x, now: h.now);
+            await writer.prepare(tx, [x]);
           }),
           _refused('group_not_locked'),
         );

@@ -141,8 +141,8 @@ final class IncidentWriteError implements Exception {
   const IncidentWriteError(this.code, [this.incidentId]);
 
   /// One of `group_not_locked`, `lock_set_stale`, `stale_version`,
-  /// `incident_closed`, `actor_required`, `not_found`, `operator_scope` or
-  /// `wrong_transaction`.
+  /// `incident_closed`, `actor_required`, `not_found`, `operator_scope`,
+  /// `wrong_transaction` or `not_prepared`.
   final String code;
 
   /// The incident concerned, when there is one.
@@ -172,8 +172,10 @@ enum OperatorOutcome { applied, alreadyClosed }
 /// Writes incident state within the caller's transaction (ADR 0039).
 ///
 /// Use one writer per transaction: [lockGroups] takes the transaction's whole
-/// group lock set once, [prepare] locks the incident rows, then the caller
-/// applies changes in order. Every change to an incident needs its group lock.
+/// group lock set once, [prepare] locks the incident rows once, then the
+/// caller applies the prepared changes in order. Every change to an incident
+/// needs its group lock, and [apply] refuses a change [prepare] did not plan
+/// with `not_prepared`.
 ///
 /// An operator transaction acts on one incident only and applies no alert
 /// change, so its single row lock keeps the ascending row order. A writer that
@@ -196,6 +198,13 @@ final class IncidentWriter {
 
   /// Whether [lockGroups] was called, whether or not it succeeded.
   bool _lockAttempted = false;
+
+  /// Whether [prepare] was called, whether or not it succeeded.
+  bool _prepareAttempted = false;
+
+  /// The changes [prepare] locked the incident rows for, by identity; null
+  /// until it succeeds.
+  Set<AlertChange>? _planned;
 
   /// The incident of this transaction's operator actions, once one ran.
   int? _operated;
@@ -321,9 +330,15 @@ JOIN incidents i ON i.id = latest.incident_id''',
   /// ID order (`FOR NO KEY UPDATE`).
   ///
   /// This is a lock plan only; each change re-reads its view under the locks.
+  /// A second call is a programming error: it could lock a lower row after a
+  /// higher one. [apply] accepts only the changes listed here.
   Future<void> prepare(Transaction tx, List<AlertChange> changes) async {
     final locked = _requireLocks(tx);
     _beginAlertWork();
+    if (_prepareAttempted) {
+      throw StateError('prepare runs once per transaction');
+    }
+    _prepareAttempted = true;
     final ids = <int>{};
     for (final change in changes) {
       final rules = <String>[];
@@ -370,13 +385,15 @@ ORDER BY id DESC LIMIT 1)''',
       }
     }
     final ordered = ids.toList()..sort();
-    if (ordered.isEmpty) return;
-    await _query(
-      tx,
-      '''SELECT id FROM incidents WHERE id = ANY(CAST(@ids AS bigint[]))
+    if (ordered.isNotEmpty) {
+      await _query(
+        tx,
+        '''SELECT id FROM incidents WHERE id = ANY(CAST(@ids AS bigint[]))
 ORDER BY id FOR NO KEY UPDATE''',
-      {'ids': ordered},
-    );
+        {'ids': ordered},
+      );
+    }
+    _planned = Set.identity()..addAll(changes);
   }
 
   /// Applies one alert change: updates every active membership of the alert,
@@ -388,6 +405,9 @@ ORDER BY id FOR NO KEY UPDATE''',
   }) async {
     final locked = _requireLocks(tx);
     _beginAlertWork();
+    if (!(_planned?.contains(change) ?? false)) {
+      throw const IncidentWriteError('not_prepared');
+    }
     final result = IncidentChangeResult();
     final memberships = await _activeMemberships(tx, change.alertId, locked);
     switch (change) {
