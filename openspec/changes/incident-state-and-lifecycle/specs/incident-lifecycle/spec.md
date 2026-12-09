@@ -176,7 +176,11 @@ Every change to an incident's status, membership, admission or counts SHALL hold
 
 #### Scenario: A membership that moved after discovery forces a retry
 - **WHEN** a transaction discovers no membership for alert X and locks group G, and before its lookups under lock another transaction commits X joining an incident in group H outside the lock set and then clearing, while another member keeps that incident open
-- **THEN** X has no active membership, the writer reports `lock_set_stale`, the caller rolls back, and the retry, discovering H, rejoins X to that incident
+- **THEN** X has no active membership, `prepare` reports `lock_set_stale` before any incident row is locked, the caller rolls back, and the retry, discovering H, rejoins X to that incident
+
+#### Scenario: A failed lock set refuses writes
+- **WHEN** the per-statement hook fails while `lockGroups` takes the second of two group locks, and the caller keeps using the transaction
+- **THEN** an alert change and an operator close both fail with `group_not_locked`, a second `lockGroups` call is refused, and nothing changes
 
 #### Scenario: A write through another transaction fails
 - **WHEN** a writer locks a group in one transaction and is then asked to prepare, apply or close through another transaction, while the first is still open or after it committed

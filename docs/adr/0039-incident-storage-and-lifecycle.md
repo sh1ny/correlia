@@ -61,7 +61,10 @@ An incident resolves automatically when its last active member clears, and close
 plus the opening rule's reopen window (default 300 s, 0 off), with no lower bound, and only while its
 admission marker is set. The selection order for a firing alert with no active membership under a rule is:
 rejoin the open incident of the alert's latest membership under the rule; join the admitting incident if
-the cap admits it; reopen the group's latest incident within its window; open a new incident.
+the cap admits it; reopen the group's latest incident within its window; open a new incident. The cap
+limits new members only: a former member of the admitting incident, or of the resolved incident inside its
+window, rejoins or reopens it past the cap, even when its latest membership is elsewhere. A new member the
+cap refuses ends that incident's admission and opens a cap-linked successor.
 
 ### Links (C9)
 
@@ -84,7 +87,8 @@ ascending ID order. That mode never conflicts with the `FOR KEY SHARE` lock a fo
 lookup under the locks that needs a group outside the set fails with the retryable `lock_set_stale`. A
 change to an incident whose group is not locked fails with `group_not_locked`, a programming error. The
 writer remembers the transaction that took its group locks, and a write through any other transaction
-fails with `wrong_transaction` before any statement runs.
+fails with `wrong_transaction` before any statement runs. The writer accepts writes only once every group
+lock is held: if `lockGroups` fails partway, later writes fail with `group_not_locked`.
 
 The lock key (C15) is the first eight bytes, as one signed 64-bit integer, of SHA-256 over the canonical
 tuple (`correlia.group-lock.v1`, tenant, rule ID, group digest). It is used with the single-`bigint`
