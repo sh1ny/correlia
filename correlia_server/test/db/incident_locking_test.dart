@@ -609,6 +609,21 @@ created_at) VALUES (@a, @b, 'resolved', now())''',
         expect(await h.ledger(id), [(1, 'opened'), (2, 'member_joined')]);
       });
 
+      test('a_batch_fires_and_then_clears_the_same_alert', () async {
+        h.publish([incidentRule('r', count: 3)]);
+        final results = await h.applyAll([
+          await h.firing('x', t: 0),
+          await h.clearing('x', t: 1),
+        ]);
+        expect(results.first.opened, 1);
+        expect(results.last.resolved, 1);
+        final id = (await h.incidentIds()).single;
+        expect(await h.activeIn('x'), isEmpty);
+        expect((await h.membership(id, 'x'))!['active'], isFalse);
+        expect(await h.status(id), 'resolved');
+        expect(await h.ledger(id), [(1, 'opened'), (2, 'resolved')]);
+      });
+
       test('a_membership_that_moved_after_discovery_forces_a_retry', () async {
         const g = {'grp': 'g'};
         const hGroup = {'grp': 'h'};

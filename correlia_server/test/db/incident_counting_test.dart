@@ -230,6 +230,34 @@ void main() {
         expect(incident['crossed_version'], isNotNull);
       });
 
+      test('a_closed_incident_does_not_cross_on_a_host_change', () async {
+        h.publish([
+          incidentRule(
+            'r',
+            unit: 'distinct_hosts',
+            count: 2,
+            hostField: 'labels.host',
+          ),
+        ]);
+        await h.fire('a1', t: 0, labels: host('a'));
+        final id = (await h.incidentIds()).single;
+        await h.fire('a2', t: 1, labels: host('a'));
+        await h.close(id);
+        final closed = await h.incident(id);
+        final entries = await h.entries(id);
+        expect(closed['distinct_hosts'], 1);
+        expect(closed['crossed_version'], isNull);
+        final result = await h.fire('a2', t: 2, labels: host('b'));
+        expect(result.crossed, 0);
+        final after = await h.incident(id);
+        expect(after['status'], 'closed');
+        expect(after['distinct_hosts'], 2);
+        expect(after['crossed_version'], isNull);
+        expect(after['crossed_seconds'], isNull);
+        expect(after['version'], closed['version']);
+        expect(await h.entries(id), entries);
+      });
+
       test('hosts_are_distinct_by_namespace_in_an_incident', () async {
         h.publish([
           incidentRule(
