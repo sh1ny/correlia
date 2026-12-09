@@ -319,10 +319,28 @@ void main() {
           return a;
         }
 
+        /// Fires [name] at [t] and checks that [a]'s ledger gains exactly
+        /// [kinds], one version each, after its entries before the fire.
+        Future<void> fireAndExpectLedger(
+          int a,
+          String name,
+          int t,
+          List<String> kinds,
+        ) async {
+          final before = await h.ledger(a);
+          final version = (await h.incident(a))['version'] as int;
+          expect(before.last.$1, version);
+          await h.fire(name, t: t);
+          expect(await h.ledger(a), [
+            ...before,
+            for (final (i, kind) in kinds.indexed) (version + i + 1, kind),
+          ]);
+          expect((await h.incident(a))['version'], version + kinds.length);
+        }
+
         test('reopen_inside_the_window', () async {
           final a = await resolvedAt(10);
-          final result = await h.fire('y', t: 10 + 299);
-          expect(result.reopened, 1);
+          await fireAndExpectLedger(a, 'y', 10 + 299, ['reopened']);
           expect(await h.incidentIds(), [a]);
           expect(await h.status(a), 'open');
           expect(await h.activeIn('y'), [a]);
@@ -343,7 +361,7 @@ void main() {
           'an_observation_from_before_the_resolve_processed_late_reopens',
           () async {
             final a = await resolvedAt(3700);
-            await h.fire('y', t: 3700 - 3600);
+            await fireAndExpectLedger(a, 'y', 3700 - 3600, ['reopened']);
             expect(await h.incidentIds(), [a]);
             expect(await h.status(a), 'open');
             expect(await h.activeIn('y'), [a]);
@@ -370,9 +388,23 @@ void main() {
 
         test('an_observation_at_the_exact_resolve_time_reopens', () async {
           final a = await resolvedAt(10);
-          await h.fire('y', t: 10);
+          await fireAndExpectLedger(a, 'y', 10, ['reopened']);
           expect(await h.incidentIds(), [a]);
           expect(await h.status(a), 'open');
+        });
+
+        test('a_reopen_that_crosses_records_reopened_then_crossed', () async {
+          h.publish([
+            incidentRule('r', count: 2, unit: 'observations', reopen: 300),
+          ]);
+          final a = await resolvedAt(10);
+          expect((await h.incident(a))['crossed_version'], isNull);
+          await fireAndExpectLedger(a, 'y', 20, [
+            'reopened',
+            'threshold_crossed',
+          ]);
+          expect(await h.status(a), 'open');
+          expect(await h.activeIn('y'), [a]);
         });
 
         test('a_cap_refusal_inside_the_window_ends_admission', () async {

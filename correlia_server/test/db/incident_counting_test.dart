@@ -87,6 +87,26 @@ void main() {
         expect(await crossings(id), 1);
       });
 
+      test('an_edited_threshold_does_not_apply_to_an_open_incident', () async {
+        h.publish([incidentRule('r', count: 2)]);
+        await h.fire('x', t: 0);
+        final id = (await h.incidentIds()).single;
+        expect((await h.incident(id))['crossed_version'], isNull);
+        h.publish([incidentRule('r', count: 5, unit: 'observations')]);
+        final result = await h.fire('y', t: 1);
+        expect(result.joined, 1);
+        expect(result.crossed, 1);
+        expect(await h.incidentIds(), [id]);
+        final incident = await h.incident(id);
+        expect(incident['threshold_unit'], 'distinct_active_alerts');
+        expect(incident['threshold_count'], 2);
+        expect(incident['crossed_version'], incident['version']);
+        expect((await h.ledger(id)).last, (
+          incident['version'] as int,
+          'threshold_crossed',
+        ));
+      });
+
       test('threshold_of_one_crosses_at_once', () async {
         h.publish([
           incidentRule('alerts', count: 1),
