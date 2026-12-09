@@ -636,8 +636,26 @@ created_at) VALUES (@a, @b, 'resolved', now())''',
         await h.fire('x', t: 1, labels: hGroup);
         await h.clear('x', t: 2);
         expect(await h.activeIn('x'), isEmpty);
+        // H's row stays locked elsewhere until prepare returns: a prepare that
+        // locked a row before rejecting its plan would wait here and time out.
+        final rowHeld = Completer<void>();
+        final blocker = builder.build();
+        final holding = blocker.db.transaction((tx) async {
+          await blocker.db.unsafeQuery(
+            'SELECT id FROM incidents WHERE id = @id FOR NO KEY UPDATE',
+            parameters: QueryParameters.named({'id': incidentH}),
+            transaction: tx,
+          );
+          rowHeld.complete();
+          await stale.then((_) {}, onError: (Object _) {});
+        });
+        await Future.any([
+          rowHeld.future,
+          holding.then<void>((_) => throw StateError('the row was not held')),
+        ]);
         gate.complete();
         await expectLater(stale, _refused('lock_set_stale'));
+        await holding;
         expect(await h.activeIn('x'), isEmpty);
         final retry = await h.apply(x);
         expect(retry.rejoined, 1);
