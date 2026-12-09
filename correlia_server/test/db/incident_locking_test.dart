@@ -490,14 +490,18 @@ created_at) VALUES (@a, @b, 'resolved', now())''',
         final x = await h.firing('x', t: 3, labels: g);
         final gate = Completer<void>();
         final locked = Completer<void>();
-        final stale = h.applyAll(
-          [x],
-          via: builder.build(),
-          afterLock: (s, tx) async {
-            locked.complete();
-            await gate.future;
-          },
-        );
+        final other = builder.build();
+        final stale = other.db.transaction((tx) async {
+          final writer = IncidentWriter(other, beforeQuery: () async {});
+          await writer.lockGroups(
+            tx,
+            await writer.groupsFor(tx, [GroupDiscovery.of(x)]),
+          );
+          locked.complete();
+          await gate.future;
+          await writer.prepare(tx, [x]);
+          throw StateError('prepare accepted a stale lock plan');
+        });
         await Future.any([
           locked.future,
           stale.then<void>((_) => throw StateError('the writer did not park')),
@@ -512,6 +516,49 @@ created_at) VALUES (@a, @b, 'resolved', now())''',
         expect(retry.rejoined, 1);
         expect(await h.activeIn('x'), [incidentH]);
         expect((await h.incidentIds()), [incidentH]);
+      });
+
+      test('a_failed_lock_set_leaves_the_writer_refusing_writes', () async {
+        await h.fire('x', t: 0);
+        await h.fire('y', t: 1, labels: const {'grp': 'g2'});
+        final ids = await h.incidentIds();
+        final before = [for (final id in ids) await h.incident(id)];
+        final activity = await count('activity');
+        final z = await h.firing('z', t: 2);
+        var locks = 0;
+        var armed = false;
+        await h.session.db.transaction((tx) async {
+          final writer = IncidentWriter(
+            h.session,
+            beforeQuery: () async {
+              if (armed && ++locks == 2) throw StateError('deadline');
+            },
+          );
+          final groups = {
+            for (final id in ids) await writer.groupOf(tx, id),
+          };
+          armed = true;
+          await expectLater(writer.lockGroups(tx, groups), throwsStateError);
+          armed = false;
+          await expectLater(
+            writer.apply(tx, z, now: h.now),
+            _refused('group_not_locked'),
+          );
+          await expectLater(
+            writer.close(
+              tx,
+              ids.first,
+              expectedVersion: before.first['version'] as int,
+              actor: const OperatorActor('operator-a'),
+              now: h.now,
+            ),
+            _refused('group_not_locked'),
+          );
+          await expectLater(writer.lockGroups(tx, groups), throwsStateError);
+        });
+        expect([for (final id in ids) await h.incident(id)], before);
+        expect(await count('activity'), activity);
+        expect(await h.activeIn('z'), isEmpty);
       });
 
       test(

@@ -194,6 +194,9 @@ final class IncidentWriter {
   /// ones this writer can rely on.
   Transaction? _transaction;
 
+  /// Whether [lockGroups] was called, whether or not it succeeded.
+  bool _lockAttempted = false;
+
   /// The incident of this transaction's operator actions, once one ran.
   int? _operated;
 
@@ -299,17 +302,19 @@ JOIN incidents i ON i.id = latest.incident_id''',
   /// Takes every group lock of the transaction once, in ascending key order.
   ///
   /// A second call is a programming error: no group lock is taken after the
-  /// first incident row lock.
+  /// first incident row lock. The writer accepts writes only once every lock
+  /// is held; after a failed call it refuses them with `group_not_locked`.
   Future<void> lockGroups(Transaction tx, Set<GroupAddress> groups) async {
-    if (_locked != null) {
+    if (_lockAttempted) {
       throw StateError('lockGroups runs once per transaction');
     }
+    _lockAttempted = true;
     final keys = {for (final group in groups) group.lockKey}.toList()..sort();
-    _transaction = tx;
-    _locked = keys.toSet();
     for (final key in keys) {
       await _query(tx, 'SELECT pg_advisory_xact_lock(@key)', {'key': key});
     }
+    _transaction = tx;
+    _locked = keys.toSet();
   }
 
   /// Locks the existing incident rows [changes] can touch, once, in ascending
