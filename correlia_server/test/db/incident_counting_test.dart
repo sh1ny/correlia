@@ -439,6 +439,32 @@ void main() {
         expect(incident['peak_severity'], 'critical');
       });
 
+      test('severity_follows_the_full_order', () async {
+        const order = [
+          EventSeverity.unknown,
+          EventSeverity.info,
+          EventSeverity.warning,
+          EventSeverity.error,
+          EventSeverity.critical,
+        ];
+        for (final (i, severity) in order.indexed) {
+          await h.fire(severity.name, t: i, severity: severity);
+          final incident = await h.incident((await h.incidentIds()).single);
+          expect(incident['current_severity'], severity.name);
+          expect(incident['peak_severity'], severity.name);
+        }
+        final id = (await h.incidentIds()).single;
+        for (final (i, severity) in order.reversed.indexed.take(4)) {
+          await h.clear(severity.name, t: 10 + i);
+          final incident = await h.incident(id);
+          expect(
+            incident['current_severity'],
+            order[order.length - 2 - i].name,
+          );
+          expect(incident['peak_severity'], 'critical');
+        }
+      });
+
       test('severity_of_an_active_member_changes', () async {
         await h.fire('w', t: 0);
         final id = (await h.incidentIds()).single;
@@ -467,6 +493,23 @@ void main() {
         expect(await h.activeIn('y'), [a]);
         expect(await h.incidentIds(), [a]);
         expect((await h.incident(a))['max_open_seconds'], isNull);
+      });
+
+      test('an_incident_keeps_its_opening_snapshot_id', () async {
+        h.publish([incidentRule('r', cap: 60)]);
+        final opening = h.snapshotId;
+        await h.fire('x', t: 0);
+        final a = (await h.incidentIds()).single;
+        h.publish([incidentRule('r', cap: 60)]);
+        final edited = h.snapshotId;
+        expect(edited, isNot(opening));
+        await h.fire('w', t: 10);
+        expect(await h.activeIn('w'), [a]);
+        await h.fire('y', t: 600);
+        final [_, b] = await h.incidentIds();
+        expect(await h.activeIn('y'), [b]);
+        expect((await h.incident(a))['snapshot_id'], opening);
+        expect((await h.incident(b))['snapshot_id'], edited);
       });
 
       test('a_removed_rule_s_member_still_updates_its_incident', () async {

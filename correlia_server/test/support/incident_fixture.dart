@@ -78,9 +78,14 @@ final class IncidentHarness {
     );
   }
 
-  /// Replaces the published rules.
+  /// The snapshot ID of the current rules; each [publish] gets a new one.
+  String snapshotId = 'snapshot-0';
+  var _publication = 0;
+
+  /// Replaces the published rules under a new snapshot ID.
   void publish(List<Map<String, Object?>> rules) {
     document = CorrelationDocument.parse(correlationSection(rules));
+    snapshotId = 'snapshot-${++_publication}';
   }
 
   /// The wall-clock time of the next write.
@@ -131,7 +136,7 @@ VALUES ('default', @name, 'firing', 'warning', @name, 'test', now(), 0, 0, 0, 0,
       regexTest: (_, _) => throw StateError('unexpected regex'),
     ))
       if (decision case CorrelationMatch(:final rule, :final key))
-        CandidateGroup(rule, key, snapshotId: 'snapshot'),
+        CandidateGroup(rule, key, snapshotId: snapshotId),
   ];
 
   /// A firing change of alert [name].

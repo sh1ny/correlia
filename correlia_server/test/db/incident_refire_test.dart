@@ -144,6 +144,19 @@ void main() {
           expect(incident['admission_open'], isTrue);
           expect(await h.links(), [(b, a, 'closed')]);
           expect(await h.incidentIds(), [a, b]);
+          // The rejoin made A, not the closed B, X's latest membership: under
+          // B's grouping again, X's next firing still rejoins A while Y keeps
+          // it open.
+          await h.clear('x', t: 210);
+          expect(await h.status(a), 'open');
+          h.publish([
+            incidentRule('r', keys: ['alt'], cap: 60, reopen: 3600),
+          ]);
+          final again = await h.fire('x', t: 220, labels: labels);
+          expect(again.rejoined, 1);
+          expect(again.opened, 0);
+          expect(await h.activeIn('x'), [a]);
+          expect(await h.incidentIds(), [a, b]);
         },
       );
 

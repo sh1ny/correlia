@@ -245,6 +245,66 @@ ORDER BY id''',
         expect(after['status'], 'open');
         expect(after['owner_ref'], isNull);
       });
+
+      test('an_unknown_incident_is_not_found', () async {
+        await h.fire('x', t: 0);
+        final id = (await h.incidentIds()).single;
+        final missing = id + 1000;
+        await expectLater(
+          h.operate(
+            missing,
+            (writer, tx, now) => writer.acknowledge(
+              tx,
+              missing,
+              expectedVersion: 1,
+              actor: const OperatorActor('actor-a'),
+              now: now,
+            ),
+          ),
+          _refused('not_found'),
+        );
+        // A writer that holds an existing incident's group lock still
+        // refuses an unknown incident.
+        await expectLater(
+          h.operate(
+            id,
+            (writer, tx, now) => writer.acknowledge(
+              tx,
+              missing,
+              expectedVersion: 1,
+              actor: const OperatorActor('actor-a'),
+              now: now,
+            ),
+          ),
+          _refused('not_found'),
+        );
+        expect(await h.entries(id), hasLength(1));
+      });
+
+      test('an_incident_outside_the_lock_set_is_refused', () async {
+        await h.fire('x', t: 0, labels: {'grp': 'g1'});
+        await h.fire('y', t: 1, labels: {'grp': 'g2'});
+        final [a, b] = await h.incidentIds();
+        final before = await h.incident(b);
+        final entries = await h.entries(b);
+        await expectLater(
+          h.operate(
+            a,
+            (writer, tx, now) => writer.acknowledge(
+              tx,
+              b,
+              expectedVersion: before['version'] as int,
+              actor: const OperatorActor('actor-a'),
+              now: now,
+            ),
+          ),
+          _refused('group_not_locked'),
+        );
+        final after = await h.incident(b);
+        expect(after['version'], before['version']);
+        expect(after['owner_ref'], isNull);
+        expect(await h.entries(b), entries);
+      });
     },
     rollbackDatabase: RollbackDatabase.disabled,
     testGroupTagsOverride: ['db'],

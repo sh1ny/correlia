@@ -190,6 +190,13 @@ void main() {
         expect(await h.status(a), 'open');
         expect(await h.incidentIds(), [a, b]);
         expect(await h.links(), [(a, b, 'cap')]);
+        expect((await h.incident(a))['admission_end'], 'cap');
+        // A close after the cap keeps the cap as the reason admission ended.
+        await h.close(a);
+        final closed = await h.incident(a);
+        expect(closed['status'], 'closed');
+        expect(closed['admission_open'], isFalse);
+        expect(closed['admission_end'], 'cap');
       });
 
       test('a_new_alert_after_the_cap_does_not_rejoin', () async {
@@ -263,6 +270,8 @@ void main() {
           );
           expect(rows.single['n'], 1);
           expect(await h.activeIn('x'), [a]);
+          final version = (await h.incident(a))['version'] as int;
+          expect((await h.ledger(a)).last, (version, 'member_rejoined'));
         },
       );
 
