@@ -162,6 +162,10 @@ Every change to an incident's status, membership, admission or counts SHALL hold
 - **WHEN** a transaction applies only cleared changes, which reach the higher-ID incident before the lower one through the alerts' memberships, and another transaction holds the higher-ID row
 - **THEN** the transaction waits for the higher-ID row while it already holds the lower-ID row, and both alerts leave their incidents after the release
 
+#### Scenario: No incident row is locked while a group lock waits
+- **WHEN** a transaction applies changes in two groups while another transaction holds the higher group lock
+- **THEN** the first transaction waits for that group lock holding the lower group lock and no incident row lock, and both changes join their incidents after the release
+
 #### Scenario: COR-2 a join races a close
 - **WHEN** an operator closes the group's admitting incident with the version it read while another writer, on a separate connection, adds a new firing alert to the same group, in both lock orders
 - **THEN** neither call fails with anything but `stale_version`; when the close locks first, the alert opens a new incident linked to the closed one; when the join locks first, the alert stays attached, the close fails with `stale_version`, and the same close with the reloaded version succeeds
