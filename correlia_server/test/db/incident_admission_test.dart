@@ -1,6 +1,7 @@
 @Timeout(Duration(minutes: 5))
 library;
 
+import 'package:correlia_server/src/incident/incident_writer.dart';
 import 'package:test/test.dart';
 
 import '../integration/test_tools/serverpod_test_tools.dart';
@@ -465,6 +466,23 @@ void main() {
           expect(await h.activeIn('z'), [b]);
           expect(await h.status(a), 'resolved');
           expect(await h.incidentIds(), [a, b]);
+        });
+
+        test('a_newer_closed_incident_stops_an_older_reopen', () async {
+          final a = await resolvedAt(10);
+          await h.fire('y', t: 10 + 301);
+          final [_, b] = await h.incidentIds();
+          expect(await h.close(b), OperatorOutcome.applied);
+          // z falls inside A's window, but B is the group's latest incident
+          // and it is closed, so only a new incident can take z.
+          final result = await h.fire('z', t: 10 + 1);
+          expect(result.reopened, 0);
+          expect(await h.status(a), 'resolved');
+          expect(result.opened, 1);
+          expect(await h.status(b), 'closed');
+          final [_, _, c] = await h.incidentIds();
+          expect(await h.activeIn('z'), [c]);
+          expect(await h.links(), [(a, b, 'resolved'), (b, c, 'closed')]);
         });
 
         test('a_window_of_zero_never_reopens', () async {
