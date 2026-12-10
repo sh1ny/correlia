@@ -36,7 +36,7 @@ Acknowledging an `open` or `resolved` incident SHALL record the owner, the ackno
 
 ### Requirement: Operator changes carry the version they saw
 
-Acknowledge, unacknowledge and close SHALL take the incident version the operator saw. A version that is not current SHALL fail with `stale_version` and change nothing. On a `closed` incident the closed outcomes come first, whatever the version: close reports `already_closed`, and acknowledge and unacknowledge fail with `incident_closed`. Every change to an incident SHALL increase its version by one per recorded effect.
+Acknowledge, unacknowledge and close SHALL take the incident version the operator saw. A version that is not current SHALL fail with `stale_version` and change nothing. An action on an incident that does not exist SHALL fail with `not_found`. On a `closed` incident the closed outcomes come first, whatever the version: close reports `already_closed`, and acknowledge and unacknowledge fail with `incident_closed`. Every change to an incident SHALL increase its version by one per recorded effect.
 
 #### Scenario: A stale version is refused
 - **WHEN** an operator closes an incident with version 3 after a member joined and moved it to version 4
@@ -45,6 +45,10 @@ Acknowledge, unacknowledge and close SHALL take the incident version the operato
 #### Scenario: The current version is accepted
 - **WHEN** an operator acknowledges an incident with its current version
 - **THEN** the owner is set and the version increases by one
+
+#### Scenario: An unknown incident is not found
+- **WHEN** an operator acknowledges an incident ID that does not exist, either alone or in a transaction that holds another incident's group lock
+- **THEN** the action fails with `not_found` and no incident or ledger entry changes
 
 ### Requirement: Manual close keeps firing members attached (D6)
 
@@ -142,6 +146,10 @@ An incident SHALL admit new members only while it is `open` and its admission ma
 - **WHEN** an operator closes a resolved incident whose marker is set
 - **THEN** the marker is cleared and stays cleared
 
+#### Scenario: A close after the cap keeps the cap as the reason
+- **WHEN** the cap ends an incident's admission and an operator then closes it
+- **THEN** the incident is `closed`, its marker stays cleared, and the reason admission ended is still `cap`
+
 ### Requirement: Writers lock groups before incident rows
 
 Every change to an incident's status, membership, admission or counts SHALL hold the transaction-scoped lock of that incident's group. A transaction SHALL take all its group locks at once, in ascending lock-key order, before it locks any incident row, and SHALL take no group lock after that, and SHALL lock incident rows in ascending ID order. A change attempted on an incident whose group lock the writer does not hold SHALL fail without effect.
@@ -209,6 +217,10 @@ Every change to an incident's status, membership, admission or counts SHALL hold
 #### Scenario: Inputs changed after prepare apply as planned
 - **WHEN** the caller replaces a batch entry while `prepare` runs, and empties the candidate list it built a firing change from after `prepare`
 - **THEN** the replacement change fails with `not_prepared`, and the planned change joins the group's incident with the candidates it had when it was created
+
+#### Scenario: An operator action outside the lock set is refused
+- **WHEN** a transaction locks incident A's group and then acknowledges incident B of another group
+- **THEN** the action fails with `group_not_locked`, and B's version, owner and ledger are unchanged
 
 ### Requirement: An operator transaction acts on one incident
 
@@ -426,9 +438,13 @@ An incident SHALL store current severity as the highest severity among its activ
 - **WHEN** the last active member clears
 - **THEN** current severity is none and peak severity is unchanged
 
+#### Scenario: Severity follows the full order
+- **WHEN** members with severity unknown, info, warning, error and critical join in that order, and then clear from critical down to info
+- **THEN** current and peak severity rise with each join; as they clear, current severity falls through error, warning, info and unknown while peak severity stays critical
+
 ### Requirement: Incidents keep their opening rule version
 
-An incident SHALL store its rule ID, group digest, display parts, lock key and the policy of its opening rule version: threshold unit, host selector, count, cap and reopen window. Later publications SHALL NOT change them. A removed rule's open incidents SHALL keep resolving as their members clear.
+An incident SHALL store its rule ID, group digest, display parts, lock key, the configuration snapshot ID and the policy of its opening rule version: threshold unit, host selector, count, cap and reopen window. Later publications SHALL NOT change them. A removed rule's open incidents SHALL keep resolving as their members clear.
 
 #### Scenario: An edited cap does not apply to an open incident
 - **WHEN** an incident opened under an uncapped rule version and a later version caps the rule at 60 seconds
@@ -445,6 +461,10 @@ An incident SHALL store its rule ID, group digest, display parts, lock key and t
 #### Scenario: A removed rule's incident still resolves
 - **WHEN** the rule of an open incident is removed and the incident's last member clears
 - **THEN** the incident is `resolved`
+
+#### Scenario: An incident keeps its opening snapshot ID
+- **WHEN** an incident opens under one publication, a later publication of the same rule lets another alert join it, and the cap then opens a successor under the later publication
+- **THEN** the first incident keeps the first snapshot ID and the successor records the later one
 
 ### Requirement: Every visible incident change is recorded in the ledger
 
