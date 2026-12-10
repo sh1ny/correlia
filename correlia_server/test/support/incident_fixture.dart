@@ -273,14 +273,19 @@ VALUES ('default', @name, 'firing', 'warning', @name, 'test', now(), 0, 0, 0, 0,
     TxHook? afterLock,
   }) {
     final db = via ?? session;
+    final counter = operation = StatementCounter();
     return db.db.transaction((tx) async {
       await onStart?.call(db, tx);
-      final writer = IncidentWriter(db, beforeQuery: () async {});
+      final writer = IncidentWriter(db, beforeQuery: counter.hook);
       await writer.lockGroups(tx, {await writer.groupOf(tx, incidentId)});
       await afterLock?.call(db, tx);
-      return action(writer, tx, now);
+      return counter.during(() => action(writer, tx, now));
     });
   }
+
+  /// The statement count of the last [operate] call: [StatementCounter.last]
+  /// is the action's own count, null when the action never ran.
+  StatementCounter? operation;
 
   /// Closes [incidentId] with its current version, or [version].
   Future<OperatorOutcome> close(
@@ -476,5 +481,30 @@ SELECT * FROM recount
 WHERE NOT (members_ok AND hosts_ok AND host_refs_ok AND severities_ok
   AND current_ok)''');
     expect(drift, isEmpty, reason: 'stored counters differ from a recount');
+  }
+}
+
+/// Counts a writer's statements through its per-statement hook.
+final class StatementCounter {
+  int _total = 0;
+
+  /// The statements the writer ran so far.
+  int get total => _total;
+
+  /// The statements the last [during] call ran, whether it returned or
+  /// failed; null before the first call.
+  int? last;
+
+  /// The writer's `beforeQuery` hook.
+  Future<void> hook() async => _total++;
+
+  /// Runs [call] and records in [last] how many statements it ran.
+  Future<T> during<T>(Future<T> Function() call) async {
+    final before = _total;
+    try {
+      return await call();
+    } finally {
+      last = _total - before;
+    }
   }
 }

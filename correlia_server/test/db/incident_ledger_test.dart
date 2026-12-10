@@ -119,6 +119,8 @@ ORDER BY id''',
             ),
           ),
         );
+        // The refusal reads the incident row and writes nothing.
+        expect(h.operation!.last, 1);
         expect(await h.rows('SELECT count(*) AS n FROM activity'), before);
         expect(await h.ledger(id), [(1, 'opened'), (2, 'member_joined')]);
         expect(await h.status(id), 'open');

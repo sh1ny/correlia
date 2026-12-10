@@ -286,6 +286,8 @@ last_joined_nanos, join_seq + 1 FROM incident_alerts WHERE incident_id = @id''',
           );
           expect((await join).single.joined, 1);
           await expectLater(close, _refused('stale_version'));
+          // The refusal reads the incident row and writes nothing.
+          expect(h.operation!.last, 1);
           expect(await h.status(a), 'open');
           expect(await h.close(a), OperatorOutcome.applied);
           expect(await h.status(a), 'closed');
@@ -536,16 +538,12 @@ pg_try_advisory_xact_lock(@high) AS high''',
         final activity = await count('activity');
         final y = await h.firing('y', t: 1);
         final z = await h.firing('z', t: 2);
-        // Statements each refused apply ran before it failed.
-        final refusedStatements = <int>[];
-        var statements = 0;
+        final counter = StatementCounter();
+        final refusedStatements = <int?>[];
         Future<void> run(
           Future<void> Function(IncidentWriter writer, Transaction tx) body,
         ) => h.session.db.transaction((tx) async {
-          final writer = IncidentWriter(
-            h.session,
-            beforeQuery: () async => statements++,
-          );
+          final writer = IncidentWriter(h.session, beforeQuery: counter.hook);
           await writer.lockGroups(
             tx,
             await writer.groupsFor(tx, [
@@ -553,20 +551,18 @@ pg_try_advisory_xact_lock(@high) AS high''',
               GroupDiscovery.of(z),
             ]),
           );
-          await body(writer, tx);
+          try {
+            await body(writer, tx);
+          } finally {
+            refusedStatements.add(counter.last);
+          }
         });
+        // Each refused call runs no statement.
         Future<void> refusedApply(
           IncidentWriter writer,
           Transaction tx,
           AlertChange change,
-        ) async {
-          final before = statements;
-          try {
-            await writer.apply(tx, change, now: h.now);
-          } finally {
-            refusedStatements.add(statements - before);
-          }
-        }
+        ) => counter.during(() => writer.apply(tx, change, now: h.now));
 
         await expectLater(
           run((writer, tx) => refusedApply(writer, tx, y)),
@@ -579,14 +575,14 @@ pg_try_advisory_xact_lock(@high) AS high''',
           }),
           _refused('not_prepared'),
         );
-        expect(refusedStatements, [0, 0]);
         await expectLater(
           run((writer, tx) async {
             await writer.prepare(tx, [y]);
-            await writer.prepare(tx, [z]);
+            await counter.during(() => writer.prepare(tx, [z]));
           }),
           throwsStateError,
         );
+        expect(refusedStatements, [0, 0, 0]);
         expect(await h.incident(id), before);
         expect(await count('activity'), activity);
         expect(await h.activeIn('y'), isEmpty);
@@ -713,15 +709,16 @@ created_at) VALUES (@a, @b, 'resolved', now())''',
         final gate = Completer<void>();
         final locked = Completer<void>();
         final other = builder.build();
+        final counter = StatementCounter();
         final stale = other.db.transaction((tx) async {
-          final writer = IncidentWriter(other, beforeQuery: () async {});
+          final writer = IncidentWriter(other, beforeQuery: counter.hook);
           await writer.lockGroups(
             tx,
             await writer.groupsFor(tx, [GroupDiscovery.of(x)]),
           );
           locked.complete();
           await gate.future;
-          await writer.prepare(tx, [x]);
+          await counter.during(() => writer.prepare(tx, [x]));
           throw StateError('prepare accepted a stale lock plan');
         });
         await Future.any([
@@ -750,6 +747,9 @@ created_at) VALUES (@a, @b, 'resolved', now())''',
         ]);
         gate.complete();
         await expectLater(stale, _refused('lock_set_stale'));
+        // prepare ran only x's membership lookup: no candidate lookup and
+        // no row lock.
+        expect(counter.last, 1);
         await holding;
         expect(await h.activeIn('x'), isEmpty);
         final retry = await h.apply(x);
@@ -769,15 +769,16 @@ created_at) VALUES (@a, @b, 'resolved', now())''',
           final gate = Completer<void>();
           final locked = Completer<void>();
           final other = builder.build();
+          final counter = StatementCounter();
           final stale = other.db.transaction((tx) async {
-            final writer = IncidentWriter(other, beforeQuery: () async {});
+            final writer = IncidentWriter(other, beforeQuery: counter.hook);
             await writer.lockGroups(
               tx,
               await writer.groupsFor(tx, [GroupDiscovery.of(x)]),
             );
             locked.complete();
             await gate.future;
-            await writer.prepare(tx, [x]);
+            await counter.during(() => writer.prepare(tx, [x]));
             throw StateError('prepare accepted a stale lock plan');
           });
           await Future.any([
@@ -816,6 +817,9 @@ created_at) VALUES (@a, @b, 'resolved', now())''',
           ]);
           gate.complete();
           await expectLater(stale, _refused('lock_set_stale'));
+          // prepare ran only x's membership lookup: no candidate lookup and
+          // no row lock.
+          expect(counter.last, 1);
           await holding;
           expect(await h.activeIn('x'), [incidentS]);
           expect((await h.incident(incidentW))['version'], 1);
@@ -831,10 +835,12 @@ created_at) VALUES (@a, @b, 'resolved', now())''',
         final z = await h.firing('z', t: 2);
         var locks = 0;
         var armed = false;
+        final counter = StatementCounter();
         await h.session.db.transaction((tx) async {
           final writer = IncidentWriter(
             h.session,
             beforeQuery: () async {
+              await counter.hook();
               if (armed && ++locks == 2) throw StateError('deadline');
             },
           );
@@ -844,21 +850,30 @@ created_at) VALUES (@a, @b, 'resolved', now())''',
           armed = true;
           await expectLater(writer.lockGroups(tx, groups), throwsStateError);
           armed = false;
+          // Each refusal comes before its call's first statement.
           await expectLater(
-            writer.apply(tx, z, now: h.now),
+            counter.during(() => writer.apply(tx, z, now: h.now)),
             _refused('group_not_locked'),
           );
+          expect(counter.last, 0);
           await expectLater(
-            writer.close(
-              tx,
-              ids.first,
-              expectedVersion: before.first['version'] as int,
-              actor: const OperatorActor('operator-a'),
-              now: h.now,
+            counter.during(
+              () => writer.close(
+                tx,
+                ids.first,
+                expectedVersion: before.first['version'] as int,
+                actor: const OperatorActor('operator-a'),
+                now: h.now,
+              ),
             ),
             _refused('group_not_locked'),
           );
-          await expectLater(writer.lockGroups(tx, groups), throwsStateError);
+          expect(counter.last, 0);
+          await expectLater(
+            counter.during(() => writer.lockGroups(tx, groups)),
+            throwsStateError,
+          );
+          expect(counter.last, 0);
         });
         expect([for (final id in ids) await h.incident(id)], before);
         expect(await count('activity'), activity);
@@ -904,16 +919,20 @@ created_at) VALUES (@a, @b, 'resolved', now())''',
         final before = await h.incident(id);
         final activity = await count('activity');
         final y = await h.firing('y', t: 1);
-        final writer = IncidentWriter(h.session, beforeQuery: () async {});
+        final counter = StatementCounter();
+        final writer = IncidentWriter(h.session, beforeQuery: counter.hook);
+        // Each refusal comes before its call's first statement, both while
+        // the writer's transaction is open and after it commits.
         final group = await h.session.db.transaction((a) async {
           final group = await writer.groupOf(a, id);
           await writer.lockGroups(a, {group});
           await expectLater(
             builder.build().db.transaction(
-              (b) => writer.apply(b, y, now: h.now),
+              (b) => counter.during(() => writer.apply(b, y, now: h.now)),
             ),
             _refused('wrong_transaction'),
           );
+          expect(counter.last, 0);
           return group;
         });
         expect(group.lockKey, before['lock_key']);
@@ -929,9 +948,10 @@ created_at) VALUES (@a, @b, 'resolved', now())''',
           ),
         ]) {
           await expectLater(
-            h.session.db.transaction(write),
+            h.session.db.transaction((b) => counter.during(() => write(b))),
             _refused('wrong_transaction'),
           );
+          expect(counter.last, 0);
         }
         expect(await h.incident(id), before);
         expect(await count('activity'), activity);
@@ -958,44 +978,50 @@ created_at) VALUES (@a, @b, 'resolved', now())''',
           actor: const OperatorActor('operator-a'),
           now: h.now,
         );
+        final counter = StatementCounter();
         Future<void> run(
           Future<void> Function(IncidentWriter writer, Transaction tx) body,
         ) => h.session.db.transaction((tx) async {
-          final writer = IncidentWriter(h.session, beforeQuery: () async {});
+          final writer = IncidentWriter(h.session, beforeQuery: counter.hook);
           await writer.lockGroups(tx, {
             await writer.groupOf(tx, low),
             await writer.groupOf(tx, high),
           });
           await body(writer, tx);
         });
+        // Each refused call fails before its first statement.
         await expectLater(
           run((writer, tx) async {
             await act(writer, tx, high);
-            await act(writer, tx, low);
+            await counter.during(() => act(writer, tx, low));
           }),
           _refused('operator_scope'),
         );
+        expect(counter.last, 0);
         await expectLater(
           run((writer, tx) async {
             await writer.prepare(tx, [z]);
-            await act(writer, tx, low);
+            await counter.during(() => act(writer, tx, low));
           }),
           _refused('operator_scope'),
         );
+        expect(counter.last, 0);
         await expectLater(
           run((writer, tx) async {
             await act(writer, tx, low);
-            await writer.prepare(tx, [z]);
+            await counter.during(() => writer.prepare(tx, [z]));
           }),
           _refused('operator_scope'),
         );
+        expect(counter.last, 0);
         await expectLater(
           run((writer, tx) async {
             await act(writer, tx, low);
-            await writer.apply(tx, z, now: h.now);
+            await counter.during(() => writer.apply(tx, z, now: h.now));
           }),
           _refused('operator_scope'),
         );
+        expect(counter.last, 0);
         expect([
           for (final id in [low, high]) (await h.incident(id))['version'],
         ], versions);
@@ -1015,8 +1041,9 @@ created_at) VALUES (@a, @b, 'resolved', now())''',
           candidates: candidates,
         );
         final z = await h.firing('z', t: 2);
+        final counter = StatementCounter();
         final result = await h.session.db.transaction((tx) async {
-          final writer = IncidentWriter(h.session, beforeQuery: () async {});
+          final writer = IncidentWriter(h.session, beforeQuery: counter.hook);
           await writer.lockGroups(
             tx,
             await writer.groupsFor(tx, [
@@ -1030,9 +1057,11 @@ created_at) VALUES (@a, @b, 'resolved', now())''',
           await preparing;
           candidates.clear();
           await expectLater(
-            writer.apply(tx, z, now: h.now),
+            counter.during(() => writer.apply(tx, z, now: h.now)),
             _refused('not_prepared'),
           );
+          // The refusal comes before the apply's first statement.
+          expect(counter.last, 0);
           return writer.apply(tx, y, now: h.now);
         });
         expect(result.joined, 1);
@@ -1042,21 +1071,27 @@ created_at) VALUES (@a, @b, 'resolved', now())''',
 
       test('a_change_without_the_group_lock_fails', () async {
         final x = await h.firing('x', t: 0);
+        final counter = StatementCounter();
         await expectLater(
           h.session.db.transaction((tx) async {
-            final writer = IncidentWriter(h.session, beforeQuery: () async {});
+            final writer = IncidentWriter(h.session, beforeQuery: counter.hook);
             await writer.lockGroups(tx, {const GroupAddress('t', 'r', 'd')});
-            await writer.prepare(tx, [x]);
+            await counter.during(() => writer.prepare(tx, [x]));
           }),
           _refused('group_not_locked'),
         );
+        // prepare ran only x's membership lookup: no candidate lookup and no
+        // row lock.
+        expect(counter.last, 1);
         await expectLater(
           h.session.db.transaction((tx) async {
-            final writer = IncidentWriter(h.session, beforeQuery: () async {});
-            await writer.apply(tx, x, now: h.now);
+            final writer = IncidentWriter(h.session, beforeQuery: counter.hook);
+            await counter.during(() => writer.apply(tx, x, now: h.now));
           }),
           _refused('group_not_locked'),
         );
+        // Without lockGroups the refusal comes before any statement.
+        expect(counter.last, 0);
         expect(await h.incidentIds(), isEmpty);
         expect(await count('incident_alerts'), 0);
         expect(await count('activity'), 0);

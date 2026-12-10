@@ -93,18 +93,22 @@ FROM activity WHERE entity_kind = 'incident' AND entity_id = @id
         await h.close(id);
         final before = await h.incident(id);
         final entries = await h.entries(id);
+        // Each refusal reads the incident row and writes nothing.
         await expectLater(
           acknowledge(id, 'actor-b'),
           _refused('incident_closed'),
         );
+        expect(h.operation!.last, 1);
         await expectLater(
           unacknowledge(id, 'actor-b'),
           _refused('incident_closed'),
         );
+        expect(h.operation!.last, 1);
         await expectLater(
           acknowledge(id, 'actor-b', version: 1),
           _refused('incident_closed'),
         );
+        expect(h.operation!.last, 1);
         final after = await h.incident(id);
         expect(after['version'], before['version']);
         expect(after['owner_ref'], 'actor-a');
@@ -134,6 +138,8 @@ FROM activity WHERE entity_kind = 'incident' AND entity_id = @id
         expect((await h.incident(id))['version'], 4);
         final entries = await h.entries(id);
         await expectLater(h.close(id, version: 3), _refused('stale_version'));
+        // The refusal reads the incident row and writes nothing.
+        expect(h.operation!.last, 1);
         expect(await h.entries(id), entries);
         final incident = await h.incident(id);
         expect(incident['status'], 'open');
@@ -236,9 +242,13 @@ ORDER BY id''',
         await h.fire('x', t: 0);
         final id = (await h.incidentIds()).single;
         final before = await h.incident(id);
+        // Each refusal comes before the action's first statement.
         await expectLater(acknowledge(id, ''), _refused('actor_required'));
+        expect(h.operation!.last, 0);
         await expectLater(unacknowledge(id, ''), _refused('actor_required'));
+        expect(h.operation!.last, 0);
         await expectLater(h.close(id, actor: ''), _refused('actor_required'));
+        expect(h.operation!.last, 0);
         expect(await h.ledger(id), [(1, 'opened')]);
         final after = await h.incident(id);
         expect(after['version'], before['version']);
@@ -263,6 +273,10 @@ ORDER BY id''',
           ),
           _refused('not_found'),
         );
+        // The group lookup finds no row; no lock is taken and the action
+        // never runs.
+        expect(h.operation!.total, 1);
+        expect(h.operation!.last, isNull);
         // A writer that holds an existing incident's group lock still
         // refuses an unknown incident.
         await expectLater(
@@ -278,6 +292,7 @@ ORDER BY id''',
           ),
           _refused('not_found'),
         );
+        expect(h.operation!.last, 1);
         expect(await h.entries(id), hasLength(1));
       });
 
@@ -300,6 +315,8 @@ ORDER BY id''',
           ),
           _refused('group_not_locked'),
         );
+        // The refusal reads B's row and writes nothing.
+        expect(h.operation!.last, 1);
         final after = await h.incident(b);
         expect(after['version'], before['version']);
         expect(after['owner_ref'], isNull);
