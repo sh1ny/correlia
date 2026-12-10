@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:correlia_server/event.dart';
 import 'package:correlia_server/src/correlation/correlation_document.dart';
 import 'package:correlia_server/src/correlation/correlation_evaluation.dart';
+import 'package:correlia_server/src/ingest/bootstrap.dart';
 import 'package:test/test.dart';
 import 'package:yaml/yaml.dart';
 
@@ -33,6 +34,74 @@ Future<CorrelationMatch> _match(
         as CorrelationMatch;
 
 void main() {
+  group('reopen window', () {
+    IngestBootstrap publish(Object? reopen) => IngestBootstrap.parse(
+      {
+        'format_version': 2,
+        'revision': 1,
+        'sources': <Object?>[],
+        'outputs': <Object?>[],
+        'correlation': correlationSection([
+          correlationRule('r', _host, reopen: reopen),
+        ]),
+      },
+      <String, Object?>{},
+      runMode: 'test',
+    );
+
+    // The snapshot ID of this configuration before `reopen_seconds` existed.
+    const beforeTheField =
+        'ecd0d962e87cbe3a1efe5dedb85ff5ce59756feee3942456849d4924f3b5ad30';
+
+    test('default_and_explicit_default_canonicalize', () {
+      final omitted = publish(null);
+      final explicit = publish(300);
+      expect(explicit.publicJson, omitted.publicJson);
+      expect(omitted.snapshotId, beforeTheField);
+      expect(explicit.snapshotId, beforeTheField);
+      expect(omitted.publicJson, isNot(contains('reopen_seconds')));
+      final rule = CorrelationDocument.parse(
+        correlationSection([correlationRule('r', _host)]),
+      ).rules.single;
+      expect(rule.reopenSeconds, 300);
+    });
+
+    test('zero_is_kept', () {
+      final zero = publish(0);
+      expect(zero.publicJson, contains('"reopen_seconds":0'));
+      expect(zero.snapshotId, isNot(beforeTheField));
+      final doc = CorrelationDocument.parse(
+        correlationSection([correlationRule('r', _host, reopen: 0)]),
+      );
+      expect(doc.rules.single.reopenSeconds, 0);
+      final stored = CorrelationDocument.parse(
+        jsonDecode(jsonEncode(doc.snapshotJson)),
+        fromSnapshot: true,
+      );
+      expect(stored.rules.single.reopenSeconds, 0);
+    });
+
+    test('invalid_window', () {
+      for (final bad in <Object?>[-1, 1.5, '300', 2147483648]) {
+        expect(
+          () => CorrelationDocument.parse(
+            correlationSection([correlationRule('r', _host, reopen: bad)]),
+          ),
+          throwsA(
+            isA<CorrelationDocumentError>()
+                .having(
+                  (e) => e.field,
+                  'field',
+                  'correlation.rules[0].reopen_seconds',
+                )
+                .having((e) => e.code, 'code', 'integer_range'),
+          ),
+          reason: '$bad',
+        );
+      }
+    });
+  });
+
   test('section size limit applies to the canonical snapshot too', () {
     Map<String, Object?> section(int leaves) => correlationSection([
       for (var index = 0; index < 31; index++)

@@ -123,6 +123,7 @@ List<SchemaStep> get schemaSteps => [
     _retainedStorageVersion,
     File('schema/0022_retained_storage.sql').readAsStringSync(),
   ),
+  SchemaStep(23, File('schema/0023_incidents.sql').readAsStringSync()),
 ];
 
 /// Installs the publisher-version trigger and backfill boundaries in one

@@ -688,7 +688,22 @@ counts active namespace/host pairs and contributes nothing for a missing host. I
 `host_field` is `identity_fields.host`. `observations` counts distinct applied firing event IDs
 for one incident. `max_open_seconds`, when set, limits admission of new members by observed time.
 The cap does not move or end an active member. If omitted, the rule has no cap or quiet period.
-Correlation rules in this release can be previewed; they do not create or change incidents.
+`reopen_seconds` (0 to 2147483647, default 300) bounds which matching alerts can reopen an
+automatically resolved incident: those observed before the resolve time plus this many seconds,
+including one observed before the resolve and processed after it. Inside the window, the opening
+rule version's cap can still refuse a new member, which then opens a cap-linked successor.
+Set it to 0 to turn reopening off. An incident keeps the window of the rule version that opened it.
+The window is checked last. A firing alert first rejoins the open incident of its latest membership
+under the rule, then joins the group's admitting incident if the cap admits it. Only when neither
+applies can it reopen, and only the group's latest incident, and only if that incident resolved
+automatically with its admission still open. An alert inside an older incident's window therefore
+joins a newer admitting incident instead, and an incident whose admission ended (cap or close)
+never reopens.
+The cap limits new members only. An alert that was once a member of the admitting incident, or of
+the resolved incident inside its window, rejoins or reopens it past the cap, even when its latest
+membership is in another incident; it never starts a cap-linked successor there.
+Correlation rules in this release can be previewed; the ingestion pipeline does not yet create
+or change incidents.
 
 A section can hold up to 32 rules with at most eight group fields per rule. Priority is a
 signed 32-bit integer. Threshold counts and cap seconds are positive signed 32-bit integers.
@@ -702,8 +717,10 @@ reordering `same_labels.keys` alone does not change the snapshot. Pending work k
 Upgrade offline. Pause admission, drain pending inbox work and the outbox, then stop every older
 process and its supervisor before starting the new release. Schema step 20 raises the publisher
 protocol to 4, so older binaries cannot publish a revision that drops correlation rules.
-Do not downgrade a binary against a database that has applied step 20. Restore prior rules with
-the current release instead.
+Do not downgrade a binary against a database that has applied step 20. Schema step 23 raises the
+publisher protocol to 5, so a version-4 binary cannot publish a revision that drops
+`reopen_seconds`. Do not run or downgrade to a version-4 binary against a database that has applied
+step 23. Restore prior rules with the current release instead.
 
 ### Simulate rules against an event
 

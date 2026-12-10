@@ -162,6 +162,7 @@ void main() {
                 conditions: [],
                 thresholdCount: 3,
                 thresholdUnit: 'observations',
+                reopenSeconds: 300,
                 groupDigest: 'example-digest',
                 parts: [
                   rpc.CorrelationGroupPartPreview(
@@ -195,6 +196,42 @@ void main() {
         expect(json['correlation'], containsPair('source', 'draft'));
       }
     }
+  });
+
+  test('text shows each rule\'s reopen window', () async {
+    rpc.CorrelationRulePreview rule(String id, int reopen) =>
+        rpc.CorrelationRulePreview(
+          ruleId: id,
+          priority: 1,
+          outcome: 'matched',
+          conditions: [],
+          thresholdCount: 3,
+          thresholdUnit: 'observations',
+          reopenSeconds: reopen,
+          parts: [],
+        );
+    final h = _Harness(
+      _result(
+        correlation: rpc.CorrelationPreview(
+          source: 'active',
+          note: 'No incident state is read.',
+          rules: [rule('off', 0), rule('default', 300), rule('long', 3600)],
+        ),
+      ),
+    );
+    expect(await h.run(['--event-id', _id, '--observed-at', 'T']), 0);
+    final lines = h.out.toString().split('\n');
+    expect(
+      [
+        for (final line in lines)
+          if (line.contains('reopen')) line.trim(),
+      ],
+      [
+        'reopen: off',
+        'reopen window: 300s after an automatic resolve',
+        'reopen window: 3600s after an automatic resolve',
+      ],
+    );
   });
 
   test('rejects oversized correlation draft before RPC', () async {

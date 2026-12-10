@@ -117,6 +117,36 @@ void main() {
         expect(await countRows(session, 'alerts'), 1);
       });
 
+      test('the_sweep_keeps_an_alert_referenced_by_incident_alerts', () async {
+        // A member alert always has ledger activity, so the activity guard
+        // keeps it; this pins that the sweep never deletes a member alert.
+        await mark(1, fence.subtract(const Duration(seconds: 1)));
+        await session.db.unsafeExecute('''
+WITH incident AS (
+  INSERT INTO incidents (tenant, rule_id, group_digest, lock_key,
+    display_parts, status, admission_open, opened_seconds, opened_nanos,
+    snapshot_id, threshold_unit, threshold_count, reopen_seconds, version,
+    created_at, updated_at)
+  VALUES ('default', 'r', 'digest', 1, '[]', 'resolved', true, 0, 0, 's',
+    'distinct_active_alerts', 1, 300, 1, now(), now())
+  RETURNING id
+), member AS (
+  INSERT INTO incident_alerts (incident_id, alert_id, rule_id, active,
+    severity, first_joined_seconds, first_joined_nanos, last_joined_seconds,
+    last_joined_nanos, left_seconds, left_nanos, join_seq)
+  SELECT incident.id, alerts.id, 'r', false, 'warning', 0, 0, 0, 0, 1, 0,
+    nextval('incident_join_seq')
+  FROM incident, alerts
+  RETURNING alert_id
+)
+INSERT INTO activity (occurred_at, entity_kind, entity_id, entity_version,
+  change_kind, actor_kind)
+SELECT now(), 'alert', alert_id, 1, 'created', 'pipeline' FROM member''');
+        expect(await sweep(), 0);
+        expect(await countRows(session, 'alerts'), 1);
+        expect(await countRows(session, 'incident_alerts'), 1);
+      });
+
       test('ordinary_resolution_keeps_fence', () async {
         await mark(1, fence.subtract(const Duration(days: 1)), silent: false);
         expect(await sweep(), 0);

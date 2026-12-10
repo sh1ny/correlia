@@ -16,3 +16,4 @@ fields:
   thresholdHost: CorrelationGroupPartPreview?
   thresholdNote: String?
   maxOpenSeconds: int?
+  reopenSeconds: int

@@ -567,6 +567,7 @@ CorrelationRulePreview _previewRule(
         ? 'Missing threshold host field; no host contribution.'
         : null,
     maxOpenSeconds: rule.maxOpenSeconds,
+    reopenSeconds: rule.reopenSeconds,
   );
 }
 

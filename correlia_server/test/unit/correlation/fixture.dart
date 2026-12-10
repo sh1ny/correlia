@@ -12,6 +12,7 @@ CanonicalEvent correlationEvent({
   Map<String, IdentityComponent>? identity,
   Map<String, String> labels = const {},
   EventStatus status = EventStatus.firing,
+  EventSeverity severity = EventSeverity.warning,
   EventTimestamp? observedAt,
 }) => CanonicalEvent.create(
   source: SourceContext(
@@ -21,7 +22,7 @@ CanonicalEvent correlationEvent({
   ),
   kind: EventKind.state,
   status: status,
-  severity: EventSeverity.warning,
+  severity: severity,
   summary: 'Example alert',
   identityFields:
       identity ??
@@ -53,6 +54,7 @@ Map<String, Object?> correlationRule(
   Map<String, Object?>? when,
   Map<String, Object?> threshold = const {'count': 3},
   Object? cap,
+  Object? reopen,
 }) => {
   'id': id,
   'when': when ?? {'field': 'summary', 'op': 'exists'},
@@ -60,4 +62,5 @@ Map<String, Object?> correlationRule(
   'priority': ?priority,
   'threshold': threshold,
   'max_open_seconds': ?cap,
+  'reopen_seconds': ?reopen,
 };

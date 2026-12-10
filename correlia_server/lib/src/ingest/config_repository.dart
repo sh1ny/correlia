@@ -11,7 +11,7 @@ import 'matcher_content_digest.dart';
 import 'secret_reuse.dart';
 
 /// The current configuration publisher protocol version.
-const configurationPublisherVersion = 4;
+const configurationPublisherVersion = 5;
 
 /// A rejected activation containing only public snapshot identities and revisions.
 final class SnapshotActivationError implements Exception {

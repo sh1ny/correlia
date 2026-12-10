@@ -201,6 +201,10 @@ run in every role unless they are switched off:
     counts to prove a child is empty before dropping it without a payload heap scan.
   - `pipeline_legacy_delivery_terminal`: terminal times for outbox intents that were already dead or
     delivered at cutover. The upgrade records those times without rewriting the payload tuples.
+  - `incidents`, `incident_alerts`, `incident_hosts`, `incident_links`: schema step 0023 creates the
+    incident tables, which keep one schema owner. `incidents` and `incident_alerts` need partial unique
+    indexes with a `WHERE` clause (one open, admitting incident per group; one active membership per alert
+    and rule), which models cannot declare; the other two use ordinary primary keys. `incident_alerts` references the managed `alerts` table by foreign key (ADR 0039).
 
   `alerts` is a Serverpod-managed table with a unique tenant/fingerprint index.
 
@@ -298,6 +302,7 @@ Accepted ADRs only.
 | [0036](../docs/adr/0036-query-matcher-and-leased-processing.md) | Prometheus and Thanos instant matcher queries, active targets in the simulator, keyed bearer reuse and leased evaluation outside the processing transaction | none (extends 0032–0034) |
 | [0037](../docs/adr/0037-correlation-rules-and-admission-caps.md) | Structured rule-group keys, opening policy, and an optional age cap on admitting new members | 0017 open-incident uniqueness and lookup only; the state and lock protocol remain in force |
 | [0038](../docs/adr/0038-shared-retained-storage-budget.md) | Shared retained payload ceiling, pending completion allowance, projected database usage and stopped-writer seed | none (refines 0016 and 0035) |
+| [0039](../docs/adr/0039-incident-storage-and-lifecycle.md) | SQL-owned incident tables, counters and a crossing latch, the reopen window, automatic links, the transaction-wide group lock set and the lock split with the pipeline | 0017 `threshold_contributions`, `incident_transitions` and `FOR UPDATE` on incident rows; extends 0037 observation counting |
 
 ### Superseded ADRs
 

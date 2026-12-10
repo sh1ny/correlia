@@ -34,6 +34,7 @@ abstract class CorrelationRulePreview
     this.thresholdHost,
     this.thresholdNote,
     this.maxOpenSeconds,
+    required this.reopenSeconds,
   });
 
   factory CorrelationRulePreview({
@@ -53,6 +54,7 @@ abstract class CorrelationRulePreview
     _i56gwpgu.CorrelationGroupPartPreview? thresholdHost,
     String? thresholdNote,
     int? maxOpenSeconds,
+    required int reopenSeconds,
   }) = _CorrelationRulePreviewImpl;
 
   factory CorrelationRulePreview.fromJson(
@@ -87,6 +89,7 @@ abstract class CorrelationRulePreview
                 ),
       thresholdNote: jsonSerialization['thresholdNote'] as String?,
       maxOpenSeconds: jsonSerialization['maxOpenSeconds'] as int?,
+      reopenSeconds: jsonSerialization['reopenSeconds'] as int,
     );
   }
 
@@ -122,6 +125,8 @@ abstract class CorrelationRulePreview
 
   int? maxOpenSeconds;
 
+  int reopenSeconds;
+
   /// Returns a shallow copy of this [CorrelationRulePreview]
   /// with some or all fields replaced by the given arguments.
   @_is.useResult
@@ -143,6 +148,7 @@ abstract class CorrelationRulePreview
         const _UndefinedCorrelationRulePreview$thresholdHost(),
     String? thresholdNote,
     int? maxOpenSeconds,
+    int? reopenSeconds,
   });
   @override
   Map<String, dynamic> toJson() {
@@ -165,6 +171,7 @@ abstract class CorrelationRulePreview
       if (thresholdHost != null) 'thresholdHost': thresholdHost?.toJson(),
       if (thresholdNote != null) 'thresholdNote': thresholdNote,
       if (maxOpenSeconds != null) 'maxOpenSeconds': maxOpenSeconds,
+      'reopenSeconds': reopenSeconds,
     };
   }
 
@@ -192,6 +199,7 @@ abstract class CorrelationRulePreview
         'thresholdHost': thresholdHost?.toJsonForProtocol(),
       if (thresholdNote != null) 'thresholdNote': thresholdNote,
       if (maxOpenSeconds != null) 'maxOpenSeconds': maxOpenSeconds,
+      'reopenSeconds': reopenSeconds,
     };
   }
 
@@ -227,6 +235,7 @@ class _CorrelationRulePreviewImpl extends CorrelationRulePreview {
     _i56gwpgu.CorrelationGroupPartPreview? thresholdHost,
     String? thresholdNote,
     int? maxOpenSeconds,
+    required int reopenSeconds,
   }) : super._(
          ruleId: ruleId,
          priority: priority,
@@ -244,6 +253,7 @@ class _CorrelationRulePreviewImpl extends CorrelationRulePreview {
          thresholdHost: thresholdHost,
          thresholdNote: thresholdNote,
          maxOpenSeconds: maxOpenSeconds,
+         reopenSeconds: reopenSeconds,
        );
 
   /// Returns a shallow copy of this [CorrelationRulePreview]
@@ -268,6 +278,7 @@ class _CorrelationRulePreviewImpl extends CorrelationRulePreview {
         const _UndefinedCorrelationRulePreview$thresholdHost(),
     Object? thresholdNote = _Undefined,
     Object? maxOpenSeconds = _Undefined,
+    int? reopenSeconds,
   }) {
     return CorrelationRulePreview(
       ruleId: ruleId ?? this.ruleId,
@@ -301,6 +312,7 @@ class _CorrelationRulePreviewImpl extends CorrelationRulePreview {
       maxOpenSeconds: maxOpenSeconds is int?
           ? maxOpenSeconds
           : this.maxOpenSeconds,
+      reopenSeconds: reopenSeconds ?? this.reopenSeconds,
     );
   }
 }

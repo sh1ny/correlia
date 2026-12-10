@@ -1,6 +1,8 @@
 @Timeout(Duration(minutes: 5))
 library;
 
+import 'dart:convert';
+
 import 'package:correlia_server/src/correlation/correlation_document.dart';
 import 'package:correlia_server/src/ingest/bootstrap.dart';
 import 'package:correlia_server/src/ingest/config_repository.dart';
@@ -279,6 +281,11 @@ void main() {
             [valid, correlationRule('bad', _labels, cap: 0)],
             'correlation.rules[1].max_open_seconds',
           ),
+          for (final window in <Object?>[-1, 1.5, '300', 2147483648])
+            (
+              [valid, correlationRule('bad', _labels, reopen: window)],
+              'correlation.rules[1].reopen_seconds',
+            ),
         ]) {
           await expectLater(
             publish(
@@ -332,6 +339,173 @@ void main() {
         expect(
           (await repository.activeSnapshot())?['snapshotId'],
           active.snapshotId,
+        );
+      });
+
+      Future<void> publishAs(
+        String version,
+        Object? correlation,
+      ) => session.db.transaction((tx) async {
+        await session.db.unsafeQuery(
+          'SELECT pg_advisory_xact_lock(1129271884)',
+          transaction: tx,
+        );
+        await session.db.unsafeSimpleExecute(
+          "SET LOCAL correlia.publisher_version = '$version'",
+          transaction: tx,
+        );
+        final json = jsonEncode({
+          ..._config(2, correlation: correlation),
+        });
+        await session.db.unsafeExecute(
+          '''INSERT INTO ingest_config_snapshot ("snapshotId",revision,"publicJson")
+                  VALUES ('publisher-$version',2,@json)''',
+          parameters: QueryParameters.named({'json': json}),
+          transaction: tx,
+        );
+        await session.db.unsafeExecute(
+          '''UPDATE ingest_active_config SET "snapshotId"='publisher-$version'
+                  WHERE singleton=1''',
+          transaction: tx,
+        );
+      });
+
+      Future<int> activeReopenSeconds() async {
+        final active = await repository.activeSnapshot();
+        final snapshot = await repository.snapshot(
+          active!['snapshotId']! as String,
+        );
+        return CorrelationDocument.parse(
+          snapshot['correlation'],
+          fromSnapshot: true,
+        ).rules.single.reopenSeconds;
+      }
+
+      test('the_previous_publisher_cannot_erase_a_reopen_window', () async {
+        final active = await publish(
+          _config(
+            1,
+            correlation: correlationSection([
+              correlationRule('r', _labels, reopen: 0),
+            ]),
+            expected: (id: null),
+          ),
+        );
+        // The older file omits the field; a version-4 publisher would read the
+        // rule with the default window.
+        await expectLater(
+          publishAs('4', _rules()),
+          throwsA(
+            isA<DatabaseQueryException>()
+                .having((e) => e.code, 'SQLSTATE', '55000')
+                .having(
+                  (e) => e.message,
+                  'message',
+                  'outdated configuration publisher',
+                ),
+          ),
+        );
+        expect(
+          (await repository.activeSnapshot())?['snapshotId'],
+          active.snapshotId,
+        );
+        expect(await activeReopenSeconds(), 0);
+      });
+
+      test('a_published_default_window_keeps_the_snapshot_id', () async {
+        Future<String> publishFresh(Object? reopen) async {
+          await clearPipelineTables(session);
+          final published = await publish(
+            _config(
+              1,
+              correlation: correlationSection([
+                correlationRule('r', _labels, reopen: reopen),
+              ]),
+              expected: (id: null),
+            ),
+          );
+          expect(
+            (await repository.activeSnapshot())?['snapshotId'],
+            published.snapshotId,
+          );
+          return published.snapshotId;
+        }
+
+        final omitted = await publishFresh(null);
+        final stored = await repository.snapshot(omitted);
+        expect(jsonEncode(stored['correlation']), isNot(contains('reopen')));
+        expect(await activeReopenSeconds(), 300);
+        final explicit = await publishFresh(300);
+        expect(explicit, omitted);
+        expect(
+          (await repository.snapshot(explicit))['correlation'],
+          stored['correlation'],
+        );
+      });
+
+      test('a_published_zero_window_is_kept', () async {
+        final zero = await publish(
+          _config(
+            1,
+            correlation: correlationSection([
+              correlationRule('r', _labels, reopen: 0),
+            ]),
+            expected: (id: null),
+          ),
+        );
+        final stored = await repository.snapshot(zero.snapshotId);
+        expect(
+          jsonEncode(stored['correlation']),
+          contains('"reopen_seconds":0'),
+        );
+        expect(await activeReopenSeconds(), 0);
+        await clearPipelineTables(session);
+        final standard = await publish(
+          _config(
+            1,
+            correlation: correlationSection([correlationRule('r', _labels)]),
+            expected: (id: null),
+          ),
+        );
+        expect(standard.snapshotId, isNot(zero.snapshotId));
+      });
+
+      test('the_current_publisher_changes_the_configuration', () async {
+        expect(configurationPublisherVersion, 5);
+        final first = await publish(
+          _config(1, correlation: _rules(), expected: (id: null)),
+        );
+        await pipeline.seed(session, [
+          payload.alert(startsAt: pipeline.now.toIso8601String()),
+        ], observed: pipeline.now);
+        expect(
+          await PipelineRepository(
+            session,
+            elapsedForTest: () => Duration.zero,
+          ).pinOne(),
+          isTrue,
+        );
+        final second = await publish(
+          _config(
+            2,
+            correlation: correlationSection([
+              correlationRule('r', _labels, reopen: 60),
+            ]),
+            expected: (id: first.snapshotId),
+          ),
+        );
+        final pins = await session.db.unsafeQuery(
+          'SELECT config_snapshot_id FROM raw_inbox',
+        );
+        expect(pins.single[0], first.snapshotId);
+        expect(
+          (await repository.activeSnapshot())?['snapshotId'],
+          second.snapshotId,
+        );
+        expect(await activeReopenSeconds(), 60);
+        expect(
+          (await repository.snapshot(first.snapshotId))['revision'],
+          1,
         );
       });
 

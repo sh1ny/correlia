@@ -383,6 +383,11 @@ void _writeCorrelation(_EscapingSink out, CorrelationPreview preview) {
     if (rule.maxOpenSeconds case final seconds?) {
       out.writeln('  new-member cap: ${seconds}s from opening');
     }
+    out.writeln(switch (rule.reopenSeconds) {
+      0 => '  reopen: off',
+      final seconds =>
+        '  reopen window: ${seconds}s after an automatic resolve',
+    });
   }
   out.writeln('correlation note: ${preview.note}');
 }
