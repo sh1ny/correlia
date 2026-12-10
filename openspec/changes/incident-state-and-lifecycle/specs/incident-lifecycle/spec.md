@@ -346,6 +346,10 @@ At the reopen step of the selection order, the group's latest incident, if resol
 - **WHEN** an uncapped incident A resolves at T with a 300-second window, an alert observed at T+301 opens B, and a distinct alert observed at T+1 is processed while B admits
 - **THEN** the late alert joins B and A stays `resolved`
 
+#### Scenario: A newer closed incident stops an older reopen
+- **WHEN** an uncapped incident A resolves at T with a 300-second window, an alert observed at T+301 opens B, an operator closes B, and a distinct alert observed at T+1 is then processed
+- **THEN** the late alert opens a new incident C linked from B with reason `closed`, and A stays `resolved` although the alert falls inside A's window
+
 #### Scenario: A window of zero never reopens
 - **WHEN** the rule's window is 0 and a member fires again one nanosecond after the resolve, or one observed before the resolve is processed after it
 - **THEN** a new linked incident opens in each case
