@@ -372,7 +372,7 @@ When a member alert clears, every active membership of that alert SHALL become i
 
 ### Requirement: Threshold crossing is a one-time latch
 
-An incident SHALL start below threshold and count with its opening rule version's policy. Observations SHALL count only while it is `open`, continuing after a reopen. Only an `open` incident SHALL cross. The first time the count reaches the threshold it SHALL be marked crossed, once, and stay crossed. A cap SHALL NOT reset the count. Default incident lists and notifications SHALL exclude incidents that have not crossed.
+An incident SHALL start below threshold and count with its opening rule version's policy. Observations SHALL count only while it is `open`, continuing after a reopen. Only an `open` incident SHALL cross: the first time the count reaches the threshold it SHALL be marked crossed, once, and stay crossed. A cap SHALL NOT reset the count. Incidents below threshold SHALL stay stored; the default incident list (change 5) and notifications (M6) SHALL exclude them by this latch.
 
 #### Scenario: Threshold of three distinct active alerts
 - **WHEN** a rule with a threshold of three distinct active alerts receives three distinct alerts into one incident
@@ -427,8 +427,8 @@ For a distinct-host threshold, each applied firing observation of an active memb
 - **THEN** the incident opens, its stored selector is the reversibly encoded form, and only the NUL label's values count as hosts
 
 #### Scenario: An edited selector applies only to new incidents
-- **WHEN** incident A opened under a rule version selecting the host from `labels.instance`, a later version selects it from `identity_fields.host`, and two observations of the same group arrive, one joining A and one opening a successor after A's cap
-- **THEN** the member joining A contributes its `labels.instance` value and the successor's member contributes its `identity_fields.host` value
+- **WHEN** incident A opened under a rule version selecting the host from `labels.instance`, a later version selects it from `identity_fields.host`, two observations of the same group arrive, one joining A and one opening a successor after A's cap, and then a member of A from before the edit repeats with new values in both fields
+- **THEN** the member joining A contributes its `labels.instance` value, the successor's member contributes its `identity_fields.host` value, and the repeating member's contribution moves to its new `labels.instance` value
 
 ### Requirement: Current and peak severity
 

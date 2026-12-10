@@ -46,7 +46,7 @@ The database SHALL reject configuration publications below publisher version 5, 
 
 ### Requirement: A rule sets a reopen window
 
-A rule SHALL accept an optional integer `reopen_seconds` from 0 to 2147483647, default 300. An alert observed before an automatic resolve's time plus this many seconds can reopen the incident, with no lower bound, unless a rejoin or an admitting incident takes it first; 0 turns reopening off. Canonical content SHALL omit it at 300, so configurations that never set it keep their snapshot IDs. The incident's opening rule version SHALL supply the window.
+A rule SHALL accept an optional integer `reopen_seconds` from 0 to 2147483647, default 300; 0 turns reopening off. At the incident-lifecycle selection order's reopen step, after rejoin and admitting, only the group's latest incident can reopen, for an alert observed before its automatic resolve plus this window, with no lower bound. Canonical content SHALL omit it at 300, so configurations that never set it keep their snapshot IDs. The incident's opening rule version SHALL supply the window.
 
 #### Scenario: Default and explicit default canonicalize
 - **WHEN** two otherwise equal configurations differ only in leaving `reopen_seconds` out and setting it to 300
