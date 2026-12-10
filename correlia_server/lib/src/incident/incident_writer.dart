@@ -230,7 +230,7 @@ final class IncidentWriter {
   /// The group lock keys this writer holds.
   Set<int> get lockedKeys => Set.unmodifiable(_locked ?? const <int>{});
 
-  Future<List<Map<String, dynamic>>> _query(
+  Future<List<Map<String, Object?>>> _query(
     Transaction tx,
     String sql, [
     Map<String, Object?> parameters = const {},
@@ -242,7 +242,9 @@ final class IncidentWriter {
       transaction: tx,
       timeoutInSeconds: 5,
     );
-    return [for (final row in result) row.toColumnMap()];
+    return [
+      for (final row in result) Map<String, Object?>.of(row.toColumnMap()),
+    ];
   }
 
   /// The groups a transaction for [alerts] must lock: candidate groups, the
@@ -1156,7 +1158,7 @@ final class _Membership {
 }
 
 final class _Incident {
-  _Incident._(this.row, this.threshold)
+  _Incident._(Map<String, Object?> row, this.threshold)
     : id = row['id'] as int,
       ruleId = row['rule_id'] as String,
       lockKey = row['lock_key'] as int,
@@ -1166,9 +1168,24 @@ final class _Incident {
       observationCount = row['observation_count'] as int,
       crossed = row['crossed_version'] != null,
       version = row['version'] as int,
-      peak = _optionalSeverity(row['peak_severity'] as String?);
+      peak = _optionalSeverity(row['peak_severity'] as String?),
+      admissionOpen = row['admission_open'] as bool,
+      admissionEnd = AdmissionEnd.parse(row['admission_end'] as String?),
+      openedAt = EventTimestamp.fromParts(
+        row['opened_seconds'] as int,
+        row['opened_nanos'] as int,
+      ),
+      resolvedAt = row['resolved_seconds'] == null
+          ? null
+          : EventTimestamp.fromParts(
+              row['resolved_seconds'] as int,
+              row['resolved_nanos'] as int,
+            ),
+      maxOpenSeconds = row['max_open_seconds'] as int?,
+      reopenSeconds = row['reopen_seconds'] as int;
 
-  factory _Incident.fromRow(Map<String, dynamic> row) => _Incident._(
+  /// Decodes an `incidents` row; the row itself is not kept.
+  factory _Incident.fromRow(Map<String, Object?> row) => _Incident._(
     row,
     CorrelationThreshold(
       row['threshold_count'] as int,
@@ -1182,7 +1199,6 @@ final class _Incident {
     ),
   );
 
-  final Map<String, dynamic> row;
   final int id;
   final String ruleId;
   final int lockKey;
@@ -1193,27 +1209,25 @@ final class _Incident {
   final bool crossed;
   final int version;
   final EventSeverity? peak;
+  final bool admissionOpen;
+  final AdmissionEnd? admissionEnd;
+  final EventTimestamp openedAt;
+  final EventTimestamp? resolvedAt;
+  final int? maxOpenSeconds;
+  final int reopenSeconds;
   final CorrelationThreshold threshold;
 
   IncidentFacts get facts => IncidentFacts(
     id: id,
     status: status,
-    admissionOpen: row['admission_open'] as bool,
-    admissionEnd: AdmissionEnd.parse(row['admission_end'] as String?),
-    openedAt: EventTimestamp.fromParts(
-      row['opened_seconds'] as int,
-      row['opened_nanos'] as int,
-    ),
-    resolvedAt: row['resolved_seconds'] == null
-        ? null
-        : EventTimestamp.fromParts(
-            row['resolved_seconds'] as int,
-            row['resolved_nanos'] as int,
-          ),
+    admissionOpen: admissionOpen,
+    admissionEnd: admissionEnd,
+    openedAt: openedAt,
+    resolvedAt: resolvedAt,
     policy: IncidentPolicy(
       threshold: threshold,
-      maxOpenSeconds: row['max_open_seconds'] as int?,
-      reopenSeconds: row['reopen_seconds'] as int,
+      maxOpenSeconds: maxOpenSeconds,
+      reopenSeconds: reopenSeconds,
     ),
   );
 }
