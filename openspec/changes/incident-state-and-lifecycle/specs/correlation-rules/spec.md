@@ -25,6 +25,7 @@ Each threshold SHALL be a positive count. It SHALL count distinct active alert f
 #### Scenario: The count drops below and recrosses
 - **WHEN** a threshold is three and the count moves from three to two and then back to three
 - **THEN** the function reports no crossing on the decrease and one crossing on the increase
+- **AND** this is the pure threshold predicate only: an incident that already crossed keeps its first crossing (see the incident-lifecycle latch requirement) and gains no new `threshold_crossed` entry
 
 ### Requirement: Fence configuration publishers that do not understand correlation rules
 
