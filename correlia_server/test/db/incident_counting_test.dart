@@ -427,6 +427,28 @@ void main() {
         );
         expect((await h.incident(a))['host_selector'], 'labels.instance');
         expect((await h.incident(b))['host_selector'], 'identity_fields.host');
+        // x, a member since before the edit, repeats with new values in both
+        // fields: A's stored selector picks the instance label.
+        const xLabels = {'grp': 'g1', 'instance': 'i-x2'};
+        await h.fire('x', t: 20, labels: xLabels, identity: {'host': 'h-x2'});
+        expect(await h.activeIn('x'), [a]);
+        expect(
+          (await h.membership(a, 'x'))!['host_key'],
+          key('labels.instance', 'h-x2', xLabels, 'x'),
+        );
+        final hosts = await h.rows(
+          'SELECT host_key FROM incident_hosts WHERE incident_id = @id '
+          'ORDER BY host_key',
+          {'id': a},
+        );
+        expect(
+          {for (final row in hosts) row['host_key']},
+          {
+            key('labels.instance', 'h-x2', xLabels, 'x'),
+            key('labels.instance', 'h-y', yLabels, 'y'),
+          },
+        );
+        expect((await h.incident(a))['distinct_hosts'], 2);
       });
 
       test('current_falls_peak_stays', () async {
