@@ -411,6 +411,66 @@ pg_try_advisory_xact_lock(@high) AS high''',
         expect(await h.activeIn('a2'), [low]);
       });
 
+      test('no_incident_row_is_locked_while_a_group_lock_waits', () async {
+        const g1 = {'grp': 'g1'};
+        const g2 = {'grp': 'g2'};
+        await h.fire('seed-2', t: 0, labels: g2);
+        await h.fire('seed-1', t: 1, labels: g1);
+        final ids = await h.incidentIds();
+        final batch = [
+          await h.firing('a1', t: 2, labels: g1),
+          await h.firing('a2', t: 3, labels: g2),
+        ];
+        final keys = [
+          for (final id in ids) (await h.incident(id))['lock_key'] as int,
+        ]..sort();
+        List<bool>? rowsFree;
+        List<bool>? groupsFree;
+        // The holder takes the last group lock the writer needs, so the
+        // writer waits on it with every earlier group lock held.
+        final (holder, writer) = await contend(
+          (capture, park) {
+            final s = builder.build();
+            return s.db.transaction((tx) async {
+              await capture(s, tx);
+              await s.db.unsafeQuery(
+                'SELECT pg_advisory_xact_lock(@key)',
+                parameters: QueryParameters.named({'key': keys.last}),
+                transaction: tx,
+              );
+              await park();
+            });
+          },
+          (enter) => h.applyAll(batch, via: builder.build(), onStart: enter),
+          whileBlocked: () async {
+            rowsFree = [];
+            for (final id in ids) {
+              final probe = builder.build();
+              try {
+                await probe.db.transaction(
+                  (tx) => probe.db.unsafeQuery(
+                    'SELECT id FROM incidents WHERE id = @id '
+                    'FOR NO KEY UPDATE NOWAIT',
+                    parameters: QueryParameters.named({'id': id}),
+                    transaction: tx,
+                  ),
+                );
+                rowsFree!.add(true);
+              } on DatabaseQueryException catch (e) {
+                if (e.code != '55P03') rethrow;
+                rowsFree!.add(false);
+              }
+            }
+            groupsFree = await groupLocksFree([keys.first]);
+          },
+        );
+        await holder;
+        // The writer held the first group lock and no incident row.
+        expect(groupsFree, [false]);
+        expect(rowsFree, [true, true]);
+        expect([for (final r in await writer) r.joined], [1, 1]);
+      });
+
       test('a_recovery_batch_locks_the_lower_incident_row_first', () async {
         await h.fire('seed-2', t: 0, labels: const {'grp': 'g2'});
         await h.fire('seed-1', t: 1, labels: const {'grp': 'g1'});
@@ -476,10 +536,16 @@ pg_try_advisory_xact_lock(@high) AS high''',
         final activity = await count('activity');
         final y = await h.firing('y', t: 1);
         final z = await h.firing('z', t: 2);
+        // Statements each refused apply ran before it failed.
+        final refusedStatements = <int>[];
+        var statements = 0;
         Future<void> run(
           Future<void> Function(IncidentWriter writer, Transaction tx) body,
         ) => h.session.db.transaction((tx) async {
-          final writer = IncidentWriter(h.session, beforeQuery: () async {});
+          final writer = IncidentWriter(
+            h.session,
+            beforeQuery: () async => statements++,
+          );
           await writer.lockGroups(
             tx,
             await writer.groupsFor(tx, [
@@ -489,17 +555,31 @@ pg_try_advisory_xact_lock(@high) AS high''',
           );
           await body(writer, tx);
         });
+        Future<void> refusedApply(
+          IncidentWriter writer,
+          Transaction tx,
+          AlertChange change,
+        ) async {
+          final before = statements;
+          try {
+            await writer.apply(tx, change, now: h.now);
+          } finally {
+            refusedStatements.add(statements - before);
+          }
+        }
+
         await expectLater(
-          run((writer, tx) => writer.apply(tx, y, now: h.now)),
+          run((writer, tx) => refusedApply(writer, tx, y)),
           _refused('not_prepared'),
         );
         await expectLater(
           run((writer, tx) async {
             await writer.prepare(tx, [y]);
-            await writer.apply(tx, z, now: h.now);
+            await refusedApply(writer, tx, z);
           }),
           _refused('not_prepared'),
         );
+        expect(refusedStatements, [0, 0]);
         await expectLater(
           run((writer, tx) async {
             await writer.prepare(tx, [y]);
