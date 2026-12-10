@@ -4,7 +4,7 @@
 
 ### Requirement: Count threshold contributions per rule
 
-Each threshold SHALL be a positive count. It SHALL count distinct active alert fingerprints by default. When configured for hosts, it SHALL count distinct namespace and host pairs among active members. When configured for observations, it SHALL count distinct applied firing event IDs assigned to the incident while it is open: from opening until resolution or manual close, and again from each reopen, with no rolling window. A crossing occurs only when a count moves from below the threshold to at least the threshold.
+Each threshold SHALL be a positive count, of distinct active alert fingerprints by default. For hosts, it SHALL count distinct namespace and host pairs among active members. For observations, it SHALL count distinct applied firing event IDs assigned to the incident while it is open: from opening until resolution or manual close, and again from each reopen, with no rolling window. A crossing occurs only when a count moves from below the threshold to at least the threshold.
 
 #### Scenario: An active alert updates without adding a member
 - **WHEN** a new firing observation applies to an active member with the same fingerprint

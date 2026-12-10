@@ -4,12 +4,7 @@
 
 ### Requirement: Append-only activity ledger
 
-Every visible alert state change and every visible incident change SHALL write one activity entry, in the transaction that makes the change. A visible alert change is creation, a status change, a severity change or a display-field change; visible incident changes are listed by the incident lifecycle. An entry SHALL hold:
-- a feed position of (transaction id, sequence id);
-- the change time;
-- the entity kind, entity id and entity version after the change;
-- the change kind;
-- the actor: the pipeline, with the raw delivery and event that caused it, or an operator, with the operator's reference from authentication and no causing event.
+Each visible change SHALL write one activity entry in the same transaction: alert creation, status, severity and display-field changes, and incident-lifecycle's incident changes. An entry SHALL hold its feed position (transaction id, sequence id), change time, entity kind, id and version after the change, change kind, and actor: the pipeline with its causing raw delivery and event, or an operator with an authentication reference and no causing event.
 
 Entries SHALL never be updated or deleted.
 
