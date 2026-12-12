@@ -1,0 +1,127 @@
+# Incident correlation
+
+## Purpose
+
+Defines how a batch of alert observations changes incident membership, lifecycle and threshold work under concurrent processing.
+
+## ADDED Requirements
+
+### Requirement: Select on the final event
+
+For each applied or repaired firing the pipeline SHALL evaluate every correlation rule from the raw row's pin against the final enriched event. It SHALL use that event for candidate keys, member severity and host contributions. Live alert severity SHALL remain the source value. Each matching rule with a complete key contributes at most one candidate. A missing selector excludes only that candidate.
+
+#### Scenario: Enrichment and priority
+- **WHEN** an accepted patch supplies a host and maps warning to critical, two rules match that host and severity and a higher priority rule lacks a group dimension
+- **THEN** the two eligible incidents each gain one critical member and its host contribution, the incomplete rule gets none and the alert stays warning
+
+#### Scenario: ID-1 structured keys
+- **WHEN** two firings use `(host='a|service=b',service='c')` and `(host='a',service='b|service=c')` in one rule
+- **THEN** each opens a different incident with its own digest and member
+
+#### Scenario: Pinned query enrichment
+- **WHEN** a query stages a grouping label under pin A, publication changes the rule to B and the commit accepts the patch
+- **THEN** the stored event and group agree on the label, and the incident records the rule from A
+
+#### Scenario: A rejected patch contributes nothing
+- **WHEN** a patch adding a grouping label loses the fanout check or evaluation cutoff and another rule matches the remaining event
+- **THEN** only the remaining match opens an incident and no membership uses the lost label
+
+### Requirement: Complete selection or roll back
+
+Correlation SHALL have a separate regex allowance of one second per raw row, with at most 20 ms per call, within the row deadline. Failure or incomplete selection for an eligible firing SHALL roll back all effects and spend one internal attempt. Neither an ineligible observation nor a recovery SHALL require successful selection.
+
+#### Scenario: Enrichment spends its allowance
+- **WHEN** optional enrichment exhausts its regex budget but a correlation regex succeeds within its own allowance
+- **THEN** the eligible alert joins the selected group
+
+#### Scenario: Selection runs out of budget
+- **WHEN** one rule has selected a group and another hits its per-call or cumulative limit on every attempt
+- **THEN** no candidate or sibling effect commits and the raw row retains its pin and bytes for replay after the fifth failure
+
+#### Scenario: An excluded firing cannot fail selection
+- **WHEN** a stale firing would exhaust a regex allowance and the same batch contains a newer clear
+- **THEN** no group is selected for the stale firing and the clear ends all its active memberships
+
+### Requirement: Apply eligible changes once in alert order
+
+The pipeline SHALL pass only newly reserved applied or repaired observations into correlation, in fingerprint order and then alert ordering-key order. Firings update all active memberships before new placements. Recoveries follow all active memberships regardless of current selection. The committed raw outcome SHALL report counts of openings, joins, rejoins, reopens, shrinks, resolutions and crossings.
+
+#### Scenario: Newer clear listed first
+- **WHEN** a single raw row lists a newer clear before the older fire of the same fingerprint and both pass the fence
+- **THEN** the fire opens its incident before the clear resolves it, with one opening, one shrink and one resolution
+
+#### Scenario: Redelivery and ineligible evidence
+- **WHEN** repeat IDs arrive within a row and in another row, followed by stale, late, future-dated and informational observations
+- **THEN** only the original applied firing contributes, with no extra incident effects, crossing work or deliveries from the excluded observations
+
+#### Scenario: Sync repairs but silent sync skips
+- **WHEN** reconciliation confirms one alert, silently tombstones another and repairs a third
+- **THEN** only the repair changes incident state and causes incident activity and delivery
+
+#### Scenario: COR-3 independent recovery
+- **WHEN** a host and two services share a group and one service then the host clears
+- **THEN** the other service keeps the incident open even outside a displayed page, until its own clear
+
+#### Scenario: COR-4 recovery across publications
+- **WHEN** one firing alert accumulates memberships across replacement rule IDs beyond a single snapshot's rule limit, then clears with no rules configured
+- **THEN** every membership ends, the shrink count equals the memberships ended and the resolution count equals the open incidents that lost their last member
+
+#### Scenario: COR-5 cap and rule edit
+- **WHEN** one uncapped and one capped rule group the same alerts, a repeat and a new alert arrive at the cap and a subsequent edit changes grouping
+- **THEN** the uncapped incident keeps both, only the capped rule opens a linked successor, active members keep their original keys and policies and each incident resolves on its own last clear
+
+#### Scenario: COR-7 closed and resolved incidents
+- **WHEN** an acknowledged incident resolves, an eligible alert observed before resolution reopens it, an operator closes it and a member repeats, clears and fires again
+- **THEN** the reopen keeps ownership and continues the observation count, the repeat leaves the close final and the re-fire joins a linked incident
+
+### Requirement: Serialize intersecting batches
+
+The pipeline SHALL acquire the batch's group locks in increasing lock-key order before alert locks. After locking alerts it SHALL recheck active memberships and the latest memberships under candidate rules before locking incident rows in increasing ID order. A missing lock SHALL restart the whole batch. A first-seen alert SHALL participate even without a stored ID at discovery.
+
+#### Scenario: COR-1 concurrent threshold crossing
+- **WHEN** independent workers commit distinct first firings to one uncapped group at threshold two
+- **THEN** one open incident has both memberships, one crossing entry and exactly one durable crossing work item
+
+#### Scenario: Opposite batch order
+- **WHEN** two multi-alert batches discover the same groups in opposite orders
+- **THEN** both complete without deadlock and each group contains both batches' contributions once
+
+#### Scenario: COR-2 close races admission
+- **WHEN** a new alert races an operator close of its destination in either commit order
+- **THEN** it joins before the close or enters the correct successor after it, without a duplicate admitting incident or unhandled error
+
+#### Scenario: COR-9 cross-rule join
+- **WHEN** a second worker commits a join through another rule between a recovery's group check and alert lock, including when discovery found no alert ID
+- **THEN** the recovery rolls back before incident mutation, retries with the new group and clears every membership without losing the join history
+
+#### Scenario: COR-9 latest membership moves
+- **WHEN** another transaction changes the latest membership under a candidate rule to a group outside the discovered set and clears that membership before the alert lock
+- **THEN** the entire attempt rolls back, discovers the new group on retry and applies the current rejoin or placement decision once
+
+#### Scenario: Wide batch beside another worker
+- **WHEN** a raw row with 1,000 distinct first firings hits the optional cutoff and still matches 32 regex-bearing rules with separate keys and threshold one, without subscribers, while an unrelated worker processes another row
+- **THEN** the wide row commits under the ordinary processing deadline with 32,000 incidents, 32,000 active memberships, 64,000 entries and 32,000 crossing intents, using at most 1,024 group locks, and the other worker commits without a shared lock memory error
+
+#### Scenario: Correct and replay a failing regex selection
+- **WHEN** repeated correlation regex failures park a row and an operator publishes a corrected rule before raw replay
+- **THEN** replay evaluates the new pin, applies the complete selection once and leaves no contribution from the failed attempts
+
+#### Scenario: COR-6 hot group
+- **WHEN** workers receive 10,000 distinct alerts for one uncapped group over 60 seconds and drain the accepted rows
+- **THEN** one incident has all 10,000 members, one crossing and no deadlock, with serialization retries reported separately
+
+### Requirement: One durable work item for the first crossing
+
+The pipeline SHALL create a durable notification intent keyed by incident and `threshold_crossed` in the crossing transaction, independent of output configuration. Reopens and later re-crossings SHALL NOT duplicate it. This intent does not send notifications.
+
+#### Scenario: Crossing without subscribers
+- **WHEN** an incident crosses on opening with no incident outputs configured
+- **THEN** one work item identifies the crossing version and cause and no incident delivery is queued
+
+#### Scenario: Cause evidence expires
+- **WHEN** the cause of a crossing becomes eligible for event retention with no protecting delivery
+- **THEN** maintenance can remove the event and the notification intent still identifies its UUID and crossing version without retaining the payload
+
+#### Scenario: Recross and rollback
+- **WHEN** a first crossing rolls back, succeeds on retry, then the incident resolves and reopens above threshold
+- **THEN** no work survives the rollback and exactly one work item remains for the committed crossing
