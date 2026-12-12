@@ -770,6 +770,15 @@ charged failures, look for `processing_exhausted` in the raw failure queue. If a
 is responsible, publish a cheaper condition at a higher revision, then replay the raw failure.
 Replay uses the new configuration.
 
+Size batches by the number of distinct pattern and input pairs, not just the alert count.
+The 1,000-alert load test uses the same pattern in all 32 rules. With 1,000 distinct host
+names, the worker makes 1,000 regex calls and reuses 31,000 results within the row.
+If each rule uses a different pattern and tests every host, the same batch needs
+32,000 uncached calls. That leaves at most 31.25 microseconds per call on average, including
+worker startup. Even if every call finishes within 20 ms, the row can still run out of time.
+Measure on the target server under load. If the batch does not fit, send fewer alerts per
+request or use exact comparisons where possible.
+
 A section can hold up to 32 rules with at most eight group fields per rule. Priority is a
 signed 32-bit integer. Threshold counts and cap seconds are positive signed 32-bit integers.
 
