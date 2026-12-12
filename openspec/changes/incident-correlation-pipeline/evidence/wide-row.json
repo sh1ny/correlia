@@ -6,6 +6,16 @@
   "concurrency": "No other heavy job apparent at startup in either process sample. Gaming check clear.",
   "measurement": "commit_us includes claim, worker rendezvous and commit. cutoff_us is additional injected elapsed time. statements includes the pg_locks witness and excludes deadline_setup. Each attempt keeps the 10 s processing deadline, 1 s correlation regex budget and 20 ms per call.",
   "earlier_diagnostics": "Cold starts hit regex_timeout in selection before any incident effects. An instrumented retry on the same pin committed after one charged failure (565091 us then 4421993 us). Neither final run needed a retry.",
+  "after_membership_paging": {
+    "start": "2026-12-12T20:52:38+02:00",
+    "one_minute_load": 0.99,
+    "concurrency": "Gaming check clear, no other heavy job apparent. The independent worker ran during the opening batch only.",
+    "case": "production budget",
+    "input": "The original 1,000 x 32 opening, followed by a newer firing and a clear for all 1,000 alerts under the same rules. Each row used the production deadline and committed on its first attempt.",
+    "open": {"commit_us": 4462015, "statements": 485, "deadline_setup": 475, "incidents": 32000, "active": 32000, "entries": 64000, "work": 32000},
+    "repeat": {"commit_us": 5124395, "statements": 553, "deadline_setup": 480, "incidents": 32000, "active": 32000, "entries": 64000, "work": 32000, "observed_twice": 32000},
+    "clear": {"commit_us": 5439940, "statements": 553, "deadline_setup": 480, "incidents": 32000, "active": 0, "entries": 96000, "work": 32000, "observed_twice": 32000, "resolved": 32000}
+  },
   "production budget": {
     "start": "2026-12-12T19:33:12+02:00",
     "one_minute_load": 0.38,

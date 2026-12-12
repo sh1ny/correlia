@@ -87,37 +87,56 @@ extension _IncidentStore on IncidentWriter {
         }
       }
     }
-    for (final page in statePages(wanted.entries)) {
-      final keys = jsonEncode([
-        for (final e in page) {'id': e.key, 'rules': e.value.toList()},
-      ]);
-      var alert = 0, incident = 0;
+    // Seek on the active index before joining incidents. An active membership
+    // is already the latest join for that alert and rule.
+    for (final ids in statePages(wanted.keys)) {
+      var alert = 0;
+      var rule = '';
       while (true) {
         final rows = await _query(
           tx,
           '''
-WITH wanted AS MATERIALIZED (
-  SELECT * FROM json_to_recordset(@keys::json) AS r(id bigint,rules text[])
-), matches AS (
-  SELECT m.* FROM wanted w JOIN incident_alerts m ON m.alert_id=w.id AND m.active
-  UNION ALL
-  SELECT latest.* FROM wanted w CROSS JOIN LATERAL unnest(w.rules) r(rule)
-  CROSS JOIN LATERAL (
-    SELECT m.* FROM incident_alerts m WHERE m.alert_id=w.id AND m.rule_id=r.rule
-    ORDER BY m.join_seq DESC LIMIT 1
-  ) latest WHERE NOT latest.active
+WITH page AS MATERIALIZED (
+  SELECT * FROM incident_alerts
+  WHERE active AND alert_id=ANY(CAST(@ids AS bigint[]))
+    AND (alert_id,rule_id)>(@alert,@rule)
+  ORDER BY alert_id,rule_id LIMIT $statePageSize
 )
-SELECT m.*, i.tenant,i.group_digest,i.lock_key FROM matches m JOIN incidents i ON i.id=m.incident_id
-WHERE (m.alert_id,m.incident_id)>(@alert,@incident)
-ORDER BY m.alert_id,m.incident_id LIMIT $statePageSize''',
-          {'keys': keys, 'alert': alert, 'incident': incident},
+SELECT m.*,i.tenant,i.group_digest,i.lock_key FROM page m JOIN incidents i ON i.id=m.incident_id
+ORDER BY m.alert_id,m.rule_id''',
+          {'ids': ids, 'alert': alert, 'rule': rule},
         );
         for (final row in rows) {
           visit(row);
+          alert = row['alert_id'] as int;
+          rule = row['rule_id'] as String;
+          wanted[alert]!.remove(rule);
         }
         if (rows.length < statePageSize) break;
-        alert = rows.last['alert_id'] as int;
-        incident = rows.last['incident_id'] as int;
+      }
+    }
+    // Probe each remaining candidate just once, independently of the number
+    // of active membership pages (including rules removed since admission).
+    final pairs = wanted.entries.expand(
+      (e) => e.value.map((rule) => (e.key, rule)),
+    );
+    for (final page in statePages(pairs)) {
+      final rows = await _query(
+        tx,
+        '''
+SELECT m.*,i.tenant,i.group_digest,i.lock_key
+FROM unnest(@ids::bigint[],@rules::text[]) w(id,rule)
+CROSS JOIN LATERAL (
+  SELECT * FROM incident_alerts WHERE alert_id=w.id AND rule_id=w.rule
+  ORDER BY join_seq DESC LIMIT 1
+) m JOIN incidents i ON i.id=m.incident_id''',
+        {
+          'ids': [for (final pair in page) pair.$1],
+          'rules': [for (final pair in page) pair.$2],
+        },
+      );
+      for (final row in rows) {
+        visit(row);
       }
     }
   }
@@ -180,8 +199,14 @@ CROSS JOIN LATERAL (
       for (final row in rows) {
         final id = row['destination'] as int;
         ids.add(id);
-        (byAlert[row['requested'] as int] ??= {}).add(id);
-        if (row['incident_id'] != null) batch.remember(_member(row));
+        final alert = row['requested'] as int;
+        (byAlert[alert] ??= {}).add(id);
+        // Keep the same object in the active and latest indexes: a clear
+        // changes the history used by a later re-fire in this very batch.
+        if (row['incident_id'] != null &&
+            !batch.members.containsKey((id, alert))) {
+          batch.remember(_member(row));
+        }
       }
     }
     for (final page in statePages(ids.toList()..sort())) {

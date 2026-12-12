@@ -245,6 +245,59 @@ FROM incidents''')).single.toColumnMap();
             expect(wide.counters.correlationRegexMisses, 1000);
             expect(statements, inInclusiveRange(1, 1648));
             expect(limits, inInclusiveRange(1, statements));
+            if (cutoff) return;
+
+            for (final clear in [false, true]) {
+              final started = now;
+              now = now.add(const Duration(seconds: 1));
+              await pipeline.seed(session, [
+                for (var i = 0; i < 1000; i++)
+                  if (!clear)
+                    alert('node$i')
+                  else
+                    {
+                      ...alert('node$i'),
+                      'startsAt': started.toIso8601String(),
+                      'status': 'resolved',
+                      'endsAt': now.toIso8601String(),
+                    },
+              ], observed: now);
+              expect(await wide.pinOne(), isTrue);
+              measured.statements = 0;
+              measured.limits = 0;
+              timer
+                ..reset()
+                ..start();
+              expect(await wide.processOne().whenComplete(timer.stop), isTrue);
+              final state = (await session.db.unsafeQuery('''
+SELECT (SELECT count(*) FROM incident_alerts WHERE active) AS active,
+       (SELECT count(*) FROM activity WHERE entity_kind='incident') AS entries,
+       (SELECT count(*) FROM incident_notification_intents) AS work,
+       (SELECT count(*) FROM events) AS events,
+       (SELECT status FROM raw_inbox ORDER BY observed_at DESC LIMIT 1) AS latest,
+       count(*) AS incidents, count(*) FILTER (WHERE status='resolved') AS resolved,
+       count(*) FILTER (WHERE observation_count=2) AS repeated
+FROM incidents''')).single.toColumnMap();
+              // ignore: avoid_print
+              print(
+                jsonEncode({
+                  'phase': clear ? 'clear' : 'repeat',
+                  'commit_us': timer.elapsedMicroseconds,
+                  'statements': measured.statements,
+                  'deadline_setup': measured.limits,
+                  'retry_reasons': wide.counters.retryReasons,
+                  ...state,
+                }),
+              );
+              expect(state['latest'], 'done');
+              expect(state['events'], clear ? 3001 : 2001);
+              expect(state['incidents'], 32000);
+              expect(state['repeated'], 32000);
+              expect(state['active'], clear ? 0 : 32000);
+              expect(state['resolved'], clear ? 32000 : 0);
+              expect(state['entries'], clear ? 96000 : 64000);
+              expect(state['work'], 32000);
+            }
           });
         });
       }

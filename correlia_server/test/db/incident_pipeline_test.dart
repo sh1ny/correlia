@@ -286,6 +286,61 @@ void main() {
         expect(ended.single['data'], containsPair('active_members', 1));
         expect(ended.single['data'], containsPair('status', 'open'));
       });
+      for (final repeatFirst in [true, false]) {
+        test(
+          'COR-7 re-fire changes group in one row, repeat first: $repeatFirst',
+          () async {
+            await p.publish(
+              [once],
+              subscribers: [outputId],
+              matcher: {
+                'language': 'matcher',
+                'version': 1,
+                'rules': [
+                  {
+                    'id': 'move',
+                    'when': {
+                      'field': 'summary',
+                      'op': 'equals',
+                      'value': 'move',
+                    },
+                    'actions': [
+                      {'type': 'set_label', 'key': 'grp', 'value': 'two'},
+                    ],
+                  },
+                ],
+              },
+            );
+            await p.commit([problem('a', 0)]);
+            final first = (await p.h.incidentIds()).single;
+            await p.h.close(first);
+            await p.commit([
+              if (repeatFirst) problem('a', 1),
+              problem('a', 2, clear: true),
+              problem('a', 3)..['annotations'] = {'summary': 'move'},
+              if (!repeatFirst) problem('a', 4),
+            ], at: 4);
+            final [previous, next] = await p.incidents();
+            expect(previous['group_digest'], isNot(next['group_digest']));
+            expect(previous['status'], 'closed');
+            expect(previous['active_members'], 0);
+            expect(next['active_members'], 1);
+            expect(await p.h.links(), [(first, next['id'], 'closed')]);
+            await p.ledger(
+              [
+                'opened',
+                'threshold_crossed',
+                'closed',
+                'member_left',
+                'opened',
+                'threshold_crossed',
+              ],
+              copies: 5,
+              eachEffect: true,
+            );
+          },
+        );
+      }
       test('COR-7 closed and resolved incidents', () async {
         await p.publish([once], subscribers: [outputId]);
         await p.commit([problem('a', 0)]);

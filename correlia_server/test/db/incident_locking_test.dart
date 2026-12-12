@@ -468,16 +468,26 @@ last_joined_nanos, join_seq + 1 FROM incident_alerts WHERE incident_id = @id''',
           for (final id in [i10, i20])
             (await h.incident(id))['lock_key'] as int,
         ]..sort();
-        // Park between the first bucket and the rest of the lock plan.
-        var statements = 0;
-        Map<String, dynamic>? free;
+        // Park when the first bucket is held, regardless of discovery paging.
+        final holder = builder.build();
+        late Transaction holderTx;
+        Map<String, Object?>? free;
         final (first, second) = await contend(
           (capture, park) => h.applyAll(
             forward,
-            via: builder.build(),
-            onStart: capture,
+            via: holder,
+            onStart: (s, tx) async {
+              holderTx = tx;
+              await capture(s, tx);
+            },
             beforeQuery: () async {
-              if (++statements == 3) await park();
+              if (free != null) return;
+              final locks = await holder.db.unsafeQuery(
+                '''SELECT count(*) FROM pg_locks WHERE pid=pg_backend_pid()
+                AND locktype='advisory' AND classid=1129271890 AND granted AND objsubid=2''',
+                transaction: holderTx,
+              );
+              if (locks.single[0] == 1) await park();
             },
           ),
           (enter) => h.applyAll(backward, via: builder.build(), onStart: enter),
@@ -902,9 +912,8 @@ created_at) VALUES (@a, @b, 'resolved', now())''',
         ]);
         gate.complete();
         await expectLater(stale, _refused('lock_set_stale'));
-        // prepare ran only x's membership lookup: no candidate lookup and
-        // no row lock.
-        expect(counter.last, 1);
+        // Only active and latest membership reads, before any destination lock.
+        expect(counter.last, 2);
         await holding;
         expect(await h.activeIn('x'), isEmpty);
         final retry = await h.apply(x);
@@ -1238,9 +1247,8 @@ created_at) VALUES (@a, @b, 'resolved', now())''',
           }),
           _refused('group_not_locked'),
         );
-        // prepare ran only x's membership lookup: no candidate lookup and no
-        // row lock.
-        expect(counter.last, 1);
+        // The active and latest reads precede candidate validation.
+        expect(counter.last, 2);
         await expectLater(
           h.session.db.transaction((tx) async {
             final writer = IncidentWriter(h.session, beforeQuery: counter.hook);
