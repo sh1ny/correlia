@@ -378,12 +378,26 @@ discarded or reclaimed count from that batch.
 The status RPC shows the last committed maintenance outcome even if the database clock moves
 backward. `finishedAt` still reports the database's wall time.
 
+## Offline upgrade for incident processing
+
+Stop all workers, API processes and plugin supervisors before starting the first process
+that applies step 0024. Do not mix versions or downgrade. Workers now use a different
+group lock mapping. A pending row keeps its original snapshot and an older pin has no
+incident subscriptions. Existing deliveries keep their event IDs.
+
+If PostgreSQL reports `outdated pipeline processor` or `outdated configuration publisher`
+(SQLSTATE `55000`), find and stop the old binary. The database refused its transaction.
+Restart only the upgraded processes. A rejected update does not require replay.
+
 ## Repair migrations
 
 Serverpod's repair diff may propose dropping SQL-owned objects it does not recognize. Review the
 complete repair SQL and remove operations against the `raw_inbox`, `events` and `outbox` parents,
 their historical, daily and default children, and all associated indexes, constraints and triggers.
-Preserve `activity`, `correlia_schema_versions`, `matcher_content_digest` (primary key `digest`),
+Preserve `incidents`, `incident_alerts`, `incident_hosts`, `incident_links`,
+`incident_notification_intents`, their sequences, the publisher and processor fences,
+the outbox statement triggers on the parent and children, `activity`,
+`correlia_schema_versions`, `matcher_content_digest` (primary key `digest`),
 `matcher_content_digest_fill` (primary key `singleton`), `ingest_query_matcher_snapshot`,
 `pipeline_icinga2_replay_floor` and other SQL-owned metadata listed in
 [the architecture](../openspec/architecture.md), including indirect
@@ -702,8 +716,23 @@ never reopens.
 The cap limits new members only. An alert that was once a member of the admitting incident, or of
 the resolved incident inside its window, rejoins or reopens it past the cap, even when its latest
 membership is in another incident; it never starts a cap-linked successor there.
-Correlation rules in this release can be previewed; the ingestion pipeline does not yet create
-or change incidents.
+
+The pipeline applies each accepted firing to every matching rule. The enriched event determines
+the group, host and incident severity. The alert keeps its source severity. A clear updates every
+active membership, even under a rule removed since the alert fired. The first threshold crossing
+creates one notification work item, whether or not an output subscribes. Reopening does not
+reset the observation count or trigger another crossing.
+
+Processing has ten seconds per raw row. If any observation can change an incident, optional
+matching stops at two seconds. Otherwise it stops at eight. A patch still running at the cutoff
+is lost. A rule that needs a label from that patch can miss the alert. Earlier accepted patches
+remain. The cutoff applies to local matching and to applying staged query results.
+
+Correlation has a separate regex allowance of one second per row and 20 ms per call. If selection
+cannot finish, the whole row rolls back. Automatic retries use the original rules. After five
+charged failures, look for `processing_exhausted` in the raw failure queue. If an expensive pattern
+is responsible, publish a cheaper condition at a higher revision, then replay the raw failure.
+Replay uses the new configuration.
 
 A section can hold up to 32 rules with at most eight group fields per rule. Priority is a
 signed 32-bit integer. Threshold counts and cap seconds are positive signed 32-bit integers.

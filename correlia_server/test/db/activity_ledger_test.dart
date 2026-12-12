@@ -2,6 +2,7 @@ import 'package:correlia_server/src/pipeline/pipeline.dart';
 import 'package:test/test.dart';
 
 import '../integration/test_tools/serverpod_test_tools.dart';
+import '../support/storage_budget.dart';
 import 'alert_state_test.dart' as support;
 import 'pipeline_test.dart' as pipeline;
 
@@ -64,7 +65,7 @@ void main() {
             'DROP FUNCTION activity_test_reject()',
           );
         }
-        await s.db.unsafeSimpleExecute(
+        await s.db.processFixtureRow(
           'UPDATE raw_inbox SET next_attempt_at=NULL',
         );
         await repo.processOne();

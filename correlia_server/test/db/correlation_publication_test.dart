@@ -470,8 +470,31 @@ void main() {
         expect(standard.snapshotId, isNot(zero.snapshotId));
       });
 
-      test('the_current_publisher_changes_the_configuration', () async {
-        expect(configurationPublisherVersion, 5);
+      test(
+        'A version-5 publisher cannot erase incident subscriptions',
+        () async {
+          final active = await publish(
+            _config(1, correlation: _rules(), expected: (id: null)),
+          );
+          await expectLater(
+            publishAs('5', _rules()),
+            throwsA(
+              isA<DatabaseQueryException>().having(
+                (e) => e.message,
+                'message',
+                'outdated configuration publisher',
+              ),
+            ),
+          );
+          expect(
+            (await repository.activeSnapshot())?['snapshotId'],
+            active.snapshotId,
+          );
+        },
+      );
+
+      test('The current publisher changes the configuration', () async {
+        expect(configurationPublisherVersion, 6);
         final first = await publish(
           _config(1, correlation: _rules(), expected: (id: null)),
         );

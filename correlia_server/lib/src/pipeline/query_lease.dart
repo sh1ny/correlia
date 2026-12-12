@@ -23,6 +23,7 @@ final class _PreparedRaw extends _Preparation {
     required this.syncId,
     required this.items,
     required this.matcher,
+    required this.correlation,
     required this.outputIds,
     required this.registry,
     required this.outputs,
@@ -34,6 +35,7 @@ final class _PreparedRaw extends _Preparation {
   final String? syncId;
   final List<_Prepared> items;
   final MatcherDocument matcher;
+  final CorrelationDocument correlation;
   final Set<String> outputIds;
   final Map<String, QueueDestination> registry;
   final List<QueueDestination> outputs;
@@ -299,6 +301,12 @@ WHERE singleton=1 AND isfinite(effective_floor)''',
       syncId: syncId,
       items: items,
       matcher: matcher,
+      correlation: snapshot.containsKey('correlation')
+          ? CorrelationDocument.parse(
+              snapshot['correlation'],
+              fromSnapshot: true,
+            )
+          : CorrelationDocument.empty,
       outputIds: outputIds,
       registry: registry,
       outputs: [for (final id in outputIds) registry[id]!],

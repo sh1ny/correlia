@@ -571,7 +571,8 @@ final class MatcherBatch {
   }
 
   /// Evaluates one retained event and returns its final bytes and extra routes.
-  Future<({Uint8List payload, Set<String> routes})> enrich(
+  Future<({CanonicalEvent event, Uint8List payload, Set<String> routes})>
+  enrich(
     CanonicalEvent original,
     Uint8List baseline,
     Set<String> baseRoutes,
@@ -585,7 +586,7 @@ final class MatcherBatch {
     }
     if (_stopped) {
       unattempted += rules.length;
-      return (payload: baseline, routes: const <String>{});
+      return (event: original, payload: baseline, routes: const <String>{});
     }
     final routes = <String>{};
     final errors = <EventEnrichmentError>[];
@@ -674,11 +675,12 @@ final class MatcherBatch {
     }
     if (errors.isNotEmpty && !_stopped) {
       final accepted = <EventEnrichmentError>[];
+      final patched = event;
       for (final error in errors) {
         try {
           _check();
           accepted.add(error);
-          final withErrors = withMatcherDiagnostics(event, accepted);
+          final withErrors = withMatcherDiagnostics(patched, accepted);
           final bytes = CloudEvent(event: withErrors).toJsonBytes();
           final delta = fanoutDelta(
             copies: copies,
@@ -690,6 +692,7 @@ final class MatcherBatch {
           if (delta <= _available) {
             _available -= delta;
             cost += delta;
+            event = withErrors;
             payload = bytes;
           } else {
             accepted.removeLast();
@@ -702,7 +705,7 @@ final class MatcherBatch {
         }
       }
     }
-    return (payload: payload, routes: routes);
+    return (event: event, payload: payload, routes: routes);
   }
 }
 

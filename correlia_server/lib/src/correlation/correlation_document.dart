@@ -130,6 +130,7 @@ final class CorrelationDocument {
     measure(root, 1);
     final ids = <String>{};
     final parsed = <(int, CorrelationRule)>[];
+    final groupings = <String, CorrelationGrouping>{};
     final encoded = <Map<String, Object?>>[];
     for (final (index, value) in rawRules.indexed) {
       final field = 'correlation.rules[$index]';
@@ -185,7 +186,7 @@ final class CorrelationDocument {
           id,
           priority,
           condition,
-          grouping,
+          groupings.putIfAbsent(jsonEncode(groupJson), () => grouping),
           threshold,
           CorrelationAdmission(cap),
           reopen,

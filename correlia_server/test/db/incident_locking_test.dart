@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 
+import 'package:correlia_server/event.dart' show EventSeverity;
 import 'package:correlia_server/src/incident/incident_writer.dart';
 import 'package:serverpod/serverpod.dart';
 import 'package:test/test.dart';
@@ -40,7 +41,7 @@ void main() {
       Future<(Future<A>, Future<B>)> contend<A, B>(
         Future<A> Function(TxHook capture, Future<void> Function() park) holder,
         Future<B> Function(TxHook enter) waiter, {
-        String statement = 'pg_advisory_xact_lock',
+        String statement = 'correlia_lock_groups',
         bool advisory = true,
         Future<void> Function()? whileBlocked,
       }) async {
@@ -114,8 +115,10 @@ void main() {
           (tx) async => [
             for (final key in keys)
               (await probe.db.unsafeQuery(
-                    'SELECT pg_try_advisory_xact_lock(@key)',
-                    parameters: QueryParameters.named({'key': key}),
+                    'SELECT pg_try_advisory_xact_lock(1129271890,@key::int)',
+                    parameters: QueryParameters.named({
+                      'key': (key >> 54) + 512,
+                    }),
                     transaction: tx,
                   )).single[0]
                   as bool,
@@ -125,6 +128,157 @@ void main() {
 
       Future<int> count(String table) async =>
           (await h.rows('SELECT count(*) AS n FROM $table')).single['n'] as int;
+
+      Future<(String, String)> collision() async {
+        final seen = <int, (String, int)>{};
+        for (var i = 0; i <= 1024; i++) {
+          final label = 'host$i';
+          final event = h.event('x', at: at(1), labels: {'grp': label});
+          final c = (await h.candidates(event)).single;
+          final key = GroupAddress(
+            event.tenant,
+            c.rule.id,
+            c.key.digest,
+          ).lockKey;
+          final bucket = (key >> 54) + 512;
+          if (seen[bucket] case (final prior, final old) when old != key) {
+            return (prior, label);
+          }
+          seen[bucket] = (label, key);
+        }
+        throw StateError('Expected two distinct full keys in one bucket');
+      }
+
+      test('A bucket collision is not a discovered group', () async {
+        final (a, b) = await collision();
+        final late = await h.firing('x', t: 1, labels: {'grp': a});
+        final other = builder.build();
+        await expectLater(
+          other.db.transaction((tx) async {
+            final w = IncidentWriter(other, beforeQuery: () async {});
+            final groups = await w.groupsFor(tx, [GroupDiscovery.of(late)]);
+            await h.fire('x', t: 0, labels: {'grp': b});
+            await w.lockGroups(tx, groups);
+            await w.prepare(tx, [late]);
+          }),
+          _refused('lock_set_stale'),
+        );
+        final id = (await h.incidentIds()).single;
+        await h.applyAll(
+          [late],
+          afterLock: (s, tx) async {
+            final held = await s.db.unsafeQuery(
+              "SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND pid=pg_backend_pid() AND classid=1129271890",
+              transaction: tx,
+            );
+            expect(held.single[0], 1);
+          },
+        );
+        expect(await h.activeIn('x'), [id]);
+        expect((await h.incident(id))['observation_count'], 2);
+      });
+
+      test('Different groups in one bucket', () async {
+        final (a, b) = await collision();
+        final x = await h.firing('x', t: 0, labels: {'grp': a});
+        final y = await h.firing('y', t: 1, labels: {'grp': b});
+        final (first, second) = await contend(
+          (capture, park) =>
+              h.applyAll([x], beforeCommit: parkBeforeCommit(capture, park)),
+          (enter) => h.applyAll([y], via: builder.build(), onStart: enter),
+        );
+        expect((await first).single.opened, 1);
+        expect((await second).single.opened, 1);
+        final [left, right] = await h.incidentIds();
+        expect(await h.activeIn('x'), [left]);
+        expect(await h.activeIn('y'), [right]);
+        expect(
+          (await h.incident(left))['lock_key'],
+          isNot((await h.incident(right))['lock_key']),
+        );
+        for (final id in [left, right]) {
+          expect(await h.ledger(id), [(1, 'opened')]);
+          expect((await h.incident(id))['active_members'], 1);
+        }
+      });
+
+      test('batched membership and versions match individual commits', () async {
+        Future<List<Object?>> run({required bool batch}) async {
+          h.publish([
+            incidentRule(
+              'old',
+              count: 2,
+              unit: 'distinct_hosts',
+              hostField: 'labels.host',
+              cap: 6,
+            ),
+          ]);
+          const a = {'grp': 'g', 'host': 'a'};
+          const b = {'grp': 'g', 'host': 'b'};
+          await h.fire('closed', t: 0, labels: a);
+          await h.close((await h.incidentIds()).single);
+          await h.clear('closed', t: 1);
+          await h.fire('x', t: 2, labels: a);
+          Future<void> apply(List<AlertChange> changes) async {
+            if (batch) {
+              await h.applyAll(changes);
+            } else {
+              for (final change in changes) {
+                await h.apply(change);
+              }
+            }
+          }
+
+          await apply([
+            await h.firing('closed', t: 3, labels: b),
+            await h.firing(
+              'x',
+              t: 4,
+              labels: b,
+              severity: EventSeverity.critical,
+            ),
+            await h.clearing('closed', t: 5),
+            await h.firing('closed', t: 6, labels: a),
+            await h.firing('new', t: 10, labels: b),
+            await h.clearing('new', t: 11),
+            await h.firing('new', t: 12, labels: a),
+          ]);
+          h.publish([incidentRule('replacement', count: 1)]);
+          await apply([
+            await h.firing('new', t: 13, labels: b),
+            await h.clearing('x', t: 14),
+            await h.clearing('closed', t: 15),
+          ]);
+          await h.expectCountersMatch();
+          final ids = await h.incidentIds();
+          expect(ids, hasLength(4));
+          return [
+            for (final id in ids) await h.entries(id),
+            for (final (from, to, reason) in await h.links())
+              (ids.indexOf(from), ids.indexOf(to), reason),
+            ...await h.rows(
+              '''SELECT to_jsonb(i)-'id'-'created_at'-'updated_at'-'closed_at' AS state
+              FROM incidents i ORDER BY id''',
+            ),
+            ...await h.rows(
+              '''SELECT dense_rank() OVER(ORDER BY incident_id) AS incident,
+              dense_rank() OVER(ORDER BY alert_id) AS alert,
+              row_number() OVER(ORDER BY join_seq) AS joined,
+              to_jsonb(m)-'incident_id'-'alert_id'-'join_seq' AS member
+              FROM incident_alerts m ORDER BY incident_id,alert_id''',
+            ),
+            ...await h.rows(
+              '''SELECT rule_id,group_digest,host_key,members FROM incident_hosts
+              JOIN incidents ON id=incident_id ORDER BY id,host_key''',
+            ),
+          ];
+        }
+
+        final individual = await run(batch: false);
+        await IncidentHarness.reset(h.session);
+        h = IncidentHarness(h.session);
+        expect(await run(batch: true), individual);
+      });
 
       test('cor1_concurrent_problems_enter_one_uncapped_group', () async {
         h.publish([incidentRule('r', count: 2)]);
@@ -314,8 +468,7 @@ last_joined_nanos, join_seq + 1 FROM incident_alerts WHERE incident_id = @id''',
           for (final id in [i10, i20])
             (await h.incident(id))['lock_key'] as int,
         ]..sort();
-        // Each change has one discovery statement; the holder parks before
-        // its fourth statement, its second group lock.
+        // Park between the first bucket and the rest of the lock plan.
         var statements = 0;
         Map<String, dynamic>? free;
         final (first, second) = await contend(
@@ -324,7 +477,7 @@ last_joined_nanos, join_seq + 1 FROM incident_alerts WHERE incident_id = @id''',
             via: builder.build(),
             onStart: capture,
             beforeQuery: () async {
-              if (++statements == forward.length + 2) await park();
+              if (++statements == 3) await park();
             },
           ),
           (enter) => h.applyAll(backward, via: builder.build(), onStart: enter),
@@ -332,11 +485,11 @@ last_joined_nanos, join_seq + 1 FROM incident_alerts WHERE incident_id = @id''',
             final probe = builder.build();
             free = await probe.db.transaction(
               (tx) async => (await probe.db.unsafeQuery(
-                '''SELECT pg_try_advisory_xact_lock(@low) AS low,
-pg_try_advisory_xact_lock(@high) AS high''',
+                '''SELECT pg_try_advisory_xact_lock(1129271890,@low::int) AS low,
+pg_try_advisory_xact_lock(1129271890,@high::int) AS high''',
                 parameters: QueryParameters.named({
-                  'low': keys.first,
-                  'high': keys.last,
+                  'low': (keys.first >> 54) + 512,
+                  'high': (keys.last >> 54) + 512,
                 }),
                 transaction: tx,
               )).single.toColumnMap(),
@@ -436,8 +589,10 @@ pg_try_advisory_xact_lock(@high) AS high''',
             return s.db.transaction((tx) async {
               await capture(s, tx);
               await s.db.unsafeQuery(
-                'SELECT pg_advisory_xact_lock(@key)',
-                parameters: QueryParameters.named({'key': keys.last}),
+                'SELECT pg_advisory_xact_lock(1129271890,@key::int)',
+                parameters: QueryParameters.named({
+                  'key': (keys.last >> 54) + 512,
+                }),
                 transaction: tx,
               );
               await park();
@@ -1075,7 +1230,7 @@ created_at) VALUES (@a, @b, 'resolved', now())''',
         await expectLater(
           h.session.db.transaction((tx) async {
             final writer = IncidentWriter(h.session, beforeQuery: counter.hook);
-            await writer.lockGroups(tx, {const GroupAddress('t', 'r', 'd')});
+            await writer.lockGroups(tx, {GroupAddress('t', 'r', 'd')});
             await counter.during(() => writer.prepare(tx, [x]));
           }),
           _refused('group_not_locked'),

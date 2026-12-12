@@ -378,7 +378,7 @@ void main() {
         );
         // Move the row's age boundary between the blocked statement's start
         // and this observation. No wall-clock sleep is needed to cross it.
-        await session.db.unsafeExecute('''
+        await session.db.processFixtureRow('''
           UPDATE raw_inbox SET queued_at=(
             SELECT query_start+(clock_timestamp()-query_start)/2-interval '1 hour'
             FROM pg_stat_activity WHERE pid=@pid
@@ -695,7 +695,7 @@ void main() {
           );
           final pinner = PipelineRepository(session, clock: () => receipt);
           expect(await pinner.pinOne(), isTrue);
-          await session.db.unsafeExecute(
+          await session.db.processFixtureRow(
             'UPDATE raw_inbox SET attempt_count=4',
           );
           final blocker = builder.build();
@@ -739,7 +739,7 @@ void main() {
             expect(await _count(session, 'pipeline_failures'), 0);
             await gate.join();
             await holding;
-            await session.db.unsafeExecute(
+            await session.db.processFixtureRow(
               'UPDATE raw_inbox SET next_attempt_at=NULL',
             );
             expect(await pinner.processOne(), isTrue);

@@ -37,7 +37,15 @@ final class MatcherRegexWorker {
 
   /// Creates the shared regex allowance for one raw row.
   MatcherRegexRow newRow(Duration Function() remainingOptional) =>
-      MatcherRegexRow._(this, remainingOptional);
+      MatcherRegexRow._(
+        this,
+        remainingOptional,
+        const Duration(milliseconds: 100),
+      );
+
+  /// Starts an independent allowance for required rule selection.
+  MatcherRegexRow correlationRow(Duration Function() remaining) =>
+      MatcherRegexRow._(this, remaining, const Duration(seconds: 1), cache: {});
 
   /// Kills the isolate and rejects pending calls.
   void close() {
@@ -153,17 +161,42 @@ extension on Stopwatch {
   Duration elapsedValue() => elapsed;
 }
 
-/// The total allowance shared by all optional regex calls in one raw row.
+/// An allowance shared by one row's calls. Selection caches completed boolean
+/// results only within this attempt. Even a cache hit requires remaining time.
 final class MatcherRegexRow {
-  MatcherRegexRow._(this._worker, this._optional);
+  MatcherRegexRow._(
+    this._worker,
+    this._optional,
+    this._budget, {
+    this._cache,
+  });
+  final Duration _budget;
+  final Map<(String, String), bool>? _cache;
+  int hits = 0;
+  int misses = 0;
   final MatcherRegexWorker _worker;
   final Duration Function() _optional;
   bool _unavailable = false;
   Duration _spent = Duration.zero;
 
   /// Tests an expression in the isolate.
-  Future<bool> matches(String pattern, String input) async =>
-      (await _call(pattern, input, null))! as bool;
+  Future<bool> matches(String pattern, String input) async {
+    final cache = _cache;
+    if (cache == null) return (await _call(pattern, input, null))! as bool;
+    if (_unavailable || _spent >= _budget || _optional() <= Duration.zero) {
+      _unavailable = true;
+      throw const MatcherRegexUnavailable('regex_budget');
+    }
+    final key = (pattern, input);
+    if (cache[key] case final answer?) {
+      hits++;
+      return answer;
+    }
+    misses++;
+    final answer = (await _call(pattern, input, null))! as bool;
+    if (cache.length == 4096) cache.remove(cache.keys.first);
+    return cache[key] = answer;
+  }
 
   /// Extracts a numbered capture in the isolate.
   Future<String?> capture(String pattern, String input, int group) async =>
@@ -173,7 +206,7 @@ final class MatcherRegexRow {
     if (_unavailable) throw const MatcherRegexUnavailable('regex_budget');
     final startedAt = _worker._now();
     Duration remaining() => _min(
-      const Duration(milliseconds: 100) - _spent - (_worker._now() - startedAt),
+      _budget - _spent - (_worker._now() - startedAt),
       _optional(),
     );
     try {
@@ -203,9 +236,14 @@ Duration _min(Duration a, Duration b) => a <= b ? a : b;
 void _serve(SendPort owner) {
   final port = ReceivePort();
   owner.send(port.sendPort);
+  final patterns = <String, RegExp>{};
   port.listen((Object? raw) {
     final (pattern, input, group) = raw! as (String, String, int?);
-    final expression = RegExp(pattern, unicode: true, dotAll: true);
+    final expression = patterns.putIfAbsent(
+      pattern,
+      () => RegExp(pattern, unicode: true, dotAll: true),
+    );
+    if (patterns.length > 128) patterns.remove(patterns.keys.first);
     final value = group == null
         ? expression.hasMatch(input)
         : expression.firstMatch(input)?.group(group);

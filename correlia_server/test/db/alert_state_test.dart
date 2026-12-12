@@ -365,10 +365,12 @@ void main() {
         final r1 = PipelineRepository(
           builder.build(),
           clock: () => base.add(const Duration(minutes: 1)),
+          retryDelay: (_) => Duration.zero,
         );
         final r2 = PipelineRepository(
           builder.build(),
           clock: () => base.add(const Duration(minutes: 1)),
+          retryDelay: (_) => Duration.zero,
         );
         await Future.wait([r1.pinOne(), r2.pinOne()]);
         final ready = Completer<void>();
@@ -384,6 +386,12 @@ void main() {
         await ready.future;
         go.complete();
         await Future.wait([one, two]);
+        // A recovery that commits first can invalidate the firing forecast.
+        final retries =
+            r1.counters.transientRetries + r2.counters.transientRetries;
+        expect(retries, inInclusiveRange(0, 1));
+        if (retries == 1) expect(await r1.processOne(), isTrue);
+        expect(r1.counters.internalAttempts + r2.counters.internalAttempts, 0);
         expect(
           (await rows(
             s,

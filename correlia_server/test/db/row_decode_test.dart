@@ -12,6 +12,7 @@ import 'package:serverpod/serverpod.dart';
 import 'package:test/test.dart';
 
 import '../integration/test_tools/serverpod_test_tools.dart';
+import '../support/storage_budget.dart';
 import '../support/generic_pipeline_fixture.dart';
 import '../support/icinga2_delivery.dart' as webhook;
 import '../support/icinga2_pipeline.dart';
@@ -94,7 +95,7 @@ void main() {
         bool sync = false,
       }) async {
         final id = await seedIcinga2(session, body, _observed, source: source);
-        await session.db.unsafeExecute(
+        await session.db.processFixtureRow(
           'UPDATE raw_inbox SET config_snapshot_id=@pin WHERE raw_id=CAST(@id AS uuid)',
           parameters: QueryParameters.named({'pin': pin, 'id': id}),
         );

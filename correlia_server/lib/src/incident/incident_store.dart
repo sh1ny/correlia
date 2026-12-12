@@ -1,0 +1,420 @@
+part of 'incident_writer.dart';
+
+typedef _Row = Map<String, Object?>;
+
+GroupAddress _addressOf(_Row row) => GroupAddress(
+  row['tenant'] as String,
+  row['rule_id'] as String,
+  row['group_digest'] as String,
+);
+
+EventTimestamp? _at(_Row row, String prefix) =>
+    switch (row['${prefix}_seconds']) {
+      final int seconds => EventTimestamp.fromParts(
+        seconds,
+        row['${prefix}_nanos'] as int,
+      ),
+      _ => null,
+    };
+
+_Member _member(_Row row) => _Member(
+  row['alert_id'] as int,
+  row['incident_id'] as int,
+  row['rule_id'] as String,
+  _at(row, 'first_joined')!,
+  _at(row, 'last_joined')!,
+  row['join_seq'] as int,
+  EventSeverity.values.byName(row['severity'] as String),
+  row['host_key'] as String?,
+  left: _at(row, 'left'),
+  afterClose: row['left_after_close'] as bool,
+);
+
+_Incident _loadIncident(_Row row) {
+  final policy = IncidentPolicy(
+    threshold: CorrelationThreshold(
+      row['threshold_count'] as int,
+      ThresholdUnit.values.firstWhere((u) => u.wire == row['threshold_unit']),
+      hostField: switch (row['host_selector']) {
+        final String path => GroupSelector.parse(decodeMatcherText(path)),
+        _ => null,
+      },
+    ),
+    maxOpenSeconds: row['max_open_seconds'] as int?,
+    reopenSeconds: row['reopen_seconds'] as int,
+  );
+  final i =
+      _Incident(
+          row['id'] as int,
+          _addressOf(row),
+          row['snapshot_id'] as String,
+          policy,
+          _at(row, 'opened')!,
+          row['updated_at'] as DateTime,
+        )
+        ..status = IncidentStatus.parse(row['status'] as String)
+        ..admissionEnd = AdmissionEnd.parse(row['admission_end'] as String?)
+        ..version = row['version'] as int
+        ..observations = row['observation_count'] as int
+        ..activeMembers = row['active_members'] as int
+        ..distinctHosts = row['distinct_hosts'] as int
+        ..resolvedAt = _at(row, 'resolved')
+        ..crossedAt = _at(row, 'crossed')
+        ..crossedVersion = row['crossed_version'] as int?;
+  if (row['peak_severity'] case final String peak) {
+    i.peak = EventSeverity.values.byName(peak);
+  }
+  for (final severity in severityOrder) {
+    i.counts[severity] = row['active_${severity.name}'] as int;
+  }
+  return i;
+}
+
+extension _IncidentStore on IncidentWriter {
+  // Read every active rule, even if the pinned document no longer contains it.
+  // Latest inactive rows only matter for rules that can place a new member.
+  Future<void> _readMemberships(
+    Transaction tx,
+    List<GroupDiscovery> inputs,
+    void Function(_Row) visit,
+  ) async {
+    final wanted = <int, Set<String>>{};
+    for (final input in inputs) {
+      if (input.alertId case final id?) {
+        final rules = wanted[id] ??= {};
+        for (final c in input.candidates) {
+          rules.add(c.rule.id);
+        }
+      }
+    }
+    for (final page in statePages(wanted.entries)) {
+      final keys = jsonEncode([
+        for (final e in page) {'id': e.key, 'rules': e.value.toList()},
+      ]);
+      var alert = 0, incident = 0;
+      while (true) {
+        final rows = await _query(
+          tx,
+          '''
+WITH wanted AS MATERIALIZED (
+  SELECT * FROM json_to_recordset(@keys::json) AS r(id bigint,rules text[])
+), matches AS (
+  SELECT m.* FROM wanted w JOIN incident_alerts m ON m.alert_id=w.id AND m.active
+  UNION ALL
+  SELECT latest.* FROM wanted w CROSS JOIN LATERAL unnest(w.rules) r(rule)
+  CROSS JOIN LATERAL (
+    SELECT m.* FROM incident_alerts m WHERE m.alert_id=w.id AND m.rule_id=r.rule
+    ORDER BY m.join_seq DESC LIMIT 1
+  ) latest WHERE NOT latest.active
+)
+SELECT m.*, i.tenant,i.group_digest,i.lock_key FROM matches m JOIN incidents i ON i.id=m.incident_id
+WHERE (m.alert_id,m.incident_id)>(@alert,@incident)
+ORDER BY m.alert_id,m.incident_id LIMIT $statePageSize''',
+          {'keys': keys, 'alert': alert, 'incident': incident},
+        );
+        for (final row in rows) {
+          visit(row);
+        }
+        if (rows.length < statePageSize) break;
+        alert = rows.last['alert_id'] as int;
+        incident = rows.last['incident_id'] as int;
+      }
+    }
+  }
+
+  Future<_IncidentBatch> _loadBatch(
+    Transaction tx,
+    List<AlertChange> changes,
+    Set<int> locked,
+  ) async {
+    final batch = _IncidentBatch();
+    final ids = <int>{};
+    final byAlert = <int, Set<int>>{};
+    await _readMemberships(
+      tx,
+      [for (final c in changes) GroupDiscovery.of(c)],
+      (row) {
+        final id = row['incident_id'] as int;
+        _checkStale(locked, row['lock_key'] as int, id);
+        ids.add(id);
+        final m = _member(row);
+        batch.remember(m);
+        (byAlert[m.alert] ??= {}).add(id);
+      },
+    );
+    final pairs = <(int, GroupAddress)>{};
+    var slots = 0;
+    for (final change in changes.whereType<AlertFired>()) {
+      for (final c in change.candidates) {
+        final group = IncidentWriter._address(change.event.tenant, c);
+        _checkCandidate(locked, group);
+        pairs.add((change.alertId, group));
+        slots++;
+      }
+    }
+    for (final page in statePages(pairs)) {
+      final rows = await _query(
+        tx,
+        '''
+SELECT w.alert_id AS requested,i.id AS destination,m.*
+FROM json_to_recordset(@pairs::json) AS w(alert_id bigint,tenant text,rule_id text,digest text)
+CROSS JOIN LATERAL (
+  SELECT id FROM incidents WHERE tenant=w.tenant AND rule_id=w.rule_id AND group_digest=w.digest
+    AND status='open' AND admission_open
+  UNION
+  (SELECT id FROM incidents WHERE tenant=w.tenant AND rule_id=w.rule_id AND group_digest=w.digest
+   ORDER BY id DESC LIMIT 1)
+) i LEFT JOIN incident_alerts m ON m.incident_id=i.id AND m.alert_id=w.alert_id''',
+        {
+          'pairs': jsonEncode([
+            for (final (id, g) in page)
+              {
+                'alert_id': id,
+                'tenant': g.tenant,
+                'rule_id': g.ruleId,
+                'digest': g.groupDigest,
+              },
+          ]),
+        },
+      );
+      for (final row in rows) {
+        final id = row['destination'] as int;
+        ids.add(id);
+        (byAlert[row['requested'] as int] ??= {}).add(id);
+        if (row['incident_id'] != null) batch.remember(_member(row));
+      }
+    }
+    for (final page in statePages(ids.toList()..sort())) {
+      final rows = await _query(
+        tx,
+        '''SELECT * FROM incidents WHERE id = ANY(CAST(@ids AS bigint[]))
+ORDER BY id FOR NO KEY UPDATE''',
+        {'ids': page},
+      );
+      for (final row in rows) {
+        batch.index(_loadIncident(row));
+      }
+    }
+    final hosts = <(int, String)>{};
+    for (final m in batch.members.values) {
+      if (m.host case final host? when m.left == null) {
+        hosts.add((m.incident, host));
+      }
+    }
+    for (final change in changes.whereType<AlertFired>()) {
+      final relevant = byAlert[change.alertId];
+      if (relevant == null) continue;
+      for (final id in relevant) {
+        if (batch.incidents[id]!.contribution(change.event) case final host?) {
+          hosts.add((id, host));
+        }
+      }
+    }
+    for (final page in statePages(hosts)) {
+      final rows = await _query(
+        tx,
+        '''SELECT h.* FROM incident_hosts h JOIN
+        unnest(@ids::bigint[],@hosts::text[]) w(incident_id,host_key) USING(incident_id,host_key)''',
+        {
+          'ids': [for (final pair in page) pair.$1],
+          'hosts': [for (final pair in page) pair.$2],
+        },
+      );
+      for (final r in rows) {
+        batch.hosts[(r['incident_id'] as int, r['host_key'] as String)] =
+            r['members'] as int;
+      }
+    }
+    // One possible open and join per candidate. Sequence gaps are not counts.
+    for (var n = slots; n > 0; n -= statePageSize) {
+      final rows = await _query(
+        tx,
+        '''SELECT nextval('incidents_id_seq') AS incident,
+        nextval('incident_join_seq') AS seq FROM generate_series(1,@n::int)''',
+        {'n': n.clamp(1, statePageSize)},
+      );
+      for (final row in rows) {
+        batch.newIds.add(row['incident'] as int);
+        batch.joins.add(row['seq'] as int);
+      }
+    }
+    return batch;
+  }
+
+  Future<void> _writePages(
+    Transaction tx,
+    String sql,
+    Iterable<_Row> rows,
+  ) async {
+    for (final page in writePages(rows)) {
+      await beforeQuery();
+      await session.db.unsafeExecute(
+        sql,
+        parameters: QueryParameters.named({'rows': page.data}),
+        transaction: tx,
+        timeoutInSeconds: 5,
+      );
+    }
+  }
+
+  Future<void> _flush(Transaction tx, _IncidentBatch b) async {
+    // End admissions and release active slots before taking their replacements.
+    for (final opening in [false, true]) {
+      await _writePages(
+        tx,
+        opening ? _insertIncidents : _updateIncidents,
+        b.changed
+            .where((i) => (i.opening != null) == opening)
+            .map(_incidentRow),
+      );
+    }
+    for (final active in [false, true]) {
+      await _writePages(
+        tx,
+        _saveMembers,
+        b.touched.where((m) => (m.left == null) == active).map(_memberRow),
+      );
+    }
+    await _writePages(
+      tx,
+      '''WITH incoming AS MATERIALIZED (
+      SELECT * FROM json_populate_recordset(NULL::incident_hosts,@rows::json)
+    ), removed AS (DELETE FROM incident_hosts h USING incoming x
+      WHERE h.incident_id=x.incident_id AND h.host_key=x.host_key AND x.members=0)
+    INSERT INTO incident_hosts SELECT * FROM incoming WHERE members>0
+    ON CONFLICT(incident_id,host_key) DO UPDATE SET members=excluded.members''',
+      b.moved.map(
+        (k) => {'incident_id': k.$1, 'host_key': k.$2, 'members': b.hosts[k]},
+      ),
+    );
+    await _writePages(
+      tx,
+      '''INSERT INTO incident_links
+      SELECT * FROM json_populate_recordset(NULL::incident_links,@rows::json) ON CONFLICT DO NOTHING''',
+      b.links.map(
+        (l) => {
+          'predecessor_id': l.from,
+          'successor_id': l.to,
+          'reason': l.reason.wire,
+          'created_at': b.time.toIso8601String(),
+        },
+      ),
+    );
+    if (b.entries.isNotEmpty) {
+      final at = b.time.toIso8601String();
+      await _writePages(
+        tx,
+        '''WITH written AS (
+        INSERT INTO activity(occurred_at,entity_kind,entity_id,entity_version,change_kind,actor_kind,cause_event_id,cause_raw_id)
+        SELECT t,'incident',i,v,k,'pipeline',e,r FROM json_to_recordset(@rows::json)
+          AS entry(t timestamptz,i bigint,v bigint,k text,e uuid,r uuid)
+        RETURNING occurred_at,entity_id,entity_version,change_kind,cause_event_id)
+      INSERT INTO incident_notification_intents(incident_id,kind,version,cause_event_id,created_at)
+      SELECT entity_id,change_kind,entity_version,cause_event_id,occurred_at FROM written
+      WHERE change_kind='threshold_crossed' ''',
+        b.entries.map(
+          (e) => {
+            't': at,
+            'i': e.id,
+            'v': e.version,
+            'k': e.kind,
+            'e': e.change.event.eventId,
+            'r': e.change.rawId,
+          },
+        ),
+      );
+    }
+    for (final i in b.changed) {
+      i.opening = null;
+    }
+    b.changed.clear();
+    b.touched.clear();
+    b.links.clear();
+    b.moved.clear();
+    b.entries.clear();
+  }
+}
+
+_Row _incidentRow(_Incident i) => {
+  'id': i.id,
+  'status': i.status.wire,
+  'version': i.version,
+  'updated_at': i.updatedAt.toIso8601String(),
+  'admission_open': i.admissionOpen,
+  'admission_end': i.admissionEnd?.wire,
+  'active_members': i.activeMembers,
+  'distinct_hosts': i.distinctHosts,
+  'observation_count': i.observations,
+  'current_severity': currentSeverity(i.counts)?.name,
+  'peak_severity': i.peak?.name,
+  for (final s in severityOrder) 'active_${s.name}': i.counts[s] ?? 0,
+  'resolved_seconds': i.resolvedAt?.seconds,
+  'resolved_nanos': i.resolvedAt?.nanos,
+  'crossed_seconds': i.crossedAt?.seconds,
+  'crossed_nanos': i.crossedAt?.nanos,
+  'crossed_version': i.crossedVersion,
+  if (i.opening case final c?) ...{
+    'tenant': i.group.tenant,
+    'rule_id': i.group.ruleId,
+    'group_digest': i.group.groupDigest,
+    'lock_key': i.group.lockKey,
+    'group_namespace': _displayText(c.key.namespace),
+    'display_parts': [
+      for (final p in c.key.parts)
+        {
+          'selector': _displayText(p.selector),
+          'value': _displayText(p.value),
+          'truncated': p.truncated,
+          'digest': p.isDigest,
+        },
+    ],
+    'opened_seconds': i.openedAt.seconds,
+    'opened_nanos': i.openedAt.nanos,
+    'snapshot_id': i.snapshotId,
+    'threshold_unit': i.policy.threshold.unit.wire,
+    'threshold_count': i.policy.threshold.count,
+    'max_open_seconds': i.policy.maxOpenSeconds,
+    'reopen_seconds': i.policy.reopenSeconds,
+    'created_at': i.updatedAt.toIso8601String(),
+    'host_selector': switch (i.policy.threshold.hostField?.path) {
+      null => null,
+      final path => encodeMatcherText(path),
+    },
+  },
+};
+
+_Row _memberRow(_Member m) => {
+  'incident_id': m.incident,
+  'alert_id': m.alert,
+  'rule_id': m.rule,
+  'active': m.left == null,
+  'severity': m.severity.name,
+  'host_key': m.host,
+  'join_seq': m.sequence,
+  'first_joined_seconds': m.first.seconds,
+  'first_joined_nanos': m.first.nanos,
+  'last_joined_seconds': m.last.seconds,
+  'last_joined_nanos': m.last.nanos,
+  'left_seconds': m.left?.seconds,
+  'left_nanos': m.left?.nanos,
+  'left_after_close': m.afterClose,
+};
+
+const _insertIncidents = '''INSERT INTO incidents
+  SELECT * FROM json_populate_recordset(NULL::incidents,@rows::json)''';
+const _updateIncidents = '''UPDATE incidents i SET
+  status=x.status,admission_open=x.admission_open,admission_end=x.admission_end,
+  resolved_seconds=x.resolved_seconds,resolved_nanos=x.resolved_nanos,
+  active_members=x.active_members,active_critical=x.active_critical,active_error=x.active_error,
+  active_warning=x.active_warning,active_info=x.active_info,active_unknown=x.active_unknown,
+  distinct_hosts=x.distinct_hosts,observation_count=x.observation_count,
+  current_severity=x.current_severity,peak_severity=x.peak_severity,
+  crossed_seconds=x.crossed_seconds,crossed_nanos=x.crossed_nanos,crossed_version=x.crossed_version,
+  version=x.version,updated_at=x.updated_at
+  FROM json_populate_recordset(NULL::incidents,@rows::json) x WHERE i.id=x.id''';
+const _saveMembers = '''INSERT INTO incident_alerts
+  SELECT * FROM json_populate_recordset(NULL::incident_alerts,@rows::json)
+  ON CONFLICT(incident_id,alert_id) DO UPDATE SET active=excluded.active,severity=excluded.severity,
+    host_key=excluded.host_key,last_joined_seconds=excluded.last_joined_seconds,
+    last_joined_nanos=excluded.last_joined_nanos,left_seconds=excluded.left_seconds,
+    left_nanos=excluded.left_nanos,join_seq=excluded.join_seq,left_after_close=excluded.left_after_close''';

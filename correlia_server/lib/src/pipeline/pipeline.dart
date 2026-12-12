@@ -6,6 +6,10 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:serverpod/serverpod.dart';
 
+import '../correlation/correlation_document.dart';
+import '../correlation/correlation_evaluation.dart';
+import '../incident/incident_input.dart';
+import '../incident/incident_writer.dart';
 import '../event/canonical_event.dart';
 import '../event/cloud_event.dart';
 import '../event/event_timestamp.dart';
@@ -30,9 +34,11 @@ import '../runtime/subsystem.dart';
 import '../state/alert_state_service.dart';
 import '../state/ordering_key.dart';
 import '../state/transition.dart';
+import '../state/write_pages.dart';
 import 'row_decode.dart';
 
 part 'query_lease.dart';
+part 'incident_processing.dart';
 
 /// Monotonic processing budget for a claimed raw row.
 const pipelineRowDeadline = Duration(seconds: 10);
@@ -295,7 +301,12 @@ final class _Deadline {
   final Stopwatch? _stopwatch;
   Duration elapsed() => _stopwatch?.elapsed ?? _testElapsed!();
   Duration get remaining => budget - elapsed();
-  Duration get optionalRemaining => remaining - const Duration(seconds: 2);
+  Duration waited = Duration.zero;
+  bool incidentPossible = false;
+  int regexHits = 0;
+  int regexMisses = 0;
+  Duration get optionalRemaining =>
+      remaining - Duration(seconds: incidentPossible ? 8 : 2);
 
   void check() {
     if (remaining <= Duration.zero) {
@@ -310,8 +321,14 @@ final class _Deadline {
   }
 }
 
-/// Process-local counts of fenced retry records committed by pipeline workers.
+/// Process-local counts recorded after a worker transaction commits.
 final class PipelineCounters {
+  int correlationRegexHits = 0;
+  int correlationRegexMisses = 0;
+
+  /// Counts failed required selections only after the retry record commits.
+  final selectionFailures = <String, int>{};
+
   /// Committed transient retries, which do not spend the internal budget.
   int transientRetries = 0;
 
@@ -329,6 +346,7 @@ final class PipelineRepository {
     this.afterClaim,
     this.afterAlertInsertConflict,
     this.afterKeyReservationForTest,
+    this.afterGroupLocksForTest,
     this.elapsedForTest,
     this.afterOutputRefusalForTest,
     this.beforeOutputDeferralRetryForTest,
@@ -370,6 +388,9 @@ final class PipelineRepository {
 
   /// Runs after inserting the key, before acquiring the alert.
   final Future<void> Function()? afterKeyReservationForTest;
+
+  /// Test barrier after the ordered group locks and before the first alert lock.
+  final Future<void> Function(Transaction)? afterGroupLocksForTest;
 
   /// Test transaction elapsed time, independent of the worker receipt clock.
   final Duration Function()? elapsedForTest;
@@ -442,6 +463,12 @@ final class PipelineRepository {
   /// Advances a fixture's commit clock while it applies a staged patch.
   final void Function(String ruleId)? beforeStagedPatchForTest;
 
+  Future<void> _markProcessor(Transaction tx) => session.db.unsafeSimpleExecute(
+    "SET LOCAL correlia.processor_version = '1'",
+    transaction: tx,
+    timeoutInSeconds: 5,
+  );
+
   Future<void> _limits(Transaction tx, _Deadline deadline) async {
     await _setLimits(tx, deadline.remainingMillis);
     deadline.check();
@@ -451,8 +478,11 @@ final class PipelineRepository {
     Transaction tx,
     int remainingMillis,
   ) => session.db.unsafeQuery(
-    "SELECT set_config('statement_timeout', @timeout, true), set_config('lock_timeout', '5s', true)",
-    parameters: QueryParameters.named({'timeout': '${remainingMillis}ms'}),
+    "SELECT set_config('statement_timeout', @timeout, true), set_config('lock_timeout', @lock, true)",
+    parameters: QueryParameters.named({
+      'timeout': '${remainingMillis}ms',
+      'lock': '${(remainingMillis - 1).clamp(1, 4999)}ms',
+    }),
     transaction: tx,
     timeoutInSeconds: 5,
   );
@@ -636,6 +666,7 @@ final class PipelineRepository {
   Future<bool> pinOne() async {
     final deadline = _Deadline(elapsedForTest);
     final pinned = await session.db.transaction((tx) async {
+      await _markProcessor(tx);
       await _limits(tx, deadline);
       final rows = await session.db.unsafeQuery(
         '''SELECT observed_at,raw_id::text FROM raw_inbox
@@ -678,12 +709,14 @@ WHERE observed_at=@observed AND raw_id=CAST(@id AS uuid)''',
     _OutputDeferral? outputDeferral;
     DecodedBatch? completedBatch;
     final claimDeadline = _Deadline(elapsedForTest);
+    var processing = claimDeadline;
     MatcherRegexWorker? ownedRegex;
     MatcherRegexWorker regex() =>
         regexWorker ?? (ownedRegex ??= MatcherRegexWorker());
     void refused(_OutputDeferral value) => outputDeferral = value;
     try {
       final processed = await session.db.transaction((tx) async {
+        await _markProcessor(tx);
         final raw = await _claimRaw(tx, claimDeadline);
         if (raw == null) return false;
         if (raw.leased) {
@@ -747,7 +780,9 @@ WHERE observed_at=@observed AND raw_id=CAST(@id AS uuid)''',
           await staging.evaluate(ready.candidates);
         }
         final commit = _Deadline(elapsedForTest);
+        processing = commit;
         await session.db.transaction((tx) async {
+          await _markProcessor(tx);
           if (await _fenceLease(tx, commit, raw) == null) return;
           completedBatch = await _commitRaw(
             tx,
@@ -763,6 +798,10 @@ WHERE observed_at=@observed AND raw_id=CAST(@id AS uuid)''',
       }
       if (claimed != null) _retryCounts.remove(claimed!.retryKey);
       final batch = completedBatch;
+      if (batch != null) {
+        counters.correlationRegexHits += processing.regexHits;
+        counters.correlationRegexMisses += processing.regexMisses;
+      }
       if (batch != null &&
           (batch.unknownTopLevelFields.isNotEmpty ||
               batch.unknownTopLevelOverflow != 0)) {
@@ -786,9 +825,10 @@ WHERE observed_at=@observed AND raw_id=CAST(@id AS uuid)''',
         // Recheck output demand only if this attempt can still write.
         await beforeOutputDeferralRetryForTest?.call();
         final retryDeadline = _Deadline(elapsedForTest);
-        await session.db.transaction(
-          (tx) => _deferOutput(tx, retryDeadline, raw, refusal),
-        );
+        await session.db.transaction((tx) async {
+          await _markProcessor(tx);
+          await _deferOutput(tx, retryDeadline, raw, refusal);
+        });
         return true;
       }
       await beforeRecordErrorForTest?.call();
@@ -819,6 +859,7 @@ WHERE observed_at=@observed AND raw_id=CAST(@id AS uuid)''',
         :final syncId,
         items: final prepared,
         :final matcher,
+        :final correlation,
         :final outputIds,
         :final registry,
         :final outputs,
@@ -840,7 +881,10 @@ WHERE observed_at=@observed AND raw_id=CAST(@id AS uuid)''',
         final savepoint = await tx.createSavepoint();
         final effects = <_Prepared>[];
         final stateInputs = <StateInput>[];
+        final totals = IncidentChangeResult();
+        final now = clock().toUtc();
         try {
+          final keys = await _reserveKeys(tx, deadline, raw, prepared, stream);
           for (final item in prepared) {
             deadline.check();
             final event = item.event;
@@ -880,48 +924,15 @@ WHERE observed_at=@observed AND raw_id=CAST(@id AS uuid)''',
               }
               continue;
             }
-            final disposition = switch (item.disposition) {
-              EvidenceDisposition.ready => 'ready',
-              EvidenceDisposition.late => 'late',
-              EvidenceDisposition.futureDated => 'future_dated',
-            };
-            if (item.disposition != EvidenceDisposition.futureDated) {
-              await _limits(tx, deadline);
-              final key = await session.db.unsafeQuery(
-                '''INSERT INTO observation_keys
-("eventId",fingerprint,"sourceTime","firstSeenAt",disposition)
-VALUES (CAST(@event AS uuid),@fingerprint,@sourceTime,@observed,@disposition)
-ON CONFLICT ("eventId") DO NOTHING RETURNING "eventId"''',
-                parameters: QueryParameters.named({
-                  'event': event.eventId,
-                  'fingerprint': event.fingerprint,
-                  'sourceTime': _date(event.sourceTime!),
-                  'observed': stream ? _date(event.observedAt) : raw.observed,
-                  'disposition': disposition,
-                }),
-                transaction: tx,
-                timeoutInSeconds: 5,
-              );
-              if (key.isEmpty) {
-                duplicates++;
-                // Late evidence cannot refresh an alert, regardless of the
-                // original key's disposition or whether retention removed it.
-                if (item.disposition != EvidenceDisposition.ready) continue;
-                await _limits(tx, deadline);
-                final original = await session.db.unsafeQuery(
-                  'SELECT disposition FROM observation_keys WHERE "eventId"=CAST(@event AS uuid)',
-                  parameters: QueryParameters.named({'event': event.eventId}),
-                  transaction: tx,
-                  timeoutInSeconds: 5,
+            if (item.disposition != EvidenceDisposition.futureDated &&
+                !keys.won.contains(event.eventId)) {
+              duplicates++;
+              if (keys.ready.contains(event.eventId)) {
+                stateInputs.add(
+                  StateInput(event, duplicate: true, reconcile: reconcile),
                 );
-                if (original.singleOrNull?[0] == 'ready') {
-                  stateInputs.add(
-                    StateInput(event, duplicate: true, reconcile: reconcile),
-                  );
-                }
-                continue;
               }
-              await afterKeyReservationForTest?.call();
+              continue;
             }
             stateInputs.add(
               StateInput(
@@ -934,49 +945,36 @@ ON CONFLICT ("eventId") DO NOTHING RETURNING "eventId"''',
             effects.add(item);
           }
 
-          final stateOutcomes = await AlertStateService(
+          if (effects.isNotEmpty) {
+            await beforeEventWriteForTest?.call(tx);
+            try {
+              await _probe(
+                tx,
+                deadline,
+                (probe) => session.db.unsafeExecute(
+                  'LOCK TABLE ONLY events IN ROW EXCLUSIVE MODE${probe ? ' NOWAIT' : ''}',
+                  transaction: tx,
+                  timeoutInSeconds: 5,
+                ),
+              );
+            } catch (error, stack) {
+              _PipelineLockWait.throwFor(error, stack);
+            }
+          }
+          final service = AlertStateService(
             session,
             skewAllowance: stateSkewAllowance,
             beforeQuery: () => _limits(tx, deadline),
-            afterInsertConflict: afterAlertInsertConflict,
-          ).apply(tx, stateInputs, rawId: raw.id, now: clock().toUtc());
-          for (final decision in stateOutcomes.values) {
-            if (decision.diverged) diverged++;
-            switch (decision.outcome) {
-              case StreamOutcome.applied:
-                applied++;
-              case StreamOutcome.stale:
-                stale++;
-              case StreamOutcome.confirmed:
-                confirmed++;
-              case StreamOutcome.repaired:
-                repaired++;
-              case StreamOutcome.tombstoned:
-                tombstoned++;
-              default:
-                break;
-            }
-          }
-
-          var eventsLocked = false;
-          Future<bool> insertEvent(_Retained retained, Uint8List bytes) async {
+            acquire: (operation) => _probe(tx, deadline, operation),
+          );
+          final ordered = service.order(stateInputs);
+          final forecast = await service.forecast(tx, ordered);
+          deadline.incidentPossible = _incidentPossible(forecast, correlation);
+          Future<bool> insertQuarantine(
+            _Retained retained,
+            Uint8List bytes,
+          ) async {
             final event = retained.item.event;
-            if (!eventsLocked) {
-              await _limits(tx, deadline);
-              try {
-                if (beforeEventWriteForTest case final beforeEventWrite?) {
-                  await beforeEventWrite(tx);
-                }
-                await session.db.unsafeExecute(
-                  'LOCK TABLE ONLY events IN ROW EXCLUSIVE MODE',
-                  transaction: tx,
-                  timeoutInSeconds: 5,
-                );
-              } catch (error, stack) {
-                _PipelineLockWait.throwFor(error, stack);
-              }
-              eventsLocked = true;
-            }
             await _limits(tx, deadline);
             final rows = await session.db.unsafeQuery(
               '''INSERT INTO events
@@ -1003,6 +1001,8 @@ ON CONFLICT (observed_at,event_id,disposition) DO NOTHING RETURNING event_id''',
           }
 
           final retained = <_Retained>[];
+          final releaseKeys = <String>[];
+          var overBound = false;
           for (final item in effects) {
             deadline.check();
             final event = item.event;
@@ -1014,15 +1014,10 @@ ON CONFLICT (observed_at,event_id,disposition) DO NOTHING RETURNING event_id''',
             ).effectiveAt;
             final isClamped =
                 compareTimestamps(event.sourceTime!, effective) > 0;
-            final decision = stateOutcomes[event];
+            final decision = forecast.outcomes[event];
             if (reconcile && decision != null && !decision.keepsEvent) {
               if (isClamped) clamped++;
-              await _limits(tx, deadline);
-              await session.db.unsafeExecute(
-                'DELETE FROM observation_keys WHERE "eventId"=CAST(@event AS uuid)',
-                parameters: QueryParameters.named({'event': event.eventId}),
-                transaction: tx,
-              );
+              releaseKeys.add(event.eventId);
               continue;
             }
             final effect = (
@@ -1044,7 +1039,7 @@ ON CONFLICT (observed_at,event_id,disposition) DO NOTHING RETURNING event_id''',
                   !(stream && decision?.outcome == StreamOutcome.stale),
             );
             if (item.disposition == EvidenceDisposition.futureDated) {
-              if (!await insertEvent(effect, item.payload)) {
+              if (!await insertQuarantine(effect, item.payload)) {
                 duplicateQuarantine++;
                 continue;
               }
@@ -1055,12 +1050,19 @@ ON CONFLICT (observed_at,event_id,disposition) DO NOTHING RETURNING event_id''',
                 item.payload.length *
                 (1 + (effect.routes ? outputs.length : 0));
             if (aggregate > (fanoutLimitForTest ?? pipelineFanoutLimit)) {
-              throw const EventFieldError('alerts', 'batch_bound');
+              overBound = true;
+              break;
             }
             retained.add(effect);
           }
 
-          if (matcher.rules.isNotEmpty && retained.isNotEmpty) {
+          if (!overBound && matcher.rules.isNotEmpty && retained.isNotEmpty) {
+            if (deadline.incidentPossible &&
+                deadline.optionalRemaining <= Duration.zero &&
+                deadline.elapsed() - deadline.waited <
+                    const Duration(seconds: 2)) {
+              throw const _PipelineLockWait();
+            }
             final available =
                 (fanoutLimitForTest ?? pipelineFanoutLimit) - aggregate;
             Duration remaining() => deadline.optionalRemaining;
@@ -1079,7 +1081,10 @@ ON CONFLICT (observed_at,event_id,disposition) DO NOTHING RETURNING event_id''',
                   );
           }
           final intents = <QueueIntent>[];
+          final writes = <_EventWrite>[];
+          final selection = _Selection();
           for (final effect in retained) {
+            if (overBound) break;
             deadline.check();
             final (
               :item,
@@ -1117,8 +1122,17 @@ ON CONFLICT (observed_at,event_id,disposition) DO NOTHING RETURNING event_id''',
               }
               continue;
             }
-            if (!await insertEvent(effect, payload)) {
-              throw StateError('Eligible event key conflict');
+            writes.add((effect: effect, payload: payload));
+            if (forecast.outcomes[event] case final d?
+                when reachesIncidentWriter(d.outcome)) {
+              await selection.select(
+                deadline,
+                raw.pin,
+                correlation,
+                event,
+                enriched?.event ?? event,
+                regex,
+              );
             }
             if (item.disposition == EvidenceDisposition.late) {
               if (!item.legacyLate) late++;
@@ -1141,6 +1155,74 @@ ON CONFLICT (observed_at,event_id,disposition) DO NOTHING RETURNING event_id''',
                 destination: output,
                 payload: payload,
               ));
+            }
+          }
+          deadline.regexHits = selection.regex?.hits ?? 0;
+          deadline.regexMisses = selection.regex?.misses ?? 0;
+          final writer = IncidentWriter(
+            session,
+            beforeQuery: () => _limits(tx, deadline),
+            onWait: (d) => deadline.waited += d,
+          );
+          if (!overBound && selection.failure == null) {
+            final groups = await writer.groupsFor(
+              tx,
+              selection.discovery(forecast),
+            );
+            await writer.lockGroups(tx, groups);
+            if (session.serverpod.runMode == 'test') {
+              await afterGroupLocksForTest?.call(tx);
+            }
+          }
+          if (afterAlertInsertConflict != null && forecast.ids.isNotEmpty) {
+            await afterAlertInsertConflict!();
+          }
+          final locked = await service.locked(tx, ordered, now);
+          _validatePlan(forecast, locked, correlation, stream);
+          deadline.check();
+          if (overBound) throw const EventFieldError('alerts', 'batch_bound');
+          if (selection.failure case final code?) {
+            throw MatcherRegexUnavailable(code);
+          }
+          for (final decision in locked.outcomes.values) {
+            if (decision.diverged) diverged++;
+            switch (decision.outcome) {
+              case StreamOutcome.applied:
+                applied++;
+              case StreamOutcome.stale:
+                stale++;
+              case StreamOutcome.confirmed:
+                confirmed++;
+              case StreamOutcome.repaired:
+                repaired++;
+              case StreamOutcome.tombstoned:
+                tombstoned++;
+              default:
+                break;
+            }
+          }
+          final changes = selection.changes(locked, raw.id);
+          if (changes.isNotEmpty) await writer.prepare(tx, changes);
+          await service.write(tx, locked, raw.id, now);
+          if (releaseKeys.isNotEmpty) {
+            await _limits(tx, deadline);
+            await session.db.unsafeExecute(
+              'DELETE FROM observation_keys WHERE "eventId"=ANY(@ids::uuid[])',
+              parameters: QueryParameters.named({'ids': releaseKeys}),
+              transaction: tx,
+              timeoutInSeconds: 5,
+            );
+          }
+          await _writeEvents(tx, deadline, raw, writes);
+          if (changes.isNotEmpty) {
+            for (final r in await writer.applyBatch(tx, changes, now: now)) {
+              totals.opened += r.opened;
+              totals.joined += r.joined;
+              totals.rejoined += r.rejoined;
+              totals.reopened += r.reopened;
+              totals.shrunk += r.shrunk;
+              totals.resolved += r.resolved;
+              totals.crossed += r.crossed;
             }
           }
           await _writeIntents(
@@ -1284,6 +1366,13 @@ ON CONFLICT (observed_at,event_id,disposition) DO NOTHING RETURNING event_id''',
               'applied': applied,
               'stale': stale,
               'clamped': clamped,
+              'incident_opened': totals.opened,
+              'incident_joined': totals.joined,
+              'incident_rejoined': totals.rejoined,
+              'incident_reopened': totals.reopened,
+              'incident_shrunk': totals.shrunk,
+              'incident_resolved': totals.resolved,
+              'incident_crossed': totals.crossed,
               if (matcherBatch case final match? when match.unattempted != 0)
                 'matcher_unattempted': match.unattempted,
               if (stream) 'soft_info': batch.softInfo,
@@ -1448,6 +1537,9 @@ FROM failure CROSS JOIN sampled''',
     final code = error is DatabaseQueryException ? error.code : null;
     final transient =
         error is _PipelineLockWait ||
+        error is _PlanChanged ||
+        (error is IncidentWriteError && error.retryable) ||
+        code == '53200' ||
         code == '40001' ||
         code == '40P01' ||
         code == '55P03' ||
@@ -1456,6 +1548,7 @@ FROM failure CROSS JOIN sampled''',
         (error is DatabaseQueryException && code == null);
     final deadline = _Deadline(elapsedForTest);
     final recorded = await session.db.transaction((tx) async {
+      await _markProcessor(tx);
       final int? previous;
       if (raw.leased) {
         previous = await _fenceLease(tx, deadline, raw);
@@ -1529,6 +1622,13 @@ WHERE observed_at=@observed AND raw_id=CAST(@raw AS uuid)''',
       return true;
     });
     if (recorded) {
+      if (error case MatcherRegexUnavailable(:final code)) {
+        counters.selectionFailures.update(
+          code,
+          (n) => n + 1,
+          ifAbsent: () => 1,
+        );
+      }
       if (transient) {
         counters.transientRetries++;
       } else {

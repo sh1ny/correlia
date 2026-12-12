@@ -654,7 +654,7 @@ void main() {
         UPDATE outbox SET status='delivered' WHERE (created_at,delivery_id) IN (
           SELECT created_at,delivery_id FROM outbox ORDER BY created_at,delivery_id LIMIT 2)
       ''');
-          await session.db.unsafeExecute(
+          await session.db.processFixtureRow(
             'UPDATE raw_inbox SET next_attempt_at=NULL',
           );
           expect(await _worker(session).processOne(), isTrue);
@@ -678,7 +678,7 @@ void main() {
             await _send(session, alert);
             final pinner = _worker(session);
             expect(await pinner.pinOne(), isTrue);
-            await session.db.unsafeExecute(
+            await session.db.processFixtureRow(
               "UPDATE raw_inbox SET attempt_count=4 WHERE status='pending'",
             );
             final locker = builder.build();
@@ -720,7 +720,7 @@ void main() {
               expect(await raw.count(session, 'pipeline_failures'), 0);
               await gate.join();
               await holding;
-              await session.db.unsafeExecute(
+              await session.db.processFixtureRow(
                 'UPDATE raw_inbox SET next_attempt_at=NULL',
               );
               expect(await pinner.processOne(), isTrue);
@@ -745,7 +745,9 @@ void main() {
         await _send(session, ['retention-contends-with-valid-raw']);
         final pinner = _worker(session);
         expect(await pinner.pinOne(), isTrue);
-        await session.db.unsafeExecute('UPDATE raw_inbox SET attempt_count=4');
+        await session.db.processFixtureRow(
+          'UPDATE raw_inbox SET attempt_count=4',
+        );
         final maintenance = builder.build();
         final held = Completer<void>();
         final gate = ContentionGate();
@@ -792,7 +794,7 @@ void main() {
           expect(await raw.count(session, 'events'), 0);
           await gate.join();
           await sweep;
-          await session.db.unsafeExecute(
+          await session.db.processFixtureRow(
             'UPDATE raw_inbox SET next_attempt_at=NULL',
           );
           expect(await pinner.processOne(), isTrue);
@@ -812,6 +814,7 @@ void main() {
           expect(await worker.pinOne(), isTrue);
           await session.db.transaction((tx) async {
             await session.db.unsafeSimpleExecute(r'''
+            SET LOCAL correlia.processor_version = '1';
             UPDATE raw_inbox SET attempt_count=4;
             CREATE FUNCTION test_outbox_execution_timeout() RETURNS trigger LANGUAGE plpgsql AS $$
             BEGIN RAISE EXCEPTION 'test execution timeout' USING ERRCODE='57014'; END $$;
@@ -848,7 +851,9 @@ void main() {
         await _send(session, ['valid-during-pending-counter-contention']);
         final pinner = _worker(session);
         expect(await pinner.pinOne(), isTrue);
-        await session.db.unsafeExecute('UPDATE raw_inbox SET attempt_count=4');
+        await session.db.processFixtureRow(
+          'UPDATE raw_inbox SET attempt_count=4',
+        );
         final locker = builder.build();
         final locked = Completer<void>();
         final gate = ContentionGate();
@@ -891,7 +896,7 @@ void main() {
           expect(await raw.count(session, 'pipeline_failures'), 0);
           await gate.join();
           await holding;
-          await session.db.unsafeExecute(
+          await session.db.processFixtureRow(
             'UPDATE raw_inbox SET next_attempt_at=NULL',
           );
           expect(await pinner.processOne(), isTrue);
@@ -927,7 +932,9 @@ void main() {
           },
         );
         expect(await worker.pinOne(), isTrue);
-        await session.db.unsafeExecute('UPDATE raw_inbox SET attempt_count=4');
+        await session.db.processFixtureRow(
+          'UPDATE raw_inbox SET attempt_count=4',
+        );
         expect(await worker.processOne(), isTrue);
         final row = (await session.db.unsafeQuery(
           'SELECT status,attempt_count FROM raw_inbox',
@@ -989,7 +996,7 @@ void main() {
         await _send(session, ['valid-during-event-partition-ddl']);
         final pinner = _worker(session);
         expect(await pinner.pinOne(), isTrue);
-        await session.db.unsafeExecute(
+        await session.db.processFixtureRow(
           'UPDATE raw_inbox SET attempt_count=4',
         );
         final locker = builder.build();
@@ -1033,7 +1040,7 @@ void main() {
           expect(await raw.count(session, 'alerts'), 0);
           await gate.join();
           await holding;
-          await session.db.unsafeExecute(
+          await session.db.processFixtureRow(
             'UPDATE raw_inbox SET next_attempt_at=NULL',
           );
           expect(await pinner.processOne(), isTrue);
@@ -1059,7 +1066,7 @@ void main() {
             'defer-after-capacity-check-a',
             'defer-after-capacity-check-b',
           ]);
-          await session.db.unsafeExecute(
+          await session.db.processFixtureRow(
             'UPDATE raw_inbox SET queued_at=clock_timestamp()',
           );
           var forceExpiry = false;
@@ -1121,7 +1128,7 @@ void main() {
         await _oldIntents(session, snapshot, _first, 999);
         await _oldIntents(session, snapshot, _second, 998);
         await _send(session, ['revision-a', 'revision-b']);
-        await session.db.unsafeExecute(
+        await session.db.processFixtureRow(
           'UPDATE raw_inbox SET queued_at=clock_timestamp()',
         );
         final retrying = Completer<void>();

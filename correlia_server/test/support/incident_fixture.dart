@@ -215,11 +215,10 @@ VALUES ('default', @name, 'firing', 'warning', @name, 'test', now(), 0, 0, 0, 0,
       );
       await afterLock?.call(db, tx);
       await writer.prepare(tx, changes);
-      final results = <IncidentChangeResult>[];
-      for (final change in changes) {
-        results.add(await writer.apply(tx, change, now: now));
-        lastEventId = change.event.eventId;
-        lastRawId = change.rawId;
+      final results = await writer.applyBatch(tx, changes, now: now);
+      if (changes.isNotEmpty) {
+        lastEventId = changes.last.event.eventId;
+        lastRawId = changes.last.rawId;
       }
       await beforeCommit?.call(db, tx);
       return results;

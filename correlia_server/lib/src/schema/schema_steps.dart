@@ -124,6 +124,7 @@ List<SchemaStep> get schemaSteps => [
     File('schema/0022_retained_storage.sql').readAsStringSync(),
   ),
   SchemaStep(23, File('schema/0023_incidents.sql').readAsStringSync()),
+  SchemaStep(24, File('schema/0024_incident_pipeline.sql').readAsStringSync()),
 ];
 
 /// Installs the publisher-version trigger and backfill boundaries in one

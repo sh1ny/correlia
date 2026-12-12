@@ -21,6 +21,7 @@ Future<String> publishStreamDb(
   String apiUrl = 'https://icinga.example:5665',
   String outputUrl = 'http://127.0.0.1:9191/events',
   Map<String, Object?>? matcher,
+  Map<String, Object?>? correlation,
   String? matcherOutput,
   Future<void> Function(Transaction)? beforePublicationWrites,
   DateTime Function()? clock,
@@ -49,6 +50,10 @@ Future<String> publishStreamDb(
   // reconciliation should not depend on the age of a checkout.
   config['pipeline_operations'] =
       pipelineOperations ?? {'pending_max_age_seconds': 2147483647};
+  if (correlation != null) {
+    config['correlation'] = correlation;
+    config['expected_active_snapshot'] = null;
+  }
   if (matcher != null) {
     config['matcher'] = matcher;
     config['expected_active_snapshot'] = null;
