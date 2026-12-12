@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -273,7 +274,7 @@ func setupStream(ctx context.Context, nc *nats.Conn) error {
 		return err
 	}
 	_, err = js.CreateOrUpdateStream(ctx, jetstream.StreamConfig{
-		Name: eventStream, Subjects: []string{"correlia.v1.ev.>"},
+		Name: eventStream, Subjects: []string{"correlia.v1.ev.>", "correlia.v1.incident.>"},
 		Duplicates: 10 * time.Minute,
 	})
 	if err != nil {
@@ -295,7 +296,7 @@ func sub(args []string) error {
 		return err
 	}
 	defer nc.Close()
-	subscription, err := nc.SubscribeSync("correlia.v1.ev.>")
+	subscription, err := nc.SubscribeSync("correlia.v1.>")
 	if err != nil {
 		return err
 	}
@@ -311,6 +312,8 @@ func sub(args []string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Printf("%s %s\n", msg.Subject, msg.Data)
+		if strings.HasPrefix(msg.Subject, "correlia.v1.ev.") || strings.HasPrefix(msg.Subject, "correlia.v1.incident.") {
+			fmt.Printf("%s %s\n", msg.Subject, msg.Data)
+		}
 	}
 }

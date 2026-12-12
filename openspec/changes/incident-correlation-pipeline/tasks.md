@@ -85,10 +85,10 @@
 | T79 | incident-output → Snapshot each pipeline incident effect | Sender data stays private | `correlia_server/test/db/incident_snapshot_test.dart` | `Sender data stays private` | green |
 | T80 | integration-nats → Operator-owned stream | Stream captures the subjects | `correlia_server/test/plugin/nats_output_test.dart` | `stream_captures_the_subjects` | green |
 | T81 | integration-nats → Operator-owned stream | No stream for the subjects | `correlia_server/test/plugin/nats_output_test.dart` | `no_stream_for_the_subjects` | green |
-| T82 | integration-nats → Operator-owned stream | Opted-in stream covers both families | `correlia_server/test/plugin/nats_output_test.dart` | `Opted-in stream covers both families` | red |
-| T83 | integration-nats → Operator-owned stream | Incident coverage is partial or separate | `correlia_server/test/plugin/nats_output_test.dart` | `Incident coverage is partial or separate` | red |
-| T84 | integration-nats → Publish incident effects on status subjects | Mixed delivery and redelivery | `correlia_server/test/e2e/incident_delivery_e2e_test.dart` | `Mixed delivery and redelivery` | red |
-| T85 | integration-nats → Publish incident effects on status subjects | Invalid incident subject | `correlia_server/test/plugin/nats_output_test.dart` | `Invalid incident subject` | red |
+| T82 | integration-nats → Operator-owned stream | Opted-in stream covers both families | `correlia_server/test/plugin/nats_output_test.dart` | `Opted-in stream covers both families` | green |
+| T83 | integration-nats → Operator-owned stream | Incident coverage is partial or separate | `correlia_server/test/plugin/nats_output_test.dart` | `Incident coverage is partial or separate` | green |
+| T84 | integration-nats → Publish incident effects on status subjects | Mixed delivery and redelivery | `correlia_server/test/e2e/incident_delivery_e2e_test.dart` | `Mixed delivery and redelivery` | green |
+| T85 | integration-nats → Publish incident effects on status subjects | Invalid incident subject | `correlia_server/test/plugin/nats_output_test.dart` | `Invalid incident subject` | green |
 | T86 | matcher-rules → Isolated runtime rule failure | RUL-3 regex computation exhausts its budget | `correlia_server/test/db/matcher_pipeline_test.dart` | `RUL-7 one notice no publication` | green |
 | T87 | matcher-rules → Isolated runtime rule failure | Regex worker exits before readiness or exhausts its regex budget | `correlia_server/test/unit/matcher/regex_worker_test.dart` | `pre-ready exit and row regex exhaustion` | green |
 | T88 | matcher-rules → Isolated runtime rule failure | Optional matcher work leaves time to commit the skip | `correlia_server/test/db/matcher_pipeline_test.dart` | `shared cutoff reserves commit time` | green |
@@ -105,7 +105,7 @@
 | T99 | output-delivery → Account for incident and alert intents together | Blocking room and publication race | `correlia_server/test/db/incident_subscription_test.dart` | `Blocking room and publication race` | green |
 | T100 | output-delivery → Account for incident and alert intents together | Deferral preserves the entire batch | `correlia_server/test/db/incident_capacity_test.dart` | `Deferral preserves the entire batch` | green |
 | T101 | output-delivery → Account for incident and alert intents together | Discard isolates a subscriber | `correlia_server/test/db/incident_capacity_test.dart` | `Discard isolates a subscriber` | green |
-| T102 | output-delivery → Deliver and replay the recorded incident version | Signed webhook replay | `correlia_server/test/e2e/incident_delivery_e2e_test.dart` | `Signed webhook replay` | red |
+| T102 | output-delivery → Deliver and replay the recorded incident version | Signed webhook replay | `correlia_server/test/e2e/incident_delivery_e2e_test.dart` | `Signed webhook replay` | green |
 | T103 | output-delivery → Deliver and replay the recorded incident version | Pending pin becomes a live intent | `correlia_server/test/db/incident_subscription_test.dart` | `Pending pin becomes a live intent` | green |
 | T104 | output-delivery → Deliver and replay the recorded incident version | Retention during delivery | `correlia_server/test/db/incident_accounting_test.dart` | `Retention during delivery` | green |
 | T105 | rule-simulator → Show the decisions without reading incident state | More than one rule selects a group | `correlia_server/test/unit/simulator/correlation_simulation_test.dart` | `preview retains multiple groups with policy in order` | green |
@@ -156,8 +156,8 @@
 
 ## 6. Prove both transports
 
-- [ ] 6.1 Write failing T82–85 and T102 against real JetStream and HTTP. Include event-only compatibility, partial and split coverage, unsafe tokens, mixed claims, duplicate acknowledgement and dead webhook replay after key and destination changes. Verify missing subjects or incorrect delivery identity before implementation.
-- [ ] 6.2 Check configured stream coverage, publish only valid incident status subjects, preserve bytes and headers, and update development stream tooling. Sign and replay the recorded webhook bytes with the effect UUID. Verify T80–85 and T102, Go tests in the NATS plugin and development tool, and the same raw firing through both outputs. Record C11 in `Operator-owned stream`. Document provisioning, status subjects and deduplication.
+- [x] 6.1 Write failing T82–85 and T102 against real JetStream and HTTP. Include event-only compatibility, partial and split coverage, unsafe tokens, mixed claims, duplicate acknowledgement and dead webhook replay after key and destination changes. Verify missing subjects or incorrect delivery identity before implementation.
+- [x] 6.2 Check configured stream coverage, publish only valid incident status subjects, preserve bytes and headers, and update development stream tooling. Sign and replay the recorded webhook bytes with the effect UUID. Verify T80–85 and T102, Go tests in the NATS plugin and development tool, and the same raw firing through both outputs. Record C11 in `Operator-owned stream`. Document provisioning, status subjects and deduplication.
 
 ## 7. Hot group and final coverage
 

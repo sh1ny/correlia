@@ -23,6 +23,7 @@ type envelope struct {
 	Traceparent string `json:"traceparent"`
 	Data        struct {
 		Tenant   string `json:"tenant"`
+		Status   string `json:"status"`
 		Kind     string `json:"kind"`
 		Severity string `json:"severity"`
 		Observer struct {
@@ -44,20 +45,31 @@ func validSubjectToken(token string) bool {
 	return true
 }
 
-func makeMessage(event *pluginv1.Event) (*nats.Msg, bool) {
+func makeMessage(event *pluginv1.Event, incidents bool) (*nats.Msg, bool) {
 	var e envelope
-	if json.Unmarshal(event.GetPayload(), &e) != nil {
+	if json.Unmarshal(event.GetPayload(), &e) != nil || !validSubjectToken(e.Data.Tenant) {
 		return nil, false
 	}
-	kind := strings.ToLower(strings.TrimPrefix(e.Data.Kind, "EVENT_KIND_"))
-	severity := strings.ToLower(strings.TrimPrefix(e.Data.Severity, "EVENT_SEVERITY_"))
-	tokens := [...]string{e.Data.Tenant, kind, e.Data.Observer.SourceKind, severity}
-	for _, token := range tokens {
-		if !validSubjectToken(token) {
+	var subject string
+	if e.Type == "io.correlia.incident.v1" {
+		if !incidents || e.ID != event.GetEventId() {
 			return nil, false
 		}
+		switch e.Data.Status {
+		case "open", "resolved", "closed":
+			subject = "correlia.v1.incident." + e.Data.Tenant + "." + e.Data.Status
+		default:
+			return nil, false
+		}
+	} else {
+		kind := strings.ToLower(strings.TrimPrefix(e.Data.Kind, "EVENT_KIND_"))
+		severity := strings.ToLower(strings.TrimPrefix(e.Data.Severity, "EVENT_SEVERITY_"))
+		if !validSubjectToken(kind) || !validSubjectToken(e.Data.Observer.SourceKind) || !validSubjectToken(severity) {
+			return nil, false
+		}
+		subject = "correlia.v1.ev." + e.Data.Tenant + "." + kind + "." + e.Data.Observer.SourceKind + "." + severity
 	}
-	msg := &nats.Msg{Subject: "correlia.v1.ev." + strings.Join(tokens[:], "."), Data: event.GetPayload(), Header: nats.Header{}}
+	msg := &nats.Msg{Subject: subject, Data: event.GetPayload(), Header: nats.Header{}}
 	msg.Header.Set("Content-Type", "application/cloudevents+json")
 	msg.Header.Set("ce-specversion", e.SpecVersion)
 	msg.Header.Set("ce-id", e.ID)
@@ -95,14 +107,14 @@ func (s *outputServices) deliverBatch(parent context.Context, batch *pluginv1.De
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
 	s.mu.RLock()
-	conn, js, stream := s.conn, s.js, s.stream
+	conn, js, stream, incidents := s.conn, s.js, s.stream, s.incidents
 	s.mu.RUnlock()
 	response := &pluginv1.DeliverResponse{Sequence: batch.GetSequence(), Results: make([]*pluginv1.EventResult, len(batch.GetEvents()))}
 	futures := make([]jetstream.PubAckFuture, len(response.Results))
 	for i, event := range batch.GetEvents() {
 		result := &pluginv1.EventResult{EventId: event.GetEventId()}
 		response.Results[i] = result
-		msg, valid := makeMessage(event)
+		msg, valid := makeMessage(event, incidents)
 		if !valid {
 			result.Outcome = pluginv1.DeliveryOutcome_DELIVERY_OUTCOME_REJECTED
 			result.ErrorClass = "invalid_subject_token"
