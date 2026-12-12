@@ -779,10 +779,15 @@ Set `includeCorrelation: true` to preview published correlation rules, or send
 shows each rule's priority, condition outcomes, group namespace and digest,
 readable key parts, and configured threshold and cap. A missing group field is
 reported with its selector; a missing distinct-host field contributes no host.
-Preview uses the final simulated event, not the stored enrichment, and shares
-the matcher's regex and time budgets. Rules left unattempted at the cutoff are
-shown as such. These are candidate groups, not incident assignments: the
-simulator reads no incident state and makes no lifecycle decisions.
+Preview uses the last accepted simulated event. For a firing with correlation rules and no
+queries, optional matching stops at two seconds. Correlation has a separate one-second regex
+allowance within the ten-second simulation. If selection fails, the preview shows completed
+matches and the failure. In processing, an eligible firing would retry the whole row.
+
+A query preview keeps its four-second query phase within eight seconds of matching.
+Processing applies staged results under a separate commit cutoff, so a label that appears
+here can be missing in production. Other items in a row, eligibility and historical memberships
+also affect timing. Preview reads no incident state and cannot predict joins or crossings.
 
 The result carries:
 

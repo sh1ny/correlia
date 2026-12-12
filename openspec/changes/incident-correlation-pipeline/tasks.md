@@ -111,14 +111,14 @@
 | T105 | rule-simulator → Show the decisions without reading incident state | More than one rule selects a group | `correlia_server/test/unit/simulator/correlation_simulation_test.dart` | `preview retains multiple groups with policy in order` | green |
 | T106 | rule-simulator → Show the decisions without reading incident state | A group field is missing | `correlia_server/test/unit/simulator/correlation_simulation_test.dart` | `missing selector appears without blocking later rules` | green |
 | T107 | rule-simulator → Show the decisions without reading incident state | Optional evaluation time expires during a preview | `correlia_server/test/unit/simulator/correlation_simulation_test.dart` | `cutoff preserves completed decisions only` | green |
-| T108 | rule-simulator → Show the decisions without reading incident state | The matcher stage spent the regex budget | `correlia_server/test/unit/simulator/correlation_simulation_test.dart` | `The matcher stage spent the regex budget` | red |
-| T109 | rule-simulator → Show the decisions without reading incident state | The matcher stage stopped before correlation | `correlia_server/test/unit/simulator/correlation_simulation_test.dart` | `The matcher stage stopped before correlation` | red |
+| T108 | rule-simulator → Show the decisions without reading incident state | The matcher stage spent the regex budget | `correlia_server/test/unit/simulator/correlation_simulation_test.dart` | `The matcher stage spent the regex budget` | green |
+| T109 | rule-simulator → Show the decisions without reading incident state | The matcher stage stopped before correlation | `correlia_server/test/unit/simulator/correlation_simulation_test.dart` | `The matcher stage stopped before correlation` | green |
 | T110 | rule-simulator → Show the decisions without reading incident state | Distinct-host rule without a host value | `correlia_server/test/unit/simulator/correlation_simulation_test.dart` | `matching group explains missing distinct-host contribution` | green |
 | T111 | rule-simulator → Show the decisions without reading incident state | Preview leaves durable state untouched | `correlia_server/test/db/rule_simulator_rpc_test.dart` | `stored draft preview writes no durable state` | green |
-| T112 | rule-simulator → Show the decisions without reading incident state | Preview explains a missing patch | `correlia_server/test/unit/simulator/correlation_simulation_test.dart` | `Preview explains a missing patch` | red |
-| T113 | rule-simulator → Show the decisions without reading incident state | Query preview states the difference | `correlia_server/test/unit/simulator/correlation_simulation_test.dart` | `Query preview states the difference` | red |
-| T114 | rule-simulator → Show the decisions without reading incident state | Optional enrichment ends first | `correlia_server/test/unit/simulator/correlation_simulation_test.dart` | `Optional enrichment ends first` | red |
-| T115 | rule-simulator → Show the decisions without reading incident state | Incomplete correlation cannot predict a partial commit | `correlia_server/test/unit/simulator/correlation_simulation_test.dart` | `Incomplete correlation cannot predict a partial commit` | red |
+| T112 | rule-simulator → Show the decisions without reading incident state | Preview explains a missing patch | `correlia_server/test/unit/simulator/correlation_simulation_test.dart` | `Preview explains a missing patch` | green |
+| T113 | rule-simulator → Show the decisions without reading incident state | Query preview states the difference | `correlia_server/test/unit/simulator/query_simulation_test.dart` | `Query preview states the difference` | green |
+| T114 | rule-simulator → Show the decisions without reading incident state | Optional enrichment ends first | `correlia_server/test/unit/simulator/correlation_simulation_test.dart` | `Optional enrichment ends first` | green |
+| T115 | rule-simulator → Show the decisions without reading incident state | Incomplete correlation cannot predict a partial commit | `correlia_server/test/unit/simulator/correlation_simulation_test.dart` | `Incomplete correlation cannot predict a partial commit` | green |
 
 ## 1. Record the cross-module decisions
 
@@ -143,8 +143,8 @@
 
 ## 4. Explain the result in preview
 
-- [ ] 4.1 Replace the old shared-budget and cutoff expectations with failing T108–109 and T112–115. Use injected time to show the wrong grouping or retry trace. Preserve matcher-only and query-phase behavior.
-- [ ] 4.2 Share final-event evaluation, independent allowances and local preview cutoff. Report missing patches, incomplete selection, not-attempted work and simulation limits without reading incidents. Verify T105–115 and the simulator RPC and CLI files. Record C23 in `Show the decisions without reading incident state` and document why a preview may differ from processing.
+- [x] 4.1 Replace the old shared-budget and cutoff expectations with failing T108–109 and T112–115. Use injected time to show the wrong grouping or retry trace. Preserve matcher-only and query-phase behavior.
+- [x] 4.2 Share final-event evaluation, independent allowances and local preview cutoff. Report missing patches, incomplete selection, not-attempted work and simulation limits without reading incidents. Verify T105–115 and the simulator RPC and CLI files. Record C23 in `Show the decisions without reading incident state` and document why a preview may differ from processing.
 
 ## 5. Pin subscribers and deliver full batches
 

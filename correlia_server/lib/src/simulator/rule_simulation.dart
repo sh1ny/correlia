@@ -13,7 +13,8 @@ import '../matcher/matcher_document.dart';
 import '../matcher/matcher_evaluation.dart';
 import '../matcher/matcher_regex_worker.dart';
 import '../matcher/query_client.dart';
-import '../pipeline/pipeline.dart' show pipelineFanoutLimit;
+import '../pipeline/pipeline.dart'
+    show pipelineFanoutLimit, pipelineRowDeadline;
 
 /// The rule outcome of a rule whose condition matched and whose patch applied.
 const ruleOutcomeMatched = 'matched';
@@ -40,8 +41,7 @@ const simulationStoredBudgetNote =
     'so rules may have been stopped for this event without a recorded error. '
     'This simulation used fresh budgets.';
 
-/// The optional matcher time budget of a simulation: the pipeline's row
-/// deadline less the 2 s it keeps back for committing.
+/// The optional matcher budget, including any query phase.
 const simulationOptionalBudget = Duration(seconds: 8);
 
 /// Where the simulated rules came from.
@@ -195,21 +195,37 @@ Future<RuleSimulationResult> simulateWithFreshBudgets({
   final now = elapsed ?? () => watch.elapsed;
   final regex = worker ?? MatcherRegexWorker();
   try {
-    Duration remaining() => optionalBudget - now();
-    final row = regex.newRow(remaining);
+    Duration remaining() => pipelineRowDeadline - now();
+    const cutoff = Duration(seconds: 2);
+    final local =
+        !document.hasQueries &&
+        event.status == EventStatus.firing &&
+        correlation != null &&
+        !correlation.document.isEmpty;
+    final allowance = local && optionalBudget > cutoff
+        ? cutoff
+        : optionalBudget;
+    Duration optional() => allowance - now();
+    final row = regex.newRow(optional);
     return await simulateRules(
       event: event,
       document: document,
       context: context,
-      correlation: correlation,
+      correlation: correlation == null
+          ? null
+          : (
+              selection: correlation,
+              regex: regex.correlationRow(remaining).matches,
+              remaining: remaining,
+            ),
       regexTest: row.matches,
       capture: row.capture,
-      optionalRemaining: remaining,
+      optionalRemaining: optional,
       queryPhase: document.hasQueries && queryClient != null
           ? queryClient.startPhase(
               (queryClock ?? DateTime.now)(),
               elapsed: now,
-              evaluationRemaining: remaining,
+              evaluationRemaining: optional,
             )
           : null,
     );
@@ -239,7 +255,12 @@ Future<RuleSimulationResult> simulateRules({
   required MatcherRegexTest regexTest,
   required MatcherCapture capture,
   required Duration Function() optionalRemaining,
-  SimulationCorrelation? correlation,
+  ({
+    SimulationCorrelation selection,
+    MatcherRegexTest regex,
+    Duration Function() remaining,
+  })?
+  correlation,
   int fanoutLimit = pipelineFanoutLimit,
   MatcherQueryPhase? queryPhase,
 }) async {
@@ -416,15 +437,11 @@ Future<RuleSimulationResult> simulateRules({
   final preview = correlation == null
       ? null
       : await _previewCorrelation(
-          correlation,
+          correlation.selection,
           current,
-          regexTest,
-          optionalRemaining,
-          matcherStop: baselineOver
-              ? 'batch_bound'
-              : timedOut
-              ? 'matcher_cutoff'
-              : null,
+          correlation.regex,
+          correlation.remaining,
+          matcherStop: baselineOver ? 'batch_bound' : null,
         );
 
   final notes = <String>[
@@ -437,8 +454,7 @@ Future<RuleSimulationResult> simulateRules({
       'The baseline routes alone exceed the fanout bound of $fanoutLimit '
           'bytes, so no rule was attempted.',
     if (timedOut)
-      "The simulation reached its time budget; later rules were not "
-          'attempted.',
+      'Matching reached its cutoff. Later matcher rules were not attempted.',
   ];
   final stored = context.stored;
   return RuleSimulationResult(
@@ -510,12 +526,22 @@ Future<CorrelationPreview> _previewCorrelation(
       return expired;
     },
   );
+  final failed = decisions.any(
+    (d) => d is CorrelationFailed || d is CorrelationNotAttempted,
+  );
   return CorrelationPreview(
     source: correlation.source.name,
     stopReason: stop,
-    note:
-        'Preview reads no incident state. It does not predict joins, '
-        'threshold crossings, or new incidents.',
+    note: [
+      'Preview reads no incident state. It does not predict joins, threshold crossings, or new incidents.',
+      if (matcherStop != null)
+        'The route baseline exceeds the fanout bound. No rule ran.'
+      else ...[
+        'Row eligibility, historical memberships and other items can change the time available. Processing can omit staged query patches at the commit cutoff, changing the selected groups.',
+        if (failed)
+          'For an eligible firing, incomplete selection makes the worker retry the whole row. It cannot commit a partial match.',
+      ],
+    ].join(' '),
     rules: [for (final decision in decisions) _previewRule(event, decision)],
   );
 }
