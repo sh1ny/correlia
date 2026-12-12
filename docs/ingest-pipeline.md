@@ -1464,7 +1464,20 @@ The authoritative alert row is keyed by tenant and fingerprint. Its fence compar
 
 Future-dated evidence (more than 24 hours ahead) has no observation key, state or output. Identical quarantined evidence at equal observed time collapses on the events key and increments `duplicate_quarantine`, not the error budget. Late evidence (older than seven days) retains a key and event but changes no state or output, including on duplicate delivery. Eligible duplicates preserve first evidence and produce no additional event/output effects. Empty routes record an unrouted event with no intent. Raw outcome JSON records committed, applied, stale, unrouted, upstream-omitted, duplicate-observation, future, duplicate-quarantine and late counts.
 
-Serialization, deadlock, lock-timeout and connection-unavailable errors retry indefinitely with capped one-to-thirty-second backoff without spending the internal-error budget. Other internal failures consume five attempts, then produce `processing_exhausted`. Scheduling hints are bounded and process-local; database eligibility, raw bytes, pins and the internal-error budget remain durable. A ten-second total transaction deadline and five-second statement/lock bounds limit work.
+Serialization conflicts, deadlocks, lock timeouts, lost connections, shared memory pressure
+(`53200`) and changes to the lock set or selection inputs retry the whole row on its original
+pin. The worker picks a delay between half and all of the current backoff, which starts at one
+second and doubles up to 30 seconds. These retries do not spend a processing attempt.
+
+The transaction still has ten seconds, with at most five seconds per statement or lock.
+When a row reaches its deadline, the worker waives the charge only if measured lock waits
+total at least one second. This threshold is a policy choice, not a measured cost. If waiting
+for an observation key alone prevents optional enrichment from starting before the two-second
+cutoff on a row that can change incidents, the worker retries without charge. Once matching
+starts, an overrun drops the unfinished patch instead.
+
+Five charged failures park the row as `processing_exhausted`. The database retains the
+raw bytes, pin, attempt count and next eligible time. Only the backoff hints are process-local.
 
 Use both time and ID when joining raw, event or delivery evidence. Raw bodies and delivery
 payloads are private operational data; do not paste them into diagnostics.

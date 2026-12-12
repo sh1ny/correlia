@@ -185,12 +185,13 @@ CROSS JOIN LATERAL (
       }
     }
     for (final page in statePages(ids.toList()..sort())) {
-      final rows = await _query(
+      Future<List<_Row>> lock(bool probe) => _query(
         tx,
         '''SELECT * FROM incidents WHERE id = ANY(CAST(@ids AS bigint[]))
-ORDER BY id FOR NO KEY UPDATE''',
+ORDER BY id FOR NO KEY UPDATE${probe ? ' NOWAIT' : ''}''',
         {'ids': page},
       );
+      final rows = await (acquire?.call(lock) ?? lock(false));
       for (final row in rows) {
         batch.index(_loadIncident(row));
       }

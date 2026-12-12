@@ -720,6 +720,7 @@ void main() {
               session,
               clock: () => receipt,
               elapsedForTest: () => Duration.zero,
+              jitter: () => 1,
               beforeSyncProgressLockForTest: (tx) =>
                   session.db.unsafeSimpleExecute(
                     "SET LOCAL statement_timeout='50ms'; SET LOCAL lock_timeout=0",

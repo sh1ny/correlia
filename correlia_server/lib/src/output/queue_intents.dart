@@ -62,13 +62,18 @@ Future<Map<String, OutputCapacity>> lockOutputCapacity(
   Transaction tx,
   Iterable<String> outputs, {
   bool skipLocked = false,
+  bool nowait = false,
 }) async => {
   for (final row in await session.db.unsafeQuery(
     '''SELECT output_id::text,max_rows-used_rows,max_payload_bytes-used_bytes,
        overflow_policy='block_ingest'
        FROM pipeline_output_capacity WHERE output_id IN (
          SELECT value::uuid FROM jsonb_array_elements_text(@outputs::jsonb))
-       ORDER BY output_id FOR UPDATE ${skipLocked ? 'SKIP LOCKED' : ''}''',
+       ORDER BY output_id FOR UPDATE ${skipLocked
+        ? 'SKIP LOCKED'
+        : nowait
+        ? 'NOWAIT'
+        : ''}''',
     parameters: QueryParameters.named({
       'outputs': jsonEncode(outputs.toList()),
     }),
@@ -87,14 +92,15 @@ Future<void> lockOutputCommitments(
   Session session,
   Transaction tx,
   String pin,
-  Iterable<String> outputs,
-) async {
+  Iterable<String> outputs, {
+  bool nowait = false,
+}) async {
   await session.db.unsafeQuery(
     '''SELECT c.reference FROM pipeline_output_commitment c WHERE EXISTS (
       SELECT 1 FROM jsonb_array_elements_text(@outputs::jsonb) ids(id)
       CROSS JOIN LATERAL correlia_snapshot_output_commitments(@pin,ids.id::uuid) r
       WHERE (r.reference,r.commitment,r.kind)=(c.reference,c.commitment,c.kind))
-      ORDER BY c.reference,c.commitment,c.kind FOR UPDATE''',
+      ORDER BY c.reference,c.commitment,c.kind FOR UPDATE${nowait ? ' NOWAIT' : ''}''',
     parameters: QueryParameters.named({
       'pin': pin,
       'outputs': jsonEncode(outputs.toList()),

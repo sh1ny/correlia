@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' show Random;
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -251,7 +252,8 @@ final class _OutputDeferral implements Exception {
 // A statement can time out before PostgreSQL's lock timeout. A timeout
 // while acquiring a lock is contention, not a failed processing attempt.
 final class _PipelineLockWait implements Exception {
-  const _PipelineLockWait();
+  const _PipelineLockWait([this.reason = 'lock_timeout']);
+  final String reason;
 
   static Never throwFor(Object error, StackTrace stack) {
     if (error is TimeoutException ||
@@ -302,6 +304,13 @@ final class _Deadline {
   Duration elapsed() => _stopwatch?.elapsed ?? _testElapsed!();
   Duration get remaining => budget - elapsed();
   Duration waited = Duration.zero;
+  Duration keyWait = Duration.zero;
+  void addWait(Duration d) {
+    final total = waited + d;
+    final limit = elapsed();
+    waited = total < limit ? total : limit;
+  }
+
   bool incidentPossible = false;
   int regexHits = 0;
   int regexMisses = 0;
@@ -326,8 +335,8 @@ final class PipelineCounters {
   int correlationRegexHits = 0;
   int correlationRegexMisses = 0;
 
-  /// Counts failed required selections only after the retry record commits.
-  final selectionFailures = <String, int>{};
+  /// Durable retry records by fixed failure reason.
+  final retryReasons = <String, int>{};
 
   /// Committed transient retries, which do not spend the internal budget.
   int transientRetries = 0;
@@ -347,6 +356,10 @@ final class PipelineRepository {
     this.afterAlertInsertConflict,
     this.afterKeyReservationForTest,
     this.afterGroupLocksForTest,
+    this.afterDiscoveryForTest,
+    this.afterKeyProbeForTest,
+    this.measuredGroupWaitForTest,
+    this.jitter,
     this.elapsedForTest,
     this.afterOutputRefusalForTest,
     this.beforeOutputDeferralRetryForTest,
@@ -391,6 +404,18 @@ final class PipelineRepository {
 
   /// Test barrier after the ordered group locks and before the first alert lock.
   final Future<void> Function(Transaction)? afterGroupLocksForTest;
+
+  /// Lets an independent transaction change memberships before locking.
+  final Future<void> Function(Transaction)? afterDiscoveryForTest;
+
+  /// Runs after a timed-out key probe has rolled back.
+  final Future<void> Function()? afterKeyProbeForTest;
+
+  /// Supplies the duration of a witnessed bucket wait in deterministic tests.
+  final Duration Function(Duration)? measuredGroupWaitForTest;
+
+  /// A uniform sample from zero to one for retry scheduling.
+  final double Function()? jitter;
 
   /// Test transaction elapsed time, independent of the worker receipt clock.
   final Duration Function()? elapsedForTest;
@@ -505,24 +530,14 @@ final class PipelineRepository {
       return _setLimits(tx, remaining);
     }
 
-    final Map<String, OutputCapacity> caps;
-    try {
-      if (refresh() case final setting?) await setting;
-      // Relay finalization holds the outbox relation before releasing capacity.
-      await session.db.unsafeExecute(
-        'LOCK TABLE ONLY outbox IN ROW EXCLUSIVE MODE',
-        transaction: tx,
-        timeoutInSeconds: 5,
-      );
-      if (refresh() case final setting?) await setting;
-      if (beforeCapacityLockForTest case final beforeCapacityLock?) {
-        await beforeCapacityLock(tx);
-        appliedMillis = 0;
-      }
-      caps = await lockOutputCapacity(session, tx, destinations);
-    } catch (error, stack) {
-      _PipelineLockWait.throwFor(error, stack);
-    }
+    // Relay finalization holds the relation before releasing capacity.
+    await _lockRelation(tx, deadline, 'outbox');
+    final caps = await _probe(
+      tx,
+      deadline,
+      (probe) => lockOutputCapacity(session, tx, destinations, nowait: probe),
+      before: beforeCapacityLockForTest,
+    );
     final demands = <String, ({int rows, int bytes})>{};
     final fitting = <String>{};
     for (final intent in intents) {
@@ -541,16 +556,22 @@ final class PipelineRepository {
     };
     if (blocked.isNotEmpty) throw _OutputDeferral(blocked);
 
-    try {
-      if (refresh() case final setting?) await setting;
-      await lockOutputCommitments(session, tx, raw.pin, destinations);
-      if (fitting.isNotEmpty) {
-        if (refresh() case final setting?) await setting;
-        if (beforeOutboxCountLockForTest case final beforeCountLock?) {
-          await beforeCountLock(tx);
-          appliedMillis = 0;
-        }
-        await session.db.unsafeQuery(
+    await _probe(
+      tx,
+      deadline,
+      (probe) => lockOutputCommitments(
+        session,
+        tx,
+        raw.pin,
+        destinations,
+        nowait: probe,
+      ),
+    );
+    if (fitting.isNotEmpty) {
+      await _probe(
+        tx,
+        deadline,
+        (_) => session.db.unsafeQuery(
           'SELECT correlia_lock_outbox_insert(@created,CAST(@outputs AS jsonb))',
           parameters: QueryParameters.named({
             'created': created,
@@ -558,10 +579,10 @@ final class PipelineRepository {
           }),
           transaction: tx,
           timeoutInSeconds: 5,
-        );
-      }
-    } catch (error, stack) {
-      _PipelineLockWait.throwFor(error, stack);
+        ),
+        short: true,
+        before: beforeOutboxCountLockForTest,
+      );
     }
     final ignored = <String, int>{};
     for (final intent in intents) {
@@ -594,28 +615,37 @@ final class PipelineRepository {
     }
   }
 
+  Future<void> _lockRelation(
+    Transaction tx,
+    _Deadline deadline,
+    String table, {
+    Future<void> Function(Transaction)? before,
+  }) async {
+    await _probe(
+      tx,
+      deadline,
+      (probe) => session.db.unsafeExecute(
+        "LOCK TABLE ONLY $table IN ROW EXCLUSIVE MODE${probe ? ' NOWAIT' : ''}",
+        transaction: tx,
+        timeoutInSeconds: 5,
+      ),
+      before: before,
+    );
+  }
+
   // Sync progress must be updated first: pull admission uses that same order.
   Future<void> _lockPendingCounter(Transaction tx, _Deadline deadline) async {
-    try {
-      await _limits(tx, deadline);
-      // Acquire the write lock before the counter, never while holding it.
-      await session.db.unsafeExecute(
-        'LOCK TABLE ONLY raw_inbox IN ROW EXCLUSIVE MODE',
+    await _lockRelation(tx, deadline, 'raw_inbox');
+    await _probe(
+      tx,
+      deadline,
+      (probe) => session.db.unsafeQuery(
+        'SELECT 1 FROM pipeline_pending WHERE singleton=1 FOR UPDATE${probe ? ' NOWAIT' : ''}',
         transaction: tx,
         timeoutInSeconds: 5,
-      );
-      await _limits(tx, deadline);
-      if (beforePendingCounterLockForTest case final beforePending?) {
-        await beforePending(tx);
-      }
-      await session.db.unsafeQuery(
-        'SELECT 1 FROM pipeline_pending WHERE singleton=1 FOR UPDATE',
-        transaction: tx,
-        timeoutInSeconds: 5,
-      );
-    } catch (error, stack) {
-      _PipelineLockWait.throwFor(error, stack);
-    }
+      ),
+      before: beforePendingCounterLockForTest,
+    );
   }
 
   Future<void> _lockSyncProgress(
@@ -624,31 +654,26 @@ final class PipelineRepository {
     String? sync,
     String? raw,
   }) async {
-    await _limits(tx, deadline);
-    try {
-      if (beforeSyncProgressLockForTest case final beforeProgress?) {
-        await beforeProgress(tx);
-      }
-      await session.db.unsafeQuery(
+    await _probe(
+      tx,
+      deadline,
+      (probe) => session.db.unsafeQuery(
         '''SELECT 1 FROM icinga2_sync_progress WHERE sync_id=coalesce(@sync::uuid,
           (SELECT sync_id FROM icinga2_raw_origin WHERE raw_id=@raw::uuid AND origin='sync'))
-        FOR UPDATE''',
+        FOR UPDATE${probe ? ' NOWAIT' : ''}''',
         parameters: QueryParameters.named({'sync': sync, 'raw': raw}),
         transaction: tx,
         timeoutInSeconds: 5,
-      );
-    } catch (error, stack) {
-      _PipelineLockWait.throwFor(error, stack);
-    }
+      ),
+      before: beforeSyncProgressLockForTest,
+    );
   }
 
   Future<void> _lockRawPin(Transaction tx, _Deadline deadline, _Raw raw) async {
-    await _limits(tx, deadline);
-    try {
-      if (beforeCapacityLockForTest case final beforeCapacityLock?) {
-        await beforeCapacityLock(tx);
-      }
-      await session.db.unsafeQuery(
+    await _probe(
+      tx,
+      deadline,
+      (_) => session.db.unsafeQuery(
         'SELECT correlia_lock_raw_pin(@pin,@source::uuid)',
         parameters: QueryParameters.named({
           'pin': raw.pin,
@@ -656,10 +681,10 @@ final class PipelineRepository {
         }),
         transaction: tx,
         timeoutInSeconds: 5,
-      );
-    } catch (error, stack) {
-      _PipelineLockWait.throwFor(error, stack);
-    }
+      ),
+      short: true,
+      before: beforeCapacityLockForTest,
+    );
   }
 
   /// Commits one unpinned row's active snapshot before decoding or returning.
@@ -832,7 +857,7 @@ WHERE observed_at=@observed AND raw_id=CAST(@id AS uuid)''',
         return true;
       }
       await beforeRecordErrorForTest?.call();
-      await _recordError(raw, error);
+      await _recordError(raw, error, processing.waited);
       return true;
     } finally {
       ownedRegex?.close();
@@ -946,26 +971,19 @@ WHERE observed_at=@observed AND raw_id=CAST(@id AS uuid)''',
           }
 
           if (effects.isNotEmpty) {
-            await beforeEventWriteForTest?.call(tx);
-            try {
-              await _probe(
-                tx,
-                deadline,
-                (probe) => session.db.unsafeExecute(
-                  'LOCK TABLE ONLY events IN ROW EXCLUSIVE MODE${probe ? ' NOWAIT' : ''}',
-                  transaction: tx,
-                  timeoutInSeconds: 5,
-                ),
-              );
-            } catch (error, stack) {
-              _PipelineLockWait.throwFor(error, stack);
-            }
+            await _lockRelation(
+              tx,
+              deadline,
+              'events',
+              before: beforeEventWriteForTest,
+            );
           }
           final service = AlertStateService(
             session,
             skewAllowance: stateSkewAllowance,
             beforeQuery: () => _limits(tx, deadline),
-            acquire: (operation) => _probe(tx, deadline, operation),
+            acquire: (operation) =>
+                _probe(tx, deadline, operation, short: true),
           );
           final ordered = service.order(stateInputs);
           final forecast = await service.forecast(tx, ordered);
@@ -1057,11 +1075,11 @@ ON CONFLICT (observed_at,event_id,disposition) DO NOTHING RETURNING event_id''',
           }
 
           if (!overBound && matcher.rules.isNotEmpty && retained.isNotEmpty) {
+            final elapsed = deadline.elapsed();
             if (deadline.incidentPossible &&
-                deadline.optionalRemaining <= Duration.zero &&
-                deadline.elapsed() - deadline.waited <
-                    const Duration(seconds: 2)) {
-              throw const _PipelineLockWait();
+                elapsed >= const Duration(seconds: 2) &&
+                elapsed - deadline.keyWait < const Duration(seconds: 2)) {
+              throw const _PipelineLockWait('key_cutoff');
             }
             final available =
                 (fanoutLimitForTest ?? pipelineFanoutLimit) - aggregate;
@@ -1162,14 +1180,23 @@ ON CONFLICT (observed_at,event_id,disposition) DO NOTHING RETURNING event_id''',
           final writer = IncidentWriter(
             session,
             beforeQuery: () => _limits(tx, deadline),
-            onWait: (d) => deadline.waited += d,
+            onWait: (d) =>
+                deadline.addWait(measuredGroupWaitForTest?.call(d) ?? d),
+            acquire: (operation) => _probe(tx, deadline, operation),
           );
           if (!overBound && selection.failure == null) {
             final groups = await writer.groupsFor(
               tx,
               selection.discovery(forecast),
             );
-            await writer.lockGroups(tx, groups);
+            if (session.serverpod.runMode == 'test') {
+              await afterDiscoveryForTest?.call(tx);
+            }
+            try {
+              await writer.lockGroups(tx, groups);
+            } catch (error, stack) {
+              _PipelineLockWait.throwFor(error, stack);
+            }
             if (session.serverpod.runMode == 'test') {
               await afterGroupLocksForTest?.call(tx);
             }
@@ -1533,19 +1560,37 @@ FROM failure CROSS JOIN sampled''',
     );
   }
 
-  Future<void> _recordError(_Raw raw, Object error) async {
-    final code = error is DatabaseQueryException ? error.code : null;
-    final transient =
-        error is _PipelineLockWait ||
-        error is _PlanChanged ||
-        (error is IncidentWriteError && error.retryable) ||
-        code == '53200' ||
-        code == '40001' ||
-        code == '40P01' ||
-        code == '55P03' ||
-        (code != null && code.startsWith('08')) ||
-        error is SocketException ||
-        (error is DatabaseQueryException && code == null);
+  static final _random = Random();
+
+  Future<void> _recordError(_Raw raw, Object error, Duration waited) async {
+    final retry = switch (error) {
+      _PipelineLockWait(:final reason) => reason,
+      _PlanChanged() => 'plan_changed',
+      IncidentWriteError(retryable: true) => 'lock_set_stale',
+      DatabaseQueryException(code: '53200') => 'shared_memory',
+      DatabaseQueryException(code: '40001') => 'serialization',
+      DatabaseQueryException(code: '40P01') => 'deadlock',
+      DatabaseQueryException(code: '55P03') => 'lock_timeout',
+      SocketException() || DatabaseQueryException(code: null) => 'connection',
+      DatabaseQueryException(:final code) when code!.startsWith('08') =>
+        'connection',
+      _ProcessingDeadlineExceeded() ||
+      TimeoutException() ||
+      DatabaseQueryException(
+        code: '57014',
+      ) when waited >= const Duration(seconds: 1) => 'wait_deadline',
+      _ => null,
+    };
+    final transient = retry != null;
+    final reason =
+        retry ??
+        switch (error) {
+          _ProcessingDeadlineExceeded() ||
+          TimeoutException() ||
+          DatabaseQueryException(code: '57014') => 'processing_deadline',
+          MatcherRegexUnavailable(:final code) => code,
+          _ => 'internal',
+        };
     final deadline = _Deadline(elapsedForTest);
     final recorded = await session.db.transaction((tx) async {
       await _markProcessor(tx);
@@ -1601,7 +1646,17 @@ AND lease_token IS NULL FOR UPDATE''',
         final failures = (_retryCounts[key] ?? 0) + 1;
         _retryCounts[key] = failures;
         final seconds = (1 << (failures - 1).clamp(0, 5)).clamp(1, 30);
-        final delay = retryDelay?.call(failures) ?? Duration(seconds: seconds);
+        final delay =
+            retryDelay?.call(failures) ??
+            (transient
+                ? Duration(
+                    microseconds:
+                        (seconds *
+                                500000 *
+                                (1 + (jitter ?? _random.nextDouble)()))
+                            .round(),
+                  )
+                : Duration(seconds: seconds));
         await _limits(tx, deadline);
         await session.db.unsafeExecute(
           '''UPDATE raw_inbox SET attempt_count=@attempts,next_attempt_at=@next,
@@ -1622,12 +1677,13 @@ WHERE observed_at=@observed AND raw_id=CAST(@raw AS uuid)''',
       return true;
     });
     if (recorded) {
-      if (error case MatcherRegexUnavailable(:final code)) {
-        counters.selectionFailures.update(
-          code,
-          (n) => n + 1,
-          ifAbsent: () => 1,
-        );
+      counters.retryReasons.update(reason, (n) => n + 1, ifAbsent: () => 1);
+      if (reason == 'shared_memory') {
+        try {
+          log?.call('pipeline: PostgreSQL 53200, retrying pinned row');
+        } catch (_) {
+          // A log sink failure cannot undo the scheduled retry.
+        }
       }
       if (transient) {
         counters.transientRetries++;

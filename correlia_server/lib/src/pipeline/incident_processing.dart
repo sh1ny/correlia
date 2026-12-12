@@ -141,16 +141,22 @@ extension _ProcessingPages on PipelineRepository {
             'd': i.disposition == EvidenceDisposition.ready ? 'ready' : 'late',
           },
       ]);
-      final result = await _probe(tx, deadline, (probe) async {
-        return session.db.unsafeQuery(
-          '''INSERT INTO observation_keys("eventId",fingerprint,"sourceTime","firstSeenAt",disposition)
+      final result = await _probe(
+        tx,
+        deadline,
+        (probe) async {
+          return session.db.unsafeQuery(
+            '''INSERT INTO observation_keys("eventId",fingerprint,"sourceTime","firstSeenAt",disposition)
           SELECT e,f,s,o,d FROM json_to_recordset(@keys::json) k(e uuid,f text,s timestamptz,o timestamptz,d text)
           ORDER BY e ON CONFLICT ("eventId") DO NOTHING RETURNING "eventId"''',
-          parameters: QueryParameters.named({'keys': data}),
-          transaction: tx,
-          timeoutInSeconds: 5,
-        );
-      }, short: true);
+            parameters: QueryParameters.named({'keys': data}),
+            transaction: tx,
+            timeoutInSeconds: 5,
+          );
+        },
+        short: true,
+        key: true,
+      );
       for (final r in result) {
         won.add(r[0] as String);
       }
@@ -226,12 +232,15 @@ extension _ProcessingPages on PipelineRepository {
     _Deadline deadline,
     Future<T> Function(bool) action, {
     bool short = false,
+    bool key = false,
+    Future<void> Function(Transaction)? before,
   }) async {
     await _limits(tx, deadline);
+    await before?.call(tx);
     final save = await tx.createSavepoint();
     if (short) {
       await session.db.unsafeSimpleExecute(
-        "SET LOCAL lock_timeout='${deadline.remainingMillis.clamp(1, 20)}ms'",
+        "SET LOCAL lock_timeout='${(deadline.remainingMillis - 1).clamp(1, 20)}ms'",
         transaction: tx,
         timeoutInSeconds: 5,
       );
@@ -245,10 +254,20 @@ extension _ProcessingPages on PipelineRepository {
     } on DatabaseQueryException catch (error) {
       if (error.code != '55P03') rethrow;
       await save.rollback();
-      await _limits(tx, deadline);
-      final result = await action(false);
-      deadline.waited += deadline.elapsed() - start;
-      return result;
+      if (key && session.serverpod.runMode == 'test') {
+        await afterKeyProbeForTest?.call();
+      }
+      if (before == null) await _limits(tx, deadline);
+      final since = short ? start : deadline.elapsed();
+      try {
+        final result = await action(false);
+        final waited = deadline.elapsed() - since;
+        deadline.addWait(waited);
+        if (key) deadline.keyWait += waited;
+        return result;
+      } catch (error, stack) {
+        _PipelineLockWait.throwFor(error, stack);
+      }
     }
   }
 }

@@ -158,7 +158,7 @@ void main() {
               // A cold worker can lose a 20 ms regex call. Exercise the durable
               // schedule, not a local loop inside selection. Never retry a row
               // deadline failure here: it must be reported to the owner.
-              while (wide.counters.selectionFailures['regex_timeout'] ==
+              while (wide.counters.retryReasons['regex_timeout'] ==
                   attempts.length + 1) {
                 final pending = await session.db.unsafeQuery(
                   "SELECT next_attempt_at,attempt_count FROM raw_inbox WHERE status='pending'",
@@ -220,9 +220,9 @@ FROM incidents''')).single.toColumnMap();
                 'cutoff_us': adjustment.inMicroseconds,
                 'transient': wide.counters.transientRetries,
                 'charged': wide.counters.internalAttempts,
-                'selection_failures': wide.counters.selectionFailures,
+                'selection_failures': wide.counters.retryReasons,
                 'earlier_attempts': attempts,
-                'peer_selection_failures': peer.counters.selectionFailures,
+                'peer_selection_failures': peer.counters.retryReasons,
               }),
             );
             expect(result['events'], 1001);

@@ -192,7 +192,18 @@ enum OperatorOutcome { applied, alreadyClosed }
 /// mixes the two, or acts on a second incident, fails with `operator_scope`.
 final class IncidentWriter {
   /// Creates a writer for one transaction.
-  IncidentWriter(this.session, {required this.beforeQuery, this.onWait});
+  IncidentWriter(
+    this.session, {
+    required this.beforeQuery,
+    this.onWait,
+    this.acquire,
+  });
+
+  /// Probes ordered incident locks under the caller's processing deadline.
+  final Future<List<Map<String, Object?>>> Function(
+    Future<List<Map<String, Object?>>> Function(bool),
+  )?
+  acquire;
 
   /// Reports only waits for contended locks that were eventually acquired.
   final void Function(Duration)? onWait;

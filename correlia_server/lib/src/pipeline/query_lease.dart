@@ -108,25 +108,22 @@ WHERE observed_at=@observed AND raw_id=@id::uuid''',
   }
 
   Future<int?> _fenceLease(Transaction tx, _Deadline deadline, _Raw raw) async {
-    await _limits(tx, deadline);
-    final rows = await (() async {
-      try {
-        await beforeLeaseLockForTest?.call(tx);
-        return await session.db.unsafeQuery(
-          '''SELECT status,config_snapshot_id,processing_epoch,attempt_revision,
+    final rows = await _probe(
+      tx,
+      deadline,
+      (probe) => session.db.unsafeQuery(
+        '''SELECT status,config_snapshot_id,processing_epoch,attempt_revision,
   lease_token,lease_until,attempt_count
-FROM raw_inbox WHERE observed_at=@observed AND raw_id=@id::uuid FOR UPDATE''',
-          parameters: QueryParameters.named({
-            'observed': raw.observed,
-            'id': raw.id,
-          }),
-          transaction: tx,
-          timeoutInSeconds: 5,
-        );
-      } catch (error, stack) {
-        _PipelineLockWait.throwFor(error, stack);
-      }
-    })();
+FROM raw_inbox WHERE observed_at=@observed AND raw_id=@id::uuid FOR UPDATE${probe ? ' NOWAIT' : ''}''',
+        parameters: QueryParameters.named({
+          'observed': raw.observed,
+          'id': raw.id,
+        }),
+        transaction: tx,
+        timeoutInSeconds: 5,
+      ),
+      before: beforeLeaseLockForTest,
+    );
     if (rows.isEmpty) return null;
     final row = rows.single;
     if (row[0] != 'pending' ||

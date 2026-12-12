@@ -702,6 +702,7 @@ void main() {
                 session,
                 clock: () => raw.now,
                 elapsedForTest: () => Duration.zero,
+                jitter: () => 1,
                 beforeCapacityLockForTest: (tx) => session.db.unsafeSimpleExecute(
                   "SET LOCAL statement_timeout='50ms'; SET LOCAL lock_timeout=0",
                   transaction: tx,
@@ -776,6 +777,7 @@ void main() {
             session,
             clock: () => created,
             elapsedForTest: () => Duration.zero,
+            jitter: () => 1,
             beforeOutboxCountLockForTest: (tx) => session.db.unsafeSimpleExecute(
               "SET LOCAL statement_timeout='50ms'; SET LOCAL lock_timeout=0",
               transaction: tx,
@@ -876,6 +878,7 @@ void main() {
             session,
             clock: () => raw.now,
             elapsedForTest: () => Duration.zero,
+            jitter: () => 1,
             beforePendingCounterLockForTest: (tx) =>
                 session.db.unsafeSimpleExecute(
                   "SET LOCAL statement_timeout='50ms'; SET LOCAL lock_timeout=0",
@@ -1021,6 +1024,7 @@ void main() {
             session,
             clock: () => raw.now,
             elapsedForTest: () => Duration.zero,
+            jitter: () => 1,
             beforeEventWriteForTest: (tx) => session.db.unsafeSimpleExecute(
               "SET LOCAL statement_timeout='50ms'; SET LOCAL lock_timeout=0",
               transaction: tx,

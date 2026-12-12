@@ -188,12 +188,17 @@ final class AlertStateService {
         });
       }
       for (final page in writePages(requests)) {
-        Future<DatabaseResult> get(bool probe) => _query(
-          tx,
+        Future<DatabaseResult> get(bool probe) => session.db.unsafeQuery(
           '''SELECT (a.item).*,a.created
         FROM correlia_lock_alerts(@requests::json,@probe) a''',
-          {'requests': page.data, 'probe': probe},
+          parameters: QueryParameters.named({
+            'requests': page.data,
+            'probe': probe,
+          }),
+          transaction: tx,
+          timeoutInSeconds: 5,
         );
+        if (acquire == null) await beforeQuery();
         final result = await (acquire?.call(get) ?? get(false));
         for (final r in result) {
           final row = r.toColumnMap();
