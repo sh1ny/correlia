@@ -354,7 +354,6 @@ final class PipelineRepository {
     DateTime Function()? clock,
     this.afterPin,
     this.afterClaim,
-    this.afterAlertInsertConflict,
     this.afterKeyReservationForTest,
     this.afterGroupLocksForTest,
     this.afterDiscoveryForTest,
@@ -398,7 +397,6 @@ final class PipelineRepository {
   /// Runs inside [processOne]'s transaction right after it claimed a row,
   /// before anything else; tests use it to hold that transaction open.
   final Future<void> Function()? afterClaim;
-  final Future<void> Function()? afterAlertInsertConflict;
 
   /// Runs after inserting the key, before acquiring the alert.
   final Future<void> Function()? afterKeyReservationForTest;
@@ -1204,9 +1202,6 @@ ON CONFLICT (observed_at,event_id,disposition) DO NOTHING RETURNING event_id''',
             if (session.serverpod.runMode == 'test') {
               await afterGroupLocksForTest?.call(tx);
             }
-          }
-          if (afterAlertInsertConflict != null && forecast.ids.isNotEmpty) {
-            await afterAlertInsertConflict!();
           }
           final locked = await service.locked(tx, ordered, now);
           _validatePlan(forecast, locked, correlation, stream);

@@ -18,6 +18,7 @@ Future<String> publishStreamDb(
   String policy = 'soft_and_hard',
   bool shared = false,
   bool routed = true,
+  bool incidents = false,
   String apiUrl = 'https://icinga.example:5665',
   String outputUrl = 'http://127.0.0.1:9191/events',
   Map<String, Object?>? matcher,
@@ -59,6 +60,7 @@ Future<String> publishStreamDb(
     config['expected_active_snapshot'] = null;
   }
   if (shared) config['namespaces'] = [icinga2SharedNamespace];
+  if (incidents) config['incident_output_ids'] = [icinga2DbOutputIds.first];
   config['outputs'] = [
     {
       'id': icinga2DbOutputIds.first,

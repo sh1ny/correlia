@@ -52,7 +52,7 @@
 | T46 | incident-correlation → Serialize intersecting batches | COR-9 latest membership moves | `correlia_server/test/db/incident_pipeline_race_test.dart` | `COR-9 latest membership moves` | green |
 | T47 | incident-correlation → Serialize intersecting batches | Wide batch beside another worker | `correlia_server/test/load/incident_wide_test.dart` | `Wide batch beside another worker` | green |
 | T48 | incident-correlation → Serialize intersecting batches | Correct and replay a failing regex selection | `correlia_server/test/db/incident_pipeline_retry_test.dart` | `Correct and replay a failing regex selection` | green |
-| T49 | incident-correlation → Serialize intersecting batches | COR-6 hot group | `correlia_server/test/load/incident_hot_group_test.dart` | `COR-6 hot group` | red |
+| T49 | incident-correlation → Serialize intersecting batches | COR-6 hot group | `correlia_server/test/load/incident_hot_group_test.dart` | `COR-6 hot group` | green |
 | T50 | incident-correlation → One durable work item for the first crossing | Crossing without subscribers | `correlia_server/test/db/incident_pipeline_test.dart` | `Crossing without subscribers` | green |
 | T51 | incident-correlation → One durable work item for the first crossing | Cause evidence expires | `correlia_server/test/db/incident_pipeline_test.dart` | `Cause evidence expires` | green |
 | T52 | incident-correlation → One durable work item for the first crossing | Recross and rollback | `correlia_server/test/db/incident_pipeline_test.dart` | `Recross and rollback` | green |
@@ -90,12 +90,12 @@
 | T84 | integration-nats → Publish incident effects on status subjects | Mixed delivery and redelivery | `correlia_server/test/e2e/incident_delivery_e2e_test.dart` | `Mixed delivery and redelivery` | green |
 | T85 | integration-nats → Publish incident effects on status subjects | Invalid incident subject | `correlia_server/test/plugin/nats_output_test.dart` | `Invalid incident subject` | green |
 | T86 | matcher-rules → Isolated runtime rule failure | RUL-3 regex computation exhausts its budget | `correlia_server/test/db/matcher_pipeline_test.dart` | `RUL-7 one notice no publication` | green |
-| T87 | matcher-rules → Isolated runtime rule failure | Regex worker exits before readiness or exhausts its regex budget | `correlia_server/test/unit/matcher/regex_worker_test.dart` | `pre-ready exit and row regex exhaustion` | green |
+| T87 | matcher-rules → Isolated runtime rule failure | Regex worker exits before readiness or exhausts its regex budget | `correlia_server/test/db/incident_matcher_evidence_test.dart` | `Regex failure across events` | green |
 | T88 | matcher-rules → Isolated runtime rule failure | Optional matcher work leaves time to commit the skip | `correlia_server/test/db/matcher_pipeline_test.dart` | `shared cutoff reserves commit time` | green |
-| T89 | matcher-rules → Isolated runtime rule failure | Late action failure discards all staged changes | `correlia_server/test/unit/matcher/actions_test.dart` | `late action cannot leak patch` | green |
+| T89 | matcher-rules → Isolated runtime rule failure | Late action failure discards all staged changes | `correlia_server/test/db/incident_matcher_evidence_test.dart` | `Late action discards label and route` | green |
 | T90 | matcher-rules → Isolated runtime rule failure | Matcher additions exceed the raw batch fanout budget | `correlia_server/test/db/incident_capacity_test.dart` | `Matcher additions exceed the raw batch fanout budget` | green |
 | T91 | matcher-rules → Isolated runtime rule failure | A losing quarantine insert does not reserve matcher capacity | `correlia_server/test/db/matcher_pipeline_test.dart` | `ordered patches and additive routes` | green |
-| T92 | matcher-rules → Isolated runtime rule failure | A diagnostic does not overflow the event wire bound | `correlia_server/test/unit/matcher/actions_test.dart` | `near-cap event still commits and counts` | green |
+| T92 | matcher-rules → Isolated runtime rule failure | A diagnostic does not overflow the event wire bound | `correlia_server/test/db/incident_matcher_evidence_test.dart` | `Full wire event keeps its alert copy but omits the diagnostic` | green |
 | T93 | matcher-rules → Isolated runtime rule failure | RUL-7 repeated timeouts do not publish configuration | `correlia_server/test/db/matcher_pipeline_test.dart` | `RUL-7 one notice no publication` | green |
 | T94 | matcher-rules → Isolated runtime rule failure | RUL-7 operator publishes a correction | `correlia_server/test/db/matcher_pipeline_test.dart` | `RUL-7 one notice no publication` | green |
 | T95 | output-delivery → Account for incident and alert intents together | Combined limits | `correlia_server/test/db/incident_capacity_test.dart` | `Combined limits` | green |
@@ -161,10 +161,10 @@
 
 ## 7. Hot group and final coverage
 
-- [ ] 7.1 Start T49 with the one-group producer and a small deterministic concurrency check that detects lost members or duplicate work. Verify the check catches a removed serialization or crossing guard, then restore it. Run the full agent load proof only after its fixture and assertions are ready.
-- [ ] 7.2 [evidence] Run T49 with 10,000 distinct alerts offered over 60 seconds. Resubmit refusals with the same delivery identity and respect retry instructions. Record offered, refused by status, accepted and drained counts, actual intake and drain times, lock waits, retry reasons and exact incident, membership, ledger, work and intent totals. Report missed pacing separately and repeat if needed. No CI speed assertion → evidence/hot-group.json
-- [ ] 7.3 [evidence] Trace every scenario to its passing test at the real boundary. Cross-check all pipeline effects with the ledger, cause, work and subscriber intents, including explicit no-effect cases. Mutate each decision point separately, record a failing assertion and restore the production code. Cross-check the in-force ADRs, design and operator documentation against real callers. Record cases, test names, mutations and results → evidence/scenario-audit.json
-- [ ] 7.4 Turn each test-map row green only after its test passes. Check all 115 mappings and 27 constraint destinations, run strict OpenSpec validation and the project gate under the load policy, and verify that no owner-only item has been marked complete by an agent.
+- [x] 7.1 Start T49 with the one-group producer and a small deterministic concurrency check that detects lost members or duplicate work. Verify the check catches a removed serialization or crossing guard, then restore it. Run the full agent load proof only after its fixture and assertions are ready.
+- [x] 7.2 [evidence] Run T49 with 10,000 distinct alerts offered over 60 seconds. Resubmit refusals with the same delivery identity and respect retry instructions. Record offered, refused by status, accepted and drained counts, actual intake and drain times, lock waits, retry reasons and exact incident, membership, ledger, work and intent totals. Report missed pacing separately and repeat if needed. No CI speed assertion → evidence/hot-group.json
+- [x] 7.3 [evidence] Trace every scenario to its passing test at the real boundary. Cross-check all pipeline effects with the ledger, cause, work and subscriber intents, including explicit no-effect cases. Mutate each decision point separately, record a failing assertion and restore the production code. Cross-check the in-force ADRs, design and operator documentation against real callers. Record cases, test names, mutations and results → evidence/scenario-audit.json
+- [x] 7.4 Turn each test-map row green only after its test passes. Check all 115 mappings and 27 constraint destinations, run strict OpenSpec validation and the project gate under the load policy, and verify that no owner-only item has been marked complete by an agent.
 
 ## Workflow follow-up
 

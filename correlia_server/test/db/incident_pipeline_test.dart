@@ -6,11 +6,13 @@ import 'package:serverpod/serverpod.dart';
 import 'package:test/test.dart';
 
 import '../integration/test_tools/serverpod_test_tools.dart';
+import '../support/icinga2_delivery.dart' show delivery;
 import '../support/icinga2_pipeline.dart';
 import '../support/icinga2_stream_pipeline.dart';
 import '../support/incident_fixture.dart';
 import '../support/incident_pipeline.dart';
 import '../unit/correlation/fixture.dart';
+import 'ingest_config_test.dart' show outputId;
 
 void main() {
   withServerpod(
@@ -42,9 +44,11 @@ void main() {
         }
       });
 
-      Future<String> streamPin() => publishStreamDb(
+      Future<String> streamPin({bool shared = false}) => publishStreamDb(
         session,
         routed: false,
+        incidents: true,
+        shared: shared,
         correlation: correlationSection([
           correlationRule(
             'by-host',
@@ -65,20 +69,64 @@ void main() {
       }
 
       test('Redelivery and ineligible evidence', () async {
-        final pin = await streamPin();
+        final pin = await streamPin(shared: true);
         final a = streamDbCheck(before(10));
-        await deliver(pin, [a, a]);
+        final first = await deliver(pin, [a, a]);
+        expect(
+          await outcomeOf(session, first),
+          containsPair('duplicate_observation', 1),
+        );
         final original = (await p.incidents()).single;
-        await deliver(pin, [a]);
-        await deliver(pin, [
+        final repeat = await deliver(pin, [a]);
+        expect(
+          await outcomeOf(session, repeat),
+          containsPair('duplicate_observation', 1),
+        );
+        final excluded = await deliver(pin, [
           streamDbCheck(before(30)),
           streamDbCheck(before(8 * 86400)),
           streamDbCheck(before(-2 * 86400)),
         ]);
+        final counts = await outcomeOf(session, excluded);
+        for (final key in ['stale', 'late', 'future_dated']) {
+          expect(counts[key], 1, reason: key);
+        }
+        final comment = delivery(
+          set: {
+            'host': 'stream-host',
+            'service': 'stream-service',
+            'notification_type': 'CUSTOM',
+            'notification_author': 'operator',
+            'notification_comment': 'observed',
+            'last_state_change': timeText(before(10)),
+            'notification_time': timeText(streamDbNow),
+          },
+        );
+        await deliverIcinga2(
+          session,
+          comment,
+          streamDbNow,
+          source: icinga2OtherDbSourceId,
+        );
+        expect(
+          await p.scalar(
+            "SELECT count(*) FROM events WHERE convert_from(payload,'UTF8')::json->>'type'='io.correlia.comment.v1'",
+          ),
+          1,
+        );
         expect((await p.incidents()).single, original);
         expect(original['observation_count'], 1);
-        await p.ledger(['opened', 'threshold_crossed']);
-        expect(await p.scalar('SELECT count(*) FROM outbox'), 0);
+        await p.ledger(
+          ['opened', 'threshold_crossed'],
+          copies: 2,
+          eachEffect: true,
+        );
+        expect(
+          await p.scalar(
+            'SELECT count(*) FROM outbox WHERE message_id IS NULL',
+          ),
+          1,
+        );
       });
       test('Sync repairs but silent sync skips', () async {
         final pin = await streamPin();
@@ -100,12 +148,16 @@ void main() {
         for (final k in ['confirmed', 'repaired', 'tombstoned']) {
           expect(outcome[k], 1, reason: k);
         }
-        await p.ledger([
-          'opened',
-          'threshold_crossed',
-          'member_joined',
-          'member_left',
-        ]);
+        await p.ledger(
+          [
+            'opened',
+            'threshold_crossed',
+            'member_joined',
+            'member_left',
+          ],
+          copies: 4,
+          eachEffect: true,
+        );
         expect(
           await p.scalar(
             "SELECT count(*) FROM activity WHERE entity_kind='incident' AND cause_raw_id='$raw'",
@@ -132,15 +184,19 @@ void main() {
           expect(row['active_members'], left);
           expect(row['status'], left == 0 ? 'resolved' : 'open');
         }
-        await p.ledger([
-          'opened',
-          'threshold_crossed',
-          'member_joined',
-          'member_joined',
-          'member_left',
-          'member_left',
-          'resolved',
-        ]);
+        await p.ledger(
+          [
+            'opened',
+            'threshold_crossed',
+            'member_joined',
+            'member_joined',
+            'member_left',
+            'member_left',
+            'resolved',
+          ],
+          copies: 7,
+          eachEffect: true,
+        );
       });
       test('COR-4 recovery across publications', () async {
         for (var i = 0; i < 2; i++) {
@@ -166,10 +222,13 @@ void main() {
         ]);
       });
       test('COR-5 cap and rule edit', () async {
-        final first = await p.publish([
-          incidentRule('no-cap'),
-          incidentRule('cap', cap: 60),
-        ]);
+        final first = await p.publish(
+          [
+            incidentRule('no-cap'),
+            incidentRule('cap', cap: 60),
+          ],
+          subscribers: [outputId],
+        );
         await p.commit([problem('a', 0)]);
         await p.commit([problem('a', 60), problem('b', 60)], at: 60);
         expect(
@@ -178,10 +237,13 @@ void main() {
           ),
           1,
         );
-        await p.publish([
-          for (final id in ['cap', 'no-cap'])
-            incidentRule(id, keys: ['alertname']),
-        ]);
+        await p.publish(
+          [
+            for (final id in ['cap', 'no-cap'])
+              incidentRule(id, keys: ['alertname']),
+          ],
+          subscribers: [outputId],
+        );
         await p.commit([problem('a', 61), problem('b', 61)], at: 61);
         final old = await p.incidents();
         expect(old.map((i) => i['snapshot_id']), everyElement(first));
@@ -216,10 +278,16 @@ void main() {
             'resolved',
           ]),
         );
-        await p.ledger(kinds);
+        await p.ledger(kinds, copies: 9, eachEffect: true);
+        final ended = await p.rows('''SELECT msg->'data' AS data FROM
+         (SELECT convert_from(payload,'UTF8')::jsonb AS msg FROM outbox) AS snapshots
+         WHERE msg->'data'->>'change_kind'='admission_ended' ''');
+        expect(ended.single['data'], containsPair('admission_open', false));
+        expect(ended.single['data'], containsPair('active_members', 1));
+        expect(ended.single['data'], containsPair('status', 'open'));
       });
       test('COR-7 closed and resolved incidents', () async {
-        await p.publish([once]);
+        await p.publish([once], subscribers: [outputId]);
         await p.commit([problem('a', 0)]);
         final id = (await p.h.incidentIds()).single;
         await p.h.acknowledge(id, 'owner');
@@ -233,6 +301,7 @@ void main() {
         expect(await p.h.status(id), 'closed');
         expect((await p.h.incident(id))['observation_count'], 2);
         await p.commit([problem('b', 12, clear: true)], at: 12);
+        expect(await p.h.status(id), 'closed');
         await p.commit([problem('b', 13)], at: 13);
         expect(
           await p.scalar(
@@ -240,17 +309,29 @@ void main() {
           ),
           (await p.h.incidentIds()).last,
         );
-        await p.ledger([
-          'opened',
-          'threshold_crossed',
-          'acknowledged',
-          'resolved',
-          'reopened',
-          'closed',
-          'member_left',
-          'opened',
-          'threshold_crossed',
-        ]);
+        await p.ledger(
+          [
+            'opened',
+            'threshold_crossed',
+            'acknowledged',
+            'resolved',
+            'reopened',
+            'closed',
+            'member_left',
+            'opened',
+            'threshold_crossed',
+          ],
+          copies: 7,
+          eachEffect: true,
+        );
+        expect(
+          await p.scalar(
+            """SELECT count(*) FROM outbox WHERE
+          convert_from(payload,'UTF8')::json->'data'->>'status'='closed' AND
+          convert_from(payload,'UTF8')::json->'data'->>'change_kind'='member_left' """,
+          ),
+          1,
+        );
       });
       test('Crossing without subscribers', () async {
         await p.publish([once]);

@@ -1225,12 +1225,15 @@ created_at) VALUES (@a, @b, 'resolved', now())''',
       });
 
       test('a_change_without_the_group_lock_fails', () async {
-        final x = await h.firing('x', t: 0);
+        final (a, b) = await collision();
+        final x = await h.firing('x', t: 0, labels: {'grp': a});
+        final y = await h.firing('y', t: 0, labels: {'grp': b});
         final counter = StatementCounter();
         await expectLater(
           h.session.db.transaction((tx) async {
             final writer = IncidentWriter(h.session, beforeQuery: counter.hook);
-            await writer.lockGroups(tx, {GroupAddress('t', 'r', 'd')});
+            final groups = await writer.groupsFor(tx, [GroupDiscovery.of(y)]);
+            await writer.lockGroups(tx, groups);
             await counter.during(() => writer.prepare(tx, [x]));
           }),
           _refused('group_not_locked'),

@@ -182,7 +182,11 @@ final class IncidentPipeline {
   ];
 
   /// Checks version continuity, causal references, crossing work and deliveries.
-  Future<void> ledger(List<String> kinds, {int copies = 0}) async {
+  Future<void> ledger(
+    List<String> kinds, {
+    int copies = 0,
+    bool eachEffect = false,
+  }) async {
     final rows = await this.rows(
       '''SELECT a.entity_id,a.entity_version,a.change_kind,e.event_id IS NOT NULL AS cause,
       n.version IS NOT NULL AS work FROM activity a
@@ -213,6 +217,27 @@ final class IncidentPipeline {
       await scalar('SELECT count(*) FROM outbox WHERE message_id IS NOT NULL'),
       copies,
     );
+    if (eachEffect) {
+      final verified = await this.rows('''WITH copies AS (
+        SELECT o.message_id,o.event_id,e.raw_id,convert_from(o.payload,'UTF8')::jsonb AS msg
+        FROM outbox o JOIN events e ON
+          (o.event_observed_at,o.event_id,o.event_disposition)=(e.observed_at,e.event_id,e.disposition)
+        WHERE o.message_id IS NOT NULL
+      ) SELECT a.change_kind FROM activity a JOIN copies o
+        ON o.raw_id=a.cause_raw_id AND o.event_id=a.cause_event_id
+        AND o.event_id::text=o.msg->'data'->>'cause_event_id'
+        AND o.message_id::text=o.msg->>'id'
+        AND a.entity_id::text=o.msg->'data'->>'incident_id'
+        AND a.entity_version::text=o.msg->'data'->>'version'
+        AND a.change_kind=o.msg->'data'->>'change_kind'
+        WHERE a.entity_kind='incident' ORDER BY a.id''');
+      expect(
+        verified.map((r) => r['change_kind']),
+        kinds.where(
+          (k) => !['acknowledged', 'unacknowledged', 'closed'].contains(k),
+        ),
+      );
+    }
     await h.expectCountersMatch();
   }
 }

@@ -12,6 +12,7 @@ import 'package:test/test.dart';
 import '../integration/test_tools/serverpod_test_tools.dart';
 import '../support/incident_fixture.dart';
 import '../support/incident_pipeline.dart';
+import '../support/postgres_lock_witness.dart';
 import '../support/secret_fixture.dart';
 import '../unit/correlation/fixture.dart';
 import 'ingest_config_test.dart' as fixture;
@@ -69,6 +70,8 @@ Fields _config(
 Matcher _reject(String code) =>
     throwsA(isA<BootstrapError>().having((e) => e.code, 'code', code));
 void main() {
+  final cluster = LockWitnessCluster();
+  tearDownAll(cluster.close);
   withServerpod(
     'incident destinations',
     (builder, _) {
@@ -248,26 +251,57 @@ void main() {
           _config(1, ids: [_hook], slots: 16384, routed: true),
         );
         await raw.seed(p.session, [problem('a', 0)], observed: p.now);
-        final entered = Completer<void>(), release = Completer<void>();
+        final witness = await PostgresLockWitness.start(p.session);
+        addTearDown(witness.close);
+        final entered = Completer<LockActor>(), release = Completer<void>();
+        final blocked = Completer<LockActor>();
+        final pinSession = builder.build();
+        repo = IngestConfigRepository(
+          p.session,
+          secretStore: testSecretStore,
+          beforeActiveLockForTest: (tx) async {
+            if (!blocked.isCompleted) {
+              blocked.complete(
+                await pooledLockActor(
+                  p.session,
+                  tx,
+                  waiter: SqlTimeouts.publication,
+                ),
+              );
+            }
+          },
+        );
         final owner = PipelineRepository(
-          builder.build(),
+          pinSession,
           clock: p.clock,
           elapsedForTest: () => Duration.zero,
-          beforePinCommitForTest: (_) async {
-            entered.complete();
+          beforePinCommitForTest: (tx) async {
+            entered.complete(await pooledLockActor(pinSession, tx));
             await release.future;
           },
         );
         final work = owner.pinOne();
         late Future<void> lowering;
         try {
-          await Future.any([
+          final actor = await Future.any([
             entered.future,
-            work.then<void>((_) => throw StateError('pin did not enter')),
+            work.then<LockActor>((_) => throw StateError('pin did not enter')),
           ]);
           lowering = expectLater(
             publish(_config(2, previous: first.snapshotId, slots: 1000)),
             _reject('blocking_output_bound'),
+          );
+          final waiter = await Future.any([
+            blocked.future,
+            lowering.then<LockActor>(
+              (_) => throw StateError('publication finished before pin'),
+            ),
+          ]);
+          await witness.blockedBy(
+            waiter,
+            actor,
+            lowering,
+            statement: 'FOR UPDATE OF a',
           );
         } finally {
           release.complete();
@@ -311,7 +345,30 @@ void main() {
           _reject('reference_rebound'),
         );
         await rebound();
-        expect(await p.worker().processOne(), isTrue);
+        final entered = Completer<void>(), release = Completer<void>();
+        final worker = PipelineRepository(
+          builder.build(),
+          clock: p.clock,
+          elapsedForTest: () => Duration.zero,
+          beforeIntentWriteForTest: (_) async {
+            entered.complete();
+            await release.future;
+          },
+        );
+        final writing = worker.processOne();
+        late Future<void> publication;
+        try {
+          await Future.any([
+            entered.future,
+            writing.then<void>((_) => throw StateError('intent not reached')),
+          ]);
+          await lane(1, 0, active: false);
+          publication = rebound();
+        } finally {
+          release.complete();
+          expect(await writing, isTrue);
+        }
+        await publication;
         await lane(0, 2, active: false);
         await rebound();
         await p.ledger(['opened', 'threshold_crossed'], copies: 2);
@@ -324,7 +381,8 @@ void main() {
       });
     },
     rollbackDatabase: RollbackDatabase.disabled,
-    ephemeralDatabase: true,
+    ephemeralDatabase: false,
+    configOverride: cluster.override,
     testGroupTagsOverride: ['db'],
   );
 }

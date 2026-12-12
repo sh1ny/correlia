@@ -1,0 +1,1723 @@
+{
+  "change": "incident-correlation-pipeline",
+  "boundary": "Run each scenario at its public boundary: DB through real workers, publication, writer transactions or retention, plugin through a built executable with JetStream, relay through JetStream and HTTP, simulation through its typed entry point or RPC, load through embedded PostgreSQL. Multiple scenarios can exercise one case. Count only successful, non-skipped tests.",
+  "effects": {
+    "check": "For each pipeline activity version, compare exact kind, incident, version, canonical cause, raw ID, crossing work and each retained delivery against the processed snapshot. The crossing work is independent of subscriptions. Operator actions are not pipeline deliveries.",
+    "opened": [
+      "T76",
+      "T77",
+      "T79"
+    ],
+    "member_joined": [
+      "T38",
+      "T40",
+      "T42"
+    ],
+    "member_left": [
+      "T37",
+      "T41",
+      "T77"
+    ],
+    "member_rejoined": [
+      "T77"
+    ],
+    "severity_changed": [
+      "T77"
+    ],
+    "admission_ended": [
+      "T40"
+    ],
+    "resolved": [
+      "T35",
+      "T37",
+      "T41",
+      "T77"
+    ],
+    "reopened": [
+      "T41",
+      "T77"
+    ],
+    "threshold_crossed": [
+      "T42",
+      "T49",
+      "T50",
+      "T51",
+      "T52",
+      "T76",
+      "T77"
+    ],
+    "without_an_extra_entry": [
+      "T36",
+      "T37",
+      "T78"
+    ],
+    "without_an_extra_delivery": [
+      "T41",
+      "T50",
+      "T78",
+      "T101",
+      "T102"
+    ],
+    "rollback": [
+      "T5",
+      "T10",
+      "T11",
+      "T17",
+      "T33",
+      "T52",
+      "T95",
+      "T97",
+      "T100"
+    ],
+    "transport": [
+      "T84",
+      "T85",
+      "T102",
+      "T104"
+    ]
+  },
+  "decisions": {
+    "D1": {
+      "decision": "Selection",
+      "mutations": [
+        "M1",
+        "M2",
+        "M32",
+        "M40",
+        "M41"
+      ]
+    },
+    "D2": {
+      "decision": "Stream",
+      "mutations": [
+        "M71",
+        "M72",
+        "M73"
+      ]
+    },
+    "D3": {
+      "decision": "Capacity",
+      "mutations": [
+        "M24",
+        "M38",
+        "M57",
+        "M49",
+        "M62"
+      ]
+    },
+    "D4": {
+      "decision": "Regex",
+      "mutations": [
+        "M3",
+        "M28",
+        "M30",
+        "M70"
+      ]
+    },
+    "D5": {
+      "decision": "Lock planning",
+      "mutations": [
+        "M5",
+        "M33",
+        "M34",
+        "M39",
+        "M52"
+      ]
+    },
+    "D6": {
+      "decision": "Capture",
+      "mutations": [
+        "M14",
+        "M15",
+        "M16",
+        "M17",
+        "M18",
+        "M19",
+        "M21",
+        "M22",
+        "M37",
+        "M42",
+        "M43",
+        "M59",
+        "M60",
+        "M61",
+        "M64",
+        "M65",
+        "M66",
+        "M67",
+        "M68",
+        "M69",
+        "M20",
+        "M74"
+      ]
+    },
+    "D7": {
+      "decision": "Identity",
+      "mutations": [
+        "M23",
+        "M50",
+        "M54"
+      ]
+    },
+    "D8": {
+      "decision": "Pin accounting",
+      "mutations": [
+        "M25",
+        "M26",
+        "M27",
+        "M45",
+        "M48",
+        "M51",
+        "M58",
+        "M63"
+      ]
+    },
+    "D9": {
+      "decision": "Group locks",
+      "mutations": [
+        "M55",
+        "M56"
+      ]
+    },
+    "D10": {
+      "decision": "Storm input",
+      "mutations": [
+        "M4",
+        "M39",
+        "M46"
+      ]
+    },
+    "D11": {
+      "decision": "Cutover fence",
+      "mutations": [
+        "M44"
+      ]
+    },
+    "D12": {
+      "decision": "Retry scheduling",
+      "mutations": [
+        "M10",
+        "M11",
+        "M12",
+        "M13"
+      ]
+    },
+    "D13": {
+      "decision": "Optional work",
+      "mutations": [
+        "M6",
+        "M7",
+        "M8",
+        "M31"
+      ]
+    },
+    "D14": {
+      "decision": "Accounting",
+      "mutations": [
+        "M46",
+        "M47",
+        "M48"
+      ]
+    },
+    "D15": {
+      "decision": "Successful waits",
+      "mutations": [
+        "M35",
+        "M36",
+        "M53"
+      ]
+    },
+    "D16": {
+      "decision": "Regex reuse",
+      "mutations": [
+        "M29"
+      ]
+    },
+    "D17": {
+      "decision": "Key contention",
+      "mutations": [
+        "M9"
+      ]
+    }
+  },
+  "fault_protocol": "Change one branch, run the indicated test, record the mismatch and restore the branch. For plugin changes rebuild the executable. Count one failure per fault, not retries. The first unexpected pass under T71 changed the candidate check, not the membership check that T71 exercises. The T67 fixture now supplies a different full candidate key in the same bucket. Both checks reject the corresponding faults.",
+  "detected": {
+    "M1": {
+      "fault": "highest priority alone",
+      "source": "correlia_server/lib/src/pipeline/incident_processing.dart",
+      "test": "T28",
+      "observed": "Selected only high, not high and low."
+    },
+    "M2": {
+      "fault": "Use the original firing for member contributions",
+      "source": "correlia_server/lib/src/pipeline/incident_processing.dart",
+      "test": "T28",
+      "observed": "The selected incident had 0 distinct hosts instead of 1."
+    },
+    "M3": {
+      "fault": "incomplete selection commits",
+      "source": "correlia_server/lib/src/pipeline/incident_processing.dart",
+      "test": "T33",
+      "observed": "Attempt count stayed at 0 instead of 1."
+    },
+    "M4": {
+      "fault": "drop historical rules",
+      "source": "correlia_server/lib/src/incident/incident_store.dart",
+      "test": "T39",
+      "observed": "0 memberships became inactive instead of 64."
+    },
+    "M5": {
+      "fault": "Skip forecast comparison",
+      "source": "correlia_server/lib/src/pipeline/pipeline.dart",
+      "test": "T45",
+      "observed": "Reported lock_set_stale instead of plan_changed."
+    },
+    "M6": {
+      "fault": "Ignore historical membership for the reserve",
+      "source": "correlia_server/lib/src/pipeline/incident_processing.dart",
+      "test": "T26",
+      "observed": "Accepted new instead of dropping the historical update patch."
+    },
+    "M7": {
+      "fault": "reserve only two seconds",
+      "source": "correlia_server/lib/src/pipeline/pipeline.dart",
+      "test": "T25",
+      "observed": "Kept new instead of dropping the late label."
+    },
+    "M8": {
+      "fault": "Reserve eight seconds for an event-only row",
+      "source": "correlia_server/lib/src/pipeline/pipeline.dart",
+      "test": "T27",
+      "observed": "Lost new from an event-only row."
+    },
+    "M9": {
+      "fault": "discard enrichment on key contention",
+      "source": "correlia_server/lib/src/pipeline/pipeline.dart",
+      "test": "T24",
+      "observed": "No key_cutoff retry."
+    },
+    "M10": {
+      "fault": "charge serialization",
+      "source": "correlia_server/lib/src/pipeline/pipeline.dart",
+      "test": "T13",
+      "observed": "Charged one attempt instead of zero."
+    },
+    "M11": {
+      "fault": "charge shared memory",
+      "source": "correlia_server/lib/src/pipeline/pipeline.dart",
+      "test": "T14",
+      "observed": "Charged one attempt instead of zero."
+    },
+    "M12": {
+      "fault": "constant backoff",
+      "source": "correlia_server/lib/src/pipeline/pipeline.dart",
+      "test": "T14",
+      "observed": "Scheduled 1 s rather than 500 ms at the low sample."
+    },
+    "M13": {
+      "fault": "park on fourth",
+      "source": "correlia_server/lib/src/pipeline/pipeline.dart",
+      "test": "T17",
+      "observed": "No fifth attempt ran."
+    },
+    "M14": {
+      "fault": "resolve on partial recovery",
+      "source": "correlia_server/lib/src/incident/incident_batch.dart",
+      "test": "T38",
+      "observed": "Resolved with an active member."
+    },
+    "M15": {
+      "fault": "closed repeats count",
+      "source": "correlia_server/lib/src/incident/incident_batch.dart",
+      "test": "T41",
+      "observed": "Observation count rose from 2 to 3 while closed."
+    },
+    "M16": {
+      "fault": "deny late reopen",
+      "source": "correlia_server/lib/src/incident/incident_decider.dart",
+      "test": "T41",
+      "observed": "Observation count stayed at 1 instead of reaching 2."
+    },
+    "M17": {
+      "fault": "ignore cap",
+      "source": "correlia_server/lib/src/incident/incident_decider.dart",
+      "test": "T40",
+      "observed": "No cap link instead of one."
+    },
+    "M18": {
+      "fault": "omit cap expiry entry",
+      "source": "correlia_server/lib/src/incident/incident_batch.dart",
+      "test": "T40",
+      "observed": "8 entries instead of 9."
+    },
+    "M19": {
+      "fault": "drop severity entry",
+      "source": "correlia_server/lib/src/incident/incident_batch.dart",
+      "test": "T77",
+      "observed": "threshold_crossed displaced severity_changed."
+    },
+    "M20": {
+      "fault": "no crossing work",
+      "source": "correlia_server/lib/src/incident/incident_store.dart",
+      "test": "T50",
+      "observed": "No work item joined the crossing."
+    },
+    "M21": {
+      "fault": "freeze crossing flag",
+      "source": "correlia_server/lib/src/pipeline/incident_processing.dart",
+      "test": "T76",
+      "observed": "The crossing snapshot still said false."
+    },
+    "M22": {
+      "fault": "leak cause payload",
+      "source": "correlia_server/lib/src/pipeline/incident_processing.dart",
+      "test": "T79",
+      "observed": "Snapshot data included an extra raw key."
+    },
+    "M23": {
+      "fault": "lose effect UUID",
+      "source": "correlia_server/lib/src/pipeline/incident_processing.dart",
+      "test": "T76",
+      "observed": "The ID did not match a v4 UUID."
+    },
+    "M24": {
+      "fault": "count limit off by one",
+      "source": "correlia_server/lib/src/pipeline/incident_processing.dart",
+      "test": "T95",
+      "observed": "Stored 0 deliveries instead of 16,384."
+    },
+    "M25": {
+      "fault": "allow undersized pending destination",
+      "source": "correlia_server/lib/src/ingest/config_repository.dart",
+      "test": "T99",
+      "observed": "A smaller blocking budget activated."
+    },
+    "M26": {
+      "fault": "skip expected revision on subscription edit",
+      "source": "correlia_server/lib/src/ingest/config_repository.dart",
+      "test": "T75",
+      "observed": "A publication without the expected pin activated."
+    },
+    "M27": {
+      "fault": "permit duplicate subscriptions",
+      "source": "correlia_server/lib/src/ingest/bootstrap.dart",
+      "test": "T75",
+      "observed": "Reported snapshot_mismatch instead of duplicate."
+    },
+    "M28": {
+      "fault": "Give required regex only 100 ms",
+      "source": "correlia_server/lib/src/matcher/matcher_regex_worker.dart",
+      "test": "test/unit/matcher/regex_worker_test.dart: required regex spends one second",
+      "observed": "MatcherRegexUnavailable interrupted the first 89 matches."
+    },
+    "M29": {
+      "fault": "cache hit bypasses deadline",
+      "source": "correlia_server/lib/src/matcher/matcher_regex_worker.dart",
+      "test": "test/unit/matcher/regex_worker_test.dart: required regex caches both answers",
+      "observed": "A cached hit succeeded after expiry."
+    },
+    "M30": {
+      "fault": "reuse exhausted matcher row",
+      "source": "correlia_server/lib/src/simulator/rule_simulation.dart",
+      "test": "T108",
+      "observed": "Preview showed failed, matched instead of two matches."
+    },
+    "M31": {
+      "fault": "skip preview cutoff",
+      "source": "correlia_server/lib/src/simulator/rule_simulation.dart",
+      "test": "T112",
+      "observed": "No matcher_cutoff diagnosis."
+    },
+    "M32": {
+      "fault": "Allow an already active member to join a different key",
+      "source": "correlia_server/lib/src/incident/incident_batch.dart",
+      "test": "T40",
+      "observed": "Active member counts were 5,3,2 instead of 1,1,2."
+    },
+    "M33": {
+      "fault": "omit latest recheck",
+      "source": "correlia_server/lib/src/incident/incident_store.dart",
+      "test": "T46",
+      "observed": "No lock_set_stale retry."
+    },
+    "M34": {
+      "fault": "skip stale lock rejection",
+      "source": "correlia_server/lib/src/incident/incident_store.dart",
+      "test": "T45",
+      "observed": "No lock_set_stale retry."
+    },
+    "M35": {
+      "fault": "charge wait at one second",
+      "source": "correlia_server/lib/src/pipeline/pipeline.dart",
+      "test": "T15",
+      "observed": "Charged one attempt at exactly one second."
+    },
+    "M36": {
+      "fault": "all waits excuse deadlines",
+      "source": "correlia_server/lib/src/pipeline/pipeline.dart",
+      "test": "T16",
+      "observed": "Charged zero attempts at 999,999 microseconds."
+    },
+    "M37": {
+      "fault": "automatic resolution after manual close",
+      "source": "correlia_server/lib/src/incident/incident_batch.dart",
+      "test": "T41",
+      "observed": "Resolved a manually closed incident."
+    },
+    "M38": {
+      "fault": "byte limit off by one",
+      "source": "correlia_server/lib/src/pipeline/incident_processing.dart",
+      "test": "T95",
+      "observed": "The exact byte limit failed instead of completing."
+    },
+    "M39": {
+      "fault": "reverse batch order",
+      "source": "correlia_server/lib/src/state/alert_state_service.dart",
+      "test": "T35",
+      "observed": "The incident ledger was empty instead of opened, threshold_crossed, resolved."
+    },
+    "M40": {
+      "fault": "drop repairs",
+      "source": "correlia_server/lib/src/pipeline/pipeline.dart",
+      "test": "T37",
+      "observed": "The repair produced no member_left entry."
+    },
+    "M41": {
+      "fault": "accept stale firing",
+      "source": "correlia_server/lib/src/pipeline/pipeline.dart",
+      "test": "T34",
+      "observed": "One raw row stayed unfinished instead of none."
+    },
+    "M42": {
+      "fault": "Treat a clear after close as an ordinary clear",
+      "source": "correlia_server/lib/src/incident/incident_batch.dart",
+      "test": "T41",
+      "observed": "Status changed from closed to resolved."
+    },
+    "M43": {
+      "fault": "Ignore changed member severity",
+      "source": "correlia_server/lib/src/incident/incident_batch.dart",
+      "test": "T77",
+      "observed": "No severity_changed before threshold_crossed."
+    },
+    "M44": {
+      "fault": "admit obsolete processor",
+      "source": "correlia_server/schema/0024_incident_pipeline.sql",
+      "test": "T9",
+      "observed": "The obsolete write committed."
+    },
+    "M45": {
+      "fault": "admit publisher five",
+      "source": "correlia_server/schema/0024_incident_pipeline.sql",
+      "test": "T4",
+      "observed": "The version-5 publication succeeded."
+    },
+    "M46": {
+      "fault": "charge one per child not copy",
+      "source": "correlia_server/schema/0024_incident_pipeline.sql",
+      "test": "T97",
+      "observed": "Counted 4 physical rows instead of 5."
+    },
+    "M47": {
+      "fault": "Count an extra protection reference",
+      "source": "correlia_server/schema/0024_incident_pipeline.sql",
+      "test": "T104",
+      "observed": "Retention deleted 0 released events instead of 1."
+    },
+    "M48": {
+      "fault": "miss incident pending pin",
+      "source": "correlia_server/schema/0024_incident_pipeline.sql",
+      "test": "T103",
+      "observed": "Counted 0 incident pins instead of 1."
+    },
+    "M49": {
+      "fault": "discard all when a lane fills",
+      "source": "correlia_server/lib/src/pipeline/pipeline.dart",
+      "test": "T101",
+      "observed": "Stored 0 subscribed copies instead of 2."
+    },
+    "M50": {
+      "fault": "route by cause UUID",
+      "source": "correlia_server/lib/src/output/output_relay.dart",
+      "test": "T84",
+      "observed": "Claim returned 4 distinct message IDs rather than 6."
+    },
+    "M51": {
+      "fault": "Reuse event-only NATS config for incidents",
+      "source": "correlia_server/lib/src/ingest/bootstrap.dart",
+      "test": "T73",
+      "observed": "The incident_subjects flag was missing."
+    },
+    "M52": {
+      "fault": "Let a former lease owner write after expiry",
+      "source": "correlia_server/lib/src/pipeline/pipeline.dart",
+      "test": "T11",
+      "observed": "The committed count changed from 1 to 0."
+    },
+    "M53": {
+      "fault": "Drop the measured advisory wait",
+      "source": "correlia_server/lib/src/incident/incident_writer.dart",
+      "test": "T15",
+      "observed": "Observed 0 successful waits instead of 1."
+    },
+    "M54": {
+      "fault": "use one ID for the whole batch",
+      "source": "correlia_server/lib/src/pipeline/incident_processing.dart",
+      "test": "T76",
+      "observed": "The second message reused the first UUID."
+    },
+    "M55": {
+      "fault": "allow undiscovered candidate in same bucket",
+      "source": "correlia_server/lib/src/incident/incident_writer.dart",
+      "test": "T67",
+      "observed": "Preparation succeeded without the exact candidate lock."
+    },
+    "M56": {
+      "fault": "ignore full key after collision",
+      "source": "correlia_server/lib/src/incident/incident_writer.dart",
+      "test": "T71",
+      "observed": "Preparation accepted a different full membership key."
+    },
+    "M57": {
+      "fault": "ignore incident demand",
+      "source": "correlia_server/lib/src/pipeline/pipeline.dart",
+      "test": "T100",
+      "observed": "The row finished instead of deferring."
+    },
+    "M58": {
+      "fault": "treat unconfigured as subscribed",
+      "source": "correlia_server/lib/src/ingest/bootstrap.dart",
+      "test": "T74",
+      "observed": "Snapshot included incident_output_ids for an empty list."
+    },
+    "M59": {
+      "fault": "Emit a join for a host move",
+      "source": "correlia_server/lib/src/incident/incident_batch.dart",
+      "test": "T78",
+      "observed": "An extra member_joined preceded the acknowledgement."
+    },
+    "M60": {
+      "fault": "Emit a join for a rejoin",
+      "source": "correlia_server/lib/src/incident/incident_batch.dart",
+      "test": "T77",
+      "observed": "Recorded member_joined instead of member_rejoined."
+    },
+    "M61": {
+      "fault": "do not link cap successor",
+      "source": "correlia_server/lib/src/incident/incident_batch.dart",
+      "test": "T40",
+      "observed": "0 cap links instead of 1."
+    },
+    "M62": {
+      "fault": "Skip preparation on replay",
+      "source": "correlia_server/lib/src/pipeline/pipeline.dart",
+      "test": "T98",
+      "observed": "Replay queued 0 alert copies instead of 253."
+    },
+    "M63": {
+      "fault": "Omit all incident deliveries",
+      "source": "correlia_server/lib/src/pipeline/pipeline.dart",
+      "test": "T73",
+      "observed": "The two pinned destinations received no messages."
+    },
+    "M64": {
+      "fault": "Emit member_left on resolution",
+      "source": "correlia_server/lib/src/incident/incident_batch.dart",
+      "test": "T35",
+      "observed": "The last entry was member_left instead of resolved."
+    },
+    "M65": {
+      "fault": "Emit a join instead of opening",
+      "source": "correlia_server/lib/src/incident/incident_batch.dart",
+      "test": "T76",
+      "observed": "The first entry was member_joined instead of opened."
+    },
+    "M66": {
+      "fault": "Emit resolved on a partial clear",
+      "source": "correlia_server/lib/src/incident/incident_batch.dart",
+      "test": "T77",
+      "observed": "Ledger showed resolved instead of member_left."
+    },
+    "M67": {
+      "fault": "Snapshot the previous observation count",
+      "source": "correlia_server/lib/src/pipeline/incident_processing.dart",
+      "test": "T77",
+      "observed": "The opening count was 0 instead of 1."
+    },
+    "M68": {
+      "fault": "Emit opened on a reopen",
+      "source": "correlia_server/lib/src/incident/incident_batch.dart",
+      "test": "T41",
+      "observed": "The reopen was logged as opened."
+    },
+    "M69": {
+      "fault": "Call a new admission a rejoin",
+      "source": "correlia_server/lib/src/incident/incident_batch.dart",
+      "test": "T42",
+      "observed": "A new join was logged as member_rejoined."
+    },
+    "M70": {
+      "fault": "Restart a failed regex worker within the same row",
+      "source": "correlia_server/lib/src/matcher/matcher_regex_worker.dart",
+      "test": "T87",
+      "observed": "12 worker starts instead of 1."
+    },
+    "M71": {
+      "fault": "accept partial incident family",
+      "source": "plugins/output-nats/config.go",
+      "test": "T83",
+      "observed": "Configuration accepted incomplete coverage."
+    },
+    "M72": {
+      "fault": "reject valid incident family",
+      "source": "plugins/output-nats/config.go",
+      "test": "T82",
+      "observed": "Valid stream configuration failed with plugin_config_rejected."
+    },
+    "M73": {
+      "fault": "admit unknown incident status",
+      "source": "plugins/output-nats/publish.go",
+      "test": "T85",
+      "observed": "An invalid status was acknowledged."
+    },
+    "M74": {
+      "fault": "Ignore the existing threshold latch",
+      "source": "correlia_server/lib/src/incident/incident_batch.dart",
+      "test": "test/load/incident_hot_group_test.dart: Concurrent crossing guard",
+      "observed": "One unfinished row and only 2 of 4 distinct active members. After restoring the guard both rows committed, with 4 members and 1 crossing."
+    }
+  },
+  "constraints": {
+    "C1": {
+      "destination": "spec: specs/incident-correlation/spec.md → Requirement: Select on the final event",
+      "tests": [
+        "T28"
+      ]
+    },
+    "C2": {
+      "destination": "spec: specs/incident-correlation/spec.md → Requirement: Serialize intersecting batches",
+      "tests": [
+        "T42",
+        "T43",
+        "T45",
+        "T46",
+        "T62",
+        "T63",
+        "T64",
+        "T71"
+      ]
+    },
+    "C3": {
+      "destination": "doc comment: correlia_server/lib/src/state/alert_state_service.dart AlertStateService",
+      "tests": [
+        "T35",
+        "T45",
+        "T46"
+      ]
+    },
+    "C4": {
+      "destination": "ADR 0040",
+      "tests": [
+        "T10",
+        "T13",
+        "T17",
+        "T44",
+        "T70"
+      ]
+    },
+    "C5": {
+      "destination": "spec: specs/incident-correlation/spec.md → Requirement: One durable work item for the first crossing",
+      "tests": [
+        "T50",
+        "T51",
+        "T52"
+      ]
+    },
+    "C6": {
+      "destination": "ADR 0040",
+      "tests": [
+        "T51"
+      ]
+    },
+    "C7": {
+      "destination": "spec: specs/incident-output/spec.md → Requirement: Snapshot each pipeline incident effect",
+      "tests": [
+        "T76",
+        "T77",
+        "T78",
+        "T79"
+      ]
+    },
+    "C8": {
+      "destination": "spec: specs/output-delivery/spec.md → Requirement: Deliver and replay the recorded incident version",
+      "tests": [
+        "T84",
+        "T102",
+        "T104"
+      ]
+    },
+    "C9": {
+      "destination": "spec: specs/incident-output/spec.md → Requirement: Pin incident destinations independently",
+      "tests": [
+        "T73",
+        "T74",
+        "T75",
+        "T103"
+      ]
+    },
+    "C10": {
+      "destination": "spec: specs/output-delivery/spec.md → Requirement: Account for incident and alert intents together",
+      "tests": [
+        "T99",
+        "T100"
+      ]
+    },
+    "C11": {
+      "destination": "spec: specs/integration-nats/spec.md → Requirement: Operator-owned stream",
+      "tests": [
+        "T80",
+        "T81",
+        "T82",
+        "T83"
+      ]
+    },
+    "C12": {
+      "destination": "spec: specs/incident-correlation/spec.md → Requirement: Complete selection or roll back",
+      "tests": [
+        "T32",
+        "T33",
+        "T108"
+      ]
+    },
+    "C13": {
+      "destination": "spec: specs/incident-correlation/spec.md → Requirement: Apply eligible changes once in alert order",
+      "tests": [
+        "T37",
+        "T38",
+        "T39"
+      ]
+    },
+    "C14": {
+      "destination": "ADR 0040",
+      "tests": [
+        "T40",
+        "T41",
+        "T52",
+        "T77"
+      ]
+    },
+    "C15": {
+      "destination": "spec: specs/output-delivery/spec.md → Requirement: Account for incident and alert intents together",
+      "tests": [
+        "T90",
+        "T95",
+        "T96",
+        "T98",
+        "T101"
+      ]
+    },
+    "C16": {
+      "destination": "spec: specs/output-delivery/spec.md → Requirement: Account for incident and alert intents together",
+      "tests": [
+        "T99",
+        "T103"
+      ]
+    },
+    "C17": {
+      "destination": "ADR 0040",
+      "tests": [
+        "T4",
+        "T9"
+      ]
+    },
+    "C18": {
+      "destination": "ADR 0040",
+      "tests": [
+        "T67",
+        "T71",
+        "T72"
+      ]
+    },
+    "C19": {
+      "destination": "ADR 0040",
+      "tests": [
+        "T47",
+        "T49",
+        "T96"
+      ]
+    },
+    "C20": {
+      "destination": "spec: specs/durable-pipeline/spec.md → Requirement: Processing errors retry within a budget",
+      "tests": [
+        "T13",
+        "T14"
+      ]
+    },
+    "C21": {
+      "destination": "spec: specs/durable-pipeline/spec.md → Requirement: Atomic raw processing outcome",
+      "tests": [
+        "T9"
+      ]
+    },
+    "C22": {
+      "destination": "spec: specs/durable-pipeline/spec.md → Requirement: Only retained staged patches use fanout capacity",
+      "tests": [
+        "T24",
+        "T25",
+        "T26",
+        "T27",
+        "T31"
+      ]
+    },
+    "C23": {
+      "destination": "spec: specs/rule-simulator/spec.md → Requirement: Show the decisions without reading incident state",
+      "tests": [
+        "T111",
+        "T112",
+        "T113",
+        "T114",
+        "T115"
+      ]
+    },
+    "C24": {
+      "destination": "ADR 0040",
+      "tests": [
+        "T96",
+        "T97",
+        "T101",
+        "T104"
+      ]
+    },
+    "C25": {
+      "destination": "spec: specs/durable-pipeline/spec.md → Requirement: Processing errors retry within a budget",
+      "tests": [
+        "T15",
+        "T16",
+        "T17"
+      ]
+    },
+    "C26": {
+      "destination": "doc comment: correlia_server/lib/src/matcher/matcher_regex_worker.dart MatcherRegexRow",
+      "tests": [
+        "T32",
+        "T33",
+        "T47",
+        "T87"
+      ]
+    },
+    "C27": {
+      "destination": "spec: specs/durable-pipeline/spec.md → Requirement: Only retained staged patches use fanout capacity",
+      "tests": [
+        "T24",
+        "T25"
+      ]
+    }
+  },
+  "documents": {
+    "openspec/architecture.md": "ADR 0040 supersedes the corresponding parts of 0017 and 0039. The stored keys, lifecycle policy and exact rechecks remain. Publication, worker and operator writers use the same upgraded schema.",
+    "docs/adr/0040-incident-batch-commit.md": "Checked the order of reservations, bucket acquisition, alert locks, validation, incident locks, writes and capacity handling. Reviewed retry classification and publisher and worker fences against the actual callers.",
+    "docs/ingest-pipeline.md": "Checked the independent subscriptions, opt-in and budgets, offline cutover, wait classification, preview cutoffs and webhook ID against bootstrap, publication, processing and relay.",
+    "docs/runbooks/output-nats.md": "Checked subject coverage, opt-in, versioned incident status, rejection and deduplication against JetStream delivery and configuration.",
+    "design.md": "D1–D17 each have a fault probe. C1–C27 each name a checked destination. COR-8 is outside M3. The operator API, console and release packaging are not part of this change."
+  },
+  "repeat_measurements": {
+    "environment": "WSL Ubuntu, embedded PostgreSQL, local gaming check clear. Ran each load case alone. The process samples showed no other heavy job. Times describe this machine, not CI assertions. For the cutoff run, add the injected cutoff_us to commit_us for charged elapsed time.",
+    "widefinal": {
+      "start": "2026-12-12T20:34:40+02:00",
+      "events": 1001,
+      "alerts": 1001,
+      "memberships": 32000,
+      "entries": 64000,
+      "copies": 0,
+      "incidents": 32000,
+      "crossed": 32000,
+      "buckets": 1024,
+      "notification_intents": 32000,
+      "statements": 422,
+      "deadline_setup": 412,
+      "regex_hits": 31000,
+      "regex_misses": 1000,
+      "cutoff": false,
+      "commit_us": 5428680,
+      "cutoff_us": 0,
+      "transient": 0,
+      "charged": 0,
+      "selection_failures": {},
+      "earlier_attempts": [],
+      "peer_selection_failures": {}
+    },
+    "cutofffinal": {
+      "start": "2026-12-12T20:34:57+02:00",
+      "events": 1001,
+      "alerts": 1001,
+      "memberships": 32000,
+      "entries": 64000,
+      "copies": 0,
+      "incidents": 32000,
+      "crossed": 32000,
+      "buckets": 1024,
+      "notification_intents": 32000,
+      "statements": 422,
+      "deadline_setup": 412,
+      "regex_hits": 31000,
+      "regex_misses": 1000,
+      "cutoff": true,
+      "commit_us": 5192323,
+      "cutoff_us": 1679804,
+      "transient": 0,
+      "charged": 0,
+      "selection_failures": {},
+      "earlier_attempts": [],
+      "peer_selection_failures": {}
+    },
+    "subfinal": {
+      "start": "2026-12-12T20:35:11+02:00",
+      "elapsed_us": 2527494,
+      "statements": 140,
+      "limit_settings": 125,
+      "retries": {},
+      "attempts_charged": 0,
+      "status": "done",
+      "events": 512,
+      "event_bytes": 1002788,
+      "groups": 8192,
+      "effects": 16384,
+      "crossings": 8192,
+      "stored": 16384,
+      "messages": 16384,
+      "copied_bytes": 11732660,
+      "protected_causes": 512,
+      "live_commitments": 16384,
+      "verified": 16384,
+      "lane": {
+        "used_rows": 16384,
+        "used_bytes": 11732660,
+        "live_rows": 16384,
+        "pinned_rows": 0,
+        "discarded_count": 0
+      },
+      "children": [
+        {
+          "child": "outbox_default",
+          "physical": 16384,
+          "stored_rows": 16384
+        }
+      ],
+      "retained_delta": 12735448,
+      "requested_bytes": 12735448,
+      "reserved_delta": -16777216
+    }
+  },
+  "scenarios": {
+    "T1": {
+      "spec": "correlation-rules",
+      "scenario": "An older publisher attempts to erase correlation rules",
+      "file": "correlia_server/test/db/correlation_publication_test.dart",
+      "passing": "publisher version three cannot remove correlation"
+    },
+    "T2": {
+      "spec": "correlation-rules",
+      "scenario": "The previous publisher cannot erase a reopen window",
+      "file": "correlia_server/test/db/correlation_publication_test.dart",
+      "passing": "the_previous_publisher_cannot_erase_a_reopen_window"
+    },
+    "T3": {
+      "spec": "correlation-rules",
+      "scenario": "The current publisher changes the configuration",
+      "file": "correlia_server/test/db/correlation_publication_test.dart",
+      "passing": "The current publisher changes the configuration"
+    },
+    "T4": {
+      "spec": "correlation-rules",
+      "scenario": "A version-5 publisher cannot erase incident subscriptions",
+      "file": "correlia_server/test/db/correlation_publication_test.dart",
+      "passing": "A version-5 publisher cannot erase incident subscriptions"
+    },
+    "T5": {
+      "spec": "durable-pipeline",
+      "scenario": "DUR-1 outbox failure rolls back event work",
+      "file": "correlia_server/test/db/pipeline_test.dart",
+      "passing": "dur_1_outbox_failure_rolls_back_event_work"
+    },
+    "T6": {
+      "spec": "durable-pipeline",
+      "scenario": "Invalid member after valid member",
+      "file": "correlia_server/test/db/pipeline_test.dart",
+      "passing": "invalid_member_after_valid_member"
+    },
+    "T7": {
+      "spec": "durable-pipeline",
+      "scenario": "Processing budget exhaustion",
+      "file": "correlia_server/test/db/pipeline_test.dart",
+      "passing": "processing_budget_exhaustion"
+    },
+    "T8": {
+      "spec": "durable-pipeline",
+      "scenario": "Sync row that stored nothing",
+      "file": "correlia_server/test/db/icinga2_stream_pipeline_test.dart",
+      "passing": "sync_row_that_stored_nothing"
+    },
+    "T9": {
+      "spec": "durable-pipeline",
+      "scenario": "Old worker survives cutover",
+      "file": "correlia_server/test/db/incident_pipeline_upgrade_test.dart",
+      "passing": "Old worker survives cutover"
+    },
+    "T10": {
+      "spec": "durable-pipeline",
+      "scenario": "Incident delivery fails after state changes",
+      "file": "correlia_server/test/db/incident_pipeline_retry_test.dart",
+      "passing": "Incident delivery fails after state changes"
+    },
+    "T11": {
+      "spec": "durable-pipeline",
+      "scenario": "Lease expires before correlation commit",
+      "file": "correlia_server/test/db/incident_pipeline_retry_test.dart",
+      "passing": "Lease expires before correlation commit"
+    },
+    "T12": {
+      "spec": "durable-pipeline",
+      "scenario": "Deadlock retried",
+      "file": "correlia_server/test/db/icinga2_stream_pipeline_test.dart",
+      "passing": "deadlock_retried"
+    },
+    "T13": {
+      "spec": "durable-pipeline",
+      "scenario": "Serialization retries outlast five attempts",
+      "file": "correlia_server/test/db/incident_pipeline_retry_test.dart",
+      "passing": "Serialization retries outlast five attempts"
+    },
+    "T14": {
+      "spec": "durable-pipeline",
+      "scenario": "Shared memory pressure",
+      "file": "correlia_server/test/db/incident_pipeline_retry_test.dart",
+      "passing": "Shared memory pressure"
+    },
+    "T15": {
+      "spec": "durable-pipeline",
+      "scenario": "A successful wait consumes the deadline",
+      "file": "correlia_server/test/db/incident_pipeline_race_test.dart",
+      "passing": "A successful wait consumes the deadline"
+    },
+    "T16": {
+      "spec": "durable-pipeline",
+      "scenario": "A brief wait does not excuse excess work",
+      "file": "correlia_server/test/db/incident_pipeline_race_test.dart",
+      "passing": "A brief wait does not excuse excess work"
+    },
+    "T17": {
+      "spec": "durable-pipeline",
+      "scenario": "Persistent incident work exceeds the processing deadline",
+      "file": "correlia_server/test/db/incident_pipeline_retry_test.dart",
+      "passing": "Persistent incident work exceeds the processing deadline"
+    },
+    "T18": {
+      "spec": "durable-pipeline",
+      "scenario": "Stream and sync copies of one result at once",
+      "file": "correlia_server/test/db/icinga2_stream_pipeline_test.dart",
+      "passing": "stream_and_sync_copies_of_one_result_at_once"
+    },
+    "T19": {
+      "spec": "durable-pipeline",
+      "scenario": "Silent reconcile leaves no key",
+      "file": "correlia_server/test/db/icinga2_stream_pipeline_test.dart",
+      "passing": "silent_reconcile_leaves_no_key"
+    },
+    "T20": {
+      "spec": "durable-pipeline",
+      "scenario": "Stale sync item before an eligible stream copy",
+      "file": "correlia_server/test/db/icinga2_stream_pipeline_test.dart",
+      "passing": "stale_sync_item_before_an_eligible_stream_copy"
+    },
+    "T21": {
+      "spec": "durable-pipeline",
+      "scenario": "Duplicate reaches only the freshness path",
+      "file": "correlia_server/test/db/incident_pipeline_retry_test.dart",
+      "passing": "Duplicate reaches only the freshness path"
+    },
+    "T22": {
+      "spec": "durable-pipeline",
+      "scenario": "A losing candidate cannot starve a retained event",
+      "file": "correlia_server/test/db/query_pipeline_test.dart",
+      "passing": "observation_and_quarantine_losers_spend_no_fanout"
+    },
+    "T23": {
+      "spec": "durable-pipeline",
+      "scenario": "A rejected large patch leaves room for a smaller one",
+      "file": "correlia_server/test/db/query_pipeline_test.dart",
+      "passing": "oversized_patch_does_not_charge_the_following_patch"
+    },
+    "T24": {
+      "spec": "durable-pipeline",
+      "scenario": "A key wait does not discard enrichment",
+      "file": "correlia_server/test/db/incident_pipeline_retry_test.dart",
+      "passing": "A key wait does not discard enrichment"
+    },
+    "T25": {
+      "spec": "durable-pipeline",
+      "scenario": "A cutoff can remove a match",
+      "file": "correlia_server/test/db/incident_selection_test.dart",
+      "passing": "A cutoff can remove a match"
+    },
+    "T26": {
+      "spec": "durable-pipeline",
+      "scenario": "Historical membership needs a reserve",
+      "file": "correlia_server/test/db/incident_selection_test.dart",
+      "passing": "Historical membership needs a reserve"
+    },
+    "T27": {
+      "spec": "durable-pipeline",
+      "scenario": "No incident work is possible",
+      "file": "correlia_server/test/db/incident_selection_test.dart",
+      "passing": "No incident work is possible"
+    },
+    "T28": {
+      "spec": "incident-correlation",
+      "scenario": "Enrichment and priority",
+      "file": "correlia_server/test/db/incident_selection_test.dart",
+      "passing": "Enrichment and priority"
+    },
+    "T29": {
+      "spec": "incident-correlation",
+      "scenario": "ID-1 structured keys",
+      "file": "correlia_server/test/db/incident_selection_test.dart",
+      "passing": "ID-1 structured keys"
+    },
+    "T30": {
+      "spec": "incident-correlation",
+      "scenario": "Pinned query enrichment",
+      "file": "correlia_server/test/db/incident_selection_test.dart",
+      "passing": "Pinned query enrichment"
+    },
+    "T31": {
+      "spec": "incident-correlation",
+      "scenario": "A rejected patch contributes nothing",
+      "file": "correlia_server/test/db/incident_selection_test.dart",
+      "passing": "A rejected patch contributes nothing"
+    },
+    "T32": {
+      "spec": "incident-correlation",
+      "scenario": "Enrichment spends its allowance",
+      "file": "correlia_server/test/db/incident_selection_test.dart",
+      "passing": "Enrichment spends its allowance"
+    },
+    "T33": {
+      "spec": "incident-correlation",
+      "scenario": "Selection runs out of budget",
+      "file": "correlia_server/test/db/incident_selection_test.dart",
+      "passing": "Selection runs out of budget"
+    },
+    "T34": {
+      "spec": "incident-correlation",
+      "scenario": "An excluded firing cannot fail selection",
+      "file": "correlia_server/test/db/incident_selection_test.dart",
+      "passing": "An excluded firing cannot fail selection"
+    },
+    "T35": {
+      "spec": "incident-correlation",
+      "scenario": "Newer clear listed first",
+      "file": "correlia_server/test/db/incident_pipeline_test.dart",
+      "passing": "Newer clear listed first"
+    },
+    "T36": {
+      "spec": "incident-correlation",
+      "scenario": "Redelivery and ineligible evidence",
+      "file": "correlia_server/test/db/incident_pipeline_test.dart",
+      "passing": "Redelivery and ineligible evidence"
+    },
+    "T37": {
+      "spec": "incident-correlation",
+      "scenario": "Sync repairs but silent sync skips",
+      "file": "correlia_server/test/db/incident_pipeline_test.dart",
+      "passing": "Sync repairs but silent sync skips"
+    },
+    "T38": {
+      "spec": "incident-correlation",
+      "scenario": "COR-3 independent recovery",
+      "file": "correlia_server/test/db/incident_pipeline_test.dart",
+      "passing": "COR-3 independent recovery"
+    },
+    "T39": {
+      "spec": "incident-correlation",
+      "scenario": "COR-4 recovery across publications",
+      "file": "correlia_server/test/db/incident_pipeline_test.dart",
+      "passing": "COR-4 recovery across publications"
+    },
+    "T40": {
+      "spec": "incident-correlation",
+      "scenario": "COR-5 cap and rule edit",
+      "file": "correlia_server/test/db/incident_pipeline_test.dart",
+      "passing": "COR-5 cap and rule edit"
+    },
+    "T41": {
+      "spec": "incident-correlation",
+      "scenario": "COR-7 closed and resolved incidents",
+      "file": "correlia_server/test/db/incident_pipeline_test.dart",
+      "passing": "COR-7 closed and resolved incidents"
+    },
+    "T42": {
+      "spec": "incident-correlation",
+      "scenario": "COR-1 concurrent threshold crossing",
+      "file": "correlia_server/test/db/incident_pipeline_race_test.dart",
+      "passing": "COR-1 concurrent threshold crossing"
+    },
+    "T43": {
+      "spec": "incident-correlation",
+      "scenario": "Opposite batch order",
+      "file": "correlia_server/test/db/incident_pipeline_race_test.dart",
+      "passing": "Opposite batch order"
+    },
+    "T44": {
+      "spec": "incident-correlation",
+      "scenario": "COR-2 close races admission",
+      "file": "correlia_server/test/db/incident_pipeline_race_test.dart",
+      "passing": "COR-2 close races admission"
+    },
+    "T45": {
+      "spec": "incident-correlation",
+      "scenario": "COR-9 cross-rule join",
+      "file": "correlia_server/test/db/incident_pipeline_race_test.dart",
+      "passing": "COR-9 cross-rule join"
+    },
+    "T46": {
+      "spec": "incident-correlation",
+      "scenario": "COR-9 latest membership moves",
+      "file": "correlia_server/test/db/incident_pipeline_race_test.dart",
+      "passing": "COR-9 latest membership moves"
+    },
+    "T47": {
+      "spec": "incident-correlation",
+      "scenario": "Wide batch beside another worker",
+      "file": "correlia_server/test/load/incident_wide_test.dart",
+      "passing": "Wide batch beside another worker"
+    },
+    "T48": {
+      "spec": "incident-correlation",
+      "scenario": "Correct and replay a failing regex selection",
+      "file": "correlia_server/test/db/incident_pipeline_retry_test.dart",
+      "passing": "Correct and replay a failing regex selection"
+    },
+    "T49": {
+      "spec": "incident-correlation",
+      "scenario": "COR-6 hot group",
+      "file": "correlia_server/test/load/incident_hot_group_test.dart",
+      "passing": "COR-6 hot group"
+    },
+    "T50": {
+      "spec": "incident-correlation",
+      "scenario": "Crossing without subscribers",
+      "file": "correlia_server/test/db/incident_pipeline_test.dart",
+      "passing": "Crossing without subscribers"
+    },
+    "T51": {
+      "spec": "incident-correlation",
+      "scenario": "Cause evidence expires",
+      "file": "correlia_server/test/db/incident_pipeline_test.dart",
+      "passing": "Cause evidence expires"
+    },
+    "T52": {
+      "spec": "incident-correlation",
+      "scenario": "Recross and rollback",
+      "file": "correlia_server/test/db/incident_pipeline_test.dart",
+      "passing": "Recross and rollback"
+    },
+    "T53": {
+      "spec": "incident-lifecycle",
+      "scenario": "A batch locks incident rows in ascending ID order",
+      "file": "correlia_server/test/db/incident_locking_test.dart",
+      "passing": "a_batch_locks_the_lower_incident_row_first"
+    },
+    "T54": {
+      "spec": "incident-lifecycle",
+      "scenario": "A recovery batch locks incident rows in ascending ID order",
+      "file": "correlia_server/test/db/incident_locking_test.dart",
+      "passing": "a_recovery_batch_locks_the_lower_incident_row_first"
+    },
+    "T55": {
+      "spec": "incident-lifecycle",
+      "scenario": "No incident row is locked while a group lock waits",
+      "file": "correlia_server/test/db/incident_locking_test.dart",
+      "passing": "no_incident_row_is_locked_while_a_group_lock_waits"
+    },
+    "T56": {
+      "spec": "incident-lifecycle",
+      "scenario": "COR-2 a join races a close",
+      "file": "correlia_server/test/db/incident_locking_test.dart",
+      "passing": "cor2_a_join_races_a_close"
+    },
+    "T57": {
+      "spec": "incident-lifecycle",
+      "scenario": "Two multi-alert transactions in opposite group order",
+      "file": "correlia_server/test/db/incident_locking_test.dart",
+      "passing": "two_multi_alert_transactions_in_opposite_group_order"
+    },
+    "T58": {
+      "spec": "incident-lifecycle",
+      "scenario": "Re-fires into each other's groups link closed incidents without deadlock",
+      "file": "correlia_server/test/db/incident_locking_test.dart",
+      "passing": "re_fires_into_each_other_s_groups_link_closed_incidents_without_deadlock"
+    },
+    "T59": {
+      "spec": "incident-lifecycle",
+      "scenario": "A link insert does not wait for an incident row lock",
+      "file": "correlia_server/test/db/incident_locking_test.dart",
+      "passing": "a_link_insert_does_not_wait_for_an_incident_row_lock"
+    },
+    "T60": {
+      "spec": "incident-lifecycle",
+      "scenario": "A batch opens an incident and then joins it",
+      "file": "correlia_server/test/db/incident_locking_test.dart",
+      "passing": "a_batch_opens_an_incident_and_then_joins_it"
+    },
+    "T61": {
+      "spec": "incident-lifecycle",
+      "scenario": "A batch fires and then clears the same alert",
+      "file": "correlia_server/test/db/incident_locking_test.dart",
+      "passing": "a_batch_fires_and_then_clears_the_same_alert"
+    },
+    "T62": {
+      "spec": "incident-lifecycle",
+      "scenario": "A first-seen alert locks its groups before its row exists",
+      "file": "correlia_server/test/db/incident_locking_test.dart",
+      "passing": "a_first_seen_alert_locks_its_groups_before_its_row_exists"
+    },
+    "T63": {
+      "spec": "incident-lifecycle",
+      "scenario": "A membership that moved after discovery forces a retry",
+      "file": "correlia_server/test/db/incident_locking_test.dart",
+      "passing": "a_membership_that_moved_after_discovery_forces_a_retry"
+    },
+    "T64": {
+      "spec": "incident-lifecycle",
+      "scenario": "An active membership outside the lock set forces a retry",
+      "file": "correlia_server/test/db/incident_locking_test.dart",
+      "passing": "an_active_membership_outside_the_lock_set_forces_a_retry"
+    },
+    "T65": {
+      "spec": "incident-lifecycle",
+      "scenario": "A failed lock set refuses writes",
+      "file": "correlia_server/test/db/incident_locking_test.dart",
+      "passing": "a_failed_lock_set_leaves_the_writer_refusing_writes"
+    },
+    "T66": {
+      "spec": "incident-lifecycle",
+      "scenario": "A write through another transaction fails",
+      "file": "correlia_server/test/db/incident_locking_test.dart",
+      "passing": "a_write_through_another_transaction_is_refused"
+    },
+    "T67": {
+      "spec": "incident-lifecycle",
+      "scenario": "A change without the group lock fails",
+      "file": "correlia_server/test/db/incident_locking_test.dart",
+      "passing": "a_change_without_the_group_lock_fails"
+    },
+    "T68": {
+      "spec": "incident-lifecycle",
+      "scenario": "Apply takes only the changes prepare planned",
+      "file": "correlia_server/test/db/incident_locking_test.dart",
+      "passing": "apply_takes_only_the_changes_prepare_planned"
+    },
+    "T69": {
+      "spec": "incident-lifecycle",
+      "scenario": "Inputs changed after prepare apply as planned",
+      "file": "correlia_server/test/db/incident_locking_test.dart",
+      "passing": "inputs_changed_after_prepare_apply_as_planned"
+    },
+    "T70": {
+      "spec": "incident-lifecycle",
+      "scenario": "An operator action outside the lock set is refused",
+      "file": "correlia_server/test/db/incident_operator_test.dart",
+      "passing": "an_incident_outside_the_lock_set_is_refused"
+    },
+    "T71": {
+      "spec": "incident-lifecycle",
+      "scenario": "A bucket collision is not a discovered group",
+      "file": "correlia_server/test/db/incident_locking_test.dart",
+      "passing": "A bucket collision is not a discovered group"
+    },
+    "T72": {
+      "spec": "incident-lifecycle",
+      "scenario": "Different groups in one bucket",
+      "file": "correlia_server/test/db/incident_locking_test.dart",
+      "passing": "Different groups in one bucket"
+    },
+    "T73": {
+      "spec": "incident-output",
+      "scenario": "Explicit opt-in",
+      "file": "correlia_server/test/db/incident_subscription_test.dart",
+      "passing": "Explicit opt-in"
+    },
+    "T74": {
+      "spec": "incident-output",
+      "scenario": "Empty or absent subscription",
+      "file": "correlia_server/test/db/incident_subscription_test.dart",
+      "passing": "Empty or absent subscription"
+    },
+    "T75": {
+      "spec": "incident-output",
+      "scenario": "Invalid or stale publication",
+      "file": "correlia_server/test/db/incident_subscription_test.dart",
+      "passing": "Invalid or stale publication"
+    },
+    "T76": {
+      "spec": "incident-output",
+      "scenario": "Threshold one",
+      "file": "correlia_server/test/db/incident_snapshot_test.dart",
+      "passing": "Threshold one"
+    },
+    "T77": {
+      "spec": "incident-output",
+      "scenario": "Several effects in one batch",
+      "file": "correlia_server/test/db/incident_snapshot_test.dart",
+      "passing": "Several effects in one batch"
+    },
+    "T78": {
+      "spec": "incident-output",
+      "scenario": "Folded and internal changes",
+      "file": "correlia_server/test/db/incident_snapshot_test.dart",
+      "passing": "Folded and internal changes"
+    },
+    "T79": {
+      "spec": "incident-output",
+      "scenario": "Sender data stays private",
+      "file": "correlia_server/test/db/incident_snapshot_test.dart",
+      "passing": "Sender data stays private"
+    },
+    "T80": {
+      "spec": "integration-nats",
+      "scenario": "Stream captures the subjects",
+      "file": "correlia_server/test/plugin/nats_output_test.dart",
+      "passing": "stream_captures_the_subjects"
+    },
+    "T81": {
+      "spec": "integration-nats",
+      "scenario": "No stream for the subjects",
+      "file": "correlia_server/test/plugin/nats_output_test.dart",
+      "passing": "no_stream_for_the_subjects"
+    },
+    "T82": {
+      "spec": "integration-nats",
+      "scenario": "Opted-in stream covers both families",
+      "file": "correlia_server/test/plugin/nats_output_test.dart",
+      "passing": "Opted-in stream covers both families"
+    },
+    "T83": {
+      "spec": "integration-nats",
+      "scenario": "Incident coverage is partial or separate",
+      "file": "correlia_server/test/plugin/nats_output_test.dart",
+      "passing": "Incident coverage is partial or separate"
+    },
+    "T84": {
+      "spec": "integration-nats",
+      "scenario": "Mixed delivery and redelivery",
+      "file": "correlia_server/test/e2e/incident_delivery_e2e_test.dart",
+      "passing": "Mixed delivery and redelivery"
+    },
+    "T85": {
+      "spec": "integration-nats",
+      "scenario": "Invalid incident subject",
+      "file": "correlia_server/test/plugin/nats_output_test.dart",
+      "passing": "Invalid incident subject"
+    },
+    "T86": {
+      "spec": "matcher-rules",
+      "scenario": "RUL-3 regex computation exhausts its budget",
+      "file": "correlia_server/test/db/matcher_pipeline_test.dart",
+      "passing": "RUL-7 one notice no publication"
+    },
+    "T87": {
+      "spec": "matcher-rules",
+      "scenario": "Regex worker exits before readiness or exhausts its regex budget",
+      "file": "correlia_server/test/db/incident_matcher_evidence_test.dart",
+      "passing": "Regex failure across events"
+    },
+    "T88": {
+      "spec": "matcher-rules",
+      "scenario": "Optional matcher work leaves time to commit the skip",
+      "file": "correlia_server/test/db/matcher_pipeline_test.dart",
+      "passing": "shared cutoff reserves commit time"
+    },
+    "T89": {
+      "spec": "matcher-rules",
+      "scenario": "Late action failure discards all staged changes",
+      "file": "correlia_server/test/db/incident_matcher_evidence_test.dart",
+      "passing": "Late action discards label and route"
+    },
+    "T90": {
+      "spec": "matcher-rules",
+      "scenario": "Matcher additions exceed the raw batch fanout budget",
+      "file": "correlia_server/test/db/incident_capacity_test.dart",
+      "passing": "Matcher additions exceed the raw batch fanout budget"
+    },
+    "T91": {
+      "spec": "matcher-rules",
+      "scenario": "A losing quarantine insert does not reserve matcher capacity",
+      "file": "correlia_server/test/db/matcher_pipeline_test.dart",
+      "passing": "ordered patches and additive routes"
+    },
+    "T92": {
+      "spec": "matcher-rules",
+      "scenario": "A diagnostic does not overflow the event wire bound",
+      "file": "correlia_server/test/db/incident_matcher_evidence_test.dart",
+      "passing": "Full wire event keeps its alert copy but omits the diagnostic"
+    },
+    "T93": {
+      "spec": "matcher-rules",
+      "scenario": "RUL-7 repeated timeouts do not publish configuration",
+      "file": "correlia_server/test/db/matcher_pipeline_test.dart",
+      "passing": "RUL-7 one notice no publication"
+    },
+    "T94": {
+      "spec": "matcher-rules",
+      "scenario": "RUL-7 operator publishes a correction",
+      "file": "correlia_server/test/db/matcher_pipeline_test.dart",
+      "passing": "RUL-7 one notice no publication"
+    },
+    "T95": {
+      "spec": "output-delivery",
+      "scenario": "Combined limits",
+      "file": "correlia_server/test/db/incident_capacity_test.dart",
+      "passing": "Combined limits"
+    },
+    "T96": {
+      "spec": "output-delivery",
+      "scenario": "One full subscribed batch",
+      "file": "correlia_server/test/load/incident_subscribed_test.dart",
+      "passing": "One full subscribed batch"
+    },
+    "T97": {
+      "spec": "output-delivery",
+      "scenario": "Multi-child insert rolls back",
+      "file": "correlia_server/test/db/incident_accounting_test.dart",
+      "passing": "Multi-child insert rolls back"
+    },
+    "T98": {
+      "spec": "output-delivery",
+      "scenario": "Remove an oversized subscription and replay",
+      "file": "correlia_server/test/db/incident_capacity_test.dart",
+      "passing": "Remove an oversized subscription and replay"
+    },
+    "T99": {
+      "spec": "output-delivery",
+      "scenario": "Blocking room and publication race",
+      "file": "correlia_server/test/db/incident_subscription_test.dart",
+      "passing": "Blocking room and publication race"
+    },
+    "T100": {
+      "spec": "output-delivery",
+      "scenario": "Deferral preserves the entire batch",
+      "file": "correlia_server/test/db/incident_capacity_test.dart",
+      "passing": "Deferral preserves the entire batch"
+    },
+    "T101": {
+      "spec": "output-delivery",
+      "scenario": "Discard isolates a subscriber",
+      "file": "correlia_server/test/db/incident_capacity_test.dart",
+      "passing": "Discard isolates a subscriber"
+    },
+    "T102": {
+      "spec": "output-delivery",
+      "scenario": "Signed webhook replay",
+      "file": "correlia_server/test/e2e/incident_delivery_e2e_test.dart",
+      "passing": "Signed webhook replay"
+    },
+    "T103": {
+      "spec": "output-delivery",
+      "scenario": "Pending pin becomes a live intent",
+      "file": "correlia_server/test/db/incident_subscription_test.dart",
+      "passing": "Pending pin becomes a live intent"
+    },
+    "T104": {
+      "spec": "output-delivery",
+      "scenario": "Retention during delivery",
+      "file": "correlia_server/test/db/incident_accounting_test.dart",
+      "passing": "Retention during delivery"
+    },
+    "T105": {
+      "spec": "rule-simulator",
+      "scenario": "More than one rule selects a group",
+      "file": "correlia_server/test/unit/simulator/correlation_simulation_test.dart",
+      "passing": "preview retains multiple groups with policy in order"
+    },
+    "T106": {
+      "spec": "rule-simulator",
+      "scenario": "A group field is missing",
+      "file": "correlia_server/test/unit/simulator/correlation_simulation_test.dart",
+      "passing": "missing selector appears without blocking later rules"
+    },
+    "T107": {
+      "spec": "rule-simulator",
+      "scenario": "Optional evaluation time expires during a preview",
+      "file": "correlia_server/test/unit/simulator/correlation_simulation_test.dart",
+      "passing": "cutoff preserves completed decisions only"
+    },
+    "T108": {
+      "spec": "rule-simulator",
+      "scenario": "The matcher stage spent the regex budget",
+      "file": "correlia_server/test/unit/simulator/correlation_simulation_test.dart",
+      "passing": "The matcher stage spent the regex budget"
+    },
+    "T109": {
+      "spec": "rule-simulator",
+      "scenario": "The matcher stage stopped before correlation",
+      "file": "correlia_server/test/unit/simulator/correlation_simulation_test.dart",
+      "passing": "The matcher stage stopped before correlation"
+    },
+    "T110": {
+      "spec": "rule-simulator",
+      "scenario": "Distinct-host rule without a host value",
+      "file": "correlia_server/test/unit/simulator/correlation_simulation_test.dart",
+      "passing": "matching group explains missing distinct-host contribution"
+    },
+    "T111": {
+      "spec": "rule-simulator",
+      "scenario": "Preview leaves durable state untouched",
+      "file": "correlia_server/test/db/rule_simulator_rpc_test.dart",
+      "passing": "stored draft preview writes no durable state"
+    },
+    "T112": {
+      "spec": "rule-simulator",
+      "scenario": "Preview explains a missing patch",
+      "file": "correlia_server/test/unit/simulator/correlation_simulation_test.dart",
+      "passing": "Preview explains a missing patch"
+    },
+    "T113": {
+      "spec": "rule-simulator",
+      "scenario": "Query preview states the difference",
+      "file": "correlia_server/test/unit/simulator/query_simulation_test.dart",
+      "passing": "Query preview states the difference"
+    },
+    "T114": {
+      "spec": "rule-simulator",
+      "scenario": "Optional enrichment ends first",
+      "file": "correlia_server/test/unit/simulator/correlation_simulation_test.dart",
+      "passing": "Optional enrichment ends first"
+    },
+    "T115": {
+      "spec": "rule-simulator",
+      "scenario": "Incomplete correlation cannot predict a partial commit",
+      "file": "correlia_server/test/unit/simulator/correlation_simulation_test.dart",
+      "passing": "Incomplete correlation cannot predict a partial commit"
+    }
+  },
+  "results": {
+    "db": 166,
+    "plugin": 18,
+    "e2e": 2,
+    "unit": 26,
+    "load": [
+      "widefinal",
+      "cutofffinal",
+      "subfinal",
+      "hot10k",
+      "cross-restored"
+    ],
+    "scenario_count": 115,
+    "failed": 0,
+    "unmatched": 0
+  },
+  "supporting": {
+    "T91": "correlia_server/test/db/query_pipeline_test.dart: observation_and_quarantine_losers_spend_no_fanout",
+    "T86": "The notice case also exhausts the regex allowance, checks the failure, and leaves publication unchanged."
+  }
+}

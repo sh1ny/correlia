@@ -35,6 +35,7 @@ final class IngestConfigRepository {
   const IngestConfigRepository(
     this.session, {
     this.secretStore,
+    this.beforeActiveLockForTest,
     this.beforeInventoryForTest,
     this.writeTimeoutInSecondsForTest,
   });
@@ -42,6 +43,9 @@ final class IngestConfigRepository {
 
   /// The publication store; read-only snapshot users do not need one.
   final SecretStore? secretStore;
+
+  /// Observes the publisher about to lock the same active row as a first pin.
+  final Future<void> Function(Transaction)? beforeActiveLockForTest;
 
   /// Observes the publication transaction with its advisory lock held.
   final Future<void> Function(Transaction)? beforeInventoryForTest;
@@ -189,6 +193,9 @@ final class IngestConfigRepository {
           )) {
             throw BootstrapError('config', field, reservedKeyCode);
           }
+        }
+        if (session.serverpod.runMode == 'test') {
+          await beforeActiveLockForTest?.call(transaction);
         }
         final active = await _activeSnapshot(transaction, lock: true);
         if (active?['snapshotId'] != input.snapshotId) {

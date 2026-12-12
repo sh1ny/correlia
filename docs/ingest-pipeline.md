@@ -290,9 +290,10 @@ unchanged. Adjusting a budget does not change an output's definition digest.
 
 `output_budgets` is an object keyed by UUIDs in the configured output registry. Each entry can
 set `max_rows` (default 500,000), `max_payload_bytes` (default 1 GiB) and `overflow_policy`
-(`discard_new` by default, or `block_ingest`). A blocking output must fit at least 1,000 intents
-and 16 MiB in an empty queue. The latest published policy applies by output ID, including to
-already-pinned work. Retiring an output keeps its last budget while it still has retained work.
+(`discard_new` by default, or `block_ingest`). An empty blocking queue must fit 16 MiB
+and at least 1,000 intents. The minimum rises to 16,384 intents if an active subscription or
+pending pin can send incident changes there. The latest published policy applies by output ID,
+including to already-pinned work. A retired output keeps its last budget while it retains work.
 
 A new webhook gets `429` when inbox count or oldest pending age reaches its limit, or `503` at a
 configured disk watermark or blocking output. Both include `Retry-After` in whole seconds.
@@ -338,9 +339,9 @@ The row keeps its configuration pin and retry allowance. No partial state, event
 effects commit. The worker tries the row again when it becomes eligible. A rolled-back attempt
 cannot replace a newer attempt's recorded demand.
 A timeout acquiring an outbox lock, such as waiting for retention to release a
-partition count, does not spend a processing attempt. A timeout executing the
-insert rolls back the raw transaction and spends one attempt. The fifth failed
-attempt records a `processing_exhausted` dead letter.
+partition count, does not spend a processing attempt. An insert timeout rolls back
+the raw transaction and costs an attempt unless measured lock waits total at least
+one second. The fifth charged failure records a `processing_exhausted` dead letter.
 
 An output opens one overflow episode per period of saturation or refusal. The activity
 ledger records the episode before the worker tries to route a sanitized Correlia alert to
@@ -1493,12 +1494,17 @@ write transaction rolls back, none of its effects survive.
 Some candidates can query the destination and then lose to an observation or quarantine insert
 by another worker. Those candidates contribute no matcher failures and use none of the retained
 fanout budget. A patch that does not fit is dropped without taking capacity from the next patch.
-The write transaction reserves its last two seconds for mandatory writes. If applying a patch
-crosses that cutoff, Correlia drops it, counts `matcher_cutoff` once and keeps earlier accepted
-patches. It records work left unapplied as `matcher_unattempted` on the raw outcome. Neither
-optional cutoff alone consumes a processing retry.
+The write transaction reserves eight seconds for mandatory work if the row can change an
+incident, two otherwise. If applying a patch crosses that cutoff, Correlia drops it, counts
+`matcher_cutoff` once and keeps earlier accepted patches. It records work left unapplied as
+`matcher_unattempted` on the raw outcome. Neither optional cutoff alone costs an attempt.
 
-Processing validates the complete batch before effects, folds repeated observations and inserts observation keys in stable event-id order. It then locks distinct alert fingerprints in ascending order before evaluating state, and finally writes event evidence and unique routed output intents in event-id order. Keys, alert state, activity, output intents and raw completion commit together. Invalid siblings or fanout beyond 16 MiB—including every event and intent payload copy—produce a failed raw delivery without partial effects.
+Processing validates the batch, folds repeated observations and reserves observation keys in
+event ID order. It selects groups from the enriched events and locks the groups before locking
+alerts in fingerprint order. It then checks the selection and memberships again before locking
+incidents in ID order. Observation keys, events, alert and incident state, memberships, activity,
+crossing work, output intents and raw completion commit together. Invalid siblings or excess
+fanout fail the whole delivery without partial effects.
 
 The authoritative alert row is keyed by tenant and fingerprint. Its fence compares effective source time, receipt time and event id at canonical nanosecond precision; effective time is capped at receipt plus five minutes. An observation at or below the fence is stale and cannot change state. Applied observations advance the fence; only visible changes increment the version and append activity. `lastObservedAt` advances monotonically for applied or stale observations and by ready duplicates of originally ready observations (a late or future-dated redelivery of a ready observation does not refresh it), without changing the version or writing activity.
 
@@ -1600,7 +1606,12 @@ All per-event outcomes complete in one transaction. Both outbox and attempt upda
 
 ## Signed webhook delivery and recovery
 
-Every routed intent stores its original structured CloudEvents bytes, event id, destination, snapshot and signing-key commitment. Rotation never redirects or re-encodes old work. Relays POST `Content-Type: application/cloudevents+json`, `Idempotency-Key: <event-id>` and `X-Correlia-Signature: sha256=<lowercase HMAC-SHA256 hex over the exact body>`. Receivers must deduplicate the event id: delivery is at least once, not exactly once or ordered per alert. HMAC authenticates bytes, not freshness.
+Every routed intent stores its original structured CloudEvents bytes, ID, destination, snapshot
+and signing-key commitment. Rotation never redirects or re-encodes old work. Relays POST
+`Content-Type: application/cloudevents+json`, `Idempotency-Key: <event-id>` and
+`X-Correlia-Signature: sha256=<lowercase HMAC-SHA256 hex over the exact body>`. Deduplicate
+by the CloudEvent ID. For an incident change this is the effect UUID, not `cause_event_id`.
+Delivery is at least once and can arrive out of order. HMAC authenticates bytes, not freshness.
 
 Only 2xx acknowledges. Network errors, total-deadline expiry, 408, 429 and 5xx retry; other statuses, including redirects, are permanent. Redirects are not followed. Destinations require HTTPS except explicit loopback HTTP in development/test; userinfo, query and fragment are rejected. Calls have a ten-second total deadline. Response bodies are discarded up to 64 KiB, then the connection closes; an already received 2xx still acknowledges an oversized response.
 

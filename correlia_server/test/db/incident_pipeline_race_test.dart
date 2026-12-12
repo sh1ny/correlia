@@ -177,6 +177,7 @@ void main() {
           afterDiscoveryForTest: (_) => move(),
         );
         expect(await w.processOne(), isTrue);
+        expect(w.counters.retryReasons, {reason: 1});
         expect(
           await p.scalar(
             "SELECT attempt_count FROM raw_inbox WHERE status='pending'",
@@ -184,7 +185,6 @@ void main() {
           0,
         );
         expect(w.counters.transientRetries, 1);
-        expect(w.counters.retryReasons, {reason: 1});
         expect(await p.worker().processOne(), isTrue);
         expect(
           await p.scalar("SELECT count(*) FROM raw_inbox WHERE status!='done'"),

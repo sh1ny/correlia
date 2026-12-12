@@ -301,12 +301,59 @@ void main() {
       }
 
       final byPatch = incidentRule('r', keys: ['patch'], count: 1);
+      test('A cutoff can remove a match: staged query patch', () async {
+        final matcher = await patch(query: true);
+        matcher['rules'] = <Fields>[
+          {
+            'id': 'first',
+            'when': {'field': 'summary', 'op': 'exists'},
+            'actions': [
+              {'type': 'set_label', 'key': 'early', 'value': 'retained'},
+            ],
+          },
+          ...matcher['rules']! as List<Fields>,
+        ];
+        await p.publish(
+          [
+            byPatch,
+            incidentRule('fallback', keys: ['early']),
+          ],
+          matcher: matcher,
+          subscribers: [outputId],
+        );
+        var elapsed = Duration.zero;
+        final owner = PipelineRepository(
+          p.session,
+          clock: p.clock,
+          leaseClockForTest: p.clock,
+          queryClient: client(),
+          elapsedForTest: () => elapsed,
+          evaluationElapsedForTest: () => Duration.zero,
+          beforeStagedPatchForTest: (id) {
+            if (id == 'enrich') elapsed = const Duration(seconds: 2);
+          },
+        );
+        await p.commit([problem('a', 0)], owner: owner);
+        final event = (await p.events()).single;
+        expect(event.labels['early'], 'retained');
+        expect(event.labels['patch'], isNull);
+        expect((await p.incidents()).single['rule_id'], 'fallback');
+        expect(
+          await p.scalar(
+            "SELECT failure_count FROM matcher_failure WHERE rule_id='enrich'",
+          ),
+          1,
+        );
+        await p.ledger(['opened'], copies: 1, eachEffect: true);
+        expect(owner.counters.retryReasons, isEmpty);
+      });
       test('Lease expires before correlation commit', () async {
         var value = '41';
         await p.publish(
           [byPatch],
           matcher: await patch(query: true, value: () => value),
           routed: true,
+          subscribers: [outputId],
         );
         await p.seed([problem('a', 0)]);
         final next = PipelineRepository(
@@ -336,8 +383,16 @@ void main() {
         expect(await p.outcome(), committed);
         expect(first.counters.retryReasons, isEmpty);
         expect((await p.events()).single.labels['patch'], '42');
-        expect(await p.scalar('SELECT count(*) FROM outbox'), 1);
-        await p.ledger(['opened', 'threshold_crossed']);
+        expect(
+          (await p.incidents()).single['display_parts'].toString(),
+          contains('42'),
+        );
+        expect(await p.scalar('SELECT count(*) FROM outbox'), 3);
+        await p.ledger(
+          ['opened', 'threshold_crossed'],
+          copies: 2,
+          eachEffect: true,
+        );
       });
       for (final staged in [false, true]) {
         test(

@@ -180,6 +180,7 @@ void main() {
         final lane = await bytes('outbox');
         final count = available ~/ lane, pad = available % lane;
         await run(count, pad);
+        expect(await p.scalar('SELECT status FROM raw_inbox'), 'done');
         expect(await bytes('events') + await bytes('outbox'), 16777216);
         expect(await p.scalar('SELECT count(*) FROM outbox'), count * 401);
         await reconcileStorage(p.session);
@@ -308,6 +309,7 @@ void main() {
         await p.seed([problem('a', 0)]);
         final worker = p.worker();
         expect(await worker.processOne(), isTrue);
+        expect(await p.scalar('SELECT status FROM raw_inbox'), 'pending');
         expect(
           await p.scalar(
             "SELECT attempt_count FROM raw_inbox WHERE status='pending'",
