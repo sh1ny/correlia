@@ -212,7 +212,9 @@ final class IngestConfigRepository {
             final correlation = input.correlation.isEmpty
                 ? null
                 : input.correlation.snapshotJson;
-            if (sha256Digest(old?['matcher']) != sha256Digest(matcher) ||
+            if (sha256Digest(old?['incident_output_ids'] ?? const []) !=
+                    sha256Digest(input.incidentOutputIds) ||
+                sha256Digest(old?['matcher']) != sha256Digest(matcher) ||
                 sha256Digest(old?['correlation']) !=
                     sha256Digest(correlation)) {
               throw const BootstrapError(
@@ -356,6 +358,28 @@ final class IngestConfigRepository {
           transaction: transaction,
           timeoutInSeconds: 5,
         );
+        // The policy write owns every active capacity row. A concurrent first
+        // pin also needs the active-snapshot row locked above, so no subscription
+        // can appear between this check and activation.
+        if (input.pipelinePolicy.outputBudgets.values.any(
+          (b) =>
+              b.overflow == OutputOverflowPolicy.blockIngest &&
+              b.maxRows < maxDeliveriesPerOutput,
+        )) {
+          final conflict = await session.db.unsafeQuery(
+            '''SELECT 1 FROM pipeline_output_capacity WHERE active AND overflow_policy='block_ingest'
+            AND max_rows<$maxDeliveriesPerOutput AND incident_pinned_rows>0 LIMIT 1''',
+            transaction: transaction,
+            timeoutInSeconds: 5,
+          );
+          if (conflict.isNotEmpty) {
+            throw const BootstrapError(
+              'config',
+              'pipeline_operations.output_budgets',
+              'blocking_output_bound',
+            );
+          }
+        }
         await session.db.unsafeExecute(
           '''INSERT INTO ingest_active_config (singleton,"snapshotId") VALUES (1,@id)
           ON CONFLICT (singleton) DO UPDATE SET "snapshotId"=EXCLUDED."snapshotId"''',

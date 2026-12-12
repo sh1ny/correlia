@@ -143,15 +143,17 @@ final class OverflowNotices {
                 timeoutInSeconds: 5,
               )).single[0]!
               as DateTime;
-      for (final destination in fitting) {
-        await insertQueueIntent(session, tx, pin, created, (
-          observed: occurred,
-          event: event.eventId,
-          disposition: 'ready',
-          destination: destination,
-          payload: payload,
-        ));
-      }
+      await insertQueueIntents(session, tx, pin, created, [
+        for (final destination in fitting)
+          (
+            observed: occurred,
+            event: event.eventId,
+            messageId: null,
+            disposition: 'ready',
+            destination: destination,
+            payload: payload,
+          ),
+      ]);
     }
     Future<void> markHandled() => session.db.unsafeExecute(
       'UPDATE pipeline_overflow_notice SET handled=true WHERE activity_id=@id',

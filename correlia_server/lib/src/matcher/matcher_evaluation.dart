@@ -560,6 +560,9 @@ final class MatcherBatch {
   int _available;
   bool _stopped = false;
 
+  /// Room for mandatory incident copies after the accepted alert patches.
+  int get remainingBytes => _available;
+
   /// Failure counts for committed retained events, keyed by rule ID.
   final failures = <String, int>{};
 

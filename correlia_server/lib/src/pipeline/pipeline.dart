@@ -22,6 +22,7 @@ import '../ingest/bootstrap.dart'
         GenericPointer,
         GenericSourceKind,
         Icinga2SourceKind,
+        maxDeliveriesPerOutput,
         SourceKind;
 import '../ingest/icinga2/decoder.dart';
 import '../ingest/source_decoder.dart';
@@ -47,7 +48,7 @@ const pipelineRowDeadline = Duration(seconds: 10);
 /// The most bytes one raw row's retained events and their copies may take.
 ///
 /// The bound covers final payloads, including matcher-added routes,
-/// diagnostics and replacements of staged quarantine payloads.
+/// diagnostics, replacements of staged quarantine payloads and incident copies.
 const pipelineFanoutLimit = 16 * 1024 * 1024;
 
 /// The maximum source clock lead used by alert-state ordering.
@@ -520,7 +521,6 @@ final class PipelineRepository {
     Iterable<String> destinations,
     DateTime created,
   ) async {
-    if (intents.isEmpty) return;
     var appliedMillis = 0;
     Future<void>? refresh() {
       final remaining = deadline.remainingMillis;
@@ -585,18 +585,20 @@ final class PipelineRepository {
       );
     }
     final ignored = <String, int>{};
+    var kept = 0;
     for (final intent in intents) {
       final id = intent.destination.id;
-      final bytes = intent.payload.length;
-      if (caps[id]!.take(bytes)) {
-        if (refresh() case final setting?) await setting;
-        if (beforeIntentWriteForTest case final beforeIntentWrite?) {
-          await beforeIntentWrite(tx);
-        }
-        await insertQueueIntent(session, tx, raw.pin, created, intent);
+      if (caps[id]!.take(intent.payload.length)) {
+        intents[kept++] = intent;
       } else {
         ignored[id] = (ignored[id] ?? 0) + 1;
       }
+    }
+    intents.length = kept;
+    if (kept != 0) {
+      await beforeIntentWriteForTest?.call(tx);
+      if (refresh() case final setting?) await setting;
+      await insertQueueIntents(session, tx, raw.pin, created, intents);
     }
     for (final id in demands.keys) {
       final cap = caps[id]!;
@@ -888,6 +890,7 @@ WHERE observed_at=@observed AND raw_id=CAST(@id AS uuid)''',
         :final outputIds,
         :final registry,
         :final outputs,
+        :final incidentOutputs,
       ):
         var committed = 0,
             duplicates = 0,
@@ -1169,6 +1172,7 @@ ON CONFLICT (observed_at,event_id,disposition) DO NOTHING RETURNING event_id''',
               intents.add((
                 observed: observed,
                 event: event.eventId,
+                messageId: null,
                 disposition: disposition,
                 destination: output,
                 payload: payload,
@@ -1242,7 +1246,22 @@ ON CONFLICT (observed_at,event_id,disposition) DO NOTHING RETURNING event_id''',
           }
           await _writeEvents(tx, deadline, raw, writes);
           if (changes.isNotEmpty) {
-            for (final r in await writer.applyBatch(tx, changes, now: now)) {
+            final emit = incidentOutputs.isEmpty
+                ? null
+                : _incidentEmitter(
+                    deadline,
+                    incidentOutputs,
+                    writes,
+                    intents,
+                    matcherBatch?.remainingBytes ??
+                        (fanoutLimitForTest ?? pipelineFanoutLimit) - aggregate,
+                  );
+            for (final r in await writer.applyBatch(
+              tx,
+              changes,
+              now: now,
+              onEffect: emit,
+            )) {
               totals.opened += r.opened;
               totals.joined += r.joined;
               totals.rejoined += r.rejoined;
@@ -1252,17 +1271,13 @@ ON CONFLICT (observed_at,event_id,disposition) DO NOTHING RETURNING event_id''',
               totals.crossed += r.crossed;
             }
           }
-          await _writeIntents(
-            tx,
-            deadline,
-            raw,
-            intents,
-            registry.keys,
-            clock().toUtc(),
-          );
-          // If no intent was emitted, pin release still takes output locks
-          // before the sync-progress and pending-count fences.
-          if (intents.isEmpty) await _lockRawPin(tx, deadline, raw);
+          if (intents.isEmpty) {
+            // Pin release still takes output locks before the sync-progress
+            // and pending-count fences.
+            await _lockRawPin(tx, deadline, raw);
+          } else {
+            await _writeIntents(tx, deadline, raw, intents, registry.keys, now);
+          }
         } on _OutputDeferral catch (error) {
           refused(error);
           await savepoint.rollback();

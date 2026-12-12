@@ -477,6 +477,41 @@ Format v2 configuration:
 
 The secret object needs `alertmanager-token-v1` and `webhook-signing-v1`, each mapped to its separately generated value. The registry permits at most 64 sources, 64 outputs, 128 secret references and eight distinct output ids per source. An empty output list is explicitly unrouted; an unknown output reference is an error, even if the output registry is empty. Source namespaces default to their UUID.
 
+To send incident changes, set the top-level `incident_output_ids` in format version 2 to a
+list of distinct webhook or `output-nats` UUIDs from `outputs`. Omit it or use `[]` for none.
+This list applies to all sources, independently of alert routes. Set `expected_active_snapshot`
+when changing it, using `null` for the first publication. Pending rows keep the list, signing
+keys and plugin definitions from their pinned snapshot, even after you remove an output.
+
+A blocking output needs at least 16,384 slots while it has a subscription or a pending row
+that can send incident changes. Remove the subscription and drain those pins before lowering
+the limit. Install the updated NATS executable and publish its verified digest before opting in.
+Keep historical executables and secrets available for old work. Correlia adds
+`incident_subjects` to the NATS definition itself. Do not set that field in `config`.
+The 16 KiB plugin configuration limit includes the added field.
+
+Each pipeline entry in the incident history produces a structured CloudEvent of type
+`io.correlia.incident.v1`, even below threshold. Its source is `urn:correlia:incidents`,
+its subject is the incident ID and its UTC time is the entry time. An opening that crosses
+immediately sends two messages: `opened` with `crossed: false`, then `threshold_crossed`
+with `crossed: true`. Delivery order can differ. Deduplicate by CloudEvent `id` and compare
+numeric versions within each incident. A retry or delivery replay keeps the UUID, bytes,
+credentials and destination. The source event cannot expire while a copy is queued,
+in flight or in dead letters.
+
+The `data` object contains `tenant`, `incident_id`, `version`, `change_kind`,
+`cause_event_id`, `rule_id`, the opening `snapshot_id`, `group_digest`, `status`,
+`admission_open`, `crossed`, `active_members`, `distinct_hosts`, `observation_count`,
+`current_severity` and `peak_severity`. Incident ID, version and observation count are
+decimal strings. Severity can be null. The 2 KiB envelope excludes member lists,
+group values and raw labels.
+
+A raw row can request 16,384 deliveries per output. Retained events and requested copies
+of both kinds share 16 MiB. Correlia checks these limits before discarding overflow.
+If either limit fails, `batch_bound` parks the whole row without applying its changes.
+Reduce fanout, for example by removing a subscription, then replay the **raw** failure
+to use the new configuration.
+
 V2 namespaces must be declared, unique, at most 128 UTF-8 bytes, and not UUID-shaped. Give sources
 the same declared namespace only when identical input should map to the same alert.
 V2 supports one to four distinct `bearer` or `hmac` credential references. Optional `not_before` and

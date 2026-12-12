@@ -109,6 +109,83 @@ final class _Selection {
   ];
 }
 
+// Every incident entry goes to the same pinned set. The busiest subscriber
+// after alert routing therefore determines how many more entries fit.
+void Function(IncidentEffect) _incidentEmitter(
+  _Deadline deadline,
+  List<QueueDestination> subscribers,
+  List<_EventWrite> writes,
+  List<QueueIntent> intents,
+  int remainingBytes,
+) {
+  final causes = {
+    for (final write in writes) write.effect.item.event.eventId: write.effect,
+  };
+  final counts = {for (final output in subscribers) output: 0};
+  var slots = maxDeliveriesPerOutput;
+  for (final intent in intents) {
+    if (counts[intent.destination] case final count?) {
+      counts[intent.destination] = count + 1;
+      final available = maxDeliveriesPerOutput - count - 1;
+      if (available < slots) {
+        slots = available;
+      }
+    }
+  }
+  return (effect) {
+    deadline.check();
+    if (slots-- == 0) {
+      throw const EventFieldError('alerts', 'batch_bound');
+    }
+    final event = effect.change.event.eventId;
+    final cause = causes[event]!;
+    final id = const Uuid().v4();
+    final bytes = utf8.encode(
+      jsonEncode({
+        'specversion': '1.0',
+        'type': 'io.correlia.incident.v1',
+        'source': 'urn:correlia:incidents',
+        'id': id,
+        'subject': effect.id.toString(),
+        'time': effect.time.toIso8601String(),
+        'datacontenttype': 'application/json',
+        'data': {
+          'tenant': effect.group.tenant,
+          'incident_id': effect.id.toString(),
+          'version': effect.version.toString(),
+          'change_kind': effect.kind,
+          'cause_event_id': event,
+          'rule_id': effect.group.ruleId,
+          'snapshot_id': effect.snapshotId,
+          'group_digest': effect.group.groupDigest,
+          'status': effect.status.wire,
+          'admission_open': effect.admissionOpen,
+          'crossed': effect.crossed,
+          'active_members': effect.activeMembers,
+          'distinct_hosts': effect.distinctHosts,
+          'observation_count': effect.observations.toString(),
+          'current_severity': effect.current?.name,
+          'peak_severity': effect.peak?.name,
+        },
+      }),
+    );
+    remainingBytes -= bytes.length * subscribers.length;
+    if (bytes.length > 2048 || remainingBytes < 0) {
+      throw const EventFieldError('alerts', 'batch_bound');
+    }
+    for (final destination in subscribers) {
+      intents.add((
+        observed: cause.observed,
+        event: event,
+        disposition: cause.disposition,
+        messageId: id,
+        destination: destination,
+        payload: bytes,
+      ));
+    }
+  };
+}
+
 extension _ProcessingPages on PipelineRepository {
   // Reserve only first occurrences. A second statement observes any winning
   // inserter whose commit was invisible to INSERT ... ON CONFLICT.

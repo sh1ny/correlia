@@ -29,6 +29,7 @@ final class QueueDestination {
 typedef QueueIntent = ({
   DateTime observed,
   String event,
+  String? messageId,
   String disposition,
   QueueDestination destination,
   Uint8List payload,
@@ -110,36 +111,52 @@ Future<void> lockOutputCommitments(
   );
 }
 
-/// Inserts one immutable intent. Parent triggers account its bytes and evidence.
-Future<void> insertQueueIntent(
+/// Inserts the accepted batch in order. Parent triggers account actual copies.
+Future<void> insertQueueIntents(
   Session session,
   Transaction tx,
   String pin,
   DateTime created,
-  QueueIntent intent,
-) => session.db.unsafeExecute(
-  '''INSERT INTO outbox
-    (created_at,delivery_id,event_observed_at,event_id,event_disposition,output_id,
+  List<QueueIntent> intents,
+) async {
+  final destinations = {for (final intent in intents) intent.destination};
+  await session.db.unsafeExecute(
+    '''INSERT INTO outbox
+    (created_at,delivery_id,event_observed_at,event_id,event_disposition,message_id,output_id,
      config_snapshot_id,output_kind,definition_digest,target_url,signing_key_ref,signing_key_commitment,payload)
-    VALUES (@created,gen_random_uuid(),@observed,@event::uuid,@disposition,@output::uuid,
-      @pin,@kind,@digest,@url,@ref,@commitment,@payload)''',
-  parameters: QueryParameters.named({
-    'created': created,
-    'observed': intent.observed,
-    'event': intent.event,
-    'disposition': intent.disposition,
-    'output': intent.destination.id,
-    'pin': pin,
-    'kind': intent.destination.kind,
-    'digest': intent.destination.definitionDigest,
-    'url': intent.destination.url,
-    'ref': intent.destination.reference,
-    'commitment': intent.destination.commitment,
-    'payload': intent.payload,
-  }),
-  transaction: tx,
-  timeoutInSeconds: 5,
-);
+    SELECT @created,gen_random_uuid(),i.observed,i.event,i.disposition,i.message,i.destination,
+           @pin,d.kind,d.digest,d.url,d.ref,d.commitment,i.payload
+    FROM unnest(@observed:_timestamptz,@events:_uuid,@dispositions:_text,@messages:_uuid,
+                @outputs:_uuid,@payloads:_bytea) WITH ORDINALITY
+      AS i(observed,event,disposition,message,destination,payload,position)
+    JOIN json_to_recordset(@definitions::json)
+      AS d(id uuid,kind text,digest text,url text,ref text,commitment text)
+      ON i.destination=d.id ORDER BY i.position''',
+    parameters: QueryParameters.named({
+      'created': created,
+      'pin': pin,
+      'observed': [for (final i in intents) i.observed],
+      'events': [for (final i in intents) i.event],
+      'dispositions': [for (final i in intents) i.disposition],
+      'messages': [for (final i in intents) i.messageId],
+      'outputs': [for (final i in intents) i.destination.id],
+      'payloads': [for (final i in intents) i.payload],
+      'definitions': jsonEncode([
+        for (final d in destinations)
+          {
+            'id': d.id,
+            'kind': d.kind,
+            'digest': d.definitionDigest,
+            'url': d.url,
+            'ref': d.reference,
+            'commitment': d.commitment,
+          },
+      ]),
+    }),
+    transaction: tx,
+    timeoutInSeconds: 5,
+  );
+}
 
 /// Records a grouped refusal or exact saturation for one already locked lane.
 Future<void> recordOutputOverflow(

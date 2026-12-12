@@ -3,6 +3,8 @@ import 'package:test/test.dart';
 
 import '../integration/test_tools/serverpod_test_tools.dart';
 import '../support/storage_budget.dart';
+import '../support/incident_fixture.dart';
+import '../support/incident_pipeline.dart';
 import 'ingest_config_test.dart' show outputId;
 
 const _cause = '44444444-4444-4444-8444-444444444444';
@@ -17,6 +19,73 @@ String _insert(String relation, String dates, {String state = 'queued'}) =>
 ''';
 
 void main() {
+  withServerpod(
+    'incident retention',
+    (builder, _) {
+      for (final expires in [true, false]) {
+        test('Retention during delivery: expires $expires', () async {
+          final p = IncidentPipeline(builder.build());
+          await IncidentHarness.reset(p.session);
+          final db = p.session.db;
+          await installStorageFixture(p.session, p.clock());
+          await p.publish([incidentRule('r')], subscribers: [outputId]);
+          await p.commit([problem('a', 0)]);
+          await p.ledger(['opened'], copies: 1);
+          final charged = (await reconcileStorage(p.session)).retained;
+          final payload =
+              await p.scalar('SELECT octet_length(payload) FROM outbox') as int;
+          Future<void> advance() async {
+            p.now = p.now.add(const Duration(days: 400));
+            await db.unsafeExecute(
+              "UPDATE storage_fixture SET instant='${p.now.toIso8601String()}'",
+            );
+          }
+
+          Future<Object?> maintain(String lane) =>
+              p.scalar("SELECT correlia_maintain('$lane',correlia_now(),10)");
+          if (expires) {
+            await db.unsafeExecute(
+              "UPDATE outbox SET status='dead',dead_reason='network'",
+            );
+          }
+          await advance();
+          expect(await maintain('events'), 0);
+          expect(await p.scalar('SELECT count(*) FROM events'), 1);
+          expect(
+            await p.scalar(
+              "SELECT used_bytes FROM pipeline_output_capacity WHERE output_id='$outputId'",
+            ),
+            payload,
+          );
+          if (expires) {
+            expect(await maintain('expiry'), 1);
+          } else {
+            await db.unsafeExecute("UPDATE outbox SET status='delivered'");
+          }
+          expect((await reconcileStorage(p.session)).retained, charged);
+          expect(
+            await p.scalar(
+              "SELECT used_bytes FROM pipeline_output_capacity WHERE output_id='$outputId'",
+            ),
+            0,
+          );
+          expect(await maintain('events'), 1);
+          expect(await maintain('outbox'), 0);
+          await advance();
+          final before = (await reconcileStorage(p.session)).retained;
+          expect(await maintain('outbox'), 1);
+          expect(await maintain('outbox'), 0);
+          expect(
+            (await reconcileStorage(p.session)).retained,
+            before - payload,
+          );
+        });
+      }
+    },
+    rollbackDatabase: RollbackDatabase.disabled,
+    ephemeralDatabase: true,
+    testGroupTagsOverride: ['db'],
+  );
   withServerpod(
     'grouped outbox inserts',
     (builder, _) {

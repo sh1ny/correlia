@@ -27,6 +27,7 @@ final class _PreparedRaw extends _Preparation {
     required this.outputIds,
     required this.registry,
     required this.outputs,
+    required this.incidentOutputs,
   });
 
   final SourceKind kind;
@@ -39,6 +40,7 @@ final class _PreparedRaw extends _Preparation {
   final Set<String> outputIds;
   final Map<String, QueueDestination> registry;
   final List<QueueDestination> outputs;
+  final List<QueueDestination> incidentOutputs;
 
   Iterable<({CanonicalEvent event, int position})> get candidates sync* {
     String? priorId;
@@ -229,9 +231,15 @@ WHERE singleton=1 AND isfinite(effective_floor)''',
     if (matcher.hasQueries != raw.leased) {
       throw StateError('Processing pin does not match its query marker');
     }
+    final subscribers =
+        (snapshot['incident_output_ids'] as List<Object?>?)
+            ?.cast<String>()
+            .toSet() ??
+        const <String>{};
     final registry = <String, QueueDestination>{
       for (final output in outputRows)
         if (outputIds.contains(output['id']) ||
+            subscribers.contains(output['id']) ||
             matcher.outputIds.contains(output['id']))
           output['id'] as String: QueueDestination.fromSnapshot(output),
     };
@@ -307,6 +315,7 @@ WHERE singleton=1 AND isfinite(effective_floor)''',
       outputIds: outputIds,
       registry: registry,
       outputs: [for (final id in outputIds) registry[id]!],
+      incidentOutputs: [for (final id in subscribers) registry[id]!],
     );
   }
 }

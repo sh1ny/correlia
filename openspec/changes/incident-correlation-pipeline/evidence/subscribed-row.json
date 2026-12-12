@@ -1,0 +1,43 @@
+{
+  "scenario": "T96",
+  "command": "cd correlia_server && mise exec -- dart test --tags load -r expanded -j 1 test/load/incident_subscribed_test.dart",
+  "database": "Serverpod embedded PostgreSQL 16.13, Linux",
+  "start": "2026-12-12T20:06:09+02:00",
+  "concurrency": "No other heavy job apparent at startup. Tracker sync running. One-minute load 1.39. Gaming check clear.",
+  "input": "512 hosts x 16 threshold-one rules. One output-nats subscriber with a token commitment. No alert copies.",
+  "measurement": "One processOne call under the production 10-second deadline. Elapsed includes claim through commit. Statement count excludes limit settings. Starting lanes and children were empty; each of 512 causes acquired 32 references. One pin and one pin commitment became 16,384 live deliveries and commitments. Each message matched its ledger version, cause, kind, crossing flag and UUID.",
+  "elapsed_us": 2207481,
+  "statements": 140,
+  "limit_settings": 125,
+  "retries": {},
+  "attempts_charged": 0,
+  "status": "done",
+  "events": 512,
+  "event_bytes": 1002788,
+  "groups": 8192,
+  "effects": 16384,
+  "crossings": 8192,
+  "stored": 16384,
+  "messages": 16384,
+  "copied_bytes": 11732660,
+  "protected_causes": 512,
+  "live_commitments": 16384,
+  "verified": 16384,
+  "lane": {
+    "used_rows": 16384,
+    "used_bytes": 11732660,
+    "live_rows": 16384,
+    "pinned_rows": 0,
+    "discarded_count": 0
+  },
+  "children": [
+    {
+      "child": "outbox_default",
+      "physical": 16384,
+      "stored_rows": 16384
+    }
+  ],
+  "retained_delta": 12735448,
+  "requested_bytes": 12735448,
+  "reserved_delta": -16777216
+}

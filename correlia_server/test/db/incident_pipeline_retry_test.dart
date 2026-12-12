@@ -15,6 +15,7 @@ import '../integration/test_tools/serverpod_test_tools.dart';
 import '../support/incident_fixture.dart';
 import '../support/incident_pipeline.dart';
 import '../support/storage_budget.dart';
+import 'ingest_config_test.dart' show outputId;
 
 void main() {
   withServerpod(
@@ -57,6 +58,47 @@ void main() {
           ),
         );
       }
+
+      test('Incident delivery fails after state changes', () async {
+        await p.publish(
+          [incidentRule('r', count: 1)],
+          routed: true,
+          subscribers: [outputId],
+        );
+        await p.seed([problem('a', 0)]);
+        await p.session.db.unsafeSimpleExecute(r'''
+          CREATE SEQUENCE copy_number START 1;
+          CREATE FUNCTION reject_snapshot() RETURNS trigger LANGUAGE plpgsql AS $$
+          BEGIN
+            IF nextval('copy_number')=2 AND NEW.message_id IS NOT NULL AND
+               EXISTS(SELECT FROM incident_notification_intents)
+            THEN RAISE EXCEPTION 'injected' USING ERRCODE='40001'; END IF;
+            RETURN NEW;
+          END; $$;
+          CREATE TRIGGER reject_snapshot BEFORE INSERT ON outbox
+          FOR EACH ROW EXECUTE FUNCTION reject_snapshot();
+        ''');
+        addTearDown(
+          () => p.session.db.unsafeSimpleExecute(
+            'DROP FUNCTION reject_snapshot() CASCADE; DROP SEQUENCE copy_number',
+          ),
+        );
+        final worker = p.worker();
+        expect(await worker.processOne(), isTrue);
+        expect(await p.scalar('SELECT last_value FROM copy_number'), 2);
+        expect(worker.counters.retryReasons, {'serialization': 1});
+        await clean();
+        expect(await p.scalar('SELECT outcome_json FROM raw_inbox'), isNull);
+        expect(
+          (await reconcileStorage(p.session)).reserved,
+          pipelineFanoutLimit,
+        );
+        expect(await worker.processOne(), isTrue);
+        expect(await p.scalar('SELECT count(*) FROM outbox'), 3);
+        expect((await p.outcome())['incident_crossed'], 1);
+        await p.ledger(['opened', 'threshold_crossed'], copies: 2);
+        expect((await reconcileStorage(p.session)).reserved, 0);
+      });
 
       for (final (code, reason) in [
         ('40001', 'serialization'),
