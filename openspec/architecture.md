@@ -74,7 +74,7 @@ flowchart LR
 | Webhook routes (api) | Authenticate the source instance, bound the body size, store raw input, return 202, push back with 429/503 | nothing (writes `raw_inbox`) | HTTP: per-source formats; DB |
 | Endpoints + streams (api) | Console and automation API; live change feed | sessions (Serverpod auth) | Serverpod protocol (generated client); DB |
 | Pipeline stages (worker) | Raw → canonical events: decode, split, normalize, enrich, classify, route | stage cursors and claims | In-process plugin interfaces; DB |
-| Correlation engine (worker) and `StateMutationService` | Alert state with ordering fences, incident open/merge/resolve, thresholds, silences, maintenance; the only writer of incident state, also used by endpoints and jobs | `alerts`, `incidents`, `incident_alerts`, `threshold_contributions`, `incident_transitions`, `activity` | DB: one transaction per batch, lock protocol of ADR 0017 |
+| Correlation engine (worker) and incident writer | Apply fenced alert changes, membership, lifecycle, threshold work and delivery intents together | `alerts`, `incidents`, `incident_alerts`, `incident_hosts`, `incident_links`, `incident_notification_intents`, `activity` | DB: one transaction per raw batch, one incident per operator transaction (ADRs 0039, 0040) |
 | Outbox relays (worker) | Deliver routed events and notifications per output, with retry, backlog budget and dead letters | `outbox` delivery state, `delivery_attempts` | Output plugin interface; DB |
 | Plugin host (worker) | Spawn, handshake, configure, health-check and restart external plugins; adapt them to the Dart interfaces | plugin runtime state (memory) and plugin status rows | go-plugin handshake + Correlia plugin protocol v1 (gRPC) |
 | Scheduler (worker) | Pull sources, incident expiry, reminders, retention, partition maintenance | job rows (Serverpod future calls) | DB. Future calls run in every Serverpod monolith, so the api role sets `futureCall.executionEnabled: false` (present in Serverpod 4.1.0's config); the first change that adds a future call applies it |
@@ -96,7 +96,8 @@ run in every role unless they are switched off:
 | `raw_inbox` | Webhook routes, pull sources (insert); pipeline, operator replay, maintenance (state) | `done` and `discarded`: configurable retention (default 30 d). Pending rows stay; failures become discardable only after dead-letter expiry | Query-bearing pins use an expiring evaluation lease (ADR 0036). Automatic retries keep the pin; operator replay pins the active compatible snapshot ([ADR 0035](../docs/adr/0035-durable-queue-operations.md)) | Postgres |
 | `events` (canonical) | Pipeline normalize/enrich stage for sender events; overflow-notice worker for Correlia notices | Retention (configurable, default 90 d), partitioned; kept while referenced by a pending or dead-lettered outbox row | Evidence, not state. Sender events can be derived from retained `raw_inbox` rows. Overflow notices reference `activity` evidence and have no raw row | Postgres |
 | `alerts` (state per fingerprint, with ordering fence and `last_observed_at`) | `StateMutationService` | Firing: indefinite. Resolved: kept as tombstone at least the lateness horizon (default 7 d) | **Authoritative, never rebuilt** from events (ADR 0017) | Postgres |
-| `incidents`, `incident_alerts`, `threshold_contributions`, `incident_transitions` | `StateMutationService` only (pipeline, operator actions, expiry/reminder jobs, merge/split all call it) | Indefinite (archival policy later) | Not rebuilt; the activity ledger explains every change. One incident per group admits new members. A capped predecessor can remain open under the same group lock while its alerts clear (ADR 0037) | Postgres |
+| `incidents`, `incident_alerts`, `incident_hosts`, `incident_links` | Incident writer | Indefinite (archival policy later) | The activity ledger explains every change. One incident per group admits new members. A capped predecessor can remain open under the same group lock while its alerts clear (ADR 0037) | Postgres |
+| `incident_notification_intents` | Pipeline on first crossing | M10 decides retention with incidents and ledger | M6 consumes the cause UUID without assuming the event still exists (ADR 0040) | Postgres |
 | `activity` ledger (also the change feed, cursor `(txid, id)`) | `StateMutationService`, endpoints; supervisor for plugin degraded/recovered entries in the status transaction | Indefinite (feed retention configurable; older cursors get `cursor_expired`) | Append-only | Postgres |
 | Configuration versions (rules of every kind, source mappings, routing, plugin config) | M1 ingest publication repository; later endpoints and provisioning loader | Versioned forever | Immutable; M1 activation requires increasing revision; revert by publishing earlier content at a higher revision | Postgres; M1 bootstrap files are inputs |
 | Source instances and namespaces | M1 ingest publication repository; later endpoints (admin) | Until removed | Admission state atomically follows the active snapshot | Postgres (ADR 0024) |
@@ -157,6 +158,8 @@ run in every role unless they are switched off:
   canonical encoding (ADRs [0024](../docs/adr/0024-identities-and-upstream-evidence.md), [0021](../docs/adr/0021-canonical-event-v1-contract.md)). The fixed UUIDv5
   namespace is `f36aac0f-16fa-46db-951b-bb578b323aed`, distinct from operator alert namespace strings.
 - **Change feed:** `(txid, id)` cursors over the activity ledger with the xmin watermark (ADR 0017).
+  Processing keeps the ten-second deadline. Reserve eight seconds for required work if incidents
+  can change and two otherwise. Never extend the deadline for a lock wait (ADR 0040).
 - **Database:** Serverpod-managed migrations by default. SQL-owned exception tables that require composite
   identities have no generated table model: Serverpod requires a scalar model id. Correlia's own **schema step**
   creates them. Serverpod builds a fresh database from the latest `definition.sql`
@@ -201,6 +204,8 @@ run in every role unless they are switched off:
     counts to prove a child is empty before dropping it without a payload heap scan.
   - `pipeline_legacy_delivery_terminal`: terminal times for outbox intents that were already dead or
     delivered at cutover. The upgrade records those times without rewriting the payload tuples.
+  - `incident_notification_intents`: schema step 0024 records first-crossing work independently
+    of subscriber outbox copies. Stop all writers and supervisors before upgrade (ADR 0040).
   - `incidents`, `incident_alerts`, `incident_hosts`, `incident_links`: schema step 0023 creates the
     incident tables, which keep one schema owner. `incidents` and `incident_alerts` need partial unique
     indexes with a `WHERE` clause (one open, admitting incident per group; one active membership per alert
@@ -229,7 +234,7 @@ run in every role unless they are switched off:
 | Raw inbox lag | Configurable age/count (default 30 s / 50k rows) | 429 + `Retry-After`; pull sources pause | n/a | Sender response; protected queue status |
 | Decode | Per-event time budget | Raw row fails | `pipeline_failures` row with error | Protected dead-letter RPC; console in M4 |
 | Enrichment | Per-rule regex timeout; per-plugin deadline | Rule skipped and recorded | Soft: `pipeline.enrichment_errors[]` | Event detail; per-rule error counter |
-| Correlation group size | Unbounded membership, relational; display capped | n/a | Group lock serializes writers; deadlock/lock-timeout retries (5) then batch split, then pipeline failure | Metrics: lock waits, retries, hot groups |
+| Correlation group size | Unbounded membership, relational; display capped | n/a | Retry whole rows on contention with jitter, never split. Park after five charged failures. Ordered buckets serialize writers, exact keys authorize changes (ADR 0040) | Metrics: lock waits, retries, hot groups |
 | Ingest storage | Retained payloads plus pending completion allowances, and a separate projection from sampled database size. Both use the same watermark (default 85% of the configured budget). | 503 + `Retry-After`; pull sources pause | Accepted work keeps its allowance; raw replay must reserve again | Protected queue status; `/readyz` degraded on storage pressure |
 | Output storage | Per output: 500k rows / 1 GiB, queued, delivering and dead combined | `discard_new` (default) skips excess intents; `block_ingest` defers the raw transaction and returns 503 on new ingress | Other outputs still receive their intents under `discard_new` | Ledger, routed overflow notice, protected queue status |
 | Observation dedup | `observation_keys` kept until max(first seen, source time) + 7 d + 5 min; source time at most 24 h ahead | Pruned by retention; later retries are `late`; far-future observations quarantined `future_dated` | n/a | `duplicate_observation` and `future_dated` counters |
@@ -263,7 +268,7 @@ not only a future test. Scenario ids refer to `docs/plan/acceptance-scenarios.md
 | Cross-source recovery | Namespace in every fingerprint; sharing only by explicit operator choice | ADR 0024 | ID-2 |
 | Ambiguous fingerprint preimage | Canonical encoding | ADR 0024 | ID-4 |
 | Threshold meaning mixes samples and objects | Explicit counting policy per rule; observations counted by event id | ADR 0017, 0024 | COR-1 |
-| First crossing is not a successful notification | Notification intent is an outbox row committed with the crossing; retries and dead letters | ADR 0016, 0017 | DUR-6 |
+| First crossing is not a successful notification | Commit one notification work item with the crossing regardless of output subscriptions | ADR 0040 | DUR-6 |
 | Stale problem restores membership | Membership follows the fenced alert transition | ADR 0017 | ORD-2 |
 | Severity never downgrades | Current and peak severity shown separately | ADR 0017 | COR-3 |
 | Accepted work lost on crash (no outbox) | Raw inbox and transactional outbox; retention never deletes unfinished work | ADR 0016 | DUR-1, DUR-2 |
@@ -303,6 +308,7 @@ Accepted ADRs only.
 | [0037](../docs/adr/0037-correlation-rules-and-admission-caps.md) | Structured rule-group keys, opening policy, and an optional age cap on admitting new members | 0017 open-incident uniqueness and lookup only; the state and lock protocol remain in force |
 | [0038](../docs/adr/0038-shared-retained-storage-budget.md) | Shared retained payload ceiling, pending completion allowance, projected database usage and stopped-writer seed | none (refines 0016 and 0035) |
 | [0039](../docs/adr/0039-incident-storage-and-lifecycle.md) | SQL-owned incident tables, counters and a crossing latch, the reopen window, automatic links, the transaction-wide group lock set and the lock split with the pipeline | 0017 `threshold_contributions`, `incident_transitions` and `FOR UPDATE` on incident rows; extends 0037 observation counting |
+| [0040](../docs/adr/0040-incident-batch-commit.md) | Atomic raw batches, ordered group buckets, exact rechecks, retry budgets and first-crossing work | 0017 lock mapping, retry limit, batch split and crossing outbox; 0039 lock mapping |
 
 ### Superseded ADRs
 

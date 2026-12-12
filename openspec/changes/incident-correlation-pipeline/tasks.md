@@ -122,7 +122,7 @@
 
 ## 1. Record the cross-module decisions
 
-- [ ] 1.1 Write ADR 0040 carrying C4, C6, C14, C17, C18, C19 and C24. Supersede ADR 0017’s split and policy outbox and the physical mapping in 0017 and 0039. Preserve exact stored keys, lifecycle and operator scope. Verify the architecture index, state tables, retry row at `openspec/architecture.md:232`, watermark, reserve and crossing-work references agree with the ADR and validate the change with `mise exec -- openspec validate incident-correlation-pipeline --strict`.
+- [x] 1.1 Write ADR 0040 carrying C4, C6, C14, C17, C18, C19 and C24. Supersede ADR 0017’s split and policy outbox and the physical mapping in 0017 and 0039. Preserve exact stored keys, lifecycle and operator scope. Verify the architecture index, state tables, retry row at `openspec/architecture.md:232`, watermark, reserve and crossing-work references agree with the ADR and validate the change with `mise exec -- openspec validate incident-correlation-pipeline --strict`.
 
 ## 2. Prove the wide batch first
 
