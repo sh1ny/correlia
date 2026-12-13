@@ -217,7 +217,17 @@ void main() {
           )).queued,
           1,
         );
-        expect(await p.worker().processOne(), isTrue);
+        // Replay changes the pin, not the turn taken by the parked batch.
+        final replay = p.worker();
+        expect(await replay.processOne(), isTrue);
+        expect(replay.counters.retryReasons, {'wide_busy': 1});
+        expect(await p.scalar('SELECT attempt_count FROM raw_inbox'), 0);
+        expect(await p.scalar('SELECT count(*) FROM outbox'), 0);
+        p.now = p.now.add(const Duration(seconds: 1));
+        await p.session.db.unsafeExecute(
+          "UPDATE storage_fixture SET instant='${p.now.toIso8601String()}'",
+        );
+        expect(await replay.processOne(), isTrue);
         expect(await p.scalar('SELECT config_snapshot_id FROM raw_inbox'), pin);
         expect(
           await p.scalar(

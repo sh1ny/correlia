@@ -204,6 +204,8 @@ run in every role unless they are switched off:
     counts to prove a child is empty before dropping it without a payload heap scan.
   - `pipeline_legacy_delivery_terminal`: terminal times for outbox intents that were already dead or
     delivered at cutover. The upgrade records those times without rewriting the payload tuples.
+  - `pipeline_wide_turn`: schema step 0024 reserves one transaction row for wide batches.
+    Its timestamp lets smaller receipts go first for one second after wide work (ADR 0040).
   - `incident_notification_intents`: schema step 0024 records first-crossing work independently
     of subscriber outbox copies. Stop all writers and supervisors before upgrade (ADR 0040).
   - `incidents`, `incident_alerts`, `incident_hosts`, `incident_links`: schema step 0023 creates the

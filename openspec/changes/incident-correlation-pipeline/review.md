@@ -84,3 +84,28 @@ CHANGES_APPLIED: yes
 ## Rebuttals
 
 None submitted. M-1, M-2 and M-3 were fixed as cited above.
+
+## PR #110 scheduling amendment (D18 and D19)
+
+Claude Opus 5.5 reviewed the first turn design and implementation and requested revision.
+It found no lock inversion or persistent holder after worker death. It found one critical
+fairness problem and five moderate issues:
+
+- C-1: record the gap at durable failure, parking and deferral as well as success. After
+  rollback the recorder skips a new holder rather than waiting on it.
+- M-1 and M-2: bound busy jitter at 0.5–1 second, keep it separate from failure backoff and
+  ignore a gap more than one second in the future.
+- M-3 and M-4: alternating wide sources and 416-group rows both missed the measurement bar.
+  The owner's source-only trial missed with two workers. The expanded turn also counts
+  membership work and compares the first eligible receipts from all sources during the gap.
+- M-5: use production clocks for all four load cases and cover the query lease separately
+  with a controlled clock.
+
+`evidence/independent-progress.json` records each experiment. The comparison covers one
+machine and one run per case. The first turn trial used an injected clock, the final
+comparison did not. The guide covers repeated queries and the shared admission cutoff.
+Claude Opus 5.5 rechecked the amendment on 2026-12-13 (APPROVE_WITH_CHANGES).
+It verified C-1 and M-1 to M-5, found no critical issue, and recomputed all four passing
+runs. Its three remaining findings concerned the comparison and limits of the measurements.
+The evidence and ADR distinguish the slower baseline from the earlier trial. The design and
+operator guide now describe contention among small sources and the cost of the thresholds.

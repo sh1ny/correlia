@@ -34,6 +34,19 @@ ALTER TABLE outbox ADD COLUMN message_id uuid;
 ALTER TABLE pipeline_output_capacity ADD COLUMN incident_pinned_rows bigint NOT NULL DEFAULT 0
   CHECK (incident_pinned_rows>=0);
 
+-- Lock before any group bucket. No durable holder survives a rollback.
+CREATE TABLE pipeline_wide_turn (
+  singleton integer PRIMARY KEY CHECK (singleton=1),
+  resume_at timestamptz NOT NULL DEFAULT '-infinity'
+);
+INSERT INTO pipeline_wide_turn(singleton) VALUES (1);
+
+-- A clock step backwards must not freeze the turn.
+CREATE FUNCTION correlia_wide_gap(resume_at timestamptz, instant timestamptz)
+RETURNS boolean LANGUAGE sql IMMUTABLE AS $$
+  SELECT resume_at > instant AND resume_at <= instant + interval '1 second'
+$$;
+
 -- The namespace is separate from all single-bigint advisory locks.
 CREATE FUNCTION correlia_lock_groups(namespace integer, buckets int[]) RETURNS bigint
 LANGUAGE plpgsql AS $$

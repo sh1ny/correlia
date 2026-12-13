@@ -98,6 +98,42 @@ The pipeline SHALL acquire the batch's group locks in increasing lock-key order 
 - **WHEN** another transaction changes the latest membership under a candidate rule to a group outside the discovered set and clears that membership before the alert lock
 - **THEN** the entire attempt rolls back, discovers the new group on retry and applies the current rejoin or placement decision once
 
+### Requirement: Allow unrelated work between wide batches
+
+At 512 distinct buckets or 16,384 planned memberships (active and candidate rules counted once per observation), the pipeline SHALL take one shared turn before group locks. Rollback SHALL release it. Success, park, deferral and retry after acquisition SHALL yield one second unless a new holder owns the turn. During that gap pin and claim SHALL prefer the smallest first eligible receipt across sources, preserving eligibility and order within each source.
+
+#### Scenario: Other sources progress between wide commits
+- **WHEN** a wide batch commits while another source's narrow row is behind older wide work in both queues
+- **THEN** the other source advances during the gap, an early wide retry has no effects or charge and all eligible batches eventually commit once
+
+#### Scenario: A held wide turn defers another worker before group locks
+- **WHEN** one worker owns the turn and another discovers at least 512 distinct buckets
+- **THEN** the second reschedules the entire row with 0.5–1 second of jitter without changing its pin, increasing backoff, extending the gap, joining the lock queue or consuming its failure budget, and can finish after the gap
+
+#### Scenario: A rolled-back wide settlement yields after recording the retry
+- **WHEN** a wide attempt fails during settlement and another worker claims the same due row without advancing time
+- **THEN** the retry record starts the gap without partial effects and the second worker commits the contributions once after it ends
+
+#### Scenario: Many operations in few groups take a turn and tolerate clock reversal
+- **WHEN** 32,000 planned memberships share 416 groups and two large sources have backlogs
+- **THEN** the smaller source advances first during the gap, and a clock reversal placing the next turn more than a second ahead does not block the next large row
+
+#### Scenario: A wide batch_bound yields to a smaller receipt
+- **WHEN** a wide row exceeds its subscriber limit after acquiring the turn
+- **THEN** it parks without effects and the smaller source advances before older wide work
+
+#### Scenario: A wide output_deferral yields to a smaller receipt
+- **WHEN** output capacity defers a wide row after it takes the turn
+- **THEN** the smaller source advances before older wide work and no alert or incident changes from the deferred row survive
+
+#### Scenario: A wide processing_deadline yields to a smaller receipt
+- **WHEN** a wide row hits its processing deadline after taking the turn without a qualifying wait
+- **THEN** the charged retry leaves no partial effects and the smaller source advances before older wide work
+
+#### Scenario: A leased wide row yields and releases its lease on deferral
+- **WHEN** a query-bearing wide row loses the turn twice in a row
+- **THEN** the worker clears its lease, does not grow the delay or extend the gap, and commits once after the gap
+
 #### Scenario: Wide batch beside another worker
 - **WHEN** a raw row with 1,000 distinct first firings hits the optional cutoff and still matches 32 regex-bearing rules with separate keys and threshold one, without subscribers, while an unrelated worker processes another row
 - **THEN** the wide row commits under the ordinary processing deadline with 32,000 incidents, 32,000 active memberships, 64,000 entries and 32,000 crossing intents, using at most 1,024 group locks, and the other worker commits without a shared lock memory error

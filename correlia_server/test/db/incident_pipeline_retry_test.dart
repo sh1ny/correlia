@@ -300,6 +300,75 @@ void main() {
         return c;
       }
 
+      test(
+        'A leased wide row yields and releases its lease on deferral',
+        () async {
+          final matcher = await patch(query: true);
+          // Keep the query-bearing snapshot but do not send external requests.
+          (matcher['rules']! as List<Fields>).single['when'] = {
+            'field': 'labels.absent',
+            'op': 'exists',
+          };
+          await p.publish([
+            incidentRule('wide', keys: ['alertname'], count: 1),
+          ], matcher: matcher);
+          for (final n in [0, 1]) {
+            await p.seed([
+              for (var i = 0; i < 1000; i++) problem('node-$n-$i', n),
+            ], at: n);
+          }
+          var leases = 0;
+          final w = PipelineRepository(
+            p.session,
+            clock: p.clock,
+            leaseClockForTest: p.clock,
+            queryClient: client(),
+            elapsedForTest: () => Duration.zero,
+            evaluationElapsedForTest: () => Duration.zero,
+            afterLeaseForTest: () async {
+              leases++;
+            },
+            jitter: () => 0,
+          );
+          expect(await w.processOne(), isTrue);
+          expect(await w.processOne(), isTrue);
+          expect(leases, 2);
+          expect(w.counters.retryReasons, {'wide_busy': 1});
+          final row = (await p.rows(
+            "SELECT lease_token,attempt_count,next_attempt_at FROM raw_inbox WHERE status='pending'",
+          )).single;
+          expect(row['lease_token'], isNull);
+          expect(row['attempt_count'], 0);
+          expect(
+            row['next_attempt_at'],
+            p.now.add(const Duration(milliseconds: 500)),
+          );
+          p.now = p.now.add(const Duration(milliseconds: 500));
+          expect(await w.processOne(), isTrue);
+          expect(w.counters.retryReasons, {'wide_busy': 2});
+          expect(
+            await p.scalar('SELECT resume_at FROM pipeline_wide_turn'),
+            p.now.add(const Duration(milliseconds: 500)),
+          );
+          p.now = p.now.add(const Duration(milliseconds: 500));
+          expect(await w.processOne(), isTrue);
+          expect(leases, 4);
+          expect(
+            await p.scalar(
+              "SELECT count(*) FROM raw_inbox WHERE status='done'",
+            ),
+            2,
+          );
+          expect(await p.scalar('SELECT count(*) FROM incident_alerts'), 2000);
+          expect(
+            await p.scalar(
+              'SELECT count(*) FROM incident_notification_intents',
+            ),
+            2000,
+          );
+        },
+      );
+
       final byPatch = incidentRule('r', keys: ['patch'], count: 1);
       test('A cutoff can remove a match: staged query patch', () async {
         final matcher = await patch(query: true);

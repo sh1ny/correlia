@@ -24,6 +24,29 @@ bucket, but a bucket never identifies a group or authorizes a write. Keep exact 
 rows in order, repeat discovery and compare exact sets before preparing and locking incident rows.
 Apply the prepared inputs in order. An operator transaction still changes only one incident.
 
+A full-width batch can occupy all 1,024 buckets. The owner chose to measure before introducing a
+pause (item 388). With a continuous backlog, unrelated small batches waited up to 44.93 seconds
+with one worker and 45.59 seconds with two. Both exceeded the ten-second measurement target.
+A later baseline on the same machine was slower, at 90.1 and 94.3 seconds. The runs do not
+support a throughput comparison.
+
+A pipeline batch covering at least 512 distinct buckets or planning at least 16,384 membership
+operations must first take the single database-wide turn without waiting. Count each observation's
+candidate rules and existing active rules once per rule. The count estimates work before the locks.
+It does not replace the exact recheck. Neither threshold reduces the accepted batch size.
+
+After a wide commit, park, deferral or retry record, reserve one second for smaller work. During
+that second, rank sources by the byte length of their first eligible receipt at both pin and claim.
+Keep the usual order within each source. Outside the gap restore the ordinary order. A turn lasts
+only for the transaction. If rollback releases it, record the gap without waiting on a new holder.
+A worker that dies before recording an outcome leaves no gap. Ignore a timestamp more than a
+second ahead. A busy turn leaves the pin and failure count intact, retries with 0.5–1 second of
+jitter and never extends the gap.
+
+A trial that preferred sources by recent worker time still let two workers queue behind consecutive
+wide lock holders. One small receipt took 13.75 seconds. The turn and the gap let all four measured
+workloads meet the owner's ten-second bar on one machine. Neither is a latency guarantee.
+
 Keep the opening rule and key, admission cap, closed links, reopen policy and lifetime observation
 counts from ADRs 0037 and 0039. The cap stops admissions, not updates to active members. Keep one
 ledger entry per effect, folding its sub-effects into that entry. Capture the post-effect version for

@@ -159,6 +159,25 @@ Two processing paths converge on the same commit: local rules and leased query s
 - **Important:** yes, changes the handling of overlapping deliveries.
 - **Chosen by:** user, item 388, round 3 Q2 A.
 
+### D18: Give unrelated sources a turn after wide batches
+
+- **Choice:** Require independent progress under repeated wide batches. Measure every small row from storage acknowledgement to commit acknowledgement, including queueing and retries. The owner set a ten-second bar for four workloads on production clocks, not a CI timer or a new processing deadline. Use a one-second turn gap for batches spanning at least 512 buckets or planning at least 16,384 membership operations.
+- **Evidence:** The first bucket-only trial passed with a single wide source but missed with alternating sources and with 416 groups. A second trial favored sources by recent worker time. One small receipt took 13.752404 seconds with two workers because it encountered two lock waits. Remove that scheduler. With the expanded turn the maxima were 3.853400 and 4.963632 seconds with one and two workers, 3.483677 with competing sources and 1.624060 with 416 groups. Both competing sources committed throughout the run. One run per case on one machine, with all attempts and throughput in `evidence/independent-progress.json`.
+- **Rejected:** Lowering the input limits can strand recoveries. A worker reserved for small rows would require knowing the exact groups before discovery. Lock timeouts alone cannot help a small row that has not been claimed.
+- **Reversal cost:** medium, affects scheduling and wide throughput.
+- **Important:** yes, trades wide throughput for other sources' progress.
+- **Chosen by:** user, item 388, 2026-12-12 and 2026-12-13. Try source scheduling first, then the expanded turn on a miss. Keep the input limits and retry budget.
+
+### D19: Schedule the gap on PostgreSQL
+
+- **Choice:** Count the union of active and candidate rules for each observation at discovery. This estimates work before locking. It does not decide membership or replace COR-9. A wide batch locks `pipeline_wide_turn` with `FOR UPDATE SKIP LOCKED` before any bucket. `wide_busy` retries free with 0.5–1 second of jitter, without extending the gap or increasing the ordinary backoff.
+- **Outcomes:** Track acquisition through the ordinary or leased commit. After a durable success, park, deferral or retry, set the opening one second ahead on PostgreSQL time. Rollback releases the lock. A retry or deferral recorder skips the write if another transaction now owns the turn, avoiding a pending-counter deadlock. A dead worker leaves no durable holder. A lost connection can hold locks until PostgreSQL detects it. Treat only a timestamp in the next second as a gap, so moving the clock back cannot freeze the queue.
+- **Priority:** During the gap rank sources by the byte length of their first eligible receipt for pinning and claiming. This favors a small receipt over large backlogs from any number of sources without keeping a history. Retain eligibility and order within each source. Outside the gap keep the original order, so an older due wide row can advance even with new narrow arrivals.
+- **Rejected:** An in-memory pause fails across workers. Delaying only lock acquisition leaves a small receipt behind every unpinned wide row. A fixed queue sort on every claim penalizes normal traffic.
+- **Reversal cost:** low, scheduling metadata only.
+- **Important:** no, implements D18.
+- **Chosen by:** agent.
+
 ### Decision summary
 
 | # | Decision | Choice | Rejected | Reversal cost | Important | Chosen by |
@@ -188,6 +207,8 @@ Two processing paths converge on the same commit: local rules and leased query s
 | D15 | Successful waits | Deadline free at one second of measured waits | Excuse every wait or extend | Medium | yes | user |
 | D16 | Regex reuse | Row-local results, bounded compiled patterns | Shared results or repeated calls | Low | no | agent |
 | D17 | Key contention | Retry if waits alone prevent optional work starting | Lose all dependent matches | Medium | yes | user |
+| D18 | Independent progress | Four workloads, expanded turn after source scheduling missed | Lower limits, reserve worker | Medium | yes | user |
+| D19 | Wide scheduling | Database turn and shortest source head during gap | Local timer, lock waits alone | Low | no | agent |
 
 ## Assumptions
 
@@ -287,6 +308,7 @@ flowchart LR
 |---|---|---|---|---|
 | Registry, subscriptions, derived definition | Publication transaction | Immutable per revision | Republish, never edit a pin | Snapshot and active pointer |
 | Raw claim, pin, attempts and counts | Raw processing protocol, including fenced replay | Receipt through reclamation | Release claim, replay starts new epoch | Raw row and sync progress |
+| Wide turn | Pipeline transaction | Lock until completion, one-second gap after settlement | Rollback releases the lock, clock expiry ends priority | `pipeline_wide_turn` singleton |
 | Observation reservation and canonical evidence | Commit transaction | Through evidence horizon and outstanding references | Rollback or maintenance | Observation keys and events |
 | Staged queries, forecast, candidates, collector | One processing attempt | In memory until commit or failure | Discard and recompute | Not authoritative |
 | Wait durations and predicate results | Row deadline and correlation evaluator | One attempt | Discard on every outcome | Not authoritative |
@@ -423,6 +445,7 @@ The agent runs all three load cases and commits separate evidence for each. Reco
 1. Immediately after the required ADR group, start implementation with the wide-row test. Run it against each necessary production path as soon as that path exists, before implementing subscriber delivery. Use 1,000 distinct hosts, 32 threshold-one rules with a shared regex on the varying host, no subscribers and an unrelated worker on the same cluster. Verify real decoding, both commits, exact totals, bucket use, cache misses and hits, and absence of shared memory errors. Run at the production deadline and repeat with an injected two-second optional cutoff consuming the reserve boundary, not a sleep. Keep the real remaining processing budget and record the cutoff effect.
 2. With grouped accounting installed, use 512 distinct hosts and 16 distinct threshold-one rules for 16,384 incident messages to one opted-in `output-nats` definition with a secret and no alert copies. Use compact real values and confirm the byte total fits. Prove commit under the production deadline, exact payload bytes and every D14 counter before draining. Include the one-over case and the independent byte bound. If bytes bind first, fill the remaining budget with valid retained event text to prove an exact 16 MiB commit and report the resulting count.
 3. Run COR-6 as specified above. The load tier is manual to invoke, not an owner check.
+4. Queue ten distinct full-width rows plus one per worker before starting the production loops. Send one unrelated receipt per second through the tenth wide commit. Record every receipt, group wait, attempt and final commit on embedded PostgreSQL with one worker, then two workers both eligible for wide rows. Repeat with one worker for two alternating wide sources and for 1,000 alerts in 13 hosts by 32 rules. Record throughput and source order in `evidence/independent-progress.json`. CI controls the clock and asserts order, not elapsed time.
 
 ## Mechanism Ledger (FULL)
 
@@ -431,6 +454,7 @@ The agent runs all three load cases and commits separate evidence for each. Reco
 | Shared forecast and locked fold | Yes | A stale reconcile can change the bytes available to another rule | Proof that retention is independent of the alert fence |
 | Reservation, group plan and COR-9 retry | Yes | Duplicate increments or a missed concurrent join corrupt membership | A different approved serialization protocol |
 | Ordered buckets and exact checks | Yes | A legal storm can exhaust the shared lock table. A bucket alone cannot authorize membership | A coordinated replacement lock protocol |
+| Wide turn and gap | Yes | Source ordering alone missed the ten-second bar on shared locks | A simpler policy passes all four cases |
 | Batched reads, transaction-local fold and bulk writes | Yes | Per-match round trips can exhaust the watermark budget | Measured alternative that preserves atomicity and maximum inputs |
 | Processor marker and jitter | Yes | Old workers can strand active members. Lock waiters can collide on every fixed delay | Enforced single-version deployment or independent retry scheduler |
 | Reserve, wait accounting and regex reuse | Yes | Optional work and successful waits can park required changes. Repeated regex IPC consumes the row allowance | Measured alternative preserving D4 and D13 |
@@ -446,7 +470,7 @@ The agent runs all three load cases and commits separate evidence for each. Reco
 
 ## Risks / Trade-offs
 
-- Wide batches can occupy every bucket, delaying unrelated groups. Bound waits and retry with jitter. Provision shared locks for buckets plus ordinary database work. Deadline failures still roll the whole row back.
+- Wide batches can occupy every bucket. D18 limits consecutive wide writes, not intake or discovery cost. The gap can sort the eligible backlog twice. Receipt size is a proxy, not the cost of processing. The ranking is strict. A busy source with the smallest receipts can fill every gap, and another narrow source then waits behind all older wide rows. About 710 distinct groups, for example 23 alerts by 32 rules, can reach 512 buckets, so all workers together commit fewer than one such batch per second. A backlog just below both thresholds gets no gap. The count omits clears of alerts first seen in the same row. A busy worker can repeat external queries before discovering it needs the turn. One wide row needed 23 attempts. Default admission can stop for all sources at 50,000 pending rows or 30 seconds oldest pending age. Load tests seed the inbox directly. Provision shared locks for buckets plus ordinary database work. Deadline failures still roll the whole row back.
 - Hot groups serialize. Measure drain separately from admission. No local cache or bypass can substitute for committed membership.
 - An opted-in stream sees below-threshold activity. Keep payloads allowlisted and document consumer filtering and version gaps due to operator actions or discards.
 - Old plugin digests can still own queued work. Keep their executables available through the offline rollout and verify pending definitions during cutover.

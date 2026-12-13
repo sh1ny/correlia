@@ -55,17 +55,23 @@ final class _PreparedRaw extends _Preparation {
 }
 
 extension _QueryLease on PipelineRepository {
-  Future<_Raw?> _claimRaw(Transaction tx, _Deadline deadline) async {
+  Future<_Raw?> _claimRaw(
+    Transaction tx,
+    _Deadline deadline,
+    bool gap,
+  ) async {
     await _limits(tx, deadline);
+    final pick = _pickReceipt(
+      columns:
+          'observed_at,raw_id,source_id,config_snapshot_id,processing_epoch,legacy_failure',
+      eligible: '''config_snapshot_id IS NOT NULL
+        AND (next_attempt_at IS NULL OR next_attempt_at<=@now)
+        AND (lease_until IS NULL OR lease_until<=coalesce(@lease_now::timestamptz,statement_timestamp()))''',
+      order: 'coalesce(next_attempt_at,observed_at),observed_at,raw_id',
+      gap: gap,
+    );
     final rows = await session.db.unsafeQuery(
-      '''WITH claimed AS MATERIALIZED (
-  SELECT observed_at,raw_id,source_id,config_snapshot_id,processing_epoch,legacy_failure
-  FROM raw_inbox WHERE status='pending' AND config_snapshot_id IS NOT NULL
-  AND (next_attempt_at IS NULL OR next_attempt_at<=@now)
-  AND (lease_until IS NULL OR lease_until<=coalesce(@lease_now::timestamptz,statement_timestamp()))
-  ORDER BY coalesce(next_attempt_at,observed_at),observed_at,raw_id
-  FOR UPDATE SKIP LOCKED LIMIT 1
-)
+      '''WITH claimed AS MATERIALIZED ($pick)
 SELECT observed_at,raw_id::text,source_id::text,config_snapshot_id,processing_epoch,
   nextval('pipeline_raw_attempt_revision'),legacy_failure,
   EXISTS (SELECT 1 FROM ingest_query_matcher_snapshot s WHERE s."snapshotId"=claimed.config_snapshot_id)

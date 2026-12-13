@@ -238,6 +238,15 @@
       "mutations": [
         "M9"
       ]
+    },
+    "D18": {
+      "decision": "Independent progress",
+      "experiment": "independent-progress.json: all four baselines missed. The source-only trial missed with two workers. The expanded turn passed all four cases on this machine."
+    },
+    "D19": {
+      "decision": "Wide scheduling",
+      "experiment": "independent-progress.json: limiting priority to the last source missed for 38 of 67 receipts. Gating on buckets alone missed for 17 of 23 receipts in the grouped workload.",
+      "tests": ["T116", "T117", "T118", "T119", "T120", "T121", "T122", "T123"]
     }
   },
   "fault_protocol": "Change one branch, run the indicated test, record the mismatch and restore the branch. For plugin changes rebuild the executable. Count one failure per fault, not retries. The first unexpected pass under T71 changed the candidate check, not the membership check that T71 exercises. The T67 fixture now supplies a different full candidate key in the same bucket. Both checks reject the corresponding faults.",
@@ -918,7 +927,7 @@
     "docs/adr/0040-incident-batch-commit.md": "Checked the order of reservations, bucket acquisition, alert locks, validation, incident locks, writes and capacity handling. Reviewed retry classification and publisher and worker fences against the actual callers.",
     "docs/ingest-pipeline.md": "Checked the independent subscriptions, opt-in and budgets, offline cutover, wait classification, preview cutoffs and webhook ID against bootstrap, publication, processing and relay.",
     "docs/runbooks/output-nats.md": "Checked subject coverage, opt-in, versioned incident status, rejection and deduplication against JetStream delivery and configuration.",
-    "design.md": "D1–D17 each have a fault probe. C1–C27 each name a checked destination. COR-8 is outside M3. The operator API, console and release packaging are not part of this change."
+    "design.md": "D1–D17 each have a fault probe. D18 and D19 compare failed and passing policies on embedded PostgreSQL. C1–C27 each name a checked destination. COR-8 is outside M3. The operator API, console and release packaging are not part of this change."
   },
   "repeat_measurements": {
     "environment": "WSL Ubuntu, embedded PostgreSQL, local gaming check clear. Ran each load case alone. The process samples showed no other heavy job. Times describe this machine, not CI assertions. For the cutoff run, add the injected cutoff_us to commit_us for charged elapsed time.",
@@ -1698,10 +1707,58 @@
       "scenario": "Incomplete correlation cannot predict a partial commit",
       "file": "correlia_server/test/unit/simulator/correlation_simulation_test.dart",
       "passing": "Incomplete correlation cannot predict a partial commit"
+    },
+    "T116": {
+      "spec": "incident-correlation",
+      "scenario": "Other sources progress between wide commits",
+      "file": "correlia_server/test/db/incident_pipeline_race_test.dart",
+      "passing": "Other sources progress between wide commits"
+    },
+    "T117": {
+      "spec": "incident-correlation",
+      "scenario": "A held wide turn defers another worker before group locks",
+      "file": "correlia_server/test/db/incident_pipeline_race_test.dart",
+      "passing": "A held wide turn defers another worker before group locks"
+    },
+    "T118": {
+      "spec": "incident-correlation",
+      "scenario": "A rolled-back wide settlement yields after recording the retry",
+      "file": "correlia_server/test/db/incident_pipeline_race_test.dart",
+      "passing": "A rolled-back wide settlement yields after recording the retry"
+    },
+    "T119": {
+      "spec": "incident-correlation",
+      "scenario": "Many operations in few groups take a turn and tolerate clock reversal",
+      "file": "correlia_server/test/db/incident_pipeline_race_test.dart",
+      "passing": "Many operations in few groups take a turn and tolerate clock reversal"
+    },
+    "T120": {
+      "spec": "incident-correlation",
+      "scenario": "A wide batch_bound yields to a smaller receipt",
+      "file": "correlia_server/test/db/incident_pipeline_race_test.dart",
+      "passing": "A wide batch_bound yields to a smaller receipt"
+    },
+    "T121": {
+      "spec": "incident-correlation",
+      "scenario": "A wide output_deferral yields to a smaller receipt",
+      "file": "correlia_server/test/db/incident_pipeline_race_test.dart",
+      "passing": "A wide output_deferral yields to a smaller receipt"
+    },
+    "T122": {
+      "spec": "incident-correlation",
+      "scenario": "A wide processing_deadline yields to a smaller receipt",
+      "file": "correlia_server/test/db/incident_pipeline_race_test.dart",
+      "passing": "A wide processing_deadline yields to a smaller receipt"
+    },
+    "T123": {
+      "spec": "incident-correlation",
+      "scenario": "A leased wide row yields and releases its lease on deferral",
+      "file": "correlia_server/test/db/incident_pipeline_retry_test.dart",
+      "passing": "A leased wide row yields and releases its lease on deferral"
     }
   },
   "results": {
-    "db": 166,
+    "db": 169,
     "plugin": 18,
     "e2e": 2,
     "unit": 26,
@@ -1710,9 +1767,10 @@
       "cutofffinal",
       "subfinal",
       "hot10k",
-      "cross-restored"
+      "cross-restored",
+      "independent-progress.json"
     ],
-    "scenario_count": 115,
+    "scenario_count": 123,
     "failed": 0,
     "unmatched": 0
   },

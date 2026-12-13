@@ -9,6 +9,7 @@ import 'package:serverpod/serverpod.dart';
 import 'package:test/test.dart';
 
 import '../integration/test_tools/serverpod_test_tools.dart';
+import '../support/incident_fairness.dart';
 import '../support/incident_fixture.dart';
 import '../support/incident_pipeline.dart';
 import '../support/postgres_lock_witness.dart';
@@ -74,6 +75,322 @@ void main() {
           expect(i['status'], 'open');
           expect(i['crossed_version'], 3);
         }
+      }
+
+      test('Other sources progress between wide commits', () async {
+        await publishFairness(p.session, p.clock, rules: 1);
+        final peer = p.worker();
+        for (final tag in ['a', 'b', 'c', 'small']) {
+          await storeFairness(
+            p.session,
+            p.now,
+            const Uuid().v4(),
+            tag,
+            wide: tag != 'small',
+          );
+          p.now = p.now.add(const Duration(seconds: 1));
+        }
+        // Two wide rows are pinned. A third is ahead of the unrelated
+        // receipt in the pin queue. Neither queue may hide the small row.
+        expect(await peer.pinOne(), isTrue);
+        expect(await peer.pinOne(), isTrue);
+        expect(await peer.processOne(), isTrue);
+        expect(await p.scalar('SELECT count(*) FROM incidents'), 1000);
+        expect(await peer.pinOne(), isTrue);
+        expect(await peer.processOne(), isTrue);
+        expect(
+          await p.scalar(
+            "SELECT status FROM raw_inbox WHERE source_id='$smallSource'",
+          ),
+          'done',
+        );
+        expect(await p.scalar('SELECT count(*) FROM incidents'), 1001);
+        expect(await peer.pinOne(), isTrue);
+        p.now = p.now.add(const Duration(microseconds: 999999));
+        expect(await peer.processOne(), isTrue);
+        expect(peer.counters.retryReasons, {'wide_busy': 1});
+        expect(await p.scalar('SELECT count(*) FROM observation_keys'), 1001);
+        expect(await p.scalar('SELECT count(*) FROM events'), 1001);
+        expect(await p.scalar('SELECT sum(attempt_count) FROM raw_inbox'), 0);
+        // At the boundary the older eligible wide row wins again, even
+        // when a stream of new narrow work is ready to claim.
+        p.now = p.now.add(const Duration(microseconds: 1));
+        for (var i = 0; i < 3; i++) {
+          await storeFairness(
+            p.session,
+            p.now,
+            const Uuid().v4(),
+            'later-$i',
+            wide: false,
+          );
+          expect(await peer.pinOne(), isTrue);
+        }
+        expect(await peer.processOne(), isTrue);
+        expect(await p.scalar('SELECT count(*) FROM incidents'), 2001);
+        for (var i = 0; i < 3; i++) {
+          expect(await peer.processOne(), isTrue);
+        }
+        expect(await p.scalar('SELECT count(*) FROM incidents'), 2004);
+        p.now = p.now.add(const Duration(seconds: 1));
+        expect(await peer.processOne(), isTrue);
+        expect(
+          await p.scalar("SELECT count(*) FROM raw_inbox WHERE status='done'"),
+          7,
+        );
+        for (final table in [
+          'incidents',
+          'events',
+          'incident_alerts',
+          'incident_notification_intents',
+        ]) {
+          expect(
+            await p.scalar('SELECT count(*) FROM $table'),
+            3004,
+            reason: table,
+          );
+        }
+        expect(
+          await p.scalar(
+            "SELECT count(*) FROM activity WHERE entity_kind='incident'",
+          ),
+          6008,
+        );
+      });
+
+      test(
+        'A held wide turn defers another worker before group locks',
+        () async {
+          await publishFairness(p.session, p.clock, rules: 1);
+          final peer = p.worker();
+          for (final tag in ['a', 'b']) {
+            await storeFairness(
+              p.session,
+              p.now,
+              const Uuid().v4(),
+              tag,
+              wide: true,
+            );
+            expect(await peer.pinOne(), isTrue);
+            p.now = p.now.add(const Duration(seconds: 1));
+          }
+          final first = PipelineRepository(
+            other,
+            clock: p.clock,
+            elapsedForTest: () => Duration.zero,
+            afterGroupLocksForTest: (_) async {
+              await peer.processOne();
+            },
+          );
+          expect(await first.processOne(), isTrue);
+          expect(first.counters.retryReasons, isEmpty);
+          expect(peer.counters.retryReasons, {'wide_busy': 1});
+          expect(
+            await p.scalar(
+              "SELECT attempt_count FROM raw_inbox WHERE status='pending'",
+            ),
+            0,
+          );
+          expect(await p.scalar('SELECT count(*) FROM incidents'), 1000);
+          p.now = p.now.add(const Duration(seconds: 1));
+          expect(await peer.processOne(), isTrue);
+          expect(await p.scalar('SELECT count(*) FROM incidents'), 2000);
+        },
+      );
+
+      test(
+        'A rolled-back wide settlement yields after recording the retry',
+        () async {
+          await publishFairness(p.session, p.clock, rules: 1);
+          await storeFairness(
+            p.session,
+            p.now,
+            const Uuid().v4(),
+            'rollback',
+            wide: true,
+          );
+          final worker = p.worker();
+          expect(await worker.pinOne(), isTrue);
+          await p.session.db.unsafeSimpleExecute(r'''
+          CREATE FUNCTION reject_turn() RETURNS trigger LANGUAGE plpgsql AS $$
+          BEGIN
+            IF EXISTS (SELECT FROM events) THEN
+              RAISE EXCEPTION 'injected' USING ERRCODE='40001';
+            END IF;
+            RETURN NEW;
+          END; $$;
+          CREATE TRIGGER reject_turn AFTER UPDATE ON pipeline_wide_turn
+          FOR EACH ROW EXECUTE FUNCTION reject_turn();
+        ''');
+          try {
+            expect(await worker.processOne(), isTrue);
+            expect(worker.counters.retryReasons, {'serialization': 1});
+            expect(
+              await p.scalar('SELECT resume_at FROM pipeline_wide_turn'),
+              p.now.add(const Duration(seconds: 1)),
+            );
+            expect(await p.scalar('SELECT count(*) FROM events'), 0);
+            expect(await p.scalar('SELECT count(*) FROM incidents'), 0);
+            expect(await p.scalar('SELECT count(*) FROM activity'), 0);
+            expect(await p.scalar('SELECT attempt_count FROM raw_inbox'), 0);
+          } finally {
+            await p.session.db.unsafeSimpleExecute(
+              'DROP FUNCTION reject_turn() CASCADE',
+            );
+          }
+          final peer = PipelineRepository(
+            other,
+            clock: p.clock,
+            elapsedForTest: () => Duration.zero,
+          );
+          expect(await peer.processOne(), isTrue);
+          expect(peer.counters.retryReasons, {'wide_busy': 1});
+          expect(await p.scalar('SELECT attempt_count FROM raw_inbox'), 0);
+          p.now = p.now.add(const Duration(seconds: 1));
+          expect(await peer.processOne(), isTrue);
+          expect(await p.scalar('SELECT status FROM raw_inbox'), 'done');
+          expect(await p.scalar('SELECT count(*) FROM incidents'), 1000);
+          expect(
+            await p.scalar(
+              'SELECT count(*) FROM incident_notification_intents',
+            ),
+            1000,
+          );
+        },
+      );
+
+      test(
+        'Many operations in few groups take a turn and tolerate clock reversal',
+        () async {
+          await publishFairness(p.session, p.clock, competing: true);
+          final worker = p.worker();
+          for (final name in ['a', 'b', 'c', 'small']) {
+            await storeFairness(
+              p.session,
+              p.now,
+              const Uuid().v4(),
+              name,
+              wide: name != 'small',
+              second: name == 'b',
+              grouped: true,
+            );
+            p.now = p.now.add(const Duration(seconds: 1));
+          }
+          expect(await worker.pinOne(), isTrue);
+          expect(await worker.pinOne(), isTrue);
+          expect(await worker.processOne(), isTrue);
+          expect(await p.scalar('SELECT count(*) FROM incidents'), 416);
+          expect(await p.scalar('SELECT count(*) FROM incident_alerts'), 32000);
+          expect(await worker.pinOne(), isTrue);
+          expect(await worker.processOne(), isTrue);
+          expect(
+            await p.scalar(
+              "SELECT status FROM raw_inbox WHERE source_id='$smallSource'",
+            ),
+            'done',
+          );
+          expect(await worker.processOne(), isTrue);
+          expect(worker.counters.retryReasons, {'wide_busy': 1});
+          await p.session.db.unsafeExecute(
+            "UPDATE pipeline_wide_turn SET resume_at=resume_at+interval '1 hour'",
+          );
+          expect(await worker.processOne(), isTrue);
+          expect(await p.scalar('SELECT count(*) FROM incident_alerts'), 64032);
+          expect(
+            await p.scalar(
+              'SELECT count(*) FROM incident_notification_intents',
+            ),
+            864,
+          );
+        },
+      );
+
+      for (final reason in [
+        'batch_bound',
+        'output_deferral',
+        'processing_deadline',
+      ]) {
+        test('A wide $reason yields to a smaller receipt', () async {
+          final park = reason == 'batch_bound',
+              block = reason == 'output_deferral';
+          await publishFairness(
+            p.session,
+            p.clock,
+            rules: park ? 9 : 1,
+            subscribe: park,
+            block: block,
+          );
+          for (final tag in ['first', 'older', 'small']) {
+            await storeFairness(
+              p.session,
+              p.now,
+              const Uuid().v4(),
+              tag,
+              wide: tag != 'small',
+            );
+            p.now = p.now.add(const Duration(seconds: 1));
+          }
+          final peer = p.worker();
+          expect(await peer.pinOne(), isTrue);
+          expect(await peer.pinOne(), isTrue);
+          var elapsed = Duration.zero;
+          final first = PipelineRepository(
+            other,
+            clock: p.clock,
+            elapsedForTest: () => elapsed,
+            afterGroupLocksForTest: (_) async {
+              if (reason == 'processing_deadline') {
+                elapsed = const Duration(seconds: 10);
+              }
+            },
+            beforeRecordErrorForTest: () async => elapsed = Duration.zero,
+          );
+          expect(await first.processOne(), isTrue);
+          expect(await p.scalar('SELECT count(*) FROM events'), 0);
+          expect(
+            await p.scalar(
+              "SELECT count(*) FROM activity WHERE entity_kind='incident'",
+            ),
+            0,
+          );
+          expect(
+            await p.scalar('SELECT resume_at FROM pipeline_wide_turn'),
+            p.now.add(const Duration(seconds: 1)),
+          );
+          if (park) {
+            expect(
+              await p.scalar('SELECT "errorClass" FROM pipeline_failures'),
+              'batch_bound',
+            );
+          } else if (block) {
+            expect(
+              await p.scalar(
+                'SELECT sum(demand_rows)::bigint FROM pipeline_output_capacity',
+              ),
+              1000,
+            );
+          } else {
+            expect(first.counters.retryReasons, {'processing_deadline': 1});
+            expect(
+              await p.scalar('SELECT sum(attempt_count) FROM raw_inbox'),
+              1,
+            );
+          }
+          expect(await peer.pinOne(), isTrue);
+          expect(await peer.processOne(), isTrue);
+          expect(
+            await p.scalar(
+              "SELECT status FROM raw_inbox WHERE source_id='$smallSource'",
+            ),
+            'done',
+          );
+          expect(await p.scalar('SELECT count(*) FROM events'), 1);
+          await p.ledger([
+            for (var i = 0; i < (park ? 9 : 1); i++) ...[
+              'opened',
+              'threshold_crossed',
+            ],
+          ], copies: park ? 18 : 0);
+        });
       }
 
       test('COR-1 concurrent threshold crossing', () async {

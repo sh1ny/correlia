@@ -42,6 +42,7 @@ Future<void> clearPipelineTables(Session session) async {
         ingest_source_credential,ingest_source,ingest_config_snapshot,
         matcher_content_digest,matcher_content_digest_fill,
         ingest_secret_commitment,secret_record,icinga2_sync_progress,icinga2_raw_origin CASCADE;
+        UPDATE pipeline_wide_turn SET resume_at='-infinity';
         UPDATE raw_admission_cutoff SET cutoff='-infinity', cursor_seconds=0, cursor_nanos=0, cursor_id=0''',
   );
 }

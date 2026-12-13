@@ -313,6 +313,7 @@ final class _Deadline {
   }
 
   bool incidentPossible = false;
+  bool tookWideTurn = false;
   int regexHits = 0;
   int regexMisses = 0;
   Duration get optionalRemaining =>
@@ -387,11 +388,15 @@ final class PipelineRepository {
     this.beforeLeaseLockForTest,
     this.beforeStagedPatchForTest,
   }) : clock = clock ?? DateTime.now,
+       _turnClock = clock,
        _retryCounts = retryCounts ?? {},
        counters = counters ?? PipelineCounters();
 
   final Session session;
   final DateTime Function() clock;
+  // Production workers share PostgreSQL time. Tests control both sides of
+  // the gap with the same clock as scheduling and claim eligibility.
+  final DateTime Function()? _turnClock;
   final Future<void> Function()? afterPin;
 
   /// Runs inside [processOne]'s transaction right after it claimed a row,
@@ -487,11 +492,17 @@ final class PipelineRepository {
   /// Advances a fixture's commit clock while it applies a staged patch.
   final void Function(String ruleId)? beforeStagedPatchForTest;
 
-  Future<void> _markProcessor(Transaction tx) => session.db.unsafeSimpleExecute(
-    "SET LOCAL correlia.processor_version = '1'",
-    transaction: tx,
-    timeoutInSeconds: 5,
-  );
+  Future<bool> _markProcessor(Transaction tx) async {
+    final rows = await session.db.unsafeQuery(
+      '''SELECT set_config('correlia.processor_version','1',true),
+         correlia_wide_gap(resume_at,coalesce(@now::timestamptz,statement_timestamp()))
+         FROM pipeline_wide_turn''',
+      parameters: QueryParameters.named({'now': _turnClock?.call().toUtc()}),
+      transaction: tx,
+      timeoutInSeconds: 5,
+    );
+    return rows.single[1]! as bool;
+  }
 
   Future<void> _limits(Transaction tx, _Deadline deadline) async {
     await _setLimits(tx, deadline.remainingMillis);
@@ -687,16 +698,39 @@ final class PipelineRepository {
     );
   }
 
+  // Only rank sources during the gap. A source's first eligible receipt
+  // represents the entire source, so a later clear cannot jump its firing.
+  String _pickReceipt({
+    required String columns,
+    required String eligible,
+    required String order,
+    required bool gap,
+  }) {
+    final where = "status='pending' AND $eligible";
+    final heads = gap
+        ? '''JOIN (
+      SELECT DISTINCT ON (source_id) source_id,octet_length(body) AS head_bytes
+      FROM raw_inbox WHERE $where ORDER BY source_id,$order
+    ) heads USING (source_id)'''
+        : '';
+    return '''SELECT $columns FROM raw_inbox $heads
+      WHERE $where ORDER BY ${gap ? 'head_bytes,' : ''}$order
+      FOR UPDATE OF raw_inbox SKIP LOCKED LIMIT 1''';
+  }
+
   /// Commits one unpinned row's active snapshot before decoding or returning.
   Future<bool> pinOne() async {
     final deadline = _Deadline(elapsedForTest);
     final pinned = await session.db.transaction((tx) async {
-      await _markProcessor(tx);
+      final gap = await _markProcessor(tx);
       await _limits(tx, deadline);
       final rows = await session.db.unsafeQuery(
-        '''SELECT observed_at,raw_id::text FROM raw_inbox
-WHERE status='pending' AND config_snapshot_id IS NULL ORDER BY observed_at,raw_id
-FOR UPDATE SKIP LOCKED LIMIT 1''',
+        _pickReceipt(
+          columns: 'observed_at,raw_id::text',
+          eligible: 'config_snapshot_id IS NULL',
+          order: 'observed_at,raw_id',
+          gap: gap,
+        ),
         transaction: tx,
         timeoutInSeconds: 5,
       );
@@ -741,8 +775,8 @@ WHERE observed_at=@observed AND raw_id=CAST(@id AS uuid)''',
     void refused(_OutputDeferral value) => outputDeferral = value;
     try {
       final processed = await session.db.transaction((tx) async {
-        await _markProcessor(tx);
-        final raw = await _claimRaw(tx, claimDeadline);
+        final gap = await _markProcessor(tx);
+        final raw = await _claimRaw(tx, claimDeadline, gap);
         if (raw == null) return false;
         if (raw.leased) {
           await _leaseRaw(tx, claimDeadline, raw);
@@ -852,12 +886,15 @@ WHERE observed_at=@observed AND raw_id=CAST(@id AS uuid)''',
         final retryDeadline = _Deadline(elapsedForTest);
         await session.db.transaction((tx) async {
           await _markProcessor(tx);
-          await _deferOutput(tx, retryDeadline, raw, refusal);
+          if (await _deferOutput(tx, retryDeadline, raw, refusal) &&
+              processing.tookWideTurn) {
+            await _yieldWide(tx, retryDeadline);
+          }
         });
         return true;
       }
       await beforeRecordErrorForTest?.call();
-      await _recordError(raw, error, processing.waited);
+      await _recordError(raw, error, processing);
       return true;
     } finally {
       ownedRegex?.close();
@@ -1195,7 +1232,25 @@ ON CONFLICT (observed_at,event_id,disposition) DO NOTHING RETURNING event_id''',
               await afterDiscoveryForTest?.call(tx);
             }
             try {
-              await writer.lockGroups(tx, groups);
+              await writer.lockGroups(
+                tx,
+                groups,
+                beforeWide: () async {
+                  await _limits(tx, deadline);
+                  final turn = await session.db.unsafeQuery(
+                    '''SELECT singleton FROM pipeline_wide_turn
+                  WHERE NOT correlia_wide_gap(resume_at,coalesce(@now::timestamptz,statement_timestamp()))
+                  FOR UPDATE SKIP LOCKED''',
+                    parameters: QueryParameters.named({
+                      'now': _turnClock?.call().toUtc(),
+                    }),
+                    transaction: tx,
+                    timeoutInSeconds: 5,
+                  );
+                  if (turn.isEmpty) throw const _PipelineLockWait('wide_busy');
+                  deadline.tookWideTurn = true;
+                },
+              );
             } catch (error, stack) {
               _PipelineLockWait.throwFor(error, stack);
             }
@@ -1426,7 +1481,7 @@ ON CONFLICT (observed_at,event_id,disposition) DO NOTHING RETURNING event_id''',
     }
   }
 
-  Future<void> _deferOutput(
+  Future<bool> _deferOutput(
     Transaction tx,
     _Deadline deadline,
     _Raw raw,
@@ -1436,7 +1491,7 @@ ON CONFLICT (observed_at,event_id,disposition) DO NOTHING RETURNING event_id''',
     if (raw.leased &&
         !alreadyLocked &&
         await _fenceLease(tx, deadline, raw) == null) {
-      return;
+      return false;
     }
     await _limits(tx, deadline);
     // A newer claim may have scheduled a different outcome after our rollback.
@@ -1460,7 +1515,7 @@ ON CONFLICT (observed_at,event_id,disposition) DO NOTHING RETURNING event_id''',
       transaction: tx,
       timeoutInSeconds: 5,
     );
-    if (scheduled == 0) return;
+    if (scheduled == 0) return false;
     await _limits(tx, deadline);
     await session.db.unsafeQuery(
       'SELECT correlia_set_raw_output_demands(@observed,@id::uuid,@demands::jsonb,@now)',
@@ -1477,6 +1532,22 @@ ON CONFLICT (observed_at,event_id,disposition) DO NOTHING RETURNING event_id''',
       transaction: tx,
       timeoutInSeconds: 5,
     );
+    return true;
+  }
+
+  // A rollback can release the turn while we still need the queue counters.
+  // Never wait on its new holder here: it can need those same counters.
+  Future<void> _yieldWide(Transaction tx, _Deadline deadline) async {
+    await _limits(tx, deadline);
+    await session.db.unsafeExecute(
+      '''UPDATE pipeline_wide_turn SET
+         resume_at=coalesce(@now::timestamptz,clock_timestamp())+interval '1 second'
+         WHERE singleton=(SELECT singleton FROM pipeline_wide_turn FOR UPDATE SKIP LOCKED)''',
+      parameters: QueryParameters.named({'now': _turnClock?.call().toUtc()}),
+      transaction: tx,
+      timeoutInSeconds: 5,
+    );
+    deadline.check();
   }
 
   Future<void> _settleStorage(Transaction tx, _Deadline deadline) async {
@@ -1486,6 +1557,7 @@ ON CONFLICT (observed_at,event_id,disposition) DO NOTHING RETURNING event_id''',
       transaction: tx,
       timeoutInSeconds: 5,
     );
+    if (deadline.tookWideTurn) await _yieldWide(tx, deadline);
     deadline.check();
   }
 
@@ -1572,7 +1644,12 @@ FROM failure CROSS JOIN sampled''',
 
   static final _random = Random();
 
-  Future<void> _recordError(_Raw raw, Object error, Duration waited) async {
+  Future<void> _recordError(
+    _Raw raw,
+    Object error,
+    _Deadline processing,
+  ) async {
+    final waited = processing.waited;
     final retry = switch (error) {
       _PipelineLockWait(:final reason) => reason,
       _PlanChanged() => 'plan_changed',
@@ -1650,11 +1727,14 @@ AND lease_token IS NULL FOR UPDATE''',
         // Only scheduling hints live here; the durable next-attempt time and
         // internal-error budget remain authoritative across eviction/restart.
         final key = raw.retryKey;
-        if (!_retryCounts.containsKey(key) && _retryCounts.length >= 64) {
-          _retryCounts.remove(_retryCounts.keys.first);
+        var failures = 1;
+        if (retry != 'wide_busy') {
+          if (!_retryCounts.containsKey(key) && _retryCounts.length >= 64) {
+            _retryCounts.remove(_retryCounts.keys.first);
+          }
+          failures = (_retryCounts[key] ?? 0) + 1;
+          _retryCounts[key] = failures;
         }
-        final failures = (_retryCounts[key] ?? 0) + 1;
-        _retryCounts[key] = failures;
         final seconds = (1 << (failures - 1).clamp(0, 5)).clamp(1, 30);
         final delay =
             retryDelay?.call(failures) ??
@@ -1683,6 +1763,7 @@ WHERE observed_at=@observed AND raw_id=CAST(@raw AS uuid)''',
           timeoutInSeconds: 5,
         );
       }
+      if (processing.tookWideTurn) await _yieldWide(tx, deadline);
       deadline.check();
       return true;
     });

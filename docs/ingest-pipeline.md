@@ -396,7 +396,7 @@ Serverpod's repair diff may propose dropping SQL-owned objects it does not recog
 complete repair SQL and remove operations against the `raw_inbox`, `events` and `outbox` parents,
 their historical, daily and default children, and all associated indexes, constraints and triggers.
 Preserve `incidents`, `incident_alerts`, `incident_hosts`, `incident_links`,
-`incident_notification_intents`, their sequences, the publisher and processor fences,
+`incident_notification_intents`, `pipeline_wide_turn` and its singleton row, their sequences, the publisher and processor fences,
 the outbox statement triggers on the parent and children, `activity`,
 `correlia_schema_versions`, `matcher_content_digest` (primary key `digest`),
 `matcher_content_digest_fill` (primary key `singleton`), `ingest_query_matcher_snapshot`,
@@ -758,6 +758,24 @@ the group, host and incident severity. The alert keeps its source severity. A cl
 active membership, even under a rule removed since the alert fired. The first threshold crossing
 creates one notification work item, whether or not an output subscribes. Reopening does not
 reset the observation count or trigger another crossing.
+
+A batch is wide if it needs at least 512 of the 1,024 group lock buckets or plans at least
+16,384 membership updates or joins. Only one wide batch may hold group locks at a time.
+When it commits, parks or records a retry or output deferral, workers leave a one-second gap
+for smaller work. During the gap they compare the sizes of the first eligible receipts from
+each source, smallest first. Pinning and processing keep their usual order within a source.
+
+A busy turn reschedules the whole row after 0.5–1 second without spending an attempt.
+A retry can repeat discovery and external matcher queries. The gap limits wide throughput,
+not queueing time. By default, 50,000 pending rows or a pending row 30 seconds old can stop
+new webhook intake across **all** sources, even when small rows already in the queue finish
+quickly. See [shared pressure limits](#shared-pressure-and-queue-policy).
+
+All workers together commit fewer than one wide batch per second. A batch can be wide with few
+alerts if many rules match and each alert has its own group, for example 23 alerts by 32
+rules. If wide batches build a backlog, reduce the number of matching rules or group by fewer
+distinct values. During the gap, a busy source with the smallest receipts can delay other
+small sources.
 
 Processing has ten seconds per raw row. If any observation can change an incident, optional
 matching stops at two seconds. Otherwise it stops at eight. A patch still running at the cutoff

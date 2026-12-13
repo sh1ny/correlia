@@ -288,7 +288,27 @@ final class IncidentWriter {
         for (final candidate in alert.candidates)
           _address(alert.tenant, candidate),
     };
-    await _readMemberships(tx, alerts, (row) => groups.add(_addressOf(row)));
+    final active = <int, Set<String>>{};
+    await _readMemberships(tx, alerts, (row) {
+      groups.add(_addressOf(row));
+      if (row['active'] == true) {
+        (active[row['alert_id'] as int] ??= {}).add(row['rule_id'] as String);
+      }
+    });
+    // Count each alert/rule once per observation. A candidate already active
+    // under that rule updates its membership rather than joining a second one.
+    _plannedMemberships = 0;
+    for (final alert in alerts) {
+      final rules = active[alert.alertId];
+      _plannedMemberships += alert.candidates.length;
+      if (rules != null) {
+        _plannedMemberships += rules.length;
+        for (final candidate in alert.candidates) {
+          if (rules.contains(candidate.rule.id)) _plannedMemberships--;
+        }
+      }
+      if (_plannedMemberships >= 16384) break;
+    }
     return groups;
   }
 
@@ -308,12 +328,20 @@ final class IncidentWriter {
     );
   }
 
+  int _plannedMemberships = 0;
+
   /// Takes every group lock of the transaction once, in ascending key order.
   ///
   /// A second call is a programming error: no group lock is taken after the
   /// first incident row lock. The writer accepts writes only once every lock
   /// is held; after a failed call it refuses them with `group_not_locked`.
-  Future<void> lockGroups(Transaction tx, Set<GroupAddress> groups) async {
+  /// A pipeline caller uses [beforeWide] to reserve a turn before taking any
+  /// lock for half the buckets or at least 16,384 planned memberships.
+  Future<void> lockGroups(
+    Transaction tx,
+    Set<GroupAddress> groups, {
+    Future<void> Function()? beforeWide,
+  }) async {
     if (_lockAttempted) {
       throw StateError('lockGroups runs once per transaction');
     }
@@ -321,6 +349,9 @@ final class IncidentWriter {
     final keys = {for (final group in groups) group.lockKey};
     final buckets = {for (final key in keys) (key >> 54) + 512}.toList()
       ..sort();
+    if (buckets.length >= 512 || _plannedMemberships >= 16384) {
+      await beforeWide?.call();
+    }
     for (var start = 0; start < buckets.length;) {
       final end = start == 0
           ? 1
