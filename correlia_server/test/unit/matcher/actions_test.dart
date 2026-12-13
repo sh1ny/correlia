@@ -107,46 +107,88 @@ void main() {
     expect(batch.failures, {'over': 1});
   });
 
-  test('late action cannot leak patch', () async {
-    const routed = '33333333-3333-4333-8333-333333333333';
-    final event = _event(description: 'x' * 2048);
-    final worker = _worker();
-    addTearDown(worker.close);
-    final batch = _batch(
-      worker,
-      [
-        _rule('invalid', [
-          {'type': 'owner', 'value': 'must-not-leak'},
-          {'type': 'route', 'output_id': routed},
-          {
-            'type': 'extract',
-            'field': 'description',
-            'pattern': '.+',
-            'group': 0,
-            'key': 'extracted',
-          },
-        ]),
-        _rule('later', [
-          {'type': 'team', 'value': 'net'},
-        ]),
-      ],
-      budget: 8 * 1024,
-      outputs: {routed},
-    );
-    final result = await batch.enrich(
-      event,
-      CloudEvent(event: event).toJsonBytes(),
-      const {},
-      true,
-    );
-    final finalEvent = CloudEvent.decode(result.payload).event;
-    expect(finalEvent.labels['owner'], isNull);
-    expect(finalEvent.labels['extracted'], isNull);
-    expect(finalEvent.labels['team'], 'net');
-    expect(result.routes, isEmpty);
-    expect(finalEvent.pipeline.enrichmentErrors.single.message, 'invalid');
-    expect(batch.failures, {'invalid': 1});
-  });
+  for (final staged in [false, true]) {
+    final path = staged ? 'staged' : 'direct';
+    for (final length in [1024, 1025]) {
+      test('$path matcher capture of $length characters', () async {
+        const routed = '33333333-3333-4333-8333-333333333333';
+        const budget = 8 * 1024;
+        const position = 11;
+        final text = 'x' * length;
+        final event = _event(description: text);
+        final worker = _worker();
+        addTearDown(worker.close);
+        Duration remaining() => const Duration(seconds: 1);
+        final regex = worker.newRow(remaining);
+        final document = _document(
+          [
+            _rule('capture', [
+              {'type': 'owner', 'value': 'network'},
+              {'type': 'route', 'output_id': routed},
+              {
+                'type': 'extract',
+                'field': 'description',
+                'pattern': '(x+)',
+                'group': 1,
+                'key': 'extracted',
+              },
+            ]),
+            _rule('later', [
+              {'type': 'team', 'value': 'net'},
+            ]),
+          ],
+          {routed},
+        );
+        final MatcherBatch batch;
+        if (staged) {
+          final staging = MatcherStaging(document, regex, null, remaining);
+          await staging.evaluate([(event: event, position: position)]);
+          batch = MatcherBatch.staged(
+            staging,
+            remaining,
+            availableBytes: budget,
+          );
+        } else {
+          batch = MatcherBatch(
+            document,
+            regex,
+            remaining,
+            availableBytes: budget,
+          );
+        }
+        final result = await batch.enrich(
+          event,
+          CloudEvent(event: event).toJsonBytes(),
+          const {},
+          true,
+          stagedPosition: staged ? position : null,
+        );
+        final finalEvent = CloudEvent.decode(result.payload).event;
+        expect(finalEvent.labels['team'], 'net');
+        if (length == 1024) {
+          expect(finalEvent.labels['owner'], 'network');
+          expect(finalEvent.labels['extracted'], text);
+          expect(result.routes, {routed});
+          expect(finalEvent.pipeline.enrichmentErrors, isEmpty);
+          expect(batch.failures, isEmpty);
+        } else {
+          expect(finalEvent.labels['owner'], isNull);
+          expect(finalEvent.labels['extracted'], isNull);
+          expect(result.routes, isEmpty);
+          final error = finalEvent.pipeline.enrichmentErrors.single;
+          expect(
+            (error.stage, error.code, error.message),
+            (
+              'matcher',
+              'too_long',
+              'capture',
+            ),
+          );
+          expect(batch.failures, {'capture': 1});
+        }
+      });
+    }
+  }
 
   test('non-regex rule crossing shared cutoff discards whole patch', () async {
     final event = _event();
@@ -248,6 +290,10 @@ CanonicalEvent _event({String? description}) {
   return CanonicalEvent.fromJson(data);
 }
 
+/// Runs the real regex isolate with a fixed clock and no deadline timer.
+///
+/// Keep the 1,024/1,025 capture boundary on both matcher paths here because
+/// the demo no longer exercises oversized captures.
 MatcherRegexWorker _worker() =>
     MatcherRegexWorker(arm: (_, _) => () {}, elapsed: () => Duration.zero);
 
@@ -266,13 +312,18 @@ MatcherBatch _batch(
 }) {
   final clock = remaining ?? () => const Duration(seconds: 1);
   return MatcherBatch(
-    MatcherDocument.parse({
-      'language': 'matcher',
-      'version': 1,
-      'rules': rules,
-    }, outputs),
+    _document(rules, outputs),
     worker.newRow(clock),
     clock,
     availableBytes: budget,
   );
 }
+
+MatcherDocument _document(
+  List<Map<String, Object?>> rules,
+  Set<String> outputs,
+) => MatcherDocument.parse({
+  'language': 'matcher',
+  'version': 1,
+  'rules': rules,
+}, outputs);

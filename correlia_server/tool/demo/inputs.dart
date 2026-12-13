@@ -196,6 +196,7 @@ final class _DigestSink implements Sink<Digest> {
   void close() {}
 }
 
+/// Builds the demo rules with a rollback case that needs no regex reply.
 Map<String, Object?> _matcher(Uri fixtures) {
   Map<String, Object?> when(String field, String value) => {
     'all': [
@@ -242,7 +243,7 @@ Map<String, Object?> _matcher(Uri fixtures) {
         ],
       },
       {
-        'id': 'demo-capture-bound',
+        'id': 'demo-link-bound',
         'when': checkout,
         'actions': [
           {
@@ -250,13 +251,13 @@ Map<String, Object?> _matcher(Uri fixtures) {
             'key': 'demo.partial',
             'value': 'must not be applied',
           },
-          {
-            'type': 'extract',
-            'field': 'description',
-            'pattern': '(x+)',
-            'group': 1,
-            'key': 'demo.extracted',
-          },
+          // The runbook above already uses one of the 16 canonical slots.
+          for (var number = 1; number <= 16; number++)
+            {
+              'type': 'link',
+              'href': 'https://docs.example.invalid/checkout/dashboard/$number',
+              'relation': 'dashboard',
+            },
         ],
       },
       {
