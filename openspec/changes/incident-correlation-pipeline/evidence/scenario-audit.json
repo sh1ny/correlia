@@ -246,7 +246,26 @@
     "D19": {
       "decision": "Wide scheduling",
       "experiment": "independent-progress.json: limiting priority to the last source missed for 38 of 67 receipts. Gating on buckets alone missed for 17 of 23 receipts in the grouped workload.",
-      "tests": ["T116", "T117", "T118", "T119", "T120", "T121", "T122", "T123"]
+      "tests": [
+        "T116",
+        "T117",
+        "T118",
+        "T119",
+        "T120",
+        "T121",
+        "T122",
+        "T123"
+      ]
+    },
+    "D20": {
+      "decision": "Hold later same-source claims through the deferred retry",
+      "experiment": "ba986ecbee opened 999 incidents instead of 1,000. The retry now opens all 1,000 with crossing intents, then the clear resolves one. See independent-progress.json for all four timing cases.",
+      "tests": [
+        "T124",
+        "T125",
+        "T126",
+        "T127"
+      ]
     }
   },
   "fault_protocol": "Change one branch, run the indicated test, record the mismatch and restore the branch. For plugin changes rebuild the executable. Count one failure per fault, not retries. The first unexpected pass under T71 changed the candidate check, not the membership check that T71 exercises. The T67 fixture now supplies a different full candidate key in the same bucket. Both checks reject the corresponding faults.",
@@ -1755,6 +1774,30 @@
       "scenario": "A leased wide row yields and releases its lease on deferral",
       "file": "correlia_server/test/db/incident_pipeline_retry_test.dart",
       "passing": "A leased wide row yields and releases its lease on deferral"
+    },
+    "T124": {
+      "spec": "incident-correlation",
+      "scenario": "A deferred firing precedes its clear",
+      "file": "correlia_server/test/db/incident_pipeline_race_test.dart",
+      "passing": "A deferred firing precedes its clear"
+    },
+    "T125": {
+      "spec": "incident-correlation",
+      "scenario": "Death during a deferred claim leaves the original row reclaimable",
+      "file": "correlia_server/test/db/incident_pipeline_race_test.dart",
+      "passing": "Death during a deferred claim leaves the original row reclaimable"
+    },
+    "T126": {
+      "spec": "incident-correlation",
+      "scenario": "Lease expiry ends the hold without reviving the lost worker",
+      "file": "correlia_server/test/db/incident_pipeline_retry_test.dart",
+      "passing": "Lease expiry ends the hold without reviving the lost worker"
+    },
+    "T127": {
+      "spec": "incident-correlation",
+      "scenario": "Another outcome ends the deferral",
+      "file": "correlia_server/test/db/incident_pipeline_race_test.dart",
+      "passing": "A wide $reason yields to a smaller receipt"
     }
   },
   "results": {
@@ -1770,12 +1813,13 @@
       "cross-restored",
       "independent-progress.json"
     ],
-    "scenario_count": 123,
+    "scenario_count": 127,
     "failed": 0,
     "unmatched": 0
   },
   "supporting": {
     "T91": "correlia_server/test/db/query_pipeline_test.dart: observation_and_quarantine_losers_spend_no_fanout",
-    "T86": "The notice case also exhausts the regex allowance, checks the failure, and leaves publication unchanged."
+    "T86": "The notice case also exhausts the regex allowance, checks the failure, and leaves publication unchanged.",
+    "D20": "Seven controlled embedded PostgreSQL tests, including batch_bound, output_deferral and processing_deadline and live and expired leases. All four manual production-clock workloads repeated once."
   }
 }

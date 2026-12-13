@@ -100,7 +100,7 @@ The pipeline SHALL acquire the batch's group locks in increasing lock-key order 
 
 ### Requirement: Allow unrelated work between wide batches
 
-At 512 distinct buckets or 16,384 planned memberships (active and candidate rules counted once per observation), the pipeline SHALL take one shared turn before group locks. Rollback SHALL release it. Success, park, deferral and retry after acquisition SHALL yield one second unless a new holder owns the turn. During that gap pin and claim SHALL prefer the smallest first eligible receipt across sources, preserving eligibility and order within each source.
+At 512 distinct buckets or 16,384 planned memberships (active and candidate rules counted once per observation), the pipeline SHALL take one shared turn before group locks. Rollback SHALL release it. Success, park, deferral and retry after acquisition SHALL yield one second unless a new holder owns the turn. During that gap pin and claim SHALL prefer the smallest first eligible receipt across sources, keeping the order among eligible rows within each source.
 
 #### Scenario: Other sources progress between wide commits
 - **WHEN** a wide batch commits while another source's narrow row is behind older wide work in both queues
@@ -145,6 +145,26 @@ At 512 distinct buckets or 16,384 planned memberships (active and candidate rule
 #### Scenario: COR-6 hot group
 - **WHEN** workers receive 10,000 distinct alerts for one uncapped group over 60 seconds and drain the accepted rows
 - **THEN** one incident has all 10,000 members, one crossing and no deadlock, with serialization retries reported separately
+
+### Requirement: Preserve a deferred firing through its next claim
+
+The worker SHALL record `wide_busy` atomically under the existing raw lock. Until the next outcome it SHALL exclude later `(observed_at, raw_id)` claims from that source only. Another busy turn renews this hold. Success, park, other retry, output deferral or lease expiry ends it. Pinning, claims already in flight and ordinary stale rules SHALL remain unchanged.
+
+#### Scenario: A deferred firing precedes its clear
+- **WHEN** a wide firing waits on a busy turn and a later same-source clear is otherwise eligible
+- **THEN** the firing opens every incident and records every threshold crossing before the clear resolves its incident
+
+#### Scenario: Death during a deferred claim leaves the original row reclaimable
+- **WHEN** a worker takes the deferred row and dies without recording an outcome
+- **THEN** another worker can reclaim it, later same-source claims cannot skip it during the retry and unrelated sources still progress
+
+#### Scenario: Lease expiry ends the hold without reviving the lost worker
+- **WHEN** the deferred retry acquires a query lease and loses it
+- **THEN** the expired lease no longer blocks later claims, the stale worker cannot apply effects, and reclaiming the row cannot revive the old hold
+
+#### Scenario: Another outcome ends the deferral
+- **WHEN** the deferred row parks, records a deadline retry or defers for output capacity
+- **THEN** the same-source hold clears with that outcome without restoring partial effects
 
 ### Requirement: One durable work item for the first crossing
 

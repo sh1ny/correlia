@@ -66,7 +66,15 @@ extension _QueryLease on PipelineRepository {
           'observed_at,raw_id,source_id,config_snapshot_id,processing_epoch,legacy_failure',
       eligible: '''config_snapshot_id IS NOT NULL
         AND (next_attempt_at IS NULL OR next_attempt_at<=@now)
-        AND (lease_until IS NULL OR lease_until<=coalesce(@lease_now::timestamptz,statement_timestamp()))''',
+        AND (lease_until IS NULL OR lease_until<=coalesce(@lease_now::timestamptz,statement_timestamp()))
+        AND NOT EXISTS (
+          SELECT FROM raw_inbox prior
+          WHERE prior.status='pending' AND prior.wide_deferred
+            AND prior.source_id=raw_inbox.source_id
+            AND (prior.observed_at,prior.raw_id)<(raw_inbox.observed_at,raw_inbox.raw_id)
+            AND (prior.lease_until IS NULL OR
+              prior.lease_until>coalesce(@lease_now::timestamptz,statement_timestamp()))
+        )''',
       order: 'coalesce(next_attempt_at,observed_at),observed_at,raw_id',
       gap: gap,
     );
@@ -101,6 +109,7 @@ FROM claimed''',
     await _limits(tx, deadline);
     await session.db.unsafeExecute(
       '''UPDATE raw_inbox SET attempt_revision=@revision, lease_token=@revision,
+  wide_deferred=wide_deferred AND lease_token IS NULL,
   lease_until=coalesce(@now::timestamptz,correlia_now())+interval '30 seconds'
 WHERE observed_at=@observed AND raw_id=@id::uuid''',
       parameters: QueryParameters.named({

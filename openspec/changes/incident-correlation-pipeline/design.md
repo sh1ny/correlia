@@ -172,11 +172,22 @@ Two processing paths converge on the same commit: local rules and leased query s
 
 - **Choice:** Count the union of active and candidate rules for each observation at discovery. This estimates work before locking. It does not decide membership or replace COR-9. A wide batch locks `pipeline_wide_turn` with `FOR UPDATE SKIP LOCKED` before any bucket. `wide_busy` retries free with 0.5–1 second of jitter, without extending the gap or increasing the ordinary backoff.
 - **Outcomes:** Track acquisition through the ordinary or leased commit. After a durable success, park, deferral or retry, set the opening one second ahead on PostgreSQL time. Rollback releases the lock. A retry or deferral recorder skips the write if another transaction now owns the turn, avoiding a pending-counter deadlock. A dead worker leaves no durable holder. A lost connection can hold locks until PostgreSQL detects it. Treat only a timestamp in the next second as a gap, so moving the clock back cannot freeze the queue.
-- **Priority:** During the gap rank sources by the byte length of their first eligible receipt for pinning and claiming. This favors a small receipt over large backlogs from any number of sources without keeping a history. Retain eligibility and order within each source. Outside the gap keep the original order, so an older due wide row can advance even with new narrow arrivals.
+- **Priority:** During the gap rank sources by the byte length of their first eligible receipt for pinning and claiming. This favors a small receipt over large backlogs without keeping a history. Keep the order among eligible rows within each source. Outside the gap restore the original order among eligible rows, so an older due wide row can advance even with new narrow arrivals. D20 defines the exception to claim eligibility.
 - **Rejected:** An in-memory pause fails across workers. Delaying only lock acquisition leaves a small receipt behind every unpinned wide row. A fixed queue sort on every claim penalizes normal traffic.
 - **Reversal cost:** low, scheduling metadata only.
 - **Important:** no, implements D18.
 - **Chosen by:** agent.
+
+### D20: Hold later claims behind a deferred wide row
+
+- **Choice:** On `wide_busy`, roll back only the work savepoint and publish the retry time and `raw_inbox.wide_deferred` while still holding the raw lock. Exclude later `(observed_at, raw_id)` pairs from that source when claiming, not pinning. Apply this predicate to both source ranking and selection. A partial index covers only deferred pending rows.
+- **Lifetime:** The marker stays visible during the retry, including a live query lease. Keep it on another `wide_busy`. Clear it on success, park, output deferral or any other recorded retry. An expired lease no longer blocks the source, and reclaiming it clears the old marker. Ordinary transaction loss leaves the deferred row due for another worker with no separate lock to repair.
+- **Limit:** The new due time moves the retry behind older eligible work from other sources outside the gap. Later clears from its source share this delay. A claim already in flight can still pass the deferred row. A clear that advances the alert fence before its firing can leave that firing stale, without an incident or threshold notification. No new ordering applies to ordinary claims or unrelated retries.
+- **Rejected:** Serializing all claims per source would hold back ordinary work and query evaluation. Leaving eligibility unchanged lost a threshold crossing in the controlled regression on `ba986ecbee`.
+- **Repeat evidence:** In `independent-progress.json` the four ordered runs on the production clock completed 205 small receipts. The slowest took 4.968 seconds. One required a lock retry. The two competing sources committed six and five batches. First-ten wide batches per minute before and after the hold were 13.7 to 11.1 (one worker), 12.2 to 10.8 (two workers), 13.9 to 10.0 (competing sources) and 23.2 to 18.0 (416 groups). One run per case on one machine establishes neither a cause nor a latency bound. `due_us` uses wall time. A monotonic claim timestamp can appear earlier than this value because the clocks can diverge.
+- **Reversal cost:** medium, affects which accepted observations can reach correlation.
+- **Important:** yes, affects incident history and notifications.
+- **Chosen by:** user, item 388, 2026-12-13, feedback round 3.
 
 ### Decision summary
 
@@ -209,6 +220,7 @@ Two processing paths converge on the same commit: local rules and leased query s
 | D17 | Key contention | Retry if waits alone prevent optional work starting | Lose all dependent matches | Medium | yes | user |
 | D18 | Independent progress | Four workloads, expanded turn after source scheduling missed | Lower limits, reserve worker | Medium | yes | user |
 | D19 | Wide scheduling | Database turn and shortest source head during gap | Local timer, lock waits alone | Low | no | agent |
+| D20 | Deferred receipts | Hold later same-source claims through the retry | Serialize the source or lose a crossing | Medium | yes | user |
 
 ## Assumptions
 
@@ -309,6 +321,7 @@ flowchart LR
 | Registry, subscriptions, derived definition | Publication transaction | Immutable per revision | Republish, never edit a pin | Snapshot and active pointer |
 | Raw claim, pin, attempts and counts | Raw processing protocol, including fenced replay | Receipt through reclamation | Release claim, replay starts new epoch | Raw row and sync progress |
 | Wide turn | Pipeline transaction | Lock until completion, one-second gap after settlement | Rollback releases the lock, clock expiry ends priority | `pipeline_wide_turn` singleton |
+| Deferred source hold | Raw processing transaction | Busy deferral through next attempt | Other outcome or lease expiry, ordinary rollback permits reclaim | Pending `raw_inbox.wide_deferred` and lease |
 | Observation reservation and canonical evidence | Commit transaction | Through evidence horizon and outstanding references | Rollback or maintenance | Observation keys and events |
 | Staged queries, forecast, candidates, collector | One processing attempt | In memory until commit or failure | Discard and recompute | Not authoritative |
 | Wait durations and predicate results | Row deadline and correlation evaluator | One attempt | Discard on every outcome | Not authoritative |
@@ -455,6 +468,7 @@ The agent runs all three load cases and commits separate evidence for each. Reco
 | Reservation, group plan and COR-9 retry | Yes | Duplicate increments or a missed concurrent join corrupt membership | A different approved serialization protocol |
 | Ordered buckets and exact checks | Yes | A legal storm can exhaust the shared lock table. A bucket alone cannot authorize membership | A coordinated replacement lock protocol |
 | Wide turn and gap | Yes | Source ordering alone missed the ten-second bar on shared locks | A simpler policy passes all four cases |
+| Deferred source hold | Yes | A clear overtook the deferred firing, leaving only 999 of 1,000 incidents | A different approved ordering contract |
 | Batched reads, transaction-local fold and bulk writes | Yes | Per-match round trips can exhaust the watermark budget | Measured alternative that preserves atomicity and maximum inputs |
 | Processor marker and jitter | Yes | Old workers can strand active members. Lock waiters can collide on every fixed delay | Enforced single-version deployment or independent retry scheduler |
 | Reserve, wait accounting and regex reuse | Yes | Optional work and successful waits can park required changes. Repeated regex IPC consumes the row allowance | Measured alternative preserving D4 and D13 |

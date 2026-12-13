@@ -763,7 +763,15 @@ A batch is wide if it needs at least 512 of the 1,024 group lock buckets or plan
 16,384 membership updates or joins. Only one wide batch may hold group locks at a time.
 When it commits, parks or records a retry or output deferral, workers leave a one-second gap
 for smaller work. During the gap they compare the sizes of the first eligible receipts from
-each source, smallest first. Pinning and processing keep their usual order within a source.
+each source, smallest first. This ranks eligible rows. It does not serialize a source.
+
+When a batch waits for a busy turn (`wide_busy`), workers can still pin later receipts
+from its source but cannot claim them until the deferred batch finishes its next attempt.
+Another busy turn renews the hold. A commit, park, different retry, output deferral or
+expired query lease ends it. Other sources keep working. If an ordinary worker dies, another
+can reclaim the deferred batch. A clear already in flight can still finish first, as can one
+that passes a different kind of retry. If that makes the firing stale, the pipeline keeps the
+event but does not open an incident or send a threshold notification for it.
 
 A busy turn reschedules the whole row after 0.5–1 second without spending an attempt.
 A retry can repeat discovery and external matcher queries. The gap limits wide throughput,

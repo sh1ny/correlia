@@ -37,11 +37,22 @@ It does not replace the exact recheck. Neither threshold reduces the accepted ba
 
 After a wide commit, park, deferral or retry record, reserve one second for smaller work. During
 that second, rank sources by the byte length of their first eligible receipt at both pin and claim.
-Keep the usual order within each source. Outside the gap restore the ordinary order. A turn lasts
+Keep the usual order among eligible rows within each source. Outside the gap restore the
+ordinary order among eligible rows. A turn lasts
 only for the transaction. If rollback releases it, record the gap without waiting on a new holder.
 A worker that dies before recording an outcome leaves no gap. Ignore a timestamp more than a
 second ahead. A busy turn leaves the pin and failure count intact, retries with 0.5–1 second of
 jitter and never extends the gap.
+
+Record `wide_busy` in the same transaction that locked the raw row. Roll back the work
+savepoint, not the claim. While the row waits and through its next claim, exclude later
+receipts from that source by `(observed_at, raw_id)`. Keep the flag on another busy turn.
+Clear it on every other recorded outcome. An expired query lease no longer blocks claims
+and a replacement lease cannot revive the hold. An ordinary worker that dies loses its row
+lock, leaving the original receipt reclaimable. No source-wide lock survives the worker.
+
+This prevents a new claim for a clear from passing a deferred firing. It does not recall
+claims already in flight or give ordinary retries a new ordering guarantee.
 
 A trial that preferred sources by recent worker time still let two workers queue behind consecutive
 wide lock holders. One small receipt took 13.75 seconds. The turn and the gap let all four measured

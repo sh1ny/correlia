@@ -109,3 +109,12 @@ It verified C-1 and M-1 to M-5, found no critical issue, and recomputed all four
 runs. Its three remaining findings concerned the comparison and limits of the measurements.
 The evidence and ADR distinguish the slower baseline from the earlier trial. The design and
 operator guide now describe contention among small sources and the cost of the thresholds.
+
+### PR feedback round 3: D20, 2026-12-13
+
+Claude approved the deferred receipt hold with no critical or moderate findings. It checked
+the raw lock, leases, rollback, every release path and the four recorded workloads. The reviewer
+read the working files without a shell and did not run tests. The design now gives the cost to
+later clears, the throughput figures and the difference between wall and monotonic timestamps.
+The remaining suggestions concern recording near the deadline, documenting the marker in the
+architecture and measuring the claim plan with a large backlog.

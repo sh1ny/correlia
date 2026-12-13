@@ -11178,5 +11178,2496 @@
         }
       ]
     }
-  }
+  },
+  "ordered_turn": "D20: repeat the same four workloads after excluding later same-source claims behind wide_busy. One run each on the same machine and production clocks, gaming check clear, one job, no other heavy work apparent at startup (one-minute load 1.07). All 205 small receipts committed within ten seconds. One, small-16 in the two-worker case, retried once on lock timeout without a charge. Its latency includes that retry. All 45 wide rows committed, with six and five from the two competing sources. Compare first-ten rates and full-drain rates in each summary, not as isolated effects of this change.",
+  "ordered_turn_runs": [
+    {
+      "shape": "distinct",
+      "workers": 1,
+      "summary": {
+        "small_count": 54,
+        "small_done": 54,
+        "over_10s": 0,
+        "max_small_us": 4705869,
+        "wide_done": 11,
+        "wide_source_commit_order": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "first_ten_batches_per_minute": 11.139,
+        "all_wide_batches_per_minute": 10.988,
+        "small_done_by_tenth_wide": 50,
+        "parked": []
+      },
+      "epoch": "2026-12-13T00:41:35.142207Z",
+      "final": [
+        {
+          "status": "done",
+          "rows": 65,
+          "opened": 353728
+        }
+      ],
+      "wide": [
+        {
+          "name": "wide-0",
+          "stored_us": 1785686,
+          "commit_us": 6657335,
+          "latency_us": 4871649,
+          "attempts": [
+            {"worker": 0, "claim_us": 2043011, "ack_us": 6657335, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "wide-1",
+          "stored_us": 1809917,
+          "commit_us": 12096399,
+          "latency_us": 10286482,
+          "attempts": [
+            {"worker": 0, "claim_us": 6966540, "ack_us": 7228345, "group_wait_us": 0, "status": "pending", "due_us": 7900678, "charged": 0},
+            {"worker": 0, "claim_us": 7908327, "ack_us": 12096399, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "wide-2",
+          "stored_us": 1834554,
+          "commit_us": 17604349,
+          "latency_us": 15769795,
+          "attempts": [
+            {"worker": 0, "claim_us": 12328485, "ack_us": 12565081, "group_wait_us": 0, "status": "pending", "due_us": 13242353, "charged": 0},
+            {"worker": 0, "claim_us": 13385903, "ack_us": 17604349, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "wide-3",
+          "stored_us": 1863731,
+          "commit_us": 23215669,
+          "latency_us": 21351938,
+          "attempts": [
+            {"worker": 0, "claim_us": 17810554, "ack_us": 18032449, "group_wait_us": 0, "status": "pending", "due_us": 20694850, "charged": 0},
+            {"worker": 0, "claim_us": 19122119, "ack_us": 23215669, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "wide-4",
+          "stored_us": 1889483,
+          "commit_us": 28733225,
+          "latency_us": 26843742,
+          "attempts": [
+            {"worker": 0, "claim_us": 23436182, "ack_us": 23636901, "group_wait_us": 0, "status": "pending", "due_us": 26263850, "charged": 0},
+            {"worker": 0, "claim_us": 24712499, "ack_us": 28733225, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "wide-5",
+          "stored_us": 1909006,
+          "commit_us": 34494350,
+          "latency_us": 32585344,
+          "attempts": [
+            {"worker": 0, "claim_us": 28906565, "ack_us": 29128328, "group_wait_us": 0, "status": "pending", "due_us": 31716549, "charged": 0},
+            {"worker": 0, "claim_us": 30244681, "ack_us": 34494350, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "wide-6",
+          "stored_us": 1928182,
+          "commit_us": 39732258,
+          "latency_us": 37804076,
+          "attempts": [
+            {"worker": 0, "claim_us": 34681855, "ack_us": 34901068, "group_wait_us": 0, "status": "pending", "due_us": 37113115, "charged": 0},
+            {"worker": 0, "claim_us": 35464628, "ack_us": 39732258, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "wide-7",
+          "stored_us": 1948560,
+          "commit_us": 45468401,
+          "latency_us": 43519841,
+          "attempts": [
+            {"worker": 0, "claim_us": 39928639, "ack_us": 40141987, "group_wait_us": 0, "status": "pending", "due_us": 42750589, "charged": 0},
+            {"worker": 0, "claim_us": 41257447, "ack_us": 45468401, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "wide-8",
+          "stored_us": 1974565,
+          "commit_us": 50605654,
+          "latency_us": 48631089,
+          "attempts": [
+            {"worker": 0, "claim_us": 45653162, "ack_us": 45872797, "group_wait_us": 0, "status": "pending", "due_us": 48065229, "charged": 0},
+            {"worker": 0, "claim_us": 46435138, "ack_us": 50605654, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "wide-9",
+          "stored_us": 1990745,
+          "commit_us": 55909338,
+          "latency_us": 53918593,
+          "attempts": [
+            {"worker": 0, "claim_us": 50786014, "ack_us": 51020280, "group_wait_us": 0, "status": "pending", "due_us": 54928488, "charged": 0},
+            {"worker": 0, "claim_us": 51586317, "ack_us": 55909338, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "wide-10",
+          "stored_us": 2010241,
+          "commit_us": 62109045,
+          "latency_us": 60098804,
+          "attempts": [
+            {"worker": 0, "claim_us": 56122545, "ack_us": 56386794, "group_wait_us": 0, "status": "pending", "due_us": 60356509, "charged": 0},
+            {"worker": 0, "claim_us": 57176986, "ack_us": 62109045, "group_wait_us": 0}
+          ]
+        }
+      ],
+      "small": [
+        {
+          "name": "small-0",
+          "stored_us": 2028186,
+          "commit_us": 6734055,
+          "latency_us": 4705869,
+          "attempts": [
+            {"worker": 0, "claim_us": 6670604, "ack_us": 6734055, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-1",
+          "stored_us": 3023966,
+          "commit_us": 6804236,
+          "latency_us": 3780270,
+          "attempts": [
+            {"worker": 0, "claim_us": 6749854, "ack_us": 6804236, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-2",
+          "stored_us": 4031938,
+          "commit_us": 6856047,
+          "latency_us": 2824109,
+          "attempts": [
+            {"worker": 0, "claim_us": 6814435, "ack_us": 6856047, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-3",
+          "stored_us": 5025213,
+          "commit_us": 6907611,
+          "latency_us": 1882398,
+          "attempts": [
+            {"worker": 0, "claim_us": 6865563, "ack_us": 6907611, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-4",
+          "stored_us": 6018330,
+          "commit_us": 6956504,
+          "latency_us": 938174,
+          "attempts": [
+            {"worker": 0, "claim_us": 6917145, "ack_us": 6956504, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-5",
+          "stored_us": 7069368,
+          "commit_us": 7284230,
+          "latency_us": 214862,
+          "attempts": [
+            {"worker": 0, "claim_us": 7240791, "ack_us": 7284230, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-6",
+          "stored_us": 8139019,
+          "commit_us": 12143412,
+          "latency_us": 4004393,
+          "attempts": [
+            {"worker": 0, "claim_us": 12105407, "ack_us": 12143412, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-7",
+          "stored_us": 9057066,
+          "commit_us": 12190560,
+          "latency_us": 3133494,
+          "attempts": [
+            {"worker": 0, "claim_us": 12152573, "ack_us": 12190560, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-8",
+          "stored_us": 10029655,
+          "commit_us": 12236216,
+          "latency_us": 2206561,
+          "attempts": [
+            {"worker": 0, "claim_us": 12199322, "ack_us": 12236216, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-9",
+          "stored_us": 11021421,
+          "commit_us": 12279160,
+          "latency_us": 1257739,
+          "attempts": [
+            {"worker": 0, "claim_us": 12245627, "ack_us": 12279160, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-10",
+          "stored_us": 12018506,
+          "commit_us": 12321958,
+          "latency_us": 303452,
+          "attempts": [
+            {"worker": 0, "claim_us": 12288012, "ack_us": 12321958, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-11",
+          "stored_us": 13017470,
+          "commit_us": 13123470,
+          "latency_us": 106000,
+          "attempts": [
+            {"worker": 0, "claim_us": 13091036, "ack_us": 13123470, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-12",
+          "stored_us": 14020170,
+          "commit_us": 17657799,
+          "latency_us": 3637629,
+          "attempts": [
+            {"worker": 0, "claim_us": 17614615, "ack_us": 17657799, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-13",
+          "stored_us": 15019052,
+          "commit_us": 17707942,
+          "latency_us": 2688890,
+          "attempts": [
+            {"worker": 0, "claim_us": 17668431, "ack_us": 17707942, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-14",
+          "stored_us": 16016299,
+          "commit_us": 17758642,
+          "latency_us": 1742343,
+          "attempts": [
+            {"worker": 0, "claim_us": 17718015, "ack_us": 17758642, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-15",
+          "stored_us": 17018926,
+          "commit_us": 17803480,
+          "latency_us": 784554,
+          "attempts": [
+            {"worker": 0, "claim_us": 17767190, "ack_us": 17803480, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-16",
+          "stored_us": 18031753,
+          "commit_us": 18079083,
+          "latency_us": 47330,
+          "attempts": [
+            {"worker": 0, "claim_us": 18043232, "ack_us": 18079083, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-17",
+          "stored_us": 19017166,
+          "commit_us": 23264248,
+          "latency_us": 4247082,
+          "attempts": [
+            {"worker": 0, "claim_us": 23228242, "ack_us": 23264248, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-18",
+          "stored_us": 20018920,
+          "commit_us": 23306276,
+          "latency_us": 3287356,
+          "attempts": [
+            {"worker": 0, "claim_us": 23273577, "ack_us": 23306276, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-19",
+          "stored_us": 21017892,
+          "commit_us": 23347756,
+          "latency_us": 2329864,
+          "attempts": [
+            {"worker": 0, "claim_us": 23315335, "ack_us": 23347756, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-20",
+          "stored_us": 22017721,
+          "commit_us": 23389696,
+          "latency_us": 1371975,
+          "attempts": [
+            {"worker": 0, "claim_us": 23357059, "ack_us": 23389696, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-21",
+          "stored_us": 23018800,
+          "commit_us": 23430219,
+          "latency_us": 411419,
+          "attempts": [
+            {"worker": 0, "claim_us": 23396366, "ack_us": 23430219, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-22",
+          "stored_us": 24017143,
+          "commit_us": 24193496,
+          "latency_us": 176353,
+          "attempts": [
+            {"worker": 0, "claim_us": 24160425, "ack_us": 24193496, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-23",
+          "stored_us": 25017924,
+          "commit_us": 28776479,
+          "latency_us": 3758555,
+          "attempts": [
+            {"worker": 0, "claim_us": 28742474, "ack_us": 28776479, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-24",
+          "stored_us": 26018677,
+          "commit_us": 28817324,
+          "latency_us": 2798647,
+          "attempts": [
+            {"worker": 0, "claim_us": 28785194, "ack_us": 28817324, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-25",
+          "stored_us": 27015984,
+          "commit_us": 28858706,
+          "latency_us": 1842722,
+          "attempts": [
+            {"worker": 0, "claim_us": 28826483, "ack_us": 28858706, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-26",
+          "stored_us": 28019802,
+          "commit_us": 28900358,
+          "latency_us": 880556,
+          "attempts": [
+            {"worker": 0, "claim_us": 28867427, "ack_us": 28900358, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-27",
+          "stored_us": 29126296,
+          "commit_us": 29168720,
+          "latency_us": 42424,
+          "attempts": [
+            {"worker": 0, "claim_us": 29137237, "ack_us": 29168720, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-28",
+          "stored_us": 30017809,
+          "commit_us": 30239971,
+          "latency_us": 222162,
+          "attempts": [
+            {"worker": 0, "claim_us": 30205631, "ack_us": 30239971, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-29",
+          "stored_us": 31018034,
+          "commit_us": 34538898,
+          "latency_us": 3520864,
+          "attempts": [
+            {"worker": 0, "claim_us": 34504701, "ack_us": 34538898, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-30",
+          "stored_us": 32024356,
+          "commit_us": 34584180,
+          "latency_us": 2559824,
+          "attempts": [
+            {"worker": 0, "claim_us": 34549135, "ack_us": 34584180, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-31",
+          "stored_us": 33020979,
+          "commit_us": 34627854,
+          "latency_us": 1606875,
+          "attempts": [
+            {"worker": 0, "claim_us": 34592658, "ack_us": 34627854, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-32",
+          "stored_us": 34019127,
+          "commit_us": 34675451,
+          "latency_us": 656324,
+          "attempts": [
+            {"worker": 0, "claim_us": 34638849, "ack_us": 34675451, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-33",
+          "stored_us": 35018414,
+          "commit_us": 35200320,
+          "latency_us": 181906,
+          "attempts": [
+            {"worker": 0, "claim_us": 35167270, "ack_us": 35200320, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-34",
+          "stored_us": 36019614,
+          "commit_us": 39786558,
+          "latency_us": 3766944,
+          "attempts": [
+            {"worker": 0, "claim_us": 39746674, "ack_us": 39786558, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-35",
+          "stored_us": 37020010,
+          "commit_us": 39834669,
+          "latency_us": 2814659,
+          "attempts": [
+            {"worker": 0, "claim_us": 39797264, "ack_us": 39834669, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-36",
+          "stored_us": 38025962,
+          "commit_us": 39879031,
+          "latency_us": 1853069,
+          "attempts": [
+            {"worker": 0, "claim_us": 39845527, "ack_us": 39879031, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-37",
+          "stored_us": 39016399,
+          "commit_us": 39923594,
+          "latency_us": 907195,
+          "attempts": [
+            {"worker": 0, "claim_us": 39888475, "ack_us": 39923594, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-38",
+          "stored_us": 40021469,
+          "commit_us": 40184209,
+          "latency_us": 162740,
+          "attempts": [
+            {"worker": 0, "claim_us": 40151760, "ack_us": 40184209, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-39",
+          "stored_us": 41017182,
+          "commit_us": 41252691,
+          "latency_us": 235509,
+          "attempts": [
+            {"worker": 0, "claim_us": 41219638, "ack_us": 41252691, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-40",
+          "stored_us": 42019359,
+          "commit_us": 45509444,
+          "latency_us": 3490085,
+          "attempts": [
+            {"worker": 0, "claim_us": 45477573, "ack_us": 45509444, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-41",
+          "stored_us": 43017841,
+          "commit_us": 45556218,
+          "latency_us": 2538377,
+          "attempts": [
+            {"worker": 0, "claim_us": 45519129, "ack_us": 45556218, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-42",
+          "stored_us": 44020585,
+          "commit_us": 45600276,
+          "latency_us": 1579691,
+          "attempts": [
+            {"worker": 0, "claim_us": 45564793, "ack_us": 45600276, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-43",
+          "stored_us": 45019370,
+          "commit_us": 45646420,
+          "latency_us": 627050,
+          "attempts": [
+            {"worker": 0, "claim_us": 45609929, "ack_us": 45646420, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-44",
+          "stored_us": 46017501,
+          "commit_us": 46171166,
+          "latency_us": 153665,
+          "attempts": [
+            {"worker": 0, "claim_us": 46139346, "ack_us": 46171166, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-45",
+          "stored_us": 47017342,
+          "commit_us": 50647854,
+          "latency_us": 3630512,
+          "attempts": [
+            {"worker": 0, "claim_us": 50615643, "ack_us": 50647854, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-46",
+          "stored_us": 48029143,
+          "commit_us": 50692386,
+          "latency_us": 2663243,
+          "attempts": [
+            {"worker": 0, "claim_us": 50657456, "ack_us": 50692386, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-47",
+          "stored_us": 49018863,
+          "commit_us": 50737670,
+          "latency_us": 1718807,
+          "attempts": [
+            {"worker": 0, "claim_us": 50702602, "ack_us": 50737670, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-48",
+          "stored_us": 50018359,
+          "commit_us": 50779588,
+          "latency_us": 761229,
+          "attempts": [
+            {"worker": 0, "claim_us": 50745961, "ack_us": 50779588, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-49",
+          "stored_us": 51019225,
+          "commit_us": 51064763,
+          "latency_us": 45538,
+          "attempts": [
+            {"worker": 0, "claim_us": 51030890, "ack_us": 51064763, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-50",
+          "stored_us": 52017005,
+          "commit_us": 55956793,
+          "latency_us": 3939788,
+          "attempts": [
+            {"worker": 0, "claim_us": 55921071, "ack_us": 55956793, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-51",
+          "stored_us": 53025713,
+          "commit_us": 56003028,
+          "latency_us": 2977315,
+          "attempts": [
+            {"worker": 0, "claim_us": 55966194, "ack_us": 56003028, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-52",
+          "stored_us": 54030021,
+          "commit_us": 56053626,
+          "latency_us": 2023605,
+          "attempts": [
+            {"worker": 0, "claim_us": 56013576, "ack_us": 56053626, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-53",
+          "stored_us": 55018449,
+          "commit_us": 56113364,
+          "latency_us": 1094915,
+          "attempts": [
+            {"worker": 0, "claim_us": 56065648, "ack_us": 56113364, "group_wait_us": 0}
+          ]
+        }
+      ],
+      "retries": [
+        {
+          "wide_busy": 10
+        }
+      ]
+    },
+    {
+      "shape": "distinct",
+      "workers": 2,
+      "summary": {
+        "small_count": 56,
+        "small_done": 56,
+        "over_10s": 0,
+        "max_small_us": 4799345,
+        "wide_done": 12,
+        "wide_source_commit_order": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "first_ten_batches_per_minute": 10.776,
+        "all_wide_batches_per_minute": 10.657,
+        "small_done_by_tenth_wide": 52,
+        "parked": []
+      },
+      "epoch": "2026-12-13T00:42:40.662148Z",
+      "final": [
+        {
+          "status": "done",
+          "rows": 68,
+          "opened": 385792
+        }
+      ],
+      "wide": [
+        {
+          "name": "wide-0",
+          "stored_us": 858498,
+          "commit_us": 5403465,
+          "latency_us": 4544967,
+          "attempts": [
+            {"worker": 0, "claim_us": 1052803, "ack_us": 5403465, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "wide-1",
+          "stored_us": 872182,
+          "commit_us": 10581102,
+          "latency_us": 9708920,
+          "attempts": [
+            {"worker": 1, "claim_us": 1054418, "ack_us": 1501152, "group_wait_us": 0, "status": "pending", "due_us": 2214034, "charged": 0},
+            {"worker": 0, "claim_us": 5529877, "ack_us": 5766927, "group_wait_us": 0, "status": "pending", "due_us": 6360488, "charged": 0},
+            {"worker": 1, "claim_us": 6454228, "ack_us": 10581102, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "wide-2",
+          "stored_us": 885545,
+          "commit_us": 15802788,
+          "latency_us": 14917243,
+          "attempts": [
+            {"worker": 0, "claim_us": 10665273, "ack_us": 10955768, "group_wait_us": 0, "status": "pending", "due_us": 11727625, "charged": 0},
+            {"worker": 0, "claim_us": 11734460, "ack_us": 15802788, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "wide-3",
+          "stored_us": 899505,
+          "commit_us": 21299988,
+          "latency_us": 20400483,
+          "attempts": [
+            {"worker": 1, "claim_us": 10883312, "ack_us": 11107347, "group_wait_us": 0, "status": "pending", "due_us": 11860327, "charged": 0},
+            {"worker": 1, "claim_us": 15898575, "ack_us": 16144896, "group_wait_us": 0, "status": "pending", "due_us": 16905275, "charged": 0},
+            {"worker": 0, "claim_us": 16917772, "ack_us": 21299988, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "wide-4",
+          "stored_us": 914431,
+          "commit_us": 27084804,
+          "latency_us": 26170373,
+          "attempts": [
+            {"worker": 0, "claim_us": 21432000, "ack_us": 21737954, "group_wait_us": 0, "status": "pending", "due_us": 23985396, "charged": 0},
+            {"worker": 0, "claim_us": 22523162, "ack_us": 27084804, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "wide-5",
+          "stored_us": 927643,
+          "commit_us": 32809917,
+          "latency_us": 31882274,
+          "attempts": [
+            {"worker": 1, "claim_us": 21661628, "ack_us": 21908892, "group_wait_us": 0, "status": "pending", "due_us": 24209747, "charged": 0},
+            {"worker": 0, "claim_us": 27215340, "ack_us": 27469913, "group_wait_us": 0, "status": "pending", "due_us": 29946088, "charged": 0},
+            {"worker": 0, "claim_us": 28251605, "ack_us": 32809917, "group_wait_us": 2004}
+          ]
+        },
+        {
+          "name": "wide-6",
+          "stored_us": 943135,
+          "commit_us": 38616676,
+          "latency_us": 37673541,
+          "attempts": [
+            {"worker": 1, "claim_us": 32920206, "ack_us": 33219541, "group_wait_us": 0, "status": "pending", "due_us": 35460812, "charged": 0},
+            {"worker": 0, "claim_us": 33798647, "ack_us": 38616676, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "wide-7",
+          "stored_us": 958984,
+          "commit_us": 45561208,
+          "latency_us": 44602224,
+          "attempts": [
+            {"worker": 0, "claim_us": 38771592, "ack_us": 39111353, "group_wait_us": 0, "status": "pending", "due_us": 41672457, "charged": 0},
+            {"worker": 1, "claim_us": 40069611, "ack_us": 45561208, "group_wait_us": 30784}
+          ]
+        },
+        {
+          "name": "wide-8",
+          "stored_us": 980846,
+          "commit_us": 51435700,
+          "latency_us": 50454854,
+          "attempts": [
+            {"worker": 1, "claim_us": 38880071, "ack_us": 39278677, "group_wait_us": 0, "status": "pending", "due_us": 41719590, "charged": 0},
+            {"worker": 1, "claim_us": 45739214, "ack_us": 46009495, "group_wait_us": 0, "status": "pending", "due_us": 48313689, "charged": 0},
+            {"worker": 1, "claim_us": 46800798, "ack_us": 51435700, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "wide-9",
+          "stored_us": 996586,
+          "commit_us": 56732666,
+          "latency_us": 55736080,
+          "attempts": [
+            {"worker": 1, "claim_us": 51571666, "ack_us": 51829455, "group_wait_us": 0, "status": "pending", "due_us": 54336208, "charged": 0},
+            {"worker": 1, "claim_us": 52095286, "ack_us": 56732666, "group_wait_us": 5496}
+          ]
+        },
+        {
+          "name": "wide-10",
+          "stored_us": 1011628,
+          "commit_us": 62969486,
+          "latency_us": 61957858,
+          "attempts": [
+            {"worker": 0, "claim_us": 56838903, "ack_us": 57208714, "group_wait_us": 0, "status": "pending", "due_us": 61519926, "charged": 0},
+            {"worker": 1, "claim_us": 58163608, "ack_us": 62969486, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "wide-11",
+          "stored_us": 1026608,
+          "commit_us": 68613776,
+          "latency_us": 67587168,
+          "attempts": [
+            {"worker": 1, "claim_us": 56949717, "ack_us": 57381614, "group_wait_us": 0, "status": "pending", "due_us": 61529586, "charged": 0},
+            {"worker": 1, "claim_us": 62977843, "ack_us": 63235474, "group_wait_us": 0, "status": "pending", "due_us": 67255190, "charged": 0},
+            {"worker": 0, "claim_us": 64017504, "ack_us": 68613776, "group_wait_us": 0}
+          ]
+        }
+      ],
+      "small": [
+        {
+          "name": "small-0",
+          "stored_us": 1050245,
+          "commit_us": 5438623,
+          "latency_us": 4388378,
+          "attempts": [
+            {"worker": 1, "claim_us": 1633566, "ack_us": 5438623, "group_wait_us": 3758532}
+          ]
+        },
+        {
+          "name": "small-1",
+          "stored_us": 2041212,
+          "commit_us": 5454480,
+          "latency_us": 3413268,
+          "attempts": [
+            {"worker": 0, "claim_us": 5413307, "ack_us": 5454480, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-2",
+          "stored_us": 3038828,
+          "commit_us": 5490994,
+          "latency_us": 2452166,
+          "attempts": [
+            {"worker": 1, "claim_us": 5448904, "ack_us": 5490994, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-3",
+          "stored_us": 4031561,
+          "commit_us": 5520618,
+          "latency_us": 1489057,
+          "attempts": [
+            {"worker": 0, "claim_us": 5466132, "ack_us": 5520618, "group_wait_us": 12837}
+          ]
+        },
+        {
+          "name": "small-4",
+          "stored_us": 5030942,
+          "commit_us": 5627480,
+          "latency_us": 596538,
+          "attempts": [
+            {"worker": 1, "claim_us": 5501372, "ack_us": 5627480, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-5",
+          "stored_us": 6028924,
+          "commit_us": 6192338,
+          "latency_us": 163414,
+          "attempts": [
+            {"worker": 1, "claim_us": 6157587, "ack_us": 6192338, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-6",
+          "stored_us": 7029558,
+          "commit_us": 10610256,
+          "latency_us": 3580698,
+          "attempts": [
+            {"worker": 0, "claim_us": 7063721, "ack_us": 10610256, "group_wait_us": 3507441}
+          ]
+        },
+        {
+          "name": "small-7",
+          "stored_us": 8031882,
+          "commit_us": 10636451,
+          "latency_us": 2604569,
+          "attempts": [
+            {"worker": 1, "claim_us": 10591064, "ack_us": 10636451, "group_wait_us": 9310}
+          ]
+        },
+        {
+          "name": "small-8",
+          "stored_us": 9032582,
+          "commit_us": 10658413,
+          "latency_us": 1625831,
+          "attempts": [
+            {"worker": 0, "claim_us": 10620490, "ack_us": 10658413, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-9",
+          "stored_us": 10033306,
+          "commit_us": 10760388,
+          "latency_us": 727082,
+          "attempts": [
+            {"worker": 1, "claim_us": 10645929, "ack_us": 10760388, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-10",
+          "stored_us": 11106961,
+          "commit_us": 11151441,
+          "latency_us": 44480,
+          "attempts": [
+            {"worker": 1, "claim_us": 11117390, "ack_us": 11151441, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-11",
+          "stored_us": 12029837,
+          "commit_us": 15835954,
+          "latency_us": 3806117,
+          "attempts": [
+            {"worker": 1, "claim_us": 12201151, "ack_us": 15835954, "group_wait_us": 3592243}
+          ]
+        },
+        {
+          "name": "small-12",
+          "stored_us": 13038924,
+          "commit_us": 15859983,
+          "latency_us": 2821059,
+          "attempts": [
+            {"worker": 0, "claim_us": 15815990, "ack_us": 15859983, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-13",
+          "stored_us": 14035147,
+          "commit_us": 15889613,
+          "latency_us": 1854466,
+          "attempts": [
+            {"worker": 1, "claim_us": 15847978, "ack_us": 15889613, "group_wait_us": 483}
+          ]
+        },
+        {
+          "name": "small-14",
+          "stored_us": 15032187,
+          "commit_us": 16013177,
+          "latency_us": 980990,
+          "attempts": [
+            {"worker": 0, "claim_us": 15870802, "ack_us": 16013177, "group_wait_us": 6263}
+          ]
+        },
+        {
+          "name": "small-15",
+          "stored_us": 16143650,
+          "commit_us": 16194191,
+          "latency_us": 50541,
+          "attempts": [
+            {"worker": 1, "claim_us": 16155844, "ack_us": 16194191, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-16",
+          "stored_us": 17155248,
+          "commit_us": 21954593,
+          "latency_us": 4799345,
+          "attempts": [
+            {"worker": 1, "claim_us": 17263680, "ack_us": 21308966, "group_wait_us": 0, "aborted_lock_call_us": 4026435, "status": "pending", "due_us": 23617288, "charged": 0},
+            {"worker": 1, "claim_us": 21915945, "ack_us": 21954593, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-17",
+          "stored_us": 18057770,
+          "commit_us": 21356946,
+          "latency_us": 3299176,
+          "attempts": [
+            {"worker": 0, "claim_us": 21313994, "ack_us": 21356946, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-18",
+          "stored_us": 19029953,
+          "commit_us": 21393323,
+          "latency_us": 2363370,
+          "attempts": [
+            {"worker": 1, "claim_us": 21325349, "ack_us": 21393323, "group_wait_us": 19829}
+          ]
+        },
+        {
+          "name": "small-19",
+          "stored_us": 20030753,
+          "commit_us": 21424593,
+          "latency_us": 1393840,
+          "attempts": [
+            {"worker": 0, "claim_us": 21367183, "ack_us": 21424593, "group_wait_us": 14422}
+          ]
+        },
+        {
+          "name": "small-20",
+          "stored_us": 21032867,
+          "commit_us": 21532485,
+          "latency_us": 499618,
+          "attempts": [
+            {"worker": 1, "claim_us": 21407465, "ack_us": 21532485, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-21",
+          "stored_us": 22029827,
+          "commit_us": 22260391,
+          "latency_us": 230564,
+          "attempts": [
+            {"worker": 1, "claim_us": 22223833, "ack_us": 22260391, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-22",
+          "stored_us": 23068248,
+          "commit_us": 27117970,
+          "latency_us": 4049722,
+          "attempts": [
+            {"worker": 1, "claim_us": 23092964, "ack_us": 27117970, "group_wait_us": 3974722}
+          ]
+        },
+        {
+          "name": "small-23",
+          "stored_us": 24036168,
+          "commit_us": 27151120,
+          "latency_us": 3114952,
+          "attempts": [
+            {"worker": 0, "claim_us": 27096800, "ack_us": 27151120, "group_wait_us": 7723}
+          ]
+        },
+        {
+          "name": "small-24",
+          "stored_us": 25034646,
+          "commit_us": 27183510,
+          "latency_us": 2148864,
+          "attempts": [
+            {"worker": 1, "claim_us": 27131998, "ack_us": 27183510, "group_wait_us": 5029}
+          ]
+        },
+        {
+          "name": "small-25",
+          "stored_us": 26036453,
+          "commit_us": 27207525,
+          "latency_us": 1171072,
+          "attempts": [
+            {"worker": 0, "claim_us": 27161870, "ack_us": 27207525, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-26",
+          "stored_us": 27033967,
+          "commit_us": 27334873,
+          "latency_us": 300906,
+          "attempts": [
+            {"worker": 1, "claim_us": 27196421, "ack_us": 27334873, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-27",
+          "stored_us": 28030013,
+          "commit_us": 28481086,
+          "latency_us": 451073,
+          "attempts": [
+            {"worker": 1, "claim_us": 28242288, "ack_us": 28481086, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-28",
+          "stored_us": 29032645,
+          "commit_us": 32849771,
+          "latency_us": 3817126,
+          "attempts": [
+            {"worker": 1, "claim_us": 29283940, "ack_us": 32849771, "group_wait_us": 3487142}
+          ]
+        },
+        {
+          "name": "small-29",
+          "stored_us": 30043038,
+          "commit_us": 32883187,
+          "latency_us": 2840149,
+          "attempts": [
+            {"worker": 0, "claim_us": 32824225, "ack_us": 32883187, "group_wait_us": 9839}
+          ]
+        },
+        {
+          "name": "small-30",
+          "stored_us": 31032972,
+          "commit_us": 32912067,
+          "latency_us": 1879095,
+          "attempts": [
+            {"worker": 1, "claim_us": 32863161, "ack_us": 32912067, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-31",
+          "stored_us": 32030896,
+          "commit_us": 33216977,
+          "latency_us": 1186081,
+          "attempts": [
+            {"worker": 0, "claim_us": 32896427, "ack_us": 33216977, "group_wait_us": 3962}
+          ]
+        },
+        {
+          "name": "small-32",
+          "stored_us": 33040815,
+          "commit_us": 33269163,
+          "latency_us": 228348,
+          "attempts": [
+            {"worker": 0, "claim_us": 33226709, "ack_us": 33269163, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-33",
+          "stored_us": 34065984,
+          "commit_us": 38663469,
+          "latency_us": 4597485,
+          "attempts": [
+            {"worker": 1, "claim_us": 34331621, "ack_us": 38663469, "group_wait_us": 4271313}
+          ]
+        },
+        {
+          "name": "small-34",
+          "stored_us": 35100201,
+          "commit_us": 38701067,
+          "latency_us": 3600866,
+          "attempts": [
+            {"worker": 0, "claim_us": 38636762, "ack_us": 38701067, "group_wait_us": 9597}
+          ]
+        },
+        {
+          "name": "small-35",
+          "stored_us": 36040810,
+          "commit_us": 38726909,
+          "latency_us": 2686099,
+          "attempts": [
+            {"worker": 1, "claim_us": 38676989, "ack_us": 38726909, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-36",
+          "stored_us": 37032010,
+          "commit_us": 38762673,
+          "latency_us": 1730663,
+          "attempts": [
+            {"worker": 0, "claim_us": 38717279, "ack_us": 38762673, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-37",
+          "stored_us": 38031503,
+          "commit_us": 38871378,
+          "latency_us": 839875,
+          "attempts": [
+            {"worker": 1, "claim_us": 38737943, "ack_us": 38871378, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-38",
+          "stored_us": 39110033,
+          "commit_us": 39315013,
+          "latency_us": 204980,
+          "attempts": [
+            {"worker": 0, "claim_us": 39271738, "ack_us": 39315013, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-39",
+          "stored_us": 40032698,
+          "commit_us": 40374449,
+          "latency_us": 341751,
+          "attempts": [
+            {"worker": 0, "claim_us": 40181735, "ack_us": 40374449, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-40",
+          "stored_us": 41054042,
+          "commit_us": 45610305,
+          "latency_us": 4556263,
+          "attempts": [
+            {"worker": 0, "claim_us": 41182743, "ack_us": 45610305, "group_wait_us": 4348958}
+          ]
+        },
+        {
+          "name": "small-41",
+          "stored_us": 42059596,
+          "commit_us": 45638745,
+          "latency_us": 3579149,
+          "attempts": [
+            {"worker": 1, "claim_us": 45576030, "ack_us": 45638745, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-42",
+          "stored_us": 43035433,
+          "commit_us": 45684704,
+          "latency_us": 2649271,
+          "attempts": [
+            {"worker": 0, "claim_us": 45627556, "ack_us": 45684704, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-43",
+          "stored_us": 44031699,
+          "commit_us": 45727901,
+          "latency_us": 1696202,
+          "attempts": [
+            {"worker": 1, "claim_us": 45654264, "ack_us": 45727901, "group_wait_us": 10794}
+          ]
+        },
+        {
+          "name": "small-44",
+          "stored_us": 45033938,
+          "commit_us": 45875758,
+          "latency_us": 841820,
+          "attempts": [
+            {"worker": 0, "claim_us": 45698568, "ack_us": 45875758, "group_wait_us": 10161}
+          ]
+        },
+        {
+          "name": "small-45",
+          "stored_us": 46030514,
+          "commit_us": 46314161,
+          "latency_us": 283647,
+          "attempts": [
+            {"worker": 0, "claim_us": 46266836, "ack_us": 46314161, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-46",
+          "stored_us": 47065309,
+          "commit_us": 51468223,
+          "latency_us": 4402914,
+          "attempts": [
+            {"worker": 0, "claim_us": 47169321, "ack_us": 51468223, "group_wait_us": 4253054}
+          ]
+        },
+        {
+          "name": "small-47",
+          "stored_us": 48106435,
+          "commit_us": 51491198,
+          "latency_us": 3384763,
+          "attempts": [
+            {"worker": 1, "claim_us": 51446500, "ack_us": 51491198, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-48",
+          "stored_us": 49033828,
+          "commit_us": 51527348,
+          "latency_us": 2493520,
+          "attempts": [
+            {"worker": 0, "claim_us": 51481866, "ack_us": 51527348, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-49",
+          "stored_us": 50030494,
+          "commit_us": 51562968,
+          "latency_us": 1532474,
+          "attempts": [
+            {"worker": 1, "claim_us": 51503562, "ack_us": 51562968, "group_wait_us": 10809}
+          ]
+        },
+        {
+          "name": "small-50",
+          "stored_us": 51032648,
+          "commit_us": 51697847,
+          "latency_us": 665199,
+          "attempts": [
+            {"worker": 0, "claim_us": 51539327, "ack_us": 51697847, "group_wait_us": 9042}
+          ]
+        },
+        {
+          "name": "small-51",
+          "stored_us": 52031709,
+          "commit_us": 52363139,
+          "latency_us": 331430,
+          "attempts": [
+            {"worker": 0, "claim_us": 52092071, "ack_us": 52363139, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-52",
+          "stored_us": 53031292,
+          "commit_us": 56769453,
+          "latency_us": 3738161,
+          "attempts": [
+            {"worker": 0, "claim_us": 53177341, "ack_us": 56769453, "group_wait_us": 3529065}
+          ]
+        },
+        {
+          "name": "small-53",
+          "stored_us": 54036483,
+          "commit_us": 56794364,
+          "latency_us": 2757881,
+          "attempts": [
+            {"worker": 1, "claim_us": 56745012, "ack_us": 56794364, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-54",
+          "stored_us": 55034662,
+          "commit_us": 56828806,
+          "latency_us": 1794144,
+          "attempts": [
+            {"worker": 0, "claim_us": 56782919, "ack_us": 56828806, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-55",
+          "stored_us": 56034954,
+          "commit_us": 56937884,
+          "latency_us": 902930,
+          "attempts": [
+            {"worker": 1, "claim_us": 56806120, "ack_us": 56937884, "group_wait_us": 0}
+          ]
+        }
+      ],
+      "retries": [
+        {
+          "wide_busy": 6
+        },
+        {
+          "wide_busy": 10,
+          "lock_timeout": 1
+        }
+      ]
+    },
+    {
+      "shape": "competing",
+      "workers": 1,
+      "summary": {
+        "small_count": 61,
+        "small_done": 61,
+        "over_10s": 0,
+        "max_small_us": 4967794,
+        "wide_done": 11,
+        "wide_source_commit_order": [
+          0,
+          1,
+          1,
+          0,
+          1,
+          1,
+          1,
+          0,
+          0,
+          0,
+          0
+        ],
+        "first_ten_batches_per_minute": 10.001,
+        "all_wide_batches_per_minute": 10.012,
+        "small_done_by_tenth_wide": 56,
+        "parked": []
+      },
+      "epoch": "2026-12-13T00:43:52.701652Z",
+      "final": [
+        {
+          "status": "done",
+          "rows": 72,
+          "opened": 353952
+        }
+      ],
+      "wide": [
+        {
+          "name": "wide-0",
+          "stored_us": 1232944,
+          "commit_us": 5898441,
+          "latency_us": 4665497,
+          "attempts": [
+            {"worker": 0, "claim_us": 1440904, "ack_us": 5898441, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "wide-1",
+          "stored_us": 1249313,
+          "commit_us": 11918304,
+          "latency_us": 10668991,
+          "attempts": [
+            {"worker": 0, "claim_us": 6152077, "ack_us": 6394929, "group_wait_us": 0, "status": "pending", "due_us": 7173970, "charged": 0},
+            {"worker": 0, "claim_us": 7307958, "ack_us": 11918304, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "wide-2",
+          "stored_us": 1264716,
+          "commit_us": 24217003,
+          "latency_us": 22952287,
+          "attempts": [
+            {"worker": 0, "claim_us": 6406401, "ack_us": 6645327, "group_wait_us": 0, "status": "pending", "due_us": 7374693, "charged": 0},
+            {"worker": 0, "claim_us": 12386602, "ack_us": 12619043, "group_wait_us": 0, "status": "pending", "due_us": 13407471, "charged": 0},
+            {"worker": 0, "claim_us": 19156082, "ack_us": 24217003, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "wide-3",
+          "stored_us": 1281326,
+          "commit_us": 18305519,
+          "latency_us": 17024193,
+          "attempts": [
+            {"worker": 0, "claim_us": 12148961, "ack_us": 12378731, "group_wait_us": 0, "status": "pending", "due_us": 13331686, "charged": 0},
+            {"worker": 0, "claim_us": 13443569, "ack_us": 18305519, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "wide-4",
+          "stored_us": 1300864,
+          "commit_us": 49140477,
+          "latency_us": 47839613,
+          "attempts": [
+            {"worker": 0, "claim_us": 24554841, "ack_us": 24796660, "group_wait_us": 0, "status": "pending", "due_us": 27459337, "charged": 0},
+            {"worker": 0, "claim_us": 31383712, "ack_us": 31639565, "group_wait_us": 0, "status": "pending", "due_us": 33944566, "charged": 0},
+            {"worker": 0, "claim_us": 37610671, "ack_us": 37859669, "group_wait_us": 0, "status": "pending", "due_us": 40362836, "charged": 0},
+            {"worker": 0, "claim_us": 42925952, "ack_us": 43215165, "group_wait_us": 0, "status": "pending", "due_us": 45645123, "charged": 0},
+            {"worker": 0, "claim_us": 44056082, "ack_us": 49140477, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "wide-5",
+          "stored_us": 1332262,
+          "commit_us": 30838226,
+          "latency_us": 29505964,
+          "attempts": [
+            {"worker": 0, "claim_us": 18739243, "ack_us": 19144948, "group_wait_us": 0, "status": "pending", "due_us": 21719720, "charged": 0},
+            {"worker": 0, "claim_us": 24803716, "ack_us": 25042629, "group_wait_us": 0, "status": "pending", "due_us": 27259782, "charged": 0},
+            {"worker": 0, "claim_us": 25616272, "ack_us": 30838226, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "wide-6",
+          "stored_us": 1350844,
+          "commit_us": 55308955,
+          "latency_us": 53958111,
+          "attempts": [
+            {"worker": 0, "claim_us": 49396456, "ack_us": 49635184, "group_wait_us": 0, "status": "pending", "due_us": 53692194, "charged": 0},
+            {"worker": 0, "claim_us": 50476256, "ack_us": 55308955, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "wide-7",
+          "stored_us": 1365621,
+          "commit_us": 37068310,
+          "latency_us": 35702689,
+          "attempts": [
+            {"worker": 0, "claim_us": 31140742, "ack_us": 31374929, "group_wait_us": 0, "status": "pending", "due_us": 33640135, "charged": 0},
+            {"worker": 0, "claim_us": 31963693, "ack_us": 37068310, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "wide-8",
+          "stored_us": 1380794,
+          "commit_us": 61434235,
+          "latency_us": 60053441,
+          "attempts": [
+            {"worker": 0, "claim_us": 55614180, "ack_us": 55881431, "group_wait_us": 0, "status": "pending", "due_us": 60164651, "charged": 0},
+            {"worker": 0, "claim_us": 56961296, "ack_us": 61434235, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "wide-9",
+          "stored_us": 1396715,
+          "commit_us": 42662732,
+          "latency_us": 41266017,
+          "attempts": [
+            {"worker": 0, "claim_us": 37308577, "ack_us": 37551066, "group_wait_us": 0, "status": "pending", "due_us": 39800644, "charged": 0},
+            {"worker": 0, "claim_us": 38126097, "ack_us": 42662732, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "wide-10",
+          "stored_us": 1427723,
+          "commit_us": 67363191,
+          "latency_us": 65935468,
+          "attempts": [
+            {"worker": 0, "claim_us": 61724664, "ack_us": 62004543, "group_wait_us": 0, "status": "pending", "due_us": 65943974, "charged": 0},
+            {"worker": 0, "claim_us": 62535031, "ack_us": 67363191, "group_wait_us": 0}
+          ]
+        }
+      ],
+      "small": [
+        {
+          "name": "small-0",
+          "stored_us": 1433511,
+          "commit_us": 5946255,
+          "latency_us": 4512744,
+          "attempts": [
+            {"worker": 0, "claim_us": 5908794, "ack_us": 5946255, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-1",
+          "stored_us": 2443738,
+          "commit_us": 5997262,
+          "latency_us": 3553524,
+          "attempts": [
+            {"worker": 0, "claim_us": 5955830, "ack_us": 5997262, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-2",
+          "stored_us": 3433406,
+          "commit_us": 6044359,
+          "latency_us": 2610953,
+          "attempts": [
+            {"worker": 0, "claim_us": 6006964, "ack_us": 6044359, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-3",
+          "stored_us": 4431890,
+          "commit_us": 6092829,
+          "latency_us": 1660939,
+          "attempts": [
+            {"worker": 0, "claim_us": 6055090, "ack_us": 6092829, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-4",
+          "stored_us": 5432840,
+          "commit_us": 6141183,
+          "latency_us": 708343,
+          "attempts": [
+            {"worker": 0, "claim_us": 6103691, "ack_us": 6141183, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-5",
+          "stored_us": 6486996,
+          "commit_us": 6695165,
+          "latency_us": 208169,
+          "attempts": [
+            {"worker": 0, "claim_us": 6655728, "ack_us": 6695165, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-6",
+          "stored_us": 7556090,
+          "commit_us": 11965919,
+          "latency_us": 4409829,
+          "attempts": [
+            {"worker": 0, "claim_us": 11931776, "ack_us": 11965919, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-7",
+          "stored_us": 8555200,
+          "commit_us": 12010093,
+          "latency_us": 3454893,
+          "attempts": [
+            {"worker": 0, "claim_us": 11975755, "ack_us": 12010093, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-8",
+          "stored_us": 9432535,
+          "commit_us": 12054198,
+          "latency_us": 2621663,
+          "attempts": [
+            {"worker": 0, "claim_us": 12019039, "ack_us": 12054198, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-9",
+          "stored_us": 10443590,
+          "commit_us": 12097759,
+          "latency_us": 1654169,
+          "attempts": [
+            {"worker": 0, "claim_us": 12063525, "ack_us": 12097759, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-10",
+          "stored_us": 11434481,
+          "commit_us": 12142744,
+          "latency_us": 708263,
+          "attempts": [
+            {"worker": 0, "claim_us": 12107242, "ack_us": 12142744, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-11",
+          "stored_us": 12458362,
+          "commit_us": 12661635,
+          "latency_us": 203273,
+          "attempts": [
+            {"worker": 0, "claim_us": 12629112, "ack_us": 12661635, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-12",
+          "stored_us": 13432517,
+          "commit_us": 18400311,
+          "latency_us": 4967794,
+          "attempts": [
+            {"worker": 0, "claim_us": 18321194, "ack_us": 18400311, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-13",
+          "stored_us": 14455246,
+          "commit_us": 18465113,
+          "latency_us": 4009867,
+          "attempts": [
+            {"worker": 0, "claim_us": 18414310, "ack_us": 18465113, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-14",
+          "stored_us": 15430808,
+          "commit_us": 18540301,
+          "latency_us": 3109493,
+          "attempts": [
+            {"worker": 0, "claim_us": 18479115, "ack_us": 18540301, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-15",
+          "stored_us": 16434565,
+          "commit_us": 18606530,
+          "latency_us": 2171965,
+          "attempts": [
+            {"worker": 0, "claim_us": 18555106, "ack_us": 18606530, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-16",
+          "stored_us": 17432905,
+          "commit_us": 18668601,
+          "latency_us": 1235696,
+          "attempts": [
+            {"worker": 0, "claim_us": 18621163, "ack_us": 18668601, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-17",
+          "stored_us": 18434591,
+          "commit_us": 18729053,
+          "latency_us": 294462,
+          "attempts": [
+            {"worker": 0, "claim_us": 18677713, "ack_us": 18729053, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-18",
+          "stored_us": 19503048,
+          "commit_us": 24270845,
+          "latency_us": 4767797,
+          "attempts": [
+            {"worker": 0, "claim_us": 24228658, "ack_us": 24270845, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-19",
+          "stored_us": 20435223,
+          "commit_us": 24326462,
+          "latency_us": 3891239,
+          "attempts": [
+            {"worker": 0, "claim_us": 24283819, "ack_us": 24326462, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-20",
+          "stored_us": 21442123,
+          "commit_us": 24380735,
+          "latency_us": 2938612,
+          "attempts": [
+            {"worker": 0, "claim_us": 24338527, "ack_us": 24380735, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-21",
+          "stored_us": 22436012,
+          "commit_us": 24431898,
+          "latency_us": 1995886,
+          "attempts": [
+            {"worker": 0, "claim_us": 24392142, "ack_us": 24431898, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-22",
+          "stored_us": 23435342,
+          "commit_us": 24486830,
+          "latency_us": 1051488,
+          "attempts": [
+            {"worker": 0, "claim_us": 24443225, "ack_us": 24486830, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-23",
+          "stored_us": 24433502,
+          "commit_us": 24546662,
+          "latency_us": 113160,
+          "attempts": [
+            {"worker": 0, "claim_us": 24500685, "ack_us": 24546662, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-24",
+          "stored_us": 25432933,
+          "commit_us": 25611089,
+          "latency_us": 178156,
+          "attempts": [
+            {"worker": 0, "claim_us": 25567807, "ack_us": 25611089, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-25",
+          "stored_us": 26431848,
+          "commit_us": 30902580,
+          "latency_us": 4470732,
+          "attempts": [
+            {"worker": 0, "claim_us": 30852639, "ack_us": 30902580, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-26",
+          "stored_us": 27436829,
+          "commit_us": 30961256,
+          "latency_us": 3524427,
+          "attempts": [
+            {"worker": 0, "claim_us": 30914829, "ack_us": 30961256, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-27",
+          "stored_us": 28435222,
+          "commit_us": 31024418,
+          "latency_us": 2589196,
+          "attempts": [
+            {"worker": 0, "claim_us": 30973656, "ack_us": 31024418, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-28",
+          "stored_us": 29432705,
+          "commit_us": 31083215,
+          "latency_us": 1650510,
+          "attempts": [
+            {"worker": 0, "claim_us": 31038917, "ack_us": 31083215, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-29",
+          "stored_us": 30435720,
+          "commit_us": 31132932,
+          "latency_us": 697212,
+          "attempts": [
+            {"worker": 0, "claim_us": 31093339, "ack_us": 31132932, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-30",
+          "stored_us": 31475375,
+          "commit_us": 31695756,
+          "latency_us": 220381,
+          "attempts": [
+            {"worker": 0, "claim_us": 31649709, "ack_us": 31695756, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-31",
+          "stored_us": 32431991,
+          "commit_us": 37117164,
+          "latency_us": 4685173,
+          "attempts": [
+            {"worker": 0, "claim_us": 37078975, "ack_us": 37117164, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-32",
+          "stored_us": 33432124,
+          "commit_us": 37164199,
+          "latency_us": 3732075,
+          "attempts": [
+            {"worker": 0, "claim_us": 37127622, "ack_us": 37164199, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-33",
+          "stored_us": 34432275,
+          "commit_us": 37206724,
+          "latency_us": 2774449,
+          "attempts": [
+            {"worker": 0, "claim_us": 37172903, "ack_us": 37206724, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-34",
+          "stored_us": 35434967,
+          "commit_us": 37252569,
+          "latency_us": 1817602,
+          "attempts": [
+            {"worker": 0, "claim_us": 37216988, "ack_us": 37252569, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-35",
+          "stored_us": 36433667,
+          "commit_us": 37300982,
+          "latency_us": 867315,
+          "attempts": [
+            {"worker": 0, "claim_us": 37263145, "ack_us": 37300982, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-36",
+          "stored_us": 37549559,
+          "commit_us": 37603316,
+          "latency_us": 53757,
+          "attempts": [
+            {"worker": 0, "claim_us": 37563091, "ack_us": 37603316, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-37",
+          "stored_us": 38433416,
+          "commit_us": 42710822,
+          "latency_us": 4277406,
+          "attempts": [
+            {"worker": 0, "claim_us": 42673266, "ack_us": 42710822, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-38",
+          "stored_us": 39447787,
+          "commit_us": 42757206,
+          "latency_us": 3309419,
+          "attempts": [
+            {"worker": 0, "claim_us": 42721113, "ack_us": 42757206, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-39",
+          "stored_us": 40431949,
+          "commit_us": 42809653,
+          "latency_us": 2377704,
+          "attempts": [
+            {"worker": 0, "claim_us": 42769452, "ack_us": 42809653, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-40",
+          "stored_us": 41435104,
+          "commit_us": 42862957,
+          "latency_us": 1427853,
+          "attempts": [
+            {"worker": 0, "claim_us": 42822915, "ack_us": 42862957, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-41",
+          "stored_us": 42433151,
+          "commit_us": 42917222,
+          "latency_us": 484071,
+          "attempts": [
+            {"worker": 0, "claim_us": 42874251, "ack_us": 42917222, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-42",
+          "stored_us": 43432521,
+          "commit_us": 43530273,
+          "latency_us": 97752,
+          "attempts": [
+            {"worker": 0, "claim_us": 43485429, "ack_us": 43530273, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-43",
+          "stored_us": 44433934,
+          "commit_us": 49191237,
+          "latency_us": 4757303,
+          "attempts": [
+            {"worker": 0, "claim_us": 49150959, "ack_us": 49191237, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-44",
+          "stored_us": 45448184,
+          "commit_us": 49241033,
+          "latency_us": 3792849,
+          "attempts": [
+            {"worker": 0, "claim_us": 49201090, "ack_us": 49241033, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-45",
+          "stored_us": 46431846,
+          "commit_us": 49289434,
+          "latency_us": 2857588,
+          "attempts": [
+            {"worker": 0, "claim_us": 49251185, "ack_us": 49289434, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-46",
+          "stored_us": 47437278,
+          "commit_us": 49339369,
+          "latency_us": 1902091,
+          "attempts": [
+            {"worker": 0, "claim_us": 49299835, "ack_us": 49339369, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-47",
+          "stored_us": 48431804,
+          "commit_us": 49387531,
+          "latency_us": 955727,
+          "attempts": [
+            {"worker": 0, "claim_us": 49349692, "ack_us": 49387531, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-48",
+          "stored_us": 49482580,
+          "commit_us": 49685024,
+          "latency_us": 202444,
+          "attempts": [
+            {"worker": 0, "claim_us": 49645986, "ack_us": 49685024, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-49",
+          "stored_us": 50434370,
+          "commit_us": 55360984,
+          "latency_us": 4926614,
+          "attempts": [
+            {"worker": 0, "claim_us": 55321410, "ack_us": 55360984, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-50",
+          "stored_us": 51431968,
+          "commit_us": 55410043,
+          "latency_us": 3978075,
+          "attempts": [
+            {"worker": 0, "claim_us": 55371792, "ack_us": 55410043, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-51",
+          "stored_us": 52433428,
+          "commit_us": 55467943,
+          "latency_us": 3034515,
+          "attempts": [
+            {"worker": 0, "claim_us": 55421791, "ack_us": 55467943, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-52",
+          "stored_us": 53446226,
+          "commit_us": 55515144,
+          "latency_us": 2068918,
+          "attempts": [
+            {"worker": 0, "claim_us": 55478485, "ack_us": 55515144, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-53",
+          "stored_us": 54433267,
+          "commit_us": 55562138,
+          "latency_us": 1128871,
+          "attempts": [
+            {"worker": 0, "claim_us": 55524744, "ack_us": 55562138, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-54",
+          "stored_us": 55431657,
+          "commit_us": 55605720,
+          "latency_us": 174063,
+          "attempts": [
+            {"worker": 0, "claim_us": 55568055, "ack_us": 55605720, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-55",
+          "stored_us": 56431983,
+          "commit_us": 56699735,
+          "latency_us": 267752,
+          "attempts": [
+            {"worker": 0, "claim_us": 56665152, "ack_us": 56699735, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-56",
+          "stored_us": 57431111,
+          "commit_us": 61490750,
+          "latency_us": 4059639,
+          "attempts": [
+            {"worker": 0, "claim_us": 61447338, "ack_us": 61490750, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-57",
+          "stored_us": 58443663,
+          "commit_us": 61547357,
+          "latency_us": 3103694,
+          "attempts": [
+            {"worker": 0, "claim_us": 61502216, "ack_us": 61547357, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-58",
+          "stored_us": 59444662,
+          "commit_us": 61604983,
+          "latency_us": 2160321,
+          "attempts": [
+            {"worker": 0, "claim_us": 61560322, "ack_us": 61604983, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-59",
+          "stored_us": 60436568,
+          "commit_us": 61661770,
+          "latency_us": 1225202,
+          "attempts": [
+            {"worker": 0, "claim_us": 61618124, "ack_us": 61661770, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-60",
+          "stored_us": 61435811,
+          "commit_us": 61716292,
+          "latency_us": 280481,
+          "attempts": [
+            {"worker": 0, "claim_us": 61674160, "ack_us": 61716292, "group_wait_us": 0}
+          ]
+        }
+      ],
+      "retries": [
+        {
+          "wide_busy": 15
+        }
+      ]
+    },
+    {
+      "shape": "grouped",
+      "workers": 1,
+      "summary": {
+        "small_count": 34,
+        "small_done": 34,
+        "over_10s": 0,
+        "max_small_us": 2357127,
+        "wide_done": 11,
+        "wide_source_commit_order": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "first_ten_batches_per_minute": 17.998,
+        "all_wide_batches_per_minute": 18.057,
+        "small_done_by_tenth_wide": 31,
+        "parked": []
+      },
+      "epoch": "2026-12-13T00:45:03.492031Z",
+      "final": [
+        {
+          "status": "done",
+          "rows": 45,
+          "opened": 5664
+        }
+      ],
+      "wide": [
+        {
+          "name": "wide-0",
+          "stored_us": 1289732,
+          "commit_us": 3759663,
+          "latency_us": 2469931,
+          "attempts": [
+            {"worker": 0, "claim_us": 1485141, "ack_us": 3759663, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "wide-1",
+          "stored_us": 1308565,
+          "commit_us": 6990596,
+          "latency_us": 5682031,
+          "attempts": [
+            {"worker": 0, "claim_us": 3933953, "ack_us": 4084414, "group_wait_us": 0, "status": "pending", "due_us": 4647891, "charged": 0},
+            {"worker": 0, "claim_us": 4775122, "ack_us": 6990596, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "wide-2",
+          "stored_us": 1324597,
+          "commit_us": 10849162,
+          "latency_us": 9524565,
+          "attempts": [
+            {"worker": 0, "claim_us": 7085692, "ack_us": 7218819, "group_wait_us": 0, "status": "pending", "due_us": 7731465, "charged": 0},
+            {"worker": 0, "claim_us": 7788577, "ack_us": 7932290, "group_wait_us": 0, "status": "pending", "due_us": 8752268, "charged": 0},
+            {"worker": 0, "claim_us": 8759549, "ack_us": 10849162, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "wide-3",
+          "stored_us": 1342339,
+          "commit_us": 14463706,
+          "latency_us": 13121367,
+          "attempts": [
+            {"worker": 0, "claim_us": 10947142, "ack_us": 11072649, "group_wait_us": 0, "status": "pending", "due_us": 11946299, "charged": 0},
+            {"worker": 0, "claim_us": 12159029, "ack_us": 14463706, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "wide-4",
+          "stored_us": 1357439,
+          "commit_us": 17798391,
+          "latency_us": 16440952,
+          "attempts": [
+            {"worker": 0, "claim_us": 14595308, "ack_us": 14721145, "group_wait_us": 0, "status": "pending", "due_us": 17294743, "charged": 0},
+            {"worker": 0, "claim_us": 15795065, "ack_us": 17798391, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "wide-5",
+          "stored_us": 1373284,
+          "commit_us": 21063559,
+          "latency_us": 19690275,
+          "attempts": [
+            {"worker": 0, "claim_us": 17894996, "ack_us": 18022647, "group_wait_us": 0, "status": "pending", "due_us": 20721550, "charged": 0},
+            {"worker": 0, "claim_us": 19096516, "ack_us": 21063559, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "wide-6",
+          "stored_us": 1399423,
+          "commit_us": 24192906,
+          "latency_us": 22793483,
+          "attempts": [
+            {"worker": 0, "claim_us": 21151919, "ack_us": 21280128, "group_wait_us": 0, "status": "pending", "due_us": 23615823, "charged": 0},
+            {"worker": 0, "claim_us": 22101384, "ack_us": 24192906, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "wide-7",
+          "stored_us": 1416600,
+          "commit_us": 27670802,
+          "latency_us": 26254202,
+          "attempts": [
+            {"worker": 0, "claim_us": 24299312, "ack_us": 24435200, "group_wait_us": 0, "status": "pending", "due_us": 27092834, "charged": 0},
+            {"worker": 0, "claim_us": 25517777, "ack_us": 27670802, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "wide-8",
+          "stored_us": 1433336,
+          "commit_us": 31129142,
+          "latency_us": 29695806,
+          "attempts": [
+            {"worker": 0, "claim_us": 27808606, "ack_us": 27950429, "group_wait_us": 0, "status": "pending", "due_us": 30585522, "charged": 0},
+            {"worker": 0, "claim_us": 29033715, "ack_us": 31129142, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "wide-9",
+          "stored_us": 1448151,
+          "commit_us": 34822369,
+          "latency_us": 33374218,
+          "attempts": [
+            {"worker": 0, "claim_us": 31281334, "ack_us": 31459033, "group_wait_us": 0, "status": "pending", "due_us": 33843402, "charged": 0},
+            {"worker": 0, "claim_us": 32328996, "ack_us": 34822369, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "wide-10",
+          "stored_us": 1469053,
+          "commit_us": 38036601,
+          "latency_us": 36567548,
+          "attempts": [
+            {"worker": 0, "claim_us": 34929347, "ack_us": 35049593, "group_wait_us": 0, "status": "pending", "due_us": 37582149, "charged": 0},
+            {"worker": 0, "claim_us": 36084966, "ack_us": 38036601, "group_wait_us": 0}
+          ]
+        }
+      ],
+      "small": [
+        {
+          "name": "small-0",
+          "stored_us": 1474461,
+          "commit_us": 3820006,
+          "latency_us": 2345545,
+          "attempts": [
+            {"worker": 0, "claim_us": 3771156, "ack_us": 3820006, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-1",
+          "stored_us": 2490793,
+          "commit_us": 3871292,
+          "latency_us": 1380499,
+          "attempts": [
+            {"worker": 0, "claim_us": 3831599, "ack_us": 3871292, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-2",
+          "stored_us": 3474137,
+          "commit_us": 3921944,
+          "latency_us": 447807,
+          "attempts": [
+            {"worker": 0, "claim_us": 3881954, "ack_us": 3921944, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-3",
+          "stored_us": 4473239,
+          "commit_us": 4767936,
+          "latency_us": 294697,
+          "attempts": [
+            {"worker": 0, "claim_us": 4729874, "ack_us": 4767936, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-4",
+          "stored_us": 5473062,
+          "commit_us": 7034255,
+          "latency_us": 1561193,
+          "attempts": [
+            {"worker": 0, "claim_us": 6999328, "ack_us": 7034255, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-5",
+          "stored_us": 6473125,
+          "commit_us": 7079497,
+          "latency_us": 606372,
+          "attempts": [
+            {"worker": 0, "claim_us": 7044415, "ack_us": 7079497, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-6",
+          "stored_us": 7473081,
+          "commit_us": 7524009,
+          "latency_us": 50928,
+          "attempts": [
+            {"worker": 0, "claim_us": 7488139, "ack_us": 7524009, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-7",
+          "stored_us": 8474163,
+          "commit_us": 8754330,
+          "latency_us": 280167,
+          "attempts": [
+            {"worker": 0, "claim_us": 8713617, "ack_us": 8754330, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-8",
+          "stored_us": 9477377,
+          "commit_us": 10893285,
+          "latency_us": 1415908,
+          "attempts": [
+            {"worker": 0, "claim_us": 10859540, "ack_us": 10893285, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-9",
+          "stored_us": 10472255,
+          "commit_us": 10940664,
+          "latency_us": 468409,
+          "attempts": [
+            {"worker": 0, "claim_us": 10904730, "ack_us": 10940664, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-10",
+          "stored_us": 11474087,
+          "commit_us": 11637561,
+          "latency_us": 163474,
+          "attempts": [
+            {"worker": 0, "claim_us": 11602526, "ack_us": 11637561, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-11",
+          "stored_us": 12560484,
+          "commit_us": 14505133,
+          "latency_us": 1944649,
+          "attempts": [
+            {"worker": 0, "claim_us": 14472952, "ack_us": 14505133, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-12",
+          "stored_us": 13475715,
+          "commit_us": 14545542,
+          "latency_us": 1069827,
+          "attempts": [
+            {"worker": 0, "claim_us": 14514455, "ack_us": 14545542, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-13",
+          "stored_us": 14472423,
+          "commit_us": 14588635,
+          "latency_us": 116212,
+          "attempts": [
+            {"worker": 0, "claim_us": 14555019, "ack_us": 14588635, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-14",
+          "stored_us": 15473777,
+          "commit_us": 15533222,
+          "latency_us": 59445,
+          "attempts": [
+            {"worker": 0, "claim_us": 15500885, "ack_us": 15533222, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-15",
+          "stored_us": 16475762,
+          "commit_us": 17848524,
+          "latency_us": 1372762,
+          "attempts": [
+            {"worker": 0, "claim_us": 17814166, "ack_us": 17848524, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-16",
+          "stored_us": 17474022,
+          "commit_us": 17888071,
+          "latency_us": 414049,
+          "attempts": [
+            {"worker": 0, "claim_us": 17856814, "ack_us": 17888071, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-17",
+          "stored_us": 18474538,
+          "commit_us": 18578999,
+          "latency_us": 104461,
+          "attempts": [
+            {"worker": 0, "claim_us": 18546186, "ack_us": 18578999, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-18",
+          "stored_us": 19476444,
+          "commit_us": 21107152,
+          "latency_us": 1630708,
+          "attempts": [
+            {"worker": 0, "claim_us": 21073757, "ack_us": 21107152, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-19",
+          "stored_us": 20472804,
+          "commit_us": 21145357,
+          "latency_us": 672553,
+          "attempts": [
+            {"worker": 0, "claim_us": 21114869, "ack_us": 21145357, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-20",
+          "stored_us": 21472781,
+          "commit_us": 21582364,
+          "latency_us": 109583,
+          "attempts": [
+            {"worker": 0, "claim_us": 21547538, "ack_us": 21582364, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-21",
+          "stored_us": 22473802,
+          "commit_us": 24239524,
+          "latency_us": 1765722,
+          "attempts": [
+            {"worker": 0, "claim_us": 24203690, "ack_us": 24239524, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-22",
+          "stored_us": 23475309,
+          "commit_us": 24291305,
+          "latency_us": 815996,
+          "attempts": [
+            {"worker": 0, "claim_us": 24250236, "ack_us": 24291305, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-23",
+          "stored_us": 24472324,
+          "commit_us": 24729833,
+          "latency_us": 257509,
+          "attempts": [
+            {"worker": 0, "claim_us": 24700618, "ack_us": 24729833, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-24",
+          "stored_us": 25472599,
+          "commit_us": 27716070,
+          "latency_us": 2243471,
+          "attempts": [
+            {"worker": 0, "claim_us": 27681027, "ack_us": 27716070, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-25",
+          "stored_us": 26476534,
+          "commit_us": 27761363,
+          "latency_us": 1284829,
+          "attempts": [
+            {"worker": 0, "claim_us": 27725969, "ack_us": 27761363, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-26",
+          "stored_us": 27474447,
+          "commit_us": 27800442,
+          "latency_us": 325995,
+          "attempts": [
+            {"worker": 0, "claim_us": 27767720, "ack_us": 27800442, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-27",
+          "stored_us": 28473436,
+          "commit_us": 28770290,
+          "latency_us": 296854,
+          "attempts": [
+            {"worker": 0, "claim_us": 28734914, "ack_us": 28770290, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-28",
+          "stored_us": 29473246,
+          "commit_us": 31204312,
+          "latency_us": 1731066,
+          "attempts": [
+            {"worker": 0, "claim_us": 31144607, "ack_us": 31204312, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-29",
+          "stored_us": 30473519,
+          "commit_us": 31272077,
+          "latency_us": 798558,
+          "attempts": [
+            {"worker": 0, "claim_us": 31219378, "ack_us": 31272077, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-30",
+          "stored_us": 31476057,
+          "commit_us": 31795763,
+          "latency_us": 319706,
+          "attempts": [
+            {"worker": 0, "claim_us": 31741377, "ack_us": 31795763, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-31",
+          "stored_us": 32501632,
+          "commit_us": 34858759,
+          "latency_us": 2357127,
+          "attempts": [
+            {"worker": 0, "claim_us": 34831022, "ack_us": 34858759, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-32",
+          "stored_us": 33476299,
+          "commit_us": 34889844,
+          "latency_us": 1413545,
+          "attempts": [
+            {"worker": 0, "claim_us": 34865469, "ack_us": 34889844, "group_wait_us": 0}
+          ]
+        },
+        {
+          "name": "small-33",
+          "stored_us": 34474303,
+          "commit_us": 34924844,
+          "latency_us": 450541,
+          "attempts": [
+            {"worker": 0, "claim_us": 34898782, "ack_us": 34924844, "group_wait_us": 0}
+          ]
+        }
+      ],
+      "retries": [
+        {
+          "wide_busy": 11
+        }
+      ]
+    }
+  ]
 }

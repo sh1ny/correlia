@@ -369,6 +369,72 @@ void main() {
         },
       );
 
+      test('Lease expiry ends the hold without reviving the lost worker', () async {
+        final matcher = await patch(query: true);
+        (matcher['rules']! as List<Fields>).single['when'] = {
+          'field': 'labels.absent',
+          'op': 'exists',
+        };
+        await p.publish([
+          incidentRule('wide', keys: ['alertname'], count: 1),
+        ], matcher: matcher);
+        await p.seed([for (var i = 0; i < 1000; i++) problem('node-$i', 0)]);
+        await p.seed([problem('later', 1)], at: 1);
+        await p.session.db.unsafeExecute(
+          "UPDATE pipeline_wide_turn SET resume_at='${p.now.add(const Duration(seconds: 1)).toIso8601String()}'",
+        );
+        PipelineRepository worker({Future<void> Function()? afterLease}) =>
+            PipelineRepository(
+              p.session,
+              clock: p.clock,
+              leaseClockForTest: p.clock,
+              queryClient: client(),
+              elapsedForTest: () => Duration.zero,
+              evaluationElapsedForTest: () => Duration.zero,
+              afterLeaseForTest: afterLease,
+              jitter: () => 0,
+            );
+        final peer = worker();
+        expect(await peer.processOne(), isTrue);
+        expect(peer.counters.retryReasons, {'wide_busy': 1});
+        p.now = p.now.add(const Duration(seconds: 1));
+        final lost = worker(
+          afterLease: () async {
+            expect(await peer.processOne(), isFalse);
+            p.now = p.now.add(const Duration(seconds: 30));
+            // The later receipt has an earlier due time than the deferred retry.
+            expect(await peer.processOne(), isTrue);
+            expect(
+              await p.scalar(
+                "SELECT status FROM raw_inbox ORDER BY observed_at DESC LIMIT 1",
+              ),
+              'done',
+            );
+            expect(await p.scalar('SELECT count(*) FROM events'), 1);
+          },
+        );
+        expect(await lost.processOne(), isTrue);
+        expect(await p.scalar('SELECT count(*) FROM events'), 1);
+        expect(
+          await worker(
+            afterLease: () async {
+              expect(
+                await p.scalar(
+                  'SELECT count(*) FROM raw_inbox WHERE wide_deferred',
+                ),
+                0,
+              );
+            },
+          ).processOne(),
+          isTrue,
+        );
+        expect(await p.scalar('SELECT count(*) FROM events'), 1001);
+        expect(
+          await p.scalar('SELECT count(*) FROM incident_notification_intents'),
+          1001,
+        );
+      });
+
       final byPatch = incidentRule('r', keys: ['patch'], count: 1);
       test('A cutoff can remove a match: staged query patch', () async {
         final matcher = await patch(query: true);

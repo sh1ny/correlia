@@ -244,6 +244,10 @@ final class _Raw {
   String get retryKey => '$id:$epoch';
 }
 
+final class _WideBusy implements Exception {
+  const _WideBusy();
+}
+
 final class _OutputDeferral implements Exception {
   const _OutputDeferral(this.demands);
 
@@ -314,6 +318,7 @@ final class _Deadline {
 
   bool incidentPossible = false;
   bool tookWideTurn = false;
+  bool deferredWide = false;
   int regexHits = 0;
   int regexMisses = 0;
   Duration get optionalRemaining =>
@@ -698,8 +703,9 @@ final class PipelineRepository {
     );
   }
 
-  // Only rank sources during the gap. A source's first eligible receipt
-  // represents the entire source, so a later clear cannot jump its firing.
+  // Rank sources by their first eligible receipt only during the gap.
+  // Claim eligibility separately fences a wide deferral. It cannot stop
+  // a clear already in flight, and other retries can still be overtaken.
   String _pickReceipt({
     required String columns,
     required String eligible,
@@ -854,6 +860,15 @@ WHERE observed_at=@observed AND raw_id=CAST(@id AS uuid)''',
           );
           await _settleStorage(tx, commit);
         });
+      }
+      if (processing.deferredWide) {
+        counters.transientRetries++;
+        counters.retryReasons.update(
+          'wide_busy',
+          (n) => n + 1,
+          ifAbsent: () => 1,
+        );
+        return true;
       }
       if (claimed != null) _retryCounts.remove(claimed!.retryKey);
       final batch = completedBatch;
@@ -1247,7 +1262,7 @@ ON CONFLICT (observed_at,event_id,disposition) DO NOTHING RETURNING event_id''',
                     transaction: tx,
                     timeoutInSeconds: 5,
                   );
-                  if (turn.isEmpty) throw const _PipelineLockWait('wide_busy');
+                  if (turn.isEmpty) throw const _WideBusy();
                   deadline.tookWideTurn = true;
                 },
               );
@@ -1328,6 +1343,27 @@ ON CONFLICT (observed_at,event_id,disposition) DO NOTHING RETURNING event_id''',
           } else {
             await _writeIntents(tx, deadline, raw, intents, registry.keys, now);
           }
+        } on _WideBusy {
+          // Keep the pre-savepoint raw lock. Publishing the hold in a later
+          // transaction would leave a window for another claim on this row.
+          await savepoint.rollback();
+          await _limits(tx, deadline);
+          final delay = retryDelay?.call(1) ?? _jitteredDelay(1);
+          await session.db.unsafeExecute(
+            '''UPDATE raw_inbox SET wide_deferred=true,next_attempt_at=@next,
+               attempt_revision=@revision,lease_token=NULL,lease_until=NULL
+               WHERE observed_at=@observed AND raw_id=@id::uuid''',
+            parameters: QueryParameters.named({
+              'observed': raw.observed,
+              'id': raw.id,
+              'revision': raw.revision,
+              'next': clock().toUtc().add(delay),
+            }),
+            transaction: tx,
+            timeoutInSeconds: 5,
+          );
+          deadline.deferredWide = true;
+          return null;
         } on _OutputDeferral catch (error) {
           refused(error);
           await savepoint.rollback();
@@ -1438,7 +1474,7 @@ ON CONFLICT (observed_at,event_id,disposition) DO NOTHING RETURNING event_id''',
         await _lockPendingCounter(tx, deadline);
         await _limits(tx, deadline);
         await session.db.unsafeExecute(
-          '''UPDATE raw_inbox SET status='done',next_attempt_at=NULL,outcome_json=@outcome,
+          '''UPDATE raw_inbox SET status='done',wide_deferred=false,next_attempt_at=NULL,outcome_json=@outcome,
             lease_token=NULL,lease_until=NULL WHERE observed_at=@observed AND raw_id=CAST(@raw AS uuid)''',
           parameters: QueryParameters.named({
             'observed': raw.observed,
@@ -1498,7 +1534,7 @@ ON CONFLICT (observed_at,event_id,disposition) DO NOTHING RETURNING event_id''',
     // Fence both replay and newer committed outcomes before touching demands.
     final scheduled = await session.db.unsafeExecute(
       '''
-      UPDATE raw_inbox SET next_attempt_at=greatest(next_attempt_at,@next::timestamptz),
+      UPDATE raw_inbox SET wide_deferred=false,next_attempt_at=greatest(next_attempt_at,@next::timestamptz),
         attempt_revision=@revision,lease_token=NULL,lease_until=NULL
       WHERE observed_at=@observed AND raw_id=@id::uuid AND status='pending'
         AND config_snapshot_id=@pin AND processing_epoch=@epoch
@@ -1617,7 +1653,7 @@ FROM failure CROSS JOIN sampled''',
     await _lockPendingCounter(tx, deadline);
     await _limits(tx, deadline);
     await session.db.unsafeExecute(
-      '''UPDATE raw_inbox SET status='failed',next_attempt_at=NULL,
+      '''UPDATE raw_inbox SET status='failed',wide_deferred=false,next_attempt_at=NULL,
         lease_token=NULL,lease_until=NULL WHERE observed_at=@observed AND raw_id=CAST(@raw AS uuid)''',
       parameters: QueryParameters.named({
         'observed': raw.observed,
@@ -1643,6 +1679,11 @@ FROM failure CROSS JOIN sampled''',
   }
 
   static final _random = Random();
+
+  Duration _jitteredDelay(int seconds) => Duration(
+    microseconds: (seconds * 500000 * (1 + (jitter ?? _random.nextDouble)()))
+        .round(),
+  );
 
   Future<void> _recordError(
     _Raw raw,
@@ -1727,29 +1768,18 @@ AND lease_token IS NULL FOR UPDATE''',
         // Only scheduling hints live here; the durable next-attempt time and
         // internal-error budget remain authoritative across eviction/restart.
         final key = raw.retryKey;
-        var failures = 1;
-        if (retry != 'wide_busy') {
-          if (!_retryCounts.containsKey(key) && _retryCounts.length >= 64) {
-            _retryCounts.remove(_retryCounts.keys.first);
-          }
-          failures = (_retryCounts[key] ?? 0) + 1;
-          _retryCounts[key] = failures;
+        if (!_retryCounts.containsKey(key) && _retryCounts.length >= 64) {
+          _retryCounts.remove(_retryCounts.keys.first);
         }
+        final failures = (_retryCounts[key] ?? 0) + 1;
+        _retryCounts[key] = failures;
         final seconds = (1 << (failures - 1).clamp(0, 5)).clamp(1, 30);
         final delay =
             retryDelay?.call(failures) ??
-            (transient
-                ? Duration(
-                    microseconds:
-                        (seconds *
-                                500000 *
-                                (1 + (jitter ?? _random.nextDouble)()))
-                            .round(),
-                  )
-                : Duration(seconds: seconds));
+            (transient ? _jitteredDelay(seconds) : Duration(seconds: seconds));
         await _limits(tx, deadline);
         await session.db.unsafeExecute(
-          '''UPDATE raw_inbox SET attempt_count=@attempts,next_attempt_at=@next,
+          '''UPDATE raw_inbox SET wide_deferred=false,attempt_count=@attempts,next_attempt_at=@next,
   attempt_revision=@revision,lease_token=NULL,lease_until=NULL
 WHERE observed_at=@observed AND raw_id=CAST(@raw AS uuid)''',
           parameters: QueryParameters.named({

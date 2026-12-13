@@ -77,6 +77,134 @@ void main() {
         }
       }
 
+      test('A deferred firing precedes its clear', () async {
+        await p.publish([
+          incidentRule('wide', keys: ['alertname'], count: 1),
+        ]);
+        await p.seed([for (var i = 0; i < 1000; i++) problem('node-$i', 0)]);
+        await p.seed([problem('node-0', 1, clear: true)], at: 1);
+        await p.session.db.unsafeExecute(
+          "UPDATE pipeline_wide_turn SET resume_at='${p.now.add(const Duration(seconds: 1)).toIso8601String()}'",
+        );
+        final worker = PipelineRepository(
+          p.session,
+          clock: p.clock,
+          elapsedForTest: () => Duration.zero,
+          jitter: () => 0,
+        );
+        expect(await worker.processOne(), isTrue);
+        expect(worker.counters.retryReasons, {'wide_busy': 1});
+        final overtook = await worker.processOne();
+        p.now = p.now.add(const Duration(seconds: 1));
+        expect(await worker.processOne(), isTrue);
+        expect(await p.scalar('SELECT count(*) FROM incidents'), 1000);
+        expect(
+          await p.scalar('SELECT count(*) FROM incident_notification_intents'),
+          1000,
+        );
+        expect(overtook, isFalse);
+        expect(await worker.processOne(), isTrue);
+        expect(
+          await p.scalar(
+            "SELECT count(*) FROM incidents WHERE status='resolved'",
+          ),
+          1,
+        );
+        expect(
+          await p.scalar("SELECT count(*) FROM incidents WHERE status='open'"),
+          999,
+        );
+        expect(
+          await p.scalar("SELECT count(*) FROM raw_inbox WHERE status='done'"),
+          2,
+        );
+        expect(
+          await p.scalar(
+            "SELECT count(*) FROM activity WHERE change_kind='threshold_crossed'",
+          ),
+          1000,
+        );
+      });
+
+      test(
+        'Death during a deferred claim leaves the original row reclaimable',
+        () async {
+          await publishFairness(p.session, p.clock, rules: 1);
+          final peer = p.worker();
+          for (final name in ['deferred', 'later']) {
+            await storeFairness(
+              p.session,
+              p.now,
+              const Uuid().v4(),
+              name,
+              wide: true,
+            );
+            expect(await peer.pinOne(), isTrue);
+            p.now = p.now.add(const Duration(seconds: 1));
+          }
+          await p.session.db.unsafeExecute(
+            "UPDATE pipeline_wide_turn SET resume_at='${p.now.add(const Duration(seconds: 1)).toIso8601String()}'",
+          );
+          expect(await peer.processOne(), isTrue);
+          expect(peer.counters.retryReasons, {'wide_busy': 1});
+          await storeFairness(
+            p.session,
+            p.now,
+            const Uuid().v4(),
+            'other',
+            wide: false,
+          );
+          expect(await peer.pinOne(), isTrue);
+          expect(await peer.processOne(), isTrue);
+          expect(
+            await p.scalar(
+              "SELECT status FROM raw_inbox WHERE source_id='$smallSource'",
+            ),
+            'done',
+          );
+          p.now = p.now.add(const Duration(seconds: 1));
+          final lost = StateError(
+            'worker stopped before recording any outcome',
+          );
+          bool? skipped;
+          final holder = PipelineRepository(
+            other,
+            clock: p.clock,
+            elapsedForTest: () => Duration.zero,
+            afterClaim: () async {
+              // The raw row is locked, but a peer must not skip ahead.
+              skipped = await peer.processOne();
+              throw lost;
+            },
+            // Model process death: transaction rollback, no retry recorder.
+            beforeRecordErrorForTest: () async => throw lost,
+          );
+          await expectLater(holder.processOne(), throwsA(same(lost)));
+          expect(skipped, isFalse);
+          expect(await peer.processOne(), isTrue);
+          expect(
+            await p.scalar(
+              "SELECT status FROM raw_inbox ORDER BY observed_at LIMIT 1",
+            ),
+            'done',
+          );
+          expect(
+            await p.scalar(
+              'SELECT count(*) FROM raw_inbox WHERE wide_deferred',
+            ),
+            0,
+          );
+          p.now = p.now.add(const Duration(seconds: 1));
+          expect(await peer.processOne(), isTrue);
+          expect(
+            await p.scalar(
+              'SELECT count(*) FROM incident_notification_intents',
+            ),
+            2001,
+          );
+        },
+      );
+
       test('Other sources progress between wide commits', () async {
         await publishFairness(p.session, p.clock, rules: 1);
         final peer = p.worker();
@@ -332,6 +460,18 @@ void main() {
           final peer = p.worker();
           expect(await peer.pinOne(), isTrue);
           expect(await peer.pinOne(), isTrue);
+          await p.session.db.unsafeExecute(
+            "UPDATE pipeline_wide_turn SET resume_at='${p.now.add(const Duration(seconds: 1)).toIso8601String()}'",
+          );
+          expect(await peer.processOne(), isTrue);
+          expect(peer.counters.retryReasons, {'wide_busy': 1});
+          expect(
+            await p.scalar(
+              'SELECT count(*) FROM raw_inbox WHERE wide_deferred',
+            ),
+            1,
+          );
+          p.now = p.now.add(const Duration(seconds: 1));
           var elapsed = Duration.zero;
           final first = PipelineRepository(
             other,
@@ -345,6 +485,12 @@ void main() {
             beforeRecordErrorForTest: () async => elapsed = Duration.zero,
           );
           expect(await first.processOne(), isTrue);
+          expect(
+            await p.scalar(
+              'SELECT count(*) FROM raw_inbox WHERE wide_deferred',
+            ),
+            0,
+          );
           expect(await p.scalar('SELECT count(*) FROM events'), 0);
           expect(
             await p.scalar(

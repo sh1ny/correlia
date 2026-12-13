@@ -34,6 +34,12 @@ ALTER TABLE outbox ADD COLUMN message_id uuid;
 ALTER TABLE pipeline_output_capacity ADD COLUMN incident_pinned_rows bigint NOT NULL DEFAULT 0
   CHECK (incident_pinned_rows>=0);
 
+-- A pending row deferred by the wide turn holds only later claims from
+-- its own source. Its existing row lock or query lease protects the retry.
+ALTER TABLE raw_inbox ADD COLUMN wide_deferred boolean NOT NULL DEFAULT false;
+CREATE INDEX raw_wide_deferred_idx ON raw_inbox (source_id,observed_at,raw_id)
+  WHERE status='pending' AND wide_deferred;
+
 -- Lock before any group bucket. No durable holder survives a rollback.
 CREATE TABLE pipeline_wide_turn (
   singleton integer PRIMARY KEY CHECK (singleton=1),
