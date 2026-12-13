@@ -1,12 +1,17 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:correlia_client/correlia_client.dart';
 import 'package:correlia_server/event.dart';
+import 'package:correlia_server/src/matcher/matcher_document.dart';
+import 'package:correlia_server/src/simulator/rule_simulation.dart';
 import 'package:crypto/crypto.dart';
 import 'package:test/test.dart';
 
 import '../../../tool/demo/evidence.dart';
+import '../../../tool/demo/inputs.dart';
 import '../../../tool/demo/observations.dart';
+import '../event/fixture.dart';
 
 void main() {
   test(
@@ -130,6 +135,90 @@ void main() {
           () => verifyDemoEvents([observation], items),
           throwsA(
             isA<DemoEvidenceError>().having((e) => e.field, 'field', field),
+          ),
+        );
+      }
+    },
+  );
+
+  test(
+    'Simulator rejects a link-bound trace with an applied action or wrong failure',
+    () async {
+      final root = await Directory.systemTemp.createTemp('demo-matcher-');
+      addTearDown(() => root.delete(recursive: true));
+      final revision = await DemoInputs(root).revision(
+        3,
+        'mapped',
+        nats: Uri.parse('tls://127.0.0.1:4222'),
+        natsTrustRoot: '',
+        fixtures: Uri.http('127.0.0.1:8000'),
+        pluginDigest: '0' * 64,
+      );
+      final config =
+          jsonDecode(await revision.readAsString()) as Map<String, Object?>;
+      final document = MatcherDocument.parse(
+        config['matcher'],
+        {demoNatsOutput, demoWebhookOutput},
+        runMode: 'development',
+      );
+      final data = eventFixture()['data']! as Map<String, Object?>;
+      data['labels'] = {
+        'alertname': 'DemoCheckoutLatency',
+        'instance': 'checkout:9100',
+        'severity': 'warning',
+      };
+      final event = CanonicalEvent.fromJson(data);
+      final simulation = await simulateRules(
+        event: event,
+        document: document,
+        context: SimulationContext(
+          ruleSource: SimulationRuleSource.active,
+          snapshotId: 'current',
+          snapshotRevision: 3,
+          baselineRoutes: [demoNatsOutput],
+          stored: StoredEventInfo.fromEvent(event, snapshotId: 'mapped'),
+        ),
+        regexTest: (_, _) => fail('the rollback rule should not run a regex'),
+        capture: (_, _, _) =>
+            fail('the rollback rule should not extract a capture'),
+        optionalRemaining: () => const Duration(seconds: 1),
+      );
+      final observation = DemoObservation(
+        DemoSource.alertmanager,
+        DateTime.utc(2026, 11, 27),
+      );
+      final result = parseDemoSimulation(
+        'alertmanager simulator',
+        jsonEncode(simulation.toJson()),
+      );
+      verifyDemoSimulation(observation, result, 'current', 'mapped');
+      final ruleIndex = result.trace.indexWhere(
+        (rule) => rule.outcome == 'failed',
+      );
+      final failed = result.trace[ruleIndex];
+      for (final (index, action) in [
+        (0, failed.actions.first.copyWith(applied: true)),
+        (
+          failed.actions.length - 1,
+          failed.actions.last.copyWith(effect: 'staged'),
+        ),
+      ]) {
+        final actions = [...failed.actions]..[index] = action;
+        final trace = [...result.trace]
+          ..[ruleIndex] = failed.copyWith(actions: actions);
+        expect(
+          () => verifyDemoSimulation(
+            observation,
+            result.copyWith(trace: trace),
+            'current',
+            'mapped',
+          ),
+          throwsA(
+            isA<DemoEvidenceError>().having(
+              (e) => e.field,
+              'field',
+              'demo-link-bound action $index',
+            ),
           ),
         );
       }
