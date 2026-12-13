@@ -4,12 +4,13 @@ Event/alert aggregator and correlator: ingest alerts from monitoring systems, no
 into one canonical versioned event, publish them to outputs such as NATS, and correlate them into incidents
 worked in a Flutter web console. Built on Dart, Serverpod and PostgreSQL.
 
-**Status:** M1 (Walking skeleton) is complete. M2 (Icinga2, Thanos and the ingest track) is in
-progress, with changes 1–4 merged. See the [roadmap](openspec/roadmap.md) for the remaining changes
-and milestone exit criteria.
+**Status:** M3 (Correlation and incidents) is in progress. The worker applies alert and incident
+changes together. See [correlation rules](docs/ingest-pipeline.md#define-correlation-rules) and
+[incident subscriptions](docs/ingest-pipeline.md#bootstrap-and-rotation) for configuration.
+The operator API and incident console are [planned](openspec/roadmap.md).
 
-For an illustrated walkthrough of the implemented alert lifecycle, open
-[`docs/project-preview.html`](docs/project-preview.html) in a browser (self-contained, offline).
+The [offline walkthrough](docs/project-preview.html) shows the alert lifecycle as of 12 November
+2026, before Icinga2 ingestion and incident correlation.
 
 The earlier Python implementation is kept on the local branch `legacy/python`.
 

@@ -6,6 +6,79 @@ import 'package:test/test.dart';
 void _exitBeforeReady(SendPort owner) => Isolate.exit();
 
 void main() {
+  test(
+    'required regex caches both answers only within the unspent row',
+    () async {
+      var calls = 0;
+      var now = Duration.zero;
+      final worker = MatcherRegexWorker(
+        elapsed: () => now,
+        arm: (delay, _) {
+          if (delay <= const Duration(milliseconds: 20)) calls++;
+          return () {};
+        },
+      );
+      addTearDown(worker.close);
+      var left = const Duration(seconds: 10);
+      final row = worker.correlationRow(() => left);
+      for (var n = 0; n < 2; n++) {
+        expect(await row.matches('yes', 'yes'), isTrue);
+        expect(await row.matches('yes', 'no'), isFalse);
+      }
+      expect(calls, 2);
+      for (var i = 0; i < 4095; i++) {
+        expect(await row.matches('yes', 'n$i'), isFalse);
+      }
+      expect(await row.matches('yes', 'yes'), isTrue);
+      expect(calls, 4098);
+      left = Duration.zero;
+      await expectLater(
+        row.matches('yes', 'yes'),
+        throwsA(isA<MatcherRegexUnavailable>()),
+      );
+      left = const Duration(seconds: 10);
+      await expectLater(
+        row.matches('yes', 'yes'),
+        throwsA(isA<MatcherRegexUnavailable>()),
+      );
+      expect(
+        await worker.correlationRow(() => left).matches('yes', 'yes'),
+        isTrue,
+      );
+      expect(calls, 4099);
+    },
+    timeout: const Timeout(Duration(minutes: 5)),
+  );
+
+  test(
+    'required regex spends one second cumulatively, including startup',
+    () async {
+      var time = Duration.zero;
+      final worker = MatcherRegexWorker(
+        elapsed: () => time,
+        arm: (limit, _) {
+          time += limit > const Duration(milliseconds: 20)
+              ? const Duration(milliseconds: 100)
+              : const Duration(milliseconds: 10);
+          return () {};
+        },
+      );
+      addTearDown(worker.close);
+      final row = worker.correlationRow(() => const Duration(seconds: 10));
+      for (var i = 0; i < 89; i++) {
+        expect(await row.matches('item', 'item$i'), isTrue);
+      }
+      // A reply exactly at the deadline loses, even if the timer hasn't fired.
+      await expectLater(
+        row.matches('item', 'item89'),
+        throwsA(isA<MatcherRegexUnavailable>()),
+      );
+      await expectLater(
+        row.matches('item', 'item1'),
+        throwsA(isA<MatcherRegexUnavailable>()),
+      );
+    },
+  );
   test('pre-ready exit and row regex exhaustion', () async {
     final exiting = MatcherRegexWorker(
       entryPoint: _exitBeforeReady,

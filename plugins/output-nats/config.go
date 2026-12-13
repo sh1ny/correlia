@@ -19,15 +19,16 @@ import (
 const subjectPrefix = "correlia.v1.ev.>"
 
 type natsConfig struct {
-	Server   string          `json:"server"`
-	Stream   string          `json:"stream"`
-	TLSCAPEM json.RawMessage `json:"tls_ca_pem"`
+	Server           string          `json:"server"`
+	Stream           string          `json:"stream"`
+	TLSCAPEM         json.RawMessage `json:"tls_ca_pem"`
+	IncidentSubjects bool            `json:"incident_subjects"`
 }
 
 func (*outputServices) GetMetadata(context.Context, *pluginv1.GetMetadataRequest) (*pluginv1.GetMetadataResponse, error) {
 	return &pluginv1.GetMetadataResponse{
 		Name: "output-nats", Version: "1.0.0", Kinds: []string{"output"},
-		ConfigSchemaJson: []byte(`{"type":"object","additionalProperties":false,"required":["server","stream"],"properties":{"server":{"type":"string"},"stream":{"type":"string"},"tls_ca_pem":{"type":"string"}}}`),
+		ConfigSchemaJson: []byte(`{"type":"object","additionalProperties":false,"required":["server","stream"],"properties":{"server":{"type":"string"},"stream":{"type":"string"},"tls_ca_pem":{"type":"string"},"incident_subjects":{"type":"boolean"}}}`),
 	}, nil
 }
 
@@ -35,20 +36,21 @@ func rejected(field, class string) *pluginv1.ConfigureResponse {
 	return &pluginv1.ConfigureResponse{ErrorClass: class, FieldErrors: []*pluginv1.FieldError{{Field: field, Message: class}}}
 }
 
-// capturesAllSubjects checks that a single stream filter covers all four
-// variable tokens, not just a particular event under the prefix.
-func capturesAllSubjects(filter string) bool {
+// A literal in any variable position only covers part of the family.
+// A trailing > must match at least one token.
+func capturesAllSubjects(filter, family string, variables int) bool {
 	parts := strings.Split(filter, ".")
-	prefix := [...]string{"correlia", "v1", "ev"}
+	prefix := [...]string{"correlia", "v1", family}
+	width := len(prefix) + variables
 	for i, part := range parts {
 		if part == ">" {
-			return i == len(parts)-1 && i <= 6
+			return i == len(parts)-1 && i < width
 		}
-		if i >= 7 || (i < 3 && part != "*" && part != prefix[i]) || (i >= 3 && part != "*") {
+		if part != "*" && (i >= len(prefix) || part != prefix[i]) {
 			return false
 		}
 	}
-	return len(parts) == 7
+	return len(parts) == width
 }
 
 func (s *outputServices) Configure(ctx context.Context, req *pluginv1.ConfigureRequest) (*pluginv1.ConfigureResponse, error) {
@@ -123,20 +125,19 @@ func (s *outputServices) Configure(ctx context.Context, req *pluginv1.ConfigureR
 		return rejected("stream", "stream_missing"), nil
 	}
 	info := stream.CachedInfo()
-	captures := false
+	events, incidents := false, false
 	for _, filter := range info.Config.Subjects {
-		if capturesAllSubjects(filter) {
-			captures = true
-			break
-		}
+		events = events || capturesAllSubjects(filter, "ev", 4)
+		incidents = incidents || capturesAllSubjects(filter, "incident", 2)
 	}
-	if !captures {
+	if !events || (config.IncidentSubjects && !incidents) {
 		conn.Close()
 		return rejected("stream", "stream_missing"), nil
 	}
 	s.mu.Lock()
 	old := s.conn
 	s.conn, s.js, s.stream = conn, js, name
+	s.incidents = config.IncidentSubjects
 	s.mu.Unlock()
 	if old != nil {
 		old.Close()

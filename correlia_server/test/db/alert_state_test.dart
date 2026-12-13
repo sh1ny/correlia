@@ -173,51 +173,84 @@ void main() {
         expect(a['status'], 'resolved');
         expect(a['version'], 1);
       });
-      test('concurrent_first_observations_of_one_fingerprint', () async {
-        final s = builder.build();
-        final s1 = builder.build();
-        final s2 = builder.build();
-        await pipeline.seed(s, [first], observed: base);
-        await pipeline.seed(s, [
-          resolved,
-        ], observed: base.add(const Duration(seconds: 1)));
-        final r1 = PipelineRepository(
-          s1,
-          clock: () => base.add(const Duration(minutes: 1)),
+      for (final recoveryWins in [true, false]) {
+        final winner = recoveryWins ? 'recovery' : 'firing';
+        test(
+          'concurrent_first_observations_of_one_fingerprint: $winner wins',
+          () async {
+            final s = builder.build();
+            // The earlier receipt forecasts an absent alert. The other worker
+            // claims the later receipt and inserts before the forecast is locked.
+            await pipeline.seed(s, [
+              recoveryWins ? first : resolved,
+            ], observed: base);
+            await pipeline.seed(s, [
+              recoveryWins ? resolved : first,
+            ], observed: base.add(const Duration(seconds: 1)));
+            var now = base.add(const Duration(minutes: 1));
+            final peer = PipelineRepository(
+              builder.build(),
+              clock: () => now,
+              elapsedForTest: () => Duration.zero,
+            );
+            var peerClaimed = false;
+            const delay = Duration(seconds: 1);
+            final worker = PipelineRepository(
+              builder.build(),
+              clock: () => now,
+              elapsedForTest: () => Duration.zero,
+              retryDelay: (_) => delay,
+              afterDiscoveryForTest: (_) async {
+                peerClaimed = await peer.processOne();
+              },
+            );
+            expect(await worker.pinOne(), isTrue);
+            expect(await peer.pinOne(), isTrue);
+            expect(await worker.processOne(), isTrue);
+            expect(peerClaimed, isTrue);
+            expect(peer.counters.retryReasons, isEmpty);
+            expect(
+              worker.counters.retryReasons,
+              recoveryWins ? {'plan_changed': 1} : isEmpty,
+            );
+            if (recoveryWins) {
+              final pending = (await rows(s, '''
+              SELECT observed_at, attempt_count, next_attempt_at, outcome_json
+              FROM raw_inbox WHERE status='pending'
+            ''')).single;
+              expect(pending['observed_at'], base);
+              expect(pending['attempt_count'], 0);
+              expect(pending['outcome_json'], isNull);
+              expect(pending['next_attempt_at'], now.add(delay));
+              expect(await pipeline.count(s, 'events'), 1);
+              expect(await pipeline.count(s, 'outbox'), 1);
+              expect(await peer.processOne(), isFalse);
+              now = now.add(delay);
+              expect(await peer.processOne(), isTrue);
+            }
+            expect(await pipeline.count(s, 'pipeline_failures'), 0);
+            expect(
+              (await rows(
+                s,
+                'SELECT status FROM raw_inbox',
+              )).map((r) => r['status']),
+              ['done', 'done'],
+            );
+            final alert = await state(s);
+            expect(alert['status'], 'resolved');
+            expect(alert['version'], recoveryWins ? 1 : 2);
+            final events = await rows(
+              s,
+              'SELECT state_outcome FROM events ORDER BY observed_at',
+            );
+            expect(events.map((e) => e['state_outcome']), [
+              recoveryWins ? 'stale' : 'applied',
+              'applied',
+            ]);
+            expect(await pipeline.count(s, 'outbox'), 2);
+          },
         );
-        final r2 = PipelineRepository(
-          s2,
-          clock: () => base.add(const Duration(minutes: 1)),
-        );
-        await Future.wait([r1.pinOne(), r2.pinOne()]);
-        final ready = Completer<void>();
-        final go = Completer<void>();
-        Future<bool> run(PipelineRepository repo, bool signal) async {
-          if (signal) ready.complete();
-          await go.future;
-          return repo.processOne();
-        }
-
-        final a = run(r1, true);
-        final b = run(r2, false);
-        await ready.future;
-        go.complete();
-        expect(await Future.wait([a, b]), everyElement(isTrue));
-        expect(await pipeline.count(s, 'alerts'), 1);
-        final outcomes = await rows(s, 'SELECT state_outcome FROM events');
-        expect(outcomes, hasLength(2));
-        expect(
-          outcomes.map((e) => e['state_outcome']),
-          everyElement(anyOf('applied', 'stale')),
-        );
-        expect(
-          (await rows(
-            s,
-            'SELECT status FROM raw_inbox',
-          )).map((r) => r['status']),
-          everyElement('done'),
-        );
-      });
+      }
       test('ord_1_delayed_recovery_does_not_clear_newer_problem', () async {
         final s = builder.build();
         await deliver(s, [firing('2026-11-10T12:00:00Z')], base);
@@ -365,10 +398,12 @@ void main() {
         final r1 = PipelineRepository(
           builder.build(),
           clock: () => base.add(const Duration(minutes: 1)),
+          retryDelay: (_) => Duration.zero,
         );
         final r2 = PipelineRepository(
           builder.build(),
           clock: () => base.add(const Duration(minutes: 1)),
+          retryDelay: (_) => Duration.zero,
         );
         await Future.wait([r1.pinOne(), r2.pinOne()]);
         final ready = Completer<void>();
@@ -384,6 +419,12 @@ void main() {
         await ready.future;
         go.complete();
         await Future.wait([one, two]);
+        // A recovery that commits first can invalidate the firing forecast.
+        final retries =
+            r1.counters.transientRetries + r2.counters.transientRetries;
+        expect(retries, inInclusiveRange(0, 1));
+        if (retries == 1) expect(await r1.processOne(), isTrue);
+        expect(r1.counters.internalAttempts + r2.counters.internalAttempts, 0);
         expect(
           (await rows(
             s,

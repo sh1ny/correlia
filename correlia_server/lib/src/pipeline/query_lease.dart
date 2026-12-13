@@ -23,9 +23,11 @@ final class _PreparedRaw extends _Preparation {
     required this.syncId,
     required this.items,
     required this.matcher,
+    required this.correlation,
     required this.outputIds,
     required this.registry,
     required this.outputs,
+    required this.incidentOutputs,
   });
 
   final SourceKind kind;
@@ -34,9 +36,11 @@ final class _PreparedRaw extends _Preparation {
   final String? syncId;
   final List<_Prepared> items;
   final MatcherDocument matcher;
+  final CorrelationDocument correlation;
   final Set<String> outputIds;
   final Map<String, QueueDestination> registry;
   final List<QueueDestination> outputs;
+  final List<QueueDestination> incidentOutputs;
 
   Iterable<({CanonicalEvent event, int position})> get candidates sync* {
     String? priorId;
@@ -51,17 +55,31 @@ final class _PreparedRaw extends _Preparation {
 }
 
 extension _QueryLease on PipelineRepository {
-  Future<_Raw?> _claimRaw(Transaction tx, _Deadline deadline) async {
+  Future<_Raw?> _claimRaw(
+    Transaction tx,
+    _Deadline deadline,
+    bool gap,
+  ) async {
     await _limits(tx, deadline);
+    final pick = _pickReceipt(
+      columns:
+          'observed_at,raw_id,source_id,config_snapshot_id,processing_epoch,legacy_failure',
+      eligible: '''config_snapshot_id IS NOT NULL
+        AND (next_attempt_at IS NULL OR next_attempt_at<=@now)
+        AND (lease_until IS NULL OR lease_until<=coalesce(@lease_now::timestamptz,statement_timestamp()))
+        AND NOT EXISTS (
+          SELECT FROM raw_inbox prior
+          WHERE prior.status='pending' AND prior.wide_deferred
+            AND prior.source_id=raw_inbox.source_id
+            AND (prior.observed_at,prior.raw_id)<(raw_inbox.observed_at,raw_inbox.raw_id)
+            AND (prior.lease_until IS NULL OR
+              prior.lease_until>coalesce(@lease_now::timestamptz,statement_timestamp()))
+        )''',
+      order: 'coalesce(next_attempt_at,observed_at),observed_at,raw_id',
+      gap: gap,
+    );
     final rows = await session.db.unsafeQuery(
-      '''WITH claimed AS MATERIALIZED (
-  SELECT observed_at,raw_id,source_id,config_snapshot_id,processing_epoch,legacy_failure
-  FROM raw_inbox WHERE status='pending' AND config_snapshot_id IS NOT NULL
-  AND (next_attempt_at IS NULL OR next_attempt_at<=@now)
-  AND (lease_until IS NULL OR lease_until<=coalesce(@lease_now::timestamptz,statement_timestamp()))
-  ORDER BY coalesce(next_attempt_at,observed_at),observed_at,raw_id
-  FOR UPDATE SKIP LOCKED LIMIT 1
-)
+      '''WITH claimed AS MATERIALIZED ($pick)
 SELECT observed_at,raw_id::text,source_id::text,config_snapshot_id,processing_epoch,
   nextval('pipeline_raw_attempt_revision'),legacy_failure,
   EXISTS (SELECT 1 FROM ingest_query_matcher_snapshot s WHERE s."snapshotId"=claimed.config_snapshot_id)
@@ -91,6 +109,7 @@ FROM claimed''',
     await _limits(tx, deadline);
     await session.db.unsafeExecute(
       '''UPDATE raw_inbox SET attempt_revision=@revision, lease_token=@revision,
+  wide_deferred=wide_deferred AND lease_token IS NULL,
   lease_until=coalesce(@now::timestamptz,correlia_now())+interval '30 seconds'
 WHERE observed_at=@observed AND raw_id=@id::uuid''',
       parameters: QueryParameters.named({
@@ -106,25 +125,22 @@ WHERE observed_at=@observed AND raw_id=@id::uuid''',
   }
 
   Future<int?> _fenceLease(Transaction tx, _Deadline deadline, _Raw raw) async {
-    await _limits(tx, deadline);
-    final rows = await (() async {
-      try {
-        await beforeLeaseLockForTest?.call(tx);
-        return await session.db.unsafeQuery(
-          '''SELECT status,config_snapshot_id,processing_epoch,attempt_revision,
+    final rows = await _probe(
+      tx,
+      deadline,
+      (probe) => session.db.unsafeQuery(
+        '''SELECT status,config_snapshot_id,processing_epoch,attempt_revision,
   lease_token,lease_until,attempt_count
-FROM raw_inbox WHERE observed_at=@observed AND raw_id=@id::uuid FOR UPDATE''',
-          parameters: QueryParameters.named({
-            'observed': raw.observed,
-            'id': raw.id,
-          }),
-          transaction: tx,
-          timeoutInSeconds: 5,
-        );
-      } catch (error, stack) {
-        _PipelineLockWait.throwFor(error, stack);
-      }
-    })();
+FROM raw_inbox WHERE observed_at=@observed AND raw_id=@id::uuid FOR UPDATE${probe ? ' NOWAIT' : ''}''',
+        parameters: QueryParameters.named({
+          'observed': raw.observed,
+          'id': raw.id,
+        }),
+        transaction: tx,
+        timeoutInSeconds: 5,
+      ),
+      before: beforeLeaseLockForTest,
+    );
     if (rows.isEmpty) return null;
     final row = rows.single;
     if (row[0] != 'pending' ||
@@ -230,9 +246,15 @@ WHERE singleton=1 AND isfinite(effective_floor)''',
     if (matcher.hasQueries != raw.leased) {
       throw StateError('Processing pin does not match its query marker');
     }
+    final subscribers =
+        (snapshot['incident_output_ids'] as List<Object?>?)
+            ?.cast<String>()
+            .toSet() ??
+        const <String>{};
     final registry = <String, QueueDestination>{
       for (final output in outputRows)
         if (outputIds.contains(output['id']) ||
+            subscribers.contains(output['id']) ||
             matcher.outputIds.contains(output['id']))
           output['id'] as String: QueueDestination.fromSnapshot(output),
     };
@@ -299,9 +321,16 @@ WHERE singleton=1 AND isfinite(effective_floor)''',
       syncId: syncId,
       items: items,
       matcher: matcher,
+      correlation: snapshot.containsKey('correlation')
+          ? CorrelationDocument.parse(
+              snapshot['correlation'],
+              fromSnapshot: true,
+            )
+          : CorrelationDocument.empty,
       outputIds: outputIds,
       registry: registry,
       outputs: [for (final id in outputIds) registry[id]!],
+      incidentOutputs: [for (final id in subscribers) registry[id]!],
     );
   }
 }

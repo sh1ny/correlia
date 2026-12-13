@@ -244,21 +244,22 @@ SELECT now(), 'alert', alert_id, 1, 'created', 'pipeline' FROM member''');
         await seedStreamDb(session, snapshot, [
           streamDbCheck(boundary),
         ], observed: boundary);
-        final conflicted = Completer<void>();
+        final forecast = Completer<void>();
         final release = Completer<void>();
         final worker = PipelineRepository(
           builder.build(),
           clock: () => boundary,
-          afterAlertInsertConflict: () {
-            if (!conflicted.isCompleted) conflicted.complete();
+          elapsedForTest: () => Duration.zero,
+          afterGroupLocksForTest: (_) {
+            forecast.complete();
             return release.future;
           },
         );
         expect(await worker.pinOne(), isTrue);
         final processing = worker.processOne();
         try {
-          await Future.any([conflicted.future, processing]);
-          expect(conflicted.isCompleted, isTrue);
+          await Future.any([forecast.future, processing]);
+          expect(forecast.isCompleted, isTrue);
           expect(await sweep(), 1);
         } finally {
           release.complete();

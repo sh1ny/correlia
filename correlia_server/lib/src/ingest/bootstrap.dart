@@ -152,6 +152,16 @@ Object? _canonical(Object? value) {
   return value;
 }
 
+/// Combined event and incident copies per destination in one raw row.
+const maxDeliveriesPerOutput = 16384;
+
+// Go's JSON decoder also accepts case-folded field names.
+final _incidentSubjects = RegExp(
+  r'^incident_subjects$',
+  caseSensitive: false,
+  unicode: true,
+);
+
 /// A validated publication input and process-local immutable signing material.
 final class IngestBootstrap {
   IngestBootstrap._(
@@ -161,6 +171,7 @@ final class IngestBootstrap {
     this.mappings,
     this.matcher,
     this.correlation,
+    this.incidentOutputIds,
     this.pipelinePolicy,
     this.expectation,
     Map<String, Uint8List> secrets,
@@ -181,6 +192,9 @@ final class IngestBootstrap {
   /// Correlation rules pinned with the rest of the configuration.
   final CorrelationDocument correlation;
 
+  /// Sorted incident subscribers, independent of source and matcher routes.
+  final List<String> incidentOutputIds;
+
   /// The versioned policy shared by workers, admission and maintenance.
   final PipelinePolicy pipelinePolicy;
 
@@ -194,6 +208,7 @@ final class IngestBootstrap {
     this.mappings,
     this.matcher,
     this.correlation,
+    this.incidentOutputIds,
     this.pipelinePolicy,
     this.expectation,
   ) : _secrets = const {};
@@ -206,6 +221,7 @@ final class IngestBootstrap {
     mappings,
     matcher,
     correlation,
+    incidentOutputIds,
     pipelinePolicy,
     null,
   );
@@ -226,6 +242,7 @@ final class IngestBootstrap {
     'revision': revision,
     'sources': sources.map((source) => source.toJson()).toList(),
     'outputs': outputs.map((output) => output.toJson()).toList(),
+    if (incidentOutputIds.isNotEmpty) 'incident_output_ids': incidentOutputIds,
     if (mappings.isNotEmpty)
       'mappings': [for (final mapping in mappings.values) mapping.toJson()],
     if (!matcher.isEmpty) 'matcher': _canonical(matcher.snapshotJson),
@@ -298,6 +315,7 @@ final class IngestBootstrap {
           'mappings',
           'matcher',
           'correlation',
+          'incident_output_ids',
           'expected_active_snapshot',
           'pipeline_operations',
         },
@@ -311,6 +329,15 @@ final class IngestBootstrap {
           : const <String, GenericMapping>{};
       final now = (clock ?? DateTime.now)();
 
+      const subscribers = 'incident_output_ids';
+      final incidentIds = <String>{};
+      if (root.containsKey(subscribers)) {
+        for (final value in _list(root[subscribers], 64, subscribers)) {
+          if (!incidentIds.add(_uuid(value, subscribers))) {
+            _bad('config', subscribers, 'duplicate');
+          }
+        }
+      }
       final outputs = <IngestOutput>[];
       final outputIds = <String>{};
       for (final (index, value) in _list(
@@ -365,7 +392,17 @@ final class IngestBootstrap {
             if (!_sha256Pattern.hasMatch(digest)) {
               _bad('config', '$field.sha256', 'digest');
             }
-            final pluginConfig = _map(row['config'], 'config', '$field.config');
+            var pluginConfig = _map(row['config'], 'config', '$field.config');
+            if (name == 'output-nats' &&
+                pluginConfig.keys.any(_incidentSubjects.hasMatch)) {
+              _bad('config', '$field.config', 'reserved');
+            }
+            if (incidentIds.contains(id)) {
+              if (name != 'output-nats') {
+                _bad('config', subscribers, 'unsupported_output');
+              }
+              pluginConfig = {...pluginConfig, 'incident_subjects': true};
+            }
             if (utf8.encode(jsonEncode(pluginConfig)).length > 16384) {
               _bad('config', '$field.config', 'bound');
             }
@@ -404,6 +441,9 @@ final class IngestBootstrap {
           default:
             _bad('config', '$field.kind', 'kind');
         }
+      }
+      if (!outputIds.containsAll(incidentIds)) {
+        _bad('config', subscribers, 'missing_output');
       }
       final sources = <IngestSource>[];
       final sourceIds = <String>{};
@@ -455,6 +495,18 @@ final class IngestBootstrap {
       final policy = root.containsKey('pipeline_operations')
           ? PipelinePolicy._parse(root['pipeline_operations'], outputIds)
           : PipelinePolicy._defaults;
+      for (final id in incidentIds) {
+        final budget = policy.outputBudgets[id];
+        if (budget != null &&
+            budget.overflow == OutputOverflowPolicy.blockIngest &&
+            budget.maxRows < maxDeliveriesPerOutput) {
+          _bad(
+            'config',
+            'pipeline_operations.output_budgets',
+            'blocking_output_bound',
+          );
+        }
+      }
       final expected = root['expected_active_snapshot'];
       if (expected != null &&
           (expected is! String ||
@@ -468,6 +520,7 @@ final class IngestBootstrap {
         mappings,
         matcher,
         correlation,
+        List.unmodifiable(incidentIds.toList()..sort()),
         policy,
         root.containsKey('expected_active_snapshot')
             ? (snapshotId: expected as String?)

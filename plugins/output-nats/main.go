@@ -22,10 +22,11 @@ type outputPlugin struct {
 type outputServices struct {
 	pluginv1.UnimplementedPluginServiceServer
 	pluginv1.UnimplementedOutputServiceServer
-	mu     sync.RWMutex
-	conn   *nats.Conn
-	js     jetstream.JetStream
-	stream string
+	mu        sync.RWMutex
+	conn      *nats.Conn
+	js        jetstream.JetStream
+	stream    string
+	incidents bool
 }
 
 func (*outputPlugin) GRPCServer(_ *plugin.GRPCBroker, server *grpc.Server) error {

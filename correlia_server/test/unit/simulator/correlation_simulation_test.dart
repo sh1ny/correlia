@@ -52,7 +52,13 @@ Future<RuleSimulationResult> _simulate({
     baselineRoutes: [],
     sourceAbsent: false,
   ),
-  correlation: (source: SimulationRuleSource.draft, document: rules ?? _rules),
+  correlation: (
+    selection: (source: SimulationRuleSource.draft, document: rules ?? _rules),
+    regex:
+        regex ??
+        (_, _) async => throw StateError('unexpected correlation regex'),
+    remaining: remaining ?? () => const Duration(seconds: 1),
+  ),
   regexTest: regex ?? (_, _) async => throw StateError('unexpected regex'),
   capture: (_, _, _) async => throw StateError('unexpected capture'),
   optionalRemaining: remaining ?? () => const Duration(seconds: 1),
@@ -161,47 +167,108 @@ void main() {
     expect(rules[1].groupDigest, isNull);
   });
 
-  test('exhausted matcher regex allowance carries into correlation', () async {
-    var sharedCalls = 0;
-    final result = await _simulate(
-      matcher: _matcher(_regex),
-      rules: CorrelationDocument.parse(
-        correlationSection([
-          correlationRule('regex', _sameHost, when: _regex),
-          correlationRule('exact', _site),
-        ]),
-      ),
-      regex: (_, _) async {
-        if (++sharedCalls == 1) return true;
-        throw const MatcherRegexUnavailable('regex_budget');
+  test('The matcher stage spent the regex budget', () async {
+    var time = Duration.zero;
+    var calls = 0;
+    final worker = MatcherRegexWorker(
+      elapsed: () => time,
+      arm: (delay, _) {
+        if (++calls == 1) time = const Duration(milliseconds: 100);
+        return () {};
       },
     );
-    final rules = result.correlation!.rules;
-    expect(result.trace.single.outcome, 'matched');
-    expect(rules.first.failureCode, 'regex_budget');
-    expect(rules.last.parts.single.value, 'new');
+    addTearDown(worker.close);
+    final result = await simulateWithFreshBudgets(
+      event: correlationEvent(),
+      document: _matcher(_regex),
+      context: SimulationContext(ruleSource: SimulationRuleSource.active),
+      worker: worker,
+      elapsed: () => time,
+      correlation: (
+        source: SimulationRuleSource.draft,
+        document: CorrelationDocument.parse(
+          correlationSection([
+            correlationRule('regex', _sameHost, when: _regex),
+            correlationRule('exact', _sameHost),
+          ]),
+        ),
+      ),
+    );
+    expect(result.trace.single.failureCode, 'regex_timeout');
+    expect(result.correlation!.rules.map((r) => r.outcome), [
+      'matched',
+      'matched',
+    ]);
   });
 
-  test(
-    'matcher cutoff and baseline bound leave correlation not attempted',
-    () async {
-      for (final (fanout, remaining, code) in [
-        (1, const Duration(seconds: 1), 'batch_bound'),
-        (1024 * 1024, Duration.zero, 'matcher_cutoff'),
-      ]) {
-        final preview = (await _simulate(
-          matcher: _matcher(_exists),
-          fanout: fanout,
-          remaining: () => remaining,
-        )).correlation!;
-        expect(preview.stopReason, code);
-        expect(
-          preview.rules.map((r) => r.outcome),
-          everyElement('not attempted'),
-        );
-      }
-    },
-  );
+  test('The matcher stage stopped before correlation', () async {
+    final preview = (await _simulate(
+      matcher: _matcher(_exists),
+      fanout: 1,
+    )).correlation!;
+    expect(preview.stopReason, 'batch_bound');
+    expect(preview.rules.map((r) => r.outcome), everyElement('not attempted'));
+    expect(preview.note, contains('baseline'));
+  });
+
+  Future<RuleSimulationResult> atCutoff({bool preview = true}) async {
+    var elapsed = Duration.zero;
+    final worker = MatcherRegexWorker(
+      elapsed: () => Duration.zero,
+      arm: (duration, _) {
+        if (duration <= const Duration(milliseconds: 20)) {
+          elapsed = const Duration(seconds: 2);
+        }
+        return () {};
+      },
+    );
+    addTearDown(worker.close);
+    return simulateWithFreshBudgets(
+      event: correlationEvent(),
+      document: _matcher(_regex),
+      context: SimulationContext(ruleSource: SimulationRuleSource.draft),
+      worker: worker,
+      elapsed: () => elapsed,
+      correlation: preview
+          ? (source: SimulationRuleSource.draft, document: _rules)
+          : null,
+    );
+  }
+
+  test('Preview explains a missing patch', () async {
+    final result = await atCutoff();
+    expect(result.trace.single.failureCode, 'matcher_cutoff');
+    expect(result.finalLabelMap, isNot(contains('site')));
+    expect(result.correlation!.rules.first.missingSelector, 'labels.site');
+    for (final phrase in ['eligibility', 'historical', 'other items']) {
+      expect(result.correlation!.note, contains(phrase));
+    }
+  });
+  test('Optional enrichment ends first', () async {
+    final result = await atCutoff();
+    expect(result.correlation!.rules.map((r) => r.outcome), [
+      'missing group',
+      'matched',
+    ]);
+    expect(result.correlation!.rules.last.parts.single.value, 'host-a');
+    expect((await atCutoff(preview: false)).finalLabelMap['site'], 'new');
+  });
+  test('Incomplete correlation cannot predict a partial commit', () async {
+    final result = await _simulate(
+      rules: CorrelationDocument.parse(
+        correlationSection([
+          correlationRule('first', _sameHost),
+          correlationRule('second', _site, when: _regex),
+        ]),
+      ),
+      regex: (_, _) async =>
+          throw const MatcherRegexUnavailable('regex_budget'),
+    );
+    final preview = result.correlation!;
+    expect(preview.rules.first.outcome, 'matched');
+    expect(preview.rules.last.failureCode, 'regex_budget');
+    expect(preview.note, contains('retry the whole row'));
+  });
 
   test('matching group explains missing distinct-host contribution', () async {
     final result = await _simulate(

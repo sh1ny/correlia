@@ -151,7 +151,7 @@ An incident SHALL admit new members only while it is `open` and its admission ma
 
 ### Requirement: Writers lock groups before incident rows
 
-Every change to an incident's status, membership, admission or counts SHALL hold the transaction-scoped lock of that incident's group. A transaction SHALL take all its group locks at once, in ascending lock-key order, before it locks any incident row, and SHALL take no group lock after that, and SHALL lock incident rows in ascending ID order. A change attempted on an incident whose group lock the writer does not hold SHALL fail without effect.
+Every incident mutation SHALL require its exact group in the transaction's lock plan. All writers SHALL map signed group keys monotonically to 1,024 advisory lock buckets and acquire the distinct buckets once, in ascending order, before alert and incident locks. Incident rows SHALL lock in ascending ID order. A missing group SHALL fail without effect even if its bucket is held. No writer SHALL extend the plan after acquisition.
 
 #### Scenario: A batch locks incident rows in ascending ID order
 - **WHEN** a transaction's changes reach the higher-ID incident before the lower one, and another transaction holds the higher-ID row
@@ -224,6 +224,14 @@ Every change to an incident's status, membership, admission or counts SHALL hold
 #### Scenario: An operator action outside the lock set is refused
 - **WHEN** a transaction locks incident A's group and then acknowledges incident B of another group
 - **THEN** the action fails with `group_not_locked`, and B's version, owner and ledger are unchanged
+
+#### Scenario: A bucket collision is not a discovered group
+- **WHEN** a membership appears after discovery under a different full key in a bucket the worker will acquire
+- **THEN** preparation refuses the new group with `lock_set_stale` before any incident row lock and retry discovers both exact keys
+
+#### Scenario: Different groups in one bucket
+- **WHEN** concurrent writers mutate two distinct groups in the same bucket
+- **THEN** they serialize and keep independent memberships, versions, activity and counts under their original stored keys
 
 ### Requirement: An operator transaction acts on one incident
 

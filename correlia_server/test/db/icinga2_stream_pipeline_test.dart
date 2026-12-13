@@ -327,6 +327,13 @@ WHERE raw_id='$raw' ORDER BY output_id''',
           'applied': 1,
           'stale': 0,
           'clamped': 0,
+          'incident_opened': 0,
+          'incident_joined': 0,
+          'incident_rejoined': 0,
+          'incident_reopened': 0,
+          'incident_shrunk': 0,
+          'incident_resolved': 0,
+          'incident_crossed': 0,
         });
       });
 

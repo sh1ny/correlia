@@ -129,7 +129,7 @@ LANGUAGE plpgsql AS \$\$ BEGIN RAISE EXCEPTION 'test failure' USING ERRCODE='400
             expect(row[0], 'pending');
             expect(row[1], 0);
             expect(row[2], fixture.input(1).snapshotId);
-            await session.db.unsafeSimpleExecute(
+            await session.db.processFixtureRow(
               'UPDATE raw_inbox SET next_attempt_at=NULL',
             );
           }
@@ -396,7 +396,7 @@ LANGUAGE plpgsql AS \$\$ BEGIN RAISE EXCEPTION 'test failure' USING ERRCODE='400
         try {
           for (var i = 0; i < 5; i++) {
             await repo().processOne();
-            await session.db.unsafeSimpleExecute(
+            await session.db.processFixtureRow(
               'UPDATE raw_inbox SET next_attempt_at=NULL',
             );
           }

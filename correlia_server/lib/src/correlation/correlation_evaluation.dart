@@ -75,6 +75,8 @@ Future<List<CorrelationDecision>> evaluateCorrelationRules(
   bool skipAll = false,
 }) async {
   final decisions = <CorrelationDecision>[];
+  // Rules can share a grouping, but never a decision or a rule identity.
+  final keys = <CorrelationGrouping, CorrelationGroupKey>{};
   var stopped = skipAll;
   for (final rule in document.rules) {
     if (stopped || (expired?.call() ?? false)) {
@@ -106,6 +108,8 @@ Future<List<CorrelationDecision>> evaluateCorrelationRules(
       decision = CorrelationFailed(rule, failure, trace);
     } else if (!matches) {
       decision = CorrelationNotMatched(rule, trace);
+    } else if (keys[rule.grouping] case final key?) {
+      decision = CorrelationMatch(rule, key, trace);
     } else {
       final parts = <(String, GroupValue)>[];
       for (final selector in rule.grouping.selectors) {
@@ -118,7 +122,7 @@ Future<List<CorrelationDecision>> evaluateCorrelationRules(
       }
       decision ??= CorrelationMatch(
         rule,
-        CorrelationGroupKey(
+        keys[rule.grouping] = CorrelationGroupKey(
           rule.grouping.acrossNamespaces ? null : event.namespace,
           parts,
         ),

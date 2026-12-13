@@ -11,6 +11,7 @@ import 'package:serverpod/serverpod.dart';
 import 'package:test/test.dart';
 
 import '../integration/test_tools/serverpod_test_tools.dart';
+import '../support/storage_budget.dart';
 import '../support/generic_pipeline_fixture.dart';
 import '../support/icinga2_pipeline.dart' show clearPipelineTables;
 
@@ -40,7 +41,7 @@ void main() {
         await admitGeneric(session, original, body, _now);
         // Keep both rows pending across publication. Their synthetic receipt
         // predates the database clock; this test does not advance queue age.
-        await session.db.unsafeExecute(
+        await session.db.processFixtureRow(
           "UPDATE raw_inbox SET queued_at='infinity'",
         );
         final later = _now.add(const Duration(seconds: 1));

@@ -16,7 +16,8 @@ It prints `ready nats://127.0.0.1:<port>`; keep this terminal open and use that 
 mise run nats:stream -- --url nats://127.0.0.1:<port>
 ```
 
-This creates `CORRELIA_EVENTS`, capturing `correlia.v1.ev.>`, with a ten-minute duplicate window. Subscribe before sending events:
+This creates `CORRELIA_EVENTS` with a ten-minute duplicate window. It captures both
+`correlia.v1.ev.>` and `correlia.v1.incident.>`. Subscribe before sending events:
 
 ```sh
 mise run nats:sub -- --url nats://127.0.0.1:<port>
@@ -42,7 +43,14 @@ The output-specific fields are:
 }
 ```
 
-Add the required output `id` and `sha256`, and route a source to it. `server` is a single NATS URL with no userinfo or credentials. `stream` must name the stream capturing `correlia.v1.ev.>`; publishes assert that stream so a changed mapping cannot silently redirect work. Use `tls://` and operator-managed TLS where appropriate.
+Add the required output `id` and `sha256`. Route sources to the output for alerts, or list
+the output in `incident_output_ids` for incident changes, or do both. `server` is a single
+NATS URL with no userinfo or credentials. Use `tls://` and operator-managed TLS where appropriate.
+
+`stream` must capture `correlia.v1.ev.>`. Before subscribing to incidents, provision
+`correlia.v1.incident.>` on that **same** stream. A separate stream or coverage of only
+some statuses fails configuration with `stream_missing`. Event-only outputs need no
+change. The plugin checks stream ownership on publish and never changes the stream.
 
 Authentication is optional. For token authentication, set `secret_refs` to `{"token":"nats-token-v1"}`. For NATS credentials-file authentication, use `{"creds":"nats-creds-v1"}` and store the complete credentials file contents as that secret's bytes. These forms are mutually exclusive. Entries may use the bootstrap secret file's `{"bytes":"<unpadded base64url>"}` representation; see the bootstrap documentation for its bounds and rotation rules. Never put credentials in the server URL, plugin config, command line, environment, or logs. Configure sends resolved secret bytes separately to the plugin. Wrong credentials are reported as `nats_auth_failed` without the credential.
 
@@ -62,7 +70,14 @@ With `tls_ca_pem`, connect and reconnect use only the configured NATS URL. The p
 
 ## Delivery and operations
 
-Subjects are `correlia.v1.ev.<tenant>.<kind>.<source_kind>.<severity>`. Each token must be nonempty ASCII letters, digits, `_` or `-`. The body is the exact stored structured CloudEvents JSON; `Nats-Msg-Id` is the event id and CloudEvents attributes are copied into headers. An event is acknowledged only after JetStream confirms storage, including a duplicate acknowledgement. The plugin bounds a batch's publish acknowledgements to ten seconds.
+Event subjects are `correlia.v1.ev.<tenant>.<kind>.<source_kind>.<severity>`.
+Incident subjects are `correlia.v1.incident.<tenant>.<status>` with status `open`,
+`resolved` or `closed`. Each token must contain only ASCII letters, digits, `_` or `-`
+and cannot be empty. The plugin sends the stored CloudEvent bytes and copies the
+attributes into headers. `Nats-Msg-Id` is the CloudEvent ID. For an incident this is
+the effect UUID, not the alert ID. Deduplicate by that UUID and compare versions within
+each incident. JetStream must acknowledge storage or a duplicate within the batch's
+ten-second deadline.
 
 `nats_unavailable`, `publish_timeout` and `stream_mismatch` are retryable. `payload_too_large` and `invalid_subject_token` reject only the affected event. Investigate stream ownership and capture on mismatch, server/network availability on retryable failures, and the source data or NATS payload limit for rejected events. Health is serving only while connected.
 

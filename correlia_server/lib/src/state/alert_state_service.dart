@@ -4,6 +4,7 @@ import '../event/canonical_event.dart';
 import '../event/event_timestamp.dart';
 import 'ordering_key.dart';
 import 'transition.dart';
+import 'write_pages.dart';
 
 /// Evidence for one alert decision or lock-only webhook retention check.
 final class StateInput {
@@ -51,256 +52,319 @@ Observation _observation(CanonicalEvent event, Duration skew) {
   );
 }
 
-/// Mutates alert rows and appends activity within the caller's transaction.
+typedef _Row = Map<String, Object?>;
+typedef _Item = ({StateInput input, Observation observation});
+
+/// Input order is fixed before either read of the alert fence.
+final class AlertBatch {
+  AlertBatch._(List<StateInput> inputs, Duration skew) {
+    for (final input in inputs) {
+      (groups[input.event.fingerprint] ??= []).add((
+        input: input,
+        observation: _observation(input.event, skew),
+      ));
+    }
+    fingerprints = groups.keys.toList()..sort();
+    for (final group in groups.values) {
+      group.sort((a, b) {
+        if (a.input.duplicate != b.input.duplicate) {
+          return a.input.duplicate ? 1 : -1;
+        }
+        return a.observation.orderingKey.compareTo(b.observation.orderingKey);
+      });
+    }
+  }
+  final groups = <String, List<_Item>>{};
+  late final List<String> fingerprints;
+}
+
+/// Decisions in fingerprint and ordering-key order, including lock-only inputs.
+final class AlertPlan {
+  final outcomes = <CanonicalEvent, StreamDecision>{};
+  final ids = <String, int>{};
+  final active = <String>{};
+  final _updates = <_Row>[];
+  final _entries = <_Row>[];
+}
+
+/// Acquires ordered alert rows and applies the same fold to both reads.
+/// A forecast owns no writes: only the locked fold may advance a fence,
+/// supply the definitive alert IDs or append activity.
 final class AlertStateService {
   const AlertStateService(
     this.session, {
     required this.skewAllowance,
     required this.beforeQuery,
-    this.afterInsertConflict,
+    this.acquire,
   });
   final Session session;
   final Duration skewAllowance;
   final Future<void> Function() beforeQuery;
-  final Future<void> Function()? afterInsertConflict;
+  final Future<DatabaseResult> Function(
+    Future<DatabaseResult> Function(bool probe),
+  )?
+  acquire;
 
-  /// Applies ready inputs in fingerprint and ordering-key order.
-  ///
-  /// Every input is classified under the same fingerprint-ordered locks.
+  AlertBatch order(List<StateInput> inputs) =>
+      AlertBatch._(inputs, skewAllowance);
+
   Future<Map<CanonicalEvent, StreamDecision>> apply(
     Transaction tx,
     List<StateInput> inputs, {
     required String rawId,
     required DateTime now,
   }) async {
-    final groups = <String, List<StateInput>>{};
-    final observations = <CanonicalEvent, Observation>{};
-    for (final input in inputs) {
-      (groups[input.event.fingerprint] ??= []).add(input);
-      observations[input.event] = _observation(
-        input.event,
-        skewAllowance,
+    final plan = await locked(tx, order(inputs), now);
+    await write(tx, plan, rawId, now);
+    return plan.outcomes;
+  }
+
+  Future<DatabaseResult> _query(Transaction tx, String sql, _Row args) async {
+    await beforeQuery();
+    return session.db.unsafeQuery(
+      sql,
+      parameters: QueryParameters.named(args),
+      transaction: tx,
+      timeoutInSeconds: 5,
+    );
+  }
+
+  Future<AlertPlan> forecast(Transaction tx, AlertBatch batch) async {
+    final rows = <String, _Row>{};
+    for (final page in statePages(batch.fingerprints)) {
+      final result = await _query(
+        tx,
+        '''SELECT a.*,false AS created,EXISTS(
+        SELECT 1 FROM incident_alerts m WHERE m.active AND m.alert_id=a.id) AS member
+        FROM alerts a WHERE a.tenant=@tenant AND a.fingerprint=ANY(@keys::text[])''',
+        {
+          'keys': page,
+          'tenant': batch.groups[page.first]!.first.input.event.tenant,
+        },
       );
-    }
-    final fingerprints = groups.keys.toList()..sort();
-    final locked = <String, ({int id, AlertState? state})>{};
-    for (final fingerprint in fingerprints) {
-      final group = groups[fingerprint]!
-        ..sort((a, b) {
-          if (a.duplicate != b.duplicate) return a.duplicate ? 1 : -1;
-          return observations[a.event]!.orderingKey.compareTo(
-            observations[b.event]!.orderingKey,
-          );
-        });
-      CanonicalEvent? candidate;
-      var lock = false;
-      for (final input in group) {
-        lock |=
-            !input.reconcile || input.eligibility == StreamEligibility.ready;
-        if (!input.duplicate &&
-            input.eligibility == StreamEligibility.ready &&
-            input.event.status != EventStatus.info) {
-          candidate = input.event;
-          break;
-        }
+      for (final r in result) {
+        final row = r.toColumnMap();
+        rows[row['fingerprint'] as String] = row;
       }
-      var created = false;
-      while (true) {
-        if (candidate != null) {
-          final event = candidate;
-          final observation = observations[event]!;
-          final key = observation.orderingKey;
-          await beforeQuery();
-          final inserted = await session.db.unsafeQuery(
-            '''INSERT INTO alerts
-(tenant,fingerprint,status,severity,summary,"sourceInstance","firingSince","generatorUrl","fenceEffectiveSeconds","fenceEffectiveNanos","fenceObservedSeconds","fenceObservedNanos","fenceEventId","lastObservedAt",version,"createdAt","updatedAt")
-VALUES (@tenant,@fingerprint,@status,@severity,@summary,@source,@firing,@url,@es,@en,@os,@on,@event,@observed,1,@now,@now)
-ON CONFLICT (tenant,fingerprint) DO NOTHING RETURNING id''',
-            parameters: QueryParameters.named({
-              'tenant': event.tenant,
-              'fingerprint': fingerprint,
-              'status': event.status.name,
-              'severity': event.severity.name,
-              'summary': event.summary,
-              'source': observation.sourceInstance,
-              'firing': observation.firingSince,
-              'url': observation.generatorUrl,
-              'es': key.effectiveAt.seconds,
-              'en': key.effectiveAt.nanos,
-              'os': key.observedAt.seconds,
-              'on': key.observedAt.nanos,
-              'event': key.eventId,
-              'observed': _date(key.observedAt),
-              'now': now,
-            }),
-            transaction: tx,
-            timeoutInSeconds: 5,
-          );
-          created = inserted.isNotEmpty;
-          if (!created) await afterInsertConflict?.call();
+    }
+    return _fold(batch, rows, null);
+  }
+
+  Future<AlertPlan> locked(
+    Transaction tx,
+    AlertBatch batch,
+    DateTime now,
+  ) async {
+    final rows = <String, _Row>{};
+    final readOnly = <String>[];
+    for (final page in statePages(batch.fingerprints)) {
+      final requests = <_Row>[];
+      for (final key in page) {
+        final group = batch.groups[key]!;
+        _Item? candidate;
+        var lock = false;
+        for (final item in group) {
+          final input = item.input;
+          lock |=
+              !input.reconcile || input.eligibility == StreamEligibility.ready;
+          if (!input.duplicate &&
+              input.eligibility == StreamEligibility.ready &&
+              input.event.status != EventStatus.info) {
+            candidate = item;
+            break;
+          }
         }
-        await beforeQuery();
-        final result = await session.db.unsafeQuery(
-          'SELECT * FROM alerts WHERE tenant=@tenant AND fingerprint=@fingerprint'
-          '${lock ? ' FOR UPDATE' : ''}',
+        if (!lock) {
+          readOnly.add(key);
+          continue;
+        }
+        final initial = candidate == null
+            ? null
+            : decideTransition(null, candidate.observation).state!;
+        requests.add({
+          'tenant': group.first.input.event.tenant,
+          'fingerprint': key,
+          if (initial != null) ..._fields(initial, now),
+        });
+      }
+      for (final page in writePages(requests)) {
+        Future<DatabaseResult> get(bool probe) => session.db.unsafeQuery(
+          '''SELECT (a.item).*,a.created
+        FROM correlia_lock_alerts(@requests::json,@probe) a''',
           parameters: QueryParameters.named({
-            'tenant': group.first.event.tenant,
-            'fingerprint': fingerprint,
+            'requests': page.data,
+            'probe': probe,
           }),
           transaction: tx,
           timeoutInSeconds: 5,
         );
-        if (result.isEmpty) {
-          if (candidate != null) continue;
-          break;
+        if (acquire == null) await beforeQuery();
+        final result = await (acquire?.call(get) ?? get(false));
+        for (final r in result) {
+          final row = r.toColumnMap();
+          rows[row['fingerprint'] as String] = row;
         }
-        final row = result.single.toColumnMap();
-        final state = created
-            ? null
-            : AlertState(
-                status: EventStatus.values.byName(row['status'] as String),
-                severity: EventSeverity.values.byName(
-                  row['severity'] as String,
-                ),
-                summary: row['summary'] as String,
-                sourceInstance: row['sourceInstance'] as String,
-                firingSince: row['firingSince'] as DateTime?,
-                generatorUrl: row['generatorUrl'] as String?,
-                fence: OrderingKey(
-                  effectiveAt: EventTimestamp.fromParts(
-                    row['fenceEffectiveSeconds'] as int,
-                    row['fenceEffectiveNanos'] as int,
-                  ),
-                  observedAt: EventTimestamp.fromParts(
-                    row['fenceObservedSeconds'] as int,
-                    row['fenceObservedNanos'] as int,
-                  ),
-                  eventId: row['fenceEventId'] as String,
-                ),
-                version: row['version'] as int,
-                lastObservedAt: _timestamp(row['lastObservedAt'] as DateTime),
-              );
-        locked[fingerprint] = (id: row['id'] as int, state: state);
-        break;
       }
     }
+    for (final page in statePages(readOnly)) {
+      final result = await _query(
+        tx,
+        '''SELECT a.*,false AS created FROM alerts a
+        WHERE tenant=@tenant AND fingerprint=ANY(@keys::text[])''',
+        {
+          'keys': page,
+          'tenant': batch.groups[page.first]!.first.input.event.tenant,
+        },
+      );
+      for (final r in result) {
+        final row = r.toColumnMap();
+        rows[row['fingerprint'] as String] = row;
+      }
+    }
+    // A conflicting insert or lock wait can have crossed a commit. Take a new
+    // statement snapshot now that no other writer can move these memberships.
+    for (final page in statePages(
+      rows.values.where((r) => r['created'] == false),
+    )) {
+      final result = await _query(
+        tx,
+        '''SELECT a.fingerprint FROM alerts a
+        WHERE a.id=ANY(@ids::bigint[]) AND EXISTS(
+          SELECT 1 FROM incident_alerts m WHERE m.alert_id=a.id AND m.active)''',
+        {
+          'ids': [for (final row in page) row['id'] as int],
+        },
+      );
+      for (final row in result) {
+        rows[row[0]]!['member'] = true;
+      }
+    }
+    return _fold(batch, rows, now);
+  }
 
-    final outcomes = <CanonicalEvent, StreamDecision>{};
-    for (final fingerprint in fingerprints) {
-      final entry = locked[fingerprint];
-      var state = entry?.state;
-      final group = groups[fingerprint]!;
-      for (final input in group) {
-        final event = input.event;
-        final decision = decideStreamTransition(
+  AlertPlan _fold(AlertBatch batch, Map<String, _Row> rows, DateTime? now) {
+    final plan = AlertPlan();
+    for (final fingerprint in batch.fingerprints) {
+      final row = rows[fingerprint];
+      final created = row?['created'] == true;
+      if (row != null) plan.ids[fingerprint] = row['id'] as int;
+      if (row?['member'] == true) plan.active.add(fingerprint);
+      var state = row == null || created ? null : _fromRow(row);
+      var tombstone = row?['silent_tombstone'] == true;
+      var dirty = false, updated = false;
+      for (final (:input, :observation) in batch.groups[fingerprint]!) {
+        final d = decideStreamTransition(
           state,
-          observations[event]!,
+          observation,
           reconcile: input.reconcile,
           duplicate: input.duplicate,
           eligibility: input.eligibility,
         );
-        outcomes[event] = decision;
-        final result = decision.transition;
+        plan.outcomes[input.event] = d;
+        final result = d.transition;
         if (result == null) continue;
         state = result.state!;
-        final id = entry!.id;
-        if (result is Stale) {
-          await beforeQuery();
-          await session.db.unsafeExecute(
-            'UPDATE alerts SET "lastObservedAt"=GREATEST("lastObservedAt",@observed) WHERE id=@id',
-            parameters: QueryParameters.named({
-              'observed': _date(state.lastObservedAt),
-              'id': id,
-            }),
-            transaction: tx,
-            timeoutInSeconds: 5,
-          );
-          continue;
+        if (now == null) continue;
+        dirty = true;
+        if (d.outcome == StreamOutcome.tombstoned) tombstone = true;
+        if (d.outcome == StreamOutcome.applied ||
+            d.outcome == StreamOutcome.repaired) {
+          updated = true;
         }
-        if (decision.outcome == StreamOutcome.tombstoned) {
-          await beforeQuery();
-          await session.db.unsafeExecute(
-            'UPDATE alerts SET silent_tombstone=true WHERE id=@id',
-            parameters: QueryParameters.named({'id': id}),
-            transaction: tx,
-            timeoutInSeconds: 5,
-          );
-          continue;
-        }
-        final fence = state.fence;
-        if (decision.outcome == StreamOutcome.confirmed) {
-          await beforeQuery();
-          await session.db.unsafeExecute(
-            '''UPDATE alerts SET "fenceEffectiveSeconds"=@es,"fenceEffectiveNanos"=@en,
-              "fenceObservedSeconds"=@os,"fenceObservedNanos"=@on,"fenceEventId"=@event,
-              "lastObservedAt"=GREATEST("lastObservedAt",@observed) WHERE id=@id''',
-            parameters: QueryParameters.named({
-              'id': id,
-              'es': fence.effectiveAt.seconds,
-              'en': fence.effectiveAt.nanos,
-              'os': fence.observedAt.seconds,
-              'on': fence.observedAt.nanos,
-              'event': fence.eventId,
-              'observed': _date(state.lastObservedAt),
-            }),
-            transaction: tx,
-            timeoutInSeconds: 5,
-          );
-          continue;
-        }
-        await beforeQuery();
-        await session.db.unsafeExecute(
-          '''UPDATE alerts SET status=@status,severity=@severity,summary=@summary,"sourceInstance"=@source,"firingSince"=@firing,"generatorUrl"=@url,"fenceEffectiveSeconds"=@es,"fenceEffectiveNanos"=@en,"fenceObservedSeconds"=@os,"fenceObservedNanos"=@on,"fenceEventId"=@event,"lastObservedAt"=GREATEST("lastObservedAt",@observed),version=@version,"updatedAt"=@now,
-          silent_tombstone=CASE WHEN @visible THEN false ELSE silent_tombstone END
-          WHERE id=@id''',
-          parameters: QueryParameters.named({
-            'id': id,
-            'visible': result.activityKind != null,
-            'status': state.status.name,
-            'severity': state.severity.name,
-            'summary': state.summary,
-            'source': state.sourceInstance,
-            'firing': state.firingSince,
-            'url': state.generatorUrl,
-            'es': fence.effectiveAt.seconds,
-            'en': fence.effectiveAt.nanos,
-            'os': fence.observedAt.seconds,
-            'on': fence.observedAt.nanos,
-            'event': fence.eventId,
-            'observed': _date(state.lastObservedAt),
-            'version': state.version,
-            'now': now,
-          }),
-          transaction: tx,
-          timeoutInSeconds: 5,
-        );
-        final kind = result.activityKind;
-        if (kind != null) {
-          final change = switch (kind) {
-            ActivityKind.created => 'created',
-            ActivityKind.resolved => 'resolved',
-            ActivityKind.refired => 'refired',
-            ActivityKind.severityChanged => 'severity_changed',
-            ActivityKind.displayChanged => 'display_changed',
-          };
-          await beforeQuery();
-          await session.db.unsafeExecute(
-            '''INSERT INTO activity (occurred_at,entity_kind,entity_id,entity_version,change_kind,actor_kind,actor_ref,cause_event_id,cause_raw_id)
-VALUES (@now,'alert',@id,@version,@kind,'pipeline',NULL,CAST(@event AS uuid),CAST(@raw AS uuid))''',
-            parameters: QueryParameters.named({
-              'now': now,
-              'id': id,
-              'version': state.version,
-              'kind': change,
-              'event': event.eventId,
-              'raw': rawId,
-            }),
-            transaction: tx,
-            timeoutInSeconds: 5,
-          );
+        if (result.activityKind case final kind?) {
+          tombstone = false;
+          plan._entries.add({
+            'i': row!['id'],
+            'v': state.version,
+            'e': input.event.eventId,
+            'k': switch (kind) {
+              ActivityKind.created => 'created',
+              ActivityKind.resolved => 'resolved',
+              ActivityKind.refired => 'refired',
+              ActivityKind.severityChanged => 'severity_changed',
+              ActivityKind.displayChanged => 'display_changed',
+            },
+          });
         }
       }
+      if (dirty &&
+          !(created && !tombstone && batch.groups[fingerprint]!.length == 1)) {
+        plan._updates.add({
+          'id': row!['id'],
+          'silent_tombstone': tombstone,
+          ..._fields(state!, updated ? now! : row['updatedAt'] as DateTime),
+        });
+      }
     }
-    return outcomes;
+    return plan;
+  }
+
+  Future<void> write(
+    Transaction tx,
+    AlertPlan plan,
+    String raw,
+    DateTime now,
+  ) async {
+    for (final page in writePages(plan._updates)) {
+      await _query(
+        tx,
+        '''UPDATE alerts a SET status=x.status,severity=x.severity,summary=x.summary,
+        "sourceInstance"=x."sourceInstance","firingSince"=x."firingSince","generatorUrl"=x."generatorUrl",
+        "fenceEffectiveSeconds"=x."fenceEffectiveSeconds","fenceEffectiveNanos"=x."fenceEffectiveNanos",
+        "fenceObservedSeconds"=x."fenceObservedSeconds","fenceObservedNanos"=x."fenceObservedNanos",
+        "fenceEventId"=x."fenceEventId","lastObservedAt"=greatest(a."lastObservedAt",x."lastObservedAt"),
+        version=x.version,"updatedAt"=x."updatedAt",silent_tombstone=x.silent_tombstone
+        FROM json_populate_recordset(NULL::alerts,@data::json) x WHERE a.id=x.id''',
+        {'data': page.data},
+      );
+    }
+    for (final page in writePages(plan._entries)) {
+      await _query(
+        tx,
+        '''INSERT INTO activity(occurred_at,entity_kind,entity_id,entity_version,change_kind,actor_kind,cause_event_id,cause_raw_id)
+        SELECT @now,'alert',i,v,k,'pipeline',e,@raw::uuid FROM json_to_recordset(@entries::json)
+        AS changes(i bigint,v bigint,k text,e uuid)''',
+        {'entries': page.data, 'now': now, 'raw': raw},
+      );
+    }
   }
 }
+
+_Row _fields(AlertState s, DateTime now) => {
+  'status': s.status.name,
+  'severity': s.severity.name,
+  'summary': s.summary,
+  'sourceInstance': s.sourceInstance,
+  'firingSince': s.firingSince?.toIso8601String(),
+  'generatorUrl': s.generatorUrl,
+  'fenceEffectiveSeconds': s.fence.effectiveAt.seconds,
+  'fenceEffectiveNanos': s.fence.effectiveAt.nanos,
+  'fenceObservedSeconds': s.fence.observedAt.seconds,
+  'fenceObservedNanos': s.fence.observedAt.nanos,
+  'fenceEventId': s.fence.eventId,
+  'lastObservedAt': _date(s.lastObservedAt).toIso8601String(),
+  'version': s.version,
+  'updatedAt': now.toIso8601String(),
+};
+
+AlertState _fromRow(_Row row) => AlertState(
+  status: EventStatus.values.byName(row['status'] as String),
+  severity: EventSeverity.values.byName(row['severity'] as String),
+  summary: row['summary'] as String,
+  sourceInstance: row['sourceInstance'] as String,
+  firingSince: row['firingSince'] as DateTime?,
+  generatorUrl: row['generatorUrl'] as String?,
+  fence: OrderingKey(
+    effectiveAt: EventTimestamp.fromParts(
+      row['fenceEffectiveSeconds'] as int,
+      row['fenceEffectiveNanos'] as int,
+    ),
+    observedAt: EventTimestamp.fromParts(
+      row['fenceObservedSeconds'] as int,
+      row['fenceObservedNanos'] as int,
+    ),
+    eventId: row['fenceEventId'] as String,
+  ),
+  version: row['version'] as int,
+  lastObservedAt: _timestamp(row['lastObservedAt'] as DateTime),
+);

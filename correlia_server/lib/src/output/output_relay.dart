@@ -17,7 +17,7 @@ final class DeliveryIntent {
     required Uint8List payload,
   }) : payload = Uint8List.fromList(payload).asUnmodifiableView();
 
-  /// The canonical event identifier.
+  /// The CloudEvent ID: alert event ID or incident effect UUID.
   final String eventId;
 
   /// The pinned destination.
@@ -332,7 +332,7 @@ final class OutputRelayRepository {
         if (plugin && (permit == null || !permit.isValid)) return null;
         await _timeout(tx, budget, claim: true);
         final candidates = await session.db.unsafeQuery(
-          '''SELECT created_at,delivery_id::text,event_id::text,target_url,payload,attempt_count,retry_base
+          '''SELECT created_at,delivery_id::text,coalesce(message_id,event_id)::text,target_url,payload,attempt_count,retry_base
           FROM outbox WHERE output_id=CAST(@output AS uuid) AND status='queued'
             AND (next_attempt_at IS NULL OR next_attempt_at<=correlia_now())
             AND ((@plugin AND output_kind='plugin' AND definition_digest=@digest)

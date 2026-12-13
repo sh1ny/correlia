@@ -110,17 +110,20 @@ final class _Nats {
     }
   }
 
-  Future<void> createStream() async {
-    const inbox = '_INBOX.correlia_test';
+  Future<void> createStream({
+    String name = 'CORRELIA_EVENTS',
+    List<String> subjects = const ['correlia.v1.ev.>'],
+  }) async {
+    final inbox = '_INBOX.correlia_test_$name';
     final body = utf8.encode(
       jsonEncode({
-        'name': 'CORRELIA_EVENTS',
-        'subjects': ['correlia.v1.ev.>'],
+        'name': name,
+        'subjects': subjects,
         'duplicate_window': 600000000000,
       }),
     );
     socket.write(
-      'SUB $inbox ${++sid}\r\nPUB \$JS.API.STREAM.CREATE.CORRELIA_EVENTS $inbox ${body.length}\r\n',
+      'SUB $inbox ${++sid}\r\nPUB \$JS.API.STREAM.CREATE.$name $inbox ${body.length}\r\n',
     );
     socket.add(body);
     socket.write('\r\n');
@@ -142,8 +145,8 @@ final class _Nats {
         as Map<String, Object?>;
   }
 
-  Future<void> subscribe() async {
-    socket.write('SUB correlia.v1.ev.> ${++sid}\r\nPING\r\n');
+  Future<void> subscribe([String filter = 'correlia.v1.ev.>']) async {
+    socket.write('SUB $filter ${++sid}\r\nPING\r\n');
     while (await line() != 'PONG') {}
   }
 
@@ -202,6 +205,7 @@ void main() {
     NatsTestServer nats, {
     Map<String, List<int>> secrets = const {},
     String? tlsRoot,
+    bool incidents = false,
   }) async {
     final connection = await OutputPluginConnection.start(
       executable: executable,
@@ -210,6 +214,7 @@ void main() {
           'server': nats.url.toString(),
           'stream': 'CORRELIA_EVENTS',
           'tls_ca_pem': ?tlsRoot,
+          if (incidents) 'incident_subjects': true,
         }),
       ),
       secrets: secrets,
@@ -374,6 +379,92 @@ void main() {
     );
     final info = await client.streamInfo();
     expect((info['error']! as Map<String, Object?>)['err_code'], 10059);
+  });
+
+  const events = 'correlia.v1.ev.>', effects = 'correlia.v1.incident.>';
+  for (final subjects in [
+    [events, effects],
+    ['correlia.v1.>'],
+    [events, 'correlia.v1.incident.*.*'],
+  ]) {
+    test('Opted-in stream covers both families: $subjects', () async {
+      final (nats, client) = await server(stream: false);
+      await client.createStream(subjects: subjects);
+      final connection = await connect(nats, incidents: true);
+      expect(connection.configurationInfo['stream'], 'CORRELIA_EVENTS');
+      expect(connection.configurationInfo['duplicate_window_ms'], '600000');
+    });
+  }
+  for (final split in [true, false]) {
+    test('Incident coverage is partial or separate: split $split', () async {
+      final (nats, client) = await server(stream: false);
+      final subjects = [events, if (!split) 'correlia.v1.incident.*.open'];
+      await client.createStream(subjects: subjects);
+      if (split) {
+        await client.createStream(name: 'OTHER', subjects: [effects]);
+      }
+      await expectLater(
+        connect(nats, incidents: true),
+        throwsA(
+          isA<OutputPluginException>()
+              .having((e) => e.fields, 'fields', contains('stream'))
+              .having((e) => e.pluginErrorClass, 'class', 'stream_missing'),
+        ),
+      );
+      expect(
+        ((await client.streamInfo())['config']
+            as Map<String, Object?>)['subjects'],
+        subjects,
+      );
+      expect(
+        (await connect(nats)).configurationInfo['stream'],
+        'CORRELIA_EVENTS',
+      );
+    });
+  }
+
+  test('Invalid incident subject', () async {
+    final (nats, client) = await server(stream: false);
+    await client.createStream(subjects: [events, effects]);
+    final connection = await connect(nats, incidents: true);
+    await client.subscribe(effects);
+    OutputPluginEvent incident(String tenant, String status) {
+      final id = const Uuid().v4();
+      return OutputPluginEvent(
+        id,
+        utf8.encode(
+          jsonEncode({
+            'specversion': '1.0',
+            'type': 'io.correlia.incident.v1',
+            'source': 'urn:correlia:incidents',
+            'subject': '1',
+            'id': id,
+            'data': {'tenant': tenant, 'status': status},
+          }),
+        ),
+      );
+    }
+
+    final good = incident('default', 'open');
+    final results = await connection.deliver([
+      incident('bad.*', 'open'),
+      incident('>', 'open'),
+      incident('default', 'unknown'),
+      good,
+    ]);
+    for (final r in results.take(3)) {
+      expect(r.outcome, OutputPluginOutcome.rejected);
+      expect(r.errorClass, 'invalid_subject_token');
+    }
+    expect(results.last.outcome, OutputPluginOutcome.acknowledged);
+    final message = await client.message();
+    expect(message.subject, 'correlia.v1.incident.default.open');
+    expect(message.body, good.payload);
+    expect(
+      ((await client.streamInfo())['state']
+          as Map<String, Object?>)['messages'],
+      1,
+    );
   });
 
   test('token_authentication', () async {

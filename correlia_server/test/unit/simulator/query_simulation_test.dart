@@ -7,6 +7,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:correlia_server/event.dart';
+import 'package:correlia_server/src/correlation/correlation_document.dart';
 import 'package:correlia_server/src/generated/protocol.dart'
     show RuleSimulationResult;
 import 'package:correlia_server/src/matcher/matcher_document.dart';
@@ -16,6 +17,7 @@ import 'package:correlia_server/src/matcher/query_client.dart';
 import 'package:correlia_server/src/simulator/rule_simulation.dart';
 import 'package:test/test.dart';
 
+import '../correlation/fixture.dart';
 import '../event/fixture.dart';
 
 const _output = '11111111-1111-4111-8111-111111111111';
@@ -23,6 +25,38 @@ const _token = 'echo-token';
 final _phaseStart = DateTime.utc(2026, 11, 10, 1);
 
 void main() {
+  test('Query preview states the difference', () async {
+    final clock = _Clock();
+    final query = await _Queries.start((expr, _) {
+      clock.advance(const Duration(milliseconds: 1100));
+      return _scalar(expr == 'first' ? '1' : '2');
+    }, clock: clock);
+    final result = await simulateWithFreshBudgets(
+      event: _event(),
+      document: query.document([
+        _rule('one', [_action('first', timeoutMs: 2000)]),
+        _rule('two', [_action('last', timeoutMs: 2000)]),
+      ]),
+      context: SimulationContext(ruleSource: SimulationRuleSource.active),
+      elapsed: clock.read,
+      queryClock: () => _phaseStart,
+      queryClient: query.client,
+      correlation: (
+        source: SimulationRuleSource.draft,
+        document: CorrelationDocument.parse(
+          correlationSection([
+            correlationRule('q', {
+              'kind': 'same_labels',
+              'keys': ['context'],
+            }),
+          ]),
+        ),
+      ),
+    );
+    expect(result.correlation!.rules.single.parts.single.value, '2');
+    expect(result.correlation!.note, contains('staged'));
+    expect(result.correlation!.note, contains('commit cutoff'));
+  });
   test('one_numeric_value_is_a_matcher_label_in_order', () async {
     final query = await _Queries.start(
       (expr, _) => switch (expr) {

@@ -290,9 +290,10 @@ unchanged. Adjusting a budget does not change an output's definition digest.
 
 `output_budgets` is an object keyed by UUIDs in the configured output registry. Each entry can
 set `max_rows` (default 500,000), `max_payload_bytes` (default 1 GiB) and `overflow_policy`
-(`discard_new` by default, or `block_ingest`). A blocking output must fit at least 1,000 intents
-and 16 MiB in an empty queue. The latest published policy applies by output ID, including to
-already-pinned work. Retiring an output keeps its last budget while it still has retained work.
+(`discard_new` by default, or `block_ingest`). An empty blocking queue must fit 16 MiB
+and at least 1,000 intents. The minimum rises to 16,384 intents if an active subscription or
+pending pin can send incident changes there. The latest published policy applies by output ID,
+including to already-pinned work. A retired output keeps its last budget while it retains work.
 
 A new webhook gets `429` when inbox count or oldest pending age reaches its limit, or `503` at a
 configured disk watermark or blocking output. Both include `Retry-After` in whole seconds.
@@ -338,9 +339,9 @@ The row keeps its configuration pin and retry allowance. No partial state, event
 effects commit. The worker tries the row again when it becomes eligible. A rolled-back attempt
 cannot replace a newer attempt's recorded demand.
 A timeout acquiring an outbox lock, such as waiting for retention to release a
-partition count, does not spend a processing attempt. A timeout executing the
-insert rolls back the raw transaction and spends one attempt. The fifth failed
-attempt records a `processing_exhausted` dead letter.
+partition count, does not spend a processing attempt. An insert timeout rolls back
+the raw transaction and costs an attempt unless measured lock waits total at least
+one second. The fifth charged failure records a `processing_exhausted` dead letter.
 
 An output opens one overflow episode per period of saturation or refusal. The activity
 ledger records the episode before the worker tries to route a sanitized Correlia alert to
@@ -378,12 +379,26 @@ discarded or reclaimed count from that batch.
 The status RPC shows the last committed maintenance outcome even if the database clock moves
 backward. `finishedAt` still reports the database's wall time.
 
+## Offline upgrade for incident processing
+
+Stop all workers, API processes and plugin supervisors before starting the first process
+that applies step 0024. Do not mix versions or downgrade. Workers now use a different
+group lock mapping. A pending row keeps its original snapshot and an older pin has no
+incident subscriptions. Existing deliveries keep their event IDs.
+
+If PostgreSQL reports `outdated pipeline processor` or `outdated configuration publisher`
+(SQLSTATE `55000`), find and stop the old binary. The database refused its transaction.
+Restart only the upgraded processes. A rejected update does not require replay.
+
 ## Repair migrations
 
 Serverpod's repair diff may propose dropping SQL-owned objects it does not recognize. Review the
 complete repair SQL and remove operations against the `raw_inbox`, `events` and `outbox` parents,
 their historical, daily and default children, and all associated indexes, constraints and triggers.
-Preserve `activity`, `correlia_schema_versions`, `matcher_content_digest` (primary key `digest`),
+Preserve `incidents`, `incident_alerts`, `incident_hosts`, `incident_links`,
+`incident_notification_intents`, `pipeline_wide_turn` and its singleton row, their sequences, the publisher and processor fences,
+the outbox statement triggers on the parent and children, `activity`,
+`correlia_schema_versions`, `matcher_content_digest` (primary key `digest`),
 `matcher_content_digest_fill` (primary key `singleton`), `ingest_query_matcher_snapshot`,
 `pipeline_icinga2_replay_floor` and other SQL-owned metadata listed in
 [the architecture](../openspec/architecture.md), including indirect
@@ -462,6 +477,41 @@ Format v2 configuration:
 ```
 
 The secret object needs `alertmanager-token-v1` and `webhook-signing-v1`, each mapped to its separately generated value. The registry permits at most 64 sources, 64 outputs, 128 secret references and eight distinct output ids per source. An empty output list is explicitly unrouted; an unknown output reference is an error, even if the output registry is empty. Source namespaces default to their UUID.
+
+To send incident changes, set the top-level `incident_output_ids` in format version 2 to a
+list of distinct webhook or `output-nats` UUIDs from `outputs`. Omit it or use `[]` for none.
+This list applies to all sources, independently of alert routes. Set `expected_active_snapshot`
+when changing it, using `null` for the first publication. Pending rows keep the list, signing
+keys and plugin definitions from their pinned snapshot, even after you remove an output.
+
+A blocking output needs at least 16,384 slots while it has a subscription or a pending row
+that can send incident changes. Remove the subscription and drain those pins before lowering
+the limit. Install the updated NATS executable and publish its verified digest before opting in.
+Keep historical executables and secrets available for old work. Correlia adds
+`incident_subjects` to the NATS definition itself. Do not set that field in `config`.
+The 16 KiB plugin configuration limit includes the added field.
+
+Each pipeline entry in the incident history produces a structured CloudEvent of type
+`io.correlia.incident.v1`, even below threshold. Its source is `urn:correlia:incidents`,
+its subject is the incident ID and its UTC time is the entry time. An opening that crosses
+immediately sends two messages: `opened` with `crossed: false`, then `threshold_crossed`
+with `crossed: true`. Delivery order can differ. Deduplicate by CloudEvent `id` and compare
+numeric versions within each incident. A retry or delivery replay keeps the UUID, bytes,
+credentials and destination. The source event cannot expire while a copy is queued,
+in flight or in dead letters.
+
+The `data` object contains `tenant`, `incident_id`, `version`, `change_kind`,
+`cause_event_id`, `rule_id`, the opening `snapshot_id`, `group_digest`, `status`,
+`admission_open`, `crossed`, `active_members`, `distinct_hosts`, `observation_count`,
+`current_severity` and `peak_severity`. Incident ID, version and observation count are
+decimal strings. Severity can be null. The 2 KiB envelope excludes member lists,
+group values and raw labels.
+
+A raw row can request 16,384 deliveries per output. Retained events and requested copies
+of both kinds share 16 MiB. Correlia checks these limits before discarding overflow.
+If either limit fails, `batch_bound` parks the whole row without applying its changes.
+Reduce fanout, for example by removing a subscription, then replay the **raw** failure
+to use the new configuration.
 
 V2 namespaces must be declared, unique, at most 128 UTF-8 bytes, and not UUID-shaped. Give sources
 the same declared namespace only when identical input should map to the same alert.
@@ -702,8 +752,58 @@ never reopens.
 The cap limits new members only. An alert that was once a member of the admitting incident, or of
 the resolved incident inside its window, rejoins or reopens it past the cap, even when its latest
 membership is in another incident; it never starts a cap-linked successor there.
-Correlation rules in this release can be previewed; the ingestion pipeline does not yet create
-or change incidents.
+
+The pipeline applies each accepted firing to every matching rule. The enriched event determines
+the group, host and incident severity. The alert keeps its source severity. A clear updates every
+active membership, even under a rule removed since the alert fired. The first threshold crossing
+creates one notification work item, whether or not an output subscribes. Reopening does not
+reset the observation count or trigger another crossing.
+
+A batch is wide if it needs at least 512 of the 1,024 group lock buckets or plans at least
+16,384 membership updates or joins. Only one wide batch may hold group locks at a time.
+When it commits, parks or records a retry or output deferral, workers leave a one-second gap
+for smaller work. During the gap they compare the sizes of the first eligible receipts from
+each source, smallest first. This ranks eligible rows. It does not serialize a source.
+
+When a batch waits for a busy turn (`wide_busy`), workers can still pin later receipts
+from its source but cannot claim them until the deferred batch finishes its next attempt.
+Another busy turn renews the hold. A commit, park, different retry, output deferral or
+expired query lease ends it. Other sources keep working. If an ordinary worker dies, another
+can reclaim the deferred batch. A clear already in flight can still finish first, as can one
+that passes a different kind of retry. If that makes the firing stale, the pipeline keeps the
+event but does not open an incident or send a threshold notification for it.
+
+A busy turn reschedules the whole row after 0.5–1 second without spending an attempt.
+A retry can repeat discovery and external matcher queries. The gap limits wide throughput,
+not queueing time. By default, 50,000 pending rows or a pending row 30 seconds old can stop
+new webhook intake across **all** sources, even when small rows already in the queue finish
+quickly. See [shared pressure limits](#shared-pressure-and-queue-policy).
+
+All workers together commit fewer than one wide batch per second. A batch can be wide with few
+alerts if many rules match and each alert has its own group, for example 23 alerts by 32
+rules. If wide batches build a backlog, reduce the number of matching rules or group by fewer
+distinct values. During the gap, a busy source with the smallest receipts can delay other
+small sources.
+
+Processing has ten seconds per raw row. If any observation can change an incident, optional
+matching stops at two seconds. Otherwise it stops at eight. A patch still running at the cutoff
+is lost. A rule that needs a label from that patch can miss the alert. Earlier accepted patches
+remain. The cutoff applies to local matching and to applying staged query results.
+
+Correlation has a separate regex allowance of one second per row and 20 ms per call. If selection
+cannot finish, the whole row rolls back. Automatic retries use the original rules. After five
+charged failures, look for `processing_exhausted` in the raw failure queue. If an expensive pattern
+is responsible, publish a cheaper condition at a higher revision, then replay the raw failure.
+Replay uses the new configuration.
+
+Size batches by the number of distinct pattern and input pairs, not just the alert count.
+The 1,000-alert load test uses the same pattern in all 32 rules. With 1,000 distinct host
+names, the worker makes 1,000 regex calls and reuses 31,000 results within the row.
+If each rule uses a different pattern and tests every host, the same batch needs
+32,000 uncached calls. That leaves at most 31.25 microseconds per call on average, including
+worker startup. Even if every call finishes within 20 ms, the row can still run out of time.
+Measure on the target server under load. If the batch does not fit, send fewer alerts per
+request or use exact comparisons where possible.
 
 A section can hold up to 32 rules with at most eight group fields per rule. Priority is a
 signed 32-bit integer. Threshold counts and cap seconds are positive signed 32-bit integers.
@@ -750,10 +850,15 @@ Set `includeCorrelation: true` to preview published correlation rules, or send
 shows each rule's priority, condition outcomes, group namespace and digest,
 readable key parts, and configured threshold and cap. A missing group field is
 reported with its selector; a missing distinct-host field contributes no host.
-Preview uses the final simulated event, not the stored enrichment, and shares
-the matcher's regex and time budgets. Rules left unattempted at the cutoff are
-shown as such. These are candidate groups, not incident assignments: the
-simulator reads no incident state and makes no lifecycle decisions.
+Preview uses the last accepted simulated event. For a firing with correlation rules and no
+queries, optional matching stops at two seconds. Correlation has a separate one-second regex
+allowance within the ten-second simulation. If selection fails, the preview shows completed
+matches and the failure. In processing, an eligible firing would retry the whole row.
+
+A query preview keeps its four-second query phase within eight seconds of matching.
+Processing applies staged results under a separate commit cutoff, so a label that appears
+here can be missing in production. Other items in a row, eligibility and historical memberships
+also affect timing. Preview reads no incident state and cannot predict joins or crossings.
 
 The result carries:
 
@@ -1424,18 +1529,36 @@ write transaction rolls back, none of its effects survive.
 Some candidates can query the destination and then lose to an observation or quarantine insert
 by another worker. Those candidates contribute no matcher failures and use none of the retained
 fanout budget. A patch that does not fit is dropped without taking capacity from the next patch.
-The write transaction reserves its last two seconds for mandatory writes. If applying a patch
-crosses that cutoff, Correlia drops it, counts `matcher_cutoff` once and keeps earlier accepted
-patches. It records work left unapplied as `matcher_unattempted` on the raw outcome. Neither
-optional cutoff alone consumes a processing retry.
+The write transaction reserves eight seconds for mandatory work if the row can change an
+incident, two otherwise. If applying a patch crosses that cutoff, Correlia drops it, counts
+`matcher_cutoff` once and keeps earlier accepted patches. It records work left unapplied as
+`matcher_unattempted` on the raw outcome. Neither optional cutoff alone costs an attempt.
 
-Processing validates the complete batch before effects, folds repeated observations and inserts observation keys in stable event-id order. It then locks distinct alert fingerprints in ascending order before evaluating state, and finally writes event evidence and unique routed output intents in event-id order. Keys, alert state, activity, output intents and raw completion commit together. Invalid siblings or fanout beyond 16 MiB—including every event and intent payload copy—produce a failed raw delivery without partial effects.
+Processing validates the batch, folds repeated observations and reserves observation keys in
+event ID order. It selects groups from the enriched events and locks the groups before locking
+alerts in fingerprint order. It then checks the selection and memberships again before locking
+incidents in ID order. Observation keys, events, alert and incident state, memberships, activity,
+crossing work, output intents and raw completion commit together. Invalid siblings or excess
+fanout fail the whole delivery without partial effects.
 
 The authoritative alert row is keyed by tenant and fingerprint. Its fence compares effective source time, receipt time and event id at canonical nanosecond precision; effective time is capped at receipt plus five minutes. An observation at or below the fence is stale and cannot change state. Applied observations advance the fence; only visible changes increment the version and append activity. `lastObservedAt` advances monotonically for applied or stale observations and by ready duplicates of originally ready observations (a late or future-dated redelivery of a ready observation does not refresh it), without changing the version or writing activity.
 
 Future-dated evidence (more than 24 hours ahead) has no observation key, state or output. Identical quarantined evidence at equal observed time collapses on the events key and increments `duplicate_quarantine`, not the error budget. Late evidence (older than seven days) retains a key and event but changes no state or output, including on duplicate delivery. Eligible duplicates preserve first evidence and produce no additional event/output effects. Empty routes record an unrouted event with no intent. Raw outcome JSON records committed, applied, stale, unrouted, upstream-omitted, duplicate-observation, future, duplicate-quarantine and late counts.
 
-Serialization, deadlock, lock-timeout and connection-unavailable errors retry indefinitely with capped one-to-thirty-second backoff without spending the internal-error budget. Other internal failures consume five attempts, then produce `processing_exhausted`. Scheduling hints are bounded and process-local; database eligibility, raw bytes, pins and the internal-error budget remain durable. A ten-second total transaction deadline and five-second statement/lock bounds limit work.
+Serialization conflicts, deadlocks, lock timeouts, lost connections, shared memory pressure
+(`53200`) and changes to the lock set or selection inputs retry the whole row on its original
+pin. The worker picks a delay between half and all of the current backoff, which starts at one
+second and doubles up to 30 seconds. These retries do not spend a processing attempt.
+
+The transaction still has ten seconds, with at most five seconds per statement or lock.
+When a row reaches its deadline, the worker waives the charge only if measured lock waits
+total at least one second. This threshold is a policy choice, not a measured cost. If waiting
+for an observation key alone prevents optional enrichment from starting before the two-second
+cutoff on a row that can change incidents, the worker retries without charge. Once matching
+starts, an overrun drops the unfinished patch instead.
+
+Five charged failures park the row as `processing_exhausted`. The database retains the
+raw bytes, pin, attempt count and next eligible time. Only the backoff hints are process-local.
 
 Use both time and ID when joining raw, event or delivery evidence. Raw bodies and delivery
 payloads are private operational data; do not paste them into diagnostics.
@@ -1518,7 +1641,12 @@ All per-event outcomes complete in one transaction. Both outbox and attempt upda
 
 ## Signed webhook delivery and recovery
 
-Every routed intent stores its original structured CloudEvents bytes, event id, destination, snapshot and signing-key commitment. Rotation never redirects or re-encodes old work. Relays POST `Content-Type: application/cloudevents+json`, `Idempotency-Key: <event-id>` and `X-Correlia-Signature: sha256=<lowercase HMAC-SHA256 hex over the exact body>`. Receivers must deduplicate the event id: delivery is at least once, not exactly once or ordered per alert. HMAC authenticates bytes, not freshness.
+Every routed intent stores its original structured CloudEvents bytes, ID, destination, snapshot
+and signing-key commitment. Rotation never redirects or re-encodes old work. Relays POST
+`Content-Type: application/cloudevents+json`, `Idempotency-Key: <event-id>` and
+`X-Correlia-Signature: sha256=<lowercase HMAC-SHA256 hex over the exact body>`. Deduplicate
+by the CloudEvent ID. For an incident change this is the effect UUID, not `cause_event_id`.
+Delivery is at least once and can arrive out of order. HMAC authenticates bytes, not freshness.
 
 Only 2xx acknowledges. Network errors, total-deadline expiry, 408, 429 and 5xx retry; other statuses, including redirects, are permanent. Redirects are not followed. Destinations require HTTPS except explicit loopback HTTP in development/test; userinfo, query and fragment are rejected. Calls have a ten-second total deadline. Response bodies are discarded up to 64 KiB, then the connection closes; an already received 2xx still acknowledges an oversized response.
 

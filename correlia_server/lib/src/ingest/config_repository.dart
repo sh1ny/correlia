@@ -11,7 +11,7 @@ import 'matcher_content_digest.dart';
 import 'secret_reuse.dart';
 
 /// The current configuration publisher protocol version.
-const configurationPublisherVersion = 5;
+const configurationPublisherVersion = 6;
 
 /// A rejected activation containing only public snapshot identities and revisions.
 final class SnapshotActivationError implements Exception {
@@ -35,6 +35,7 @@ final class IngestConfigRepository {
   const IngestConfigRepository(
     this.session, {
     this.secretStore,
+    this.beforeActiveLockForTest,
     this.beforeInventoryForTest,
     this.writeTimeoutInSecondsForTest,
   });
@@ -42,6 +43,9 @@ final class IngestConfigRepository {
 
   /// The publication store; read-only snapshot users do not need one.
   final SecretStore? secretStore;
+
+  /// Observes the publisher about to lock the same active row as a first pin.
+  final Future<void> Function(Transaction)? beforeActiveLockForTest;
 
   /// Observes the publication transaction with its advisory lock held.
   final Future<void> Function(Transaction)? beforeInventoryForTest;
@@ -190,6 +194,9 @@ final class IngestConfigRepository {
             throw BootstrapError('config', field, reservedKeyCode);
           }
         }
+        if (session.serverpod.runMode == 'test') {
+          await beforeActiveLockForTest?.call(transaction);
+        }
         final active = await _activeSnapshot(transaction, lock: true);
         if (active?['snapshotId'] != input.snapshotId) {
           final expectation = input.expectation;
@@ -212,7 +219,9 @@ final class IngestConfigRepository {
             final correlation = input.correlation.isEmpty
                 ? null
                 : input.correlation.snapshotJson;
-            if (sha256Digest(old?['matcher']) != sha256Digest(matcher) ||
+            if (sha256Digest(old?['incident_output_ids'] ?? const []) !=
+                    sha256Digest(input.incidentOutputIds) ||
+                sha256Digest(old?['matcher']) != sha256Digest(matcher) ||
                 sha256Digest(old?['correlation']) !=
                     sha256Digest(correlation)) {
               throw const BootstrapError(
@@ -356,6 +365,28 @@ final class IngestConfigRepository {
           transaction: transaction,
           timeoutInSeconds: 5,
         );
+        // The policy write owns every active capacity row. A concurrent first
+        // pin also needs the active-snapshot row locked above, so no subscription
+        // can appear between this check and activation.
+        if (input.pipelinePolicy.outputBudgets.values.any(
+          (b) =>
+              b.overflow == OutputOverflowPolicy.blockIngest &&
+              b.maxRows < maxDeliveriesPerOutput,
+        )) {
+          final conflict = await session.db.unsafeQuery(
+            '''SELECT 1 FROM pipeline_output_capacity WHERE active AND overflow_policy='block_ingest'
+            AND max_rows<$maxDeliveriesPerOutput AND incident_pinned_rows>0 LIMIT 1''',
+            transaction: transaction,
+            timeoutInSeconds: 5,
+          );
+          if (conflict.isNotEmpty) {
+            throw const BootstrapError(
+              'config',
+              'pipeline_operations.output_budgets',
+              'blocking_output_bound',
+            );
+          }
+        }
         await session.db.unsafeExecute(
           '''INSERT INTO ingest_active_config (singleton,"snapshotId") VALUES (1,@id)
           ON CONFLICT (singleton) DO UPDATE SET "snapshotId"=EXCLUDED."snapshotId"''',
