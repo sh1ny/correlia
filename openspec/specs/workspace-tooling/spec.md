@@ -392,9 +392,14 @@ The demo SHALL verify enrichment from local matcher actions and a simulated inst
 - **THEN** the demo reports the mismatched query request and does not pass
 
 #### Scenario: A capture exceeds the canonical label bound
-- **WHEN** a demo matcher rule extracts a capture longer than the canonical label value limit
-- **THEN** the event still reaches JetStream with the expected rule failure, none of that rule's patch, and the other rule's expected changes
-- **AND** the simulator CLI reports the same failed rule
+- **WHEN** direct or staged matcher evaluation extracts a capture longer than the canonical label value limit
+- **THEN** the matcher reports `too_long`, discards the failed rule's label and route, and keeps the later rule's patch
+- **AND** for an over-limit capture in the simulator, the trace reports `too_long` on that action and marks none of the failed rule's actions as applied
+
+#### Scenario: A local patch exceeds the canonical link-count bound
+- **WHEN** a demo matcher rule stages a label and more links than the matched event can hold
+- **THEN** the event reaches JetStream with `invalid_count`, none of the failed rule's label or links, and the other rule's expected changes
+- **AND** the simulator CLI reports `invalid_count` on the same rule, marks the link that crossed the bound as failed, and reports no action in the rule as applied
 
 #### Scenario: The simulator disagrees or fails
 - **WHEN** the simulator CLI returns a non-zero exit, invalid trace, or an unexpected rule or action outcome
