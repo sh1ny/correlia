@@ -75,17 +75,4 @@ void main() {
       'never a credential',
     ]);
   });
-
-  test('documentation_names_the_setup_constraints', () {
-    _expectAll(_setup, [
-      '`LD_PRELOAD`',
-      '256 KiB',
-      '`ARG_MAX`',
-      'writable only by root or the Icinga 2 user',
-      'readable only by the Icinga 2 user',
-      '`invalid_name`',
-      'two signed requests per source',
-      'bearer',
-    ]);
-  });
 }

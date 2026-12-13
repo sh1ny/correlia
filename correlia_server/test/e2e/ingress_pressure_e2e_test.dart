@@ -317,6 +317,13 @@ void main() {
           final refused = await _post(api, key, startsAt: startsAt);
           expect(refused.$1, 503);
           expect(int.tryParse(refused.$2 ?? ''), greaterThan(0));
+          await api.waitForOutput(
+            RegExp(
+              'ingress source=$outputSource outcome=503 reason=output'
+              r'$',
+            ),
+            timeout: null,
+          );
           expect(await api.statusOf('/readyz'), 200);
           expect(
             (await db.execute('SELECT count(*) FROM raw_inbox')).single[0],

@@ -6,8 +6,8 @@
 |---|---|---|
 | T1 Components | Yes | The retry runs in Alertmanager against the API while a separate worker drains PostgreSQL. `correlia_server/test/e2e/ingress_pressure_e2e_test.dart:234-264` already exercises separate API and worker roles. |
 | T2 State | No | The change adds two process-local counter fields. No durable state or state transition changes. |
-| T3 Concurrency | Yes | Retrying groups can overlap one another and the workers that free capacity. `correlia_server/lib/src/ingest/ingress.dart:178-196` governs request slots. |
-| T4 Boundaries | Yes | `correlia_server/lib/src/ingest/ingress.dart:419-429` maps admission results to the HTTP contract. |
+| T3 Concurrency | Yes | Retrying groups can overlap one another and the workers that free capacity. `correlia_server/lib/src/ingest/ingress.dart:178-196` at `1559861` governs request slots. |
+| T4 Boundaries | Yes | `correlia_server/lib/src/ingest/ingress.dart:419-429` at `1559861` maps admission results to the HTTP contract. |
 | T5 Volume | Yes | Sender retries can increase request and log volume without increasing the queue cap. |
 | T6 Risk | Yes | The pinned Docker run lost the firing state when it resolved before the next flush. |
 
@@ -15,9 +15,9 @@ TIER: FULL
 
 ## Context
 
-The HTTP boundary turns inbox pressure into `429` today. `503` already gets a default `Retry-After: 1`, including disk and output refusals. The authenticated bearer bucket runs before the body read. The HMAC bucket runs after signature verification. Both early returns currently send `429` (`correlia_server/lib/src/ingest/ingress.dart:141-152,354-358,382-401,419-429`).
+At base revision `1559861`, the HTTP boundary returned `429` for inbox pressure. `503` already got a default `Retry-After: 1`, including for disk and output refusals. The authenticated bearer bucket ran before the body read and the HMAC bucket ran after signature verification. Both early returns sent `429` (`correlia_server/lib/src/ingest/ingress.dart:141-152,354-358,382-401,419-429` at `1559861`).
 
-Admission checks the live receipt before reserving shared capacity. A refused reservation rolls the candidate back and keeps any refreshed storage sample (`correlia_server/lib/src/ingest/admission.dart:149-159,212-241,265-270`). Protected queue status reports the current reason from storage and queue state. It is not a record of what rejected a particular request (`correlia_server/lib/src/pipeline/queue_operations.dart:799-817,836-844`). The route currently logs HTTP outcome and the counters combine all refusals (`correlia_server/lib/src/ingest/ingress.dart:48-62,155-161,225-228`).
+Admission checks the live receipt before reserving shared capacity. An exact retry still gets its committed result while the inbox is full, as the existing `Pressure preserves known transport outcomes` requirement states. A refused reservation rolls the candidate back and keeps any refreshed storage sample (`correlia_server/lib/src/ingest/admission.dart:149-159,212-241,265-270`). Protected queue status reports the current reason from storage and queue state. It is not a record of what rejected a particular request (`correlia_server/lib/src/pipeline/queue_operations.dart:799-817,836-844`). Before the fix, the route logged HTTP outcome and the counters combined all refusals (`correlia_server/lib/src/ingest/ingress.dart:48-62,155-161,225-228` at `1559861`).
 
 ## Decisions
 
@@ -56,7 +56,6 @@ Admission checks the live receipt before reserving shared capacity. A refused re
 
 - **C1:** `503` describes shared inbox, storage or blocking-output pressure. Neither a refusal nor the HTTP change may commit new raw work or a receipt. Kind: invariant. Destination: spec: specs/source-ingress/spec.md → Requirement: Shared inbox and storage pressure
 - **C2:** Only Alertmanager sources receive `503` for a source budget refusal. Authentication order and quota scope stay the same. Kind: invariant. Destination: spec: specs/source-ingress/spec.md → Requirement: Per source request rate
-- **C3:** Keep the first committed receipt authoritative even if the inbox is still full when an exact retry arrives. The main spec already states this invariant. Kind: invariant. Destination: spec: specs/source-ingress/spec.md → Requirement: Pressure preserves known transport outcomes
 - **C4:** Do not return `429` for shared inbox pressure. The tested Alertmanager version ends its notification after a `429`. Kind: rejected alternative. Destination: ADR 0041
 - **C5:** Raising `Retry-After` does not slow down the tested Alertmanager webhook notifier. Kind: invariant. Destination: ADR 0041
 - **C6:** Correlia does not schedule retries of work it has refused and adds no sender fairness policy here. Kind: deliberate gap. Destination: ADR 0041
@@ -126,9 +125,9 @@ flowchart TD
 
 | Queue / buffer / cache / transfer | Bound | At the bound | Timeout | At 10x / 100x |
 |---|---|---|---|---|
-| API admission | 16 in flight; HMAC at most 8 total and 2 per source; source buckets unchanged (`correlia_server/lib/src/ingest/ingress.dart:178-196,354-358,398-401`) | Requests can get `503` before admission or rate refusal after authentication | Existing body and query deadlines | Additional group retries can contend for shared slots and credential lookups. The caps do not guarantee fairness or timely recovery. |
+| API admission | 16 in flight; HMAC at most 8 total and 2 per source; source buckets unchanged (`correlia_server/lib/src/ingest/ingress.dart:178-196,354-358,398-401` at `1559861`) | Requests can get `503` before admission or rate refusal after authentication | Existing body and query deadlines | Additional group retries can contend for shared slots and credential lookups. The caps do not guarantee fairness or timely recovery. |
 | Durable work | Existing age, count, disk and blocking-output policies | No new admitted row or receipt while the relevant limit holds | No server-side retry timer is added | Retried requests cannot bypass the quotas. Newly accepted retries can keep the inbox near capacity if arrivals outrun drain. |
-| Diagnostics | Existing fixed source registry and one line per outcome (`correlia_server/lib/src/ingest/ingress.dart:36-62,155-161,225-228`) | Two counts per bucket, no per-group state | No new timers | Log volume follows attempts. No new retained collection grows with attempts. |
+| Diagnostics | Existing fixed source registry and one line per outcome (`correlia_server/lib/src/ingest/ingress.dart:36-62,155-161,225-228` at `1559861`) | Two counts per bucket, no per-group state | No new timers | Log volume follows attempts. No new retained collection grows with attempts. |
 | Sender retry | Per group, inside the flush context | Alertmanager can abandon a failed flush | Group pipeline deadline | Many groups retry independently, with jitter rather than global coordination. |
 
 In the Docker baseline, Alertmanager 0.35.1 logged `notify retry canceled due to unrecoverable error after 1 attempts: unexpected status code 429` in all three cases. Its [webhook notifier](https://github.com/prometheus/alertmanager/blob/v0.35.1/notify/webhook/webhook.go#L139-L155) attaches no server-provided delay to a retry. The [retry stage](https://github.com/prometheus/alertmanager/blob/v0.35.1/notify/retry_stage.go#L117-L169) starts immediately, then uses jittered exponential backoff inside the flush context. The first interval is 500 ms with 50% jitter. Its [dispatcher](https://github.com/prometheus/alertmanager/blob/v0.35.1/dispatch/dispatch.go#L849-L878) supplies the timeout based on the group interval. `Retry-After` is still useful to senders that honor it. It does not spread these retries.

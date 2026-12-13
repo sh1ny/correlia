@@ -38,6 +38,6 @@ Paths starting with `test/` or `tool/demo/` are relative to `correlia_server/`.
 
 - [x] 1.1 Verify A1, A2 and A3. Record the pinned Docker baseline and trace the versioned notifier, backoff and flush behavior.
 - [x] 1.2 Write failing HTTP admission assertions for inbox pressure, Alertmanager bearer and HMAC rate refusals, and distinct diagnostics. Run them against the old code.
-- [x] 1.3 Map inbox pressure and Alertmanager rate refusals to 503. Keep the existing gates, protected status and retry headers. Add reason labels and inbox and storage reason counts to the logs. Verify the HTTP, concurrency and operator status checks, including rate refusals that stay 429 on generic and Icinga routes.
-- [x] 1.4 Update the demo, status documentation, source runbooks and acceptance plans. Record ADR 0041 and update the architecture index. Check the demo with its existing headless test.
+- [x] 1.3 Map inbox pressure and Alertmanager rate refusals to 503 (C1 and C2). Keep the existing gates, protected status and retry headers. Add reason labels and inbox and storage reason counts to the logs. Verify the HTTP, concurrency and operator status checks, including rate refusals that stay 429 on generic and Icinga routes.
+- [x] 1.4 Update the demo, status documentation, source runbooks and acceptance plans. Record ADR 0041 (C4 through C6) and update the architecture index. Check the demo with its existing headless test.
 - [x] 1.5 [evidence] Confirm in Docker that real Alertmanager retries after inbox count, age and rate refusals, including concurrent groups and sustained failure. Verify one firing row and incident per successful group, or no receipt on failure. Record both sides' logs and teardown → evidence/alertmanager-retry.md
