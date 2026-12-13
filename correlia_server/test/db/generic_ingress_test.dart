@@ -39,6 +39,7 @@ void main() {
       late Session session;
       late WebServer web;
       late HttpClient client;
+      late IngressSubsystem ingress;
       late Uint8List signingKey;
 
       setUp(() async {
@@ -77,7 +78,7 @@ void main() {
             );
         web = WebServer(serverpod: session.serverpod);
         client = HttpClient();
-        final ingress = IngressSubsystem(
+        ingress = IngressSubsystem(
           pod: session.serverpod,
           bootstrap: () => input,
           ready: () => true,
@@ -102,6 +103,7 @@ void main() {
         bool hmac = false,
         String? delivery,
         ContentType? contentType,
+        String? retryAfter,
       }) async {
         final request = await client.post('127.0.0.1', web.port!, path);
         final bytes = utf8.encode(body);
@@ -122,6 +124,7 @@ void main() {
         request.add(bytes);
         final response = await request.close();
         await response.drain<void>();
+        expect(response.headers.value('retry-after'), retryAfter);
         return response.statusCode;
       }
 
@@ -188,8 +191,15 @@ void main() {
         expect(await post(delivery: 'same-delivery'), 202);
         expect(await post(delivery: 'same-delivery'), 202);
         expect(await post(delivery: 'same-delivery', body: '{}'), 409);
-        expect(await post(delivery: 'new-delivery'), 429);
+        expect(await post(delivery: 'new-delivery', retryAfter: '1'), 429);
         expect(await rawRows(), hasLength(1));
+        expect(
+          (await session.db.unsafeQuery(
+            'SELECT count(*) FROM transport_keys',
+          )).single[0],
+          1,
+        );
+        expect(ingress.counters.snapshot()[_source]?.rejected, 3);
       });
     },
     rollbackDatabase: RollbackDatabase.disabled,

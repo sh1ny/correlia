@@ -231,7 +231,7 @@ void main() {
         );
         expect((await _post(api, 'accepted-before-outage')).$1, 202);
         final refused = await _post(api, 'absent-during-outage');
-        expect(refused.$1, 429);
+        expect(refused.$1, 503);
         expect(int.parse(refused.$2!), greaterThan(0));
         final wire = jsonEncode(streamDbCheck(received));
         final read = reader.run(Stream.value(utf8.encode('$wire\n')));

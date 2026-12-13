@@ -129,7 +129,7 @@ simulator, and failures are visible and replayable.
   decision (RUL-1, RUL-2). Exposed through the API; the console UI comes in M4.
 - **Dead letters:** an API to list and replay pipeline failures and outbox deliveries; replay in bulk by
   filter.
-- **Backpressure:** inbox lag bounds with 429/503 and `Retry-After` (DUR-9).
+- **Backpressure:** inbox lag bounds with 503 and `Retry-After` (DUR-9).
 - **Secrets:** encrypted plugin config secrets (SEC-3).
 - **Retention jobs:** raw inbox and events partitioning; drop by age.
 - **Scenarios:** ORD-4, ORD-6, ID-2, ID-3, DUR-4, DUR-5, DUR-9..13, ORD-7, RUL-1..4, SEC-2, SEC-3.

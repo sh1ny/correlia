@@ -398,7 +398,7 @@ Keep `dart_nats` in mind for a **built-in fallback** or for consuming NATS as a 
 - **Back-pressure:**
   - Bounded in-memory queues between stages.
   - Credit windows to plugins (N unacked batches).
-  - At ingest, if `raw_inbox` lag exceeds a threshold, return **429/503 with Retry-After**. Alertmanager and most webhook senders retry, so pushing back beats dropping.
+  - At ingest, use **503 with Retry-After** for shared inbox pressure. ADR 0041 records the correction: the tested Alertmanager webhook notifier retries 5xx, not 429, and does not use this header to schedule retries. Other webhook senders need their own retry policy.
   - A slow output must never block ingest or correlation: each output has its own outbox cursor and its own lag metric.
 - **Dead letters:**
   - `pipeline_failures(raw_id, stage, error, attempts, last_attempt, payload_snapshot)` for decode and enrich failures after N retries.

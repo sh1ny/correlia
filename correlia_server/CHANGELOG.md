@@ -1,5 +1,9 @@
 ## Unreleased
 
+- Return `503` with `Retry-After` for inbox pressure and Alertmanager source-rate refusals.
+  Alertmanager can retry these notifications within the current group flush. Other webhook
+  sources still receive `429` for source-rate refusals.
+
 - Attach the inbox, event store and outbox as UTC range partitions during an offline upgrade.
   Stop every old role before starting the new version; this cutover retains all pending work.
 - Share inbox and per-output capacity across processes. Report admission pressure with

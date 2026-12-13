@@ -19,10 +19,18 @@ final class IngressCount {
     this.received = 0,
     this.duplicate = 0,
     this.rejected = 0,
+    this.inboxPressure = 0,
+    this.storagePressure = 0,
   });
   final int received;
   final int duplicate;
   final int rejected;
+
+  /// Refusals due to inbox age or count.
+  final int inboxPressure;
+
+  /// Refusals due to the configured storage budget.
+  final int storagePressure;
 }
 
 /// Bounded, non-authoritative counters for the active source registry.
@@ -45,8 +53,9 @@ final class IngressCounters {
     }
   }
 
-  void _increment(String? id, AdmissionOutcome? outcome) {
-    final old = _counts[id] ?? _unknown;
+  IngressCount? _increment(String? id, AdmissionOutcome? outcome) {
+    final source = _counts[id];
+    final old = source ?? _unknown;
     final next = IngressCount(
       received: old.received + (outcome == AdmissionOutcome.accepted ? 1 : 0),
       duplicate:
@@ -57,12 +66,19 @@ final class IngressCounters {
                   outcome == AdmissionOutcome.duplicate
               ? 0
               : 1),
+      inboxPressure:
+          old.inboxPressure +
+          (outcome == AdmissionOutcome.inboxPressure ? 1 : 0),
+      storagePressure:
+          old.storagePressure +
+          (outcome == AdmissionOutcome.storagePressure ? 1 : 0),
     );
-    if (_counts.containsKey(id)) {
-      _counts[id!] = next;
-    } else {
+    if (source == null) {
       _unknown = next;
+      return null;
     }
+    _counts[id!] = next;
+    return next;
   }
 }
 
@@ -222,9 +238,19 @@ final class _IngressRoute extends Route {
           owner._hmacBySource[source] = remaining;
         }
       }
-      owner.counters._increment(source, result.outcome);
+      final count = owner.counters._increment(source, result.outcome);
+      final reason = result.reason;
+      final reasonCount = switch (result.outcome) {
+        AdmissionOutcome.inboxPressure => count?.inboxPressure,
+        AdmissionOutcome.storagePressure => count?.storagePressure,
+        _ => null,
+      };
       try {
-        owner.log('ingress source=$source outcome=${result.status}');
+        owner.log(
+          'ingress source=$source outcome=${result.status}'
+          '${reason == null ? '' : ' reason=$reason'}'
+          '${reasonCount == null ? '' : ' reason_count=$reasonCount'}',
+        );
       } catch (_) {}
     }
     return _response(result.status, result.retryAfter);
@@ -354,7 +380,7 @@ final class _IngressRoute extends Route {
     if (matched == null && eligible == null) return const _Result(401);
     if (matched != null) {
       final retry = owner._limiter.take(source, revision, rate, owner._clock());
-      if (retry != null) return _Result(429, retryAfter: retry);
+      if (retry != null) return _Result.rateRefusal(kind, retry);
     }
     final types = request.headers['content-type']?.toList();
     final encodings = request.headers['content-encoding']?.toList();
@@ -397,7 +423,7 @@ final class _IngressRoute extends Route {
       }
       if (matched == null) return _Result(unavailable ? 503 : 401);
       final retry = owner._limiter.take(source, revision, rate, owner._clock());
-      if (retry != null) return _Result(429, retryAfter: retry);
+      if (retry != null) return _Result.rateRefusal(kind, retry);
     }
     final AdmissionOutcome outcome;
     try {
@@ -420,12 +446,11 @@ final class _IngressRoute extends Route {
         AdmissionOutcome.accepted || AdmissionOutcome.duplicate => 202,
         AdmissionOutcome.conflict => 409,
         AdmissionOutcome.unauthorized => 401,
-        AdmissionOutcome.inboxPressure => 429,
+        AdmissionOutcome.inboxPressure ||
         AdmissionOutcome.storagePressure ||
         AdmissionOutcome.outputPressure => 503,
       },
       outcome: outcome,
-      retryAfter: outcome == AdmissionOutcome.inboxPressure ? 1 : null,
     );
   }
 
@@ -462,10 +487,32 @@ final class _IngressRoute extends Route {
 }
 
 final class _Result {
-  const _Result(this.status, {this.outcome, this.retryAfter});
+  const _Result(
+    this.status, {
+    this.outcome,
+    this.retryAfter,
+    this.rateLimited = false,
+  });
+
+  // Alertmanager's webhook notifier retries 5xx, not 429 (ADR 0041).
+  factory _Result.rateRefusal(String kind, int retryAfter) => _Result(
+    kind == SourceKind.alertmanager.name ? 503 : 429,
+    retryAfter: retryAfter,
+    rateLimited: true,
+  );
+
   final int status;
   final AdmissionOutcome? outcome;
   final int? retryAfter;
+  final bool rateLimited;
+
+  String? get reason => switch (outcome) {
+    AdmissionOutcome.inboxPressure => 'inbox',
+    AdmissionOutcome.storagePressure => 'storage',
+    AdmissionOutcome.outputPressure => 'output',
+    _ when rateLimited => 'rate_limit',
+    _ => null,
+  };
 }
 
 sealed class _Assertion {

@@ -64,7 +64,7 @@ an interleaving. These tests clean up their own rows.
 | DUR-6 | Notification fails on first threshold crossing (legacy 6.2) | Retried by the outbox; the crossing is not lost; the incident shows the delivery state | M6 |
 | DUR-7 | Multiline monitoring text in a summary used as an email subject (legacy B11) | The subject is folded to one line; the notification is sent | M6 |
 | DUR-8 | Plugin process crashes mid-stream | The host restarts it with backoff; in-flight batch is redelivered; the plugin shows `degraded` while the crash budget is exceeded | M1 |
-| DUR-9 | Raw inbox lag above the bound | Webhooks get 429/503 with `Retry-After`; nothing accepted is lost | M2 |
+| DUR-9 | Raw inbox lag above the bound | Webhooks get 503 with `Retry-After`; nothing accepted is lost | M2 |
 | DUR-10 | Workers are down longer than raw retention | Pending and failed raw rows survive retention; processed after restart | M2 |
 | DUR-11 | One output stays down past its combined pending + dead-letter budget, for hours | Under `discard_new`: new deliveries are counted and ledgered, storage stays within budget, a self-alert fires, ingest and other outputs keep their latency. Under `block_ingest`: ingest backpressure | M2 |
 | DUR-12 | A pipeline failure or delivery dead letter expires without replay | Its raw or outbox row moves to `discarded` in the same transaction; ledger entry with a count; the row becomes retention-eligible | M2 |

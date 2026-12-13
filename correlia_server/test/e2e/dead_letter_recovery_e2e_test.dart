@@ -321,7 +321,7 @@ void main() {
         expect(pressure.oldestPendingAgeSeconds, isNotNull);
         expect(pressure.outputs.single.usedRows, 0);
         final denied = await _probe(api, 'after-recovery');
-        expect(denied.$1, 429);
+        expect(denied.$1, 503);
         expect(int.parse(denied.$2!), greaterThan(0));
         await _start(db, opts, children, role: 'worker');
         var delivered = false;

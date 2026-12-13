@@ -1,5 +1,20 @@
 # Alertmanager compatibility captures and end-to-end check
 
+## Retries under pressure
+
+Correlia returns `503` with `Retry-After` for shared inbox, storage and blocking-output
+pressure and when an `alertmanager` source exceeds its per-process rate budget.
+Alertmanager 0.35.1 retries the webhook on `5xx` within the current notification flush.
+It uses jittered exponential backoff and does not honor `Retry-After` for this receiver.
+A `429` is final for that flush.
+
+If many groups fire at once, they retry independently and still compete for admission.
+Group related alerts, monitor `reason=rate_limit` on each Correlia API replica, and size
+the source's rate and burst for its expected notification traffic. A long outage or an
+overly small source budget can still outlast the notification's retry window. The
+protected queue status distinguishes inbox and storage pressure; the ingress log gives
+the reason for an individual refusal.
+
 ## Thanos Ruler through Alertmanager
 
 Send Ruler alerts to Alertmanager using its v2 API, then configure
