@@ -290,9 +290,10 @@ CanonicalEvent _event({String? description}) {
   return CanonicalEvent.fromJson(data);
 }
 
-/// Keeps isolate scheduling out of the direct and staged capture-bound tests.
+/// Runs the real regex isolate with a fixed clock and no deadline timer.
 ///
-/// The demo no longer exercises the 1,024/1,025 capture boundary.
+/// Keep the 1,024/1,025 capture boundary on both matcher paths here because
+/// the demo no longer exercises oversized captures.
 MatcherRegexWorker _worker() =>
     MatcherRegexWorker(arm: (_, _) => () {}, elapsed: () => Duration.zero);
 
