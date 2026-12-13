@@ -196,15 +196,20 @@ The signing input SHALL be the exact bytes `<timestamp>.<K>.<body>`: the timesta
 
 ### Requirement: Per source request rate
 
-Each webhook-mode source SHALL have a request-rate budget (`rate_limit.per_second` 1 to 1000, default 20; `rate_limit.burst` 1 to 10000, default 40) enforced per process after successful authentication. A request over budget SHALL receive 429 with a `Retry-After` header in whole seconds and SHALL create no raw row; it SHALL count as rejected for that source.
+Each webhook-mode source SHALL have a request-rate budget (`rate_limit.per_second` 1 to 1000, default 20; `rate_limit.burst` 1 to 10000, default 40) enforced per process after successful authentication. An over-budget request SHALL receive `503` for an Alertmanager source or `429` for any other source, with whole-second `Retry-After`. It SHALL count as rejected for the source and leave no raw row or transport receipt.
 
 #### Scenario: Burst within budget
 - **WHEN** an authenticated source sends its burst size of requests at once
 - **THEN** every request is admitted normally
 
 #### Scenario: Budget exceeded
-- **WHEN** an authenticated source sends one request more than its remaining budget
-- **THEN** that request receives 429 with `Retry-After` of at least 1, no raw row is created and the source's rejection count increases
+- **WHEN** authenticated bearer or HMAC requests for an Alertmanager source exhaust its remaining budget
+- **THEN** the over-budget request receives `503` with `Retry-After` of at least 1, creates no raw row or transport receipt, and increases the source's rejection count
+- **AND** when enough budget is available again, a retry of the refused delivery can commit normally
+
+#### Scenario: Non-Alertmanager budget exceeded
+- **WHEN** an authenticated webhook request for a non-Alertmanager source exceeds that source's budget
+- **THEN** the request receives `429` with `Retry-After` of at least 1, creates no raw row or transport receipt, and increases the source's rejection count
 
 #### Scenario: Unauthenticated traffic spends no budget
 - **WHEN** a stranger sends many requests with invalid credentials to a source, then the source sends a valid request
@@ -416,11 +421,19 @@ them with `source_not_configured`. Binary downgrade after this release's schema 
 
 ### Requirement: Shared inbox and storage pressure
 
-Webhook and pull admission SHALL enforce shared inbox age and count limits (default 30 seconds and 50,000 rows). Admission SHALL apply the watermark to retained plus reserved bytes (default 85% of the database budget) and check sampled database size against projected writes. Webhooks SHALL return 429 for inbox pressure or 503 for disk or blocking-output pressure, with whole-second `Retry-After`. Pull admission SHALL pause. Refusals SHALL NOT commit raw rows or dedup reservations.
+Webhook and pull admission SHALL enforce shared inbox age and count limits (default 30 seconds and 50,000 rows). Admission SHALL apply the watermark to retained plus reserved bytes (default 85% of the database budget) and check sampled database size against projected writes. Webhooks SHALL return 503 for inbox, disk or blocking-output pressure, with whole-second `Retry-After`. Pull admission SHALL pause. Refusals SHALL NOT commit raw rows or dedup reservations.
 
 #### Scenario: DUR-9 inbox limits and recovery
 - **WHEN** workers stop and the inbox hits the age or count limit, then workers return and reduce it below that limit
-- **THEN** new webhooks receive 429 with `Retry-After` while at capacity and 202 after recovery, pull admission pauses and resumes, and every earlier accepted row remains processable
+- **THEN** new webhooks receive 503 with `Retry-After` while at capacity and 202 after recovery, pull admission pauses and resumes, and every earlier accepted row remains processable
+
+#### Scenario: Inbox and storage refusals stay distinguishable
+- **WHEN** shared inbox pressure and storage pressure each refuse a new webhook in separate requests
+- **THEN** both receive `503` with `Retry-After`, protected queue status distinguishes current `inbox` from `storage` pressure, and ingress logs identify each refusal and report its per-source, process-local reason count
+
+#### Scenario: An Alertmanager rate refusal is distinguishable
+- **WHEN** an Alertmanager request gets `503` because its source budget is exhausted
+- **THEN** its ingress log identifies `rate_limit`, and neither the inbox nor the storage refusal counter increases
 
 #### Scenario: Concurrent admission at the last slot
 - **WHEN** authenticated requests on separate API instances and a pull batch compete for the final available inbox row
@@ -476,3 +489,15 @@ Admission SHALL check a live transport or pull-batch receipt before rejecting ne
 #### Scenario: Expired key disappears during admission
 - **WHEN** an authenticated webhook meets an expired transport key that maintenance removes before admission's locked read
 - **THEN** the request retries reservation and receives the ordinary accept or pressure result without leaving an extra raw row or a key for refused work
+
+### Requirement: Alertmanager retry during transient ingress pressure
+
+Correlia SHALL permit a retry of an Alertmanager notification it refused for shared inbox pressure or source-rate pressure to commit under the ordinary admission and deduplication rules once capacity is available.
+
+#### Scenario: Pressure clears during an Alertmanager flush
+- **WHEN** a real Alertmanager's firing notification is refused for inbox pressure or its source budget, and it retries within the same flush after capacity returns
+- **THEN** the retry receives `202`, Correlia stores one firing observation, and a matching incident-opening rule creates one incident for it
+
+#### Scenario: Pressure outlasts an Alertmanager flush
+- **WHEN** the same refusal persists until Alertmanager's notification deadline
+- **THEN** Correlia stores no work or receipt for that notification and logs the reason for each refused attempt
