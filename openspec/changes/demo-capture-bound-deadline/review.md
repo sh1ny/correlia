@@ -2,20 +2,18 @@
 
 ## Metadata
 
-- **Round:** 2
-- **Prior round:** Round 1, `APPROVE_WITH_CHANGES`, five Required Changes outstanding. This run re-checks them and reviews the current artifacts in full, because `design.md` also has edits beyond those five.
-- **Reviewer:** Claude (`claude-opus-5-5`), fresh-context review, printed for the caller to record
+- **Round:** 3 (full re-review, because the rewritten spec delta voided the round 2 verdict)
+- **Prior round:** Round 2, `APPROVE_WITH_CHANGES`, `CHANGES_APPLIED: yes`, no open Critical or Moderate finding. OpenSpec then rejected the delta for dropping an existing scenario heading.
+- **Reviewer:** Claude (`claude-opus-5-5`), printed for the caller to record
 - **Reviewed:**
-  - **Change artifacts:** `review.md` (round 1), `design.md`, `proposal.md`, `specs/workspace-tooling/spec.md`.
-  - **Rules and decisions:** `AGENTS.md`, `schema.yaml`, the review template, ADRs 0032, 0034 and 0036, the in-force `workspace-tooling` requirement, archived decision D9, and the six named `SKILL.md` files.
-  - **Matcher, event and pipeline source:** `matcher_evaluation.dart`, `matcher_staging.dart`, `matcher_regex_worker.dart`, `query_lease.dart`, and parts of `matcher_document.dart`, `pipeline.dart`, `canonical_event.dart`, `event_bounds.dart` and `validation.dart`.
-  - **Simulator and demo source:** parts of `rule_simulation.dart`, and of `inputs.dart`, `evidence.dart`, `observations.dart` and `enrichment_demo.dart`.
-  - **Tests:** `actions_test.dart`, `enrichment_demo_evidence_test.dart`, and parts of `rule_simulation_test.dart`, `query_simulation_test.dart` and `enrichment_demo_process.py`.
+  - **Change artifacts:** `proposal.md`, `design.md`, `review.md` (round 2), `tasks.md` and the `workspace-tooling` delta, compared with the requirement in `openspec/specs/workspace-tooling/spec.md:382-401`.
+  - **Rules and decisions:** `AGENTS.md`, `schema.yaml`, the review template and archived decision D9. ADRs 0032, 0034 and 0036 were checked by targeted search only. Five named skills were read in full, and `serverpod-testing` by outline.
+  - **Matcher, event, pipeline and simulator source:** `matcher_evaluation.dart`, `matcher_staging.dart`, `matcher_regex_worker.dart` and `rule_simulation.dart`, plus the relevant parts of `matcher_document.dart`, `pipeline.dart`, `query_lease.dart`, `canonical_event.dart` and `event_bounds.dart`.
+  - **Demo and tests:** `inputs.dart`, `evidence.dart`, `actions_test.dart`, `enrichment_demo_evidence_test.dart`, and parts of `observations.dart`, `enrichment_demo.dart`, `rule_simulation_test.dart`, `enrichment_demo_e2e_test.dart` and `enrichment_demo_process.py`.
 - **Limits:**
-  - This was a read-only review. No tests ran, and the 35 ms fault was not replayed.
-  - Issues #114 and #115 were not opened.
-  - The owner's item 404 answer was checked only as quoted in D1 and confirmed in the review request. The options shown to the owner are not in the artifacts.
-  - `git ls-files` could not be run. Tracking was inferred from the supplied git status, which lists only this change's directory as untracked.
+  - This was a read-only review. No tests, analyzer or `openspec validate` ran.
+  - The working tree already contains most of the implementation, and I could not read the committed baseline or a diff. The design's citations into the edited files describe the code before the change, so for those I rely on round 2's check. For example, `_worker` has moved from `actions_test.dart:251-252` to `296-297`.
+  - The citations I re-read in unedited source files still support their claims. Those in `matcher_regex_worker.dart` do too, because the temporary edit sits below them.
 
 ## Findings
 
@@ -25,62 +23,63 @@ None.
 
 ### Moderate
 
-None open. The round 1 findings are resolved:
-
-| Finding | Status | Evidence |
-|---|---|---|
-| M1 Staged capture path | Fixed | D1's Capture proof runs 1,024 and 1,025 through both the direct `MatcherBatch` and `MatcherStaging` with `MatcherBatch.staged`. It includes the required assertions, and the summary row matches. |
-| M2 Owner decision | Fixed | D1 is `Important: Yes`, `Chosen by: user`, and quotes item 404. It cites D9 at `design.md:92-98` of the archived change, which is the correct range. The summary row matches. |
-| M3 Machine speed | Fixed | Flow & State Gaps names the 5 s, staged-commit and 8 s simulator budgets, what happens when one is exceeded, and that the margin is accepted. |
-| M4 Citations | Fixed | T1, D1, the Mechanism Ledger and Flow & State Gaps have the corrected citations, and each range supports its claim. A1 records the 35 ms fault, why it was not checked and what depends on it. |
-| M5 Coverage gap | Fixed | C3 records the real isolate, injected clock, exact boundary and both paths, with one destination. `_worker` exists at `correlia_server/test/unit/matcher/actions_test.dart:251-252`. |
+- **M1. The working tree still changes production behavior.** `correlia_server/lib/src/matcher/matcher_regex_worker.dart:250-254` holds the temporary 35 ms fault. It delays the reply for any production rule using `(x+)`, group 1, on a 1,025-character input, which would normally end in `regex_timeout`.
+  - This does not contradict the design. A1, Risks and open task 1.3 all describe the fault as temporary and require its removal.
+  - No design or spec edit is needed. Before task 1.3 is ticked or the code is committed, this file must have no diff against `main`, and the affected tests must be re-run without the fault.
 
 ### Suggestions
 
-- **S1. Cite the evaluation-phase cutoff too.** The matcher lines cited for "Exceeding one can report `matcher_cutoff` or leave the rule unattempted" show the commit side. For the 5 s evaluation budget, the outcome is recorded at `correlia_server/lib/src/matcher/matcher_staging.dart:76,116-123` and read back at `correlia_server/lib/src/matcher/matcher_evaluation.dart:627-636`. The claim is correct, so this only helps the next reader.
-- **S2. Unit-test the failed-rule branch of the verifier (carried from round 1).** `enrichment_demo_evidence_test.dart:72-228` uses only the generic source, where the failing rule is `not matched`. No unit test shows that the rewritten checks reject a leaked label, a leaked link or a failure on the wrong action. The rewrite must also replace the hard-coded `index == 1` and `too_long` (`correlia_server/tool/demo/evidence.dart:542-565`).
-- **S3. Rename the old identifiers with the rule (carried from round 1).** `demo-capture-bound` and `captureFailed` would mislead once the rule fails on links. They appear in `inputs.dart:245`, in `evidence.dart` and in `enrichment_demo_evidence_test.dart:155`.
+- **S1. Name C1 to C3 in `tasks.md`.** The schema asks for a task naming each carried constraint, and no task does. All three facts are already at their destinations: `inputs.dart:199`, the delta spec and `actions_test.dart:293-295`. Adding the ids to task 1.2 is enough, and editing `tasks.md` does not void this verdict.
+- **S2. Unit-test the verifier's failed-rule branch (carried from round 2).** `enrichment_demo_evidence_test.dart:139-217` still uses only the generic source, where `demo-link-bound` is `not matched`. No unit test shows that the verifier rejects a leaked `demo.partial` label, a leaked dashboard link or a failure on the wrong action. The checks at `evidence.dart:357-395,533-573` do look exact on reading.
+- **S3. Cite the evaluation-phase cutoff (carried from round 2).** `matcher_staging.dart:76,116-123` and `matcher_evaluation.dart:627-636` show how exceeding the 5 s budget is recorded. The design's claim is already correct.
+
+Round 2's naming suggestion is resolved. The rule is now `demo-link-bound`, the flag is `linkBoundFailed`, and my search of the tool, test-support, e2e and docs paths found no old names.
 
 ### Checked and sound
 
-**Do the tests still prove what they proved before?** Yes, if D1 is implemented as written.
-- **Rollback in the real demo:** exact label, origin, link and failure checks still cover the retained event and the simulator result (`evidence.dart:357-395,495-571`).
-- **Capture boundary:** this proof moves to the matcher layer. It keeps the real isolate and covers the staged path that the query-bearing demo uses today (`correlia_server/lib/src/pipeline/pipeline.dart:832-845,1140-1152`).
-- **Simulator:** the existing rollback test only requires a non-null code other than `matcher_cutoff` (`rule_simulation_test.dart:736-737`). D1 tightens that to exactly `too_long`.
-- **What is given up:** no test will show an over-limit capture travelling through JetStream and the CLI. Risks and C3 state this, and the owner chose it.
+**Does the rewritten delta preserve the approved behavior?** Yes.
+- The requirement text and all four original scenario headings are present. The three scenarios this change does not target match the main spec.
+- The link-count scenario keeps the demo-level proof in both JetStream and the simulator CLI.
+- The capture scenario moves from the demo to the matcher and simulator, as D1 and C3 describe. The demo no longer shows an over-limit capture, which the owner accepted in item 404. The delta adds no decision beyond D1.
+
+**Does the delta match the tests?**
+
+| Delta outcome | Evidence |
+|---|---|
+| Direct and staged matching report `too_long`, drop the failed rule's label and route, and keep the later rule's patch | `actions_test.dart:110-191` checks the exact stage, code and rule, the absent labels, the empty routes and the later `team` label |
+| The simulator reports `too_long` on the capture action and applies none of the rule's actions | `rule_simulation_test.dart:715-744` |
+| The delivered event has `invalid_count`, no label or links from the failed rule, and the other rules' changes | `evidence.dart:357-395` checks exact labels, origins, the single runbook link and the single error |
+| The CLI blames the crossing link and applies nothing | `evidence.dart:521-573`, run for the Alertmanager event through `enrichment_demo.dart:384-391` |
+
+The test map names the matching tests for both changed scenarios. Its rows remain `red` while task 1.2 is open.
+
+**Do the tests still prove what they proved before?** Yes, apart from the accepted demo gap.
+- The matcher tests keep the real isolate and the exact 1,024/1,025 boundary. They also cover the staged path, which the query-bearing demo uses.
+- The simulator unit test injects its capture result. It proves validation and trace reporting, not isolate behavior.
+- The concurrency test still runs two independent stacks and checks their cleanup.
+
+**Is the link failure correct?** Yes. The runbook link plus 16 dashboard links makes 17 against a limit of 16. `matcher_evaluation.dart:453-456` therefore blames the last action, which is the one the verifier expects.
 
 **What still depends on machine speed?**
-- **Demo rollback:** it no longer depends on the 20 ms regex deadline. Demo conditions use only `equals`, and label and link actions never call the regex worker (`inputs.dart:199-206`, `matcher_evaluation.dart:206-207`). The remaining budgets are measured in seconds and are now stated.
-- **Matcher test:** the injected worker clock never advances and no timer is armed (`actions_test.dart:251-252`). The batch budget is also a constant (`actions_test.dart:267`). The staged case needs the same constant for its staging budget, as `query_simulation_test.dart:300-313` already does.
-- **Query and webhook replies:** these still depend on machine speed and are left to #115.
+- **Demo rollback:** it no longer depends on the 20 ms regex deadline, because the demo rules make no regex call. The 5 s evaluation, staged-commit and 8 s simulator budgets remain, and the design states and accepts them.
+- **Matcher tests:** the worker clock is fixed, its deadline timer is disabled and the remaining budget is constant. Only the test runner's own timeout is left.
+- **Query and webhook replies:** these remain time-sensitive and are tracked in #115.
+- **End-to-end tests:** these keep their overall process timeouts of several minutes.
 
-**Is production behaviour unchanged?** Yes. The design plans no production edit, and S2 in the proposal keeps the deadlines, clocks and failure policy. The temporary fault must be removed, as Risks says.
-
-**Is the new rule feasible?**
-- `dashboard` is an allowed link relation (`matcher_document.dart:623-626`).
-- The parser has no per-rule action limit, and 17 small actions fit well within the 1,024-node limit (`matcher_document.dart:161,210-241,368`).
-- One runbook link plus 16 more makes 17 against a limit of 16. The trace blames the last action (`matcher_evaluation.dart:453-456`).
-
-**Decisions and spec:** the design is consistent with ADRs 0032, 0034 and 0036. The delta keeps the requirement text and the other scenarios, and its replacement scenario has assertable outcomes.
+**Is production behavior unchanged?** By design, yes: S2 keeps the deadlines, clocks and failure policy. The current checkout does not meet that until the fault in M1 is removed.
 
 ## Verdict
 
-This verdict covers the current contents, including the edits made beyond the five Required Changes. Those are the kept long description and the exact simulator code assertion.
+The design and the rewritten delta are approved as written. This does not certify the unfinished implementation: tasks 1.2 and 1.3 are open, and the fault in M1 must be removed.
 
-VERDICT: APPROVE_WITH_CHANGES
+VERDICT: APPROVE
 
 ## Required Changes
 
-These are round 1's items, each re-checked independently. This round adds none.
+None to the proposal, design or spec. M1 is covered by existing task 1.3.
 
-1. **D1, staged proof (M1):** applied.
-2. **D1, owner decision (M2):** applied. The owner confirmed the link-count failure, so round 1's condition on this verdict is met.
-3. **Flow & State Gaps, remaining time budgets (M3):** applied.
-4. **Citations and A1 (M4):** applied. A1's wording differs from the text requested, but it keeps the claim, the reason and the dependency, and it adds the replay that settles it.
-5. **Carried constraint C3 (M5):** applied.
-
-CHANGES_APPLIED: yes
+CHANGES_APPLIED: n/a
 
 ## Rebuttals
 
-None. All five items were fixed, not rebutted.
+None.
