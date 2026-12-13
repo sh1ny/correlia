@@ -152,7 +152,7 @@ void main() {
         for (final rule in [
           'demo-annotate',
           'demo-delivery',
-          'demo-capture-bound',
+          'demo-link-bound',
           'demo-query',
         ])
           RuleTrace(

@@ -202,7 +202,7 @@ final class DemoProjection {
     this.annotations = const {},
     this.description,
     this.link,
-    this.captureFailed = false,
+    this.linkBoundFailed = false,
   });
 
   final String summary;
@@ -213,7 +213,7 @@ final class DemoProjection {
   final Map<String, String> annotations;
   final String? description;
   final (String, String, String)? link;
-  final bool captureFailed;
+  final bool linkBoundFailed;
 
   Map<String, String> get labels => {...sourceLabels, ...matcherLabels};
   Map<String, String> get origins => {
@@ -255,7 +255,7 @@ DemoProjection expectedDemoProjection(DemoObservation observation) {
               'https://docs.example.invalid/checkout',
               'Checkout runbook',
             ),
-      captureFailed: !resolved,
+      linkBoundFailed: !resolved,
     ),
     DemoSource.thanos => DemoProjection(
       summary: 'Demo Ruler capacity',
@@ -381,14 +381,14 @@ Map<String, RetainedDemoEvent> verifyDemoEvents(
     final failure = event.pipeline.enrichmentErrors.singleOrNull;
     requireDemo(
       event.pipeline.enrichmentErrors.length,
-      projected.captureFailed ? 1 : 0,
+      projected.linkBoundFailed ? 1 : 0,
       name,
       'enrichment failure count',
     );
     requireDemo(
       failure == null ? null : (failure.stage, failure.code, failure.message),
-      projected.captureFailed
-          ? ('matcher', 'too_long', 'demo-capture-bound')
+      projected.linkBoundFailed
+          ? ('matcher', 'invalid_count', 'demo-link-bound')
           : null,
       name,
       'enrichment failure',
@@ -521,7 +521,7 @@ void verifyDemoSimulation(
   final outcomes = {
     'demo-annotate': am ? 'matched' : 'not matched',
     'demo-delivery': am ? 'matched' : 'not matched',
-    'demo-capture-bound': am ? 'failed' : 'not matched',
+    'demo-link-bound': am ? 'failed' : 'not matched',
     'demo-query': observation.source == DemoSource.thanos
         ? 'matched'
         : 'not matched',
@@ -541,7 +541,7 @@ void verifyDemoSimulation(
     final failed = rule.outcome == 'failed';
     requireDemo(
       rule.failureCode,
-      failed ? 'too_long' : null,
+      failed ? 'invalid_count' : null,
       scenario,
       '${rule.ruleId} failure code',
     );
@@ -561,7 +561,9 @@ void verifyDemoSimulation(
             action.type == type &&
             action.detail == detail &&
             action.effect ==
-                (failed && index == 1 ? 'failed: too_long' : 'staged') &&
+                (failed && index == expected.length - 1
+                    ? 'failed: invalid_count'
+                    : 'staged') &&
             action.applied == matched,
         true,
         scenario,
@@ -585,7 +587,7 @@ void verifyDemoSimulation(
   }
 }
 
-const _simulationActions = {
+final _simulationActions = {
   'demo-annotate': [
     ('label', 'team = checkout'),
     ('label', 'owner = checkout-oncall'),
@@ -598,9 +600,13 @@ const _simulationActions = {
     ('classify', 'correlia.noise_class = test'),
   ],
   'demo-delivery': [('route', demoWebhookOutput)],
-  'demo-capture-bound': [
+  'demo-link-bound': [
     ('label', 'demo.partial = must not be applied'),
-    ('extract', 'demo.extracted'),
+    for (var number = 1; number <= 16; number++)
+      (
+        'link',
+        'dashboard "https://docs.example.invalid/checkout/dashboard/$number"',
+      ),
   ],
   'demo-query': [('query', 'demo.cpu_load = 0.75')],
   'demo-generic': [('label', 'demo.mapping = corrected')],

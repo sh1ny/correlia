@@ -733,14 +733,9 @@ void main() {
     final broken = result.trace[0];
     expect(broken.conditions.single.outcome, 'matched');
     expect(broken.outcome, 'failed');
-    expect(broken.failureCode, isNotNull);
-    expect(broken.failureCode, isNot('matcher_cutoff'));
+    expect(broken.failureCode, 'too_long');
     expect(broken.actions.map((a) => a.applied), [false, false]);
-    // The oversized capture is the action that failed, with the rule's code.
-    expect(broken.actions.map((a) => a.effect), [
-      'staged',
-      'failed: ${broken.failureCode}',
-    ]);
+    expect(broken.actions.map((a) => a.effect), ['staged', 'failed: too_long']);
     expect(broken.actions[1].detail, 'long');
     expect(result.trace[1].outcome, 'matched');
     expect(result.finalLabelMap, containsPair('kept', 'y'));
