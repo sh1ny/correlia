@@ -231,8 +231,15 @@ void main() {
         );
         expect((await _post(api, 'accepted-before-outage')).$1, 202);
         final refused = await _post(api, 'absent-during-outage');
-        expect(refused.$1, 429);
+        expect(refused.$1, 503);
         expect(int.parse(refused.$2!), greaterThan(0));
+        await api.waitForOutput(
+          RegExp(
+            'ingress source=$outputSource outcome=503 reason=inbox reason_count=1'
+            r'$',
+          ),
+          timeout: null,
+        );
         final wire = jsonEncode(streamDbCheck(received));
         final read = reader.run(Stream.value(utf8.encode('$wire\n')));
         try {
@@ -317,6 +324,13 @@ void main() {
           final refused = await _post(api, key, startsAt: startsAt);
           expect(refused.$1, 503);
           expect(int.tryParse(refused.$2 ?? ''), greaterThan(0));
+          await api.waitForOutput(
+            RegExp(
+              'ingress source=$outputSource outcome=503 reason=output'
+              r'$',
+            ),
+            timeout: null,
+          );
           expect(await api.statusOf('/readyz'), 200);
           expect(
             (await db.execute('SELECT count(*) FROM raw_inbox')).single[0],

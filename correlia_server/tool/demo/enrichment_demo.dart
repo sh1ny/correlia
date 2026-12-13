@@ -269,13 +269,13 @@ final class _Demo {
     requireDemo(
       (await _queue.status()).pendingRows,
       1,
-      'HTTP 429',
+      'inbox pressure',
       'occupied slot',
     );
-    await _admit(thanos, 429);
+    await _admit(thanos, 503);
     final full = await _queue.status();
-    requireDemo(full.pressure, 'inbox', 'HTTP 429', 'pressure');
-    requireDemo(full.pendingRows, 1, 'HTTP 429', 'pending rows');
+    requireDemo(full.pressure, 'inbox', 'HTTP 503', 'pressure');
+    requireDemo(full.pendingRows, 1, 'HTTP 503', 'pending rows');
     await _stopServer();
 
     await _start('resume', rev2, ProcessRole.all);
@@ -306,7 +306,7 @@ final class _Demo {
     await _drained();
     await _stopServer();
     stdout.writeln(
-      'Verified HTTP 503 and 429 with Retry-After, then successful admission.',
+      'Verified inbox and storage HTTP 503 with Retry-After, then successful admission.',
     );
 
     final rev3 = await _revision(3, pin2);
@@ -674,7 +674,7 @@ final class _Demo {
     _cancel.check();
     final result = await inputs.post(_ready, observation);
     requireDemo(result.status, expected, observation.name, 'admission status');
-    if (expected == 429 || expected == 503) {
+    if (expected == 503) {
       requireDemo(
         (result.retryAfter ?? 0) > 0,
         true,

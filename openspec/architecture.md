@@ -71,7 +71,7 @@ flowchart LR
 
 | Component | Responsibility | Owns (state) | Talks to via (contract) |
 |---|---|---|---|
-| Webhook routes (api) | Authenticate the source instance, bound the body size, store raw input, return 202, push back with 429/503 | nothing (writes `raw_inbox`) | HTTP: per-source formats; DB |
+| Webhook routes (api) | Authenticate the source instance, bound the body size, store raw input and return 202. Return 503 for shared pressure and Alertmanager rate limits; other source rate limits return 429. | nothing (writes `raw_inbox`) | HTTP: per-source formats; DB |
 | Endpoints + streams (api) | Console and automation API; live change feed | sessions (Serverpod auth) | Serverpod protocol (generated client); DB |
 | Pipeline stages (worker) | Raw → canonical events: decode, split, normalize, enrich, classify, route | stage cursors and claims | In-process plugin interfaces; DB |
 | Correlation engine (worker) and incident writer | Apply fenced alert changes, membership, lifecycle, threshold work and delivery intents together | `alerts`, `incidents`, `incident_alerts`, `incident_hosts`, `incident_links`, `incident_notification_intents`, `activity` | DB: one transaction per raw batch, one incident per operator transaction (ADRs 0039, 0040) |
@@ -233,7 +233,7 @@ run in every role unless they are switched off:
 | Flow / store | Bound | At the bound | On failure | Who finds out |
 |---|---|---|---|---|
 | Webhook body | 1 MiB default per source. Serverpod's `maxRequestSize` (512 KiB) is global and applies to endpoints; ingest webhooks are custom web routes that enforce their own per-source limit while reading the body (to be proven by the first webhook change, since Serverpod does not document whether web routes are bound by `maxRequestSize`) | 413 | n/a | The sender; an ingest-rejected counter |
-| Raw inbox lag | Configurable age/count (default 30 s / 50k rows) | 429 + `Retry-After`; pull sources pause | n/a | Sender response; protected queue status |
+| Raw inbox lag | Configurable age/count (default 30 s / 50k rows) | 503 + `Retry-After`; pull sources pause | n/a | Sender response; protected queue status; ingress refusal logs and counts |
 | Decode | Per-event time budget | Raw row fails | `pipeline_failures` row with error | Protected dead-letter RPC; console in M4 |
 | Enrichment | Per-rule regex timeout; per-plugin deadline | Rule skipped and recorded | Soft: `pipeline.enrichment_errors[]` | Event detail; per-rule error counter |
 | Correlation group size | Unbounded membership, relational; display capped | n/a | Retry whole rows on contention with jitter, never split. Park after five charged failures. Ordered buckets serialize writers, exact keys authorize changes (ADR 0040) | Metrics: lock waits, retries, hot groups |
@@ -311,6 +311,7 @@ Accepted ADRs only.
 | [0038](../docs/adr/0038-shared-retained-storage-budget.md) | Shared retained payload ceiling, pending completion allowance, projected database usage and stopped-writer seed | none (refines 0016 and 0035) |
 | [0039](../docs/adr/0039-incident-storage-and-lifecycle.md) | SQL-owned incident tables, counters and a crossing latch, the reopen window, automatic links, the transaction-wide group lock set and the lock split with the pipeline | 0017 `threshold_contributions`, `incident_transitions` and `FOR UPDATE` on incident rows; extends 0037 observation counting |
 | [0040](../docs/adr/0040-incident-batch-commit.md) | Atomic raw batches, ordered group buckets, exact rechecks, retry budgets and first-crossing work | 0017 lock mapping, retry limit, batch split and crossing outbox; 0039 lock mapping |
+| [0041](../docs/adr/0041-retryable-webhook-refusals.md) | `503` for shared inbox pressure and Alertmanager source-rate refusals | Inbox HTTP status in 0016 and 0035, and Alertmanager rate-refusal status in 0029 only |
 
 ### Superseded ADRs
 

@@ -7,6 +7,16 @@ reference the same mapping. Send JSON to `/hooks/generic/<source-uuid>` with a
 configured bearer token or HMAC credential. Path tokens and
 `excluded_identity_labels` are not supported on generic sources.
 
+## Retries
+
+`202` means Correlia stored the delivery or already has an exact copy. Shared inbox,
+storage or blocking-output pressure returns `503`. The generic source's own rate limit
+returns `429`. Configure the sender to retry both with backoff and jitter, and wait at
+least the supplied `Retry-After` when present. Keep the same body and `Idempotency-Key`
+on retries. For HMAC, refresh an expired timestamp and sign the request again with the
+same body and key. Fix invalid credentials and malformed or oversized requests before
+resending them.
+
 ## Mapping format 1
 
 The table lists all keys in a mapping document:

@@ -295,8 +295,9 @@ and at least 1,000 intents. The minimum rises to 16,384 intents if an active sub
 pending pin can send incident changes there. The latest published policy applies by output ID,
 including to already-pinned work. A retired output keeps its last budget while it retains work.
 
-A new webhook gets `429` when inbox count or oldest pending age reaches its limit, or `503` at a
-configured disk watermark or blocking output. Both include `Retry-After` in whole seconds.
+A new webhook gets `503` with a whole-second `Retry-After` when the inbox count or oldest pending age
+reaches its limit, storage is at its watermark, or an output blocks intake.
+Protected queue status distinguishes current `inbox`, `storage` and `output` pressure.
 Refused requests leave neither a raw row nor a transport reservation. A known exact retry keeps
 its prior acknowledgement. Reusing the same live idempotency key with different request bytes
 returns `409`; a different key is subject to admission pressure. Leased pulls pause on the same
@@ -1120,7 +1121,7 @@ receipt time and normalized content type, not authorization, HMAC or idempotency
 `Idempotency-Key` is source-scoped and limited to 256 UTF-8 bytes; absent that header, the source/body digest
 identifies retries. The ten-minute reservation window is fixed from first admission and does not slide.
 
-Bodies default to—and cannot exceed—1 MiB; a source may select a lower positive limit. A ten-second total body deadline and sixteen request slots bound admission, with a smaller authentication lookup bound protecting the shared connection pool. In-memory source/unknown counters reset on restart and rekey to the active registry; they are not a durable ledger.
+Bodies default to—and cannot exceed—1 MiB; a source may select a lower positive limit. A ten-second total body deadline and sixteen request slots bound admission, with a smaller authentication lookup bound protecting the shared connection pool. In-memory source and unknown-source counters reset on restart and follow the active registry. They are not a durable ledger. Ingress logs distinguish `reason=inbox`, `reason=storage`, `reason=output` and `reason=rate_limit` from an unclassified `503`. For inbox and storage, `reason_count` is the current count for that reason, source and API process.
 
 At most eight HMAC requests can occupy the sixteen admission slots, with at most two per source UUID. Both limits apply before database lookup and return 503 with `Retry-After: 1` when full.
 
@@ -1133,8 +1134,8 @@ At most eight HMAC requests can occupy the sixteen admission slots, with at most
 | 409 | Live explicit idempotency key reused for different bytes |
 | 413 | Source body limit exceeded |
 | 415 | Unsupported media type or content encoding |
-| 429 | Authenticated source over its process-local budget; retry after the supplied `Retry-After` |
-| 503 | Startup/stopping gate, saturated admission or unavailable persistence; retry after the supplied `Retry-After: 1` |
+| 429 | Authenticated non-Alertmanager source over its process-local budget; sender can retry after `Retry-After` |
+| 503 | Shared inbox, storage or blocking-output pressure; Alertmanager source over budget; startup, shutdown, saturated admission or unavailable persistence. Sender can retry. `Retry-After` gives the rate-limit wait or is `1` for the other cases. |
 
 A 202 is durable admission, not successful normalization or delivery. Invalid JSON can be accepted as raw bytes and later become a durable processing failure. Correlia-authored HTTP tests exercise the example source shape and a body above 512 KiB with exact persisted bytes/digest. Source-side UI captures and the owner's live-system result have not been collected.
 
@@ -1434,10 +1435,10 @@ The sender's stderr line holds only the status or the error class, never Correli
 - **No SOFT states, and suppression.** Icinga 2 sends no notification for SOFT states, nor while downtime,
   acknowledgement, dependencies or flapping suppress it. Correlia sees only what Icinga 2 sends; the
   [convergence contract](#convergence-contract) lists the cases where an alert stays stale.
-- **Concurrency cap.** Ingress admits at most two signed requests per source and eight signed requests overall,
-  within sixteen request slots, and answers 503 beyond them. A notification answered 503 is lost like any other
-  failed one, so an HMAC source with bursts of concurrent notifications loses some. Use bearer mode for such
-  sources.
+- **Admission limits.** Both credential modes can lose notifications when shared inbox, storage or output pressure
+  returns `503`, or when the source's rate budget returns `429`. Ingress allows at most two signed requests per source
+  and eight overall, within sixteen request slots. The bearer-token mode avoids the extra signed-request caps,
+  not the shared limits.
 - **Downtime removal.** Supported releases send both the expiry and the manual removal of a triggered downtime as
   `DOWNTIMEEND`, so Correlia cannot tell a cancelled downtime from an expired one. Removing a downtime that
   never triggered sends no notification.

@@ -413,7 +413,7 @@ The demo SHALL use protected queue RPCs to list and replay a real raw failure an
 
 #### Scenario: New work meets queue pressure
 - **WHEN** the demo exceeds its private database's storage budget and then, in a separate phase, fills its inbox
-- **THEN** new webhook work receives `503` for storage and `429` for the inbox, each with a positive `Retry-After`, and the protected status identifies the respective pressure
+- **THEN** new webhook work receives `503` with a positive `Retry-After` in both phases, and the protected status identifies `storage` and `inbox` pressure respectively
 - **AND** after pressure clears, retrying the refused work succeeds and the accepted observations reach their expected destinations
 
 #### Scenario: Replay is refused or does not match the listed failure

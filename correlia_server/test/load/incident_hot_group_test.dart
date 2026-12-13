@@ -168,7 +168,7 @@ void main() {
                 intake = time.elapsedMicroseconds;
                 return;
               }
-              expect(response.statusCode, anyOf(429, 503));
+              expect(response.statusCode, 503);
               refused.update(
                 '${response.statusCode}',
                 (n) => n + 1,

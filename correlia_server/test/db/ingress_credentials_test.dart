@@ -1,3 +1,6 @@
+@Timeout(Duration(minutes: 5))
+library;
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -59,6 +62,7 @@ void main() {
       late List<String> logs;
       var beforeBody = Completer<void>();
       var resume = Completer<void>();
+      var now = _now;
 
       Future<IngestBootstrap> publish(
         int revision,
@@ -67,19 +71,22 @@ void main() {
         bool enabled = true,
         bool pathTokens = false,
         bool secondHmacSource = false,
+        String kind = 'alertmanager',
+        Map<String, Object?>? policy,
       }) => config.publishConfig(
         {
           'format_version': 2,
           'revision': revision,
           'outputs': <Object?>[],
+          'pipeline_operations': ?policy,
           'sources': [
             {
               'id': sourceId,
-              'kind': 'alertmanager',
+              'kind': kind,
               'enabled': enabled,
               'credentials': credentials,
               'output_ids': <Object?>[],
-              'path_token_enabled': pathTokens,
+              if (kind == 'alertmanager') 'path_token_enabled': pathTokens,
               'rate_limit': {'per_second': 1, 'burst': burst},
             },
             if (secondHmacSource)
@@ -108,6 +115,7 @@ void main() {
         config = IngestConfigRepository(session, secretStore: testSecretStore);
         client = HttpClient();
         logs = [];
+        now = _now;
         beforeBody = Completer<void>();
         resume = Completer<void>();
       });
@@ -125,7 +133,7 @@ void main() {
           bootstrap: () => input,
           ready: () => true,
           log: logs.add,
-          clock: () => _now,
+          clock: () => now,
           secretResolver: testSecretResolver(session).resolve,
           beforeBody:
               bodyGate ??
@@ -340,12 +348,122 @@ void main() {
         expect(await rawCount(), 1);
       });
 
-      test('budget_exceeded', () async {
-        await start(await publish(1, [_credential(1)], burst: 1));
-        expect((await send(bearer: 1)).$1, 202);
-        expect(await send(bearer: 1, body: '[]'), (429, '1'));
+      Future<int> receiptCount() async =>
+          (await session.db.unsafeQuery(
+                'SELECT count(*) FROM transport_keys',
+              )).single[0]!
+              as int;
+
+      for (final signed in [false, true]) {
+        test(
+          'alertmanager_budget_exceeded_and_refilled ${signed ? 'HMAC' : 'bearer'}',
+          () async {
+            await installStorageFixture(session, now);
+            await start(
+              await publish(1, [
+                if (signed) _credential(3, type: 'hmac') else _credential(1),
+              ], burst: 1),
+            );
+            Future<(int, String?)> post(String body, String key) => send(
+              body: body,
+              idempotency: key,
+              bearer: signed ? null : 1,
+              signature: signed ? _sign(body, idempotency: key) : null,
+            );
+            expect(await post('{}', 'seed'), (202, null));
+            for (var attempt = 0; attempt < 2; attempt++) {
+              expect(await post('[]', 'refused'), (503, '1'));
+            }
+            expect(await rawCount(), 1);
+            expect(await receiptCount(), 1);
+            final count = ingress.counters.snapshot()[sourceId]!;
+            expect(
+              (count.rejected, count.inboxPressure, count.storagePressure),
+              (
+                2,
+                0,
+                0,
+              ),
+            );
+            expect(
+              logs.where((line) => line.contains('outcome=503')),
+              List.filled(
+                2,
+                'ingress source=$sourceId outcome=503 reason=rate_limit',
+              ),
+            );
+
+            now = now.add(const Duration(seconds: 1));
+            await session.db.unsafeQuery(
+              'UPDATE storage_fixture SET instant=@now',
+              parameters: QueryParameters.named({'now': now}),
+            );
+            expect(await post('[]', 'refused'), (202, null));
+            expect(await rawCount(), 2);
+            expect(await receiptCount(), 2);
+          },
+        );
+      }
+
+      test('icinga_budget_exceeded', () async {
+        await start(
+          await publish(1, [_credential(1)], burst: 1, kind: 'icinga2'),
+        );
+        const path = '/hooks/icinga2/$sourceId';
+        expect(await send(path: path, bearer: 1, idempotency: 'seed'), (
+          202,
+          null,
+        ));
+        expect(await send(path: path, bearer: 1, idempotency: 'refused'), (
+          429,
+          '1',
+        ));
         expect(await rawCount(), 1);
+        expect(await receiptCount(), 1);
         expect(ingress.counters.snapshot()[sourceId]?.rejected, 1);
+      });
+
+      test('age_and_storage_refusals_have_distinct_counters', () async {
+        await installStorageFixture(session, now);
+        await start(
+          await publish(
+            1,
+            [_credential(1)],
+            policy: {
+              'pending_max_rows': 2,
+              'pending_max_age_seconds': 30,
+            },
+          ),
+        );
+        expect(await send(bearer: 1, idempotency: 'seed'), (202, null));
+        now = now.add(const Duration(seconds: 30));
+        await session.db.unsafeQuery(
+          'UPDATE storage_fixture SET instant=@now',
+          parameters: QueryParameters.named({'now': now}),
+        );
+        expect(await send(bearer: 1, idempotency: 'aged-1'), (503, '1'));
+        expect(await send(bearer: 1, idempotency: 'aged-2'), (503, '1'));
+        await drainFixtureInbox();
+        await session.db.unsafeSimpleExecute(
+          'UPDATE pipeline_queue_policy SET disk_budget_bytes=1',
+        );
+        expect(await send(bearer: 1, idempotency: 'disk'), (503, '1'));
+        expect(await rawCount(), 1);
+        expect(await receiptCount(), 1);
+        final count = ingress.counters.snapshot()[sourceId]!;
+        expect(
+          (count.rejected, count.inboxPressure, count.storagePressure),
+          (
+            3,
+            2,
+            1,
+          ),
+        );
+        expect(logs.where((line) => line.contains('reason=')), [
+          'ingress source=$sourceId outcome=503 reason=inbox reason_count=1',
+          'ingress source=$sourceId outcome=503 reason=inbox reason_count=2',
+          'ingress source=$sourceId outcome=503 reason=storage reason_count=1',
+        ]);
       });
 
       test(
