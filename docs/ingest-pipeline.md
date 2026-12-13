@@ -1436,8 +1436,8 @@ The sender's stderr line holds only the status or the error class, never Correli
   acknowledgement, dependencies or flapping suppress it. Correlia sees only what Icinga 2 sends; the
   [convergence contract](#convergence-contract) lists the cases where an alert stays stale.
 - **Admission limits.** Both credential modes can lose notifications when shared inbox, storage or output pressure
-  returns `503`, or when the source's rate budget returns `429`. Ingress also limits signed requests to two per
-  source and eight overall, within sixteen request slots. Bearer mode avoids the extra signed-request caps,
+  returns `503`, or when the source's rate budget returns `429`. Ingress allows at most two signed requests per source
+  and eight overall, within sixteen request slots. The bearer-token mode avoids the extra signed-request caps,
   not the shared limits.
 - **Downtime removal.** Supported releases send both the expiry and the manual removal of a triggered downtime as
   `DOWNTIMEEND`, so Correlia cannot tell a cancelled downtime from an expired one. Removing a downtime that
