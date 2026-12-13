@@ -6,8 +6,6 @@
 
 The preview SHALL report priority, condition and match, failure, missing group or not-attempted outcome per rule. It SHALL show each selected digest, display parts, policy and any distinct-host contribution or missing selector. It SHALL use the separate correlation regex allowance and explain retry for incomplete selection on eligible firings. It SHALL make no durable writes and state that it neither reads incident state nor predicts joins, crossings or openings.
 
-For a local-only correlation preview of a firing with rules, optional matching SHALL stop at two seconds. Without incident reads, preview SHALL NOT infer historical membership. Query simulation SHALL retain its separate four-second query phase within eight seconds of matching. Preview SHALL explain why real row cutoffs and therefore groups can differ. Matcher-only requests SHALL remain unchanged.
-
 #### Scenario: More than one rule selects a group
 - **WHEN** two matching rules in a preview have all their group fields
 - **THEN** both appear with their keys, threshold and cap settings in rule-priority order
@@ -39,10 +37,12 @@ For a local-only correlation preview of a firing with rules, optional matching S
 #### Scenario: Preview explains a missing patch
 - **WHEN** a local-only preview of a firing with correlation rules reaches the two-second optional cutoff before a grouping label is accepted
 - **THEN** the preview shows the failed patch and missing selector and explains that real row eligibility, historical memberships, staging and other items can change the time available
+- **AND** optional matching SHALL stop at two seconds. Preview SHALL NOT infer historical membership. Matcher-only requests SHALL remain unchanged.
 
 #### Scenario: Query preview states the difference
 - **WHEN** a query-bearing correlation preview accepts a grouping label after two seconds but inside its query phase
 - **THEN** the group appears with a warning that processing applies staged patches under a separate commit cutoff and may omit the label
+- **AND** query simulation SHALL retain its separate four-second query phase within eight seconds of matching and explain why real row cutoffs and groups can differ.
 
 #### Scenario: Optional enrichment ends first
 - **WHEN** the matcher reaches its cutoff but the simulation still has correlation time

@@ -125,8 +125,8 @@ A runtime rule failure SHALL leave no partial rule effects. The event SHALL cont
 - **THEN** neither staged effect leaks, the later rule's effects commit, the failure is counted only if the event commits, and the stored and delivered events carry the same bounded sanitized diagnostic when it fits
 
 #### Scenario: Matcher additions exceed the raw batch fanout budget
-- **WHEN** otherwise admissible events in a raw batch would exceed the fanout budget only after applying a matcher patch
-- **THEN** only that whole patch is skipped and counted, later fitting patches and all source routes remain, and the raw batch commits within its pre-existing bound
+- **WHEN** otherwise admissible events in a raw batch would exceed the fanout budget for retained events and alert copies only after applying a matcher patch
+- **THEN** only that whole patch is skipped and counted, later fitting patches and all source routes remain, and the raw batch commits unless its mandatory incident copies exceed the combined limit, which fails the row with `batch_bound`
 
 #### Scenario: A losing quarantine insert does not reserve matcher capacity
 - **WHEN** another transaction wins a concurrent quarantine insert and a later patch fits only if the losing candidate is not charged
