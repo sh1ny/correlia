@@ -3,10 +3,12 @@
 library;
 
 import 'package:correlia_client/correlia_client.dart';
+import 'package:correlia_server/src/incident/incident_writer.dart';
 import 'package:correlia_server/src/state/write_pages.dart' show statePageSize;
 import 'package:serverpod/serverpod.dart' show QueryParameters;
 import 'package:test/test.dart';
 
+import '../support/counting_session.dart';
 import '../support/icinga2_pipeline.dart'
     show icinga2DbSourceId, processIcinga2;
 import '../support/icinga2_stream_pipeline.dart';
@@ -263,6 +265,59 @@ void main() {
       ),
       quantity + 1,
     );
+    await _assertEffects(f, [
+      (source, 'merged_out', target),
+      (target, 'merged_in', source),
+    ]);
+  });
+
+  test('A merge batches missing-fence evidence by member page', () async {
+    final f = await OperatorPipeline.open();
+    await f.p.publish([
+      incidentRule('r', unit: 'distinct_hosts', hostField: 'labels.host'),
+    ]);
+    const quantity = statePageSize + 1;
+    await f.commit([
+      for (var n = 0; n < quantity; n++)
+        _problem('bulk-$n', 1, host: 'shared', zone: 'retained'),
+    ], 1);
+    final source = (await f.ids()).single;
+    await f.session.db.unsafeExecute('''
+      UPDATE alerts SET "fenceEventId"='14386c67-f293-4c54-ba24-f6c910883317'
+    ''');
+    await f.p.publish([
+      incidentRule('r', unit: 'distinct_hosts', hostField: 'labels.zone'),
+    ]);
+    await f.commit([
+      _problem('destination', 2, group: 'two', host: 'target', zone: 'target'),
+    ], 2);
+    final target = await _active(f, await f.alertId('destination'));
+    final from = (id: source, version: await f.version(source));
+    final to = (id: target, version: await f.version(target));
+    final measured = CountingSession(
+      f.session,
+      include: (sql) => sql.contains('events_effective_source_time'),
+    );
+    addTearDown(measured.close);
+    await measured.db.transaction((tx) async {
+      final writer = IncidentWriter(measured, beforeQuery: () async {});
+      await writer.changeMembership(
+        tx,
+        MergeIncidents(from, to),
+        actor: const OperatorActor('alpha'),
+        now: f.p.now,
+      );
+    });
+    final merged = await _incident(f, target);
+    expect(merged['active_members'], quantity + 1);
+    expect(merged['distinct_hosts'], 2);
+    expect(
+      (await f.p.rows(
+        'SELECT members FROM incident_hosts ORDER BY members',
+      )).map((r) => r['members']),
+      [1, quantity],
+    );
+    expect(measured.statements, 2, reason: 'One fallback read per member page');
     await _assertEffects(f, [
       (source, 'merged_out', target),
       (target, 'merged_in', source),

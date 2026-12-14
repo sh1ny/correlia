@@ -495,59 +495,111 @@ extension IncidentOperatorWriter on IncidentWriter {
         'ids': [for (final row in members) row['alert_id']],
       },
     );
-    return {
-      for (final row in rows)
-        row['id'] as int: target.contributionOrAbsent(
-          _retainedFiring(row['payload'], row['fingerprint'] as String) ??
-              await _latestRetainedFiring(tx, row['fingerprint'] as String),
-        ),
-    };
+    final hosts = <int, String?>{};
+    final missing = <int, _RetainedHostSearch>{};
+    for (final row in rows) {
+      final id = row['id'] as int;
+      final fingerprint = row['fingerprint'] as String;
+      final event = _retainedFiring(row['payload'], fingerprint);
+      if (event == null) {
+        missing[id] = _RetainedHostSearch(fingerprint);
+      } else {
+        hosts[id] = target.contribution(event);
+      }
+    }
+    await _readRetainedHosts(tx, target, missing, hosts);
+    return hosts;
   }
 
-  Future<CanonicalEvent?> _latestRetainedFiring(
+  Future<void> _readRetainedHosts(
     Transaction tx,
-    String fingerprint,
+    _Incident target,
+    Map<int, _RetainedHostSearch> missing,
+    Map<int, String?> hosts,
   ) async {
-    DateTime? effective, observed, bestStored;
-    String? eventId;
-    CanonicalEvent? best;
-    OrderingKey? bestOrder;
-    while (true) {
+    // A second candidate tells us whether the first is alone in its
+    // microsecond. Bound returned payloads and page only unfinished searches.
+    const candidates = 2;
+    while (missing.isNotEmpty) {
       final rows = await _query(
         tx,
-        '''SELECT e.payload,e.event_id::text,e.observed_at,events_effective_source_time(e) AS effective
-        FROM events e WHERE correlia_event_subject(e.payload)=@fingerprint AND disposition='ready' AND state_outcome='applied'
-        AND (@effective::timestamptz IS NULL OR (events_effective_source_time(e),observed_at,event_id)<(@effective,@observed,@id::uuid))
-        ORDER BY effective DESC,e.observed_at DESC,e.event_id DESC LIMIT $statePageSize''',
+        '''WITH missing AS (
+          SELECT * FROM json_to_recordset(@missing::json)
+            AS m(id bigint,fingerprint text,effective timestamptz,observed timestamptz,event_id uuid)
+        )
+        SELECT m.id,r.payload,r.event_id::text,r.observed_at,r.effective
+        FROM missing m CROSS JOIN LATERAL (
+          SELECT e.payload,e.event_id,e.observed_at,events_effective_source_time(e) AS effective
+          FROM events e WHERE correlia_event_subject(e.payload)=m.fingerprint
+            AND e.disposition='ready' AND e.state_outcome='applied'
+            AND (m.effective IS NULL OR
+              (events_effective_source_time(e),e.observed_at,e.event_id)<(m.effective,m.observed,m.event_id))
+          ORDER BY effective DESC,e.observed_at DESC,e.event_id DESC LIMIT $candidates
+        ) r ORDER BY m.id,r.effective DESC,r.observed_at DESC,r.event_id DESC''',
         {
-          'fingerprint': fingerprint,
-          'effective': effective,
-          'observed': observed,
-          'id': eventId,
+          'missing': jsonEncode([
+            for (final MapEntry(key: id, value: search) in missing.entries)
+              search.input(id),
+          ]),
         },
       );
       for (final row in rows) {
-        effective = row['effective'] as DateTime;
-        if (bestStored != null && effective.isBefore(bestStored)) return best;
-        observed = row['observed_at'] as DateTime;
-        eventId = row['event_id'] as String;
-        final event = _retainedFiring(row['payload'], fingerprint);
-        if (event == null) continue;
-        // PostgreSQL folds distinct nanoseconds into the same microsecond.
-        // Within that bucket compare the full canonical key, not the UUID alone.
-        final order = OrderingKey.fromSource(
-          sourceTime: event.sourceTime!,
-          observedAt: event.observedAt,
-          eventId: event.eventId,
-          skewAllowance: skewAllowance,
-        );
-        if (bestOrder == null || order.compareTo(bestOrder) > 0) {
-          best = event;
-          bestOrder = order;
-          bestStored = effective;
-        }
+        missing[row['id'] as int]!.consider(row);
       }
-      if (rows.length < statePageSize) return best;
+      missing.removeWhere((id, search) {
+        final complete = search.passedBest || search.scanned < candidates;
+        if (complete) hosts[id] = target.contributionOrAbsent(search.best);
+        search.scanned = 0;
+        return complete;
+      });
+    }
+  }
+}
+
+final class _RetainedHostSearch {
+  _RetainedHostSearch(this.fingerprint);
+
+  final String fingerprint;
+  DateTime? _effective, _observed, _bestStored;
+  String? _eventId;
+  OrderingKey? _bestOrder;
+  CanonicalEvent? best;
+  int scanned = 0;
+  bool passedBest = false;
+
+  Map<String, Object?> input(int id) => {
+    'id': id,
+    'fingerprint': fingerprint,
+    'effective': _effective?.toIso8601String(),
+    'observed': _observed?.toIso8601String(),
+    'event_id': _eventId,
+  };
+
+  void consider(_Row row) {
+    scanned++;
+    final effective = row['effective'] as DateTime;
+    if (_bestStored case final stored? when effective.isBefore(stored)) {
+      passedBest = true;
+      return;
+    }
+    _effective = effective;
+    _observed = row['observed_at'] as DateTime;
+    _eventId = row['event_id'] as String;
+    final event = _retainedFiring(row['payload'], fingerprint);
+    if (event == null) return;
+    // PostgreSQL folds distinct nanoseconds into the same microsecond.
+    // Compare canonical keys before choosing a winner within that bucket.
+    final order = OrderingKey.fromSource(
+      sourceTime: event.sourceTime!,
+      observedAt: event.observedAt,
+      eventId: event.eventId,
+      skewAllowance: skewAllowance,
+    );
+    final prior = _bestOrder;
+    if (prior == null || order.compareTo(prior) > 0) {
+      best = event;
+      _bestOrder = order;
+      _bestStored = effective;
     }
   }
 }

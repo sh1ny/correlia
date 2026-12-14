@@ -1,9 +1,12 @@
 import 'package:serverpod/serverpod.dart';
 
-/// Counts SQL calls on a single load worker without retaining query text.
+/// Counts SQL calls on one session without retaining query text.
 final class CountingSession extends InternalSession {
-  CountingSession(Session source)
+  CountingSession(Session source, {this.include})
     : super(server: source.server, enableLogging: false);
+
+  /// Counts only queries selected by this predicate when set.
+  final bool Function(String)? include;
 
   int statements = 0;
   int limits = 0;
@@ -24,6 +27,7 @@ final class CountingSession extends InternalSession {
         required error,
         required stackTrace,
       }) {
+        if (include?.call(query) == false) return;
         if (query.contains("set_config('statement_timeout'") ||
             query.startsWith('SET LOCAL lock_timeout')) {
           limits++;
