@@ -4,7 +4,7 @@
 
 ### Requirement: Snapshot each pipeline incident effect
 
-Each pipeline incident activity entry SHALL produce one structured CloudEvent per subscribed destination subject to output storage policy, including below threshold. Its stable UUID SHALL identify the effect, distinct from the cause. The bounded v1 snapshot SHALL describe that version's state without group values, labels, members or credentials. A folded sub-effect or internal count change alone SHALL produce no separate message. Operator publications follow the separate close, merge and split rule.
+Each pipeline incident activity entry SHALL produce one structured CloudEvent per subscriber subject to output storage policy, even below threshold. Its stable UUID SHALL identify the effect, not the cause. The bounded v1 snapshot SHALL describe that version's state without group values, labels, members or credentials. Folded sub-effects and internal count changes SHALL NOT produce separate messages. Operator publications follow the close, merge and split rule.
 
 #### Scenario: Threshold one
 - **WHEN** one firing opens an incident and crosses at once

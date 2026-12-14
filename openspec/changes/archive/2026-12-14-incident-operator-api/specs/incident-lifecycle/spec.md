@@ -48,7 +48,7 @@ An incident SHALL admit new members only while it is `open` and its admission ma
 
 ### Requirement: Every visible incident change is recorded in the ledger
 
-Each visible incident effect SHALL write one incident activity entry with the new version and change kind. Automatic kinds are `opened`, `member_joined`, `member_rejoined`, `member_left`, `severity_changed`, `threshold_crossed`, `admission_ended`, `resolved` and `reopened`. Manual kinds are `closed`, `acknowledged`, `unacknowledged`, `merged_in`, `merged_out`, `split_out`, `split_opened`, `linked`, `note_added` and `threshold_crossed`. Counting or a host-only move alone SHALL NOT write an entry. Rollback SHALL leave no entry.
+Every visible incident effect SHALL write one ledger entry with its new version and kind. Automatic: `opened`, `member_joined`, `member_rejoined`, `member_left`, `severity_changed`, `threshold_crossed`, `admission_ended`, `resolved`, `reopened`. Manual: `closed`, `acknowledged`, `unacknowledged`, `merged_in`, `merged_out`, `split_out`, `split_opened`, `linked`, `note_added`, `threshold_crossed`. Counting or a host-only move alone SHALL NOT write an entry. Rollback SHALL leave no entry.
 
 #### Scenario: Opening and crossing at once
 - **WHEN** a rule counting distinct active alerts with a threshold of one opens an incident

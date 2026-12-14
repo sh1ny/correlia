@@ -229,7 +229,7 @@ Publication and worker startup SHALL check historical delivery commitments throu
 
 ### Requirement: Per-output storage budget and default policy
 
-Each output SHALL have one count and payload-byte budget for queued, delivering and dead intents combined, default 500,000 intents and 1 GiB. Workers SHALL enforce the budget across instances. Under the default `discard_new` policy, an intent that does not fit SHALL be counted and ledgered without storing its payload or delaying other outputs. Older retained work SHALL NOT be discarded to fit new work.
+Each output SHALL have one count and payload-byte budget for queued, delivering and dead intents combined, default 500,000 intents and 1 GiB. Workers SHALL enforce the budget across instances. Under the default `discard_new` policy, a pipeline intent that does not fit SHALL be counted and ledgered without storing its payload or delaying other outputs. A close, merge or split that does not fit SHALL be refused instead. Older retained work SHALL NOT be discarded to fit new work.
 
 #### Scenario: DUR-11 discard policy isolates a failing output
 - **WHEN** one output reaches its combined budget while another continues acknowledging deliveries
@@ -353,7 +353,7 @@ A raw row SHALL fit 16 MiB across retained events and requested alert and incide
 
 ### Requirement: Deliver and replay the recorded incident version
 
-Incident deliveries SHALL retain their effect ID, exact bytes and pinned destination and credentials through at-least-once delivery, dead-letter handling and replay. Webhooks SHALL sign the persisted bytes and use the effect UUID as the idempotency key. Retention SHALL protect the cause while its incident intents are pending or dead. Delivery replay SHALL NOT change incident state or create new crossing work.
+Incident deliveries SHALL retain their effect ID, exact bytes and pinned destination and credentials through at-least-once delivery, dead-letter handling and replay. Webhooks SHALL sign the persisted bytes and use the effect UUID as the idempotency key. Retention SHALL protect a pipeline intent's cause while it is pending or dead. An operator intent SHALL reference its ledger entry without retaining a canonical event. Replay SHALL NOT mutate incidents or create crossing work.
 
 #### Scenario: Signed webhook replay
 - **WHEN** an incident delivery dies, the destination and key change and an operator replays it after the incident has changed again
@@ -366,3 +366,25 @@ Incident deliveries SHALL retain their effect ID, exact bytes and pinned destina
 #### Scenario: Retention during delivery
 - **WHEN** the cause ages out while its only outstanding delivery is an incident delivery, which later succeeds or expires from dead letters
 - **THEN** the cause survives until release, backlog usage falls at release and the retained incident bytes remain charged until reclamation removes them once
+
+#### Scenario: Operator delivery is replayed without an event cause
+- **WHEN** a signed operator incident message goes dead, its destination and key change and it is replayed, and a second operator message expires while dead
+- **THEN** the replay keeps its original bytes, destination, effect UUID, key and ledger origin; expiry and later reclamation release the correct queue and retained charges without needing an event row or changing any incident
+
+### Requirement: Queue all operator incident deliveries or refuse the action
+
+A close, merge or split SHALL atomically queue every required incident copy under one active registry version and the existing output and retained-storage limits. If any copy cannot fit, the API SHALL refuse the action with a retryable result, even for a discard-policy destination. It SHALL NOT record a discard, save partial copies, create a deferred action or wait for delivery.
+
+#### Scenario: One output is full and the rest fit
+- **WHEN** either a blocking or discard-policy destination has room for only one side of a move, or the shared retained-storage limit is hit
+- **THEN** no output gets a copy, no incident, ledger, work item or receipt changes, and the same request can succeed once capacity returns, including when reclamation freed storage and no other caller has measured it since
+
+#### Scenario: Exact fit with concurrent publication
+- **WHEN** each destination can hold exactly the requested copies and publication races an operator move
+- **THEN** the move commits under the old registry before the new registry activates, or under the new registry after it activates, never a mixture; charges equal the persisted bytes and copies and the committed copies retain their pins through delivery
+- **AND** each lane the move fills exactly has one open saturation episode with no discard counted
+
+#### Scenario: A full queue or storage refuses a manual close
+- **WHEN** one incident subscriber has no room for the `closed` snapshot under either overflow policy, or shared retained storage cannot fit the close's copies
+- **THEN** the API reports `output_capacity` or `storage_capacity`, respectively, and no incident, membership, ledger entry, receipt, discard count or delivery intent changes
+- **AND** the same close request succeeds once capacity returns if the incident version is still current, with one intent per subscriber
