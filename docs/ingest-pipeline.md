@@ -391,6 +391,13 @@ If PostgreSQL reports `outdated pipeline processor` or `outdated configuration p
 (SQLSTATE `55000`), find and stop the old binary. The database refused its transaction.
 Restart only the upgraded processes. A rejected update does not require replay.
 
+### Upgrade for incident operator actions
+
+Before applying step 0025, stop all API processes, workers, relays and maintenance jobs.
+Take a backup, then start only the upgraded processes. Stored deliveries stay queued
+under their original destinations and IDs. Older processes cannot settle deliveries
+that have no canonical event cause. Do not mix versions or downgrade.
+
 ## Repair migrations
 
 Serverpod's repair diff may propose dropping SQL-owned objects it does not recognize. Review the
@@ -403,8 +410,9 @@ the outbox statement triggers on the parent and children, `activity`,
 `matcher_content_digest_fill` (primary key `singleton`), `ingest_query_matcher_snapshot`,
 `pipeline_icinga2_replay_floor` and other SQL-owned metadata listed in
 [the architecture](../openspec/architecture.md), including indirect
-cascades and time-qualified references. Inspect any other unmanaged exceptions individually.
-Correct the SQL-owned schema in a new forward step, not in an applied step or generated
+cascades and time-qualified references. Once schema step 0025 is applied, also preserve
+`incident_notes` and `incident_operator_requests`. Inspect any other unmanaged exceptions
+individually. Correct the SQL-owned schema in a new forward step, not in an applied step or generated
 definition. Test the repair and the new step together on a populated copy before production use.
 
 `matcher_content_digest.first_snapshot_id` (`matcher_content_digest_first_snapshot_fk`),
@@ -1658,7 +1666,8 @@ Expired claims mark their unfinished attempts `interrupted` and retry. Every sta
 Inspect delivery state and attempts with restricted SQL:
 
 ```sql
-SELECT created_at, delivery_id, output_id, event_id, status,
+SELECT created_at, delivery_id, output_id,
+       COALESCE(message_id, event_id) AS message_id, event_id, status,
        attempt_count, lease_until, next_attempt_at, dead_reason
 FROM outbox;
 
