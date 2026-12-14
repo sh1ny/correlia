@@ -201,11 +201,15 @@ Future<void> _unchanged(OperatorPipeline f, List<Fields> before) async {
 
 const _storageLimit = 1048576;
 
-Future<void> _reachStorageLimit(OperatorPipeline f, int instant) async {
+Future<void> _setStorageSample(
+  OperatorPipeline f,
+  int instant, {
+  int bytes = _storageLimit,
+}) async {
   await f.session.db.unsafeSimpleExecute('''
     UPDATE pipeline_queue_policy
       SET disk_budget_bytes=$_storageLimit,disk_watermark_percent=100;
-    UPDATE storage_fixture SET bytes=$_storageLimit;
+    UPDATE storage_fixture SET bytes=$bytes;
   ''');
   await f.instant(instant);
 }
@@ -224,7 +228,7 @@ void main() {
     final members = await f.p.rows(membership);
     final ack = await f.request(source, 1);
     final stale = await f.request(source, 8, seen: await f.version(source) + 1);
-    await _reachStorageLimit(f, 4);
+    await _setStorageSample(f, 4);
 
     for (final (name, args) in [
       ('acknowledge', ack),
@@ -287,7 +291,7 @@ void main() {
     final args = {...await f.request(source, 1), 'body': 'kept private'};
     final stored = await f.action('addNote', args);
     final ledger = await f.ledger();
-    await _reachStorageLimit(f, 3);
+    await _setStorageSample(f, 3);
     await expectLater(
       f.action('acknowledge', await f.request(source, 2)),
       operatorRefuses('storage_capacity'),
@@ -308,6 +312,62 @@ void main() {
       await f.p.scalar('SELECT count(*) FROM incident_operator_requests'),
       1,
     );
+  });
+
+  test('A duplicate replays a receipt committed during sampling', () async {
+    final f = await _fixture(copies: 0);
+    f.runtime.incidentElapsedForTest = () => Duration.zero;
+    final source = (await f.ids()).first;
+    final args = {...await f.request(source, 1), 'body': 'one note'};
+    const hang = Duration(minutes: 2);
+    final writeGate = ContentionGate();
+    final reserved = Completer<void>();
+    f.runtime.incidentPhaseForTest = (phase, _) async {
+      if (phase != IncidentOperatorPhase.discovered) return;
+      reserved.complete();
+      await writeGate.future;
+    };
+    final original = writeGate.run(() => f.action('addNote', args));
+    await reserved.future.timeout(hang);
+    await _setStorageSample(f, 3);
+
+    final sampleGate = ContentionGate();
+    final locked = Completer<int>();
+    final sampleLock = sampleGate.run(
+      () => f.session.db.transaction((tx) async {
+        final rows = await f.session.db.unsafeQuery('''
+        SELECT pg_backend_pid() FROM pipeline_disk_sample
+        WHERE singleton=1 FOR UPDATE
+      ''', transaction: tx);
+        locked.complete(rows.single[0] as int);
+        await sampleGate.future;
+      }),
+    );
+    final holder = await locked.future.timeout(hang);
+    final duplicate = sampleGate.run(() => f.action('addNote', args));
+    try {
+      await f
+          .waitForLock(
+            holder: holder,
+            statement: 'correlia_disk_pressure()',
+            operation: duplicate,
+          )
+          .timeout(hang);
+      await writeGate.join();
+      final committed = await original;
+      await sampleGate.join();
+      await sampleLock;
+      expect((await duplicate).toJson(), committed.toJson());
+    } finally {
+      await writeGate.join();
+      await sampleGate.join();
+    }
+    expect(await f.p.scalar('SELECT count(*) FROM incident_notes'), 1);
+    expect(
+      await f.p.scalar('SELECT count(*) FROM incident_operator_requests'),
+      1,
+    );
+    expect((await f.ledger()).single['change_kind'], 'note_added');
   });
 
   test('A message-only consumer sees a merged incident close', () async {
@@ -725,9 +785,8 @@ void main() {
       final before = await f.p.incidents();
       final storage = reason == 'storage_capacity';
       if (storage) {
-        await f.session.db.unsafeExecute(
-          'UPDATE pipeline_queue_policy SET disk_budget_bytes=1',
-        );
+        // Admission fits, but even one required copy exceeds the free byte.
+        await _setStorageSample(f, 3, bytes: _storageLimit - 1);
       } else {
         await _room(f, 0, policy: reason);
       }
@@ -758,14 +817,9 @@ void main() {
 
     // Keep a finite budget. Only the RPC may refresh the cached physical sample.
     await _room(f, 2);
-    const cap = 1048576;
-    const fullSize = cap * 2;
+    const nearLimit = _storageLimit - 1;
     const reclaimedSize = 4096;
-    await f.session.db.unsafeSimpleExecute('''
-      UPDATE pipeline_queue_policy SET disk_budget_bytes=$cap,disk_watermark_percent=100;
-      UPDATE storage_fixture SET bytes=$fullSize;
-    ''');
-    await f.instant(3);
+    await _setStorageSample(f, 3, bytes: nearLimit);
     await expectLater(
       f.action('merge', args),
       operatorRefuses('storage_capacity'),
@@ -773,7 +827,7 @@ void main() {
     await _unchanged(f, before);
     expect(
       await f.p.scalar('SELECT database_bytes FROM pipeline_disk_sample'),
-      fullSize,
+      nearLimit,
     );
 
     await f.session.db.unsafeExecute(
@@ -782,7 +836,7 @@ void main() {
     await f.instant(5);
     expect(
       await f.p.scalar('SELECT database_bytes FROM pipeline_disk_sample'),
-      fullSize,
+      nearLimit,
     );
     final committed = await f.action('merge', args);
     expect(
@@ -791,7 +845,7 @@ void main() {
     );
     expect(
       await f.p.scalar('SELECT disk_budget_bytes FROM pipeline_queue_policy'),
-      cap,
+      _storageLimit,
     );
     expect((await f.action('merge', args)).toJson(), committed.toJson());
     await _assertCopies(f, [('merged_out', 'closed'), ('merged_in', 'open')]);

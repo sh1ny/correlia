@@ -112,7 +112,7 @@ New scenarios use the generated RPC against a ready process, a real PostgreSQL d
 
 ## Storage admission follow-up
 
-The owner approved S11 on item 417. `incident_operator_delivery_e2e_test.dart` proves it in `Shared storage refusal does not inspect incidents` and `Receipts and private note reads work at the storage limit`. The tests cover all seven mutations, missing and stale incidents, a retry without a configured budget, and reads and idempotency at the watermark.
+The owner approved S11 on item 417. `Shared storage refusal does not inspect incidents` and `Receipts and private note reads work at the storage limit` cover all seven mutations, missing and stale incidents, a retry without a budget, and reads and idempotency at the watermark. `A duplicate replays a receipt committed during sampling` covers the receipt recheck. The close and merge delivery tests leave one byte free at admission so that delivery settlement, not the initial check, refuses the action. All five cases run in `incident_operator_delivery_e2e_test.dart`.
 
 ## Workflow follow-up
 
