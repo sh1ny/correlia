@@ -27,7 +27,8 @@ import '../support/incident_operator_pipeline.dart';
 import '../support/incident_pipeline.dart';
 import '../support/jetstream_inspector.dart';
 import '../support/output_process.dart' show outputId, secondOutputId;
-import '../support/postgres_lock_witness.dart' show ContentionGate;
+import '../support/postgres_lock_witness.dart'
+    show ContentionGate, LockActor, PostgresLockWitness, pooledLockActor;
 import '../support/secret_fixture.dart';
 import '../support/storage_budget.dart';
 
@@ -180,9 +181,10 @@ Future<void> _room(
   OperatorPipeline f,
   int slack, {
   String policy = 'discard_new',
+  String lane = outputId,
 }) async {
   await f.session.db.unsafeExecute(
-    "UPDATE pipeline_output_capacity SET overflow_policy='$policy',max_rows=greatest(1,used_rows+$slack) WHERE output_id='$outputId'",
+    "UPDATE pipeline_output_capacity SET overflow_policy='$policy',max_rows=greatest(1,used_rows+$slack) WHERE output_id='$lane'",
   );
 }
 
@@ -239,7 +241,22 @@ void main() {
   test('A manual move causes the first crossing', () async {
     final f = await _fixture(threshold: 2);
     await f.instant(2);
-    await f.action('merge', await _merge(f, 1));
+    final args = await _merge(f, 1);
+    final before = await f.p.incidents();
+    await _room(f, 2);
+    await expectLater(
+      f.action('merge', args),
+      operatorRefuses('output_capacity'),
+    );
+    await _unchanged(f, before);
+    expect(
+      await f.p.scalar('SELECT count(*) FROM incident_notification_intents'),
+      0,
+    );
+
+    await _room(f, 3);
+    final committed = await f.action('merge', args);
+    expect((await f.action('merge', args)).toJson(), committed.toJson());
     final rows = await _assertCopies(f, [
       ('merged_out', 'closed'),
       ('merged_in', 'open'),
@@ -258,6 +275,45 @@ void main() {
         work['created_at'],
       ),
       (null, rows[4]['id'], rows[4]['entity_version'], f.p.now),
+    );
+    final target = int.parse(committed.relatedIncidentId!);
+    await f.commit([
+      problem(
+        'a',
+        3,
+        clear: true,
+        labels: {'grp': 'private-group', 'private': 'sender-secret'},
+      ),
+      problem(
+        'b',
+        3,
+        clear: true,
+        labels: {'grp': 'second', 'private': 'sender-secret'},
+      ),
+    ], 3);
+    expect(
+      await f.p.scalar('SELECT status FROM incidents WHERE id=$target'),
+      'resolved',
+    );
+    await f.commit([
+      _firing('b', 4, group: 'second'),
+      _firing('c', 4, group: 'second'),
+    ], 4);
+    expect(
+      await f.p.scalar('SELECT status FROM incidents WHERE id=$target'),
+      'open',
+    );
+    expect(
+      (await f.p.rows(
+        'SELECT active_members,crossed_version FROM incidents WHERE id=$target',
+      )).single,
+      {'active_members': 2, 'crossed_version': work['version']},
+    );
+    expect(
+      await f.p.rows(
+        'SELECT cause_event_id,operator_activity_id,version,created_at FROM incident_notification_intents',
+      ),
+      [work],
     );
   });
 
@@ -581,24 +637,70 @@ void main() {
   });
 
   test('One output is full and the rest fit', () async {
-    final f = await _fixture(threshold: 2);
+    final f = await _fixture();
+    final args = await _merge(f, 1);
     final before = await f.p.incidents();
-    await _room(f, 2); // One lane cannot fit two moves and the crossing.
+    await _room(f, 1);
     await expectLater(
-      f.action('merge', await _merge(f, 1)),
+      f.action('merge', args),
       operatorRefuses('output_capacity'),
     );
     await _unchanged(f, before);
-    expect(
-      await f.p.scalar('SELECT count(*) FROM incident_notification_intents'),
-      0,
+
+    // Keep a finite budget. Only the RPC may refresh the cached physical sample.
+    await _room(f, 2);
+    const cap = 1048576;
+    const fullSize = cap * 2;
+    const reclaimedSize = 4096;
+    await f.session.db.unsafeSimpleExecute('''
+      UPDATE pipeline_queue_policy SET disk_budget_bytes=$cap,disk_watermark_percent=100;
+      UPDATE storage_fixture SET bytes=$fullSize;
+    ''');
+    await f.instant(3);
+    await expectLater(
+      f.action('merge', args),
+      operatorRefuses('storage_capacity'),
     );
+    await _unchanged(f, before);
+    expect(
+      await f.p.scalar('SELECT database_bytes FROM pipeline_disk_sample'),
+      fullSize,
+    );
+
+    await f.session.db.unsafeExecute(
+      'UPDATE storage_fixture SET bytes=$reclaimedSize',
+    );
+    await f.instant(5);
+    expect(
+      await f.p.scalar('SELECT database_bytes FROM pipeline_disk_sample'),
+      fullSize,
+    );
+    final committed = await f.action('merge', args);
+    expect(
+      await f.p.scalar('SELECT database_bytes FROM pipeline_disk_sample'),
+      reclaimedSize,
+    );
+    expect(
+      await f.p.scalar('SELECT disk_budget_bytes FROM pipeline_queue_policy'),
+      cap,
+    );
+    expect((await f.action('merge', args)).toJson(), committed.toJson());
+    await _assertCopies(f, [('merged_out', 'closed'), ('merged_in', 'open')]);
+    expect(
+      await f.p.scalar('SELECT count(*) FROM incident_operator_requests'),
+      1,
+    );
+    expect((await f.ledger()).map((r) => r['change_kind']), [
+      'merged_out',
+      'merged_in',
+    ]);
   });
 
   test('Exact fit with concurrent publication', () async {
     final f = await _fixture();
     final captured = f.p.pin!;
     await _room(f, 2);
+    await _room(f, 2, lane: secondOutputId);
     final held = Completer<int>();
     final gate = ContentionGate();
     f.runtime.incidentPhaseForTest = (phase, tx) async {
@@ -645,12 +747,92 @@ void main() {
       ('merged_in', 'open'),
     ], pin: captured);
     expect(
+      (await f.p.rows(
+        'SELECT reason FROM pipeline_overflow_notice',
+      )).map((r) => r['reason']),
+      ['saturated', 'saturated'],
+    );
+    expect(
+      await f.p.scalar(
+        'SELECT sum(discarded_count)::bigint FROM pipeline_output_capacity',
+      ),
+      0,
+    );
+  });
+
+  test('Publication wins before the operator reads its snapshot', () async {
+    final f = await _fixture();
+    final priorPin = f.p.pin;
+    final args = await _merge(f, 1);
+    final used =
+        await f.p.scalar(
+              "SELECT used_rows FROM pipeline_output_capacity WHERE output_id='$secondOutputId'",
+            )
+            as int;
+    await f.instant(2);
+    final witness = await PostgresLockWitness.start(f.session);
+    addTearDown(witness.close);
+    final gate = ContentionGate();
+    final published = Completer<LockActor>(),
+        attempting = Completer<LockActor>();
+    final publication = gate.run(
+      () => f.p.publish(
+        [incidentRule('r')],
+        subscribers: [secondOutputId],
+        outputs: [_web(outputId), _web(secondOutputId)],
+        operations: {
+          'output_budgets': {
+            secondOutputId: {'max_rows': used + 2},
+          },
+        },
+        beforeInventoryForTest: (tx) async {
+          published.complete(await pooledLockActor(f.session, tx));
+          await gate.future;
+        },
+      ),
+    );
+    final publisher = await published.future.timeout(
+      const Duration(minutes: 2),
+    );
+    f.runtime.incidentPhaseForTest = (phase, tx) async {
+      if (phase != IncidentOperatorPhase.groupLocked) return;
+      final actor = await pooledLockActor(f.session, tx);
+      await f.session.db.unsafeSimpleExecute(
+        "SET LOCAL log_lock_waits=on; SET LOCAL deadlock_timeout='1ms'",
+        transaction: tx,
+      );
+      attempting.complete(actor);
+    };
+    final move = gate.run(() => f.action('merge', args));
+    try {
+      await witness
+          .blockedBy(
+            await attempting.future.timeout(const Duration(minutes: 2)),
+            publisher,
+            move,
+            statement: 'FROM ingest_active_config',
+          )
+          .timeout(const Duration(minutes: 2));
+    } finally {
+      await gate.join();
+    }
+    final pin = await publication;
+    expect(pin, isNot(priorPin));
+    await move;
+    final rows = await _assertCopies(
+      f,
+      [('merged_out', 'closed'), ('merged_in', 'open')],
+      n: 1,
+      pin: pin,
+    );
+    expect(rows.map((r) => r['output_id']), [secondOutputId, secondOutputId]);
+    expect(
       await f.p.scalar('SELECT reason FROM pipeline_overflow_notice'),
       'saturated',
     );
     expect(
       await f.p.scalar(
-        "SELECT discarded_count FROM pipeline_output_capacity WHERE output_id='$outputId'",
+        'SELECT sum(discarded_count)::bigint FROM pipeline_output_capacity',
       ),
       0,
     );
@@ -731,10 +913,29 @@ void main() {
       await relay.complete(claim, const DeliveryPermanent('http_permanent')),
       isTrue,
     );
+    final rotatedKey = base64Url
+        .encode(List<int>.filled(32, 3))
+        .replaceAll('=', '');
+    final original = claim.intent!;
+    final oldKey = claim.key!;
+    expect(original.targetUrl, _web(outputId)['url']);
+    expect(base64Url.encode(oldKey).replaceAll('=', ''), isNot(rotatedKey));
+    await f.p.publish(
+      [incidentRule('r')],
+      subscribers: [outputId],
+      outputs: [
+        _web(outputId)
+          ..['url'] = 'http://127.0.0.1:9099/rotated'
+          ..['signing_key_ref'] = 'rotated',
+      ],
+      additionalSecrets: {'rotated': rotatedKey},
+    );
+    expect(f.p.pin, isNot(before['config_snapshot_id']));
     final ops = QueueOperations(f.session, secretStore: testSecretStore);
     final dead = (await ops.list(
       QueueFailureFilter(kind: QueueFailureKind.delivery),
     )).failures.single;
+    final unchangedAtReplay = await f.p.incidents();
     expect(
       (await ops.replayOne(
         QueueFailureKind.delivery,
@@ -749,15 +950,69 @@ void main() {
       (claim.eventId, claim.deliveryId),
     );
     expect(repeated.payload, claim.payload);
+    expect(repeated.intent!.targetUrl, original.targetUrl);
+    expect(repeated.key, oldKey);
     expect(
       await relay.complete(repeated, const DeliveryAcknowledged()),
       isTrue,
     );
+    expect(await f.p.incidents(), unchangedAtReplay);
+    expect((await _copies(f)).single['id'], before['id']);
     expect(await f.ledger(), hasLength(1));
+
+    final next = (await f.ids()).last;
+    await f.action('close', await f.request(next, 2));
+    final toExpire = (await relay.claim(outputId))!.claims.single;
+    expect(toExpire.intent!.targetUrl, 'http://127.0.0.1:9099/rotated');
+    expect(base64Url.encode(toExpire.key!).replaceAll('=', ''), rotatedKey);
+    expect(
+      await relay.complete(toExpire, const DeliveryPermanent('http_permanent')),
+      isTrue,
+    );
+    final incidents = await f.p.incidents();
+    final ledger = await f.ledger();
+    expect(ledger, hasLength(2));
+    expect(
+      await f.p.scalar(
+        "SELECT used_bytes FROM pipeline_output_capacity WHERE output_id='$outputId'",
+      ),
+      toExpire.payload.length,
+    );
+    final charged = await reconcileStorage(f.session);
+    const retentionInterval = Duration(days: 400);
+    await f.instant(retentionInterval.inSeconds);
+    expect(
+      await f.p.scalar("SELECT correlia_maintain('expiry',correlia_now(),10)"),
+      1,
+    );
+    expect(
+      await f.p.scalar(
+        "SELECT used_bytes FROM pipeline_output_capacity WHERE output_id='$outputId'",
+      ),
+      0,
+    );
+    expect(await reconcileStorage(f.session), charged);
+    final outboxBytes =
+        await f.p.scalar(
+              'SELECT sum(octet_length(payload))::bigint FROM outbox',
+            )
+            as int;
+    await f.instant(2 * retentionInterval.inSeconds);
+    await f.p.scalar("SELECT correlia_maintain('outbox',correlia_now(),10)");
+    expect(await f.p.scalar('SELECT count(*) FROM outbox'), 0);
+    expect(
+      (await reconcileStorage(f.session)).retained,
+      charged.retained - outboxBytes,
+    );
+    expect(await f.p.incidents(), incidents);
+    expect(await f.ledger(), ledger);
+    expect(
+      await f.p.scalar('SELECT count(*) FROM incident_notification_intents'),
+      0,
+    );
     expect(
       await f.p.scalar('SELECT count(*) FROM pipeline_event_reference'),
       0,
     );
-    await reconcileStorage(f.session);
   });
 }

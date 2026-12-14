@@ -575,7 +575,10 @@
       "requirement": "output-delivery / Queue all operator incident deliveries or refuse the action",
       "scenario": "Exact fit with concurrent publication",
       "file": "correlia_server/test/e2e/incident_operator_delivery_e2e_test.dart",
-      "test": "Exact fit with concurrent publication",
+      "test": [
+        "Exact fit with concurrent publication",
+        "Publication wins before the operator reads its snapshot"
+      ],
       "result": "passed"
     },
     {
@@ -704,6 +707,22 @@
         43
       ],
       "widgetTests": 19
+    }
+  },
+  "preshipRound1": {
+    "command": "mise run test -- --tags e2e test/e2e/incident_operator_delivery_e2e_test.dart",
+    "result": "15 passed",
+    "findings": {
+      "F1": "T70 retries the same move with the storage budget still finite. A refused attempt caches a high sample. Only the repeated RPC measures the drop in physical usage.",
+      "F2": "T69 changes the URL and signing key before replay. A second operator delivery expires and reclamation releases its storage charge without changing incident history.",
+      "F3": "T71 observes both PostgreSQL lock orders. Each action uses one committed registry and records one saturation episode in every lane it fills.",
+      "F4": "T47 refuses a crossing move, retries the key, then replays it. The target resolves and returns above threshold without creating a second crossing work item."
+    },
+    "mutation": {
+      "change": "Skip the storage refresh if the cached physical usage already exceeds the budget.",
+      "command": "mise run test -- --tags e2e --name '^One output is full and the rest fit$' test/e2e/incident_operator_delivery_e2e_test.dart",
+      "result": "Exit 1. The repeated RPC returned storage_capacity after reclamation instead of committing the move.",
+      "restored": true
     }
   },
   "extraWitnesses": [

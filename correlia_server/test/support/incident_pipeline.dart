@@ -76,11 +76,17 @@ final class IncidentPipeline {
     List<String> subscribers = const [],
     List<Fields>? outputs,
     Fields? operations,
+    Map<String, String> additionalSecrets = const {},
+    Future<void> Function(Transaction)? beforeInventoryForTest,
   }) async {
     final result =
         await IngestConfigRepository(
           session,
           secretStore: testSecretStore,
+          beforeInventoryForTest: beforeInventoryForTest,
+          writeTimeoutInSecondsForTest: beforeInventoryForTest == null
+              ? null
+              : const Duration(minutes: 2).inSeconds,
         ).publishConfig(
           {
             'format_version': 2,
@@ -117,6 +123,7 @@ final class IncidentPipeline {
             'token': fixture.token(1),
             if (routed || subscribers.isNotEmpty || outputs != null)
               'key': fixture.token(2),
+            ...additionalSecrets,
           },
           runMode: 'test',
           clock: clock,
