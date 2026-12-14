@@ -60,8 +60,9 @@ Future<OperatorWireReply> operatorRpc(
     );
     request.headers.contentType = ContentType.json;
     if (token != null) request.headers.add('Authorization', 'Bearer $token');
-    if (secondToken != null)
+    if (secondToken != null) {
       request.headers.add('Authorization', 'Bearer $secondToken');
+    }
     request.write(requestBody ?? jsonEncode(arguments));
     final response = await request.close();
     return (
