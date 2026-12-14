@@ -68,6 +68,7 @@ and system pages, and the REST API under `/api/v1/`.
   - packaging: the production image and compose (hardening M3's minimal ones), systemd and Helm;
   - the plugin install layout, a plugin lockfile with checksums and a protocol conformance suite for the
     first-party external plugins (kept from M8, D33);
+  - [incident operator storage limits](https://github.com/sh1ny/correlia/issues/120) to protect alert intake;
   - a security review, docs and the licence.
 - 1.0 - Stable release (owner, 2026-11-03, D27): the P0 integrations; event format, plugin protocol and
   `/api/v1/` declared stable under semver; every acceptance scenario green; documented upgrade and restore.
