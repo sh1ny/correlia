@@ -725,6 +725,20 @@
       "restored": true
     }
   },
+  "preshipRound2": {
+    "command": "mise run test -- --tags e2e --concurrency=2 --name '^(Concurrent use of the same key|Several statements use up the same deadline|A stalled call releases the feed watermark)$' test/e2e/incident_operator_e2e_test.dart test/e2e/incident_operator_race_e2e_test.dart",
+    "result": "3 passed",
+    "findings": {
+      "F1": "T9 parks the first replica after it writes the receipt. An independent PostgreSQL connection observes the duplicate insert waiting on that transaction. Both replicas return the same successful result and leave one note and one receipt.",
+      "F2": "IncidentWriter's contract now describes a single awaited action over a declared incident or pair, and forbids a second action even on the same incident."
+    },
+    "mutation": {
+      "change": "Read the receipt and then insert it without ON CONFLICT.",
+      "command": "mise run test -- --tags e2e --name '^Concurrent use of the same key$' test/e2e/incident_operator_e2e_test.dart",
+      "result": "Exit 1. The parked duplicate returned operations_unavailable instead of the saved successful result.",
+      "restored": true
+    }
+  },
   "extraWitnesses": [
     "COR-2 / A same-group join races a close through the API",
     "COR-7 / A manual close keeps firing members attached until they clear",

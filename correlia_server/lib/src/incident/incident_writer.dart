@@ -191,9 +191,10 @@ enum OperatorOutcome { applied, alreadyClosed }
 /// needs its group lock, and [apply] refuses a change [prepare] did not plan
 /// with `not_prepared`.
 ///
-/// An operator transaction acts on one incident only and applies no alert
-/// change, so its single row lock keeps the ascending row order. A writer that
-/// mixes the two, or acts on a second incident, fails with `operator_scope`.
+/// An operator transaction runs one awaited action on its declared incident or
+/// pair (ADR 0042). It locks groups, moved alerts, then existing incident rows,
+/// each in canonical order. A second operator action, even on the same
+/// incident, or a mix of operator and alert changes fails with `operator_scope`.
 final class IncidentWriter {
   /// Creates a writer for one transaction.
   IncidentWriter(

@@ -33,6 +33,33 @@ Future<List<List<Object?>>> _effects(Connection pg) async =>
 Future<int> _count(Connection pg, String table) async =>
     (await pg.execute('SELECT count(*) FROM $table')).single[0] as int;
 
+Future<void> _receiptWait(
+  Connection pg,
+  Future<OperatorWireReply> duplicate,
+) async {
+  var returned = false;
+  duplicate
+      .then<void>(
+        (_) => returned = true,
+        onError: (Object _) => returned = true,
+      )
+      .ignore();
+  while (!returned) {
+    final waiting = (await pg.execute('''
+      SELECT EXISTS (
+        SELECT 1 FROM pg_stat_activity w
+        JOIN pg_stat_activity b ON w.datname=b.datname
+        WHERE w.datname=current_database() AND w.pid<>pg_backend_pid()
+          AND w.query LIKE '%INSERT INTO incident_operator_requests%'
+          AND b.query LIKE '%UPDATE incident_operator_requests SET result%'
+          AND b.pid=ANY(pg_blocking_pids(w.pid))
+      )
+    ''')).single[0];
+    if (waiting == true) return;
+  }
+  fail('The duplicate completed before PostgreSQL reported its receipt lock');
+}
+
 Future<OperatorWireReply> _action(
   ChildServer child,
   String method,
@@ -384,27 +411,33 @@ void main() {
   test(
     'Concurrent use of the same key',
     () => withOperatorProcess((p) async {
-      final first = await p.start();
-      final second = await p.start();
+      final gate = '${p.environment['TEST_GATE_PATH']}-same-key';
+      final first = await p.start(
+        overrides: {
+          'CORRELIA_TEST_INCIDENT_AFTER_WRITE_GATE': gate,
+          'CORRELIA_TEST_INCIDENT_RACE': 'true',
+        },
+      );
+      final second = await p.start(
+        overrides: {'CORRELIA_TEST_INCIDENT_RACE': 'true'},
+      );
       final pg = await p.connect();
       await fixOperatorClock(pg);
       final id = await operatorIncident(pg);
       Future<OperatorWireReply> send(ChildServer child) =>
           _action(child, 'addNote', id, 1, 1, body: 'once');
-      final responses = await Future.wait([send(first), send(second)]);
-      expect(responses.where((r) => r.status == 200), isNotEmpty);
-      final one = responses.firstWhere((r) => r.status == 200);
-      for (final r in responses) {
-        if (r.status != 200) {
-          expect(
-            operatorError(r),
-            anyOf('operator_busy', 'operator_deadline'),
-          );
-        } else {
-          expect(jsonDecode(r.body), jsonDecode(one.body));
-        }
+      final writing = send(first);
+      late final Future<OperatorWireReply> overlapping;
+      try {
+        await waitForOperatorWrite(gate, writing);
+        overlapping = send(second);
+        final observed = _receiptWait(pg, overlapping);
+        await observed.timeout(const Duration(minutes: 2));
+      } finally {
+        await File(gate).writeAsString('continue');
       }
-      expect(await _success(send(second)), jsonDecode(one.body));
+      final one = await _success(writing);
+      expect(await _success(overlapping), one);
       expect(await _count(pg, 'incident_notes'), 1);
       expect(await _count(pg, 'incident_operator_requests'), 1);
       expect(await _effects(pg), [

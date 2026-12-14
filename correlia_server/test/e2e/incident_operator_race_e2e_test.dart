@@ -28,32 +28,6 @@ Future<Map<String, Object?>> _console(
   return jsonDecode(response.body) as Map<String, Object?>;
 }
 
-Future<void> _afterWrite(
-  String path,
-  Future<OperatorWireReply> request,
-) async {
-  final events = StreamIterator(File(path).parent.watch());
-  final marker = File('$path.entered');
-  try {
-    var next = events.moveNext();
-    final waited = Stopwatch()..start();
-    while (!marker.existsSync()) {
-      final advanced = await Future.any([
-        next,
-        request.then<bool>(
-          (r) => fail(
-            'Action exited before its write barrier: ${r.status} ${r.body}',
-          ),
-        ),
-      ]).timeout(const Duration(minutes: 2) - waited.elapsed);
-      if (!advanced) fail('Watch ended before the action write barrier');
-      next = events.moveNext();
-    }
-  } finally {
-    await events.cancel();
-  }
-}
-
 Future<void> _seedLaterEntry(Connection pg) => pg.execute('''
   INSERT INTO activity(occurred_at,entity_kind,entity_id,entity_version,change_kind,actor_kind)
   VALUES (correlia_now(),'alert',90001,1,'opened','pipeline')
@@ -119,7 +93,7 @@ void main() {
       final cursor = (await _console(api, 'snapshot', {}))['cursor'] as String;
       final request = operatorRpc(api, 'addNote', args, token: alphaToken);
       try {
-        await _afterWrite(gate, request);
+        await waitForOperatorWrite(gate, request);
         await _seedLaterEntry(pg);
       } finally {
         await File(gate).writeAsString('expire');
@@ -162,7 +136,7 @@ void main() {
         'body': 'not committed',
       }, token: alphaToken);
       try {
-        await _afterWrite(gate, request);
+        await waitForOperatorWrite(gate, request);
         await _seedLaterEntry(pg);
         // PostgreSQL cannot answer until the abandoned transaction releases its row.
         // No release file, no new feed write, and no short elapsed-time assertion.

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -28,6 +29,34 @@ String actionKey(int serial) =>
 
 /// Result of an RPC, including the original body for non-disclosure assertions.
 typedef OperatorWireReply = ({int status, String body});
+
+/// Waits for the child to park after writing the action and receipt.
+Future<void> waitForOperatorWrite(
+  String path,
+  Future<OperatorWireReply> request,
+) async {
+  final events = StreamIterator(File(path).parent.watch());
+  final marker = File('$path.entered');
+  final ended = request.then<bool>(
+    (r) =>
+        fail('Action exited before its write barrier: ${r.status} ${r.body}'),
+  );
+  ended.ignore();
+  try {
+    var next = events.moveNext();
+    final waited = Stopwatch()..start();
+    while (!marker.existsSync()) {
+      if (!await Future.any([next, ended]).timeout(
+        const Duration(minutes: 2) - waited.elapsed,
+      )) {
+        fail('Watch ended before the action write barrier');
+      }
+      next = events.moveNext();
+    }
+  } finally {
+    await events.cancel();
+  }
+}
 
 /// Parses the Serverpod exception envelope without assuming it is the DTO.
 String? operatorError(OperatorWireReply reply) =>
