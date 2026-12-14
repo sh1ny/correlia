@@ -1620,11 +1620,19 @@ refuses to take the source's only firing member. The child does not admit new al
 `link` relates two incidents without moving their members; it never replaces an existing
 link. Supply both incident versions for a merge or link.
 
-`output_capacity` and `storage_capacity` mean the whole close, merge or split was refused,
-including any crossing or messages. This applies even to outputs that normally discard
-new deliveries. Correlia does not queue the action to run later. When space is available,
-retry the same key and versions. If an incident changed while you waited, reread it and
-check whether the action still makes sense.
+When the configured shared storage watermark is reached, all new incident mutations
+return `storage_capacity`. This includes acknowledging or clearing ownership, adding
+notes and linking incidents, even with no subscribers. A committed request still replays
+its saved result, and note reads still work. The storage check runs before incident
+lookup and version checks for a new key. With no disk budget, this check does not block
+writes. The check uses the shared sample, so writes between samples can cause a small overshoot.
+It does not reserve a separate share of storage for alerts.
+
+`output_capacity` means a close, merge or split cannot queue every required copy, even
+for an output that normally discards new deliveries. A delivery can also fail the shared
+storage budget. Either refusal leaves the whole action unchanged, and Correlia does
+not queue the action to run later. When space is available, retry the same key and
+versions. If an incident changed while you waited, reread it before retrying.
 
 ### Dead-letter operator RPC
 

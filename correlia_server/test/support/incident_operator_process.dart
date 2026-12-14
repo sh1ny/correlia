@@ -58,6 +58,12 @@ Future<void> waitForOperatorWrite(
   }
 }
 
+/// Publishes a complete control message before the child can observe the gate.
+Future<void> signalOperatorGate(String path, String signal) async {
+  final staged = await File('$path.tmp').writeAsString(signal);
+  await staged.rename(path);
+}
+
 /// Parses the Serverpod exception envelope without assuming it is the DTO.
 String? operatorError(OperatorWireReply reply) =>
     switch (jsonDecode(reply.body)) {

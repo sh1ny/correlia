@@ -114,9 +114,8 @@ final class IncidentOperatorRepository {
     String requestId,
     List<Object?> normalized,
     Future<IncidentActionResult> Function(OperatorTransaction sql, DateTime now)
-    apply, {
-    bool publishes = false,
-  }) async {
+    apply,
+  ) async {
     final budget = _Budget(limitForTest, elapsedForTest);
     final digest = Uint8List.fromList(
       sha256.convert(utf8.encode(jsonEncode(normalized))).bytes,
@@ -125,15 +124,22 @@ final class IncidentOperatorRepository {
     final match = {...key, 'hash': digest};
     for (var attempt = 0; ; attempt++) {
       try {
-        if (publishes && attempt == 0) {
-          final recorded = await _transaction(budget, (sql) async {
+        if (attempt == 0) {
+          // Commit a refreshed sample even on refusal. Never hold its locks
+          // while reserving a request or locking incidents.
+          final (recorded, full) = await _transaction(budget, (sql) async {
             final receipt = await _receipt(sql, match);
-            if (receipt == null) {
-              await sql.query('SELECT correlia_storage_refresh()');
-            }
-            return receipt;
+            if (receipt != null) return (receipt, false);
+            final full =
+                (await sql.query(
+                  'SELECT correlia_disk_pressure()',
+                )).single[0] ==
+                true;
+            // Another replica may have committed the receipt during sampling.
+            return (full ? await _receipt(sql, match) : null, full);
           });
           if (recorded != null) return recorded;
+          if (full) throw IncidentOperatorException(code: 'storage_capacity');
         }
         return await _transaction(budget, (sql) async {
           final timing = (await sql.query(

@@ -162,7 +162,6 @@ class IncidentOperatorEndpoint extends Endpoint {
     }
     final who = OperatorActor(actor);
     final probe = _probe(session, runtime);
-    final publishes = action == _Scalar.close;
     // `add_note` is the receipt kind, independent of the Dart method name.
     final name = action == _Scalar.note ? 'add_note' : action.name;
     return _repository(session, runtime).mutate(
@@ -227,7 +226,6 @@ class IncidentOperatorEndpoint extends Endpoint {
           noteId: action == _Scalar.note ? next : null,
         );
       },
-      publishes: publishes,
     );
   }
 
@@ -294,7 +292,7 @@ class IncidentOperatorEndpoint extends Endpoint {
         relatedIncidentId: '${result.target.id}',
         relatedVersion: '${result.target.version}',
       );
-    }, publishes: action is! LinkIncidents);
+    });
   }
 
   IncidentOperatorProbe? _probe(Session session, OperatorRuntime runtime) =>

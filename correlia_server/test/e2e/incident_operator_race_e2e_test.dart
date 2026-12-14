@@ -99,7 +99,7 @@ void main() {
         await waitForOperatorWrite(gate, request);
         await _seedLaterEntry(pg);
       } finally {
-        await File(gate).writeAsString('expire');
+        await signalOperatorGate(gate, 'expire');
       }
       expect(
         operatorError(await request),
@@ -144,7 +144,7 @@ void main() {
       try {
         await waitForOperatorWrite(gate, request);
         await _seedLaterEntry(pg);
-        await File(gate).writeAsString('arm-idle');
+        await signalOperatorGate(gate, 'arm-idle');
         // Only PostgreSQL can release this row while the request waits at the second barrier.
         await pg.execute(
           Sql.named('SELECT id FROM incidents WHERE id=@id FOR NO KEY UPDATE'),
@@ -152,8 +152,10 @@ void main() {
         );
         await _visibleRollback(api, pg, cursor);
       } finally {
-        await File(gate).create();
-        await File('$gate-done').writeAsString('continue');
+        if (!await File(gate).exists()) {
+          await signalOperatorGate(gate, 'continue');
+        }
+        await signalOperatorGate('$gate-done', 'continue');
       }
       final reply = await request;
       expect(reply.status, isNot(200));

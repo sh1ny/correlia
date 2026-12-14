@@ -110,6 +110,10 @@ New scenarios use the generated RPC against a ready process, a real PostgreSQL d
 - [x] 5.1 [evidence] Check every scenario against its real boundary and exact test. Check each action's ledger and delivery intents, including none for failed and deliberately silent actions. Mutate each new decision point, capture the failing assertion, restore the production code and rerun the affected tests. Cross-check ADRs, specs, design and docs against the actual callers. Record cases, mutation, command and result → evidence/scenario-audit.json
 - [x] 5.2 Confirm each mapped scenario is green, with its named run after the last edit. Validate OpenSpec and run the project's gate under the dispatch's local load rules. Verify carried constraints C1–C11 are present at their named destinations, and that there are no unsupported mixed-version or recovery claims.
 
+## Storage admission follow-up
+
+The owner approved S11 on item 417. `incident_operator_delivery_e2e_test.dart` proves it in `Shared storage refusal does not inspect incidents` and `Receipts and private note reads work at the storage limit`. The tests cover all seven mutations, missing and stale incidents, a retry without a configured budget, and reads and idempotency at the watermark.
+
 ## Workflow follow-up
 
 - The owner approved the design with S10 and authorized the build after Claude's focused recheck. The owner also confirmed capacity refusal for all destinations, including discard-policy queues. Report the first passing pre-ship review and usage to Ormy. Use Claude for Specwright reviews and stop at the four-round pre-ship cap.

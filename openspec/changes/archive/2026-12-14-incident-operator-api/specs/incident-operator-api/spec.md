@@ -62,6 +62,19 @@ Every mutation SHALL require a caller-chosen UUID scoped to the verified actor. 
 - **WHEN** a merge cannot queue both sides and the caller retries with the same key once there is room and both versions are still current
 - **THEN** the retry commits once; the refused attempt left no result, membership change, ledger entry, crossing work or delivery intent
 
+### Requirement: Shared storage limits all new operator mutations
+
+With a disk budget configured, a new mutation SHALL return `storage_capacity` if the shared refreshed sample is at or above the watermark. Check credentials and input first, then the committed receipt, then storage, and only then incident state. A refusal SHALL leave no action data or receipt. Reads and committed replays SHALL still work. With no budget, the check SHALL NOT refuse writes. Sampling can allow a small overshoot; publishing actions still settle their delivery bytes.
+
+#### Scenario: Shared storage refusal does not inspect incidents
+- **WHEN** the shared sample reaches the watermark and an authorized caller submits any new valid mutation, including with no subscribers, a missing incident or a stale version
+- **THEN** the call reports `storage_capacity` without changing incidents, memberships, links, notes, receipts, ledger, crossing work or deliveries
+- **AND** without a disk budget, the same sample does not block a valid retry, and a stale version is reported normally
+
+#### Scenario: Receipts and private note reads work at the storage limit
+- **WHEN** the storage budget is full and the caller repeats a committed request, reuses its key with different inputs, or reads its notes
+- **THEN** the exact replay returns the original result, changed inputs return `idempotency_conflict`, and note reads still succeed without another write
+
 ### Requirement: Operator work has one deadline
 
 Each mutation SHALL use one end-to-end deadline across database work, including lock acquisition, rediscovery, writing and commit admission. A timeout before commit SHALL roll back all work and release locks; per-statement limits SHALL NOT reset the budget. A lock conflict or timeout SHALL return a sanitized retryable result. No action SHALL wait for a subscriber to drain while holding a transaction.

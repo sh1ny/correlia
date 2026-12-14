@@ -199,7 +199,117 @@ Future<void> _unchanged(OperatorPipeline f, List<Fields> before) async {
   await reconcileStorage(f.session);
 }
 
+const _storageLimit = 1048576;
+
+Future<void> _reachStorageLimit(OperatorPipeline f, int instant) async {
+  await f.session.db.unsafeSimpleExecute('''
+    UPDATE pipeline_queue_policy
+      SET disk_budget_bytes=$_storageLimit,disk_watermark_percent=100;
+    UPDATE storage_fixture SET bytes=$_storageLimit;
+  ''');
+  await f.instant(instant);
+}
+
 void main() {
+  test('Shared storage refusal does not inspect incidents', () async {
+    final f = await _fixture(copies: 0, split: true);
+    f.runtime.incidentElapsedForTest = () => Duration.zero;
+    await f.commit([_firing('c', 2, group: 'second')], 2);
+    final [source, target] = await f.ids();
+    final before = await f.p.incidents();
+    const membership = '''
+      SELECT incident_id,alert_id,active FROM incident_alerts
+      ORDER BY incident_id,alert_id
+    ''';
+    final members = await f.p.rows(membership);
+    final ack = await f.request(source, 1);
+    final stale = await f.request(source, 8, seen: await f.version(source) + 1);
+    await _reachStorageLimit(f, 4);
+
+    for (final (name, args) in [
+      ('acknowledge', ack),
+      ('unacknowledge', await f.request(source, 2)),
+      ('addNote', {...await f.request(source, 3), 'body': 'private note'}),
+      (
+        'link',
+        {
+          ...await f.request(source, 4),
+          'relatedIncidentId': '$target',
+          'relatedExpectedVersion': '${await f.version(target)}',
+        },
+      ),
+      ('close', await f.request(source, 5)),
+      ('merge', await _merge(f, 6)),
+      ('split', await _split(f, 7)),
+      ('acknowledge', stale),
+      ('acknowledge', {...await f.request(source, 9), 'incidentId': '99999'}),
+    ]) {
+      await expectLater(
+        f.action(name, args),
+        operatorRefuses('storage_capacity'),
+      );
+    }
+    await _unchanged(f, before);
+    expect(await f.p.rows(membership), members);
+    for (final table in [
+      'incident_notes',
+      'incident_links',
+      'incident_notification_intents',
+      'outbox',
+    ]) {
+      expect(await f.p.scalar('SELECT count(*) FROM $table'), 0);
+    }
+    expect(
+      await f.p.scalar('SELECT database_bytes FROM pipeline_disk_sample'),
+      _storageLimit,
+    );
+
+    // Removing the budget permits writes even though the same sample is full.
+    await f.session.db.unsafeExecute(
+      'UPDATE pipeline_queue_policy SET disk_budget_bytes=NULL',
+    );
+    await expectLater(
+      f.action('acknowledge', stale),
+      operatorRefuses('stale_version'),
+    );
+    await f.action('acknowledge', ack);
+    expect((await f.ledger()).single['change_kind'], 'acknowledged');
+    expect(
+      await f.p.scalar('SELECT count(*) FROM incident_operator_requests'),
+      1,
+    );
+  });
+
+  test('Receipts and private note reads work at the storage limit', () async {
+    final f = await _fixture(copies: 0);
+    f.runtime.incidentElapsedForTest = () => Duration.zero;
+    final source = (await f.ids()).first;
+    final args = {...await f.request(source, 1), 'body': 'kept private'};
+    final stored = await f.action('addNote', args);
+    final ledger = await f.ledger();
+    await _reachStorageLimit(f, 3);
+    await expectLater(
+      f.action('acknowledge', await f.request(source, 2)),
+      operatorRefuses('storage_capacity'),
+    );
+
+    expect((await f.action('addNote', args)).toJson(), stored.toJson());
+    await expectLater(
+      f.action('addNote', {...args, 'body': 'different'}),
+      operatorRefuses('idempotency_conflict'),
+    );
+    final page = await f.client.incidentOperator.listNotes(
+      incidentId: '$source',
+    );
+    expect(page.notes.single.body, 'kept private');
+    expect(page.notes.single.version, stored.noteId);
+    expect(await f.ledger(), ledger);
+    expect(
+      await f.p.scalar('SELECT count(*) FROM incident_operator_requests'),
+      1,
+    );
+  });
+
   test('A message-only consumer sees a merged incident close', () async {
     final f = await _fixture();
     final [source, target] = await f.ids();

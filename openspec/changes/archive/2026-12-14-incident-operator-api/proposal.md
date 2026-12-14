@@ -48,9 +48,14 @@ Source: setting
 | S9 | Host counts after a rule edit | If a merge changes the host selector, use the moved alert's latest applied retained observation. If it has expired, move the alert without a host contribution until the next report. Keep existing retention. | Drop all contributions after a selector change or refuse merges when evidence has expired. | High | yes: changes counts after a merge | user, 2026-12-14, Ormy reply to `msg_2ec0035cc81c`, Q1 A |
 | S10 | Publication on manual close | Queue one closed snapshot for every incident subscriber in the close transaction, under the same capacity and privacy rules as merge and split. An already closed incident changes nothing and produces no copy. Acknowledgement, unacknowledgement, standalone link and notes stay silent. | Keep manual close silent, leaving subscribers with the old status. | High | yes: changes the subscriber and close-refusal contracts | user, 2026-12-14, Ormy handoff `msg_127c95a9c5d9` |
 
+
 ## Design approval
 
 The owner approved the reviewed design on 2026-12-14 with S10. Ormy relayed the approval in `msg_127c95a9c5d9`. Claude must recheck the amendments. Build authorization is separate.
+
+## Storage admission amendment
+
+The owner approved S11 on item 417. Reuse the shared watermark to refuse new mutations without a migration or new setting. Reads and committed replays stay available. The owner accepted a small overshoot between samples and deferred stronger limits to M10.
 
 ## Branch gate
 

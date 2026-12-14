@@ -434,7 +434,7 @@ void main() {
         final observed = _receiptWait(pg, overlapping);
         await observed.timeout(const Duration(minutes: 2));
       } finally {
-        await File(gate).writeAsString('continue');
+        await signalOperatorGate(gate, 'continue');
       }
       final one = await _success(writing);
       expect(await _success(overlapping), one);

@@ -333,12 +333,13 @@ void main() {
       if (phase != IncidentOperatorPhase.discovered) return;
       final rows = await f.session.db.unsafeQuery('''
         SELECT (extract(epoch FROM current_setting('lock_timeout')::interval)*1000)::int,
-               (extract(epoch FROM current_setting('statement_timeout')::interval)*1000)::int
+               (extract(epoch FROM current_setting('statement_timeout')::interval)*1000)::int,
+               (extract(epoch FROM current_setting('idle_in_transaction_session_timeout')::interval)*1000)::int
       ''', transaction: tx);
       limits = rows.single.toList();
     };
     await f.action('acknowledge', await f.request(source, 1));
-    expect(limits, [4499, 4500]);
+    expect(limits, [4499, 4500, 1000]);
     await _effects(f, {'acknowledged'});
   });
 
