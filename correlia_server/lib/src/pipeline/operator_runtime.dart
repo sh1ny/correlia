@@ -11,13 +11,15 @@ import '../runtime/process_options.dart';
 import '../runtime/subsystem.dart';
 import '../secrets/secret_store.dart';
 
-/// Role-owned configuration for the generated queue operator endpoint.
+/// Credentials for the independent queue and incident operator scopes.
 final class OperatorRuntime extends Subsystem {
   OperatorRuntime(
     this.pod, {
     required this.path,
+    required this.incidentPath,
     required this.ready,
     required this.secretStore,
+    this.afterIncidentWriteGateForTest,
   });
 
   static final _instances = Expando<OperatorRuntime>();
@@ -30,9 +32,15 @@ final class OperatorRuntime extends Subsystem {
 
   final Serverpod pod;
   final String? path;
+  final String? incidentPath;
   final bool Function() ready;
   final SecretStore? Function() secretStore;
-  Map<String, String> _credentials = const {};
+
+  /// A one-shot barrier at the transaction's last write, only set in tests.
+  String? afterIncidentWriteGateForTest;
+
+  Map<String, String> _queueCredentials = const {};
+  Map<String, String> _incidentCredentials = const {};
 
   @override
   String get name => 'dead-letter-operators';
@@ -42,6 +50,18 @@ final class OperatorRuntime extends Subsystem {
 
   @override
   Future<void> start() async {
+    final queue = await _read(path, 'dead-letter');
+    final incident = await _read(incidentPath, 'incident');
+    final queueDigests = queue.values.toSet();
+    if (incident.values.any(queueDigests.contains)) {
+      throw const FormatException('incident operator scopes overlap');
+    }
+    _queueCredentials = queue;
+    _incidentCredentials = incident;
+    _instances[pod] = this;
+  }
+
+  static Future<Map<String, String>> _read(String? path, String scope) async {
     if (path case final file?) {
       try {
         final text = utf8.decode(
@@ -80,18 +100,19 @@ final class OperatorRuntime extends Subsystem {
         ) {
           if (--remaining < 0) throw const FormatException();
         }
-        _credentials = credentials;
+        return credentials;
       } catch (_) {
-        throw const FormatException('dead-letter operator file invalid');
+        throw FormatException('$scope operator file invalid');
       }
     }
-    _instances[pod] = this;
+    return const {};
   }
 
   @override
   Future<void> stop() async {
     _instances[pod] = null;
-    _credentials = const {};
+    _queueCredentials = const {};
+    _incidentCredentials = const {};
   }
 
   static Uint8List? _decodeBearer(String token) {
@@ -103,28 +124,68 @@ final class OperatorRuntime extends Subsystem {
     }
   }
 
-  /// Returns the actor from a valid Authorization header, never an RPC field.
+  /// Refuses malformed incident headers before the framework's auth decoder.
+  static void mountIncidentHeaderGuard(Serverpod pod) {
+    pod.server.addMiddleware(
+      (next) => (request) {
+        if (request.method != Method.options &&
+            request.url.pathSegments.firstOrNull == 'incidentOperator' &&
+            _bearerToken(request.headers['authorization']) == null) {
+          return Response.badRequest(
+            body: Body.fromString(
+              pod.serializationManager.encodeWithTypeForProtocol(
+                IncidentOperatorException(code: 'operator_access_denied'),
+              ),
+              mimeType: MimeType.json,
+            ),
+          );
+        }
+        return next(request);
+      },
+    );
+  }
+
+  static String? _bearerToken(Iterable<String>? headers) {
+    if (headers == null) return null;
+    final values = headers.iterator;
+    if (!values.moveNext()) return null;
+    final header = values.current;
+    if (values.moveNext()) return null;
+    final match = header.length == 50 ? _bearer.firstMatch(header) : null;
+    return match != null && match.end == header.length ? match[1] : null;
+  }
+
+  /// Returns the queue actor from a valid Authorization header.
   static (String, SecretStore?) authorize(Session session) {
     final runtime = _instances[session.serverpod];
-    if (runtime != null && runtime._credentials.isNotEmpty && runtime.ready()) {
-      final headers = session.request?.headers['authorization'];
-      if (headers != null && headers.length == 1) {
-        final header = headers.single;
-        final match = header.length == 50 ? _bearer.firstMatch(header) : null;
-        if (match != null && match.end == header.length) {
-          final token = match[1]!;
-          final bytes = _decodeBearer(token);
-          if (bytes != null && base64Url.encode(bytes) == '$token=') {
-            final digest = sha256.convert(bytes).toString();
-            String? actor;
-            for (final MapEntry(:key, :value) in runtime._credentials.entries) {
-              if (constantTimeDigestEquals(value, digest)) actor = key;
-            }
-            if (actor != null) return (actor, runtime.secretStore());
-          }
-        }
-      }
+    if (runtime != null && runtime.ready()) {
+      final actor = _actor(session, runtime._queueCredentials);
+      if (actor != null) return (actor, runtime.secretStore());
     }
     throw QueueOperatorException(code: 'operator_access_denied');
+  }
+
+  /// Returns the verified incident actor and the role-owned runtime.
+  static (String, OperatorRuntime) authorizeIncident(Session session) {
+    final runtime = _instances[session.serverpod];
+    if (runtime != null && runtime.ready()) {
+      final actor = _actor(session, runtime._incidentCredentials);
+      if (actor != null) return (actor, runtime);
+    }
+    throw IncidentOperatorException(code: 'operator_access_denied');
+  }
+
+  static String? _actor(Session session, Map<String, String> credentials) {
+    if (credentials.isEmpty) return null;
+    final token = _bearerToken(session.request?.headers['authorization']);
+    if (token == null) return null;
+    final bytes = _decodeBearer(token);
+    if (bytes == null || base64Url.encode(bytes) != '$token=') return null;
+    final digest = sha256.convert(bytes).toString();
+    String? actor;
+    for (final MapEntry(:key, :value) in credentials.entries) {
+      if (constantTimeDigestEquals(value, digest)) actor = key;
+    }
+    return actor;
   }
 }

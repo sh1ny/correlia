@@ -232,7 +232,7 @@ final class IncidentWriter {
   /// until it succeeds.
   Set<AlertChange>? _planned;
 
-  /// The incident of this transaction's operator actions, once one ran.
+  /// The incident of this transaction's single operator action, once it starts.
   int? _operated;
 
   /// Whether this transaction prepared or applied an alert change.
@@ -246,7 +246,7 @@ final class IncidentWriter {
   }
 
   void _beginOperatorAction(int incidentId) {
-    if (_alertWork || (_operated != null && _operated != incidentId)) {
+    if (_alertWork || _operated != null) {
       throw IncidentWriteError('operator_scope', incidentId);
     }
     _operated = incidentId;
@@ -476,6 +476,24 @@ admission_end = COALESCE(admission_end, 'close'), closed_at = @now,
 closed_by = @actor''',
   );
 
+  /// Appends private text on any incident status and advances its version.
+  Future<OperatorOutcome> addNote(
+    Transaction tx,
+    int incidentId, {
+    required int expectedVersion,
+    required OperatorActor actor,
+    required DateTime now,
+    required String body,
+  }) => _operate(
+    tx,
+    incidentId,
+    expectedVersion,
+    actor,
+    now,
+    kind: 'note_added',
+    note: body,
+  );
+
   Future<OperatorOutcome> _operate(
     Transaction tx,
     int incidentId,
@@ -483,7 +501,8 @@ closed_by = @actor''',
     OperatorActor actor,
     DateTime now, {
     required String kind,
-    required String update,
+    String? update,
+    String? note,
   }) async {
     if (actor.reference.isEmpty) {
       throw const IncidentWriteError('actor_required');
@@ -492,7 +511,7 @@ closed_by = @actor''',
     _beginOperatorAction(incidentId);
     final rows = await _query(
       tx,
-      'SELECT status, version, lock_key FROM incidents WHERE id = @id',
+      'SELECT status, version, lock_key FROM incidents WHERE id = @id FOR NO KEY UPDATE',
       {'id': incidentId},
     );
     if (rows.isEmpty) throw IncidentWriteError('not_found', incidentId);
@@ -501,7 +520,7 @@ closed_by = @actor''',
       throw IncidentWriteError('group_not_locked', incidentId);
     }
     final status = IncidentStatus.parse(row['status'] as String);
-    if (status == IncidentStatus.closed) {
+    if (status == IncidentStatus.closed && note == null) {
       if (kind == 'closed') return OperatorOutcome.alreadyClosed;
       throw IncidentWriteError('incident_closed', incidentId);
     }
@@ -510,18 +529,33 @@ closed_by = @actor''',
     }
     final updated = await _query(
       tx,
-      '''UPDATE incidents SET $update, version = version + 1, updated_at = @now
-WHERE id = @id RETURNING version''',
+      '''UPDATE incidents SET ${update == null ? '' : '$update, '}
+version = version + 1, updated_at = @now WHERE id = @id RETURNING version''',
       {
         'id': incidentId,
         'now': now,
-        if (update.contains('@actor')) 'actor': actor.reference,
+        if (update?.contains('@actor') == true) 'actor': actor.reference,
       },
     );
+    final version = updated.single['version'] as int;
+    if (note != null) {
+      await _query(
+        tx,
+        '''INSERT INTO incident_notes(incident_id,note_version,actor_ref,created_at,body)
+VALUES (@id,@version,@actor,@now,@body)''',
+        {
+          'id': incidentId,
+          'version': version,
+          'actor': actor.reference,
+          'now': now,
+          'body': note,
+        },
+      );
+    }
     await _entry(
       tx,
       incidentId,
-      updated.single['version'] as int,
+      version,
       kind,
       now,
       actor: actor,

@@ -1,0 +1,7 @@
+class: IncidentActionResult
+fields:
+  incidentId: String
+  version: String
+  relatedIncidentId: String?
+  relatedVersion: String?
+  noteId: String?

@@ -1,0 +1,7 @@
+class: IncidentOperatorNote
+fields:
+  incidentId: String
+  version: String
+  actor: String
+  createdAt: DateTime
+  body: String

@@ -1572,7 +1572,34 @@ raw bytes, pin, attempt count and next eligible time. Only the backoff hints are
 Use both time and ID when joining raw, event or delivery evidence. Raw bodies and delivery
 payloads are private operational data; do not paste them into diagnostics.
 
-### Operator RPC
+### Incident operator RPC
+
+The `incidentOperator` RPC is off by default. To enable it on a ready `api` or `all`
+process, set `CORRELIA_INCIDENT_OPERATOR_CREDENTIALS_FILE` to an owner-only file
+(`chmod 600`). Use the credential format below with different tokens. A credential for
+one RPC has no access to the other. A digest in both files stops startup. The machine
+name in this file, not a value supplied by the caller, is the actor in history. M4 will
+replace these machine credentials with authenticated users and scoped automation.
+
+Use `Client.incidentOperator`. Supply each incident ID and expected version as a positive
+decimal string, and each mutation's `requestId` as a lowercase, non-nil UUID. Store the
+key with the original inputs until you know the result. If the reply is lost, resend the
+same call with the same key. A committed request returns its original result, even if the
+incident has changed. Different input under the same machine and key fails with
+`idempotency_conflict`. On `stale_version`, reread the affected incidents before deciding
+what to do. `operator_busy` and `operator_deadline` are retryable. If you get
+`operations_unavailable`, retry the same key to check for a committed result.
+
+`acknowledge` takes ownership for the caller. A second operator can take over by
+acknowledging the current version. `unacknowledge` clears the owner. Neither changes
+status or membership. `addNote` takes plain text up to 4,096 UTF-8 bytes in the POST body,
+even for closed incidents. `listNotes` is the only RPC that returns that text. Pass its
+`nextVersion` as `afterVersion` for the next page; omit it on the first request. The
+default page size is 25 and the maximum is 100. History records the note's author and
+time, not its text. Do not put note text in URLs or enable PostgreSQL parameter logging
+for these calls.
+
+### Dead-letter operator RPC
 
 The `deadLetter` RPC is off by default. To enable it on an `api` or `all` process, set
 `CORRELIA_DEAD_LETTER_CREDENTIALS_FILE` to an owner-only JSON file (`chmod 600`). The file

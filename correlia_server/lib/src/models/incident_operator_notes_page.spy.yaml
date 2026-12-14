@@ -1,0 +1,4 @@
+class: IncidentOperatorNotesPage
+fields:
+  notes: List<IncidentOperatorNote>
+  nextVersion: String?

@@ -16,6 +16,10 @@ import 'package:correlia_client/src/protocol/feed_page.dart' as _ic2oo2k5;
 import 'package:correlia_client/src/protocol/feed_wake_up.dart' as _in8k0z4e;
 import 'package:correlia_client/src/protocol/icinga2_consumer_status.dart'
     as _ipqy5wv2;
+import 'package:correlia_client/src/protocol/incident_action_result.dart'
+    as _ilk6s4j5;
+import 'package:correlia_client/src/protocol/incident_operator_notes_page.dart'
+    as _i7tgk3sz;
 import 'package:correlia_client/src/protocol/mapping_preview_result.dart'
     as _ioulm4x4;
 import 'package:correlia_client/src/protocol/queue/queue_failure_filter.dart'
@@ -154,6 +158,77 @@ class EndpointIcinga2Stream extends _isc.EndpointRef {
   );
 }
 
+/// Opt-in incident actions and private notes for verified machine operators.
+/// {@category Endpoint}
+class EndpointIncidentOperator extends _isc.EndpointRef {
+  EndpointIncidentOperator(_isc.EndpointCaller caller) : super(caller);
+
+  @override
+  String get name => 'incidentOperator';
+
+  /// Takes ownership for the machine authenticated on this call.
+  _ida.Future<_ilk6s4j5.IncidentActionResult> acknowledge({
+    required String incidentId,
+    required String expectedVersion,
+    required String requestId,
+  }) => caller.callServerEndpoint<_ilk6s4j5.IncidentActionResult>(
+    'incidentOperator',
+    'acknowledge',
+    {
+      'incidentId': incidentId,
+      'expectedVersion': expectedVersion,
+      'requestId': requestId,
+    },
+  );
+
+  /// Clears ownership without changing status or membership.
+  _ida.Future<_ilk6s4j5.IncidentActionResult> unacknowledge({
+    required String incidentId,
+    required String expectedVersion,
+    required String requestId,
+  }) => caller.callServerEndpoint<_ilk6s4j5.IncidentActionResult>(
+    'incidentOperator',
+    'unacknowledge',
+    {
+      'incidentId': incidentId,
+      'expectedVersion': expectedVersion,
+      'requestId': requestId,
+    },
+  );
+
+  /// Appends private text and returns its version, never its body.
+  _ida.Future<_ilk6s4j5.IncidentActionResult> addNote({
+    required String incidentId,
+    required String expectedVersion,
+    required String requestId,
+    required String body,
+  }) => caller.callServerEndpoint<_ilk6s4j5.IncidentActionResult>(
+    'incidentOperator',
+    'addNote',
+    {
+      'incidentId': incidentId,
+      'expectedVersion': expectedVersion,
+      'requestId': requestId,
+      'body': body,
+    },
+  );
+
+  /// Lists private notes after an exclusive incident version cursor.
+  _ida.Future<_i7tgk3sz.IncidentOperatorNotesPage> listNotes({
+    required String incidentId,
+    String? afterVersion,
+    int? limit,
+  }) => caller.callServerEndpoint<_i7tgk3sz.IncidentOperatorNotesPage>(
+    'incidentOperator',
+    'listNotes',
+    {
+      'incidentId': incidentId,
+      'afterVersion': afterVersion,
+      'limit': limit,
+    },
+  );
+}
+
 /// Read-only preview of an active or draft generic mapping on the local console.
 /// {@category Endpoint}
 class EndpointMappingPreview extends _isc.EndpointRef {
@@ -251,6 +326,7 @@ class Client extends _isc.ServerpodClientShared {
     alertConsole = EndpointAlertConsole(this);
     deadLetter = EndpointDeadLetter(this);
     icinga2Stream = EndpointIcinga2Stream(this);
+    incidentOperator = EndpointIncidentOperator(this);
     mappingPreview = EndpointMappingPreview(this);
     ruleSimulator = EndpointRuleSimulator(this);
   }
@@ -261,6 +337,8 @@ class Client extends _isc.ServerpodClientShared {
 
   late final EndpointIcinga2Stream icinga2Stream;
 
+  late final EndpointIncidentOperator incidentOperator;
+
   late final EndpointMappingPreview mappingPreview;
 
   late final EndpointRuleSimulator ruleSimulator;
@@ -270,6 +348,7 @@ class Client extends _isc.ServerpodClientShared {
     'alertConsole': alertConsole,
     'deadLetter': deadLetter,
     'icinga2Stream': icinga2Stream,
+    'incidentOperator': incidentOperator,
     'mappingPreview': mappingPreview,
     'ruleSimulator': ruleSimulator,
   };

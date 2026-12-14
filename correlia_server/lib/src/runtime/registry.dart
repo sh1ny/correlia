@@ -36,6 +36,7 @@ List<Subsystem> buildSubsystemRegistry({
     openSession: () => pod.createSession(enableLogging: false),
     log: log,
   );
+  OperatorRuntime.mountIncidentHeaderGuard(pod);
   FeedRuntime.role = role;
   FeedRuntime.watermark = role == ProcessRole.worker ? null : watermark;
   final maintenanceGate =
@@ -47,8 +48,13 @@ List<Subsystem> buildSubsystemRegistry({
     OperatorRuntime(
       pod,
       path: environment['CORRELIA_DEAD_LETTER_CREDENTIALS_FILE'],
+      incidentPath: environment['CORRELIA_INCIDENT_OPERATOR_CREDENTIALS_FILE'],
       ready: () => startup.isReady,
       secretStore: () => ingest.secretStore,
+      afterIncidentWriteGateForTest:
+          runMode == 'test' && const bool.fromEnvironment('correlia.testHooks')
+          ? environment['CORRELIA_TEST_INCIDENT_AFTER_WRITE_GATE']
+          : null,
     ),
     IngressSubsystem(
       pod: pod,
