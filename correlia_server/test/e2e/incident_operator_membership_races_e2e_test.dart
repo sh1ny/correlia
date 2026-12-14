@@ -327,6 +327,7 @@ void main() {
   test('An operator transaction uses the production SQL limits', () async {
     final (f, source, _, _) = await _fixture();
     f.runtime.incidentBudgetForTest = null;
+    f.runtime.incidentElapsedForTest = () => Duration.zero;
     late final List<Object?> limits;
     f.runtime.incidentPhaseForTest = (phase, tx) async {
       if (phase != IncidentOperatorPhase.discovered) return;

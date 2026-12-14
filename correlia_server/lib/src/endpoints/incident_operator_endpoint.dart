@@ -306,25 +306,38 @@ class IncidentOperatorEndpoint extends Endpoint {
   ) {
     final test = session.serverpod.runMode == 'test';
     final gate = test ? runtime.afterIncidentWriteGateForTest : null;
+    final limitForTest = test ? runtime.incidentBudgetForTest : null;
     var expired = false;
     return IncidentOperatorRepository(
       session,
-      limitForTest: test ? runtime.incidentBudgetForTest : null,
+      limitForTest: limitForTest,
       afterWriteForTest: gate == null
           ? null
-          : (finished) async {
+          : (sql) async {
               if (runtime.afterIncidentWriteGateForTest == null) return;
               runtime.afterIncidentWriteGateForTest = null;
-              await awaitIngestTestGate(gate, finished);
+              await awaitIngestTestGate(gate, sql.finished);
               final file = File(gate);
-              expired =
-                  await file.exists() && await file.readAsString() == 'expire';
+              if (!await file.exists()) return;
+              switch (await file.readAsString()) {
+                case 'expire':
+                  expired = true;
+                case 'arm-idle':
+                  await session.db.unsafeSimpleExecute(
+                    "SET LOCAL idle_in_transaction_session_timeout='1ms'",
+                    transaction: sql.transaction,
+                  );
+                  await awaitIngestTestGate('$gate-done', sql.finished);
+              }
             },
       elapsedForTest: !test
           ? null
           : gate == null
           ? runtime.incidentElapsedForTest
-          : () => expired ? const Duration(seconds: 10) : null,
+          : () {
+              if (expired) return limitForTest ?? const Duration(seconds: 10);
+              return Duration.zero;
+            },
     );
   }
 }

@@ -84,7 +84,10 @@ void main() {
     () => withOperatorProcess((p) async {
       final gate = '${p.environment['TEST_GATE_PATH']}-after-write';
       final api = await p.start(
-        overrides: {'CORRELIA_TEST_INCIDENT_AFTER_WRITE_GATE': gate},
+        overrides: {
+          'CORRELIA_TEST_INCIDENT_AFTER_WRITE_GATE': gate,
+          'CORRELIA_TEST_INCIDENT_RACE': 'true',
+        },
       );
       final pg = await p.connect();
       await fixOperatorClock(pg);
@@ -125,7 +128,10 @@ void main() {
     () => withOperatorProcess((p) async {
       final gate = '${p.environment['TEST_GATE_PATH']}-idle';
       final api = await p.start(
-        overrides: {'CORRELIA_TEST_INCIDENT_AFTER_WRITE_GATE': gate},
+        overrides: {
+          'CORRELIA_TEST_INCIDENT_AFTER_WRITE_GATE': gate,
+          'CORRELIA_TEST_INCIDENT_RACE': 'true',
+        },
       );
       final pg = await p.connect();
       await fixOperatorClock(pg);
@@ -138,15 +144,16 @@ void main() {
       try {
         await waitForOperatorWrite(gate, request);
         await _seedLaterEntry(pg);
-        // PostgreSQL cannot answer until the abandoned transaction releases its row.
-        // No release file, no new feed write, and no short elapsed-time assertion.
+        await File(gate).writeAsString('arm-idle');
+        // Only PostgreSQL can release this row while the request waits at the second barrier.
         await pg.execute(
           Sql.named('SELECT id FROM incidents WHERE id=@id FOR NO KEY UPDATE'),
           parameters: {'id': id},
         );
         await _visibleRollback(api, pg, cursor);
       } finally {
-        await File(gate).writeAsString('continue');
+        await File(gate).create();
+        await File('$gate-done').writeAsString('continue');
       }
       final reply = await request;
       expect(reply.status, isNot(200));

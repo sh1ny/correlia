@@ -100,7 +100,7 @@ final class IncidentOperatorRepository {
   final Session session;
 
   /// A test barrier after all mutation work but before commit admission.
-  final Future<void> Function(Future<void> finished)? afterWriteForTest;
+  final Future<void> Function(OperatorTransaction sql)? afterWriteForTest;
 
   /// The elapsed monotonic time for the test request, or null to use real time.
   final Duration? Function()? elapsedForTest;
@@ -162,7 +162,7 @@ final class IncidentOperatorRepository {
           ''',
             {...key, 'result': jsonEncode(result.toJson())},
           );
-          await afterWriteForTest?.call(sql.finished);
+          await afterWriteForTest?.call(sql);
           return result;
         });
       } on IncidentWriteError catch (error) {
