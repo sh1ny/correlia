@@ -3,6 +3,7 @@
 library;
 
 import 'package:correlia_client/correlia_client.dart';
+import 'package:correlia_server/event.dart';
 import 'package:correlia_server/src/incident/incident_writer.dart';
 import 'package:correlia_server/src/state/write_pages.dart' show statePageSize;
 import 'package:serverpod/serverpod.dart' show QueryParameters;
@@ -15,6 +16,7 @@ import '../support/icinga2_stream_pipeline.dart';
 import '../support/incident_fixture.dart';
 import '../support/incident_operator_pipeline.dart';
 import '../support/incident_pipeline.dart';
+import '../support/storage_budget.dart';
 import '../unit/correlation/fixture.dart'
     show correlationRule, correlationSection;
 
@@ -318,6 +320,97 @@ void main() {
       [1, quantity],
     );
     expect(measured.statements, 2, reason: 'One fallback read per member page');
+    await _assertEffects(f, [
+      (source, 'merged_out', target),
+      (target, 'merged_in', source),
+    ]);
+  });
+
+  test('A merge finds the newest nanosecond on the next evidence page', () async {
+    final f = await OperatorPipeline.open();
+    await f.p.publish([
+      incidentRule('r', unit: 'distinct_hosts', hostField: 'labels.host'),
+    ]);
+    await f.commit([_problem('source', 1, host: 'initial', zone: 'first')], 1);
+    final original = (await f.p.events()).single;
+    final alert = await _alert(f, 'source');
+    final source = await _active(f, alert);
+
+    // PostgreSQL sorts these by receipt within one source microsecond.
+    // The highest source nanosecond sorts last and must win on the next page.
+    final sourceTime = original.sourceTime!;
+    final observed = DateTime.parse(original.observedAt.toRfc3339());
+    final ids = [original.eventId];
+    for (final (offset, host) in [(1, 'second'), (2, 'winner')]) {
+      final receipt = observed.subtract(Duration(microseconds: offset));
+      final nanos = EventTimestamp.fromParts(
+        sourceTime.seconds,
+        sourceTime.nanos + offset,
+      );
+      final event = CanonicalEvent.create(
+        source: original.source,
+        kind: original.kind,
+        status: original.status,
+        severity: original.severity,
+        summary: original.summary,
+        identityFields: original.identityFields,
+        dedupKey: original.dedupKey,
+        observationKey: ObservationKey.native('tied-evidence-$offset'),
+        observedAt: EventTimestamp.parse(receipt.toIso8601String()),
+        processedAt: original.processedAt,
+        raw: original.raw,
+        pipeline: original.pipeline,
+        labels: {...original.labels, 'zone': host},
+        sourceTime: nanos,
+        reportedSourceTime: nanos.toRfc3339(),
+      );
+      expect(event.fingerprint, original.fingerprint);
+      ids.add(event.eventId);
+      await storeFixturePayload(
+        f.session,
+        '''
+        INSERT INTO events (observed_at,event_id,disposition,raw_observed_at,raw_id,
+          source_id,config_snapshot_id,source_time,payload,state_outcome,effective_source_time)
+        SELECT @receipt,@id::uuid,disposition,raw_observed_at,raw_id,
+          source_id,config_snapshot_id,source_time,@payload,state_outcome,effective_source_time
+        FROM events WHERE event_id=@original::uuid
+      ''',
+        parameters: QueryParameters.named({
+          'receipt': receipt,
+          'id': event.eventId,
+          'original': original.eventId,
+          'payload': CloudEvent(event: event).toJsonBytes(),
+        }),
+      );
+    }
+    expect(
+      await f.p.scalar(
+        'SELECT count(DISTINCT events_effective_source_time(events)) FROM events',
+      ),
+      1,
+    );
+    expect(
+      (await f.p.rows(
+        'SELECT event_id::text FROM events ORDER BY observed_at DESC',
+      )).map((row) => row['event_id']),
+      ids,
+    );
+
+    await f.session.db.unsafeExecute('''
+      UPDATE alerts SET "fenceEventId"='14386c67-f293-4c54-ba24-f6c910883317' WHERE id=$alert
+    ''');
+    await f.p.publish([
+      incidentRule('r', unit: 'distinct_hosts', hostField: 'labels.zone'),
+    ]);
+    await f.commit([
+      _problem('destination', 2, group: 'two', host: 'target', zone: 'winner'),
+    ], 2);
+    final target = await _active(f, await _alert(f, 'destination'));
+    await f.action('merge', await _pair(f, source, target, 1));
+    expect(await _active(f, alert), target);
+    expect((await _incident(f, target))['active_members'], 2);
+    expect((await _incident(f, target))['distinct_hosts'], 1);
+    expect(await f.p.scalar('SELECT members FROM incident_hosts'), 2);
     await _assertEffects(f, [
       (source, 'merged_out', target),
       (target, 'merged_in', source),

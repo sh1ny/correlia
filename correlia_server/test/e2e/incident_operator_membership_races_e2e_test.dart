@@ -324,6 +324,23 @@ void main() {
     }
   });
 
+  test('An operator transaction uses the production SQL limits', () async {
+    final (f, source, _, _) = await _fixture();
+    f.runtime.incidentBudgetForTest = null;
+    late final List<Object?> limits;
+    f.runtime.incidentPhaseForTest = (phase, tx) async {
+      if (phase != IncidentOperatorPhase.discovered) return;
+      final rows = await f.session.db.unsafeQuery('''
+        SELECT (extract(epoch FROM current_setting('lock_timeout')::interval)*1000)::int,
+               (extract(epoch FROM current_setting('statement_timeout')::interval)*1000)::int
+      ''', transaction: tx);
+      limits = rows.single.toList();
+    };
+    await f.action('acknowledge', await f.request(source, 1));
+    expect(limits, [4499, 4500]);
+    await _effects(f, {'acknowledged'});
+  });
+
   test('A wide batch holds operator locks', () async {
     final (f, source, target, _) = await _fixture();
     var elapsed = Duration.zero;
