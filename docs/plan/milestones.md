@@ -172,7 +172,7 @@ proven fixed.
 - **Minimal packaging (owner, 2026-11-22), the last change of M3:** a minimal container image and a compose
   file that run Correlia against a real Postgres, pulled forward from M10. What "minimal" includes is
   decision D32. M10 hardens both for production.
-- **Scenarios:** ID-1, COR-1..7.
+- **Scenarios:** ID-1, COR-1..7 and COR-9.
 
 **Exit criteria:**
 - [agent] All correlation scenarios pass, including the 10k/60s hot-group correctness run.

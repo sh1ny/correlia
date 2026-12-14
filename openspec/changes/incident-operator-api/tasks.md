@@ -83,8 +83,8 @@ New scenarios use the generated RPC against a ready process, a real PostgreSQL d
 
 ## 1. Record the shared contracts
 
-- [ ] 1.1 Write ADR 0042 for the one-action lock plan, credential handover, deadlines, receipt and note retention, separate crossing and delivery origin, and stopped upgrade. Record that operator split openings and first crossings use the action time. Carry C1, C5, C7, C9 and C11. Update the in-force index and SQL-owned exception table list in `openspec/architecture.md`. Verify strict OpenSpec validation and that the architecture no longer says an operator transaction touches only one incident.
-- [ ] 1.2 Update the COR-2, COR-7 and COR-9 acceptance descriptions and the M3 scenario list. State the two real COR-9 orders and keep COR-8 in M4. Verify the cases map to the real RPC, pipeline and PostgreSQL witnesses below.
+- [x] 1.1 Write ADR 0042 for the one-action lock plan, credential handover, deadlines, receipt and note retention, separate crossing and delivery origin, and stopped upgrade. Record that operator split openings and first crossings use the action time. Carry C1, C5, C7, C9 and C11. Update the in-force index and SQL-owned exception table list in `openspec/architecture.md`. Verify strict OpenSpec validation and that the architecture no longer says an operator transaction touches only one incident.
+- [x] 1.2 Update the COR-2, COR-7 and COR-9 acceptance descriptions and the M3 scenario list. State the two real COR-9 orders and keep COR-8 in M4. Verify the cases map to the real RPC, pipeline and PostgreSQL witnesses below.
 
 ## 2. Add the forward schema step
 
