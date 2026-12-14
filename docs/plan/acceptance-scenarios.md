@@ -43,14 +43,14 @@ an interleaving. These tests clean up their own rows.
 | Id | Scenario | Expected | First in |
 |---|---|---|---|
 | COR-1 | Two concurrent distinct problems enter one uncapped group (legacy acceptance 1) | Exactly one open incident; both memberships persist; exactly one threshold-crossing work item | M3 |
-| COR-2 | Insert races a concurrent close of the same incident (legacy B2) | The event opens a new incident or joins the right one; never a 500 | M3 |
+| COR-2 | An automatic join races an API close of its destination (legacy B2) | If the join wins, the stale close is refused. If the close wins, the alert joins or opens the normal successor. Neither order produces duplicate membership or an unhandled error. | M3 |
 | COR-3 | Host-only alert plus two service alerts on the same host; one service recovers; then the host recovers (legacy acceptance 4) | Service recovery removes only that service; host recovery clears that host's objects only; the incident resolves only when membership is empty; members beyond the display cap still count | M3 |
 | COR-4 | One recovery resolves N incidents (legacy B4) | The result reports a count per effect (shrunk, resolved) | M3 |
 | COR-5 | Keep sending matching alerts while one member is still firing. Repeat with an intentionally capped rule, then send another observation of an active member and a distinct matching alert after the cap. | The uncapped group keeps one incident. The capped incident keeps its active members and stops admitting new ones. The distinct alert opens or joins a linked successor. Re-sent firing observations do not roll an active alert into a new incident. Each incident resolves automatically only after its own members clear. The cap uses observed time. | M3 |
 | COR-6 | 10,000 alerts for one uncapped group in 60 s (hot group) | One incident; no lost membership; no deadlock; serialization retries visible in metrics | M3 (correctness), M10 (latency target) |
-| COR-7 | Manual close while alerts are still firing | Policy from open decision D6; tested both ways once chosen | M3 |
+| COR-7 | Manual close while alerts are still firing | Keep firing members attached, publish the closed version, and never reopen it. A member that clears and fires again follows the usual successor policy and produces the closed predecessor link (D6). | M3 |
 | COR-8 | Re-acknowledge by another user (legacy B10) | Ownership transfers; the ledger keeps both actions with their actors and times | M4 |
-| COR-9 | Merge, split, expiry or a recovery races a concurrent join of the same alert through another rule, including a join committed between the writer's group-lock membership check and its alert-row lock | The post-alert-lock revalidation finds the new group, rolls back and restarts with it; the recovery leaves no active membership behind; no lost join | M3 |
+| COR-9 | A cross-rule join races a merge, split or recovery. Test a join after pre-lock discovery and a join that must wait once the mover holds the source bucket. Also race a move with recovery. Any later expiry writer must pass the same race. | The writer rechecks exact groups after locking alerts and retries when a key is missing. Both operator and pipeline changes preserve other rule memberships. A recovery clears every current membership once. | M3 |
 
 ## Durability and delivery
 

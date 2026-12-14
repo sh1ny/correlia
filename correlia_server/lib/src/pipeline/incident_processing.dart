@@ -140,44 +140,19 @@ void Function(IncidentEffect) _incidentEmitter(
     final event = effect.change.event.eventId;
     final cause = causes[event]!;
     final id = const Uuid().v4();
-    final bytes = utf8.encode(
-      jsonEncode({
-        'specversion': '1.0',
-        'type': 'io.correlia.incident.v1',
-        'source': 'urn:correlia:incidents',
-        'id': id,
-        'subject': effect.id.toString(),
-        'time': effect.time.toIso8601String(),
-        'datacontenttype': 'application/json',
-        'data': {
-          'tenant': effect.group.tenant,
-          'incident_id': effect.id.toString(),
-          'version': effect.version.toString(),
-          'change_kind': effect.kind,
-          'cause_event_id': event,
-          'rule_id': effect.group.ruleId,
-          'snapshot_id': effect.snapshotId,
-          'group_digest': effect.group.groupDigest,
-          'status': effect.status.wire,
-          'admission_open': effect.admissionOpen,
-          'crossed': effect.crossed,
-          'active_members': effect.activeMembers,
-          'distinct_hosts': effect.distinctHosts,
-          'observation_count': effect.observations.toString(),
-          'current_severity': effect.current?.name,
-          'peak_severity': effect.peak?.name,
-        },
-      }),
-    );
+    final bytes = encodeIncidentSnapshot(effect, id, causeEventId: event);
     remainingBytes -= bytes.length * subscribers.length;
-    if (bytes.length > 2048 || remainingBytes < 0) {
+    if (bytes.length > maxIncidentSnapshotBytes || remainingBytes < 0) {
       throw const EventFieldError('alerts', 'batch_bound');
     }
+    final origin = CanonicalIntentOrigin(
+      cause.observed,
+      event,
+      cause.disposition,
+    );
     for (final destination in subscribers) {
       intents.add((
-        observed: cause.observed,
-        event: event,
-        disposition: cause.disposition,
+        origin: origin,
         messageId: id,
         destination: destination,
         payload: bytes,

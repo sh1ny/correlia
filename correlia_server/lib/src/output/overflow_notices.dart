@@ -143,13 +143,12 @@ final class OverflowNotices {
                 timeoutInSeconds: 5,
               )).single[0]!
               as DateTime;
+      final origin = CanonicalIntentOrigin(occurred, event.eventId, 'ready');
       await insertQueueIntents(session, tx, pin, created, [
         for (final destination in fitting)
           (
-            observed: occurred,
-            event: event.eventId,
+            origin: origin,
             messageId: null,
-            disposition: 'ready',
             destination: destination,
             payload: payload,
           ),

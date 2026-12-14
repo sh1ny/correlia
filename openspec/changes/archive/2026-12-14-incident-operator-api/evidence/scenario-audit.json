@@ -1,0 +1,1041 @@
+{
+  "change": "incident-operator-api",
+  "scenarios": [
+    {
+      "id": "T1",
+      "requirement": "incident-operator-api / Authenticate incident operators separately",
+      "scenario": "An incident credential identifies the actor",
+      "file": "correlia_server/test/e2e/incident_operator_e2e_test.dart",
+      "test": "An incident credential identifies the actor",
+      "result": "passed"
+    },
+    {
+      "id": "T2",
+      "requirement": "incident-operator-api / Authenticate incident operators separately",
+      "scenario": "Access is denied before incident lookup",
+      "file": "correlia_server/test/e2e/incident_operator_e2e_test.dart",
+      "test": "Access is denied before incident lookup",
+      "result": "passed"
+    },
+    {
+      "id": "T3",
+      "requirement": "incident-operator-api / Authenticate incident operators separately",
+      "scenario": "Bad credential configuration fails closed",
+      "file": "correlia_server/test/e2e/incident_operator_e2e_test.dart",
+      "test": "Bad credential configuration fails closed",
+      "result": "passed"
+    },
+    {
+      "id": "T4",
+      "requirement": "incident-operator-api / One versioned action per call",
+      "scenario": "Another operator claims ownership",
+      "file": "correlia_server/test/e2e/incident_operator_e2e_test.dart",
+      "test": "Another operator claims ownership",
+      "result": "passed"
+    },
+    {
+      "id": "T5",
+      "requirement": "incident-operator-api / One versioned action per call",
+      "scenario": "A stale side prevents the entire action",
+      "file": "correlia_server/test/e2e/incident_operator_moves_e2e_test.dart",
+      "test": "A stale side prevents the entire action",
+      "result": "passed"
+    },
+    {
+      "id": "T6",
+      "requirement": "incident-operator-api / One versioned action per call",
+      "scenario": "Invalid action parameters are refused",
+      "file": "correlia_server/test/e2e/incident_operator_e2e_test.dart",
+      "test": "Invalid action parameters are refused",
+      "result": "passed"
+    },
+    {
+      "id": "T7",
+      "requirement": "incident-operator-api / One versioned action per call",
+      "scenario": "Missing and closed incidents produce specific results",
+      "file": "correlia_server/test/e2e/incident_operator_moves_e2e_test.dart",
+      "test": "Missing and closed incidents produce specific results",
+      "result": "passed"
+    },
+    {
+      "id": "T8",
+      "requirement": "incident-operator-api / Retried actions have one committed result",
+      "scenario": "Lost replies do not repeat actions",
+      "file": "correlia_server/test/e2e/incident_operator_delivery_e2e_test.dart",
+      "test": "Lost replies do not repeat actions",
+      "result": "passed"
+    },
+    {
+      "id": "T9",
+      "requirement": "incident-operator-api / Retried actions have one committed result",
+      "scenario": "Concurrent use of the same key",
+      "file": "correlia_server/test/e2e/incident_operator_e2e_test.dart",
+      "test": "Concurrent use of the same key",
+      "result": "passed"
+    },
+    {
+      "id": "T10",
+      "requirement": "incident-operator-api / Retried actions have one committed result",
+      "scenario": "Reusing a committed key with different inputs",
+      "file": "correlia_server/test/e2e/incident_operator_e2e_test.dart",
+      "test": "Reusing a committed key with different inputs",
+      "result": "passed"
+    },
+    {
+      "id": "T11",
+      "requirement": "incident-operator-api / Retried actions have one committed result",
+      "scenario": "A refused action does not reserve the key",
+      "file": "correlia_server/test/e2e/incident_operator_delivery_e2e_test.dart",
+      "test": "A refused action does not reserve the key",
+      "result": "passed"
+    },
+    {
+      "id": "T12",
+      "requirement": "incident-operator-api / Operator work has one deadline",
+      "scenario": "A wide batch holds operator locks",
+      "file": "correlia_server/test/e2e/incident_operator_membership_races_e2e_test.dart",
+      "test": "A wide batch holds operator locks",
+      "result": "passed"
+    },
+    {
+      "id": "T13",
+      "requirement": "incident-operator-api / Operator work has one deadline",
+      "scenario": "Several statements use up the same deadline",
+      "file": "correlia_server/test/e2e/incident_operator_race_e2e_test.dart",
+      "test": "Several statements use up the same deadline",
+      "result": "passed"
+    },
+    {
+      "id": "T14",
+      "requirement": "incident-operator-api / Operator work has one deadline",
+      "scenario": "A stalled call releases the feed watermark",
+      "file": "correlia_server/test/e2e/incident_operator_race_e2e_test.dart",
+      "test": "A stalled call releases the feed watermark",
+      "result": "passed"
+    },
+    {
+      "id": "T15",
+      "requirement": "incident-operator-api / Notes are private and append-only",
+      "scenario": "Private notes stay with their incident",
+      "file": "correlia_server/test/e2e/incident_operator_moves_e2e_test.dart",
+      "test": "Private notes stay with their incident",
+      "result": "passed"
+    },
+    {
+      "id": "T16",
+      "requirement": "incident-operator-api / Notes are private and append-only",
+      "scenario": "Exact byte bound and invalid text",
+      "file": "correlia_server/test/e2e/incident_operator_e2e_test.dart",
+      "test": "Exact byte bound and invalid text",
+      "result": "passed"
+    },
+    {
+      "id": "T17",
+      "requirement": "incident-operator-api / Notes are private and append-only",
+      "scenario": "Note paging and denied reads",
+      "file": "correlia_server/test/e2e/incident_operator_e2e_test.dart",
+      "test": "Note paging and denied reads",
+      "result": "passed"
+    },
+    {
+      "id": "T18",
+      "requirement": "incident-operator-api / Notes are private and append-only",
+      "scenario": "Invalid note list parameters do not expose notes",
+      "file": "correlia_server/test/e2e/incident_operator_e2e_test.dart",
+      "test": "Invalid note list parameters do not expose notes",
+      "result": "passed"
+    },
+    {
+      "id": "T19",
+      "requirement": "incident-lifecycle / Incident status is open, resolved or closed",
+      "scenario": "Open, then resolve when the last member clears",
+      "file": "correlia_server/test/db/incident_lifecycle_test.dart",
+      "test": "open_then_resolve_when_the_last_member_clears",
+      "result": "passed"
+    },
+    {
+      "id": "T20",
+      "requirement": "incident-lifecycle / Incident status is open, resolved or closed",
+      "scenario": "Closed is final",
+      "file": "correlia_server/test/db/incident_lifecycle_test.dart",
+      "test": "closed_is_final",
+      "result": "passed"
+    },
+    {
+      "id": "T21",
+      "requirement": "incident-lifecycle / One incident per group admits new members",
+      "scenario": "COR-1 concurrent problems enter one uncapped group",
+      "file": "correlia_server/test/db/incident_locking_test.dart",
+      "test": "cor1_concurrent_problems_enter_one_uncapped_group",
+      "result": "passed"
+    },
+    {
+      "id": "T22",
+      "requirement": "incident-lifecycle / One incident per group admits new members",
+      "scenario": "ID-1 delimiter-bearing tuples open two incidents",
+      "file": "correlia_server/test/db/incident_lifecycle_test.dart",
+      "test": "id1_delimiter_bearing_tuples_open_two_incidents",
+      "result": "passed"
+    },
+    {
+      "id": "T23",
+      "requirement": "incident-lifecycle / One incident per group admits new members",
+      "scenario": "A second admitting incident is rejected by the store",
+      "file": "correlia_server/test/db/incident_locking_test.dart",
+      "test": "a_second_admitting_incident_is_rejected_by_the_store",
+      "result": "passed"
+    },
+    {
+      "id": "T24",
+      "requirement": "incident-lifecycle / The admission marker is a latch",
+      "scenario": "A resolve keeps the marker",
+      "file": "correlia_server/test/db/incident_lifecycle_test.dart",
+      "test": "a_resolve_keeps_the_marker",
+      "result": "passed"
+    },
+    {
+      "id": "T25",
+      "requirement": "incident-lifecycle / The admission marker is a latch",
+      "scenario": "A close clears the marker",
+      "file": "correlia_server/test/db/incident_lifecycle_test.dart",
+      "test": "a_close_clears_the_marker",
+      "result": "passed"
+    },
+    {
+      "id": "T26",
+      "requirement": "incident-lifecycle / The admission marker is a latch",
+      "scenario": "A close after the cap keeps the cap as the reason",
+      "file": "correlia_server/test/db/incident_admission_test.dart",
+      "test": "rejoin_after_another_alert_ended_admission",
+      "result": "passed"
+    },
+    {
+      "id": "T27",
+      "requirement": "incident-lifecycle / Every visible incident change is recorded in the ledger",
+      "scenario": "Opening and crossing at once",
+      "file": "correlia_server/test/db/incident_ledger_test.dart",
+      "test": "opening_and_crossing_at_once",
+      "result": "passed"
+    },
+    {
+      "id": "T28",
+      "requirement": "incident-lifecycle / Every visible incident change is recorded in the ledger",
+      "scenario": "A reopen that crosses",
+      "file": "correlia_server/test/db/incident_admission_test.dart",
+      "test": "a_reopen_that_crosses_records_reopened_then_crossed",
+      "result": "passed"
+    },
+    {
+      "id": "T29",
+      "requirement": "incident-lifecycle / Every visible incident change is recorded in the ledger",
+      "scenario": "Each change kind names its actor and cause",
+      "file": "correlia_server/test/db/incident_ledger_test.dart",
+      "test": "every_change_kind_names_its_actor_and_cause",
+      "result": "passed"
+    },
+    {
+      "id": "T30",
+      "requirement": "incident-lifecycle / Every visible incident change is recorded in the ledger",
+      "scenario": "A failed change leaves no entry",
+      "file": "correlia_server/test/db/incident_ledger_test.dart",
+      "test": "a_failed_change_leaves_no_entry",
+      "result": "passed"
+    },
+    {
+      "id": "T31",
+      "requirement": "incident-lifecycle / One operator action has a fixed lock plan",
+      "scenario": "A second action is refused even on the same incident",
+      "file": "correlia_server/test/db/incident_operator_locking_test.dart",
+      "test": "A second action is refused even on the same incident",
+      "result": "passed"
+    },
+    {
+      "id": "T32",
+      "requirement": "incident-lifecycle / One operator action has a fixed lock plan",
+      "scenario": "A pair locks in canonical order",
+      "file": "correlia_server/test/db/incident_operator_locking_test.dart",
+      "test": "A pair locks in canonical order",
+      "result": "passed"
+    },
+    {
+      "id": "T33",
+      "requirement": "incident-lifecycle / Merge moves the source's firing members",
+      "scenario": "Merge across keys uses the chosen target",
+      "file": "correlia_server/test/e2e/incident_operator_moves_e2e_test.dart",
+      "test": "Merge across keys uses the chosen target",
+      "result": "passed"
+    },
+    {
+      "id": "T34",
+      "requirement": "incident-lifecycle / Merge moves the source's firing members",
+      "scenario": "A merged group keeps normal admission",
+      "file": "correlia_server/test/e2e/incident_operator_moves_e2e_test.dart",
+      "test": "A merged group keeps normal admission",
+      "result": "passed"
+    },
+    {
+      "id": "T35",
+      "requirement": "incident-lifecycle / Merge moves the source's firing members",
+      "scenario": "A merge cannot change rules or reopen an incident",
+      "file": "correlia_server/test/e2e/incident_operator_moves_e2e_test.dart",
+      "test": "A merge cannot change rules or reopen an incident",
+      "result": "passed"
+    },
+    {
+      "id": "T36",
+      "requirement": "incident-lifecycle / A merge counts moved members under the target policy",
+      "scenario": "Host policy changes while some evidence has expired",
+      "file": "correlia_server/test/e2e/incident_operator_moves_e2e_test.dart",
+      "test": "Host policy changes while some evidence has expired",
+      "result": "passed"
+    },
+    {
+      "id": "T37",
+      "requirement": "incident-lifecycle / A merge counts moved members under the target policy",
+      "scenario": "Active severity is recalculated",
+      "file": "correlia_server/test/e2e/incident_operator_moves_e2e_test.dart",
+      "test": "Active severity is recalculated",
+      "result": "passed"
+    },
+    {
+      "id": "T38",
+      "requirement": "incident-lifecycle / Split moves one firing member into a non-admitting incident",
+      "scenario": "Split a firing alert and keep the original group",
+      "file": "correlia_server/test/e2e/incident_operator_moves_e2e_test.dart",
+      "test": "Split a firing alert and keep the original group",
+      "result": "passed"
+    },
+    {
+      "id": "T39",
+      "requirement": "incident-lifecycle / Split moves one firing member into a non-admitting incident",
+      "scenario": "A split child does not take over succession after it clears",
+      "file": "correlia_server/test/e2e/incident_operator_moves_e2e_test.dart",
+      "test": "A split child does not take over succession after it clears",
+      "result": "passed"
+    },
+    {
+      "id": "T40",
+      "requirement": "incident-lifecycle / Split moves one firing member into a non-admitting incident",
+      "scenario": "Refuse a split with no valid division",
+      "file": "correlia_server/test/e2e/incident_operator_moves_e2e_test.dart",
+      "test": "Refuse a split with no valid division",
+      "result": "passed"
+    },
+    {
+      "id": "T41",
+      "requirement": "incident-lifecycle / Incident pairs have one link",
+      "scenario": "Related incidents can be linked without moving alerts",
+      "file": "correlia_server/test/e2e/incident_operator_moves_e2e_test.dart",
+      "test": "Related incidents can be linked without moving alerts",
+      "result": "passed"
+    },
+    {
+      "id": "T42",
+      "requirement": "incident-lifecycle / Incident pairs have one link",
+      "scenario": "Existing links keep their original reason",
+      "file": "correlia_server/test/e2e/incident_operator_moves_e2e_test.dart",
+      "test": "Existing links keep their original reason",
+      "result": "passed"
+    },
+    {
+      "id": "T43",
+      "requirement": "incident-lifecycle / Incident pairs have one link",
+      "scenario": "A link cannot cross tenants",
+      "file": "correlia_server/test/e2e/incident_operator_moves_e2e_test.dart",
+      "test": "A link cannot cross tenants",
+      "result": "passed"
+    },
+    {
+      "id": "T44",
+      "requirement": "incident-correlation / One durable work item for the first crossing",
+      "scenario": "Crossing without subscribers",
+      "file": "correlia_server/test/db/incident_pipeline_test.dart",
+      "test": "Crossing without subscribers",
+      "result": "passed"
+    },
+    {
+      "id": "T45",
+      "requirement": "incident-correlation / One durable work item for the first crossing",
+      "scenario": "Cause evidence expires",
+      "file": "correlia_server/test/db/incident_pipeline_test.dart",
+      "test": "Cause evidence expires",
+      "result": "passed"
+    },
+    {
+      "id": "T46",
+      "requirement": "incident-correlation / One durable work item for the first crossing",
+      "scenario": "Recross and rollback",
+      "file": "correlia_server/test/db/incident_pipeline_test.dart",
+      "test": "Recross and rollback",
+      "result": "passed"
+    },
+    {
+      "id": "T47",
+      "requirement": "incident-correlation / One durable work item for the first crossing",
+      "scenario": "A manual move causes the first crossing",
+      "file": "correlia_server/test/e2e/incident_operator_delivery_e2e_test.dart",
+      "test": "A manual move causes the first crossing",
+      "result": "passed"
+    },
+    {
+      "id": "T48",
+      "requirement": "incident-correlation / Serialize operator membership moves with correlation",
+      "scenario": "COR-9 an automatic join commits between an operator's check and alert lock",
+      "file": "correlia_server/test/e2e/incident_operator_membership_races_e2e_test.dart",
+      "test": "COR-9 an automatic join commits between an operator's check and alert lock",
+      "result": "passed"
+    },
+    {
+      "id": "T49",
+      "requirement": "incident-correlation / Serialize operator membership moves with correlation",
+      "scenario": "COR-9 an automatic join waits behind the operator's held group",
+      "file": "correlia_server/test/e2e/incident_operator_membership_races_e2e_test.dart",
+      "test": "COR-9 an automatic join waits behind the operator's held group",
+      "result": "passed"
+    },
+    {
+      "id": "T50",
+      "requirement": "incident-correlation / Serialize operator membership moves with correlation",
+      "scenario": "COR-9 a recovery discovers its alert before a move",
+      "file": "correlia_server/test/e2e/incident_operator_membership_races_e2e_test.dart",
+      "test": "COR-9 a recovery discovers its alert before a move",
+      "result": "passed"
+    },
+    {
+      "id": "T51",
+      "requirement": "incident-correlation / Serialize operator membership moves with correlation",
+      "scenario": "A same-group join races a close through the API",
+      "file": "correlia_server/test/e2e/incident_operator_membership_races_e2e_test.dart",
+      "test": "A same-group join races a close through the API",
+      "result": "passed"
+    },
+    {
+      "id": "T52",
+      "requirement": "incident-output / Snapshot each pipeline incident effect",
+      "scenario": "Threshold one",
+      "file": "correlia_server/test/db/incident_snapshot_test.dart",
+      "test": "Threshold one",
+      "result": "passed"
+    },
+    {
+      "id": "T53",
+      "requirement": "incident-output / Snapshot each pipeline incident effect",
+      "scenario": "Several effects in one batch",
+      "file": "correlia_server/test/db/incident_snapshot_test.dart",
+      "test": "Several effects in one batch",
+      "result": "passed"
+    },
+    {
+      "id": "T54",
+      "requirement": "incident-output / Snapshot each pipeline incident effect",
+      "scenario": "Folded and internal changes",
+      "file": "correlia_server/test/db/incident_snapshot_test.dart",
+      "test": "Folded and internal changes",
+      "result": "passed"
+    },
+    {
+      "id": "T55",
+      "requirement": "incident-output / Snapshot each pipeline incident effect",
+      "scenario": "Sender data stays private",
+      "file": "correlia_server/test/db/incident_snapshot_test.dart",
+      "test": "Sender data stays private",
+      "result": "passed"
+    },
+    {
+      "id": "T56",
+      "requirement": "incident-output / Publish close and both sides of a merge or split",
+      "scenario": "A message-only consumer sees a merged incident close",
+      "file": "correlia_server/test/e2e/incident_operator_delivery_e2e_test.dart",
+      "test": "A message-only consumer sees a merged incident close",
+      "result": "passed"
+    },
+    {
+      "id": "T57",
+      "requirement": "incident-output / Publish close and both sides of a merge or split",
+      "scenario": "A message-only consumer sees the split child",
+      "file": "correlia_server/test/e2e/incident_operator_delivery_e2e_test.dart",
+      "test": "A message-only consumer sees the split child",
+      "result": "passed"
+    },
+    {
+      "id": "T58",
+      "requirement": "incident-output / Publish close and both sides of a merge or split",
+      "scenario": "Internal data and other operator actions do not publish",
+      "file": "correlia_server/test/e2e/incident_operator_delivery_e2e_test.dart",
+      "test": "Internal data and other operator actions do not publish",
+      "result": "passed"
+    },
+    {
+      "id": "T59",
+      "requirement": "incident-output / Publish close and both sides of a merge or split",
+      "scenario": "Unsubscribed operations do not queue messages",
+      "file": "correlia_server/test/e2e/incident_operator_delivery_e2e_test.dart",
+      "test": "Unsubscribed operations do not queue messages",
+      "result": "passed"
+    },
+    {
+      "id": "T60",
+      "requirement": "change-feed / Operator activity carries attribution without note text",
+      "scenario": "Operator moves and notes carry metadata only",
+      "file": "correlia_server/test/e2e/incident_operator_moves_e2e_test.dart",
+      "test": "Operator moves and notes carry metadata only",
+      "result": "passed"
+    },
+    {
+      "id": "T61",
+      "requirement": "change-feed / Operator activity carries attribution without note text",
+      "scenario": "A rollback leaves no feed marker for private data",
+      "file": "correlia_server/test/e2e/incident_operator_race_e2e_test.dart",
+      "test": "Several statements use up the same deadline",
+      "result": "passed"
+    },
+    {
+      "id": "T62",
+      "requirement": "output-delivery / Per-output storage budget and default policy",
+      "scenario": "DUR-11 discard policy isolates a failing output",
+      "file": "correlia_server/test/db/output_pressure_test.dart",
+      "test": "dur_11_discard_preserves_other_fanout",
+      "result": "passed"
+    },
+    {
+      "id": "T63",
+      "requirement": "output-delivery / Per-output storage budget and default policy",
+      "scenario": "Count or bytes bind across workers",
+      "file": "correlia_server/test/db/output_pressure_test.dart",
+      "test": [
+        "parallel_workers_respect_both_caps rows",
+        "parallel_workers_respect_both_caps bytes"
+      ],
+      "result": "passed"
+    },
+    {
+      "id": "T64",
+      "requirement": "output-delivery / Per-output storage budget and default policy",
+      "scenario": "Completion and expired-lease recovery race",
+      "file": "correlia_server/test/db/output_pressure_test.dart",
+      "test": [
+        "completion_and_recovery_order_one_capacity_delta completion first",
+        "completion_and_recovery_order_one_capacity_delta recovery first"
+      ],
+      "result": "passed"
+    },
+    {
+      "id": "T65",
+      "requirement": "output-delivery / Per-output storage budget and default policy",
+      "scenario": "Lower limit does not purge existing work",
+      "file": "correlia_server/test/db/output_pressure_test.dart",
+      "test": "lower_budget_leaves_old_work_intact",
+      "result": "passed"
+    },
+    {
+      "id": "T66",
+      "requirement": "output-delivery / Deliver and replay the recorded incident version",
+      "scenario": "Signed webhook replay",
+      "file": "correlia_server/test/e2e/incident_delivery_e2e_test.dart",
+      "test": "Signed webhook replay",
+      "result": "passed"
+    },
+    {
+      "id": "T67",
+      "requirement": "output-delivery / Deliver and replay the recorded incident version",
+      "scenario": "Pending pin becomes a live intent",
+      "file": "correlia_server/test/db/incident_subscription_test.dart",
+      "test": "Pending pin becomes a live intent",
+      "result": "passed"
+    },
+    {
+      "id": "T68",
+      "requirement": "output-delivery / Deliver and replay the recorded incident version",
+      "scenario": "Retention during delivery",
+      "file": "correlia_server/test/db/incident_accounting_test.dart",
+      "test": [
+        "Retention during delivery: expires false",
+        "Retention during delivery: expires true"
+      ],
+      "result": "passed"
+    },
+    {
+      "id": "T69",
+      "requirement": "output-delivery / Deliver and replay the recorded incident version",
+      "scenario": "Operator delivery is replayed without an event cause",
+      "file": "correlia_server/test/e2e/incident_operator_delivery_e2e_test.dart",
+      "test": "Operator delivery is replayed without an event cause",
+      "result": "passed"
+    },
+    {
+      "id": "T70",
+      "requirement": "output-delivery / Queue all operator incident deliveries or refuse the action",
+      "scenario": "One output is full and the rest fit",
+      "file": "correlia_server/test/e2e/incident_operator_delivery_e2e_test.dart",
+      "test": "One output is full and the rest fit",
+      "result": "passed"
+    },
+    {
+      "id": "T71",
+      "requirement": "output-delivery / Queue all operator incident deliveries or refuse the action",
+      "scenario": "Exact fit with concurrent publication",
+      "file": "correlia_server/test/e2e/incident_operator_delivery_e2e_test.dart",
+      "test": [
+        "Exact fit with concurrent publication",
+        "Publication wins before the operator reads its snapshot"
+      ],
+      "result": "passed"
+    },
+    {
+      "id": "T72",
+      "requirement": "incident-output / Publish close and both sides of a merge or split",
+      "scenario": "A message-only consumer sees a manual close",
+      "file": "correlia_server/test/e2e/incident_operator_delivery_e2e_test.dart",
+      "test": "A message-only consumer sees a manual close",
+      "result": "passed"
+    },
+    {
+      "id": "T73",
+      "requirement": "incident-output / Publish close and both sides of a merge or split",
+      "scenario": "A repeat close sends no new snapshot",
+      "file": "correlia_server/test/e2e/incident_operator_delivery_e2e_test.dart",
+      "test": "A repeat close sends no new snapshot",
+      "result": "passed"
+    },
+    {
+      "id": "T74",
+      "requirement": "output-delivery / Queue all operator incident deliveries or refuse the action",
+      "scenario": "A full queue or storage refuses a manual close",
+      "file": "correlia_server/test/e2e/incident_operator_delivery_e2e_test.dart",
+      "test": "A full queue or storage refuses a manual close",
+      "result": "passed"
+    }
+  ],
+  "runs": {
+    "e2e": {
+      "argv": [
+        "mise",
+        "run",
+        "test",
+        "--",
+        "--tags",
+        "e2e",
+        "--concurrency=2",
+        "--name",
+        "(?:An incident credential identifies the actor|Access is denied before incident lookup|Bad credential configuration fails closed|Another operator claims ownership|A stale side prevents the entire action|Invalid action parameters are refused|Missing and closed incidents produce specific results|Lost replies do not repeat actions|Concurrent use of the same key|Reusing a committed key with different inputs|A refused action does not reserve the key|A wide batch holds operator locks|Several statements use up the same deadline|A stalled call releases the feed watermark|Private notes stay with their incident|Exact byte bound and invalid text|Note paging and denied reads|Invalid note list parameters do not expose notes|Merge across keys uses the chosen target|A merged group keeps normal admission|A merge cannot change rules or reopen an incident|Host policy changes while some evidence has expired|Active severity is recalculated|Split a firing alert and keep the original group|A split child does not take over succession after it clears|Refuse a split with no valid division|Related incidents can be linked without moving alerts|Existing links keep their original reason|A link cannot cross tenants|A manual move causes the first crossing|COR-9 an automatic join commits between an operator's check and alert lock|COR-9 an automatic join waits behind the operator's held group|COR-9 a recovery discovers its alert before a move|A same-group join races a close through the API|A message-only consumer sees a merged incident close|A message-only consumer sees the split child|Internal data and other operator actions do not publish|Unsubscribed operations do not queue messages|Operator moves and notes carry metadata only|Signed webhook replay|Operator delivery is replayed without an event cause|One output is full and the rest fit|Exact fit with concurrent publication|A message-only consumer sees a manual close|A repeat close sends no new snapshot|A full queue or storage refuses a manual close|A host-policy merge finds stream evidence after a silent confirmation|COR-7 a manual close keeps firing members attached until they clear|operator_denies_disabled_wrong_scope_and_worker|bad_operator_file_fails_startup_without_echo)$",
+        "test/e2e/incident_operator_e2e_test.dart",
+        "test/e2e/incident_operator_moves_e2e_test.dart",
+        "test/e2e/incident_operator_delivery_e2e_test.dart",
+        "test/e2e/incident_operator_membership_races_e2e_test.dart",
+        "test/e2e/incident_operator_race_e2e_test.dart",
+        "test/e2e/incident_delivery_e2e_test.dart",
+        "test/e2e/dead_letter_operations_e2e_test.dart"
+      ],
+      "result": "50 passed",
+      "selectedExtras": [
+        {
+          "file": "correlia_server/test/e2e/incident_operator_moves_e2e_test.dart",
+          "test": "A host-policy merge finds stream evidence after a silent confirmation"
+        },
+        {
+          "file": "correlia_server/test/e2e/incident_operator_delivery_e2e_test.dart",
+          "test": "COR-7 a manual close keeps firing members attached until they clear"
+        },
+        {
+          "file": "correlia_server/test/e2e/dead_letter_operations_e2e_test.dart",
+          "test": "operator_denies_disabled_wrong_scope_and_worker"
+        },
+        {
+          "file": "correlia_server/test/e2e/dead_letter_operations_e2e_test.dart",
+          "test": "bad_operator_file_fails_startup_without_echo"
+        }
+      ]
+    },
+    "db": {
+      "argv": [
+        "mise",
+        "run",
+        "test",
+        "--",
+        "--tags",
+        "db",
+        "--reporter",
+        "json",
+        "--name",
+        "(?:open_then_resolve_when_the_last_member_clears|closed_is_final|cor1_concurrent_problems_enter_one_uncapped_group|id1_delimiter_bearing_tuples_open_two_incidents|a_second_admitting_incident_is_rejected_by_the_store|a_resolve_keeps_the_marker|a_close_clears_the_marker|rejoin_after_another_alert_ended_admission|opening_and_crossing_at_once|a_reopen_that_crosses_records_reopened_then_crossed|every_change_kind_names_its_actor_and_cause|a_failed_change_leaves_no_entry|A second action is refused even on the same incident|A pair locks in canonical order|Crossing without subscribers|Cause evidence expires|Recross and rollback|Threshold one|Several effects in one batch|Folded and internal changes|Sender data stays private|dur_11_discard_preserves_other_fanout|parallel_workers_respect_both_caps|completion_and_recovery_order_one_capacity_delta|lower_budget_leaves_old_work_intact|Pending pin becomes a live intent|Retention during delivery)$",
+        "test/db/incident_lifecycle_test.dart",
+        "test/db/incident_locking_test.dart",
+        "test/db/incident_admission_test.dart",
+        "test/db/incident_ledger_test.dart",
+        "test/db/incident_operator_locking_test.dart",
+        "test/db/incident_pipeline_test.dart",
+        "test/db/incident_snapshot_test.dart",
+        "test/db/output_pressure_test.dart",
+        "test/db/incident_subscription_test.dart"
+      ],
+      "result": "24 passed"
+    },
+    "dbVariants": {
+      "argv": [
+        "mise",
+        "run",
+        "test",
+        "--",
+        "--tags",
+        "db",
+        "--reporter",
+        "json",
+        "--name",
+        "(?:parallel_workers_respect_both_caps rows|parallel_workers_respect_both_caps bytes|completion_and_recovery_order_one_capacity_delta completion first|completion_and_recovery_order_one_capacity_delta recovery first|Retention during delivery: expires false|Retention during delivery: expires true|canonical copies survive upgrade and cause-less copies settle and expire)$",
+        "test/db/output_pressure_test.dart",
+        "test/db/incident_accounting_test.dart",
+        "test/db/incident_operator_schema_test.dart"
+      ],
+      "result": "7 passed",
+      "additionalTest": {
+        "file": "correlia_server/test/db/incident_operator_schema_test.dart",
+        "test": "canonical copies survive upgrade and cause-less copies settle and expire"
+      }
+    },
+    "authAfterFixtureEdit": {
+      "command": "mise run test -- --tags e2e --name \"^Access is denied before incident lookup$\" test/e2e/incident_operator_e2e_test.dart",
+      "result": "1 passed"
+    },
+    "projectGate": {
+      "command": "mise run check",
+      "result": "passed",
+      "strictOpenSpec": "27 passed",
+      "analyzers": "no issues",
+      "fastTests": [
+        804,
+        102,
+        43
+      ],
+      "widgetTests": 19
+    }
+  },
+  "preshipRound1": {
+    "command": "mise run test -- --tags e2e test/e2e/incident_operator_delivery_e2e_test.dart",
+    "result": "15 passed",
+    "findings": {
+      "F1": "T70 retries the same move with the storage budget still finite. A refused attempt caches a high sample. Only the repeated RPC measures the drop in physical usage.",
+      "F2": "T69 changes the URL and signing key before replay. A second operator delivery expires and reclamation releases its storage charge without changing incident history.",
+      "F3": "T71 observes both PostgreSQL lock orders. Each action uses one committed registry and records one saturation episode in every lane it fills.",
+      "F4": "T47 refuses a crossing move, retries the key, then replays it. The target resolves and returns above threshold without creating a second crossing work item."
+    },
+    "mutation": {
+      "change": "Skip the storage refresh if the cached physical usage already exceeds the budget.",
+      "command": "mise run test -- --tags e2e --name '^One output is full and the rest fit$' test/e2e/incident_operator_delivery_e2e_test.dart",
+      "result": "Exit 1. The repeated RPC returned storage_capacity after reclamation instead of committing the move.",
+      "restored": true
+    }
+  },
+  "preshipRound2": {
+    "command": "mise run test -- --tags e2e --concurrency=2 --name '^(Concurrent use of the same key|Several statements use up the same deadline|A stalled call releases the feed watermark)$' test/e2e/incident_operator_e2e_test.dart test/e2e/incident_operator_race_e2e_test.dart",
+    "result": "3 passed",
+    "findings": {
+      "F1": "T9 parks the first replica after it writes the receipt. An independent PostgreSQL connection observes the duplicate insert waiting on that transaction. Both replicas return the same successful result and leave one note and one receipt.",
+      "F2": "IncidentWriter's contract now describes a single awaited action over a declared incident or pair, and forbids a second action even on the same incident."
+    },
+    "mutation": {
+      "change": "Read the receipt and then insert it without ON CONFLICT.",
+      "command": "mise run test -- --tags e2e --name '^Concurrent use of the same key$' test/e2e/incident_operator_e2e_test.dart",
+      "result": "Exit 1. The parked duplicate returned operations_unavailable instead of the saved successful result.",
+      "restored": true
+    }
+  },
+  "extraWitnesses": [
+    "COR-2 / A same-group join races a close through the API",
+    "COR-7 / A manual close keeps firing members attached until they clear",
+    "COR-9 / both join orders and a recovery that discovers before a move",
+    "A wide raw batch contains 1,000 alerts and 32 rules, and holds all 1,024 buckets before the operator is refused",
+    "Observation lookup starts from a real Icinga2 stream receipt distinct from raw receipt time; a silent sync adds no event row"
+  ],
+  "activityAndDeliveries": [
+    {
+      "action": "acknowledge and unacknowledge",
+      "assertions": "version and actor activity; no incident outbox",
+      "cases": [
+        "T1",
+        "T4",
+        "T58"
+      ]
+    },
+    {
+      "action": "note",
+      "assertions": "append-only protected body; activity metadata only; no incident outbox",
+      "cases": [
+        "T15",
+        "T16",
+        "T17",
+        "T58",
+        "T60",
+        "T61"
+      ]
+    },
+    {
+      "action": "link",
+      "assertions": "one row per pair and activity for both versions; no incident outbox",
+      "cases": [
+        "T41",
+        "T42",
+        "T43",
+        "T58",
+        "T60"
+      ]
+    },
+    {
+      "action": "close",
+      "assertions": "one activity and one copy per subscriber; no delivery for already-closed or refusal",
+      "cases": [
+        "T51",
+        "T72",
+        "T73",
+        "T74"
+      ]
+    },
+    {
+      "action": "merge and split",
+      "assertions": "one activity and version-specific delivery per changed incident, plus first crossing when eligible",
+      "cases": [
+        "T38",
+        "T47",
+        "T48",
+        "T49",
+        "T50",
+        "T56",
+        "T57",
+        "T59",
+        "T70",
+        "T71"
+      ]
+    }
+  ],
+  "constraints": [
+    {
+      "id": "C1",
+      "destination": "docs/adr/0042-incident-operator-actions.md",
+      "cases": [
+        "T31",
+        "T32",
+        "T48",
+        "T49",
+        "T50",
+        "T51"
+      ]
+    },
+    {
+      "id": "C2",
+      "destination": "incident-lifecycle / Split moves one firing member into a non-admitting incident",
+      "cases": [
+        "T38",
+        "T39",
+        "T40"
+      ]
+    },
+    {
+      "id": "C3",
+      "destination": "incident-lifecycle / A merge counts moved members under the target policy",
+      "cases": [
+        "T33",
+        "T34",
+        "T36",
+        "T37"
+      ]
+    },
+    {
+      "id": "C4",
+      "destination": "incident-operator-api / Operator work has one deadline",
+      "cases": [
+        "T12",
+        "T13",
+        "T14"
+      ]
+    },
+    {
+      "id": "C5",
+      "destination": "docs/adr/0042-incident-operator-actions.md",
+      "cases": [
+        "T1",
+        "T2",
+        "T3"
+      ]
+    },
+    {
+      "id": "C6",
+      "destination": "incident-operator-api / Notes are private and append-only",
+      "cases": [
+        "T15",
+        "T16",
+        "T17",
+        "T18",
+        "T60",
+        "T61"
+      ]
+    },
+    {
+      "id": "C7",
+      "destination": "docs/adr/0042-incident-operator-actions.md",
+      "retentionOwner": "M10"
+    },
+    {
+      "id": "C8",
+      "destination": "output-delivery / Queue all operator incident deliveries or refuse the action",
+      "cases": [
+        "T70",
+        "T71",
+        "T74"
+      ]
+    },
+    {
+      "id": "C9",
+      "destination": "docs/adr/0042-incident-operator-actions.md",
+      "cases": [
+        "T44",
+        "T45",
+        "T47",
+        "T69",
+        "T72"
+      ]
+    },
+    {
+      "id": "C10",
+      "destination": "incident-output / Publish close and both sides of a merge or split",
+      "cases": [
+        "T56",
+        "T57",
+        "T58",
+        "T59",
+        "T72",
+        "T73"
+      ]
+    },
+    {
+      "id": "C11",
+      "destination": "docs/adr/0042-incident-operator-actions.md",
+      "additionalWitness": "canonical copies survive upgrade and cause-less copies settle and expire"
+    }
+  ],
+  "docsAgainstCode": [
+    [
+      "Writer lock order and deadlines",
+      "docs/adr/0042-incident-operator-actions.md",
+      "incident_operator_writer.dart and incident_operator_repository.dart"
+    ],
+    [
+      "Membership history and host policy",
+      "incident-lifecycle and incident-correlation deltas",
+      "incident_operator_writer.dart, incident_store.dart and incident_batch.dart"
+    ],
+    [
+      "Private credentials and notes",
+      "incident-operator-api and change-feed deltas",
+      "operator_runtime.dart, incident_operator_endpoint.dart and incident_writer.dart"
+    ],
+    [
+      "Subscription reservation and message ID",
+      "docs/ingest-pipeline.md and incident-output and output-delivery deltas",
+      "incident_operator_delivery.dart, incident_snapshot.dart, queue_intents.dart and schema step 0025"
+    ],
+    [
+      "Stopped upgrade",
+      "docs/adr/0042-incident-operator-actions.md and storage layer in openspec/architecture.md",
+      "Populated upgrade and mixed-origin settlement witness; mixed-version operation and downgrade are unsupported."
+    ]
+  ],
+  "mutationRuns": {
+    "a.log": {
+      "command": "mise run test -- --tags e2e --concurrency=2 --name '^(Host policy changes while some evidence has expired|A split child does not take over succession after it clears|COR-9 an automatic join commits between an operator.s check and alert lock)$' test/e2e/incident_operator_moves_e2e_test.dart test/e2e/incident_operator_membership_races_e2e_test.dart",
+      "exitCode": 1
+    },
+    "b-e2e.log": {
+      "command": "mise run test -- --tags e2e --concurrency=2 --name '^(Lost replies do not repeat actions|Several statements use up the same deadline|Access is denied before incident lookup)$' test/e2e/incident_operator_delivery_e2e_test.dart test/e2e/incident_operator_race_e2e_test.dart test/e2e/incident_operator_e2e_test.dart",
+      "exitCode": 1
+    },
+    "b-db.log": {
+      "command": "mise run test -- --tags db --name 'A second action is refused even on the same incident' test/db/incident_operator_locking_test.dart",
+      "exitCode": 1
+    },
+    "c.log": {
+      "command": "mise run test -- --tags e2e --concurrency=2 --name '^(Operator moves and notes carry metadata only|A message-only consumer sees a manual close|One output is full and the rest fit)$' test/e2e/incident_operator_moves_e2e_test.dart test/e2e/incident_operator_delivery_e2e_test.dart",
+      "exitCode": 1
+    }
+  },
+  "mutations": [
+    {
+      "decision": "D1",
+      "mutation": "Recheck held buckets instead of covered exact group keys",
+      "witness": "COR-9 an automatic join commits between an operator's check and alert lock",
+      "run": "a.log",
+      "result": "Discovery attempts: expected 2, actual 1.",
+      "restored": true
+    },
+    {
+      "decision": "D1",
+      "mutation": "Permit a second writer action when its incident ID is unchanged",
+      "witness": "A second action is refused even on the same incident",
+      "run": "b-db.log",
+      "result": "The second action completed instead of raising operator_scope.",
+      "restored": true
+    },
+    {
+      "decision": "D2",
+      "mutation": "Include split children in ordinary group succession",
+      "witness": "A split child does not take over succession after it clears",
+      "run": "a.log",
+      "result": "Predecessor ID: expected 1, actual 3.",
+      "restored": true
+    },
+    {
+      "decision": "D3",
+      "mutation": "Skip retained-observation lookup after a fence without an event",
+      "witness": "Host policy changes while some evidence has expired",
+      "run": "a.log",
+      "result": "Distinct hosts: expected 2, actual 1.",
+      "restored": true
+    },
+    {
+      "decision": "D4",
+      "mutation": "Return the saved result despite a different request hash",
+      "witness": "Lost replies do not repeat actions",
+      "run": "b-e2e.log",
+      "result": "A changed replay returned a successful result instead of idempotency_conflict.",
+      "restored": true
+    },
+    {
+      "decision": "D4",
+      "mutation": "Put note text in the activity kind instead of note_added",
+      "witness": "Operator moves and notes carry metadata only",
+      "run": "c.log",
+      "result": "Activity contained the private note canary.",
+      "restored": true
+    },
+    {
+      "decision": "D5",
+      "mutation": "Ignore elapsed budget at the clock boundary",
+      "witness": "Several statements use up the same deadline",
+      "run": "b-e2e.log",
+      "result": "The call succeeded instead of returning operator_deadline.",
+      "restored": true
+    },
+    {
+      "decision": "D6",
+      "mutation": "Accept the queue credential on incident calls",
+      "witness": "Access is denied before incident lookup",
+      "run": "b-e2e.log",
+      "result": "A queue operator received HTTP 200 on an incident write.",
+      "restored": true
+    },
+    {
+      "decision": "D7",
+      "mutation": "Skip per-output capacity checks for multi-output actions",
+      "witness": "One output is full and the rest fit",
+      "run": "c.log",
+      "result": "The move committed instead of returning output_capacity.",
+      "restored": true
+    },
+    {
+      "decision": "D7",
+      "mutation": "Do not publish the manual-close effect",
+      "witness": "A message-only consumer sees a manual close",
+      "run": "c.log",
+      "result": "Expected two copies, found zero.",
+      "restored": true
+    }
+  ]
+}

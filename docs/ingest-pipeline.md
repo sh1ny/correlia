@@ -391,6 +391,13 @@ If PostgreSQL reports `outdated pipeline processor` or `outdated configuration p
 (SQLSTATE `55000`), find and stop the old binary. The database refused its transaction.
 Restart only the upgraded processes. A rejected update does not require replay.
 
+### Upgrade for incident operator actions
+
+Before applying step 0025, stop all API processes, workers, relays and maintenance jobs.
+Take a backup, then start only the upgraded processes. Stored deliveries stay queued
+under their original destinations and IDs. Older processes cannot settle deliveries
+that have no canonical event cause. Do not mix versions or downgrade.
+
 ## Repair migrations
 
 Serverpod's repair diff may propose dropping SQL-owned objects it does not recognize. Review the
@@ -403,8 +410,9 @@ the outbox statement triggers on the parent and children, `activity`,
 `matcher_content_digest_fill` (primary key `singleton`), `ingest_query_matcher_snapshot`,
 `pipeline_icinga2_replay_floor` and other SQL-owned metadata listed in
 [the architecture](../openspec/architecture.md), including indirect
-cascades and time-qualified references. Inspect any other unmanaged exceptions individually.
-Correct the SQL-owned schema in a new forward step, not in an applied step or generated
+cascades and time-qualified references. Once schema step 0025 is applied, also preserve
+`incident_notes` and `incident_operator_requests`. Inspect any other unmanaged exceptions
+individually. Correct the SQL-owned schema in a new forward step, not in an applied step or generated
 definition. Test the repair and the new step together on a populated copy before production use.
 
 `matcher_content_digest.first_snapshot_id` (`matcher_content_digest_first_snapshot_fk`),
@@ -498,8 +506,8 @@ its subject is the incident ID and its UTC time is the entry time. An opening th
 immediately sends two messages: `opened` with `crossed: false`, then `threshold_crossed`
 with `crossed: true`. Delivery order can differ. Deduplicate by CloudEvent `id` and compare
 numeric versions within each incident. A retry or delivery replay keeps the UUID, bytes,
-credentials and destination. The source event cannot expire while a copy is queued,
-in flight or in dead letters.
+credentials and destination. A pipeline copy pins its source event while queued,
+in flight or in dead letters. An operator copy has no source event to pin.
 
 The `data` object contains `tenant`, `incident_id`, `version`, `change_kind`,
 `cause_event_id`, `rule_id`, the opening `snapshot_id`, `group_digest`, `status`,
@@ -507,6 +515,19 @@ The `data` object contains `tenant`, `incident_id`, `version`, `change_kind`,
 `current_severity` and `peak_severity`. Incident ID, version and observation count are
 decimal strings. Severity can be null. The 2 KiB envelope excludes member lists,
 group values and raw labels.
+
+Manual close sends `closed`. Merge sends `merged_out` for the closed source and
+`merged_in` for the open target. Split sends `split_out` for the source and `split_opened`
+for the new incident. An action that first reaches the threshold sends a separate
+`threshold_crossed` version. Operator messages use `cause_event_id: null`; only the four
+move messages include `related_incident_id`. No message includes the machine name,
+note text or request key. Acknowledge, unacknowledge, standalone link, notes and
+`already_closed` emit nothing.
+
+Correlia saves a close or move and all its subscriber copies in one commit. If any
+subscribed output or shared storage is full, Correlia refuses the action without
+changing the incident or dropping a copy. The external deliveries are still
+independent and can arrive out of order.
 
 A raw row can request 16,384 deliveries per output. Retained events and requested copies
 of both kinds share 16 MiB. Correlia checks these limits before discarding overflow.
@@ -1564,7 +1585,56 @@ raw bytes, pin, attempt count and next eligible time. Only the backoff hints are
 Use both time and ID when joining raw, event or delivery evidence. Raw bodies and delivery
 payloads are private operational data; do not paste them into diagnostics.
 
-### Operator RPC
+### Incident operator RPC
+
+The `incidentOperator` RPC is off by default. To enable it on a ready `api` or `all`
+process, set `CORRELIA_INCIDENT_OPERATOR_CREDENTIALS_FILE` to an owner-only file
+(`chmod 600`). Use the credential format below with different tokens. A credential for
+one RPC has no access to the other. A digest in both files stops startup. The machine
+name in this file, not a value supplied by the caller, is the actor in history. M4 will
+replace these machine credentials with authenticated users and scoped automation.
+
+Use `Client.incidentOperator`. Supply each incident ID and expected version as a positive
+decimal string, and each mutation's `requestId` as a lowercase, non-nil UUID. Store the
+key with the original inputs until you know the result. If the reply is lost, resend the
+same call with the same key. A committed request returns its original result, even if the
+incident has changed. Different input under the same machine and key fails with
+`idempotency_conflict`. On `stale_version`, reread the affected incidents before deciding
+what to do. `operator_busy` and `operator_deadline` are retryable. If you get
+`operations_unavailable`, retry the same key to check for a committed result.
+
+`acknowledge` takes ownership for the caller. A second operator can take over by
+acknowledging the current version. `unacknowledge` clears the owner. Neither changes
+status or membership. `addNote` takes plain text up to 4,096 UTF-8 bytes in the POST body,
+even for closed incidents. `listNotes` is the only RPC that returns that text. Pass its
+`nextVersion` as `afterVersion` for the next page; omit it on the first request. The
+default page size is 25 and the maximum is 100. History records the note's author and
+time, not its text. Do not put note text in URLs or enable PostgreSQL parameter logging
+for these calls.
+
+`close` ends admission and leaves firing members attached; it never reopens the incident.
+`merge` moves all firing members into another open incident of the same rule, even across
+groups. The target keeps its opening policy and owner. The source closes and keeps its
+own notes and history. `split` moves one firing alert into a new unowned incident, but
+refuses to take the source's only firing member. The child does not admit new alerts.
+`link` relates two incidents without moving their members; it never replaces an existing
+link. Supply both incident versions for a merge or link.
+
+When the configured shared storage watermark is reached, all new incident mutations
+return `storage_capacity`. This includes acknowledging or clearing ownership, adding
+notes and linking incidents, even with no subscribers. A committed request still replays
+its saved result, and note reads still work. The storage check runs before incident
+lookup and version checks for a new key. With no disk budget, this check does not block
+writes. The check uses the shared sample, so writes between samples can cause a small overshoot.
+It does not reserve a separate share of storage for alerts.
+
+`output_capacity` means a close, merge or split cannot queue every required copy, even
+for an output that normally discards new deliveries. A delivery can also fail the shared
+storage budget. Either refusal leaves the whole action unchanged, and Correlia does
+not queue the action to run later. When space is available, retry the same key and
+versions. If an incident changed while you waited, reread it before retrying.
+
+### Dead-letter operator RPC
 
 The `deadLetter` RPC is off by default. To enable it on an `api` or `all` process, set
 `CORRELIA_DEAD_LETTER_CREDENTIALS_FILE` to an owner-only JSON file (`chmod 600`). The file
@@ -1658,7 +1728,8 @@ Expired claims mark their unfinished attempts `interrupted` and retry. Every sta
 Inspect delivery state and attempts with restricted SQL:
 
 ```sql
-SELECT created_at, delivery_id, output_id, event_id, status,
+SELECT created_at, delivery_id, output_id,
+       COALESCE(message_id, event_id) AS message_id, event_id, status,
        attempt_count, lease_until, next_attempt_at, dead_reason
 FROM outbox;
 

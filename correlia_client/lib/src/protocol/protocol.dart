@@ -25,6 +25,10 @@ import 'feed_page.dart' as _ijrqdfur;
 import 'feed_wake_up.dart' as _ivrec9rl;
 import 'icinga2_consumer_status.dart' as _i0zg1hdn;
 import 'icinga2_consumer_sync.dart' as _id40rhfu;
+import 'incident_action_result.dart' as _isa5z7yf;
+import 'incident_operator_exception.dart' as _ia8fi2mr;
+import 'incident_operator_note.dart' as _ihyy0mf2;
+import 'incident_operator_notes_page.dart' as _inb7koqu;
 import 'invalid_cursor_exception.dart' as _iil3cq3h;
 import 'mapping_preview_diagnostic.dart' as _ibaui0zg;
 import 'mapping_preview_event.dart' as _i20s3xik;
@@ -60,6 +64,10 @@ export 'feed_page.dart';
 export 'feed_wake_up.dart';
 export 'icinga2_consumer_status.dart';
 export 'icinga2_consumer_sync.dart';
+export 'incident_action_result.dart';
+export 'incident_operator_exception.dart';
+export 'incident_operator_note.dart';
+export 'incident_operator_notes_page.dart';
 export 'invalid_cursor_exception.dart';
 export 'mapping_preview_diagnostic.dart';
 export 'mapping_preview_event.dart';
@@ -110,6 +118,10 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_ivrec9rl.FeedWakeUp>,
           _isc.getType<_i0zg1hdn.Icinga2ConsumerStatus>,
           _isc.getType<_id40rhfu.Icinga2ConsumerSync>,
+          _isc.getType<_isa5z7yf.IncidentActionResult>,
+          _isc.getType<_ia8fi2mr.IncidentOperatorException>,
+          _isc.getType<_ihyy0mf2.IncidentOperatorNote>,
+          _isc.getType<_inb7koqu.IncidentOperatorNotesPage>,
           _isc.getType<_iil3cq3h.InvalidCursorException>,
           _isc.getType<_ibaui0zg.MappingPreviewDiagnostic>,
           _isc.getType<_i20s3xik.MappingPreviewEvent>,
@@ -145,6 +157,10 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_ivrec9rl.FeedWakeUp?>,
           _isc.getType<_i0zg1hdn.Icinga2ConsumerStatus?>,
           _isc.getType<_id40rhfu.Icinga2ConsumerSync?>,
+          _isc.getType<_isa5z7yf.IncidentActionResult?>,
+          _isc.getType<_ia8fi2mr.IncidentOperatorException?>,
+          _isc.getType<_ihyy0mf2.IncidentOperatorNote?>,
+          _isc.getType<_inb7koqu.IncidentOperatorNotesPage?>,
           _isc.getType<_iil3cq3h.InvalidCursorException?>,
           _isc.getType<_ibaui0zg.MappingPreviewDiagnostic?>,
           _isc.getType<_i20s3xik.MappingPreviewEvent?>,
@@ -173,6 +189,7 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<List<_i56gwpgu.CorrelationGroupPartPreview>>,
           _isc.getType<List<_iywqxrq6.FeedEntry>>,
           _isc.getType<Map<String, int>>,
+          _isc.getType<List<_ihyy0mf2.IncidentOperatorNote>>,
           _isc.getType<List<_i20s3xik.MappingPreviewEvent>>,
           _isc.getType<List<_ibaui0zg.MappingPreviewDiagnostic>>,
           _isc.getType<List<_i1399vez.QueueFailure>>,
@@ -203,6 +220,10 @@ class Protocol extends _isc.SerializationManager
           'FeedWakeUp',
           'Icinga2ConsumerStatus',
           'Icinga2ConsumerSync',
+          'IncidentActionResult',
+          'IncidentOperatorException',
+          'IncidentOperatorNote',
+          'IncidentOperatorNotesPage',
           'InvalidCursorException',
           'MappingPreviewDiagnostic',
           'MappingPreviewEvent',
@@ -290,6 +311,18 @@ class Protocol extends _isc.SerializationManager
     }
     if (t == _id40rhfu.Icinga2ConsumerSync) {
       return _id40rhfu.Icinga2ConsumerSync.fromJson(data) as T;
+    }
+    if (t == _isa5z7yf.IncidentActionResult) {
+      return _isa5z7yf.IncidentActionResult.fromJson(data) as T;
+    }
+    if (t == _ia8fi2mr.IncidentOperatorException) {
+      return _ia8fi2mr.IncidentOperatorException.fromJson(data) as T;
+    }
+    if (t == _ihyy0mf2.IncidentOperatorNote) {
+      return _ihyy0mf2.IncidentOperatorNote.fromJson(data) as T;
+    }
+    if (t == _inb7koqu.IncidentOperatorNotesPage) {
+      return _inb7koqu.IncidentOperatorNotesPage.fromJson(data) as T;
     }
     if (t == _iil3cq3h.InvalidCursorException) {
       return _iil3cq3h.InvalidCursorException.fromJson(data) as T;
@@ -411,6 +444,30 @@ class Protocol extends _isc.SerializationManager
     if (t == _isc.getType<_id40rhfu.Icinga2ConsumerSync?>()) {
       return (data != null
               ? _id40rhfu.Icinga2ConsumerSync.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _isc.getType<_isa5z7yf.IncidentActionResult?>()) {
+      return (data != null
+              ? _isa5z7yf.IncidentActionResult.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _isc.getType<_ia8fi2mr.IncidentOperatorException?>()) {
+      return (data != null
+              ? _ia8fi2mr.IncidentOperatorException.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _isc.getType<_ihyy0mf2.IncidentOperatorNote?>()) {
+      return (data != null
+              ? _ihyy0mf2.IncidentOperatorNote.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _isc.getType<_inb7koqu.IncidentOperatorNotesPage?>()) {
+      return (data != null
+              ? _inb7koqu.IncidentOperatorNotesPage.fromJson(data)
               : null)
           as T;
     }
@@ -553,6 +610,12 @@ class Protocol extends _isc.SerializationManager
           )
           as T;
     }
+    if (t == List<_ihyy0mf2.IncidentOperatorNote>) {
+      return (data as List)
+              .map((e) => deserialize<_ihyy0mf2.IncidentOperatorNote>(e))
+              .toList()
+          as T;
+    }
     if (t == List<_i20s3xik.MappingPreviewEvent>) {
       return (data as List)
               .map((e) => deserialize<_i20s3xik.MappingPreviewEvent>(e))
@@ -656,6 +719,10 @@ class Protocol extends _isc.SerializationManager
       _ivrec9rl.FeedWakeUp => 'FeedWakeUp',
       _i0zg1hdn.Icinga2ConsumerStatus => 'Icinga2ConsumerStatus',
       _id40rhfu.Icinga2ConsumerSync => 'Icinga2ConsumerSync',
+      _isa5z7yf.IncidentActionResult => 'IncidentActionResult',
+      _ia8fi2mr.IncidentOperatorException => 'IncidentOperatorException',
+      _ihyy0mf2.IncidentOperatorNote => 'IncidentOperatorNote',
+      _inb7koqu.IncidentOperatorNotesPage => 'IncidentOperatorNotesPage',
       _iil3cq3h.InvalidCursorException => 'InvalidCursorException',
       _ibaui0zg.MappingPreviewDiagnostic => 'MappingPreviewDiagnostic',
       _i20s3xik.MappingPreviewEvent => 'MappingPreviewEvent',
@@ -719,6 +786,14 @@ class Protocol extends _isc.SerializationManager
         return 'Icinga2ConsumerStatus';
       case _id40rhfu.Icinga2ConsumerSync():
         return 'Icinga2ConsumerSync';
+      case _isa5z7yf.IncidentActionResult():
+        return 'IncidentActionResult';
+      case _ia8fi2mr.IncidentOperatorException():
+        return 'IncidentOperatorException';
+      case _ihyy0mf2.IncidentOperatorNote():
+        return 'IncidentOperatorNote';
+      case _inb7koqu.IncidentOperatorNotesPage():
+        return 'IncidentOperatorNotesPage';
       case _iil3cq3h.InvalidCursorException():
         return 'InvalidCursorException';
       case _ibaui0zg.MappingPreviewDiagnostic():
@@ -811,6 +886,18 @@ class Protocol extends _isc.SerializationManager
     }
     if (dataClassName == 'Icinga2ConsumerSync') {
       return deserialize<_id40rhfu.Icinga2ConsumerSync>(data['data']);
+    }
+    if (dataClassName == 'IncidentActionResult') {
+      return deserialize<_isa5z7yf.IncidentActionResult>(data['data']);
+    }
+    if (dataClassName == 'IncidentOperatorException') {
+      return deserialize<_ia8fi2mr.IncidentOperatorException>(data['data']);
+    }
+    if (dataClassName == 'IncidentOperatorNote') {
+      return deserialize<_ihyy0mf2.IncidentOperatorNote>(data['data']);
+    }
+    if (dataClassName == 'IncidentOperatorNotesPage') {
+      return deserialize<_inb7koqu.IncidentOperatorNotesPage>(data['data']);
     }
     if (dataClassName == 'InvalidCursorException') {
       return deserialize<_iil3cq3h.InvalidCursorException>(data['data']);

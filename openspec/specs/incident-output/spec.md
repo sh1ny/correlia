@@ -24,7 +24,7 @@ Format-version-2 configuration SHALL accept a deployment-wide `incident_output_i
 
 ### Requirement: Snapshot each pipeline incident effect
 
-Each pipeline incident activity entry SHALL produce one structured CloudEvent per subscribed destination subject to output storage policy, including below threshold. Its stable UUID SHALL identify the effect, distinct from the cause. The bounded v1 snapshot SHALL describe that version's state without group values, labels, members or credentials. A folded sub-effect, an internal count change alone and an operator action SHALL produce no separate message here.
+Each pipeline incident activity entry SHALL produce one structured CloudEvent per subscriber subject to output storage policy, even below threshold. Its stable UUID SHALL identify the effect, not the cause. The bounded v1 snapshot SHALL describe that version's state without group values, labels, members or credentials. Folded sub-effects and internal count changes SHALL NOT produce separate messages. Operator publications follow the close, merge and split rule.
 
 #### Scenario: Threshold one
 - **WHEN** one firing opens an incident and crosses at once
@@ -41,3 +41,32 @@ Each pipeline incident activity entry SHALL produce one structured CloudEvent pe
 #### Scenario: Sender data stays private
 - **WHEN** alerts contain sensitive or NUL-bearing group values, display text, labels and host names and the group grows
 - **THEN** the payload contains the group digest but none of those values, member lists, secret references or signing material and remains within the fixed snapshot bound
+
+### Requirement: Publish close and both sides of a merge or split
+
+A manual close, merge or split SHALL publish a bounded v1 snapshot per effect to every incident subscriber under one active configuration. Each SHALL include its own stable UUID and null `cause_event_id` and omit actor, request key, notes and member data. Only move entries SHALL include a decimal `related_incident_id`. `already_closed` and other operator actions SHALL send nothing. Delivery SHALL be at least once with no order or atomicity across destinations.
+
+#### Scenario: A message-only consumer sees a merged incident close
+- **WHEN** a merge moves all firing members from an open incident into another and makes the target cross its threshold, while opted-in NATS and webhook subscribers are configured
+- **THEN** each destination gets `merged_out` with closed status and zero members, `merged_in` with the target's updated count, and its separate `threshold_crossed` version; matching deliveries have identical bytes, distinct effects have distinct UUIDs, and applying per incident version leaves the source closed and the target current
+
+#### Scenario: A message-only consumer sees the split child
+- **WHEN** a split moves one firing alert into a new non-admitting incident while the source remains open
+- **THEN** subscribers get `split_out` on the source and `split_opened` on the child, cross-referenced by incident ID, with each effect's count, version and status; a first crossing appears separately if it occurs
+
+#### Scenario: Internal data and other operator actions do not publish
+- **WHEN** an incident has a private note, a sensitive group display value and a member with sensitive labels, and operators acknowledge, clear ownership, link, add a note, merge or split, and close
+- **THEN** only the merge, split and close effects create incident messages and their payloads contain no note, credential, actor, sender value, request key or member identifier
+
+#### Scenario: Unsubscribed operations do not queue messages
+- **WHEN** no incident destination is configured and an authorized operator closes, merges or splits an incident
+- **THEN** the action and ledger commit, with any crossing work, and neither an alert-only destination nor any other output receives an intent
+
+#### Scenario: A message-only consumer sees a manual close
+- **WHEN** an operator closes an open incident with firing members, or closes a resolved incident, with NATS and webhook incident subscribers
+- **THEN** each subscriber gets exactly one `closed` snapshot at the next version, with the same effect UUID and bytes, `cause_event_id` null and no `related_incident_id`; status is closed and any firing members stay attached
+- **AND** applying the new version leaves a message-only consumer with the closed incident, even if an older open snapshot arrives afterwards
+
+#### Scenario: A repeat close sends no new snapshot
+- **WHEN** a caller closes an incident with a new request key after another close committed, including with a stale version
+- **THEN** the call reports `already_closed` and the incident, ledger and delivery intents are unchanged

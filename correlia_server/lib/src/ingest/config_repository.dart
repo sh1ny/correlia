@@ -38,6 +38,7 @@ final class IngestConfigRepository {
     this.beforeActiveLockForTest,
     this.beforeInventoryForTest,
     this.writeTimeoutInSecondsForTest,
+    this.activeLockHangGuardForTest,
   });
   final Session session;
 
@@ -52,6 +53,9 @@ final class IngestConfigRepository {
 
   /// Overrides the driver watchdog on the two contested fixture writes.
   final int? writeTimeoutInSecondsForTest;
+
+  /// Gives fixtures time to observe and release a lock on the active row.
+  final Duration? activeLockHangGuardForTest;
 
   SecretStore get _store =>
       secretStore ??
@@ -71,7 +75,7 @@ final class IngestConfigRepository {
       FROM ingest_active_config a JOIN ingest_config_snapshot c ON c."snapshotId"=a."snapshotId"
       WHERE a.singleton=1 ${lock ? 'FOR UPDATE OF a' : ''}''',
       transaction: transaction,
-      timeoutInSeconds: 5,
+      timeoutInSeconds: lock ? activeLockHangGuardForTest?.inSeconds ?? 5 : 5,
     );
     return rows.isEmpty ? null : rows.single.toColumnMap();
   }
@@ -165,12 +169,13 @@ final class IngestConfigRepository {
           transaction: transaction,
           timeoutInSeconds: 5,
         );
+        final seconds = activeLockHangGuardForTest?.inSeconds ?? 5;
         await session.db.unsafeSimpleExecute(
-          "SET LOCAL statement_timeout = '5s'",
+          "SET LOCAL statement_timeout = '${seconds}s'",
           transaction: transaction,
         );
         await session.db.unsafeSimpleExecute(
-          "SET LOCAL lock_timeout = '5s'",
+          "SET LOCAL lock_timeout = '${seconds}s'",
           transaction: transaction,
         );
         await session.db.unsafeSimpleExecute(

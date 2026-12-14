@@ -30,6 +30,7 @@ import '../matcher/matcher_document.dart';
 import '../matcher/matcher_evaluation.dart';
 import '../matcher/matcher_regex_worker.dart';
 import '../matcher/query_client.dart';
+import '../output/incident_snapshot.dart';
 import '../output/queue_intents.dart';
 import '../runtime/process_options.dart';
 import '../runtime/subsystem.dart';
@@ -50,9 +51,6 @@ const pipelineRowDeadline = Duration(seconds: 10);
 /// The bound covers final payloads, including matcher-added routes,
 /// diagnostics, replacements of staged quarantine payloads and incident copies.
 const pipelineFanoutLimit = 16 * 1024 * 1024;
-
-/// The maximum source clock lead used by alert-state ordering.
-const skewAllowance = Duration(minutes: 5);
 
 /// Evidence older than this relative to receipt is not applied.
 const evidenceLatenessHorizon = Duration(days: 7);
@@ -362,6 +360,7 @@ final class PipelineRepository {
     this.afterClaim,
     this.afterKeyReservationForTest,
     this.afterGroupLocksForTest,
+    this.groupLockHangGuardForTest,
     this.afterDiscoveryForTest,
     this.afterKeyProbeForTest,
     this.measuredGroupWaitForTest,
@@ -413,6 +412,9 @@ final class PipelineRepository {
 
   /// Test barrier after the ordered group locks and before the first alert lock.
   final Future<void> Function(Transaction)? afterGroupLocksForTest;
+
+  /// Gives a fixture time to observe and release a held group lock.
+  final Duration? groupLockHangGuardForTest;
 
   /// Lets an independent transaction change memberships before locking.
   final Future<void> Function(Transaction)? afterDiscoveryForTest;
@@ -1218,12 +1220,15 @@ ON CONFLICT (observed_at,event_id,disposition) DO NOTHING RETURNING event_id''',
             final destinations = addedRoutes.isEmpty
                 ? outputs
                 : [...outputs, for (final id in addedRoutes) registry[id]!];
+            final origin = CanonicalIntentOrigin(
+              observed,
+              event.eventId,
+              disposition,
+            );
             for (final output in destinations) {
               intents.add((
-                observed: observed,
-                event: event.eventId,
+                origin: origin,
                 messageId: null,
-                disposition: disposition,
                 destination: output,
                 payload: payload,
               ));
@@ -1237,6 +1242,9 @@ ON CONFLICT (observed_at,event_id,disposition) DO NOTHING RETURNING event_id''',
             onWait: (d) =>
                 deadline.addWait(measuredGroupWaitForTest?.call(d) ?? d),
             acquire: (operation) => _probe(tx, deadline, operation),
+            lockHangGuardForTest: session.serverpod.runMode == 'test'
+                ? groupLockHangGuardForTest
+                : null,
           );
           if (!overBound && selection.failure == null) {
             final groups = await writer.groupsFor(

@@ -18,6 +18,7 @@ import 'package:serverpod/serverpod.dart' as _is;
 import '../endpoints/alert_console_endpoint.dart' as _izj6k6t1;
 import '../endpoints/dead_letter_endpoint.dart' as _icxsitlu;
 import '../endpoints/icinga2_stream_endpoint.dart' as _i11286m8;
+import '../endpoints/incident_operator_endpoint.dart' as _iau5guqt;
 import '../endpoints/mapping_preview_endpoint.dart' as _idbsfgu3;
 import '../endpoints/rule_simulator_endpoint.dart' as _if0vnxqm;
 
@@ -41,6 +42,12 @@ class Endpoints extends _is.EndpointDispatch {
         ..initialize(
           server,
           'icinga2Stream',
+          null,
+        ),
+      'incidentOperator': _iau5guqt.IncidentOperatorEndpoint()
+        ..initialize(
+          server,
+          'incidentOperator',
           null,
         ),
       'mappingPreview': _idbsfgu3.MappingPreviewEndpoint()
@@ -242,6 +249,313 @@ class Endpoints extends _is.EndpointDispatch {
                       .status(
                         session,
                         params['sourceId'],
+                      ),
+        ),
+      },
+    );
+    connectors['incidentOperator'] = _is.EndpointConnector(
+      name: 'incidentOperator',
+      endpoint: endpoints['incidentOperator']!,
+      methodConnectors: {
+        'acknowledge': _is.MethodConnector(
+          name: 'acknowledge',
+          params: {
+            'incidentId': _is.ParameterDescription(
+              name: 'incidentId',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'expectedVersion': _is.ParameterDescription(
+              name: 'expectedVersion',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'requestId': _is.ParameterDescription(
+              name: 'requestId',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['incidentOperator']
+                          as _iau5guqt.IncidentOperatorEndpoint)
+                      .acknowledge(
+                        session,
+                        incidentId: params['incidentId'],
+                        expectedVersion: params['expectedVersion'],
+                        requestId: params['requestId'],
+                      ),
+        ),
+        'unacknowledge': _is.MethodConnector(
+          name: 'unacknowledge',
+          params: {
+            'incidentId': _is.ParameterDescription(
+              name: 'incidentId',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'expectedVersion': _is.ParameterDescription(
+              name: 'expectedVersion',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'requestId': _is.ParameterDescription(
+              name: 'requestId',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['incidentOperator']
+                          as _iau5guqt.IncidentOperatorEndpoint)
+                      .unacknowledge(
+                        session,
+                        incidentId: params['incidentId'],
+                        expectedVersion: params['expectedVersion'],
+                        requestId: params['requestId'],
+                      ),
+        ),
+        'close': _is.MethodConnector(
+          name: 'close',
+          params: {
+            'incidentId': _is.ParameterDescription(
+              name: 'incidentId',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'expectedVersion': _is.ParameterDescription(
+              name: 'expectedVersion',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'requestId': _is.ParameterDescription(
+              name: 'requestId',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['incidentOperator']
+                          as _iau5guqt.IncidentOperatorEndpoint)
+                      .close(
+                        session,
+                        incidentId: params['incidentId'],
+                        expectedVersion: params['expectedVersion'],
+                        requestId: params['requestId'],
+                      ),
+        ),
+        'merge': _is.MethodConnector(
+          name: 'merge',
+          params: {
+            'incidentId': _is.ParameterDescription(
+              name: 'incidentId',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'expectedVersion': _is.ParameterDescription(
+              name: 'expectedVersion',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'targetIncidentId': _is.ParameterDescription(
+              name: 'targetIncidentId',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'targetExpectedVersion': _is.ParameterDescription(
+              name: 'targetExpectedVersion',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'requestId': _is.ParameterDescription(
+              name: 'requestId',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['incidentOperator']
+                          as _iau5guqt.IncidentOperatorEndpoint)
+                      .merge(
+                        session,
+                        incidentId: params['incidentId'],
+                        expectedVersion: params['expectedVersion'],
+                        targetIncidentId: params['targetIncidentId'],
+                        targetExpectedVersion: params['targetExpectedVersion'],
+                        requestId: params['requestId'],
+                      ),
+        ),
+        'split': _is.MethodConnector(
+          name: 'split',
+          params: {
+            'incidentId': _is.ParameterDescription(
+              name: 'incidentId',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'expectedVersion': _is.ParameterDescription(
+              name: 'expectedVersion',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'alertId': _is.ParameterDescription(
+              name: 'alertId',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'requestId': _is.ParameterDescription(
+              name: 'requestId',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['incidentOperator']
+                          as _iau5guqt.IncidentOperatorEndpoint)
+                      .split(
+                        session,
+                        incidentId: params['incidentId'],
+                        expectedVersion: params['expectedVersion'],
+                        alertId: params['alertId'],
+                        requestId: params['requestId'],
+                      ),
+        ),
+        'link': _is.MethodConnector(
+          name: 'link',
+          params: {
+            'incidentId': _is.ParameterDescription(
+              name: 'incidentId',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'expectedVersion': _is.ParameterDescription(
+              name: 'expectedVersion',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'relatedIncidentId': _is.ParameterDescription(
+              name: 'relatedIncidentId',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'relatedExpectedVersion': _is.ParameterDescription(
+              name: 'relatedExpectedVersion',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'requestId': _is.ParameterDescription(
+              name: 'requestId',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['incidentOperator']
+                          as _iau5guqt.IncidentOperatorEndpoint)
+                      .link(
+                        session,
+                        incidentId: params['incidentId'],
+                        expectedVersion: params['expectedVersion'],
+                        relatedIncidentId: params['relatedIncidentId'],
+                        relatedExpectedVersion:
+                            params['relatedExpectedVersion'],
+                        requestId: params['requestId'],
+                      ),
+        ),
+        'addNote': _is.MethodConnector(
+          name: 'addNote',
+          params: {
+            'incidentId': _is.ParameterDescription(
+              name: 'incidentId',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'expectedVersion': _is.ParameterDescription(
+              name: 'expectedVersion',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'requestId': _is.ParameterDescription(
+              name: 'requestId',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'body': _is.ParameterDescription(
+              name: 'body',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['incidentOperator']
+                          as _iau5guqt.IncidentOperatorEndpoint)
+                      .addNote(
+                        session,
+                        incidentId: params['incidentId'],
+                        expectedVersion: params['expectedVersion'],
+                        requestId: params['requestId'],
+                        body: params['body'],
+                      ),
+        ),
+        'listNotes': _is.MethodConnector(
+          name: 'listNotes',
+          params: {
+            'incidentId': _is.ParameterDescription(
+              name: 'incidentId',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'afterVersion': _is.ParameterDescription(
+              name: 'afterVersion',
+              type: _is.getType<String?>(),
+              nullable: true,
+            ),
+            'limit': _is.ParameterDescription(
+              name: 'limit',
+              type: _is.getType<int?>(),
+              nullable: true,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['incidentOperator']
+                          as _iau5guqt.IncidentOperatorEndpoint)
+                      .listNotes(
+                        session,
+                        incidentId: params['incidentId'],
+                        afterVersion: params['afterVersion'],
+                        limit: params['limit'],
                       ),
         ),
       },

@@ -8,6 +8,7 @@ import 'package:correlia_server/src/ingest/bootstrap.dart';
 import 'package:correlia_server/src/ingest/config_repository.dart';
 import 'package:correlia_server/src/pipeline/pipeline.dart';
 import 'package:correlia_server/src/state/alert_state_service.dart';
+import 'package:correlia_server/src/state/ordering_key.dart';
 import 'package:serverpod/serverpod.dart';
 import 'package:test/test.dart';
 

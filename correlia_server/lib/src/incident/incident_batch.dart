@@ -1,8 +1,8 @@
 part of 'incident_writer.dart';
 
-/// The scalar state immediately after a pipeline ledger entry.
-final class IncidentEffect {
-  IncidentEffect._(_Incident i, this.kind, this.change, this.time)
+/// The bounded scalar state immediately after one incident ledger entry.
+base class IncidentProjection {
+  IncidentProjection._(_Incident i, this.kind, this.time, {this.relatedId})
     : id = i.id,
       version = i.version,
       group = i.group,
@@ -19,8 +19,8 @@ final class IncidentEffect {
   final int id;
   final int version;
   final String kind;
-  final AlertChange change;
   final DateTime time;
+  final int? relatedId;
   final GroupAddress group;
   final String snapshotId;
   final IncidentStatus status;
@@ -31,6 +31,22 @@ final class IncidentEffect {
   final int observations;
   final EventSeverity? current;
   final EventSeverity? peak;
+}
+
+/// The incident state and canonical cause for a pipeline effect.
+final class IncidentEffect extends IncidentProjection {
+  IncidentEffect._(_Incident i, String kind, this.change, DateTime time)
+    : super._(i, kind, time);
+
+  final AlertChange change;
+}
+
+/// An incident snapshot whose origin is an operator ledger entry.
+final class OperatorIncidentEffect {
+  const OperatorIncidentEffect(this.activityId, this.state);
+
+  final int activityId;
+  final IncidentProjection state;
 }
 
 final class _Incident {
@@ -137,9 +153,9 @@ final class _IncidentBatch {
   final entries = <_Entry>[];
   late DateTime time;
 
-  void index(_Incident i) {
+  void index(_Incident i, {required bool ordinary}) {
     incidents[i.id] = i;
-    if ((latest[i.group]?.id ?? -1) < i.id) latest[i.group] = i;
+    if (ordinary && (latest[i.group]?.id ?? -1) < i.id) latest[i.group] = i;
     if (i.status == IncidentStatus.open && i.admissionOpen) {
       admitting[i.group] = i;
     }
@@ -308,7 +324,7 @@ final class _IncidentBatch {
             now,
             opening: candidate,
           );
-          index(i);
+          index(i, ordinary: true);
           if (link != null) {
             links.add((from: link.predecessor, to: i.id, reason: link.reason));
           }

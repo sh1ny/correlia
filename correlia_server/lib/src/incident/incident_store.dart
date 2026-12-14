@@ -182,7 +182,7 @@ CROSS JOIN LATERAL (
     AND status='open' AND admission_open
   UNION
   (SELECT id FROM incidents WHERE tenant=w.tenant AND rule_id=w.rule_id AND group_digest=w.digest
-   ORDER BY id DESC LIMIT 1)
+     AND split_from_id IS NULL ORDER BY id DESC LIMIT 1)
 ) i LEFT JOIN incident_alerts m ON m.incident_id=i.id AND m.alert_id=w.alert_id''',
         {
           'pairs': jsonEncode([
@@ -218,7 +218,7 @@ ORDER BY id FOR NO KEY UPDATE${probe ? ' NOWAIT' : ''}''',
       );
       final rows = await (acquire?.call(lock) ?? lock(false));
       for (final row in rows) {
-        batch.index(_loadIncident(row));
+        batch.index(_loadIncident(row), ordinary: row['split_from_id'] == null);
       }
     }
     final hosts = <(int, String)>{};
@@ -283,17 +283,8 @@ ORDER BY id FOR NO KEY UPDATE${probe ? ' NOWAIT' : ''}''',
     }
   }
 
-  Future<void> _flush(Transaction tx, _IncidentBatch b) async {
-    // End admissions and release active slots before taking their replacements.
-    for (final opening in [false, true]) {
-      await _writePages(
-        tx,
-        opening ? _insertIncidents : _updateIncidents,
-        b.changed
-            .where((i) => (i.opening != null) == opening)
-            .map(_incidentRow),
-      );
-    }
+  Future<void> _flushMemberships(Transaction tx, _IncidentBatch b) async {
+    // Release active slots before inserting their replacements.
     for (final active in [false, true]) {
       await _writePages(
         tx,
@@ -313,6 +304,20 @@ ORDER BY id FOR NO KEY UPDATE${probe ? ' NOWAIT' : ''}''',
         (k) => {'incident_id': k.$1, 'host_key': k.$2, 'members': b.hosts[k]},
       ),
     );
+  }
+
+  Future<void> _flush(Transaction tx, _IncidentBatch b) async {
+    // End admissions before inserting their replacements.
+    for (final opening in [false, true]) {
+      await _writePages(
+        tx,
+        opening ? _insertIncidents : _updateIncidents,
+        b.changed
+            .where((i) => (i.opening != null) == opening)
+            .map(_incidentRow),
+      );
+    }
+    await _flushMemberships(tx, b);
     await _writePages(
       tx,
       '''INSERT INTO incident_links

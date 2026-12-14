@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:serverpod/serverpod.dart';
 
@@ -6,13 +7,16 @@ import '../correlation/correlation_document.dart';
 import '../correlation/correlation_policy.dart';
 import '../correlation/group_key.dart';
 import '../event/canonical_event.dart';
+import '../event/cloud_event.dart';
 import '../event/event_timestamp.dart';
 import '../matcher/matcher_regex.dart';
+import '../state/ordering_key.dart';
 import '../state/write_pages.dart';
 import 'incident_decider.dart';
 import 'lock_key.dart';
 
 part 'incident_batch.dart';
+part 'incident_operator_writer.dart';
 part 'incident_store.dart';
 
 /// A correlation group address: (tenant, rule ID, group digest).
@@ -187,9 +191,10 @@ enum OperatorOutcome { applied, alreadyClosed }
 /// needs its group lock, and [apply] refuses a change [prepare] did not plan
 /// with `not_prepared`.
 ///
-/// An operator transaction acts on one incident only and applies no alert
-/// change, so its single row lock keeps the ascending row order. A writer that
-/// mixes the two, or acts on a second incident, fails with `operator_scope`.
+/// An operator transaction runs one awaited action on its declared incident or
+/// pair (ADR 0042). It locks groups, moved alerts, then existing incident rows,
+/// each in canonical order. A second operator action, even on the same
+/// incident, or a mix of operator and alert changes fails with `operator_scope`.
 final class IncidentWriter {
   /// Creates a writer for one transaction.
   IncidentWriter(
@@ -197,6 +202,7 @@ final class IncidentWriter {
     required this.beforeQuery,
     this.onWait,
     this.acquire,
+    this.lockHangGuardForTest,
   });
 
   /// Probes ordered incident locks under the caller's processing deadline.
@@ -204,6 +210,9 @@ final class IncidentWriter {
     Future<List<Map<String, Object?>>> Function(bool),
   )?
   acquire;
+
+  /// Replaces the short database and driver lock-wait limits in fixtures.
+  final Duration? lockHangGuardForTest;
 
   /// Reports only waits for contended locks that were eventually acquired.
   final void Function(Duration)? onWait;
@@ -232,7 +241,7 @@ final class IncidentWriter {
   /// until it succeeds.
   Set<AlertChange>? _planned;
 
-  /// The incident of this transaction's operator actions, once one ran.
+  /// The incident of this transaction's single operator action, once it starts.
   int? _operated;
 
   /// Whether this transaction prepared or applied an alert change.
@@ -246,7 +255,7 @@ final class IncidentWriter {
   }
 
   void _beginOperatorAction(int incidentId) {
-    if (_alertWork || (_operated != null && _operated != incidentId)) {
+    if (_alertWork || _operated != null) {
       throw IncidentWriteError('operator_scope', incidentId);
     }
     _operated = incidentId;
@@ -259,13 +268,21 @@ final class IncidentWriter {
     Transaction tx,
     String sql, [
     Map<String, Object?> parameters = const {},
+    bool groupLock = false,
   ]) async {
     await beforeQuery();
+    if (lockHangGuardForTest case final guard? when groupLock) {
+      final ms = guard.inMilliseconds;
+      await session.db.unsafeSimpleExecute(
+        "SET LOCAL statement_timeout='${ms}ms'; SET LOCAL lock_timeout='${ms}ms'",
+        transaction: tx,
+      );
+    }
     final result = await session.db.unsafeQuery(
       sql,
       parameters: QueryParameters.named(parameters),
       transaction: tx,
-      timeoutInSeconds: 5,
+      timeoutInSeconds: lockHangGuardForTest?.inSeconds ?? 5,
     );
     return [
       for (final row in result) row.toColumnMap(),
@@ -360,6 +377,7 @@ final class IncidentWriter {
         tx,
         'SELECT correlia_lock_groups(@namespace, CAST(@buckets AS int[])) AS waited',
         {'namespace': 0x434f5252, 'buckets': buckets.sublist(start, end)},
+        true,
       );
       final waited = rows.single['waited'] as int;
       if (waited > 0) onWait?.call(Duration(microseconds: waited));
@@ -464,6 +482,7 @@ acknowledged_at = @now''',
     required int expectedVersion,
     required OperatorActor actor,
     required DateTime now,
+    void Function(OperatorIncidentEffect)? onEffect,
   }) => _operate(
     tx,
     incidentId,
@@ -471,9 +490,28 @@ acknowledged_at = @now''',
     actor,
     now,
     kind: 'closed',
+    onEffect: onEffect,
     update: '''status = 'closed', admission_open = false,
 admission_end = COALESCE(admission_end, 'close'), closed_at = @now,
 closed_by = @actor''',
+  );
+
+  /// Appends private text on any incident status and advances its version.
+  Future<OperatorOutcome> addNote(
+    Transaction tx,
+    int incidentId, {
+    required int expectedVersion,
+    required OperatorActor actor,
+    required DateTime now,
+    required String body,
+  }) => _operate(
+    tx,
+    incidentId,
+    expectedVersion,
+    actor,
+    now,
+    kind: 'note_added',
+    note: body,
   );
 
   Future<OperatorOutcome> _operate(
@@ -483,7 +521,9 @@ closed_by = @actor''',
     OperatorActor actor,
     DateTime now, {
     required String kind,
-    required String update,
+    String? update,
+    String? note,
+    void Function(OperatorIncidentEffect)? onEffect,
   }) async {
     if (actor.reference.isEmpty) {
       throw const IncidentWriteError('actor_required');
@@ -492,7 +532,7 @@ closed_by = @actor''',
     _beginOperatorAction(incidentId);
     final rows = await _query(
       tx,
-      'SELECT status, version, lock_key FROM incidents WHERE id = @id',
+      'SELECT status, version, lock_key FROM incidents WHERE id = @id FOR NO KEY UPDATE',
       {'id': incidentId},
     );
     if (rows.isEmpty) throw IncidentWriteError('not_found', incidentId);
@@ -501,7 +541,7 @@ closed_by = @actor''',
       throw IncidentWriteError('group_not_locked', incidentId);
     }
     final status = IncidentStatus.parse(row['status'] as String);
-    if (status == IncidentStatus.closed) {
+    if (status == IncidentStatus.closed && note == null) {
       if (kind == 'closed') return OperatorOutcome.alreadyClosed;
       throw IncidentWriteError('incident_closed', incidentId);
     }
@@ -510,22 +550,46 @@ closed_by = @actor''',
     }
     final updated = await _query(
       tx,
-      '''UPDATE incidents SET $update, version = version + 1, updated_at = @now
-WHERE id = @id RETURNING version''',
+      '''UPDATE incidents SET ${update == null ? '' : '$update, '}
+version = version + 1, updated_at = @now WHERE id = @id
+RETURNING ${onEffect == null ? 'version' : '*'}''',
       {
         'id': incidentId,
         'now': now,
-        if (update.contains('@actor')) 'actor': actor.reference,
+        if (update?.contains('@actor') == true) 'actor': actor.reference,
       },
     );
-    await _entry(
+    final version = updated.single['version'] as int;
+    if (note != null) {
+      await _query(
+        tx,
+        '''INSERT INTO incident_notes(incident_id,note_version,actor_ref,created_at,body)
+VALUES (@id,@version,@actor,@now,@body)''',
+        {
+          'id': incidentId,
+          'version': version,
+          'actor': actor.reference,
+          'now': now,
+          'body': note,
+        },
+      );
+    }
+    final entry = await _operatorEntry(
       tx,
       incidentId,
-      updated.single['version'] as int,
+      version,
       kind,
       now,
-      actor: actor,
+      actor,
     );
+    if (onEffect != null) {
+      final state = IncidentProjection._(
+        _loadIncident(updated.single),
+        kind,
+        now,
+      );
+      onEffect(OperatorIncidentEffect(entry, state));
+    }
     return OperatorOutcome.applied;
   }
 
@@ -565,32 +629,31 @@ WHERE id = @id RETURNING version''',
     );
   }
 
-  Future<void> _entry(
+  Future<int> _operatorEntry(
     Transaction tx,
     int incidentId,
     int version,
     String kind,
-    DateTime now, {
-    AlertChange? change,
-    OperatorActor? actor,
-  }) => _query(
-    tx,
-    '''INSERT INTO activity (occurred_at, entity_kind, entity_id,
-entity_version, change_kind, actor_kind, actor_ref, cause_event_id,
-cause_raw_id)
-VALUES (@now, 'incident', @id, @version, @kind, @actor_kind, @actor,
-CAST(@event AS uuid), CAST(@raw AS uuid))''',
-    {
-      'now': now,
-      'id': incidentId,
-      'version': version,
-      'kind': kind,
-      'actor_kind': actor == null ? 'pipeline' : 'operator',
-      'actor': actor?.reference,
-      'event': change?.event.eventId,
-      'raw': change?.rawId,
-    },
-  );
+    DateTime now,
+    OperatorActor actor, {
+    int? related,
+  }) async =>
+      (await _query(
+            tx,
+            '''INSERT INTO activity (occurred_at,entity_kind,entity_id,entity_version,
+change_kind,actor_kind,actor_ref,related_incident_id)
+VALUES (@now,'incident',@id,@version,@kind,'operator',@actor,@related)
+RETURNING id''',
+            {
+              'now': now,
+              'id': incidentId,
+              'version': version,
+              'kind': kind,
+              'actor': actor.reference,
+              'related': related,
+            },
+          )).single['id']
+          as int;
 }
 
 /// [text] as stored for display: PostgreSQL text and `jsonb` cannot hold

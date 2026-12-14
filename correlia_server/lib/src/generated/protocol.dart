@@ -32,6 +32,10 @@ import 'icinga2_consumer_sync.dart' as _id40rhfu;
 import 'icinga2_stream_lease.dart' as _iwydjvnk;
 import 'icinga2_stream_resync.dart' as _i6orwhmp;
 import 'icinga2_stream_status.dart' as _iph5wq9a;
+import 'incident_action_result.dart' as _isa5z7yf;
+import 'incident_operator_exception.dart' as _ia8fi2mr;
+import 'incident_operator_note.dart' as _ihyy0mf2;
+import 'incident_operator_notes_page.dart' as _inb7koqu;
 import 'ingest_active_config.dart' as _ibsgqcqa;
 import 'ingest_config_snapshot.dart' as _iwupdujg;
 import 'ingest_secret_commitment.dart' as _iupiayjd;
@@ -84,6 +88,10 @@ export 'icinga2_consumer_sync.dart';
 export 'icinga2_stream_lease.dart';
 export 'icinga2_stream_resync.dart';
 export 'icinga2_stream_status.dart';
+export 'incident_action_result.dart';
+export 'incident_operator_exception.dart';
+export 'incident_operator_note.dart';
+export 'incident_operator_notes_page.dart';
 export 'ingest_active_config.dart';
 export 'ingest_config_snapshot.dart';
 export 'ingest_secret_commitment.dart';
@@ -150,6 +158,10 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_iwydjvnk.Icinga2StreamLeaseRow>,
           _is.getType<_i6orwhmp.Icinga2StreamResyncRow>,
           _is.getType<_iph5wq9a.Icinga2StreamStatusRow>,
+          _is.getType<_isa5z7yf.IncidentActionResult>,
+          _is.getType<_ia8fi2mr.IncidentOperatorException>,
+          _is.getType<_ihyy0mf2.IncidentOperatorNote>,
+          _is.getType<_inb7koqu.IncidentOperatorNotesPage>,
           _is.getType<_ibsgqcqa.IngestActiveConfig>,
           _is.getType<_iwupdujg.IngestConfigSnapshot>,
           _is.getType<_iupiayjd.IngestSecretCommitment>,
@@ -202,6 +214,10 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_iwydjvnk.Icinga2StreamLeaseRow?>,
           _is.getType<_i6orwhmp.Icinga2StreamResyncRow?>,
           _is.getType<_iph5wq9a.Icinga2StreamStatusRow?>,
+          _is.getType<_isa5z7yf.IncidentActionResult?>,
+          _is.getType<_ia8fi2mr.IncidentOperatorException?>,
+          _is.getType<_ihyy0mf2.IncidentOperatorNote?>,
+          _is.getType<_inb7koqu.IncidentOperatorNotesPage?>,
           _is.getType<_ibsgqcqa.IngestActiveConfig?>,
           _is.getType<_iwupdujg.IngestConfigSnapshot?>,
           _is.getType<_iupiayjd.IngestSecretCommitment?>,
@@ -241,6 +257,7 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<List<_i56gwpgu.CorrelationGroupPartPreview>>,
           _is.getType<List<_iywqxrq6.FeedEntry>>,
           _is.getType<Map<String, int>>,
+          _is.getType<List<_ihyy0mf2.IncidentOperatorNote>>,
           _is.getType<List<_i20s3xik.MappingPreviewEvent>>,
           _is.getType<List<_ibaui0zg.MappingPreviewDiagnostic>>,
           _is.getType<List<_i1399vez.QueueFailure>>,
@@ -277,6 +294,10 @@ class Protocol extends _is.DatabaseSerializationManager
           'Icinga2StreamLeaseRow',
           'Icinga2StreamResyncRow',
           'Icinga2StreamStatusRow',
+          'IncidentActionResult',
+          'IncidentOperatorException',
+          'IncidentOperatorNote',
+          'IncidentOperatorNotesPage',
           'IngestActiveConfig',
           'IngestConfigSnapshot',
           'IngestSecretCommitment',
@@ -1693,6 +1714,18 @@ class Protocol extends _is.DatabaseSerializationManager
     if (t == _iph5wq9a.Icinga2StreamStatusRow) {
       return _iph5wq9a.Icinga2StreamStatusRow.fromJson(data) as T;
     }
+    if (t == _isa5z7yf.IncidentActionResult) {
+      return _isa5z7yf.IncidentActionResult.fromJson(data) as T;
+    }
+    if (t == _ia8fi2mr.IncidentOperatorException) {
+      return _ia8fi2mr.IncidentOperatorException.fromJson(data) as T;
+    }
+    if (t == _ihyy0mf2.IncidentOperatorNote) {
+      return _ihyy0mf2.IncidentOperatorNote.fromJson(data) as T;
+    }
+    if (t == _inb7koqu.IncidentOperatorNotesPage) {
+      return _inb7koqu.IncidentOperatorNotesPage.fromJson(data) as T;
+    }
     if (t == _ibsgqcqa.IngestActiveConfig) {
       return _ibsgqcqa.IngestActiveConfig.fromJson(data) as T;
     }
@@ -1877,6 +1910,30 @@ class Protocol extends _is.DatabaseSerializationManager
     if (t == _is.getType<_iph5wq9a.Icinga2StreamStatusRow?>()) {
       return (data != null
               ? _iph5wq9a.Icinga2StreamStatusRow.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _is.getType<_isa5z7yf.IncidentActionResult?>()) {
+      return (data != null
+              ? _isa5z7yf.IncidentActionResult.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _is.getType<_ia8fi2mr.IncidentOperatorException?>()) {
+      return (data != null
+              ? _ia8fi2mr.IncidentOperatorException.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _is.getType<_ihyy0mf2.IncidentOperatorNote?>()) {
+      return (data != null
+              ? _ihyy0mf2.IncidentOperatorNote.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _is.getType<_inb7koqu.IncidentOperatorNotesPage?>()) {
+      return (data != null
+              ? _inb7koqu.IncidentOperatorNotesPage.fromJson(data)
               : null)
           as T;
     }
@@ -2071,6 +2128,12 @@ class Protocol extends _is.DatabaseSerializationManager
           )
           as T;
     }
+    if (t == List<_ihyy0mf2.IncidentOperatorNote>) {
+      return (data as List)
+              .map((e) => deserialize<_ihyy0mf2.IncidentOperatorNote>(e))
+              .toList()
+          as T;
+    }
     if (t == List<_i20s3xik.MappingPreviewEvent>) {
       return (data as List)
               .map((e) => deserialize<_i20s3xik.MappingPreviewEvent>(e))
@@ -2190,6 +2253,10 @@ class Protocol extends _is.DatabaseSerializationManager
       _iwydjvnk.Icinga2StreamLeaseRow => 'Icinga2StreamLeaseRow',
       _i6orwhmp.Icinga2StreamResyncRow => 'Icinga2StreamResyncRow',
       _iph5wq9a.Icinga2StreamStatusRow => 'Icinga2StreamStatusRow',
+      _isa5z7yf.IncidentActionResult => 'IncidentActionResult',
+      _ia8fi2mr.IncidentOperatorException => 'IncidentOperatorException',
+      _ihyy0mf2.IncidentOperatorNote => 'IncidentOperatorNote',
+      _inb7koqu.IncidentOperatorNotesPage => 'IncidentOperatorNotesPage',
       _ibsgqcqa.IngestActiveConfig => 'IngestActiveConfig',
       _iwupdujg.IngestConfigSnapshot => 'IngestConfigSnapshot',
       _iupiayjd.IngestSecretCommitment => 'IngestSecretCommitment',
@@ -2276,6 +2343,14 @@ class Protocol extends _is.DatabaseSerializationManager
         return 'Icinga2StreamResyncRow';
       case _iph5wq9a.Icinga2StreamStatusRow():
         return 'Icinga2StreamStatusRow';
+      case _isa5z7yf.IncidentActionResult():
+        return 'IncidentActionResult';
+      case _ia8fi2mr.IncidentOperatorException():
+        return 'IncidentOperatorException';
+      case _ihyy0mf2.IncidentOperatorNote():
+        return 'IncidentOperatorNote';
+      case _inb7koqu.IncidentOperatorNotesPage():
+        return 'IncidentOperatorNotesPage';
       case _ibsgqcqa.IngestActiveConfig():
         return 'IngestActiveConfig';
       case _iwupdujg.IngestConfigSnapshot():
@@ -2412,6 +2487,18 @@ class Protocol extends _is.DatabaseSerializationManager
     }
     if (dataClassName == 'Icinga2StreamStatusRow') {
       return deserialize<_iph5wq9a.Icinga2StreamStatusRow>(data['data']);
+    }
+    if (dataClassName == 'IncidentActionResult') {
+      return deserialize<_isa5z7yf.IncidentActionResult>(data['data']);
+    }
+    if (dataClassName == 'IncidentOperatorException') {
+      return deserialize<_ia8fi2mr.IncidentOperatorException>(data['data']);
+    }
+    if (dataClassName == 'IncidentOperatorNote') {
+      return deserialize<_ihyy0mf2.IncidentOperatorNote>(data['data']);
+    }
+    if (dataClassName == 'IncidentOperatorNotesPage') {
+      return deserialize<_inb7koqu.IncidentOperatorNotesPage>(data['data']);
     }
     if (dataClassName == 'IngestActiveConfig') {
       return deserialize<_ibsgqcqa.IngestActiveConfig>(data['data']);

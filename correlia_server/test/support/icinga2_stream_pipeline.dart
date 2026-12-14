@@ -15,6 +15,7 @@ const streamDbSyncId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 Future<String> publishStreamDb(
   Session session, {
   int revision = 1,
+  String? expectedActiveSnapshot,
   String policy = 'soft_and_hard',
   bool shared = false,
   bool routed = true,
@@ -51,13 +52,12 @@ Future<String> publishStreamDb(
   // reconciliation should not depend on the age of a checkout.
   config['pipeline_operations'] =
       pipelineOperations ?? {'pending_max_age_seconds': 2147483647};
-  if (correlation != null) {
-    config['correlation'] = correlation;
-    config['expected_active_snapshot'] = null;
-  }
-  if (matcher != null) {
-    config['matcher'] = matcher;
-    config['expected_active_snapshot'] = null;
+  if (correlation != null) config['correlation'] = correlation;
+  if (matcher != null) config['matcher'] = matcher;
+  if (correlation != null ||
+      matcher != null ||
+      expectedActiveSnapshot != null) {
+    config['expected_active_snapshot'] = expectedActiveSnapshot;
   }
   if (shared) config['namespaces'] = [icinga2SharedNamespace];
   if (incidents) config['incident_output_ids'] = [icinga2DbOutputIds.first];

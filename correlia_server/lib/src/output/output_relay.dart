@@ -517,7 +517,7 @@ final class OutputRelayRepository {
         await beforeCompletionLockForTest?.call(tx);
         final locked = await session.db.unsafeQuery(
           '''WITH held AS MATERIALIZED (
-            SELECT o.output_id,o.event_observed_at,o.event_id,o.event_disposition
+            SELECT o.output_id,o.event_observed_at,o.event_id,o.event_disposition,o.operator_activity_id
             FROM outbox o JOIN ($input) x ON (o.created_at,o.delivery_id)=(x.created,x.id)
             WHERE o.status='delivering' AND o.claim_id=@claim::uuid
               AND o.lease_until>correlia_now() AND o.attempt_count=x.number
@@ -529,6 +529,7 @@ final class OutputRelayRepository {
           ), refs AS MATERIALIZED (
             SELECT r.event_id FROM (
               SELECT DISTINCT event_observed_at,event_id,event_disposition FROM held
+              WHERE operator_activity_id IS NULL
             ) h JOIN pipeline_event_reference r
               ON (h.event_observed_at,h.event_id,h.event_disposition)=
                  (r.observed_at,r.event_id,r.disposition)

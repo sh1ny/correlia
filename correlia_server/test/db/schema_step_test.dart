@@ -113,6 +113,7 @@ WHERE table_schema = current_schema() AND table_name = 'activity'
     'actor_ref',
     'cause_event_id',
     'cause_raw_id',
+    'related_incident_id',
   });
   expect(columns['id']!['data_type'], 'bigint');
   expect(columns['id']!['column_default'], contains('nextval('));
@@ -128,7 +129,7 @@ WHERE table_schema = current_schema() AND table_name = 'activity'
   ]) {
     expect(columns[name]!['data_type'], 'text');
   }
-  for (final name in ['entity_id', 'entity_version']) {
+  for (final name in ['entity_id', 'entity_version', 'related_incident_id']) {
     expect(columns[name]!['data_type'], 'bigint');
   }
   for (final name in ['cause_event_id', 'cause_raw_id']) {

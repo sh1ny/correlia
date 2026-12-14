@@ -10,7 +10,8 @@ import 'package:correlia_server/src/ingest/icinga2/stream/sync_progress.dart'
 import 'package:correlia_server/src/ingest/icinga2/stream/sync_reader.dart'
     show streamSyncReadDeadline;
 import 'package:correlia_server/src/pipeline/pipeline.dart'
-    show evidenceLatenessHorizon, pipelineRowDeadline, skewAllowance;
+    show evidenceLatenessHorizon, pipelineRowDeadline;
+import 'package:correlia_server/src/state/ordering_key.dart' show skewAllowance;
 import 'package:test/test.dart';
 
 String _section(String headingPattern) {

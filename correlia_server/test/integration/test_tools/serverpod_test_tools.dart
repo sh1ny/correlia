@@ -18,6 +18,10 @@ import 'package:correlia_server/src/generated/feed_page.dart' as _iz0uuwqz;
 import 'package:correlia_server/src/generated/feed_wake_up.dart' as _iusodja6;
 import 'package:correlia_server/src/generated/icinga2_consumer_status.dart'
     as _i12hxr9i;
+import 'package:correlia_server/src/generated/incident_action_result.dart'
+    as _iz24utl7;
+import 'package:correlia_server/src/generated/incident_operator_notes_page.dart'
+    as _iic7hlfq;
 import 'package:correlia_server/src/generated/mapping_preview_result.dart'
     as _i53f9ie1;
 import 'package:correlia_server/src/generated/queue/queue_failure_filter.dart'
@@ -173,6 +177,8 @@ class TestEndpoints {
 
   late final _Icinga2StreamEndpoint icinga2Stream;
 
+  late final _IncidentOperatorEndpoint incidentOperator;
+
   late final _MappingPreviewEndpoint mappingPreview;
 
   late final _RuleSimulatorEndpoint ruleSimulator;
@@ -194,6 +200,10 @@ class _InternalTestEndpoints extends TestEndpoints
       serializationManager,
     );
     icinga2Stream = _Icinga2StreamEndpoint(
+      endpoints,
+      serializationManager,
+    );
+    incidentOperator = _IncidentOperatorEndpoint(
       endpoints,
       serializationManager,
     );
@@ -500,6 +510,325 @@ class _Icinga2StreamEndpoint {
                   _localCallContext.arguments,
                 )
                 as _ida.Future<_i12hxr9i.Icinga2ConsumerStatus?>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+}
+
+class _IncidentOperatorEndpoint {
+  _IncidentOperatorEndpoint(
+    this._endpointDispatch,
+    this._serializationManager,
+  );
+
+  final _is.EndpointDispatch _endpointDispatch;
+
+  final _is.SerializationManager _serializationManager;
+
+  _ida.Future<_iz24utl7.IncidentActionResult> acknowledge(
+    _ist.TestSessionBuilder sessionBuilder, {
+    required String incidentId,
+    required String expectedVersion,
+    required String requestId,
+  }) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'incidentOperator',
+            method: 'acknowledge',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'incidentOperator',
+          methodName: 'acknowledge',
+          parameters: _ist.testObjectToJson({
+            'incidentId': incidentId,
+            'expectedVersion': expectedVersion,
+            'requestId': requestId,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue =
+            await (_localCallContext.method.call(
+                  _localUniqueSession,
+                  _localCallContext.arguments,
+                )
+                as _ida.Future<_iz24utl7.IncidentActionResult>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<_iz24utl7.IncidentActionResult> unacknowledge(
+    _ist.TestSessionBuilder sessionBuilder, {
+    required String incidentId,
+    required String expectedVersion,
+    required String requestId,
+  }) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'incidentOperator',
+            method: 'unacknowledge',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'incidentOperator',
+          methodName: 'unacknowledge',
+          parameters: _ist.testObjectToJson({
+            'incidentId': incidentId,
+            'expectedVersion': expectedVersion,
+            'requestId': requestId,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue =
+            await (_localCallContext.method.call(
+                  _localUniqueSession,
+                  _localCallContext.arguments,
+                )
+                as _ida.Future<_iz24utl7.IncidentActionResult>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<_iz24utl7.IncidentActionResult> close(
+    _ist.TestSessionBuilder sessionBuilder, {
+    required String incidentId,
+    required String expectedVersion,
+    required String requestId,
+  }) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'incidentOperator',
+            method: 'close',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'incidentOperator',
+          methodName: 'close',
+          parameters: _ist.testObjectToJson({
+            'incidentId': incidentId,
+            'expectedVersion': expectedVersion,
+            'requestId': requestId,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue =
+            await (_localCallContext.method.call(
+                  _localUniqueSession,
+                  _localCallContext.arguments,
+                )
+                as _ida.Future<_iz24utl7.IncidentActionResult>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<_iz24utl7.IncidentActionResult> merge(
+    _ist.TestSessionBuilder sessionBuilder, {
+    required String incidentId,
+    required String expectedVersion,
+    required String targetIncidentId,
+    required String targetExpectedVersion,
+    required String requestId,
+  }) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'incidentOperator',
+            method: 'merge',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'incidentOperator',
+          methodName: 'merge',
+          parameters: _ist.testObjectToJson({
+            'incidentId': incidentId,
+            'expectedVersion': expectedVersion,
+            'targetIncidentId': targetIncidentId,
+            'targetExpectedVersion': targetExpectedVersion,
+            'requestId': requestId,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue =
+            await (_localCallContext.method.call(
+                  _localUniqueSession,
+                  _localCallContext.arguments,
+                )
+                as _ida.Future<_iz24utl7.IncidentActionResult>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<_iz24utl7.IncidentActionResult> split(
+    _ist.TestSessionBuilder sessionBuilder, {
+    required String incidentId,
+    required String expectedVersion,
+    required String alertId,
+    required String requestId,
+  }) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'incidentOperator',
+            method: 'split',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'incidentOperator',
+          methodName: 'split',
+          parameters: _ist.testObjectToJson({
+            'incidentId': incidentId,
+            'expectedVersion': expectedVersion,
+            'alertId': alertId,
+            'requestId': requestId,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue =
+            await (_localCallContext.method.call(
+                  _localUniqueSession,
+                  _localCallContext.arguments,
+                )
+                as _ida.Future<_iz24utl7.IncidentActionResult>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<_iz24utl7.IncidentActionResult> link(
+    _ist.TestSessionBuilder sessionBuilder, {
+    required String incidentId,
+    required String expectedVersion,
+    required String relatedIncidentId,
+    required String relatedExpectedVersion,
+    required String requestId,
+  }) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'incidentOperator',
+            method: 'link',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'incidentOperator',
+          methodName: 'link',
+          parameters: _ist.testObjectToJson({
+            'incidentId': incidentId,
+            'expectedVersion': expectedVersion,
+            'relatedIncidentId': relatedIncidentId,
+            'relatedExpectedVersion': relatedExpectedVersion,
+            'requestId': requestId,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue =
+            await (_localCallContext.method.call(
+                  _localUniqueSession,
+                  _localCallContext.arguments,
+                )
+                as _ida.Future<_iz24utl7.IncidentActionResult>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<_iz24utl7.IncidentActionResult> addNote(
+    _ist.TestSessionBuilder sessionBuilder, {
+    required String incidentId,
+    required String expectedVersion,
+    required String requestId,
+    required String body,
+  }) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'incidentOperator',
+            method: 'addNote',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'incidentOperator',
+          methodName: 'addNote',
+          parameters: _ist.testObjectToJson({
+            'incidentId': incidentId,
+            'expectedVersion': expectedVersion,
+            'requestId': requestId,
+            'body': body,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue =
+            await (_localCallContext.method.call(
+                  _localUniqueSession,
+                  _localCallContext.arguments,
+                )
+                as _ida.Future<_iz24utl7.IncidentActionResult>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<_iic7hlfq.IncidentOperatorNotesPage> listNotes(
+    _ist.TestSessionBuilder sessionBuilder, {
+    required String incidentId,
+    String? afterVersion,
+    int? limit,
+  }) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'incidentOperator',
+            method: 'listNotes',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'incidentOperator',
+          methodName: 'listNotes',
+          parameters: _ist.testObjectToJson({
+            'incidentId': incidentId,
+            'afterVersion': afterVersion,
+            'limit': limit,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue =
+            await (_localCallContext.method.call(
+                  _localUniqueSession,
+                  _localCallContext.arguments,
+                )
+                as _ida.Future<_iic7hlfq.IncidentOperatorNotesPage>);
         return _localReturnValue;
       } finally {
         await _localUniqueSession.close();

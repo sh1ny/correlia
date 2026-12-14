@@ -9,6 +9,15 @@ deadLetter:
   - status:
 icinga2Stream:
   - status:
+incidentOperator:
+  - acknowledge:
+  - unacknowledge:
+  - close:
+  - merge:
+  - split:
+  - link:
+  - addNote:
+  - listNotes:
 mappingPreview:
   - preview:
 ruleSimulator:
