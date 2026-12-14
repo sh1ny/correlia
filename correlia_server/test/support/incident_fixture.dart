@@ -206,6 +206,9 @@ VALUES ('default', @name, 'firing', 'warning', @name, 'test', now(), 0, 0, 0, 0,
       final writer = IncidentWriter(
         db,
         beforeQuery: beforeQuery ?? () async {},
+        lockHangGuardForTest: onStart == null
+            ? null
+            : const Duration(minutes: 2),
       );
       await writer.lockGroups(
         tx,
@@ -275,7 +278,13 @@ VALUES ('default', @name, 'firing', 'warning', @name, 'test', now(), 0, 0, 0, 0,
     final counter = operation = StatementCounter();
     return db.db.transaction((tx) async {
       await onStart?.call(db, tx);
-      final writer = IncidentWriter(db, beforeQuery: counter.hook);
+      final writer = IncidentWriter(
+        db,
+        beforeQuery: counter.hook,
+        lockHangGuardForTest: onStart == null
+            ? null
+            : const Duration(minutes: 2),
+      );
       await writer.lockGroups(tx, {await writer.groupOf(tx, incidentId)});
       await afterLock?.call(db, tx);
       return counter.during(() => action(writer, tx, now));

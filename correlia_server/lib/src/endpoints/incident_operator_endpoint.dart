@@ -170,7 +170,13 @@ class IncidentOperatorEndpoint extends Endpoint {
       key,
       [name, id, version, ?body],
       (sql, now) async {
-        final writer = IncidentWriter(session, beforeQuery: sql.beforeQuery);
+        final writer = IncidentWriter(
+          session,
+          beforeQuery: sql.beforeQuery,
+          lockHangGuardForTest: session.serverpod.runMode == 'test'
+              ? runtime.incidentBudgetForTest
+              : null,
+        );
         final tx = sql.transaction;
         await writer.lockOperatorIncident(tx, id, probe: probe);
         switch (action) {
@@ -267,7 +273,13 @@ class IncidentOperatorEndpoint extends Endpoint {
       sql,
       now,
     ) async {
-      final writer = IncidentWriter(session, beforeQuery: sql.beforeQuery);
+      final writer = IncidentWriter(
+        session,
+        beforeQuery: sql.beforeQuery,
+        lockHangGuardForTest: session.serverpod.runMode == 'test'
+            ? runtime.incidentBudgetForTest
+            : null,
+      );
       final result = await writer.changeMembership(
         sql.transaction,
         action,
@@ -308,8 +320,10 @@ class IncidentOperatorEndpoint extends Endpoint {
               expired =
                   await file.exists() && await file.readAsString() == 'expire';
             },
-      elapsedForTest: gate == null
+      elapsedForTest: !test
           ? null
+          : gate == null
+          ? runtime.incidentElapsedForTest
           : () => expired ? const Duration(seconds: 10) : null,
     );
   }

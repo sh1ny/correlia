@@ -11,9 +11,11 @@ import 'incident_writer.dart';
 const _workLimit = Duration(seconds: 10);
 
 final class _Budget {
-  _Budget(this.limit, this.elapsedForTest);
+  _Budget(this.hangGuardForTest, this.elapsedForTest);
 
-  final Duration limit;
+  final Duration? hangGuardForTest;
+  Duration get limit => hangGuardForTest ?? _workLimit;
+  int get querySeconds => hangGuardForTest?.inSeconds ?? 10;
 
   final Duration? Function()? elapsedForTest;
   final Stopwatch _watch = Stopwatch()..start();
@@ -54,16 +56,17 @@ final class OperatorTransaction {
     if (remaining < 2) {
       throw IncidentOperatorException(code: 'operator_deadline');
     }
-    final idle = (remaining ~/ 2).clamp(1, 1000);
+    final fixtureMillis = _budget.hangGuardForTest?.inMilliseconds;
+    final idle = fixtureMillis ?? (remaining ~/ 2).clamp(1, 1000);
     // Fail on PostgreSQL first, before a writer's five-second driver timeout.
-    final statement = (remaining - idle).clamp(1, 4500);
-    final lock = (statement - 1).clamp(1, 4499);
+    final statement = fixtureMillis ?? (remaining - idle).clamp(1, 4500);
+    final lock = statement - 1 > 0 ? statement - 1 : 1;
     await session.db.unsafeSimpleExecute(
       "SET LOCAL statement_timeout='${statement}ms'; "
       "SET LOCAL lock_timeout='${lock}ms'; "
       "SET LOCAL idle_in_transaction_session_timeout='${idle}ms'",
       transaction: transaction,
-      timeoutInSeconds: 10,
+      timeoutInSeconds: _budget.querySeconds,
     );
     _check();
   }
@@ -78,7 +81,7 @@ final class OperatorTransaction {
       sql,
       parameters: QueryParameters.named(parameters),
       transaction: transaction,
-      timeoutInSeconds: 10,
+      timeoutInSeconds: _budget.querySeconds,
     );
     _check();
     return rows;
@@ -102,7 +105,7 @@ final class IncidentOperatorRepository {
   /// The elapsed monotonic time for the test request, or null to use real time.
   final Duration? Function()? elapsedForTest;
 
-  /// A generous hang guard for tests that park two actors at a barrier.
+  /// Replaces request and SQL limits for tests that release real lock waits.
   final Duration? limitForTest;
 
   /// Reserves [requestId] for [actor] and executes [apply] on a receipt miss.
@@ -114,7 +117,7 @@ final class IncidentOperatorRepository {
     apply, {
     bool publishes = false,
   }) async {
-    final budget = _Budget(limitForTest ?? _workLimit, elapsedForTest);
+    final budget = _Budget(limitForTest, elapsedForTest);
     final digest = Uint8List.fromList(
       sha256.convert(utf8.encode(jsonEncode(normalized))).bytes,
     );

@@ -46,6 +46,9 @@ final class OperatorRuntime extends Subsystem {
   /// Extends the hang guard for coordination between deterministic test actors.
   Duration? incidentBudgetForTest;
 
+  /// Supplies the elapsed request time for deterministic expiry tests.
+  Duration? Function()? incidentElapsedForTest;
+
   Map<String, String> _queueCredentials = const {};
   Map<String, String> _incidentCredentials = const {};
 

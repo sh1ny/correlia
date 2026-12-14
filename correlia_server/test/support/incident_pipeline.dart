@@ -78,15 +78,14 @@ final class IncidentPipeline {
     Fields? operations,
     Map<String, String> additionalSecrets = const {},
     Future<void> Function(Transaction)? beforeInventoryForTest,
+    Duration? publicationHangGuard,
   }) async {
     final result =
         await IngestConfigRepository(
           session,
           secretStore: testSecretStore,
           beforeInventoryForTest: beforeInventoryForTest,
-          writeTimeoutInSecondsForTest: beforeInventoryForTest == null
-              ? null
-              : const Duration(minutes: 2).inSeconds,
+          activeLockHangGuardForTest: publicationHangGuard,
         ).publishConfig(
           {
             'format_version': 2,

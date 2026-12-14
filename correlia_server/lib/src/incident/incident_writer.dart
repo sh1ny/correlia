@@ -202,6 +202,7 @@ final class IncidentWriter {
     required this.beforeQuery,
     this.onWait,
     this.acquire,
+    this.lockHangGuardForTest,
   });
 
   /// Probes ordered incident locks under the caller's processing deadline.
@@ -209,6 +210,9 @@ final class IncidentWriter {
     Future<List<Map<String, Object?>>> Function(bool),
   )?
   acquire;
+
+  /// Replaces the short database and driver lock-wait limits in fixtures.
+  final Duration? lockHangGuardForTest;
 
   /// Reports only waits for contended locks that were eventually acquired.
   final void Function(Duration)? onWait;
@@ -264,13 +268,21 @@ final class IncidentWriter {
     Transaction tx,
     String sql, [
     Map<String, Object?> parameters = const {},
+    bool groupLock = false,
   ]) async {
     await beforeQuery();
+    if (lockHangGuardForTest case final guard? when groupLock) {
+      final ms = guard.inMilliseconds;
+      await session.db.unsafeSimpleExecute(
+        "SET LOCAL statement_timeout='${ms}ms'; SET LOCAL lock_timeout='${ms}ms'",
+        transaction: tx,
+      );
+    }
     final result = await session.db.unsafeQuery(
       sql,
       parameters: QueryParameters.named(parameters),
       transaction: tx,
-      timeoutInSeconds: 5,
+      timeoutInSeconds: lockHangGuardForTest?.inSeconds ?? 5,
     );
     return [
       for (final row in result) row.toColumnMap(),
@@ -365,6 +377,7 @@ final class IncidentWriter {
         tx,
         'SELECT correlia_lock_groups(@namespace, CAST(@buckets AS int[])) AS waited',
         {'namespace': 0x434f5252, 'buckets': buckets.sublist(start, end)},
+        true,
       );
       final waited = rows.single['waited'] as int;
       if (waited > 0) onWait?.call(Duration(microseconds: waited));

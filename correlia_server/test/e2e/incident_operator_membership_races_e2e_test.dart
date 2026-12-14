@@ -6,7 +6,7 @@ import 'dart:async';
 
 import 'package:correlia_server/src/incident/incident_writer.dart';
 import 'package:correlia_server/src/pipeline/pipeline.dart';
-import 'package:serverpod/serverpod.dart' show QueryParameters, Transaction;
+import 'package:serverpod/serverpod.dart' show Transaction;
 import 'package:test/test.dart';
 
 import '../support/incident_fixture.dart';
@@ -58,18 +58,6 @@ Future<int> _pid(OperatorPipeline f, Transaction tx) async =>
           transaction: tx,
         )).single[0]
         as int;
-
-Future<void> _blocking(OperatorPipeline f, int waiter, int holder) async {
-  final elapsed = Stopwatch()..start();
-  while (elapsed.elapsed < _hang) {
-    final rows = await f.session.db.unsafeQuery(
-      'SELECT @holder=ANY(pg_blocking_pids(@waiter))',
-      parameters: QueryParameters.named({'holder': holder, 'waiter': waiter}),
-    );
-    if (rows.single[0] == true) return;
-  }
-  fail('PostgreSQL did not report the expected live lock edge');
-}
 
 Future<Set<(String, int)>> _active(OperatorPipeline f, int alert) async => {
   for (final row in await f.p.rows(
@@ -167,6 +155,7 @@ void main() {
           clock: f.p.clock,
           elapsedForTest: () => Duration.zero,
           retryDelay: (_) => Duration.zero,
+          groupLockHangGuardForTest: _hang,
           afterDiscoveryForTest: (tx) async {
             if (!waiter.isCompleted) waiter.complete(await _pid(f, tx));
           },
@@ -174,7 +163,14 @@ void main() {
         await f.instant(2);
         await f.p.seed([problem('a', 2)], at: 2, owner: worker);
         final join = gate.run(worker.processOne);
-        await _blocking(f, await waiter.future.timeout(_hang), holding);
+        await f
+            .waitForLock(
+              holder: holding,
+              waiter: await waiter.future.timeout(_hang),
+              statement: 'correlia_lock_groups',
+              operation: join,
+            )
+            .timeout(_hang);
         await gate.join();
         final destination = int.parse((await move).relatedIncidentId!);
         expect(await join, isTrue);
@@ -278,6 +274,7 @@ void main() {
           clock: f.p.clock,
           elapsedForTest: () => Duration.zero,
           retryDelay: (_) => Duration.zero,
+          groupLockHangGuardForTest: _hang,
           afterDiscoveryForTest: (tx) async {
             if (!waiting.isCompleted) waiting.complete(await _pid(f, tx));
           },
@@ -285,7 +282,14 @@ void main() {
         await f.instant(2);
         await f.p.seed([problem('new', 2)], at: 2, owner: worker);
         final joined = gate.run(worker.processOne);
-        await _blocking(f, await waiting.future.timeout(_hang), holding);
+        await f
+            .waitForLock(
+              holder: holding,
+              waiter: await waiting.future.timeout(_hang),
+              statement: 'correlia_lock_groups',
+              operation: joined,
+            )
+            .timeout(_hang);
         await gate.join();
         await close;
         expect(await joined, isTrue);
@@ -322,12 +326,13 @@ void main() {
 
   test('A wide batch holds operator locks', () async {
     final (f, source, target, _) = await _fixture();
-    f.runtime.incidentBudgetForTest = null;
+    var elapsed = Duration.zero;
+    f.runtime.incidentElapsedForTest = () => elapsed;
     await f.p.publish([
       incidentRule('r'),
       for (var n = 1; n < 32; n++) incidentRule('wide-$n', keys: ['alertname']),
     ]);
-    final locked = Completer<void>();
+    final locked = Completer<int>();
     final gate = ContentionGate();
     final worker = PipelineRepository(
       f.session,
@@ -341,7 +346,7 @@ void main() {
                 )).single[0]
                 as int;
         expect(count, 1024);
-        locked.complete();
+        locked.complete(await _pid(f, tx));
         await gate.future;
       },
     );
@@ -352,24 +357,28 @@ void main() {
       owner: worker,
     );
     final batch = gate.run(worker.processOne);
-    await locked.future.timeout(_hang);
+    final holder = await locked.future.timeout(_hang);
     final args = await _move(f, 'merge', source, target, 0);
-    await expectLater(
-      f.action('merge', args),
-      throwsA(
-        isA<Object>().having(
-          (e) => e.toString(),
-          'refusal',
-          anyOf(contains('operator_busy'), contains('operator_deadline')),
-        ),
-      ),
-    );
+    final refused = gate.run(() => f.action('merge', args));
+    final waiter = await f
+        .waitForLock(
+          holder: holder,
+          statement: 'correlia_lock_groups',
+          operation: refused,
+        )
+        .timeout(_hang);
+    final refusal = expectLater(refused, operatorRefuses('operator_deadline'));
+    elapsed = f.runtime.incidentBudgetForTest!;
+    // Deliver the backend timeout signal only after observing the actual wait.
+    expect(await f.p.scalar('SELECT pg_cancel_backend($waiter)'), isTrue);
+    await refusal;
     expect(
       await f.p.scalar('SELECT count(*) FROM incident_operator_requests'),
       0,
     );
     await gate.join();
     expect(await batch, isTrue);
+    elapsed = Duration.zero;
     final retry = await _move(f, 'merge', source, target, 0);
     await f.action('merge', retry);
     await _effects(f, {'merged_out', 'merged_in', 'threshold_crossed'});

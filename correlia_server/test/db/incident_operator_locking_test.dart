@@ -133,6 +133,7 @@ void main() {
                   final writer = IncidentWriter(
                     opSession,
                     beforeQuery: () async {},
+                    lockHangGuardForTest: const Duration(minutes: 2),
                   );
                   return writer.changeMembership(
                     tx,

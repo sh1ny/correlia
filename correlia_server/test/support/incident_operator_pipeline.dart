@@ -71,6 +71,37 @@ final class OperatorPipeline {
     return OperatorPipeline._(client, p, runtime, p.now);
   }
 
+  /// Returns the backend of an observed lock wait on the fixture database.
+  Future<int> waitForLock({
+    required int holder,
+    int? waiter,
+    required String statement,
+    required Future<Object?> operation,
+  }) async {
+    var returned = false;
+    operation
+        .then<void>(
+          (_) => returned = true,
+          onError: (Object _) => returned = true,
+        )
+        .ignore();
+    while (!returned) {
+      final rows = await session.db.unsafeQuery(
+        '''SELECT pid FROM pg_stat_activity WHERE datname=current_database()
+          AND (@waiter::int IS NULL OR pid=@waiter)
+          AND position(@statement in query)>0 AND wait_event_type='Lock'
+          AND @holder=ANY(pg_blocking_pids(pid))''',
+        parameters: QueryParameters.named({
+          'holder': holder,
+          'waiter': waiter,
+          'statement': statement,
+        }),
+      );
+      if (rows.isNotEmpty) return rows.single[0] as int;
+    }
+    fail('The request ended before PostgreSQL reported a wait at $statement');
+  }
+
   /// Advances the same UTC clock used for raw, event, action and retention time.
   Future<void> instant(int seconds) async {
     p.now = origin.add(Duration(seconds: seconds));

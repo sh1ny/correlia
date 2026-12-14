@@ -27,8 +27,7 @@ import '../support/incident_operator_pipeline.dart';
 import '../support/incident_pipeline.dart';
 import '../support/jetstream_inspector.dart';
 import '../support/output_process.dart' show outputId, secondOutputId;
-import '../support/postgres_lock_witness.dart'
-    show ContentionGate, LockActor, PostgresLockWitness, pooledLockActor;
+import '../support/postgres_lock_witness.dart' show ContentionGate;
 import '../support/secret_fixture.dart';
 import '../support/storage_budget.dart';
 
@@ -726,17 +725,17 @@ void main() {
         [incidentRule('r')],
         subscribers: [secondOutputId],
         outputs: [_web(outputId), _web(secondOutputId)],
+        publicationHangGuard: const Duration(minutes: 2),
       ),
     );
     try {
-      final waiting = Stopwatch()..start();
-      while (true) {
-        final waitingForHolder = await f.p.scalar('''SELECT EXISTS (
-          SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
-            AND $holder=ANY(pg_blocking_pids(pid)))''');
-        if (waitingForHolder == true) break;
-        expect(waiting.elapsed, lessThan(const Duration(seconds: 60)));
-      }
+      await f
+          .waitForLock(
+            holder: holder,
+            statement: 'FOR UPDATE OF a',
+            operation: publication,
+          )
+          .timeout(const Duration(minutes: 2));
     } finally {
       await gate.join();
     }
@@ -770,11 +769,8 @@ void main() {
             )
             as int;
     await f.instant(2);
-    final witness = await PostgresLockWitness.start(f.session);
-    addTearDown(witness.close);
     final gate = ContentionGate();
-    final published = Completer<LockActor>(),
-        attempting = Completer<LockActor>();
+    final published = Completer<int>();
     final publication = gate.run(
       () => f.p.publish(
         [incidentRule('r')],
@@ -785,8 +781,13 @@ void main() {
             secondOutputId: {'max_rows': used + 2},
           },
         },
+        publicationHangGuard: const Duration(minutes: 2),
         beforeInventoryForTest: (tx) async {
-          published.complete(await pooledLockActor(f.session, tx));
+          final rows = await f.session.db.unsafeQuery(
+            'SELECT pg_backend_pid()',
+            transaction: tx,
+          );
+          published.complete(rows.single[0] as int);
           await gate.future;
         },
       ),
@@ -794,23 +795,13 @@ void main() {
     final publisher = await published.future.timeout(
       const Duration(minutes: 2),
     );
-    f.runtime.incidentPhaseForTest = (phase, tx) async {
-      if (phase != IncidentOperatorPhase.groupLocked) return;
-      final actor = await pooledLockActor(f.session, tx);
-      await f.session.db.unsafeSimpleExecute(
-        "SET LOCAL log_lock_waits=on; SET LOCAL deadlock_timeout='1ms'",
-        transaction: tx,
-      );
-      attempting.complete(actor);
-    };
     final move = gate.run(() => f.action('merge', args));
     try {
-      await witness
-          .blockedBy(
-            await attempting.future.timeout(const Duration(minutes: 2)),
-            publisher,
-            move,
-            statement: 'FROM ingest_active_config',
+      await f
+          .waitForLock(
+            holder: publisher,
+            statement: 'WHERE singleton=1 FOR SHARE',
+            operation: move,
           )
           .timeout(const Duration(minutes: 2));
     } finally {

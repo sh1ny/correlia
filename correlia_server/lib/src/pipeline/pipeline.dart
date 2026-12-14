@@ -360,6 +360,7 @@ final class PipelineRepository {
     this.afterClaim,
     this.afterKeyReservationForTest,
     this.afterGroupLocksForTest,
+    this.groupLockHangGuardForTest,
     this.afterDiscoveryForTest,
     this.afterKeyProbeForTest,
     this.measuredGroupWaitForTest,
@@ -411,6 +412,9 @@ final class PipelineRepository {
 
   /// Test barrier after the ordered group locks and before the first alert lock.
   final Future<void> Function(Transaction)? afterGroupLocksForTest;
+
+  /// Gives a fixture time to observe and release a held group lock.
+  final Duration? groupLockHangGuardForTest;
 
   /// Lets an independent transaction change memberships before locking.
   final Future<void> Function(Transaction)? afterDiscoveryForTest;
@@ -1238,6 +1242,9 @@ ON CONFLICT (observed_at,event_id,disposition) DO NOTHING RETURNING event_id''',
             onWait: (d) =>
                 deadline.addWait(measuredGroupWaitForTest?.call(d) ?? d),
             acquire: (operation) => _probe(tx, deadline, operation),
+            lockHangGuardForTest: session.serverpod.runMode == 'test'
+                ? groupLockHangGuardForTest
+                : null,
           );
           if (!overBound && selection.failure == null) {
             final groups = await writer.groupsFor(
