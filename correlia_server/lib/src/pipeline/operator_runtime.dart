@@ -5,6 +5,7 @@ import 'package:crypto/crypto.dart';
 import 'package:serverpod/serverpod.dart';
 
 import '../generated/protocol.dart';
+import '../incident/incident_writer.dart' show IncidentOperatorProbe;
 import '../ingest/admission.dart' show constantTimeDigestEquals;
 import '../ingest/bootstrap.dart' show readBootstrapFile;
 import '../runtime/process_options.dart';
@@ -38,6 +39,12 @@ final class OperatorRuntime extends Subsystem {
 
   /// A one-shot barrier at the transaction's last write, only set in tests.
   String? afterIncidentWriteGateForTest;
+
+  /// A test probe at a lock-plan boundary, not configured by runtime startup.
+  IncidentOperatorProbe? incidentPhaseForTest;
+
+  /// Extends the hang guard for coordination between deterministic test actors.
+  Duration? incidentBudgetForTest;
 
   Map<String, String> _queueCredentials = const {};
   Map<String, String> _incidentCredentials = const {};

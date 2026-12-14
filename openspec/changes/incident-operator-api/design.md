@@ -17,6 +17,8 @@ TIER: FULL
 
 Scope and owner choices are in `proposal.md`. Review real operator requests, their races with automatic correlation, and the specs and documentation that define them. In-process callers follow the documented order; extra guards against hypothetical misuse are notes, not blockers.
 
+The following code references describe the baseline at `2e32fe2`, before this change.
+
 - Acknowledge, unacknowledge and close already update one incident through the writer. Non-close operations reject a closed incident; close returns `alreadyClosed` before checking the version. The writer rejects a second incident but currently allows a second call on the same one (`correlia_server/lib/src/incident/incident_writer.dart:231-253`, `:423-528`).
 - PostgreSQL enforces one active membership per alert and rule and one admitting open incident per group. Existing link uniqueness is directional (`correlia_server/schema/0023_incidents.sql:57-63`, `:86-87`, `:98-106`). The automatic writer reads prior membership by join sequence and the newest group incident by ID, and clears old active rows before writing replacements (`correlia_server/lib/src/incident/incident_store.dart:127-132`, `:178-186`, `:286-303`).
 - Automatic processing discovers full group keys, locks buckets, then calls the alert service and incident `prepare` (`correlia_server/lib/src/pipeline/pipeline.dart:1237-1301`). The group helper loops in bucket order, the alert helper locks by fingerprint with `COLLATE "C"`, and the incident reader locks rows in ID order using `FOR NO KEY UPDATE` (`correlia_server/schema/0024_incident_pipeline.sql:56-112`, `correlia_server/lib/src/incident/incident_store.dart:212-223`).

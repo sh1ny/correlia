@@ -31,6 +31,7 @@ final class PodFixture {
     final logs = <String>[];
     final pod = Serverpod(
       const ['--mode', 'test', '--apply-migrations'],
+      authenticationHandler: (_, _) async => null,
       configOverride: (config) => switch (config.database) {
         final PostgresDatabaseConfig db => config.copyWith(
           database: db.withName(databaseName),

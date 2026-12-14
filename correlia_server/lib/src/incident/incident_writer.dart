@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:serverpod/serverpod.dart';
 
@@ -6,13 +7,16 @@ import '../correlation/correlation_document.dart';
 import '../correlation/correlation_policy.dart';
 import '../correlation/group_key.dart';
 import '../event/canonical_event.dart';
+import '../event/cloud_event.dart';
 import '../event/event_timestamp.dart';
 import '../matcher/matcher_regex.dart';
+import '../state/ordering_key.dart';
 import '../state/write_pages.dart';
 import 'incident_decider.dart';
 import 'lock_key.dart';
 
 part 'incident_batch.dart';
+part 'incident_operator_writer.dart';
 part 'incident_store.dart';
 
 /// A correlation group address: (tenant, rule ID, group digest).
@@ -464,6 +468,7 @@ acknowledged_at = @now''',
     required int expectedVersion,
     required OperatorActor actor,
     required DateTime now,
+    void Function(OperatorIncidentEffect)? onEffect,
   }) => _operate(
     tx,
     incidentId,
@@ -471,6 +476,7 @@ acknowledged_at = @now''',
     actor,
     now,
     kind: 'closed',
+    onEffect: onEffect,
     update: '''status = 'closed', admission_open = false,
 admission_end = COALESCE(admission_end, 'close'), closed_at = @now,
 closed_by = @actor''',
@@ -503,6 +509,7 @@ closed_by = @actor''',
     required String kind,
     String? update,
     String? note,
+    void Function(OperatorIncidentEffect)? onEffect,
   }) async {
     if (actor.reference.isEmpty) {
       throw const IncidentWriteError('actor_required');
@@ -530,7 +537,8 @@ closed_by = @actor''',
     final updated = await _query(
       tx,
       '''UPDATE incidents SET ${update == null ? '' : '$update, '}
-version = version + 1, updated_at = @now WHERE id = @id RETURNING version''',
+version = version + 1, updated_at = @now WHERE id = @id
+RETURNING ${onEffect == null ? 'version' : '*'}''',
       {
         'id': incidentId,
         'now': now,
@@ -552,14 +560,22 @@ VALUES (@id,@version,@actor,@now,@body)''',
         },
       );
     }
-    await _entry(
+    final entry = await _operatorEntry(
       tx,
       incidentId,
       version,
       kind,
       now,
-      actor: actor,
+      actor,
     );
+    if (onEffect != null) {
+      final state = IncidentProjection._(
+        _loadIncident(updated.single),
+        kind,
+        now,
+      );
+      onEffect(OperatorIncidentEffect(entry, state));
+    }
     return OperatorOutcome.applied;
   }
 
@@ -599,32 +615,31 @@ VALUES (@id,@version,@actor,@now,@body)''',
     );
   }
 
-  Future<void> _entry(
+  Future<int> _operatorEntry(
     Transaction tx,
     int incidentId,
     int version,
     String kind,
-    DateTime now, {
-    AlertChange? change,
-    OperatorActor? actor,
-  }) => _query(
-    tx,
-    '''INSERT INTO activity (occurred_at, entity_kind, entity_id,
-entity_version, change_kind, actor_kind, actor_ref, cause_event_id,
-cause_raw_id)
-VALUES (@now, 'incident', @id, @version, @kind, @actor_kind, @actor,
-CAST(@event AS uuid), CAST(@raw AS uuid))''',
-    {
-      'now': now,
-      'id': incidentId,
-      'version': version,
-      'kind': kind,
-      'actor_kind': actor == null ? 'pipeline' : 'operator',
-      'actor': actor?.reference,
-      'event': change?.event.eventId,
-      'raw': change?.rawId,
-    },
-  );
+    DateTime now,
+    OperatorActor actor, {
+    int? related,
+  }) async =>
+      (await _query(
+            tx,
+            '''INSERT INTO activity (occurred_at,entity_kind,entity_id,entity_version,
+change_kind,actor_kind,actor_ref,related_incident_id)
+VALUES (@now,'incident',@id,@version,@kind,'operator',@actor,@related)
+RETURNING id''',
+            {
+              'now': now,
+              'id': incidentId,
+              'version': version,
+              'kind': kind,
+              'actor': actor.reference,
+              'related': related,
+            },
+          )).single['id']
+          as int;
 }
 
 /// [text] as stored for display: PostgreSQL text and `jsonb` cannot hold

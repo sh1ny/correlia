@@ -30,6 +30,7 @@ import '../matcher/matcher_document.dart';
 import '../matcher/matcher_evaluation.dart';
 import '../matcher/matcher_regex_worker.dart';
 import '../matcher/query_client.dart';
+import '../output/incident_snapshot.dart';
 import '../output/queue_intents.dart';
 import '../runtime/process_options.dart';
 import '../runtime/subsystem.dart';
@@ -50,9 +51,6 @@ const pipelineRowDeadline = Duration(seconds: 10);
 /// The bound covers final payloads, including matcher-added routes,
 /// diagnostics, replacements of staged quarantine payloads and incident copies.
 const pipelineFanoutLimit = 16 * 1024 * 1024;
-
-/// The maximum source clock lead used by alert-state ordering.
-const skewAllowance = Duration(minutes: 5);
 
 /// Evidence older than this relative to receipt is not applied.
 const evidenceLatenessHorizon = Duration(days: 7);
@@ -1218,12 +1216,15 @@ ON CONFLICT (observed_at,event_id,disposition) DO NOTHING RETURNING event_id''',
             final destinations = addedRoutes.isEmpty
                 ? outputs
                 : [...outputs, for (final id in addedRoutes) registry[id]!];
+            final origin = CanonicalIntentOrigin(
+              observed,
+              event.eventId,
+              disposition,
+            );
             for (final output in destinations) {
               intents.add((
-                observed: observed,
-                event: event.eventId,
+                origin: origin,
                 messageId: null,
-                disposition: disposition,
                 destination: output,
                 payload: payload,
               ));

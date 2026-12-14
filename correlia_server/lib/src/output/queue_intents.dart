@@ -25,12 +25,29 @@ final class QueueDestination {
   final String? commitment;
 }
 
+/// A durable queue origin, either a sender observation or an operator effect.
+sealed class IntentOrigin {
+  const IntentOrigin();
+}
+
+final class CanonicalIntentOrigin extends IntentOrigin {
+  const CanonicalIntentOrigin(this.observed, this.event, this.disposition);
+
+  final DateTime observed;
+  final String event;
+  final String disposition;
+}
+
+final class OperatorIntentOrigin extends IntentOrigin {
+  const OperatorIntentOrigin(this.activityId);
+
+  final int activityId;
+}
+
 /// One staged intent. Its immutable payload can be shared across destinations.
 typedef QueueIntent = ({
-  DateTime observed,
-  String event,
+  IntentOrigin origin,
   String? messageId,
-  String disposition,
   QueueDestination destination,
   Uint8List payload,
 });
@@ -123,21 +140,47 @@ Future<void> insertQueueIntents(
   await session.db.unsafeExecute(
     '''INSERT INTO outbox
     (created_at,delivery_id,event_observed_at,event_id,event_disposition,message_id,output_id,
-     config_snapshot_id,output_kind,definition_digest,target_url,signing_key_ref,signing_key_commitment,payload)
+     config_snapshot_id,output_kind,definition_digest,target_url,signing_key_ref,signing_key_commitment,payload,
+     operator_activity_id)
     SELECT @created,gen_random_uuid(),i.observed,i.event,i.disposition,i.message,i.destination,
-           @pin,d.kind,d.digest,d.url,d.ref,d.commitment,i.payload
+           @pin,d.kind,d.digest,d.url,d.ref,d.commitment,i.payload,i.activity
     FROM unnest(@observed:_timestamptz,@events:_uuid,@dispositions:_text,@messages:_uuid,
-                @outputs:_uuid,@payloads:_bytea) WITH ORDINALITY
-      AS i(observed,event,disposition,message,destination,payload,position)
+                @outputs:_uuid,@payloads:_bytea,@activities:_int8) WITH ORDINALITY
+      AS i(observed,event,disposition,message,destination,payload,activity,position)
     JOIN json_to_recordset(@definitions::json)
       AS d(id uuid,kind text,digest text,url text,ref text,commitment text)
       ON i.destination=d.id ORDER BY i.position''',
     parameters: QueryParameters.named({
       'created': created,
       'pin': pin,
-      'observed': [for (final i in intents) i.observed],
-      'events': [for (final i in intents) i.event],
-      'dispositions': [for (final i in intents) i.disposition],
+      'observed': [
+        for (final i in intents)
+          switch (i.origin) {
+            CanonicalIntentOrigin(:final observed) => observed,
+            OperatorIntentOrigin() => null,
+          },
+      ],
+      'events': [
+        for (final i in intents)
+          switch (i.origin) {
+            CanonicalIntentOrigin(:final event) => event,
+            OperatorIntentOrigin() => null,
+          },
+      ],
+      'dispositions': [
+        for (final i in intents)
+          switch (i.origin) {
+            CanonicalIntentOrigin(:final disposition) => disposition,
+            OperatorIntentOrigin() => null,
+          },
+      ],
+      'activities': [
+        for (final i in intents)
+          switch (i.origin) {
+            OperatorIntentOrigin(:final activityId) => activityId,
+            CanonicalIntentOrigin() => null,
+          },
+      ],
       'messages': [for (final i in intents) i.messageId],
       'outputs': [for (final i in intents) i.destination.id],
       'payloads': [for (final i in intents) i.payload],

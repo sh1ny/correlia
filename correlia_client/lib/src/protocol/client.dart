@@ -196,6 +196,76 @@ class EndpointIncidentOperator extends _isc.EndpointRef {
     },
   );
 
+  /// Closes the incident without detaching still-firing members.
+  _ida.Future<_ilk6s4j5.IncidentActionResult> close({
+    required String incidentId,
+    required String expectedVersion,
+    required String requestId,
+  }) => caller.callServerEndpoint<_ilk6s4j5.IncidentActionResult>(
+    'incidentOperator',
+    'close',
+    {
+      'incidentId': incidentId,
+      'expectedVersion': expectedVersion,
+      'requestId': requestId,
+    },
+  );
+
+  /// Moves all firing members to a distinct open incident of the same rule.
+  _ida.Future<_ilk6s4j5.IncidentActionResult> merge({
+    required String incidentId,
+    required String expectedVersion,
+    required String targetIncidentId,
+    required String targetExpectedVersion,
+    required String requestId,
+  }) => caller.callServerEndpoint<_ilk6s4j5.IncidentActionResult>(
+    'incidentOperator',
+    'merge',
+    {
+      'incidentId': incidentId,
+      'expectedVersion': expectedVersion,
+      'targetIncidentId': targetIncidentId,
+      'targetExpectedVersion': targetExpectedVersion,
+      'requestId': requestId,
+    },
+  );
+
+  /// Moves one firing member into a new non-admitting incident.
+  _ida.Future<_ilk6s4j5.IncidentActionResult> split({
+    required String incidentId,
+    required String expectedVersion,
+    required String alertId,
+    required String requestId,
+  }) => caller.callServerEndpoint<_ilk6s4j5.IncidentActionResult>(
+    'incidentOperator',
+    'split',
+    {
+      'incidentId': incidentId,
+      'expectedVersion': expectedVersion,
+      'alertId': alertId,
+      'requestId': requestId,
+    },
+  );
+
+  /// Links two distinct incidents without changing membership or lifecycle.
+  _ida.Future<_ilk6s4j5.IncidentActionResult> link({
+    required String incidentId,
+    required String expectedVersion,
+    required String relatedIncidentId,
+    required String relatedExpectedVersion,
+    required String requestId,
+  }) => caller.callServerEndpoint<_ilk6s4j5.IncidentActionResult>(
+    'incidentOperator',
+    'link',
+    {
+      'incidentId': incidentId,
+      'expectedVersion': expectedVersion,
+      'relatedIncidentId': relatedIncidentId,
+      'relatedExpectedVersion': relatedExpectedVersion,
+      'requestId': requestId,
+    },
+  );
+
   /// Appends private text and returns its version, never its body.
   _ida.Future<_ilk6s4j5.IncidentActionResult> addNote({
     required String incidentId,

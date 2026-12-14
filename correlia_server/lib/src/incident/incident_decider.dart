@@ -24,7 +24,10 @@ enum AdmissionEnd {
   cap('cap'),
 
   /// An operator closed the incident.
-  close('close');
+  close('close'),
+
+  /// An operator split created this incident without ordinary admission.
+  split('split');
 
   const AdmissionEnd(this.wire);
 

@@ -1122,76 +1122,79 @@ created_at) VALUES (@a, @b, 'resolved', now())''',
         expect(await h.activeIn('y'), isEmpty);
       });
 
-      test('an_operator_transaction_acts_on_one_incident', () async {
-        await h.fire('x', t: 0);
-        await h.fire('y', t: 1, labels: const {'grp': 'g2'});
-        final [low, high] = await h.incidentIds();
-        final versions = [
-          for (final id in [low, high]) (await h.incident(id))['version'],
-        ];
-        final activity = await count('activity');
-        final z = await h.firing('z', t: 2);
-        Future<OperatorOutcome> act(
-          IncidentWriter writer,
-          Transaction tx,
-          int id,
-        ) => writer.acknowledge(
-          tx,
-          id,
-          expectedVersion: versions[id == low ? 0 : 1] as int,
-          actor: const OperatorActor('operator-a'),
-          now: h.now,
-        );
-        final counter = StatementCounter();
-        Future<void> run(
-          Future<void> Function(IncidentWriter writer, Transaction tx) body,
-        ) => h.session.db.transaction((tx) async {
-          final writer = IncidentWriter(h.session, beforeQuery: counter.hook);
-          await writer.lockGroups(tx, {
-            await writer.groupOf(tx, low),
-            await writer.groupOf(tx, high),
+      test(
+        'operator_calls_cannot_share_a_transaction_with_other_actions',
+        () async {
+          await h.fire('x', t: 0);
+          await h.fire('y', t: 1, labels: const {'grp': 'g2'});
+          final [low, high] = await h.incidentIds();
+          final versions = [
+            for (final id in [low, high]) (await h.incident(id))['version'],
+          ];
+          final activity = await count('activity');
+          final z = await h.firing('z', t: 2);
+          Future<OperatorOutcome> act(
+            IncidentWriter writer,
+            Transaction tx,
+            int id,
+          ) => writer.acknowledge(
+            tx,
+            id,
+            expectedVersion: versions[id == low ? 0 : 1] as int,
+            actor: const OperatorActor('operator-a'),
+            now: h.now,
+          );
+          final counter = StatementCounter();
+          Future<void> run(
+            Future<void> Function(IncidentWriter writer, Transaction tx) body,
+          ) => h.session.db.transaction((tx) async {
+            final writer = IncidentWriter(h.session, beforeQuery: counter.hook);
+            await writer.lockGroups(tx, {
+              await writer.groupOf(tx, low),
+              await writer.groupOf(tx, high),
+            });
+            await body(writer, tx);
           });
-          await body(writer, tx);
-        });
-        // Each refused call fails before its first statement.
-        await expectLater(
-          run((writer, tx) async {
-            await act(writer, tx, high);
-            await counter.during(() => act(writer, tx, low));
-          }),
-          _refused('operator_scope'),
-        );
-        expect(counter.last, 0);
-        await expectLater(
-          run((writer, tx) async {
-            await writer.prepare(tx, [z]);
-            await counter.during(() => act(writer, tx, low));
-          }),
-          _refused('operator_scope'),
-        );
-        expect(counter.last, 0);
-        await expectLater(
-          run((writer, tx) async {
-            await act(writer, tx, low);
-            await counter.during(() => writer.prepare(tx, [z]));
-          }),
-          _refused('operator_scope'),
-        );
-        expect(counter.last, 0);
-        await expectLater(
-          run((writer, tx) async {
-            await act(writer, tx, low);
-            await counter.during(() => writer.apply(tx, z, now: h.now));
-          }),
-          _refused('operator_scope'),
-        );
-        expect(counter.last, 0);
-        expect([
-          for (final id in [low, high]) (await h.incident(id))['version'],
-        ], versions);
-        expect(await count('activity'), activity);
-        expect(await h.activeIn('z'), isEmpty);
-      });
+          // Each refused call fails before its first statement.
+          await expectLater(
+            run((writer, tx) async {
+              await act(writer, tx, high);
+              await counter.during(() => act(writer, tx, low));
+            }),
+            _refused('operator_scope'),
+          );
+          expect(counter.last, 0);
+          await expectLater(
+            run((writer, tx) async {
+              await writer.prepare(tx, [z]);
+              await counter.during(() => act(writer, tx, low));
+            }),
+            _refused('operator_scope'),
+          );
+          expect(counter.last, 0);
+          await expectLater(
+            run((writer, tx) async {
+              await act(writer, tx, low);
+              await counter.during(() => writer.prepare(tx, [z]));
+            }),
+            _refused('operator_scope'),
+          );
+          expect(counter.last, 0);
+          await expectLater(
+            run((writer, tx) async {
+              await act(writer, tx, low);
+              await counter.during(() => writer.apply(tx, z, now: h.now));
+            }),
+            _refused('operator_scope'),
+          );
+          expect(counter.last, 0);
+          expect([
+            for (final id in [low, high]) (await h.incident(id))['version'],
+          ], versions);
+          expect(await count('activity'), activity);
+          expect(await h.activeIn('z'), isEmpty);
+        },
+      );
 
       test('inputs_changed_after_prepare_apply_as_planned', () async {
         await h.fire('x', t: 0);

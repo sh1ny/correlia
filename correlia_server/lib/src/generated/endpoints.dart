@@ -323,6 +323,169 @@ class Endpoints extends _is.EndpointDispatch {
                         requestId: params['requestId'],
                       ),
         ),
+        'close': _is.MethodConnector(
+          name: 'close',
+          params: {
+            'incidentId': _is.ParameterDescription(
+              name: 'incidentId',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'expectedVersion': _is.ParameterDescription(
+              name: 'expectedVersion',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'requestId': _is.ParameterDescription(
+              name: 'requestId',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['incidentOperator']
+                          as _iau5guqt.IncidentOperatorEndpoint)
+                      .close(
+                        session,
+                        incidentId: params['incidentId'],
+                        expectedVersion: params['expectedVersion'],
+                        requestId: params['requestId'],
+                      ),
+        ),
+        'merge': _is.MethodConnector(
+          name: 'merge',
+          params: {
+            'incidentId': _is.ParameterDescription(
+              name: 'incidentId',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'expectedVersion': _is.ParameterDescription(
+              name: 'expectedVersion',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'targetIncidentId': _is.ParameterDescription(
+              name: 'targetIncidentId',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'targetExpectedVersion': _is.ParameterDescription(
+              name: 'targetExpectedVersion',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'requestId': _is.ParameterDescription(
+              name: 'requestId',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['incidentOperator']
+                          as _iau5guqt.IncidentOperatorEndpoint)
+                      .merge(
+                        session,
+                        incidentId: params['incidentId'],
+                        expectedVersion: params['expectedVersion'],
+                        targetIncidentId: params['targetIncidentId'],
+                        targetExpectedVersion: params['targetExpectedVersion'],
+                        requestId: params['requestId'],
+                      ),
+        ),
+        'split': _is.MethodConnector(
+          name: 'split',
+          params: {
+            'incidentId': _is.ParameterDescription(
+              name: 'incidentId',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'expectedVersion': _is.ParameterDescription(
+              name: 'expectedVersion',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'alertId': _is.ParameterDescription(
+              name: 'alertId',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'requestId': _is.ParameterDescription(
+              name: 'requestId',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['incidentOperator']
+                          as _iau5guqt.IncidentOperatorEndpoint)
+                      .split(
+                        session,
+                        incidentId: params['incidentId'],
+                        expectedVersion: params['expectedVersion'],
+                        alertId: params['alertId'],
+                        requestId: params['requestId'],
+                      ),
+        ),
+        'link': _is.MethodConnector(
+          name: 'link',
+          params: {
+            'incidentId': _is.ParameterDescription(
+              name: 'incidentId',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'expectedVersion': _is.ParameterDescription(
+              name: 'expectedVersion',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'relatedIncidentId': _is.ParameterDescription(
+              name: 'relatedIncidentId',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'relatedExpectedVersion': _is.ParameterDescription(
+              name: 'relatedExpectedVersion',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'requestId': _is.ParameterDescription(
+              name: 'requestId',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['incidentOperator']
+                          as _iau5guqt.IncidentOperatorEndpoint)
+                      .link(
+                        session,
+                        incidentId: params['incidentId'],
+                        expectedVersion: params['expectedVersion'],
+                        relatedIncidentId: params['relatedIncidentId'],
+                        relatedExpectedVersion:
+                            params['relatedExpectedVersion'],
+                        requestId: params['requestId'],
+                      ),
+        ),
         'addNote': _is.MethodConnector(
           name: 'addNote',
           params: {

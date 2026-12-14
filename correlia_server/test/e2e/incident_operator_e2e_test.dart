@@ -227,6 +227,14 @@ void main() {
           'invalid_input',
         );
       }
+      await _refused(
+        operatorRpc(child, 'link', {
+          ...actionArgs(id, 1, 1),
+          'relatedIncidentId': '$id',
+          'relatedExpectedVersion': '1',
+        }, token: alphaToken),
+        'invalid_input',
+      );
       expect(await _effects(pg), isEmpty);
       expect(await _count(pg, 'incident_operator_requests'), 0);
       expect(await _count(pg, 'outbox'), 0);

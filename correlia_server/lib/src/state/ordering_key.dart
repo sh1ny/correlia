@@ -1,5 +1,8 @@
 import '../event/event_timestamp.dart';
 
+/// The maximum source clock lead used by alert-state ordering.
+const skewAllowance = Duration(minutes: 5);
+
 /// Compares canonical instants without losing sub-microsecond precision.
 int compareTimestamps(EventTimestamp a, EventTimestamp b) {
   final seconds = a.seconds.compareTo(b.seconds);

@@ -506,8 +506,8 @@ its subject is the incident ID and its UTC time is the entry time. An opening th
 immediately sends two messages: `opened` with `crossed: false`, then `threshold_crossed`
 with `crossed: true`. Delivery order can differ. Deduplicate by CloudEvent `id` and compare
 numeric versions within each incident. A retry or delivery replay keeps the UUID, bytes,
-credentials and destination. The source event cannot expire while a copy is queued,
-in flight or in dead letters.
+credentials and destination. A pipeline copy pins its source event while queued,
+in flight or in dead letters. An operator copy has no source event to pin.
 
 The `data` object contains `tenant`, `incident_id`, `version`, `change_kind`,
 `cause_event_id`, `rule_id`, the opening `snapshot_id`, `group_digest`, `status`,
@@ -515,6 +515,19 @@ The `data` object contains `tenant`, `incident_id`, `version`, `change_kind`,
 `current_severity` and `peak_severity`. Incident ID, version and observation count are
 decimal strings. Severity can be null. The 2 KiB envelope excludes member lists,
 group values and raw labels.
+
+Manual close sends `closed`. Merge sends `merged_out` for the closed source and
+`merged_in` for the open target. Split sends `split_out` for the source and `split_opened`
+for the new incident. An action that first reaches the threshold sends a separate
+`threshold_crossed` version. Operator messages use `cause_event_id: null`; only the four
+move messages include `related_incident_id`. No message includes the machine name,
+note text or request key. Acknowledge, unacknowledge, standalone link, notes and
+`already_closed` emit nothing.
+
+Correlia saves a close or move and all its subscriber copies in one commit. If any
+subscribed output or shared storage is full, Correlia refuses the action without
+changing the incident or dropping a copy. The external deliveries are still
+independent and can arrive out of order.
 
 A raw row can request 16,384 deliveries per output. Retained events and requested copies
 of both kinds share 16 MiB. Correlia checks these limits before discarding overflow.
@@ -1598,6 +1611,20 @@ even for closed incidents. `listNotes` is the only RPC that returns that text. P
 default page size is 25 and the maximum is 100. History records the note's author and
 time, not its text. Do not put note text in URLs or enable PostgreSQL parameter logging
 for these calls.
+
+`close` ends admission and leaves firing members attached; it never reopens the incident.
+`merge` moves all firing members into another open incident of the same rule, even across
+groups. The target keeps its opening policy and owner. The source closes and keeps its
+own notes and history. `split` moves one firing alert into a new unowned incident, but
+refuses to take the source's only firing member. The child does not admit new alerts.
+`link` relates two incidents without moving their members; it never replaces an existing
+link. Supply both incident versions for a merge or link.
+
+`output_capacity` and `storage_capacity` mean the whole close, merge or split was refused,
+including any crossing or messages. This applies even to outputs that normally discard
+new deliveries. Correlia does not queue the action to run later. When space is available,
+retry the same key and versions. If an incident changed while you waited, reread it and
+check whether the action still makes sense.
 
 ### Dead-letter operator RPC
 

@@ -12,6 +12,10 @@ icinga2Stream:
 incidentOperator:
   - acknowledge:
   - unacknowledge:
+  - close:
+  - merge:
+  - split:
+  - link:
   - addNote:
   - listNotes:
 mappingPreview:

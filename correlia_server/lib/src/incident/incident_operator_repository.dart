@@ -11,12 +11,13 @@ import 'incident_writer.dart';
 const _workLimit = Duration(seconds: 10);
 
 final class _Budget {
-  _Budget(this.elapsedForTest);
+  _Budget(this.limit, this.elapsedForTest);
+
+  final Duration limit;
 
   final Duration? Function()? elapsedForTest;
   final Stopwatch _watch = Stopwatch()..start();
-  Duration get remaining =>
-      _workLimit - (elapsedForTest?.call() ?? _watch.elapsed);
+  Duration get remaining => limit - (elapsedForTest?.call() ?? _watch.elapsed);
 
   Duration check() {
     final left = remaining;
@@ -54,8 +55,9 @@ final class OperatorTransaction {
       throw IncidentOperatorException(code: 'operator_deadline');
     }
     final idle = (remaining ~/ 2).clamp(1, 1000);
-    final statement = remaining - idle;
-    final lock = statement.clamp(1, 5000);
+    // Fail on PostgreSQL first, before a writer's five-second driver timeout.
+    final statement = (remaining - idle).clamp(1, 4500);
+    final lock = (statement - 1).clamp(1, 4499);
     await session.db.unsafeSimpleExecute(
       "SET LOCAL statement_timeout='${statement}ms'; "
       "SET LOCAL lock_timeout='${lock}ms'; "
@@ -89,6 +91,7 @@ final class IncidentOperatorRepository {
     this.session, {
     this.afterWriteForTest,
     this.elapsedForTest,
+    this.limitForTest,
   });
 
   final Session session;
@@ -99,21 +102,36 @@ final class IncidentOperatorRepository {
   /// The elapsed monotonic time for the test request, or null to use real time.
   final Duration? Function()? elapsedForTest;
 
+  /// A generous hang guard for tests that park two actors at a barrier.
+  final Duration? limitForTest;
+
   /// Reserves [requestId] for [actor] and executes [apply] on a receipt miss.
   Future<IncidentActionResult> mutate(
     String actor,
     String requestId,
     List<Object?> normalized,
     Future<IncidentActionResult> Function(OperatorTransaction sql, DateTime now)
-    apply,
-  ) async {
-    final budget = _Budget(elapsedForTest);
+    apply, {
+    bool publishes = false,
+  }) async {
+    final budget = _Budget(limitForTest ?? _workLimit, elapsedForTest);
     final digest = Uint8List.fromList(
       sha256.convert(utf8.encode(jsonEncode(normalized))).bytes,
     );
     final key = {'actor': actor, 'request': requestId};
+    final match = {...key, 'hash': digest};
     for (var attempt = 0; ; attempt++) {
       try {
+        if (publishes && attempt == 0) {
+          final recorded = await _transaction(budget, (sql) async {
+            final receipt = await _receipt(sql, match);
+            if (receipt == null) {
+              await sql.query('SELECT correlia_storage_refresh()');
+            }
+            return receipt;
+          });
+          if (recorded != null) return recorded;
+        }
         return await _transaction(budget, (sql) async {
           final timing = (await sql.query(
             'SELECT clock_timestamp(),correlia_now()',
@@ -126,24 +144,12 @@ final class IncidentOperatorRepository {
             VALUES (@actor,@request::uuid,@hash,@now,@deadline)
             ON CONFLICT DO NOTHING RETURNING request_id
           ''',
-            {...key, 'hash': digest, 'now': now, 'deadline': deadline},
+            {...match, 'now': now, 'deadline': deadline},
           );
           if (claimed.isEmpty) {
             // READ COMMITTED gives this statement a new view after an in-flight
             // duplicate commits. Never evaluate current incident state on replay.
-            final receipt = (await sql.query(
-              '''
-              SELECT request_hash=@hash,result::text FROM incident_operator_requests
-              WHERE actor_ref=@actor AND request_id=@request::uuid
-            ''',
-              {...key, 'hash': digest},
-            )).single;
-            if (receipt[0] != true) {
-              throw IncidentOperatorException(code: 'idempotency_conflict');
-            }
-            return IncidentActionResult.fromJson(
-              jsonDecode(receipt[1] as String) as Map<String, Object?>,
-            );
+            return (await _receipt(sql, match))!;
           }
           final result = await apply(sql, now);
           await sql.query(
@@ -186,6 +192,24 @@ final class IncidentOperatorRepository {
         throw IncidentOperatorException(code: 'operations_unavailable');
       }
     }
+  }
+
+  Future<IncidentActionResult?> _receipt(
+    OperatorTransaction sql,
+    Map<String, Object?> match,
+  ) async {
+    final rows = await sql.query('''
+      SELECT request_hash=@hash,result::text FROM incident_operator_requests
+      WHERE actor_ref=@actor AND request_id=@request::uuid
+    ''', match);
+    if (rows.isEmpty) return null;
+    final receipt = rows.single;
+    if (receipt[0] != true) {
+      throw IncidentOperatorException(code: 'idempotency_conflict');
+    }
+    return IncidentActionResult.fromJson(
+      jsonDecode(receipt[1] as String) as Map<String, Object?>,
+    );
   }
 
   Future<T> _transaction<T>(
