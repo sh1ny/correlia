@@ -368,9 +368,31 @@ final class _Shell extends StatelessWidget {
   );
 }
 
-final class _AccessDenied extends StatelessWidget {
+final class _AccessDenied extends StatefulWidget {
   const _AccessDenied({required this.onRetry});
   final VoidCallback onRetry;
+
+  @override
+  State<_AccessDenied> createState() => _AccessDeniedState();
+}
+
+final class _AccessDeniedState extends State<_AccessDenied> {
+  final _headingFocus = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _headingFocus.requestFocus();
+    });
+  }
+
+  @override
+  void dispose() {
+    _headingFocus.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) => Center(
     child: SingleChildScrollView(
@@ -382,7 +404,7 @@ final class _AccessDenied extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Focus(
-                autofocus: true,
+                focusNode: _headingFocus,
                 child: Semantics(
                   headingLevel: 1,
                   liveRegion: true,
@@ -397,7 +419,10 @@ final class _AccessDenied extends StatelessWidget {
                 'Until Correlia has sign-in, the console answers only on the machine that runs the server, and only in development mode. Open it there with the address localhost.',
               ),
               const SizedBox(height: 8),
-              TextButton(onPressed: onRetry, child: const Text('Try again')),
+              TextButton(
+                onPressed: widget.onRetry,
+                child: const Text('Try again'),
+              ),
             ],
           ),
         ),

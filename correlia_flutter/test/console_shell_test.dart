@@ -215,6 +215,107 @@ void main() {
     expect(family('Joined'), font);
   });
 
+  for (final (place, routeName) in [
+    ('tab', 'incidents'),
+    ('incident row', 'incidents'),
+    ('incident link', 'incidents'),
+    ('Show full', 'incidents'),
+    ('Show changes', 'incidents'),
+    ('Alerts filter', 'alerts'),
+  ]) {
+    testWidgets('ui27 refusal moves focus from $place to the heading', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final first = incident('1');
+      final other = incident('2');
+      incidents.initial = window([first, other]);
+      incidents.details.add(
+        () async => members(
+          [member('10')],
+          related: [
+            ConsoleIncidentRelation(
+              incidentId: '2',
+              kind: 'manual',
+              outgoing: true,
+              crossed: true,
+              occurredAt: testNow,
+              openedAt: testNow,
+            ),
+          ],
+        ),
+      );
+      await start(tester, path: '/$routeName');
+      await tester.pumpAndSettle();
+      final row = find.byKey(const ValueKey('incident-1'));
+      if (['incident link', 'Show full', 'Show changes'].contains(place)) {
+        await tester.tap(row);
+        await tester.pumpAndSettle();
+        if (place == 'Show changes') {
+          incidents.pages.add(
+            () async => changes(window([incident('3'), first, other])),
+          );
+          incidents.streams.single.add(FeedWakeUp());
+          await tester.pump();
+          timers.timers
+              .singleWhere(
+                (timer) =>
+                    timer.isActive &&
+                    timer.duration == const Duration(milliseconds: 500),
+              )
+              .fire();
+          await tester.pumpAndSettle();
+        }
+      }
+      final target = switch (place) {
+        'tab' => find.byKey(const ValueKey('tab-incidents')),
+        'incident row' => row,
+        'incident link' => find.ancestor(
+          of: find.text('incident 2'),
+          matching: find.byType(InkWell),
+        ),
+        'Alerts filter' => find.byType(TextField),
+        _ => find.widgetWithText(TextButton, place),
+      };
+      final scope = tester.element(target.first);
+      bool hasFocus() {
+        final active = FocusManager.instance.primaryFocus?.context;
+        if (place == 'incident row') {
+          return active?.findAncestorWidgetOfExactType<IncidentRow>()?.row.id ==
+              '1';
+        }
+        if (active == scope) return true;
+        var found = false;
+        active?.visitAncestorElements((ancestor) {
+          found = ancestor == scope;
+          return !found;
+        });
+        return found;
+      }
+
+      for (var i = 0; i < 12 && !hasFocus(); i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pumpAndSettle();
+      }
+      expect(hasFocus(), isTrue, reason: 'keyboard reached $place');
+
+      final denied = ConsoleAccessDeniedException(
+        message: 'Console access denied',
+      );
+      if (routeName == 'alerts') {
+        alerts.streams.single.addError(denied);
+      } else {
+        incidents.streams.single.addError(denied);
+      }
+      await tester.pumpAndSettle();
+
+      final heading = find.text('This console does not have access');
+      expect(heading, findsOneWidget);
+      expect(Focus.of(tester.element(heading)).hasPrimaryFocus, isTrue);
+    });
+  }
+
   testWidgets('ui27_refusal_clears_the_whole_console_session', (tester) async {
     await start(tester);
     final alertReply = Completer<FeedPage>();
