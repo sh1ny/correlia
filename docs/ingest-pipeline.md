@@ -387,9 +387,10 @@ that applies step 0024. Do not mix versions or downgrade. Workers now use a diff
 group lock mapping. A pending row keeps its original snapshot and an older pin has no
 incident subscriptions. Existing deliveries keep their event IDs.
 
-If PostgreSQL reports `outdated pipeline processor` or `outdated configuration publisher`
-(SQLSTATE `55000`), find and stop the old binary. The database refused its transaction.
-Restart only the upgraded processes. A rejected update does not require replay.
+If PostgreSQL reports `outdated pipeline processor`, `outdated configuration publisher`
+or `outdated incident operator writer` (SQLSTATE `55000`), find and stop the old binary.
+The database refused its transaction. Restart only the upgraded processes.
+A rejected update does not require replay.
 
 ### Upgrade for incident operator actions
 
@@ -397,6 +398,14 @@ Before applying step 0025, stop all API processes, workers, relays and maintenan
 Take a backup, then start only the upgraded processes. Stored deliveries stay queued
 under their original destinations and IDs. Older processes cannot settle deliveries
 that have no canonical event cause. Do not mix versions or downgrade.
+
+### Upgrade for incident console history
+
+Stop every Correlia process and take a PostgreSQL backup before applying step
+0026. Restart only upgraded binaries. The processor and operator writer fences
+reject old binaries after the upgrade. Do not mix versions or downgrade.
+Older incidents keep only the history they already recorded; the upgrade does
+not backfill missing times or departure facts.
 
 ## Repair migrations
 

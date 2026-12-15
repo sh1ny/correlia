@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:correlia_client/correlia_client.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter/services.dart';
 
 import 'console_connection.dart';
@@ -25,23 +26,23 @@ final class _Placed {
     : open = row.status == 'open',
       sharedValues = grouping(row, expanded: false),
       key = GlobalKey(),
-      group = GlobalKey(),
       focus = FocusNode(skipTraversal: true),
       freshBatch = 0;
   _Placed.withFocus(this.row, _Placed old)
     : open = row.status == 'open',
       sharedValues = old.sharedValues,
       key = old.key,
-      group = old.group,
       focus = old.focus,
+      height = old.height,
       freshUntil = old.freshUntil,
       tintUntil = old.tintUntil,
       freshBatch = old.freshBatch;
   ConsoleIncidentView row;
   final bool open;
   final String sharedValues;
-  final GlobalKey key, group;
+  final GlobalKey key;
   final FocusNode focus;
+  double? height;
   DateTime? freshUntil;
   DateTime? tintUntil;
   int freshBatch;
@@ -386,21 +387,52 @@ final class _IncidentListPageState extends State<IncidentListPage> {
     final item = _placed[id];
     if (item == null) return;
     _lastFocus = id;
-    final target = item.key.currentContext;
-    if (target == null) {
-      final sliver = item.group.currentContext;
-      if (sliver != null) {
-        unawaited(Scrollable.ensureVisible(sliver));
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && _lastFocus == id && identical(_placed[id], item)) {
-            item.focus.requestFocus();
-          }
-        });
-      }
-      return;
+    void request() {
+      if (!mounted || _lastFocus != id) return;
+      final placed = _placed[id];
+      final target = placed?.key.currentContext;
+      if (placed == null || target == null) return;
+      placed.focus.requestFocus();
+      if (scroll) _reveal(placed);
     }
-    item.focus.requestFocus();
-    if (scroll) unawaited(Scrollable.ensureVisible(target));
+
+    if (item.key.currentContext != null) {
+      request();
+    } else {
+      // The requested row may have only a placeholder. Mount it before
+      // asking for focus. An explicit order change does not also scroll.
+      setState(() {});
+      WidgetsBinding.instance.addPostFrameCallback((_) => request());
+    }
+  }
+
+  void _reveal(_Placed item) {
+    final context = item.key.currentContext;
+    if (context == null || !_scroll.hasClients) return;
+    final before = _scroll.offset;
+    unawaited(Scrollable.ensureVisible(context, alignment: .5));
+    final moved = _scroll.offset;
+    if (moved == before) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          !_scroll.hasClients ||
+          _scroll.offset != moved ||
+          _lastFocus != item.row.id ||
+          !item.focus.hasPrimaryFocus) {
+        return;
+      }
+      final row = item.key.currentContext?.findRenderObject();
+      final Object? viewport = row == null
+          ? null
+          : RenderAbstractViewport.maybeOf(row);
+      if (row is! RenderBox || viewport is! RenderBox) return;
+      final center = row
+          .localToGlobal(row.size.center(Offset.zero), ancestor: viewport)
+          .dy;
+      // Revealing the row can measure previously unbuilt neighbors and change
+      // its offset. Reveal again only if the viewport still misses the row.
+      if (center < 0 || center > viewport.size.height) _reveal(item);
+    });
   }
 
   void _openLink(String id) {
@@ -578,6 +610,7 @@ final class _IncidentListPageState extends State<IncidentListPage> {
       final colors = ConsoleColors.of(context);
       final snapshot = _snapshot;
       final now = _controller.clock();
+      final minimumRowHeight = incidentRowHeight(context, width);
       final total = (snapshot?.openTotal ?? 0) + (snapshot?.endedTotal ?? 0);
       final openShown =
           snapshot?.rows.where((r) => r.status == 'open').length ?? 0;
@@ -669,8 +702,7 @@ final class _IncidentListPageState extends State<IncidentListPage> {
           for (final placed in rows) {
             final id = placed.row.id;
             final panel = _controller.panel(id);
-            final row = IncidentRow(
-              key: placed.key,
+            Widget row() => IncidentRow(
               width: width,
               row: placed.row,
               values: placed.sharedValues,
@@ -707,19 +739,40 @@ final class _IncidentListPageState extends State<IncidentListPage> {
                 if (!_selected) unawaited(_toggle(id));
               },
             );
-            final anchor = ConsoleReadingRow(
+            Widget anchor() => ConsoleReadingRow(
+              key: placed.key,
               position: _reading,
               coversTop: width >= 700 && panel != null,
-              child: row,
+              onLayoutHeight: panel == null
+                  ? (height) => placed.height = height
+                  : null,
+              child: row(),
             );
             slivers.add(
               SliverMainAxisGroup(
-                key: placed.group,
+                key: ValueKey(id),
                 slivers: [
-                  if (width >= 700)
-                    PinnedHeaderSliver(child: anchor)
-                  else
-                    SliverToBoxAdapter(child: anchor),
+                  SliverLayoutBuilder(
+                    builder: (context, constraints) {
+                      final extent = placed.height ?? minimumRowHeight;
+                      final cached =
+                          constraints.remainingCacheExtent > 0 &&
+                          constraints.scrollOffset + constraints.cacheOrigin <
+                              extent;
+                      final child =
+                          panel != null ||
+                              cached ||
+                              id == _lastFocus ||
+                              _reading.retains(placed.key)
+                          ? anchor()
+                          : SizedBox(height: extent);
+                      // Keep the row's focus and semantic node when details
+                      // open or close. Only the added detail slivers change.
+                      return width >= 700
+                          ? PinnedHeaderSliver(child: child)
+                          : SliverToBoxAdapter(child: child);
+                    },
+                  ),
                   if (panel != null)
                     IncidentDetails(
                       row: placed.row,

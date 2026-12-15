@@ -1325,6 +1325,66 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('ui30 offscreen incidents mount on keyboard demand', (
+    tester,
+  ) async {
+    await show(
+      tester,
+      window([for (var index = 1; index <= 500; index++) incident('$index')]),
+    );
+    expect(row('1'), findsOneWidget);
+    expect(row('500'), findsNothing);
+    expect(
+      find.byType(IncidentRow, skipOffstage: false).evaluate().length,
+      lessThan(50),
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    expect(focusedIncident(), '1');
+    await tester.sendKeyEvent(LogicalKeyboardKey.end);
+    await tester.pumpAndSettle();
+    expect(focusedIncident(), '500');
+    expect(row('500').hitTestable(), findsOneWidget);
+    expect(row('1'), findsNothing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+    expect(focusedIncident(), '499');
+    await tester.sendKeyEvent(LogicalKeyboardKey.home);
+    await tester.pumpAndSettle();
+    expect(focusedIncident(), '1');
+    expect(row('1').hitTestable(), findsOneWidget);
+    expect(row('500'), findsNothing);
+  });
+
+  testWidgets(
+    'ui7 applying hundreds of insertions retains the reading anchor',
+    (
+      tester,
+    ) async {
+      final original = [
+        for (var index = 1; index <= 200; index++) incident('$index'),
+      ];
+      await show(tester, window(original));
+      final view = find.byType(CustomScrollView);
+      tester.widget<CustomScrollView>(view).controller!.jumpTo(800);
+      await tester.pumpAndSettle();
+      final anchor = row('21');
+      final before = tester.getTopLeft(anchor).dy;
+      await update(
+        tester,
+        window([
+          for (var index = 201; index <= 500; index++) incident('$index'),
+          ...original,
+        ]),
+      );
+      expect(row('201'), findsNothing);
+      await tester.tap(find.text('Show changes'));
+      await tester.pumpAndSettle();
+      expect(focusedIncident(), '201');
+      expect(tester.getTopLeft(anchor).dy, closeTo(before, 1));
+    },
+  );
+
   testWidgets('ui29_folded_desktop_rows_contain_both_lines_of_shared_values', (
     tester,
   ) async {

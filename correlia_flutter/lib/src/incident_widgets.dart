@@ -15,7 +15,7 @@ const _singleLineIncidentWidth = 1440.0;
 const _twoColumnFactsWidth = 1240.0;
 
 /// The minimum row extent in the selected responsive layout.
-double _incidentRowHeight(BuildContext context, double width) =>
+double incidentRowHeight(BuildContext context, double width) =>
     (width >= _singleLineIncidentWidth
         ? 40
         : width >= 700
@@ -506,7 +506,7 @@ final class IncidentRow extends StatelessWidget {
               onTap: onToggle,
               child: Container(
                 constraints: BoxConstraints(
-                  minHeight: _incidentRowHeight(context, width),
+                  minHeight: incidentRowHeight(context, width),
                 ),
                 decoration: BoxDecoration(
                   color: open || tinted ? colors.held : colors.surface,

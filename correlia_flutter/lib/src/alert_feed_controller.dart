@@ -56,9 +56,11 @@ final class AlertFeedController extends ChangeNotifier {
   /// Whether this alert list has had a quiet held-back episode.
   bool get heldDelay {
     final since = _heldSince;
-    return since != null &&
-        (_phase == ConsolePhase.live || _phase == ConsolePhase.delayed) &&
-        clock().difference(since) >= const Duration(seconds: 30);
+    final read = lastRead;
+    return _phase == ConsolePhase.live &&
+        since != null &&
+        read != null &&
+        read.difference(since) >= const Duration(seconds: 30);
   }
 
   Future<void>? _flight;

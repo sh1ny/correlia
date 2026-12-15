@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:correlia_client/correlia_client.dart';
 import 'package:correlia_flutter/src/alert_feed_controller.dart';
+import 'package:correlia_flutter/src/console_connection.dart';
+import 'package:correlia_flutter/src/console_foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'console_fakes.dart';
@@ -30,6 +32,49 @@ void main() {
     api.pages.add(page([alertView(1)]).copyWith(heldBack: true));
     await controller.pull();
     expect(controller.heldDelay, false);
+  });
+
+  test('ui26 a stalled Alerts read reports the last successful read', () async {
+    final api = FakeConsoleApi();
+    final timers = FakeTimers();
+    var now = testNow;
+    final controller = AlertFeedController(
+      api: api,
+      clock: () => now,
+      timerFactory: timers.create,
+    );
+    addTearDown(api.close);
+    addTearDown(controller.dispose);
+    await controller.start();
+    api.pages.add(page([]).copyWith(heldBack: true));
+    await controller.pull();
+
+    final pending = api.pending = Completer<FeedPage>();
+    final reading = controller.pull();
+    now = now.add(const Duration(seconds: 30));
+    expect(controller.heldDelay, isFalse);
+    timers.timers
+        .singleWhere(
+          (t) => t.isActive && t.duration == const Duration(seconds: 30),
+        )
+        .fire();
+    expect(
+      (controller.phase, controller.lastRead),
+      (ConsolePhase.delayed, testNow),
+    );
+    expect(
+      consoleConnectionText(
+        controller.phase,
+        controller.lastRead,
+        controller.retryDelay,
+        held: controller.heldDelay,
+      ),
+      'This list may be out of date. Last update ${consoleClock(testNow)}.',
+    );
+    pending.complete(page([alertView(1)]));
+    await reading;
+    expect((controller.phase, controller.lastRead), (ConsolePhase.live, now));
+    expect(controller.heldDelay, isFalse);
   });
 
   late FakeConsoleApi api;

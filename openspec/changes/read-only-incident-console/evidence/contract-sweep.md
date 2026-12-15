@@ -54,6 +54,8 @@ measured results, not the recorded observations.
 | Apply held order | Omit the reading anchor when applying an update | UI7 sees the reading row move from 158 px to 207 px |
 | Member page focus | Skip the focus request for the first new member | UI16 does not find Alert 51 under the focused node |
 | Live-region batching | Never publish the pending announcement | UI31 still sees the initial announcement after the 10-second timer |
+| Held-back Alerts | Measure silence since the first held-back reply instead of time covered by successful reads | UI26 sees the held-back notice after only one successful reply |
+| Folded incident window | Mount all collapsed rows regardless of the viewport | UI30 counts all 500 row widgets; only the cache, requested focus and reading anchor may mount |
 
 Two browser problems each produced a failing test before the fix:
 UI29 found a wrapped grouping value ending 8 px below its folded

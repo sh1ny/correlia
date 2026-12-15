@@ -4,11 +4,16 @@ import 'package:flutter/widgets.dart';
 /// Keeps the first visible row in place when a source column changes height.
 final class ConsoleReadingPosition {
   final _rows = <_ReadingRow>{};
-  bool _scheduled = false;
+  _ReadingRow? _anchor;
+
+  /// Whether this row must remain mounted until the viewport is corrected.
+  bool retains(GlobalKey key) => _anchor?.key == key;
 
   /// Captures the rendered rows before layout, including on an inactive tab.
   void preserve(ScrollController controller) {
-    if (_scheduled || !controller.hasClients || controller.offset <= 0) return;
+    if (_anchor != null || !controller.hasClients || controller.offset <= 0) {
+      return;
+    }
     final scroll = controller.position;
     _ReadingRow? anchor;
     var offset = double.infinity;
@@ -30,10 +35,10 @@ final class ConsoleReadingPosition {
       }
     }
     if (anchor == null) return;
-    _scheduled = true;
+    _anchor = anchor;
     final selected = anchor;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _scheduled = false;
+      _anchor = null;
       if (!controller.hasClients || controller.position != scroll) return;
       if (selected.bounds case final bounds?) {
         final correction = bounds.top - offset;
@@ -53,28 +58,41 @@ final class ConsoleReadingRow extends SingleChildRenderObjectWidget {
     super.key,
     required this.position,
     this.coversTop = false,
+    this.onLayoutHeight,
     required super.child,
   });
 
   final ConsoleReadingPosition position;
   final bool coversTop;
 
+  /// Records a measured height for a row that can leave the viewport cache.
+  final ValueChanged<double>? onLayoutHeight;
+
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      _ReadingRow(position, coversTop);
+      _ReadingRow(position, coversTop, key, onLayoutHeight);
 
   @override
   void updateRenderObject(BuildContext context, RenderObject renderObject) {
     (renderObject as _ReadingRow)
       ..position = position
-      ..coversTop = coversTop;
+      ..coversTop = coversTop
+      ..onLayoutHeight = onLayoutHeight;
   }
 }
 
 final class _ReadingRow extends RenderProxyBox {
-  _ReadingRow(this._position, this.coversTop);
+  _ReadingRow(this._position, this.coversTop, this.key, this.onLayoutHeight);
   ConsoleReadingPosition _position;
+  final Key? key;
   bool coversTop;
+  ValueChanged<double>? onLayoutHeight;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    onLayoutHeight?.call(size.height);
+  }
 
   set position(ConsoleReadingPosition value) {
     if (identical(_position, value)) return;

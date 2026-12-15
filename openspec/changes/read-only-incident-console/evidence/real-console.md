@@ -31,7 +31,7 @@ and group name check wrapping and truncation in the chosen font.
 | Partial and frozen | `1440-frozen`, `1440-partial-window`: webhook traffic resolved the remaining members of the expansion, then crossed 520 other groups. The expansion froze. After those 520 resolved, the status showed 500 of 534 with all 13 open incidents included. |
 | Connection and error | `1440-offline`: the list stayed in place during browser offline mode and caught up on reconnect. `1440-server-error`: an exclusive lock in the proof fixture triggered the read deadline without simulating a disconnection. Releasing the lock restored the live list. |
 
-The 179 captures are in the worker's gitignored
+The 189 captures are in the worker's gitignored
 `.dart_tool/incident-console-evidence/verified/`. `png-dimensions.tsv`
 records the decoded pixel width, height and SHA-256 for each capture.
 The `INC61-breakpoint-*` series uses the final build and replaces the
@@ -81,3 +81,38 @@ at different words. The focused row has an outline when the interaction
 leaves it focused. The fixture shows a source link only when its webhook
 supplies a URL. “Collapse incident” remains available below the alerts
 so readers can close a long expansion without scrolling back to its row.
+
+## Rendering a 500-row window
+
+The same Orca browser tab and local PostgreSQL fixture served both release
+builds. The browser displayed 500 of 534 open incidents. The expanded case
+held 10,002 alerts and had loaded the first 50. For each case, the tab ran
+12 viewport changes among 1,280, 1,439 and 1,440 CSS px at a height of 900 px.
+The same probe recorded animation-frame intervals and Long Animation Frame
+entries. The control was `5397d00440`. This is a resize comparison on one
+desktop, not a bound for production clients or a CI assertion.
+
+| Window | Control p95 frame interval | Virtualized p95 frame interval | Longest browser-reported long frame, control / virtualized |
+|---|---:|---:|---:|
+| Folded | 1,629.9 ms | 19.9 ms | 1,920.7 ms / 152.2 ms |
+| Incident open | 1,639.9 ms | 30 ms | 1,835.7 ms / 129.2 ms |
+
+The Flutter regression counted 500 mounted incident rows in the control
+and requires fewer than 50 near the viewport. The browser still exposes
+the same visible buttons and their full accessible labels.
+
+`virtual-keys-*` shows focus entering and leaving both lists with Tab and
+Shift+Tab. On Incidents, End reached incident 160, Up and Down moved
+through the last rows, and Home returned to incident 93. Enter and Escape
+kept its browser focus as its expanded state changed. The Alerts check
+used the existing filter to show one alert with a source link. Tab and
+Shift+Tab both returned to the tabs.
+
+`virtual-reading-*` shows incident 1 with the two look-alike rows. “Show
+full” kept the first member 138 CSS px below the pinned row. Scrolling
+another 60 px left the pinned row at 125 px. Real incoming observations
+created a held row and two new members. “Show changes” kept the
+first visible member 78 px below the pinned row and gave incident 82
+browser focus without moving the viewport. The expansion stayed open.
+The browser's accessible names included the incident source ending, the
+member's full source ID and the expanded state.

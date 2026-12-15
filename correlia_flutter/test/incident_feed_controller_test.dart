@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:correlia_client/correlia_client.dart';
 import 'package:correlia_flutter/src/console_connection.dart';
+import 'package:correlia_flutter/src/console_foundation.dart';
 import 'package:correlia_flutter/src/incident_feed_controller.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -61,6 +62,50 @@ void main() {
     await controller.pull();
     expect(api.snapshots, 3);
   });
+
+  test(
+    'ui26 held-back incident replies stay live but a stalled read delays',
+    () async {
+      api.initial = window([incident('1')]);
+      await controller.start();
+      for (var i = 0; i < 4; i++) {
+        now = now.add(const Duration(seconds: 10));
+        api.pages.add(() async => changes(api.initial, held: true));
+        await controller.pull();
+        expect(controller.phase, ConsolePhase.live);
+        expect(
+          consoleConnectionText(
+            controller.phase,
+            controller.lastRead,
+            controller.retryDelay,
+          ),
+          isNull,
+        );
+      }
+
+      final lastGood = now;
+      final pending = Completer<ConsoleIncidentFeed>();
+      api.pages.add(() => pending.future);
+      final reading = controller.pull();
+      now = now.add(const Duration(seconds: 30));
+      fire(const Duration(seconds: 30));
+      expect(
+        (controller.phase, controller.lastRead),
+        (ConsolePhase.delayed, lastGood),
+      );
+      expect(
+        consoleConnectionText(
+          controller.phase,
+          controller.lastRead,
+          controller.retryDelay,
+        ),
+        'This list may be out of date. Last update ${consoleClock(lastGood)}.',
+      );
+      pending.complete(changes(api.initial, held: true));
+      await reading;
+      expect((controller.phase, controller.lastRead), (ConsolePhase.live, now));
+    },
+  );
 
   test('ui28_server_errors_do_not_look_like_denied_access', () async {
     api.nextSnapshot = () async => throw ServerpodClientInternalServerError();
