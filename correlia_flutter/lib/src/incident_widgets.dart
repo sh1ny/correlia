@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:correlia_client/correlia_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/semantics.dart' show SemanticsRole;
+import 'package:flutter/semantics.dart' show OrdinalSortKey, SemanticsRole;
 import 'package:url_launcher/link.dart';
 
 import 'console_foundation.dart';
@@ -12,9 +12,12 @@ import 'console_source_ids.dart';
 import 'incident_feed_controller.dart';
 import 'incident_words.dart';
 
+const _singleLineIncidentWidth = 1440.0;
+const _twoColumnFactsWidth = 1240.0;
+
 /// The minimum row extent in the selected responsive layout.
 double _incidentRowHeight(BuildContext context, double width) =>
-    (width >= 1240
+    (width >= _singleLineIncidentWidth
         ? 40
         : width >= 700
         ? 56
@@ -242,50 +245,54 @@ final class _IncidentCells extends StatelessWidget {
         ],
       );
     }
+    final narrow = width <= 1000;
+    final compact = width <= 1100;
+    final singleLine = width >= _singleLineIncidentWidth;
     return Row(
       children: [
         SizedBox(width: 27, child: cells[0]),
         SizedBox(
-          width: width < 1240 ? 102 : 110,
-          child: width < 1240
-              ? (headings ? const Text('Severity now / peak') : stack(1, 2))
-              : cells[1],
+          width: singleLine ? 110 : (compact ? 123 : 129),
+          child: !singleLine && !headings ? stack(1, 2) : cells[1],
         ),
-        if (width >= 1240) SizedBox(width: 96, child: cells[2]),
+        if (singleLine) SizedBox(width: 96, child: cells[2]),
         SizedBox(
-          width: width <= 1000 ? 107 : 138,
-          child: width <= 1000
-              ? (headings ? const Text('Status / No.') : stack(3, 4))
-              : cells[3],
+          width: !singleLine && !compact ? 160 : 152,
+          child: Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: width <= 1000 && !headings ? stack(3, 4) : cells[3],
+          ),
         ),
         if (width > 1000) SizedBox(width: 64, child: cells[4]),
         Expanded(child: cells[5]),
-        const SizedBox(width: 8),
-        if (width > 1000)
-          SizedBox(width: width >= 1240 ? 152 : 142, child: cells[6]),
+        if (!headings || !narrow) const SizedBox(width: 8),
+        if (!narrow)
+          SizedBox(
+            width: singleLine
+                ? 152
+                : compact
+                ? 116
+                : 142,
+            child: cells[6],
+          ),
         SizedBox(
-          width: width <= 1000 ? 142 : 126,
-          child: width <= 1000
-              ? (headings
-                    ? const Text(
-                        'Alerts / Acknowledged by',
-                        textAlign: TextAlign.right,
-                      )
-                    : right(stack(7, 6, trailing: true)))
+          width: narrow ? (headings ? 38 : 142) : (compact ? 110 : 126),
+          child: width <= 1000 && !headings
+              ? right(stack(7, 6, trailing: true))
               : right(cells[7]),
         ),
         SizedBox(
           width: 113,
-          child: width < 1240
+          child: !singleLine
               ? (headings
                     ? const Text(
-                        'Opened / Last change',
+                        'Opened, changed',
                         textAlign: TextAlign.right,
                       )
                     : right(stack(8, 9, trailing: true)))
               : right(cells[8]),
         ),
-        if (width >= 1240) SizedBox(width: 105, child: right(cells[9])),
+        if (singleLine) SizedBox(width: 105, child: right(cells[9])),
       ],
     );
   }
@@ -343,7 +350,7 @@ final class IncidentRow extends StatelessWidget {
     final count =
         '${consoleCount(row.firing)} of ${consoleCount(row.members)} firing';
     final severity = row.currentSeverity == null
-        ? 'No alert is firing.'
+        ? 'No alert is firing.${row.peakSeverity == null ? '' : ' Peak ${row.peakSeverity}.'}'
         : 'Severity ${row.currentSeverity}${row.currentSeverity == row.peakSeverity ? '' : ', peak ${row.peakSeverity}'}.';
     final a11y =
         'Incident ${row.id}, $lifecycle. $severity $count. Rule ${row.ruleId}${values.isEmpty ? '' : ', $values'}$scopeSuffix. ${owner == null ? acknowledged : 'Acknowledged by $owner'}. Opened ${consoleShortTime(row.openedAt, now)}${row.lastChange == null ? '' : ', last change ${consoleShortTime(row.lastChange!, now)}'}.';
@@ -360,8 +367,12 @@ final class IncidentRow extends StatelessWidget {
       row.ruleId,
       maxLines: width < 700 ? 2 : 1,
       overflow: TextOverflow.ellipsis,
-      style: const TextStyle(fontWeight: FontWeight.w600),
+      style: row.status == 'open'
+          ? const TextStyle(fontWeight: FontWeight.w600)
+          : null,
     );
+    final peak = row.peakSeverity;
+    final peakDiffers = peak != row.currentSeverity;
     final detail = Text(
       values,
       maxLines: width < 700
@@ -398,7 +409,7 @@ final class IncidentRow extends StatelessWidget {
         : null;
     final heading = LayoutBuilder(
       builder: (context, constraints) {
-        final splitHeading = width < 1240;
+        final splitHeading = width < _singleLineIncidentWidth;
         final ruleLimit = constraints.maxWidth * .62;
         final comma = values.isEmpty ? '' : ', ';
         Widget? inline;
@@ -438,7 +449,14 @@ final class IncidentRow extends StatelessWidget {
                   ),
                   if (values.isNotEmpty || inline != null) ...[
                     const SizedBox(width: 8),
-                    if (values.isNotEmpty) Flexible(child: detail),
+                    if (values.isNotEmpty)
+                      Flexible(
+                        child: Tooltip(
+                          message: values,
+                          excludeFromSemantics: true,
+                          child: detail,
+                        ),
+                      ),
                     ?inline,
                   ],
                 ],
@@ -516,32 +534,42 @@ final class IncidentRow extends StatelessWidget {
                       child: ConsoleSeverity(
                         severity: row.currentSeverity,
                         chip: true,
-                        emphasize: true,
+                        emphasize: row.currentSeverity != null,
+                        peakSeverity: peak,
                       ),
                     ),
-                    if (width < 700)
-                      Text(
-                        row.peakSeverity == row.currentSeverity
-                            ? ''
-                            : 'peak ${row.peakSeverity ?? 'none'}',
-                        style: TextStyle(color: colors.muted),
-                      )
-                    else if (row.peakSeverity == row.currentSeverity)
-                      Text(
-                        row.peakSeverity == null
-                            ? 'None'
-                            : '${row.peakSeverity![0].toUpperCase()}${row.peakSeverity!.substring(1)}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                    if (width >= 700 && width < _singleLineIncidentWidth)
+                      Text.rich(
+                        TextSpan(
+                          text: 'Peak ',
+                          children: [
+                            TextSpan(
+                              text: _severityWord(peak),
+                              style: peakDiffers
+                                  ? TextStyle(
+                                      color: colors.ink,
+                                      fontWeight: FontWeight.w700,
+                                    )
+                                  : null,
+                            ),
+                          ],
+                        ),
                         style: TextStyle(color: colors.muted),
                       )
                     else
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: ConsoleSeverity(
-                          severity: row.peakSeverity,
-                          emphasize: true,
-                          peak: true,
+                      Text(
+                        width < 700
+                            ? (peakDiffers ? 'peak ${peak ?? 'none'}' : '')
+                            : _severityWord(peak),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: width >= 700 && peakDiffers
+                              ? colors.ink
+                              : colors.muted,
+                          fontWeight: width >= 700 && peakDiffers
+                              ? FontWeight.w700
+                              : null,
                         ),
                       ),
                     Row(
@@ -550,11 +578,7 @@ final class IncidentRow extends StatelessWidget {
                         Icon(_statusIcon(row), size: 13, color: colors.muted),
                         const SizedBox(width: 4),
                         Flexible(
-                          child: Text(
-                            lifecycle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                          child: Text(lifecycle),
                         ),
                       ],
                     ),
@@ -567,20 +591,37 @@ final class IncidentRow extends StatelessWidget {
                       style: TextStyle(color: colors.muted),
                     ),
                     heading,
-                    Text(
-                      acknowledged,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: owner == null && row.status != 'open'
-                            ? colors.muted
-                            : colors.ink,
-                        fontWeight: owner == null && row.status == 'open'
-                            ? FontWeight.w700
-                            : null,
-                      ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (owner != null) ...[
+                          Icon(
+                            Icons.person_outline,
+                            size: 15,
+                            color: colors.ink,
+                          ),
+                          const SizedBox(width: 4),
+                        ],
+                        Flexible(
+                          child: Text(
+                            acknowledged,
+                            maxLines: owner == null ? null : 1,
+                            overflow: owner == null
+                                ? null
+                                : TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: owner == null && row.status != 'open'
+                                  ? colors.muted
+                                  : colors.ink,
+                              fontWeight: owner == null && row.status == 'open'
+                                  ? FontWeight.w700
+                                  : null,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                    Text(count, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    Text(count, textAlign: TextAlign.right),
                     ConsoleTime(
                       value: row.openedAt,
                       now: now,
@@ -623,6 +664,10 @@ final class IncidentRow extends StatelessWidget {
       ),
     );
   }
+
+  static String _severityWord(String? severity) => severity == null
+      ? 'None'
+      : '${severity[0].toUpperCase()}${severity.substring(1)}';
 
   static IconData _statusIcon(ConsoleIncidentView row) => switch (row) {
     ConsoleIncidentView(mergedInto: final String _) => Icons.merge,
@@ -835,7 +880,7 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
         related: related,
       ),
       const SizedBox(height: 8),
-      if (width >= 1240)
+      if (width >= _twoColumnFactsWidth)
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -851,14 +896,14 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
               flex: 3,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                children: _timingFacts(row),
+                children: _timingFacts(row, now),
               ),
             ),
           ],
         )
       else ...[
         ..._statusFacts(row, related, now),
-        ..._timingFacts(row),
+        ..._timingFacts(row, now),
       ],
     ];
     return SliverSemantics(
@@ -991,6 +1036,7 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
                         child: _MemberRow(
                           member: member,
                           width: width,
+                          now: now,
                           controller: widget.controller,
                           onLink: widget.onLink,
                           margin: margin,
@@ -1063,33 +1109,62 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
     List<ConsoleIncidentRelation> related,
     DateTime now, {
     double labelWidth = 132,
-  }) => [
-    _fact(
-      'Status',
-      Text(incidentExplanation(row, related, now)),
-      labelWidth: labelWidth,
-    ),
-    _fact('Severity', Text(severityExplanation(row)), labelWidth: labelWidth),
-    if (related.isNotEmpty)
+  }) {
+    final status = incidentExplanation(row, related, now);
+    final target = status.incidentId;
+    final other = [
+      for (final relation in related)
+        if (!_inStatus(relation, row, target)) relation,
+    ];
+    return [
       _fact(
-        'Related',
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (final relation in related) _related(relation, now),
-          ],
-        ),
+        'Status',
+        target == null
+            ? Text(status.before)
+            : _reference(
+                id: target,
+                before: status.before,
+                after: status.after,
+                capitalized: status.capitalized,
+              ),
         labelWidth: labelWidth,
       ),
-  ];
+      _fact('Severity', Text(severityExplanation(row)), labelWidth: labelWidth),
+      if (other.isNotEmpty)
+        _fact(
+          'Related',
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 4,
+            children: [
+              for (final relation in other) _related(relation, now),
+            ],
+          ),
+          labelWidth: labelWidth,
+        ),
+    ];
+  }
 
-  List<Widget> _timingFacts(ConsoleIncidentView row) => [
+  bool _inStatus(
+    ConsoleIncidentRelation relation,
+    ConsoleIncidentView row,
+    String? target,
+  ) =>
+      relation.incidentId == target &&
+      switch ((relation.kind, relation.outgoing)) {
+        ('merge', true) => row.mergedInto == target,
+        ('split', false) => row.status == 'open' && row.splitFrom == target,
+        ('cap', true) => row.status == 'open' && row.admissionEnd == 'cap',
+        _ => false,
+      };
+
+  List<Widget> _timingFacts(ConsoleIncidentView row, DateTime now) => [
     _fact(
       'Acknowledged by',
       Text(
         row.owner == null
             ? (row.status == 'open' ? 'Nobody yet' : 'Nobody')
-            : '${row.owner}${row.acknowledgedAt == null ? '' : ' at ${consoleClock(row.acknowledgedAt!)}'}',
+            : '${row.owner}${row.acknowledgedAt == null ? '' : ' at ${incidentDetailTime(row.acknowledgedAt!, now)}'}',
       ),
     ),
     _fact('Opened', Text(consoleExactTime(row.openedAt))),
@@ -1147,32 +1222,94 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
       ('resolved', false) => ('Follows ', ', which had resolved.'),
       ('cap', true) => (
         'Followed by ',
-        ' at ${consoleShortTime(relation.openedAt, now)}.',
+        ' at ${incidentDetailTime(relation.openedAt, now, seconds: false)}.',
       ),
-      ('closed' || 'resolved', true) => ('Followed by ', ' at $at.'),
+      ('closed' || 'resolved', true) => (
+        'Followed by ',
+        ' at ${incidentDetailTime(relation.occurredAt, now, seconds: false)}.',
+      ),
       _ => ('Linked by hand at $at to ', '.'),
     };
-    if (!relation.crossed)
+    return _reference(
+      id: id,
+      before: before,
+      after: after,
+      capitalized: before.isEmpty,
+      crossed: relation.crossed,
+    );
+  }
+
+  Widget _reference({
+    required String id,
+    required String before,
+    required String after,
+    required bool capitalized,
+    bool crossed = true,
+  }) {
+    final caption = '${capitalized ? 'Incident' : 'incident'} $id';
+    if (!crossed) {
       return Text(
-        '${before}incident $id, which is below its rule\'s threshold and not listed.',
+        "$before$caption, which is below its rule's threshold and not listed.",
       );
-    if (widget.controller.currentRow(id) == null)
-      return Text('${before}incident $id (not in this list)$after');
-    return Wrap(
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        if (before.isNotEmpty) Text(before),
-        _IncidentLink(
-          id: id,
-          label: 'Open incident $id',
-          caption: 'incident $id',
-          onLink: widget.onLink,
-        ),
-        Text(after),
-      ],
+    }
+    if (widget.controller.currentRow(id) == null) {
+      return Text('$before$caption (not in this list)$after');
+    }
+    return _incidentLinkLine(
+      id: id,
+      caption: caption,
+      label: caption,
+      before: before,
+      after: after,
+      onLink: widget.onLink,
+      touch: widget.width < 700,
     );
   }
 }
+
+Widget _incidentLinkLine({
+  required String id,
+  required String caption,
+  required String label,
+  required String before,
+  required String after,
+  required ValueChanged<String> onLink,
+  required bool touch,
+}) {
+  final line = Text.rich(
+    TextSpan(
+      children: [
+        if (before.isNotEmpty)
+          TextSpan(text: before, semanticsIdentifier: 'reference-prefix'),
+        _incidentLinkSpan(
+          _IncidentLink(
+            id: id,
+            label: label,
+            caption: caption,
+            onLink: onLink,
+            order: before.isEmpty ? -.5 : .5,
+          ),
+        ),
+        if (after.isNotEmpty)
+          TextSpan(text: after, semanticsIdentifier: 'reference-suffix'),
+      ],
+    ),
+  );
+  if (!touch) return line;
+  // Give the whole line to touch without padding the inline link.
+  return GestureDetector(
+    excludeFromSemantics: true,
+    behavior: HitTestBehavior.opaque,
+    onTap: () => onLink(id),
+    child: Align(alignment: Alignment.topLeft, heightFactor: 1, child: line),
+  );
+}
+
+WidgetSpan _incidentLinkSpan(_IncidentLink link) => WidgetSpan(
+  child: link,
+  alignment: PlaceholderAlignment.baseline,
+  baseline: TextBaseline.alphabetic,
+);
 
 final class _IncidentLink extends StatelessWidget {
   const _IncidentLink({
@@ -1180,22 +1317,27 @@ final class _IncidentLink extends StatelessWidget {
     required this.label,
     required this.caption,
     required this.onLink,
+    this.order,
   });
   final String id, label, caption;
+  final double? order;
   final ValueChanged<String> onLink;
   @override
-  Widget build(BuildContext context) => TextButton(
-    onPressed: () => onLink(id),
-    style: TextButton.styleFrom(
-      padding: const EdgeInsets.symmetric(horizontal: 2),
-      minimumSize: Size(0, MediaQuery.sizeOf(context).width < 700 ? 44 : 24),
-    ),
-    child: Semantics(
-      label: label,
-      excludeSemantics: true,
-      child: Text(
-        caption,
-        style: const TextStyle(decoration: TextDecoration.underline),
+  Widget build(BuildContext context) => Semantics(
+    container: true,
+    label: label,
+    link: true,
+    sortKey: order == null ? null : OrdinalSortKey(order!),
+    child: InkWell(
+      onTap: () => onLink(id),
+      child: ExcludeSemantics(
+        child: Text(
+          caption,
+          style: TextStyle(
+            color: ConsoleColors.of(context).link,
+            decoration: TextDecoration.underline,
+          ),
+        ),
       ),
     ),
   );
@@ -1310,12 +1452,14 @@ final class _MemberRow extends StatelessWidget {
   const _MemberRow({
     required this.member,
     required this.width,
+    required this.now,
     required this.controller,
     required this.onLink,
     required this.margin,
   });
   final ConsoleIncidentMember member;
   final double width;
+  final DateTime now;
   final EdgeInsets margin;
   final IncidentFeedController controller;
   final ValueChanged<String> onLink;
@@ -1329,15 +1473,15 @@ final class _MemberRow extends StatelessWidget {
             'merge' || 'split' => 'Moved',
             _ => 'Left',
           };
-    final join = consoleClock(member.firstJoined);
+    final join = incidentDetailTime(member.firstJoined, now);
     final joined = member.rejoined
-        ? '$join, again ${consoleClock(member.lastJoined)}'
+        ? '$join, again ${incidentDetailTime(member.lastJoined, now)}'
         : join;
     final left = member.leftAt;
     final destination = member.departureIncidentId;
     final leftText = left == null
         ? ''
-        : consoleClock(left, seconds: destination == null);
+        : incidentDetailTime(left, now, seconds: destination == null);
     final opens =
         destination != null && controller.currentRow(destination) != null;
     final onPhone = width < 700;
@@ -1347,18 +1491,14 @@ final class _MemberRow extends StatelessWidget {
         : destination == null
         ? Text('${onPhone ? '$state ' : ''}$leftText')
         : opens
-        ? Wrap(
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(movedPrefix),
-              _IncidentLink(
-                id: destination,
-                label: 'Moved to incident $destination',
-                caption: destination,
-                onLink: onLink,
-              ),
-              Text(', $leftText'),
-            ],
+        ? _incidentLinkLine(
+            id: destination,
+            label: 'Moved to incident $destination',
+            caption: destination,
+            before: movedPrefix,
+            after: ', $leftText',
+            onLink: onLink,
+            touch: onPhone,
           )
         : Text('$movedPrefix$destination, $leftText');
     final uri = Uri.tryParse(member.sourceUrl ?? '');
@@ -1425,7 +1565,11 @@ final class _MemberRow extends StatelessWidget {
                 ),
               ],
             ),
-            ConsoleSeverity(severity: member.severity, emphasize: true),
+            ConsoleSeverity(
+              severity: member.severity,
+              emphasize: true,
+              muted: !member.active,
+            ),
             Text(
               member.summary ?? 'Details of this alert have expired',
               style: TextStyle(
@@ -1442,25 +1586,44 @@ final class _MemberRow extends StatelessWidget {
             ),
             Text(onPhone ? 'Joined $joined' : joined),
             departure,
-            Wrap(
-              spacing: 4,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                if (other.isNotEmpty) const Text('Also in'),
-                for (var i = 0; i < other.length; i++) ...[
-                  if (controller.currentRow(other[i]) != null)
-                    _IncidentLink(
-                      id: other[i],
-                      label: 'Also in incident ${other[i]}',
-                      caption: other[i],
-                      onLink: onLink,
-                    )
-                  else
-                    Text(other[i]),
-                  if (i + 1 < other.length) const Text(','),
-                ],
-              ],
-            ),
+            if (other.isEmpty)
+              const SizedBox.shrink()
+            else if (other.length == 1 &&
+                controller.currentRow(other.single) != null)
+              _incidentLinkLine(
+                id: other.single,
+                caption: other.single,
+                label: 'Also in incident ${other.single}',
+                before: 'Also in ',
+                after: '',
+                onLink: onLink,
+                touch: onPhone,
+              )
+            else
+              Text.rich(
+                TextSpan(
+                  children: [
+                    const TextSpan(
+                      text: 'Also in ',
+                      semanticsIdentifier: 'membership-prefix',
+                    ),
+                    for (var i = 0; i < other.length; i++) ...[
+                      if (i > 0) const TextSpan(text: ', '),
+                      if (controller.currentRow(other[i]) != null)
+                        _incidentLinkSpan(
+                          _IncidentLink(
+                            id: other[i],
+                            label: 'Also in incident ${other[i]}',
+                            caption: other[i],
+                            onLink: onLink,
+                          ),
+                        )
+                      else
+                        TextSpan(text: other[i]),
+                    ],
+                  ],
+                ),
+              ),
           ],
         ),
       ),

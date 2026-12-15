@@ -60,6 +60,8 @@ void main() {
   }
 
   testWidgets('ui1_switch_tabs_and_return_to_the_same_place', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(820, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     incidents.initial = window([incident('1', members: 50)]);
     final routes = await start(tester, path: '/alerts');
     await tab(tester, 'incidents');

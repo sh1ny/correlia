@@ -285,17 +285,22 @@ final class ConsoleSeverity extends StatelessWidget {
     required this.severity,
     this.chip = false,
     this.emphasize = false,
-    this.peak = false,
+    this.peakSeverity,
+    this.muted = false,
   });
   final String? severity;
   final bool chip;
   final bool emphasize;
-  final bool peak;
+  final String? peakSeverity;
+  final bool muted;
   @override
   Widget build(BuildContext context) {
     final colors = ConsoleColors.of(context);
     final value = severity;
-    final filled = chip && value == 'critical';
+    final filled = chip && value == 'critical' && !muted;
+    final ink = muted ? colors.muted : colors.severity(value);
+    final currentBars = _barCount(value);
+    final peakBars = _barCount(peakSeverity);
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -306,22 +311,22 @@ final class ConsoleSeverity extends StatelessWidget {
               child: Text(
                 '?',
                 style: TextStyle(
-                  color: colors.severity(value),
-                  fontWeight: FontWeight.w700,
+                  color: ink,
+                  fontWeight: muted ? null : FontWeight.w700,
                 ),
               ),
             ),
           ),
-        if (value != null && value != 'unknown')
+        if (value != 'unknown' && (currentBars > 0 || peakBars > 0))
           ExcludeSemantics(
             child: Padding(
               padding: const EdgeInsets.only(right: 4),
               child: CustomPaint(
                 size: const Size(23, 14),
                 painter: _SeverityBars(
-                  value,
-                  colors.severity(value),
-                  peak,
+                  currentBars,
+                  peakBars,
+                  ink,
                 ),
               ),
             ),
@@ -344,8 +349,10 @@ final class ConsoleSeverity extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                color: filled ? Colors.white : colors.severity(value),
-                fontWeight: emphasize || filled ? FontWeight.w700 : null,
+                color: filled ? Colors.white : ink,
+                fontWeight: !muted && (emphasize || filled)
+                    ? FontWeight.w700
+                    : null,
               ),
             ),
           ),
@@ -355,24 +362,25 @@ final class ConsoleSeverity extends StatelessWidget {
   }
 }
 
+int _barCount(String? severity) => switch (severity) {
+  'critical' => 4,
+  'error' => 3,
+  'warning' => 2,
+  null || 'unknown' => 0,
+  _ => 1,
+};
+
 final class _SeverityBars extends CustomPainter {
-  const _SeverityBars(this.severity, this.color, this.peak);
-  final String severity;
+  const _SeverityBars(this.current, this.peak, this.color);
+  final int current, peak;
   final Color color;
-  final bool peak;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final active = switch (severity) {
-      'critical' => 4,
-      'error' => 3,
-      'warning' => 2,
-      _ => 1,
-    };
     final paint = Paint()..color = color;
     for (var step = 0; step < 4; step++) {
-      final missing = step >= active;
-      paint.style = !missing && peak
+      final missing = step >= current && step >= peak;
+      paint.style = step >= current && step < peak
           ? PaintingStyle.stroke
           : PaintingStyle.fill;
       final height = missing ? 1.0 : 4.0 + step * 3;
@@ -391,6 +399,6 @@ final class _SeverityBars extends CustomPainter {
   @override
   bool shouldRepaint(_SeverityBars oldDelegate) =>
       oldDelegate.color != color ||
-      oldDelegate.severity != severity ||
+      oldDelegate.current != current ||
       oldDelegate.peak != peak;
 }

@@ -38,16 +38,36 @@ String? ruleNotice(ConsoleIncidentView row) => switch ((
   _ => null,
 };
 
-/// One status sentence, with an ended state taking precedence over open history.
-String incidentExplanation(
+/// A status sentence with any incident reference separated for navigation.
+typedef IncidentStatusText = ({
+  String before,
+  String? incidentId,
+  bool capitalized,
+  String after,
+});
+
+/// Keeps a short local time today and names the date of other observations.
+String incidentDetailTime(DateTime at, DateTime now, {bool seconds = true}) {
+  final local = at.toLocal();
+  final today = now.toLocal();
+  return (local.year, local.month, local.day) ==
+          (today.year, today.month, today.day)
+      ? consoleClock(at, seconds: seconds)
+      : consoleExactTime(at);
+}
+
+/// Formats the status, with an ended state taking precedence over open history.
+IncidentStatusText incidentExplanation(
   ConsoleIncidentView row,
   List<ConsoleIncidentRelation> related,
   DateTime now,
 ) {
-  String time(DateTime at) => consoleClock(at);
+  IncidentStatusText plain(String text) =>
+      (before: text, incidentId: null, capitalized: false, after: '');
+  String time(DateTime at) => incidentDetailTime(at, now);
   String actionTime(DateTime at) {
     final short = consoleShortTime(at, now);
-    final clock = time(at);
+    final clock = consoleClock(at);
     final length = short.lastIndexOf(' ');
     return length < 0
         ? 'at $clock'
@@ -64,7 +84,13 @@ String incidentExplanation(
       final count =>
         'The ${consoleCount(count)} alerts that were firing moved there.',
     };
-    return 'Merged into incident $target${actor == null ? '' : ' by $actor'}${at == null ? '' : ' ${actionTime(at)}'}. $moved';
+    return (
+      before: 'Merged into ',
+      incidentId: target,
+      capitalized: false,
+      after:
+          '${actor == null ? '' : ' by $actor'}${at == null ? '' : ' ${actionTime(at)}'}. $moved',
+    );
   }
   if (row.status == 'closed') {
     final who = row.closedBy;
@@ -77,14 +103,17 @@ String incidentExplanation(
       final count =>
         ' ${consoleCount(count)} alerts were still firing. They stay here, and new alerts do not join it.',
     };
-    return 'Closed${who == null ? ' by hand' : ' by $who'}${when == null ? '' : ' ${actionTime(when)}'}.$firing';
+    return plain(
+      'Closed${who == null ? ' by hand' : ' by $who'}${when == null ? '' : ' ${actionTime(when)}'}.$firing',
+    );
   }
   if (row.status == 'resolved') {
     final at = row.resolvedAt;
     final event = at == null
         ? 'Resolved.'
         : 'Resolved at ${time(at)}, when its last alert cleared.';
-    if (!row.canReopen || at == null) return '$event It does not reopen.';
+    if (!row.canReopen || at == null)
+      return plain('$event It does not reopen.');
     final cutoff = time(at.add(Duration(seconds: row.reopenSeconds)));
     final condition = switch (row.ruleState) {
       'edited' => ' and still grouped by the same values',
@@ -92,7 +121,9 @@ String incidentExplanation(
         ' that was already being processed when its rule was removed',
       _ => '',
     };
-    return '$event It reopens only for a matching alert observed before $cutoff$condition.';
+    return plain(
+      '$event It reopens only for a matching alert observed before $cutoff$condition.',
+    );
   }
   if (row.splitFrom case final predecessor?) {
     final who = row.splitBy;
@@ -103,7 +134,13 @@ String incidentExplanation(
         )
         .firstOrNull
         ?.occurredAt;
-    return 'Open. Split off from incident $predecessor${who == null ? '' : ' by $who'}${at == null ? '' : ' ${actionTime(at)}'}. New alerts do not join it automatically.';
+    return (
+      before: 'Open. Split off from ',
+      incidentId: predecessor,
+      capitalized: false,
+      after:
+          '${who == null ? '' : ' by $who'}${at == null ? '' : ' ${actionTime(at)}'}. New alerts do not join it automatically.',
+    );
   }
   final history = !row.wasReopened
       ? ''
@@ -120,10 +157,16 @@ String incidentExplanation(
     final successor = related
         .where((r) => r.kind == 'cap' && r.outgoing)
         .firstOrNull;
-    final launch = successor == null
-        ? ''
-        : ' Incident ${successor.incidentId} opened for them at ${time(successor.openedAt)}.';
-    return 'Open.$history It reached the age limit in its rule, so new alerts no longer join it automatically.$launch';
+    final condition =
+        'Open.$history It reached the age limit in its rule, so new alerts no longer join it automatically.';
+    return successor == null
+        ? plain(condition)
+        : (
+            before: '$condition ',
+            incidentId: successor.incidentId,
+            capitalized: true,
+            after: ' opened for them at ${time(successor.openedAt)}.',
+          );
   }
   final limit = row.capSeconds;
   final cutoff = limit == null
@@ -144,7 +187,7 @@ String incidentExplanation(
       'New matching alerts$scope observed before $at still join it.',
     _ => 'New matching alerts$scope still join it.',
   };
-  return 'Open.$history $condition';
+  return plain('Open.$history $condition');
 }
 
 /// The current severity and recorded peak in the expanded facts.

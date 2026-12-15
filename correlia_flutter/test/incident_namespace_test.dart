@@ -240,16 +240,8 @@ void main() {
           hashed: false,
         ),
       ];
-      final short = first.copyWith(
-        id: '4',
-        parts: shortValues,
-        ruleId: 'replica-down',
-      );
-      final shortAny = any.copyWith(
-        id: '5',
-        parts: shortValues,
-        ruleId: 'replica-down',
-      );
+      final short = first.copyWith(id: '4', parts: shortValues);
+      final shortAny = any.copyWith(id: '5', parts: shortValues);
       await loadConsoleFont(tester);
       await start(tester, [first, any, named, short, shortAny], width: 1001);
       final narrowName = label(tester, '1');
@@ -257,16 +249,20 @@ void main() {
         (1001.0, true, true),
         (1100.0, true, true),
         (1239.0, true, true),
-        (1240.0, false, false),
-        (1300.0, false, false),
-        (1440.0, false, true),
+        (1240.0, true, true),
+        (1280.0, true, true),
+        (1300.0, true, true),
+        (1366.0, true, true),
+        (1439.0, true, true),
+        (1440.0, false, false),
+        (1510.0, false, true),
       ]) {
         await size(tester, width);
         for (final (id, text, inline) in [
           ('1', 'source $_ending', sourceInline),
           ('2', 'any source', anyInline),
           ('3', 'namespace $_named', false),
-          ('4', 'source $_ending', width != 1240),
+          ('4', 'source $_ending', width != 1440),
         ]) {
           final scope = inRow(id, find.text(text));
           final values = inRow(
@@ -275,7 +271,7 @@ void main() {
           );
           final ruleStart = inRow(
             id,
-            find.text(id == '4' ? 'replica-down' : rule),
+            find.text(rule),
           );
           final placement = tester.getRect(scope);
           final valueBox = tester.getRect(values);
@@ -288,6 +284,10 @@ void main() {
             expect(placement.left, closeTo(tester.getRect(ruleStart).left, 1));
           if (inline && id != '4')
             expect(valueBox.width, greaterThanOrEqualTo(80));
+          if (id == '4' && width == 1510) {
+            expect(valueBox.width, lessThan(80));
+            expect(inRow(id, find.byTooltip('a = b')), findsOneWidget);
+          }
           expect(
             placement.right,
             lessThanOrEqualTo(tester.getRect(row(id)).right),
