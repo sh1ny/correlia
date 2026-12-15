@@ -114,6 +114,21 @@ Scope and the owner's prior decisions are in [proposal.md](proposal.md). The fol
 - **Important:** yes, affects the operator's ability to tell sources apart.
 - **Chosen by:** The owner approved the behavior on 2026-12-15 (“Yes, as described”). The designer settled the widths, labels, tooltip and screen-reader text. See `approval.md` for the exact approval.
 
+### D11: Show why look-alike incidents stay separate
+
+- **Choice:** Interpret the existing `ConsoleIncidentView.namespace`: null means that the rule groups across namespaces, a lowercase `8-4-4-4-12` hexadecimal ID identifies a source, and other values are configured namespace names. Do not fetch a source name or infer the current source of a member from the opening namespace. Early format-1 configurations could use a source-shaped string as a namespace name; the Source column still shows the member's actual source ID.
+- **Details:** Append the stored grouping scope to the first explanation in every lifecycle state. For several alerts, use “, and come from source <ID>.” or “, and come from sources in namespace <name>.” For one, use “, and by its source <ID>.” or “, and by the namespace of its source, <name>.” For null, keep the existing sentence. Only the ordinary open admission sentences change: “New matching alerts from this source still join it.” or “New matching alerts from sources in this namespace still join it.” With an unreached opening age limit, insert “ observed before <time>” before “ still join it.” Other status sentences and precedence do not change.
+- **Operator moves:** When `splitFrom` is set, start with “This incident keeps the grouping of incident <number>: rule <rule>, <values>”. Add “, source <ID>” or “, namespace <name>” for a non-null scope and end with a period. The number is plain text. This applies to every status and member count and takes precedence over a received merge. Otherwise, when there are several alerts and loaded Related facts identify an incoming merge, use “put these alerts together, except those merged in, because they share” in the usual sentence. Do not qualify it for one alert, an outgoing merge or unknown Related facts.
+- **Folded rows:** Group displayed rows in both sections by rule ID and formatted shared-value text before truncation. Exclude split-off incidents from the sets and leave their shared values in place. If a set contains distinct namespaces, counting null as one, label each of its rows: “source <ID>”, “namespace <name>” or “any source”. Add or remove labels with the rows, not their pending changes. Use normal text color for labels.
+- **Placement:** Above 1,000 px, a short source or “any source” follows the values after a comma if the values retain 80 px or their full text width, whichever is less. At 1,240 px and above, measure that space with the rule ID at the width it uses without a label. Otherwise give the label the full width of its own line and omit the comma. Names and full IDs always have their own line, as do all labels at 1,000 px and below. Moving a label does not change the accessible row name.
+- **Reading position:** Keep the first visible row and its offset when folded labels, the Related list or the explanation change, including a member under a pinned incident heading. A frozen expansion is a displayed row for this comparison, not for current counts or links.
+- **ID presentation:** Folded rows show the last eight characters at every width, with full ID on hover and no response to the display toggle. The expanded explanation follows D10. A full ID wraps only at hyphens; copying it or the whole sentence introduces no characters or line breaks. The explanation is one accessible sentence. Admit source-shaped namespaces from current-generation snapshot rows and from both the window and updates of accepted feed pages to the shared collision record. Collisions use full IDs everywhere. Accessible text reads “source ending <suffix>” for a short ID, and the full source, namespace name or “any source” otherwise.
+- **Boundary:** UI only. Use existing browser data, no additional read or write, no new control. Use one scan of the displayed rows to derive the distinguishing labels. Existing access refusal and generation rules still clear or discard browser data. The admission sentence describes the namespace recorded at opening. If a source is later configured with a different namespace, new alerts from it group separately, and the console does not detect it.
+- **Rejected:** Show the scope on every folded row, equate a namespace with all current member sources, or change which alerts the writer groups.
+- **Reversal cost:** Low. No stored data change.
+- **Important:** yes, an operator needs to tell the incidents apart and know what still joins automatically.
+- **Chosen by:** On 2026-12-15 the owner approved the namespace display and separately approved the split, received-merge and per-row placement rules. The designer wrote the sentences and labels. See `approval.md`.
+
 ### Decision summary
 
 | # | Decision | Choice | Rejected | Reversal cost | Important | Chosen by |
@@ -132,10 +147,11 @@ Scope and the owner's prior decisions are in [proposal.md](proposal.md). The fol
 | D8 | Load acceptance | 300 ms p95 at 10,000 and successful first load at 100,000 under correlation | SQL-only evidence or a one-million-incident guarantee | Medium | yes | user |
 | D9 | Drain baseline | Both new-server medians within one second of unchanged main without readers | Compare only the two new-server cases | Low | no | agent, at Ormy's direction |
 | D10 | Source identity | Shared display mode, full IDs on narrow layouts and collisions | Names, kinds or ambiguous abbreviations | Low | yes | user; presentation details by designer |
+| D11 | Look-alike incident scope | Explain the opening scope and qualify only identical-looking rows with different namespaces | Label every row or change correlation | Low | yes | user; presentation details by designer |
 
 ### Approval boundary
 
-The 2026-12-14 decisions cover S1–S4 and D1–D8 under their recorded attributions. Ormy chose the stricter D9 baseline as coordinator; the owner accepted it with the build on 2026-12-15. The owner separately approved D10 on 2026-12-15. See `approval.md` for both approvals and their scope.
+The 2026-12-14 decisions cover S1–S4 and D1–D8 under their recorded attributions. Ormy chose the stricter D9 baseline as coordinator; the owner accepted it with the build on 2026-12-15. The owner separately approved D10 and D11 on 2026-12-15. See `approval.md` for each approval and its scope.
 
 ### Review scope
 
@@ -232,7 +248,8 @@ flowchart LR
 | Last visible time, split actor and relations | Read projection | Calculated in each read. An immutable rule definition cache, if needed, is keyed by snapshot ID; active ID is read in the current transaction. | Activity, links and stored provenance; active configuration row |
 | Window, category totals and cursor | Console data controller | One committed response at a time; older requests cannot overwrite newer generations. Clear on denial. | Server read result; cursor is opaque |
 | Pending order, screen anchor, focus, selection, expansions and accepted members | List and expansion controllers | Browser session. A held expansion survives tab navigation. Collapse or access denial releases its member state. | Browser memory only |
-| Source display mode and encountered IDs | One app-level notifier shared by both lists | Controllers record IDs only from accepted replies in the current generation, whether or not a row is drawn. Denial clears the IDs, but not the mode. Reload clears both. | Browser memory only |
+| Source display mode and encountered IDs | One app-level notifier shared by both lists | Controllers record IDs from accepted alert, member and incident replies in the current generation, whether or not a row is drawn. Denial clears the IDs, but not the mode. Reload clears both. | Browser memory only |
+| Folded labels that distinguish otherwise identical incidents | Incident list | Recompute when the displayed order changes, including when a frozen row is removed. Pending rows have no effect. | Displayed rows and their opening namespaces |
 | Retry, announcement and tint state | App clock and controllers | Cancellable on disposal, denial or generation change. No retry loop after denial. | Browser memory only |
 
 ## Read contracts and data
@@ -265,6 +282,9 @@ Refresh loaded rows in batched ID reads on pertinent incident or alert effects a
 
 ## Screen contract
 
+A split explanation uses the full grouping selectors joined by “and”, like
+the standard expansion. Folded rows use short labels and commas.
+
 The shell has “Correlia”, both list tabs with counts, “Development only” and the connection word. Status is above a sticky header and does not displace rows during updates. Use the current view's highest open severity in first-load and catch-up announcements. The incident section totals update before applying structural changes. The partial status states both the 500-row count and whether all open incidents fit; its omission line distinguishes open and ended omissions and precedes the resolved hidden line. An expanded row outside the window is marked with its last good detail timestamp until collapse. Its frozen members do not count toward current totals.
 
 On an incident row use the nine columns in this order: Severity now, Peak, Status, No., Rule and what the alerts share, Acknowledged by, Alerts, Opened, Last change. Keep the rule ID and bounded stored display parts; use short selector labels in the row, full paths in the expansion, and “(hashed)” or “… (shortened)” when appropriate. Keep current and peak separate, include “None” with no firing members, show the person symbol and owner or “Not acknowledged,” and emphasize the unowned open case. Use device-local short times with exact tooltips and exact dated times with seconds and UTC offset in expanded facts. Count firing of total, including departed memberships in the denominator. Cap row labels at display width, not accessible or expanded text.
@@ -281,12 +301,12 @@ Compose status in two steps. The first match among merged, manual close and reso
 | INC15 | “Merged into incident 1038 by oncall-bridge at 13:44:19. The 4 alerts that were firing moved there.” Singular: “The alert that was firing moved there.” Unknown count: “The alerts that were firing moved there.” |
 | INC17 | “Open. Split off from incident 1038 by oncall-bridge at 14:24:50. New alerts do not join it automatically.” Omit “by oncall-bridge” if the actor is absent. |
 | INC18 | “Open. It reached the age limit in its rule, so new alerts no longer join it automatically. Incident 1055 opened for them at 14:29:12.” Name the successor only when present. |
-| INC19 | Start “Open. It had resolved at 14:25:02 and reopened for an alert observed at 14:27:33.” Without the resolve: “Open. It reopened for an alert observed at 14:27:33.” Without the firing observation: “Open. It had resolved at 14:25:02 and reopened.” With evidence but neither time: “Open. It had resolved and reopened.” With no evidence, omit reopen history. Append the winning admission condition to any of these open cases, including “New matching alerts still join it.” when none of the other conditions applies. |
+| INC19 | Start “Open. It had resolved at 14:25:02 and reopened for an alert observed at 14:27:33.” Without the resolve: “Open. It reopened for an alert observed at 14:27:33.” Without the firing observation: “Open. It had resolved at 14:25:02 and reopened.” With evidence but neither time: “Open. It had resolved and reopened.” With no evidence, omit reopen history. Append the winning admission condition. If no other condition applies, use the sentence for its opening scope under “Still admitting” below. |
 | INC22 | “Unknown. No firing alert has a known severity in this incident.” Do not infer what the source sent. |
 | INC28 | “The next alerts did not load. The 50 above loaded earlier and may have changed since.” Substitute the number already shown, across any number of pages. |
 | INC32 | Introduction for every status: “This incident opened with a different version of this rule. It keeps the grouping and limits of that version.” Open condition: “Its rule was edited, so a new alert joins automatically only if it is still grouped by the same values.” With a cap, add “and was observed before 16:31:08” to that condition. |
 | INC33 | Open introduction: “This rule was removed. The incident still resolves when its alerts clear.” Ended introduction: “This rule was removed.” Open condition: “Its rule was removed. Only alerts already being processed at that moment can still join automatically.” This refers to work pinned before removal, including a retry on that pin, not a received receipt not yet pinned. |
-| Still admitting | “Open. New matching alerts observed before 16:31:08 still join it.” Without a cap: “Open. New matching alerts still join it.” |
+| Still admitting | With no opening namespace: “Open. New matching alerts observed before 16:31:08 still join it.” Without an age limit: “Open. New matching alerts still join it.” With an opening source: “Open. New matching alerts from this source observed before 16:31:08 still join it.” Without an age limit: “Open. New matching alerts from this source still join it.” With an opening namespace name: “Open. New matching alerts from sources in this namespace observed before 16:31:08 still join it.” Without an age limit: “Open. New matching alerts from sources in this namespace still join it.” |
 | Unavailable departure evidence | “Left” and time without an icon if the kind is absent. If the move is known without its destination, show “Moved” and the time without a link. |
 
 Render two separate hidden lines. Use singular and plural with comma-separated counts from 1,000. Open: “1 more group is below its rule's threshold and not listed.” Resolved: “1 more group resolved below its rule's threshold and is not listed.” Omit “more” when the corresponding listed section is empty, including an empty configuration with hidden history. Keep plain paragraphs outside the roving focus order. Show counts in place immediately. The first line's appearance waits when busy; if it is the only pending insertion, show the count and “Show changes” without the “not listed” clause. The second can appear immediately at the end. Removal of either waits when busy and displays “No more groups are below their rule's threshold.” or “No more groups resolved below their rule's threshold.” An isolated removal has no action or announcement. If both counts move, publish one widget state.
@@ -322,7 +342,7 @@ Use solid one-to-four severity bars for info through critical and outlined bars 
 
 ### State coverage
 
-The scenario IDs below refer to the change's two delta specs. Instance labels INC1–INC60 also identify cases in the screen acceptance task. No mockup file belongs in the repository.
+The scenario IDs below refer to the change's two delta specs. Instance labels INC1–INC63 also identify cases in the screen acceptance task. No mockup file belongs in the repository.
 
 | Screen states | Scenario or task |
 |---|---|
@@ -340,6 +360,8 @@ The scenario IDs below refer to the change's two delta specs. Instance labels IN
 | INC49, INC50, INC51 | UI22 for INC49 and INC51; UI23 for INC50. |
 | INC52, INC53, INC54, INC55, INC56, INC57 | UI21. Resolved-line several, one, no ended, both with empty or populated list, and after omitted older rows. |
 | INC58, INC59, INC60 | UI24 for combined update; UI23 for waiting and immediate line actions in INC59–60. |
+| INC61 | UI37–UI39 and the browser comparison. Opening namespace, matching open/ended rows, held order and source display. |
+| INC62, INC63 | UI37–UI39 and the browser comparison. A split inherits its grouping, and a receiving incident distinguishes the alerts merged into it. |
 | All widths, themes and input modes | UI29–31 and the real-browser screenshot and accessibility comparison. |
 
 ## Failure & Visibility (FULL)
@@ -417,7 +439,7 @@ A miss requires correcting reader work or reviewing the design, not reducing the
 
 ## ADRs
 
-- **In force:** 0003 for the Flutter console and accessibility. D34's M3 boundary takes precedence here: incident rows expand in place and the incident list adds no search. Alerts retains its current filter and source links. 0017 defines authoritative state and the xmin feed; 0035 keeps machine operations separate; 0037 and 0039 govern opening policy, thresholds, cap, membership and lifecycle; 0040 governs atomic correlation and writer resource limits; 0042 governs operator moves, attribution, private notes and messages.
+- **In force:** 0003 for the Flutter console and accessibility. D34's M3 boundary takes precedence here: incident rows expand in place and the incident list adds no search. Alerts retains its current filter and source links. 0017 defines authoritative state and the xmin feed; 0024 defines source identity and the default namespace; 0035 keeps machine operations separate; 0037 and 0039 govern opening policy, thresholds, cap, membership and lifecycle; 0040 governs atomic correlation and writer resource limits; 0042 governs operator moves, attribution, private notes and messages.
 - **During apply:** ADR 0043 records prospective member/reopen facts, clock meanings and continued single writer ownership without changing automatic correlation. Update the in-force index and the SQL-owned schema notes in `openspec/architecture.md`. Update `docs/console-feed.md` to document the local read limits, coherent counts, versioned paging, held-back reporting and privacy boundary.
 
 ## Open Questions

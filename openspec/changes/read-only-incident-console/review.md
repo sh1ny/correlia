@@ -2,16 +2,16 @@
 
 ## Metadata
 
-- **Round:** 1 of the D10 and UI36 in-change amendment. The earlier design review (rounds 1 and 2) covers the rest of the change and is not reopened.
-- **Prior round:** The round 2 recheck returned APPROVE_WITH_CHANGES with all three Required Changes applied. It predates D10, UI36 and the test-map row for UI36.
-- **Reviewer:** fresh-context Claude session (claude-opus-5-5), read-only. It ran no tests, builds or browser checks. Width figures and line-break behavior below are reasoned, not measured.
+- **Round:** 2 of the D11 in-change amendment. It covers the owner-approved split, received-merge and per-row 80 px rules. D10/UI36 and the earlier design review are not reopened.
+- **Prior round:** D11 round 1 returned APPROVE_WITH_CHANGES with eight Required Changes. All eight are now covered (see the table below).
+- **Reviewer:** fresh-context Claude session (claude-opus-5-5), read-only. It ran no tests, builds or browser checks. Column widths are calculated from source, and text widths are estimates.
 - **Reviewed:**
-  - **Change artifacts:** `proposal.md`, `design.md`, `approval.md`, `review.md`, `tasks.md`, `specs/change-feed/spec.md`, `specs/operator-console/spec.md`
-  - **Project docs:** `openspec/specs/operator-console/spec.md`, the review template, `AGENTS.md`, `docs/adr/0043-incident-console-history.md`, `docs/console-feed.md`
-  - **Skills:** the three Flutter skills named in the request
-  - **Flutter source:** `main.dart`, `alert_list_page.dart`, `alert_feed_controller.dart`, `incident_list_page.dart`, `incident_feed_controller.dart`, `incident_widgets.dart`, `console_foundation.dart`
-  - **Flutter tests:** `alert_list_page_test.dart` in full; the other tests and fakes by search only
-  - **Server source, by search only:** where the source instance comes from, its validation and its projection
+  - **Change artifacts:** `proposal.md`, `design.md`, `approval.md`, `review.md`, `tasks.md`, both spec deltas, `evidence/real-console.md`
+  - **Project docs:** the review template, `docs/console-feed.md`, ADRs 0024, 0042 and 0043
+  - **Skills:** Flutter responsive layout, architecture and widget tests
+  - **Flutter source:** `incident_words.dart`, `incident_widgets.dart`, `incident_list_page.dart`, `incident_feed_controller.dart`, `console_source_ids.dart`, `console_reading_position.dart`
+  - **Flutter tests:** `incident_namespace_test.dart`
+  - **Server source:** `incident_console_reader.dart`, `incident_operator_writer.dart`, `group_key.dart`, schema step 0023, and by search `source_config.dart`, `correlation_document.dart` and `incident_store.dart`
 
 ## Findings
 
@@ -21,123 +21,107 @@ None.
 
 ### Moderate
 
-1. **Wrapping at hyphens can conflict with copying the ID (D10; "Show source IDs without ambiguity"; UI36).**
+1. **The 80 px rule does not say what happens to the rule ID (D11 Placement; UI37).**
    - **Evidence:**
-     - Both artifacts require a full ID to break only at hyphens and row IDs to be selectable. Neither says what a copy must contain.
-     - Standard Unicode line breaking does not allow a break between a hyphen and a following digit. Plain `Text` therefore will not reliably break a UUID at its hyphens.
-     - The all-digit IDs used in this repo, such as `11111111-1111-4111-8111-111111111111` (`docs/ingest-pipeline.md:465`), would have no hyphen break at all. They would split mid-segment in a 160 px column.
-   - **Consequence:** The obvious workaround is a zero-width space after each hyphen. That puts invisible characters in the copied ID, so it no longer matches in the filter, the configuration or a database query. The screen would look right and the lookup would fail without a visible cause.
-   - **Fix:** Require the copied text to equal the received ID exactly, and test it with an all-digit UUID.
+     - At 1,240 px and above, the rule ID, values and label share one line. At 1,240 px that column is about 253 px wide, and ", source 4e5c91d7" needs about 115–120 px.
+     - D11 says when the values have enough room. It does not say whether the rule ID may be shortened to create that room.
+     - The current code shortens the rule ID to keep the label inline (`incident_widgets.dart:418-436`). With a long rule, it could leave the values 80 px by cutting the rule ID to about 45 px.
+   - **Consequence:** Two implementations can both satisfy the text. One hides most of the rule ID, which is half of what makes the rows look alike.
+   - **Fix:** Measure with the rule ID at its unlabelled width.
 
-2. **A colliding ID in short mode has no guaranteed column width (D10; `incident_widgets.dart:1080-1093`).**
+2. **The console documentation contradicts the split rule and omits the merge limits (`docs/console-feed.md:97-101`).**
    - **Evidence:**
-     - The 160 px incident Source column applies only "in the full mode". A collision shows full IDs in short mode too.
-     - At 1,001 px the current wide member layout leaves about 403 px for three flexible columns. Source gets a quarter of that, about 100 px.
-     - A UUID's last segment is 12 characters. At 15 px with tabular digits it probably needs slightly more than 100 px.
-   - **Consequence:** The case the rule exists for can break mid-segment or clip, contrary to the hyphen rule and UI29.
-   - **Fix:** Use the 160 px column whenever any full ID can appear in it, meaning in full mode or while a known collision exists.
+     - It says that when displayed rows match with different scopes, "the console labels each one". D11 and UI37 never label split-off incidents.
+     - It does not describe the split sentence or the "except those merged in" wording. It also omits that the merge wording depends on loaded Related facts.
+     - A resolved split-off row reads only "Resolved" (`incident_words.dart:7-14`). When folded, nothing distinguishes it from a look-alike.
+     - After a merge, the folded values are the opening values. The moved alerts may not share them.
+   - **Consequence:** An operator could read a missing label as "same scope", or the folded values as true of every member. The display choice is settled, but its limits need documenting.
+   - **Fix:** Correct the statement and add the limits.
 
-3. **Switching the shared mode moves rows in both lists, and nothing preserves the reader's place (D10; UI1; "Hold structural changes while the reader is busy").**
+3. **The existing UI37 test asserts the opposite of the approved split rule (`incident_namespace_test.dart:131,150-153`; task 6.4).**
    - **Evidence:**
-     - A full ID at 160 px needs two or three lines, so a 34 px member row can roughly double in height. With 200 loaded members that can add several thousand pixels.
-     - The control also changes the hidden list. UI1 promises that list keeps its original scroll.
-     - The existing anchor code runs only when a new order is applied, and it records incident rows, not member rows (`incident_list_page.dart:276-279,356-390`).
-     - A collision learned from the other list causes the same height change with no reader action.
-   - **Consequence:** A reader deep in an expansion who presses Show full on Alerts returns to different alerts. With an expansion open above, the control can also move out of view while it still has focus.
-   - **Fix:** Preserve the first visible row, including a member row, and its offset in both lists when the mode or a collision changes the display.
+     - Incident 2 has `splitFrom: '1'`, and the test expects its label to contain "source ending".
+     - `_updateNamespaceLabels` also includes split rows (`incident_list_page.dart:289-300`).
+     - No case in this file covers the split sentence, the received-merge sentence or the 80 px threshold.
+   - **Consequence:** Unfinished code is expected because task 6.4 is open. However, adding new cases without reversing this one would leave contradictory tests or preserve the old behavior.
+   - **Fix:** Make task 6.4 replace the old assertion and name the missing cases.
 
-4. **The collision record has no owner, admission point or bound (D10; State & Ownership; Resource Bounds; UI27).**
+4. **A merge received while the incident is open can move the member being read (D11 Reading position; UI38).**
    - **Evidence:**
-     - D10 adds two pieces of page state, but the State & Ownership table lists neither. The browser-data bound covers only windows, pages and open panels.
-     - Both controllers discard late replies by generation (`alert_feed_controller.dart:253-266`, `incident_feed_controller.dart:325-331,486-487`). The design does not say IDs are recorded only after that check.
-     - On denial the shell replaces both list pages (`main.dart:287-306`), so state kept in a page widget would be lost. D10 says the mode lasts until reload.
-   - **Consequence:**
-     - Recording IDs in the API adapter would let a late reply restore source IDs after denial, which UI27 forbids.
-     - Recording at render time would miss IDs that were received but never drawn.
-     - Keeping the state per page would break cross-list recognition.
-   - **Fix:** Name one app-level owner, its admission rule, its lifetime and what it may hold.
+     - A Related refresh can now lengthen the first sentence, as well as add a Related line. Both sit above the member rows.
+     - D11 preserves the position only "when labels change".
+     - The code preserves it for source display changes and applied row changes, not for a panel refresh (`incident_list_page.dart:102-110,305`).
+   - **Consequence:** A reader deep in the member list is shifted by a background refresh. The operator-console spec says loaded rows "SHALL keep their place through changes". The Related line already had this problem, and the new wording adds another trigger.
+   - **Fix:** Extend the reading-position rule to the explanation and Related facts.
 
-5. **D10 is an important decision with no recorded owner approval (D10; Approval boundary; `approval.md`).**
+5. **Two requirement statements do not allow for split incidents (`specs/operator-console/spec.md:53,203`).**
    - **Evidence:**
-     - D10 is marked `Important: yes` and chosen by the "Claude designer, relayed by Ormy".
-     - `AGENTS.md` sends every important decision to the owner unless the owner hands it back, with a note saying so.
-     - `approval.md` covers commit `f51acd1493` only.
-     - `design.md:137` says the owner selected "the behavior above" on 2026-12-14. That sentence now sits below D10, which is dated a day later.
-   - **Consequence:** The artifact reads as if the owner approved D10, and nothing in the folder shows that.
-   - **Fix:** Record the owner's approval or delegation, and limit the 2026-12-14 sentence to the earlier decisions.
-
-6. **The documentation does not describe the new display or its limit (`docs/console-feed.md`; task 7.1).**
-   - **Evidence:** The doc says nothing about source IDs. Task 7.1 covers only the incident reads, and its text would not prompt this addition.
-   - **Consequence:** A short ending is unique only among the IDs this page has received. An operator could quote it in a ticket as if it identified one source everywhere.
-   - **Fix:** Document the short form, the collision scope and how to get the full ID.
-
-7. **UI36 and its tasks do not pin the risky cases (UI36; tasks 7.3 and test map).**
-   - **Evidence:**
-     - One scenario and one test carry the whole rule.
-     - Missing cases are exact copy, the 1,000/1,001 px boundary, a late reply after denial, a colliding ID in short mode, and the reading place after a switch.
-     - The fixtures use `monitor-a` (`console_fakes.dart:21`, `incident_console_fakes.dart:83`). It is not a UUID, and it has only one hyphen.
-     - `alert_list_page_test.dart:139-142` asserts the label `source monitor-a`, which this change must alter.
-     - Implementation and tests are folded into 7.3, an `[evidence]` task about real-browser comparison.
-   - **Consequence:** UI36 can turn green while findings 1 to 4 remain.
-   - **Fix:** Extend the scenario and split the build work from the evidence task.
+     - Line 53 requires every expansion to explain "why the opening rule grouped its alerts". A split incident deliberately says whose grouping it keeps, because the rule did not group its alerts.
+     - Line 203 states the folded-label condition without the split exclusion.
+   - **Consequence:** The requirements and their scenarios disagree, and the main spec will inherit that.
+   - **Fix:** Add the exception to both statements.
 
 ### Suggestions
 
-1. Say that the toggle exists only above 1,000 px. The 700–1,000 px layouts keep a header row but drop the Source column, so "each Source header" is ambiguous there.
-2. The Alerts header disappears when the last matching alert resolves or the filter matches nothing (`alert_list_page.dart:105`). If the toggle has focus then, name where focus goes.
-3. The main spec requires row semantics to expose the source. The Alerts row label will now carry only the ending, while the source's own node carries what is shown. Add a sentence to the new requirement saying this satisfies the baseline, so the two do not appear to conflict at archive.
-4. Add UI36 to the State coverage table. It currently names only UI29–UI31 for widths and input modes.
-5. State that an ID of eight characters or fewer is shown whole and labelled as full. Server validation makes every real ID a UUID, but the browser contract is a plain string.
+1. Say that `<values>` in the split sentence uses the expanded form: full selector paths joined by "and". The folded form uses short names and commas.
+2. Add a UI38 case where the merged-in incident never crossed its threshold. Its relation arrives with `crossed: false`, and the merge wording must still appear.
+3. Test collapsing a frozen look-alike that removes the last distinguishing label. `_toggle` updates labels without preserving the reading position (`incident_list_page.dart:411-432`).
+4. Update "INC1–INC61" at `design.md:342` to "INC1–INC63".
+5. Update D11's "Chosen by" to cite the second approval. It mentions only the first, while `approval.md` records both.
+
+### Prior D11 findings
+
+| Round 1 Required Change | Status |
+|---|---|
+| 1. Notice after operator moves | Covered by the owner-approved split and received-merge sentences, which replace the proposed notice. |
+| 2. Later namespace change | Applied in D11 Boundary and `docs/console-feed.md:101-103`. |
+| 3. Short label that does not fit | Covered by the per-row 80 px rule. Finding 1 closes a remaining gap. |
+| 4. Reading position when labels change | Applied in D11, UI37 and task 6.4. Finding 4 covers a separate trigger. |
+| 5. Scoped admission wording | Applied in INC19 and "Still admitting". |
+| 6. Narrow-layout and idle-update docs | Applied. Finding 2 concerns the newer split and merge rules. |
+| 7. Copying, wrapping and single-sentence semantics | Applied in UI39. |
+| 8. Task 6.4 cases | Applied. Finding 3 adds to them. |
+
+Of the round 1 suggestions, frozen rows, the age-limit wording, feed updates, the format-1 exception and ADR 0024 are covered. The three-row split case is superseded by the owner's exclusion. The pure label function was optional and has not been adopted.
 
 **Checks that held:**
 
-- **No server change is needed.** `AlertView.sourceInstance` and the member `source` already carry the full ID. D10 sends no new input and adds no read, so access, consistency and correlation load are unchanged.
-- **ADR 0043 is unaffected.** D10 stores nothing and adds no writer fact, activity kind or index.
-- **Full-ID search already works.** The filter lowercases both sides and matches the full ID (`alert_list_page.dart:31-39`). Any visible ending is part of that ID.
-- **"Unknown" is accurate.** The member source is null only when the alert record is absent, and Alerts rows always have a source.
-- **The breakpoint is consistent with text enlargement.** `consoleLayoutWidth` divides by the text scale, which matches "1,000 px at normal text size".
-- **Both controllers already share one denial signal,** so one shared record can be cleared with them.
+- **The split sentence is true.** A split child copies its parent's rule, namespace and display parts (`incident_operator_writer.dart:401-422`). This also holds for nested splits, later merges and every status.
+- **Split takes precedence safely.** `splitFrom` is on the row itself, so the sentence does not depend on a member read.
+- **Incoming merges are identifiable.** The relation read derives kind and direction from `merged_into_id`, even when the pair already had a manual or split link (`incident_console_reader.dart:119-125`).
+- **The one-alert exception hides no merge.** Both incidents must be open, and an alert has at most one active membership per rule. A receiver therefore has at least two retained members.
+- **Client input and server load are unchanged.** The amendment adds no request field, query or write. Label work is one scan of the displayed rows.
+- **No new data reaches the browser.** `namespace`, `splitFrom` and Related are already returned behind the local access guard. The split sentence shows only the child's own stored values.
+- **Consistency is unchanged.** Rule, values, namespace and split origin are fixed at opening, so labels depend only on which rows are displayed.
+- **Denial still clears the collision record**, and replies from an older generation are rejected.
+- **ADRs 0042 and 0043 are unaffected.** No stored fact, activity kind or writer behavior changes.
 
 ## Verdict
 
-The display rule is sound and needs no server work. The amendment leaves exact copying, short-mode collisions, reading position and state ownership open, and each has an easy wrong implementation. The edits below close them without changing the visual direction.
+The approved rules fix the main truthfulness problem from round 1 without server work. The remaining changes settle one layout ambiguity, one reading-position gap, and text and tests that still describe the earlier behavior. None reopens an owner decision.
 
 VERDICT: APPROVE_WITH_CHANGES
 
 ## Required Changes
 
-1. **`design.md` D10, Choice, and the operator-console requirement "Show source IDs without ambiguity on both lists".** Add: "Copying a displayed full ID yields exactly the received ID, with no added or invisible characters or line breaks. Hyphen breaks do not depend on the platform's default line breaking."
-2. **`design.md` D10, Choice, and the same requirement.** Replace the full-mode-only width rule with: "The incident Source column is 160 px wide at normal text size in full mode, and in short mode while any received IDs collide."
-3. **`design.md` D10 and the same requirement.** Add: "Changing the mode, or learning of a collision, keeps the first visible row and its offset in both lists, including a member row inside an expansion and the list on the hidden tab. If the reader used the control, it stays visible and focused."
-4. **`design.md` State & Ownership and Resource Bounds.**
-   - Add a state row: "Source display mode and received source IDs. Owner: one app-level notifier shared by both lists. Controllers record an ID only after accepting its reply for the current generation, whether or not the row is drawn. Denial clears the IDs and keeps the mode; reload clears both. Browser memory only."
-   - Add to the browser-data bound: "Keep one entry per distinct source ID, with no alert or incident data."
-5. **`design.md` Approval boundary and `approval.md`.**
-   - Limit the 2026-12-14 sentence to S1–S4 and D1–D8, keeping the existing attributions.
-   - Record the owner's approval or explicit delegation of D10 in `approval.md`, with its date and wording. If neither exists, ask the owner before task 7.3 is ticked. Do not record the designer's choice as the owner's.
-6. **`docs/console-feed.md` and task 7.1.**
-   - Document that wide lists show the last eight characters by default, and that IDs received by this page with the same ending appear in full.
-   - State that a short ending is not a unique identifier outside the page. Use Show full to copy the full ID, and use the full ID for configuration or support.
-   - Add this documentation to task 7.1.
-7. **UI36 in `specs/operator-console/spec.md`.** Add these outcomes:
-   - Copying a wrapped all-digit UUID returns it exactly.
-   - At 1,000 px the full ID is under the summary, and at 1,001 px the Source column appears.
-   - A colliding ID in short mode breaks only at hyphens at 1,001 px.
-   - A reply that arrives after denial adds no ID to the collision record.
-   - Switching the mode on one tab preserves the reading place on both.
-8. **`tasks.md`.**
-   - Move the UI36 tests and implementation out of 7.3 into their own task before it. Leave 7.3 as the real-browser evidence.
-   - In the new task, require UUID fixtures and an update to the existing `source monitor-a` label assertion.
-   - Split the UI36 test-map row if more than one test is needed.
+1. **`design.md` D11 Placement and UI37.** Add: "At 1,240 px and above, measure the space left for the values with the rule ID at the width it has without a label. Do not shorten the rule ID further to keep a label inline."
+2. **`docs/console-feed.md`, Incidents, namespace bullet.**
+   - Replace "When the rule and shared-value text match on displayed rows with different scopes, the console labels each one." with: "When the rule and shared-value text match on displayed rows with different scopes, the console labels each one, except incidents split off by hand. A split-off incident never shows or causes a label; expand it to see which incident's grouping it keeps."
+   - Add: "Folded rows show the values recorded at opening. Alerts merged in by hand may not share them. For an incident with several alerts that was not split off, the expansion says so once its related incidents have loaded. Until then, or if that read fails, it shows the ordinary explanation."
+3. **`tasks.md` 6.4.** Add: "Replace the existing UI37 assertion that a split-off row is labelled. Cover the split sentence with and without a namespace and in an ended state, the received-merge sentence before and after Related loads, and values just below and at the 80 px limit."
+4. **`design.md` D11 Reading position, UI38 and `tasks.md` 6.4.**
+   - Add to D11 and UI38: "When refreshed Related facts change the explanation or the Related list, keep the first visible row and its offset, including a member row."
+   - Add a task 6.4 case that receives a merge while members are scrolled under the pinned incident row.
+5. **`specs/operator-console/spec.md`.**
+   - In "Explain an incident without changing it", change the opening to: "An expansion SHALL explain why the opening rule grouped its alerts or, for a split-off incident, which incident's grouping it keeps. It SHALL retain the stored grouping values and markers, and distinguish lifecycle, ownership and current versus peak severity."
+   - In "Distinguish incidents that have the same rule and shared values", change the second sentence to: "It SHALL distinguish folded rows only when the displayed rule and shared-value text match but their namespaces differ, and SHALL exclude split-off incidents from that comparison and its labels."
 
 CHANGES_APPLIED: yes
 
 ## Rebuttals
 
-1. D10 and UI36 require exact copy. UI36 uses the clipboard to check a wrapped all-digit ID and checks the only wrap points are hyphens.
-2. The 160 px Incident Source column also applies in short mode when a collision is known. UI36 checks 1,001 px with both IDs sharing a suffix.
-3. The mounted rows preserve the first visible row and its offset on both tabs. UI36 checks both a scrolled Alerts row and a member in a hidden incident panel.
-4. State & Ownership and Resource Bounds name one app-level record. Controllers admit only current-generation responses, and UI36 proves a late response cannot restore a collision after denial.
-5. The owner separately approved D10 on 2026-12-15. `approval.md` records exactly which points were put to the owner and which came from the designer.
-6. `docs/console-feed.md` describes the page-local scope of a suffix, the full-ID toggle and the existing search. Task 7.1 includes this documentation.
-7. UI36 covers the 1,000/1,001 px boundary, clipboard, collision, late reply, focus and position. Task 6.3 covers implementation and tests; task 7.3 remains real-browser evidence.
+1. The design and UI37 keep the rule ID at its unlabelled width.
+2. The console docs describe folded values, split exclusion and when the received-merge sentence applies.
+3. Task 6.4 replaces the split-label test and covers the responsive thresholds and Related states.
+4. D11, UI38 and task 6.4 require the visible member to stay in place when Related changes.
+5. The requirements now distinguish a split from normal grouping.

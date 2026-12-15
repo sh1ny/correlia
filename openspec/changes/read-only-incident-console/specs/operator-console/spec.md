@@ -50,7 +50,7 @@ The console SHALL update row values and totals from one current read without mov
 
 ### Requirement: Explain an incident without changing it
 
-An expansion SHALL explain why the opening rule grouped its alerts, retain the stored grouping values and markers, and distinguish lifecycle, ownership and current versus peak severity. It SHALL state only verified move, link and time facts and distinguish a current edited or removed opening rule without changing how incidents are grouped.
+An expansion SHALL explain why the opening rule grouped its alerts or, for a split-off incident, which incident's grouping it keeps. It SHALL retain the stored grouping values and markers and distinguish lifecycle, ownership and current versus peak severity. It SHALL state only verified move, link and time facts and distinguish a current edited or removed opening rule without changing how incidents are grouped.
 
 #### Scenario: UI9 ownership and severity are separate from status
 - **WHEN** open, resolved and closed incidents include owned and unowned rows and severity that has dropped, is unknown, or has no firing members
@@ -197,6 +197,35 @@ The console SHALL show the source instance ID on both lists without adding sourc
 - **AND** colliding IDs stay in full wherever shown until reload or access refusal clears their record; at normal text size the incident Source column is 160 px in full mode or while known IDs collide, and a late reply after denial cannot restore a collision
 - **AND** the Alerts row's accessible name ends in “source ending” and the suffix, or “source” and the full ID for a collision; the source itself is named “Source ending” and the suffix when shortened, “Source” and the full ID when full, or “Source unknown” when details are missing
 - **AND** the Alerts filter matches the full source ID, including any visible suffix, without regard to case
+
+### Requirement: Distinguish incidents that have the same rule and shared values
+
+The console SHALL explain the grouping scope of an expanded incident using its existing `namespace` field. It SHALL distinguish folded rows only when the displayed rule and shared-value text match but their namespaces differ, and SHALL exclude split-off incidents from that comparison and its labels. This changes neither correlation nor the fields sent to the browser.
+
+#### Scenario: UI37 look-alike labels follow the displayed rows
+- **WHEN** displayed incidents in either section that were not split off share a rule ID and formatted shared values but have distinct namespaces, including a null namespace
+- **THEN** each of those rows shows its own “source <ID>”, “namespace <name>” or “any source” in the normal text color; a split-off incident does not join any set and never shows a label
+- **AND** if a new row, removal or move is held, the labels change only when the corresponding row change is shown, keeping the first visible row and its offset, including a member below a pinned incident
+- **AND** above 1,000 px a short ID or “any source” follows the values after a comma only if the values retain at least 80 px or their full width, whichever is less; otherwise the label gets its own line at the column's full width, without the comma
+- **AND** at 1,240 px and above the rule ID keeps the width it has without a label; a full ID or configured name always has its own line, and moving a label does not change the accessible row name
+- **AND** at 1,000 px or below each label wraps on its own line, never clipped, and the row's accessible name appends the same distinction after the values
+
+#### Scenario: UI38 the explanation names the opening scope and limits ordinary admission
+- **WHEN** the reader expands an incident with a source ID, configured namespace name, or null opening namespace
+- **THEN** for several alerts the first explanation ends “, and come from source <ID>.” or “, and come from sources in namespace <name>.”; for one it ends “, and by its source <ID>.” or “, and by the namespace of its source, <name>.”
+- **AND** a null namespace adds no source or namespace phrase
+- **AND** when `splitFrom` is set, the first sentence instead reads “This incident keeps the grouping of incident <number>: rule <rule>, <values>” followed by “, source <ID>” or “, namespace <name>” for a non-null opening scope; the number is plain text, and the sentence does not change with status, member count or incoming merges
+- **AND** for an incident that was not split off and has several members, a loaded incoming merge adds “, except those merged in,” after “put these alerts together”; it does so even if the merged incident never reached its threshold
+- **AND** one member, an outgoing merge or unknown Related facts keep the ordinary wording; a Related update preserves the first visible row and its offset, including a member below a pinned incident
+- **AND** only the ordinary open admission sentences, with or without an unreached age limit, add “from this source” or “from sources in this namespace”, keeping the existing observed-time cutoff when there is one
+
+#### Scenario: UI39 namespace IDs share the source collision rules
+- **WHEN** an accepted incident snapshot or feed carries a lowercase 8-4-4-4-12 hexadecimal source ID as its namespace
+- **THEN** the folded row abbreviates it to its last eight characters at any width, with full ID on hover and “source ending <suffix>” in its accessible name; the display toggle does not change it
+- **AND** the same source ID in expanded prose follows the existing Source toggle above 1,000 px, uses the full ID at or below 1,000 px and speaks “source ending <suffix>” when short
+- **AND** a full ID in the explanation wraps only at hyphens, copying the ID or the whole sentence returns the displayed text without added characters or line breaks, and a screen reader receives the explanation as one sentence
+- **AND** a matching suffix from a different source ID in either list or an incident namespace makes all those IDs full, including in otherwise short folded rows
+- **AND** access denial clears the remembered IDs, and a late reply from the denied generation does not restore them
 
 ## MODIFIED Requirements
 

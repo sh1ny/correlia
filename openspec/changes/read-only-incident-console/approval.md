@@ -21,3 +21,21 @@ The owner answered “Yes, as described” on 2026-12-15. The question named the
 - No server change. Source names are a separate later change.
 
 The designer settled the widths, labels, tooltip and screen-reader wording.
+
+## D11 Grouping namespace approval
+
+The owner answered “Yes, as described” on 2026-12-15. Explain the recorded
+source or namespace when an incident is expanded. Show it on folded rows
+only if incidents with the same rule and shared-value text have different
+namespaces. Folded source IDs stay short unless they collide. Expanded IDs
+use the existing Source display mode. No server change or new control.
+The designer settled the sentences, placement and accessible labels.
+
+The owner separately approved the split, received-merge and narrow-row
+wording on 2026-12-15: “Yes, as described.” A split names the incident
+whose grouping it keeps and takes precedence over the received-merge
+sentence. A receiver with several alerts and a known incoming merge
+qualifies its explanation. Split rows do not show or cause folded labels.
+Above 1,000 px the short label moves below the values if keeping it on
+their line would leave them less than 80 px or their full width, whichever
+is less. Accessible names and status sentences are unchanged by placement.
