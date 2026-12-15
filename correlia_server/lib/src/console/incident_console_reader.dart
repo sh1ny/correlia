@@ -105,6 +105,50 @@ final class IncidentConsoleReader {
     );
   }
 
+  /// Reads links for a crossed incident without loading either peer's details.
+  Future<List<ConsoleIncidentRelation>> related(int id) async {
+    final rows = await _sql.query(
+      '''
+      WITH peers AS (
+        SELECT successor_id AS peer,reason,created_at,true AS outgoing
+        FROM incident_links WHERE predecessor_id=@id
+        UNION ALL
+        SELECT predecessor_id,reason,created_at,false
+        FROM incident_links WHERE successor_id=@id
+      )
+      SELECT p.id,p.crossed_version IS NOT NULL AS crossed,
+        CASE WHEN i.merged_into_id=p.id OR p.merged_into_id=i.id THEN 'merge'
+          WHEN i.split_from_id=p.id OR p.split_from_id=i.id THEN 'split'
+          ELSE peers.reason END AS kind,
+        CASE WHEN i.merged_into_id=p.id THEN true WHEN p.merged_into_id=i.id THEN false
+          WHEN i.split_from_id=p.id THEN false WHEN p.split_from_id=i.id THEN true
+          ELSE peers.outgoing END AS outgoing,
+        CASE WHEN i.merged_into_id=p.id THEN i.closed_at WHEN p.merged_into_id=i.id THEN p.closed_at
+          WHEN i.split_from_id=p.id THEN i.created_at WHEN p.split_from_id=i.id THEN p.created_at
+          ELSE peers.created_at END AS occurred_at,
+        p.opened_seconds,p.opened_nanos
+      FROM peers JOIN incidents p ON p.id=peers.peer JOIN incidents i ON i.id=@id
+      WHERE i.tenant=@tenant AND p.tenant=i.tenant AND i.crossed_version IS NOT NULL
+      ORDER BY occurred_at,p.id LIMIT 16385
+    ''',
+      {'id': id, 'tenant': _tenant},
+    );
+    if (rows.length > 16384) {
+      throw IncidentConsoleException(code: 'console_read_failed');
+    }
+    return [
+      for (final row in rows.map((r) => r.toColumnMap()))
+        ConsoleIncidentRelation(
+          incidentId: '${row['id']}',
+          kind: row['kind'] as String,
+          outgoing: row['outgoing'] as bool,
+          crossed: row['crossed'] as bool,
+          occurredAt: row['occurred_at'] as DateTime,
+          openedAt: _time(row, 'opened')!,
+        ),
+    ];
+  }
+
   Future<(ConsoleIncidentSnapshot, Map<int, ConsoleIncidentView>)> _view(
     FeedCursor cursor,
     Iterable<int> changed,
@@ -152,13 +196,18 @@ final class IncidentConsoleReader {
         v.occurred_at AS last_change,split.actor_ref AS split_by,
         (i.reopened_seconds IS NOT NULL OR EXISTS (SELECT 1 FROM activity a
           WHERE a.entity_kind='incident' AND a.entity_id=i.id AND a.change_kind='reopened')) AS was_reopened,
-        (SELECT count(*) FROM incident_alerts m WHERE m.incident_id=i.id) AS members,
-        (i.status='resolved' AND i.split_from_id IS NULL AND i.reopen_seconds>0 AND i.admission_open
+        members.total AS members,
+        CASE WHEN i.status='closed' AND i.merged_into_id IS NULL THEN members.at_close END AS firing_at_close,
+        (i.status='resolved' AND i.resolved_seconds IS NOT NULL
+          AND i.split_from_id IS NULL AND i.reopen_seconds>0 AND i.admission_open
           AND NOT EXISTS (SELECT 1 FROM incidents newer
             WHERE (newer.tenant,newer.rule_id,newer.group_digest)=(i.tenant,i.rule_id,i.group_digest)
               AND ((newer.split_from_id IS NULL AND newer.id>i.id)
                    OR (newer.status='open' AND newer.admission_open)))) AS can_reopen
       FROM incidents i LEFT JOIN LATERAL ($_latestVisible) v ON true
+      CROSS JOIN LATERAL (SELECT count(*) AS total,
+        count(*) FILTER(WHERE m.active OR m.left_after_close) AS at_close
+        FROM incident_alerts m WHERE m.incident_id=i.id) members
       LEFT JOIN LATERAL (SELECT actor_ref FROM activity a
         WHERE i.split_from_id IS NOT NULL AND a.entity_kind='incident' AND a.entity_id=i.id
           AND a.change_kind='split_opened' AND a.entity_version=1 LIMIT 1) split ON true
@@ -266,6 +315,9 @@ ConsoleIncidentView _project(_Row row, String ruleId, String? ruleState) =>
       owner: row['owner_ref'] as String?,
       acknowledgedAt: row['acknowledged_at'] as DateTime?,
       firing: row['active_members'] as int,
+      // An active member of a manually closed incident was firing at close.
+      // Later clears keep the original evidence in left_after_close.
+      firingAtClose: row['firing_at_close'] as int?,
       members: row['members'] as int,
       openedAt: _time(row, 'opened')!,
       resolvedAt: _time(row, 'resolved'),

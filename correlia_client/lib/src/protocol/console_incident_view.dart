@@ -29,6 +29,7 @@ abstract class ConsoleIncidentView
     this.owner,
     this.acknowledgedAt,
     required this.firing,
+    this.firingAtClose,
     required this.members,
     required this.openedAt,
     this.resolvedAt,
@@ -61,6 +62,7 @@ abstract class ConsoleIncidentView
     String? owner,
     DateTime? acknowledgedAt,
     required int firing,
+    int? firingAtClose,
     required int members,
     required DateTime openedAt,
     DateTime? resolvedAt,
@@ -101,6 +103,7 @@ abstract class ConsoleIncidentView
               jsonSerialization['acknowledgedAt'],
             ),
       firing: jsonSerialization['firing'] as int,
+      firingAtClose: jsonSerialization['firingAtClose'] as int?,
       members: jsonSerialization['members'] as int,
       openedAt: _isc.DateTimeJsonExtension.fromJson(
         jsonSerialization['openedAt'],
@@ -169,6 +172,8 @@ abstract class ConsoleIncidentView
 
   int firing;
 
+  int? firingAtClose;
+
   int members;
 
   DateTime openedAt;
@@ -219,6 +224,7 @@ abstract class ConsoleIncidentView
     String? owner,
     DateTime? acknowledgedAt = const _isc.$UndefinedDateTime(),
     int? firing,
+    int? firingAtClose,
     int? members,
     DateTime? openedAt,
     DateTime? resolvedAt = const _isc.$UndefinedDateTime(),
@@ -253,6 +259,7 @@ abstract class ConsoleIncidentView
       if (owner != null) 'owner': owner,
       if (acknowledgedAt != null) 'acknowledgedAt': acknowledgedAt?.toJson(),
       'firing': firing,
+      if (firingAtClose != null) 'firingAtClose': firingAtClose,
       'members': members,
       'openedAt': openedAt.toJson(),
       if (resolvedAt != null) 'resolvedAt': resolvedAt?.toJson(),
@@ -290,6 +297,7 @@ abstract class ConsoleIncidentView
       if (owner != null) 'owner': owner,
       if (acknowledgedAt != null) 'acknowledgedAt': acknowledgedAt?.toJson(),
       'firing': firing,
+      if (firingAtClose != null) 'firingAtClose': firingAtClose,
       'members': members,
       'openedAt': openedAt.toJson(),
       if (resolvedAt != null) 'resolvedAt': resolvedAt?.toJson(),
@@ -333,6 +341,7 @@ class _ConsoleIncidentViewImpl extends ConsoleIncidentView {
     String? owner,
     DateTime? acknowledgedAt,
     required int firing,
+    int? firingAtClose,
     required int members,
     required DateTime openedAt,
     DateTime? resolvedAt,
@@ -363,6 +372,7 @@ class _ConsoleIncidentViewImpl extends ConsoleIncidentView {
          owner: owner,
          acknowledgedAt: acknowledgedAt,
          firing: firing,
+         firingAtClose: firingAtClose,
          members: members,
          openedAt: openedAt,
          resolvedAt: resolvedAt,
@@ -399,6 +409,7 @@ class _ConsoleIncidentViewImpl extends ConsoleIncidentView {
     Object? owner = _Undefined,
     DateTime? acknowledgedAt = const _isc.$UndefinedDateTime(),
     int? firing,
+    Object? firingAtClose = _Undefined,
     int? members,
     DateTime? openedAt,
     DateTime? resolvedAt = const _isc.$UndefinedDateTime(),
@@ -434,6 +445,7 @@ class _ConsoleIncidentViewImpl extends ConsoleIncidentView {
           ? this.acknowledgedAt
           : acknowledgedAt,
       firing: firing ?? this.firing,
+      firingAtClose: firingAtClose is int? ? firingAtClose : this.firingAtClose,
       members: members ?? this.members,
       openedAt: openedAt ?? this.openedAt,
       resolvedAt: resolvedAt is _isc.UndefinedSentinel

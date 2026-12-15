@@ -8,6 +8,12 @@ LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $$
     'severity_changed','resolved','reopened','admission_ended','threshold_crossed',
     'closed','acknowledged','unacknowledged','linked','merged_in','merged_out','split_opened','split_out')
 $$;
+CREATE INDEX activity_incident_console_visible_idx
+  ON activity(entity_id,occurred_at DESC,id DESC)
+  WHERE entity_kind='incident' AND correlia_console_visible(change_kind);
+CREATE INDEX activity_incident_console_reopened_idx
+  ON activity(entity_id)
+  WHERE entity_kind='incident' AND change_kind='reopened';
 
 ALTER TABLE incidents
   ADD COLUMN reopened_seconds bigint,

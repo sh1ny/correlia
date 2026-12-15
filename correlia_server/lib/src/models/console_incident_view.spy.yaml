@@ -12,6 +12,7 @@ fields:
   owner: String?
   acknowledgedAt: DateTime?
   firing: int
+  firingAtClose: int?
   members: int
   openedAt: DateTime
   resolvedAt: DateTime?
