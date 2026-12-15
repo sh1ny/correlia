@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/link.dart';
 
 import 'alert_feed_controller.dart';
+import 'console_connection.dart';
+import 'console_foundation.dart';
 
 /// The bounded, live firing-alert view of the development console.
 final class AlertListPage extends StatefulWidget {
@@ -17,150 +19,237 @@ final class _AlertListPageState extends State<AlertListPage> {
   String _filter = '';
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Correlia / Alerts')),
-    body: SelectionArea(
-      child: ListenableBuilder(
-        listenable: widget.controller,
-        builder: (context, _) {
-          final controller = widget.controller;
-          final alerts = controller.alerts;
-          final shown = alerts
-              .where(
-                (alert) =>
-                    '${alert.summary} ${alert.sourceInstance} ${alert.severity}'
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.controller,
+    builder: (context, _) => LayoutBuilder(
+      builder: (context, constraints) {
+        final controller = widget.controller;
+        final width = consoleLayoutWidth(context, constraints.maxWidth);
+        final padding = EdgeInsets.symmetric(horizontal: consoleMargin(width));
+        final colors = ConsoleColors.of(context);
+        final alerts = controller.alerts;
+        final filtered = _filter.isEmpty
+            ? alerts
+            : alerts
+                  .where(
+                    (a) => '${a.summary} ${a.sourceInstance} ${a.severity}'
                         .toLowerCase()
                         .contains(_filter),
-              )
-              .toList();
-          return Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1440),
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Wrap(
-                      spacing: 24,
-                      runSpacing: 8,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
-                          'Firing alerts',
-                          style: Theme.of(context).textTheme.headlineMedium,
-                        ),
-                        Text('${alerts.length} held'),
-                        if (controller.partial)
-                          Text(
-                            controller.omittedCount > 0
-                                ? 'Partial list · ${controller.omittedCount} not shown'
-                                : 'Partial list · refreshing bounds',
-                          ),
-                        Text(
-                          controller.disconnected
-                              ? 'Disconnected · alerts may be out of date'
-                              : 'Live · development only',
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 20),
-                    TextField(
-                      decoration: const InputDecoration(
-                        labelText: 'Filter alerts',
-                        hintText: 'Summary, source or severity',
-                        prefixIcon: Icon(Icons.search),
-                        border: OutlineInputBorder(),
-                      ),
-                      onChanged: (value) =>
-                          setState(() => _filter = value.toLowerCase()),
-                    ),
-                    const SizedBox(height: 16),
-                    Expanded(
-                      child: shown.isEmpty
-                          ? Center(
-                              child: Text(
-                                _filter.isEmpty
-                                    ? 'No firing alerts'
-                                    : 'No alerts match',
-                              ),
-                            )
-                          : ListView.builder(
-                              itemCount: shown.length,
-                              itemBuilder: (context, index) => _AlertRow(
-                                key: ValueKey(shown[index].id),
-                                alert: shown[index],
-                                now: controller.clock().toUtc(),
-                              ),
-                            ),
-                    ),
-                  ],
+                  )
+                  .toList();
+        final status = consoleConnectionText(
+          controller.phase,
+          controller.lastRead,
+          controller.retryDelay,
+          held: controller.heldDelay,
+        );
+        final total = alerts.length + controller.omittedCount;
+        final count = controller.omittedCount > 0
+            ? '${consoleCount(alerts.length)} of ${consoleCount(total)} firing alerts shown, most severe first'
+            : controller.partial
+            ? 'Partial list · refreshing bounds'
+            : '${consoleCount(total)} firing ${total == 1 ? 'alert' : 'alerts'} shown, most severe first';
+        final firstFailure =
+            controller.phase == ConsolePhase.error &&
+            controller.lastRead == null;
+        return Material(
+          color: colors.surface,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ConsoleStatusLine(
+                width: width,
+                live: status != null,
+                child: Text(
+                  status ??
+                      (controller.lastRead == null ? 'Loading alerts' : count),
                 ),
               ),
-            ),
-          );
-        },
-      ),
+              if (controller.lastRead != null)
+                Padding(
+                  padding: padding.add(const EdgeInsets.symmetric(vertical: 6)),
+                  child: TextField(
+                    decoration: const InputDecoration(
+                      isDense: true,
+                      hintText: 'Filter by summary, source or severity',
+                      prefixIcon: Icon(Icons.search, size: 18),
+                      border: OutlineInputBorder(),
+                    ),
+                    onChanged: (value) =>
+                        setState(() => _filter = value.toLowerCase()),
+                  ),
+                ),
+              if (width >= 700 && filtered.isNotEmpty)
+                ColoredBox(
+                  color: colors.panel,
+                  child: Padding(
+                    padding: padding,
+                    child: const SizedBox(
+                      height: 32,
+                      child: _WideAlertCells(
+                        severity: Text('Severity'),
+                        alert: Text('Alert'),
+                        source: Text('Source'),
+                        age: Text('Firing for'),
+                        time: Text('Last observed'),
+                        action: SizedBox.shrink(),
+                      ),
+                    ),
+                  ),
+                ),
+              Expanded(
+                child: SelectionArea(
+                  child: firstFailure
+                      ? Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Text('The alerts did not load'),
+                              const Text(
+                                'The server reported an error. The console tries again by itself every 10 seconds.',
+                              ),
+                              TextButton(
+                                onPressed: controller.pull,
+                                child: const Text('Try now'),
+                              ),
+                            ],
+                          ),
+                        )
+                      : filtered.isEmpty
+                      ? Center(
+                          child: Text(
+                            controller.lastRead == null
+                                ? (controller.phase == ConsolePhase.loading
+                                      ? 'Loading alerts'
+                                      : controller.phase.label)
+                                : _filter.isEmpty
+                                ? 'No firing alerts'
+                                : 'No alerts match',
+                          ),
+                        )
+                      : ListView.builder(
+                          itemCount: filtered.length,
+                          itemBuilder: (context, index) => _AlertRow(
+                            key: ValueKey(filtered[index].id),
+                            alert: filtered[index],
+                            now: controller.clock(),
+                            width: width,
+                          ),
+                        ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     ),
   );
 }
 
+final class _WideAlertCells extends StatelessWidget {
+  const _WideAlertCells({
+    required this.severity,
+    required this.alert,
+    required this.source,
+    required this.age,
+    required this.time,
+    required this.action,
+  });
+  final Widget severity, alert, source, age, time, action;
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      SizedBox(width: 96, child: severity),
+      Expanded(flex: 5, child: alert),
+      const SizedBox(width: 12),
+      Expanded(flex: 2, child: source),
+      const SizedBox(width: 12),
+      SizedBox(width: 96, child: age),
+      SizedBox(width: 120, child: time),
+      SizedBox(width: 100, child: action),
+    ],
+  );
+}
+
 final class _AlertRow extends StatelessWidget {
-  const _AlertRow({super.key, required this.alert, required this.now});
+  const _AlertRow({
+    super.key,
+    required this.alert,
+    required this.now,
+    required this.width,
+  });
   final AlertView alert;
   final DateTime now;
+  final double width;
 
   @override
   Widget build(BuildContext context) {
-    final color = switch (alert.severity) {
-      'critical' || 'error' => Theme.of(context).colorScheme.error,
-      'warning' => Colors.orange.shade800,
-      _ => Theme.of(context).colorScheme.secondary,
-    };
-    final firingSince = alert.firingSince;
-    final generator = alert.generatorUrl;
+    final colors = ConsoleColors.of(context);
+    final firing = alert.firingSince;
+    final age = firing == null ? 'Unknown' : _age(now.difference(firing));
+    final uri = Uri.tryParse(alert.generatorUrl ?? '');
+    final Widget action =
+        uri != null &&
+            (uri.scheme == 'http' || uri.scheme == 'https') &&
+            uri.hasAuthority
+        ? Link(
+            uri: uri,
+            target: LinkTarget.blank,
+            builder: (context, follow) => width >= 700 && width <= 1000
+                ? IconButton(
+                    onPressed: follow,
+                    icon: const Icon(Icons.open_in_new, size: 16),
+                    tooltip: 'Open source',
+                  )
+                : TextButton(
+                    onPressed: follow,
+                    child: const Text('Open source'),
+                  ),
+          )
+        : const SizedBox.shrink();
+    final severity = Align(
+      alignment: Alignment.centerLeft,
+      child: ConsoleSeverity(severity: alert.severity, chip: true),
+    );
     return Semantics(
+      container: true,
+      explicitChildNodes: true,
       label:
           '${alert.severity}: ${alert.summary}; source ${alert.sourceInstance}',
-      child: Card.outlined(
-        margin: const EdgeInsets.only(bottom: 10),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Wrap(
-                spacing: 16,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 40),
+        padding: EdgeInsets.symmetric(
+          horizontal: consoleMargin(width),
+          vertical: 4,
+        ),
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: colors.line)),
+        ),
+        child: width >= 700
+            ? _WideAlertCells(
+                severity: severity,
+                alert: Text(alert.summary),
+                source: Text(alert.sourceInstance),
+                age: Text(age),
+                time: ConsoleTime(value: alert.lastObservedAt, now: now),
+                action: action,
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    alert.severity.toUpperCase(),
-                    style: TextStyle(color: color, fontWeight: FontWeight.bold),
+                  severity,
+                  Text(alert.summary),
+                  Text(alert.sourceInstance),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      Text('Firing for $age'),
+                      ConsoleTime(value: alert.lastObservedAt, now: now),
+                    ],
                   ),
-                  Text(
-                    alert.summary,
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
+                  action,
                 ],
               ),
-              const SizedBox(height: 8),
-              Text(
-                'Source ${alert.sourceInstance} · Firing ${firingSince == null ? 'unknown' : _age(now.difference(firingSince))} · Last observed ${alert.lastObservedAt.toUtc().toIso8601String()}',
-              ),
-              if (generator != null)
-                Link(
-                  uri: Uri.parse(generator),
-                  target: LinkTarget.blank,
-                  builder: (context, followLink) => TextButton.icon(
-                    onPressed: followLink,
-                    icon: const Icon(Icons.open_in_new, size: 16),
-                    label: const Text('Open source'),
-                  ),
-                ),
-            ],
-          ),
-        ),
       ),
     );
   }

@@ -1,0 +1,133 @@
+import 'dart:async';
+
+import 'package:correlia_client/correlia_client.dart';
+import 'package:correlia_flutter/src/console_connection.dart';
+import 'package:correlia_flutter/src/incident_feed_controller.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'console_fakes.dart';
+import 'incident_console_fakes.dart';
+
+void main() {
+  late FakeIncidentApi api;
+  late FakeTimers timers;
+  late IncidentFeedController controller;
+  late DateTime now;
+  setUp(() {
+    api = FakeIncidentApi();
+    timers = FakeTimers();
+    now = testNow;
+    controller = IncidentFeedController(
+      api: api,
+      clock: () => now,
+      timerFactory: timers.create,
+    );
+  });
+  tearDown(() async {
+    controller.dispose();
+    await api.close();
+  });
+  void fire(Duration delay) =>
+      timers.timers.firstWhere((t) => t.isActive && t.duration == delay).fire();
+
+  test('ui25_connection_loss_and_recovery_preserve_the_view', () async {
+    api.initial = window([incident('1')], hiddenOpen: 2);
+    await controller.start();
+    api.details.add(() async => members([member('10')]));
+    await controller.open('1');
+    final closed = api.streams.single.close();
+    await closed;
+    expect(controller.phase, ConsolePhase.offline);
+    expect(controller.window!.hiddenOpen, 2);
+    final next = Completer<ConsoleIncidentSnapshot>();
+    api.nextSnapshot = () => next.future;
+    fire(const Duration(seconds: 1));
+    await flush();
+    expect(controller.phase, ConsolePhase.catchingUp);
+    expect(controller.window!.hiddenOpen, 2);
+    next.complete(
+      window([incident('1', version: 3)], hiddenOpen: 1, hiddenResolved: 1),
+    );
+    await flush();
+    expect(controller.window!.hiddenResolved, 1);
+    expect(controller.phase, ConsolePhase.live);
+    expect(api.feeds, isEmpty);
+    expect(api.snapshots, 2);
+    expect(api.refreshes.single.ids, ['10']);
+    api.nextSnapshot = null;
+    api.pages.add(
+      () async => throw InvalidCursorException(message: 'bad cursor'),
+    );
+    await controller.pull();
+    expect(api.snapshots, 3);
+  });
+
+  test('ui28_server_errors_do_not_look_like_denied_access', () async {
+    api.nextSnapshot = () async => throw ServerpodClientInternalServerError();
+    await controller.start();
+    expect(
+      (controller.phase, controller.window, controller.lastRead),
+      (ConsolePhase.error, null, null),
+    );
+    api.nextSnapshot = null;
+    api.initial = window([incident('1')]);
+    await controller.pull();
+    api.pages.add(
+      () async => throw IncidentConsoleException(code: 'console_read_failed'),
+    );
+    now = now.add(const Duration(seconds: 1));
+    await controller.pull();
+    expect(
+      (
+        controller.phase,
+        controller.window!.rows.single.id,
+        controller.lastRead,
+      ),
+      (ConsolePhase.error, '1', testNow),
+    );
+    fire(const Duration(seconds: 10));
+    await flush();
+    expect(controller.phase, ConsolePhase.live);
+  });
+
+  test(
+    'ui32_a_first_transport_failure_is_offline_rather_than_a_server_error',
+    () async {
+      api.nextSnapshot = () async =>
+          throw const ServerpodClientNetworkException('no transport');
+      await controller.start();
+      expect(
+        (controller.phase, controller.window, controller.lastRead),
+        (ConsolePhase.offline, null, null),
+      );
+      final first = Completer<ConsoleIncidentSnapshot>();
+      api.nextSnapshot = () => first.future;
+      fire(const Duration(seconds: 1));
+      await flush();
+      first.complete(window([incident('1')]));
+      await flush();
+      expect(api.snapshots, 2);
+      expect(api.feeds, isEmpty);
+      expect(controller.window!.rows.single.id, '1');
+    },
+  );
+
+  test('ui33_busy_incident_reads_do_not_clear_a_list', () async {
+    api.initial = window([incident('1')]);
+    await controller.start();
+    final pending = Completer<ConsoleIncidentFeed>();
+    api.pages.add(() => pending.future);
+    final pull = controller.pull();
+    final panel = controller.open('1');
+    expect(api.requests, isEmpty);
+    pending.completeError(IncidentConsoleException(code: 'console_read_busy'));
+    await pull;
+    await flush();
+    expect(controller.phase, ConsolePhase.live);
+    expect(controller.window!.rows.single.id, '1');
+    fire(const Duration(milliseconds: 500));
+    await panel;
+    expect(api.requests.single.incident, '1');
+    expect(api.feeds, hasLength(2));
+  });
+}

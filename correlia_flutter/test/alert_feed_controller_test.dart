@@ -7,6 +7,31 @@ import 'package:flutter_test/flutter_test.dart';
 import 'console_fakes.dart';
 
 void main() {
+  test('ui26_show_held_back_delay_only_for_quiet_alerts_reads', () async {
+    final api = FakeConsoleApi();
+    final timers = FakeTimers();
+    var now = testNow;
+    final controller = AlertFeedController(
+      api: api,
+      clock: () => now,
+      timerFactory: timers.create,
+    );
+    addTearDown(api.close);
+    addTearDown(controller.dispose);
+    await controller.start();
+    FeedPage quiet(String cursor) =>
+        page([], cursor: cursor).copyWith(heldBack: true);
+    for (var i = 0; i <= 3; i++) {
+      now = testNow.add(Duration(seconds: i * 10));
+      api.pages.add(quiet('v1.2.${i + 1}'));
+      await controller.pull();
+    }
+    expect(controller.heldDelay, true);
+    api.pages.add(page([alertView(1)]).copyWith(heldBack: true));
+    await controller.pull();
+    expect(controller.heldDelay, false);
+  });
+
   late FakeConsoleApi api;
   late FakeTimers timers;
   late AlertFeedController controller;
@@ -202,7 +227,7 @@ void main() {
       cursor: 'v1.1.0',
     );
     await controller.start();
-    api.failure = StateError('offline');
+    api.failure = const ServerpodClientNetworkException('offline');
     await controller.pull();
     expect(controller.disconnected, isTrue);
     expect(controller.alerts.single.id, 1);

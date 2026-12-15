@@ -29,7 +29,8 @@ dependencies:
   cupertino_icons: ^1.0.5
   flutter:
     sdk: flutter
-  google_fonts: ^8.1.0
+  flutter_web_plugins:
+    sdk: flutter
   correlia_client:
     path: ../correlia_client
   serverpod_flutter: 4.1.0
@@ -68,6 +69,11 @@ flutter:
   # https://flutter.dev/assets-and-images/#from-packages
   assets:
     - assets/config.json
+    - assets/fonts/AtkinsonHyperlegibleNext-OFL.txt
+  fonts:
+    - family: Atkinson Hyperlegible Next
+      fonts:
+        - asset: assets/fonts/AtkinsonHyperlegibleNext.ttf
 
   # To add custom fonts to your application, add a fonts section here,
   # in this "flutter" section. Each entry in this list should have a

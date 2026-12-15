@@ -1,0 +1,34 @@
+import 'dart:async';
+
+import 'package:correlia_client/correlia_client.dart';
+
+/// The connection state of one console list.
+enum ConsolePhase {
+  loading('Loading'),
+  live('Live'),
+  offline('Offline'),
+  reconnecting('Reconnecting'),
+  catchingUp('Catching up'),
+  delayed('Delayed'),
+  error('Error'),
+  denied('No access');
+
+  const ConsolePhase(this.label);
+
+  /// The status word in the console bar.
+  final String label;
+}
+
+/// Whether a generated transport or endpoint refused local access.
+bool consoleDenied(Object error) =>
+    error is ConsoleAccessDeniedException ||
+    error is ServerpodClientUnauthorized ||
+    error is ServerpodClientForbidden;
+
+/// Whether no response was received from the server.
+bool consoleOffline(Object error) =>
+    error is ServerpodClientNetworkException || error is TimeoutException;
+
+/// The capped delay before the next connection attempt.
+Duration consoleBackoff(int failures) =>
+    Duration(seconds: const [1, 2, 4, 10][failures.clamp(0, 3)]);

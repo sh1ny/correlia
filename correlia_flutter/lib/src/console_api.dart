@@ -20,3 +20,62 @@ final class ServerConsoleApi implements ConsoleApi {
   @override
   Stream<FeedWakeUp> wakeUps() => client.alertConsole.wakeUps();
 }
+
+/// The incident list, member pages and wake-up boundary.
+abstract interface class IncidentConsoleApi {
+  Future<ConsoleIncidentSnapshot> snapshot();
+  Future<ConsoleIncidentFeed> feed(String cursor, int limit);
+  Future<ConsoleIncidentMembers> members(
+    String id, {
+    String? cursor,
+    String? afterPlacement,
+    String? throughPlacement,
+    List<String>? excludedIds,
+  });
+  Future<ConsoleIncidentMemberRefresh> refresh(
+    String id,
+    List<String> ids, {
+    required bool includeRelated,
+  });
+  Stream<FeedWakeUp> wakeUps();
+}
+
+/// Adapts the generated client without sharing any mutable view state.
+final class ServerIncidentConsoleApi implements IncidentConsoleApi {
+  const ServerIncidentConsoleApi(this.client);
+
+  final Client client;
+
+  @override
+  Future<ConsoleIncidentSnapshot> snapshot() =>
+      client.incidentConsole.snapshot();
+
+  @override
+  Future<ConsoleIncidentFeed> feed(String cursor, int limit) =>
+      client.incidentConsole.feed(cursor, limit);
+
+  @override
+  Future<ConsoleIncidentMembers> members(
+    String id, {
+    String? cursor,
+    String? afterPlacement,
+    String? throughPlacement,
+    List<String>? excludedIds,
+  }) => client.incidentConsole.members(
+    id,
+    cursor: cursor,
+    afterPlacement: afterPlacement,
+    throughPlacement: throughPlacement,
+    excludedIds: excludedIds,
+  );
+
+  @override
+  Future<ConsoleIncidentMemberRefresh> refresh(
+    String id,
+    List<String> ids, {
+    required bool includeRelated,
+  }) => client.incidentConsole.refresh(id, ids, includeRelated: includeRelated);
+
+  @override
+  Stream<FeedWakeUp> wakeUps() => client.alertConsole.wakeUps();
+}

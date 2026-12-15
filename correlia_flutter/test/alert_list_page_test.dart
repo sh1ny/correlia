@@ -60,7 +60,10 @@ void main() {
       cursor: 'v1.1.0',
     );
     await show(tester);
-    expect(find.textContaining('1 not shown'), findsOneWidget);
+    expect(
+      find.text('1 of 2 firing alerts shown, most severe first'),
+      findsOneWidget,
+    );
   });
   testWidgets('growing_list_does_not_claim_zero_omitted_alerts', (
     tester,
@@ -85,7 +88,7 @@ void main() {
     );
     timers.fireSafety();
     await tester.pumpAndSettle();
-    expect(find.textContaining('1 not shown'), findsOneWidget);
+    expect(find.textContaining('of 501 firing alerts shown'), findsOneWidget);
   });
   testWidgets('filter_narrows_the_list', (tester) async {
     api.initial = AlertSnapshot(
@@ -146,10 +149,10 @@ void main() {
       cursor: 'v1.1.0',
     );
     await show(tester);
-    api.failure = StateError('offline');
+    api.failure = const ServerpodClientNetworkException('offline');
     await controller.pull();
     await tester.pump();
-    expect(find.textContaining('Disconnected'), findsOneWidget);
+    expect(find.textContaining('Connection lost'), findsOneWidget);
     expect(find.text('Disk full'), findsOneWidget);
     api.failure = null;
     api.pages.add(
@@ -160,7 +163,7 @@ void main() {
     );
     timers.timers.last.fire();
     await tester.pumpAndSettle();
-    expect(find.textContaining('Disconnected'), findsNothing);
+    expect(find.textContaining('Connection lost'), findsNothing);
     expect(find.text('Disk full'), findsNothing);
     expect(find.text('CPU high'), findsOneWidget);
     expect(api.cursors.last, 'v1.1.0');

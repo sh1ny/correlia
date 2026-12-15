@@ -119,6 +119,80 @@ void main() {
   );
 
   test(
+    'server_restart',
+    () => withOutputProcess((db, env, receiver, children) async {
+      final accepted = Completer<void>();
+      receiver.listen((request) async {
+        await request.drain<void>();
+        request.response.statusCode = 204;
+        await request.response.close();
+        if (!accepted.isCompleted) accepted.complete();
+      });
+      final writer = await startOutputChild(db, env, children);
+      Future<ChildServer> startApi({Future<int> Function()? selectPort}) async {
+        final child = await ChildServer.startOnSharedCluster(
+          serverDir: Directory.current,
+          database: db,
+          args: [
+            '--mode',
+            'test',
+            '--apply-migrations',
+            '--process-role',
+            'api',
+          ],
+          environment: env,
+          readyTimeout: const Duration(minutes: 2),
+          portPicker: selectPort,
+        );
+        children.add(child);
+        await child.waitForReadyEvent();
+        return child;
+      }
+
+      final first = await startApi();
+      final client = Client('http://127.0.0.1:${first.apiPort}/');
+      final lost = Completer<void>();
+      void disconnected() {
+        if (!lost.isCompleted) lost.complete();
+      }
+
+      final subscription = client.alertConsole.wakeUps().listen(
+        (_) {},
+        onDone: disconnected,
+        onError: (Object _) => disconnected(),
+      );
+      try {
+        final cursor = (await client.alertConsole.snapshot()).cursor;
+        await first.stop();
+        await lost.future;
+        await _post(writer, 'while-api-down');
+        await accepted.future;
+        final ports = [first.apiPort, first.webPort];
+        var selected = 0;
+        await startApi(
+          selectPort: () async {
+            if (selected < ports.length) return ports[selected++];
+            final free = await ServerSocket.bind(
+              InternetAddress.loopbackIPv4,
+              0,
+            );
+            final port = free.port;
+            await free.close();
+            return port;
+          },
+        );
+        final recovered = await client.alertConsole.feed(cursor, 100);
+        expect(recovered.alerts.map((row) => row.summary), ['while-api-down']);
+        expect(recovered.entries.single.entityId, recovered.alerts.single.id);
+      } finally {
+        await subscription.cancel();
+        client.close();
+      }
+    }),
+    timeout: const Timeout(Duration(minutes: 8)),
+  );
+
+  test(
     'worker_role_refuses',
     () => withOutputProcess((db, env, receiver, children) async {
       final child = await ChildServer.startOnSharedCluster(

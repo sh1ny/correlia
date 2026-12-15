@@ -4,6 +4,7 @@ import 'package:correlia_client/correlia_client.dart';
 import 'package:flutter/foundation.dart';
 
 import 'console_api.dart';
+import 'console_connection.dart';
 
 /// Creates a cancellable one-shot timer, injectable for deterministic tests.
 typedef TimerFactory = Timer Function(Duration delay, void Function() callback);
@@ -14,8 +15,13 @@ final class AlertFeedController extends ChangeNotifier {
     required this._api,
     DateTime Function()? clock,
     TimerFactory? timerFactory,
+    ValueNotifier<bool>? access,
   }) : clock = clock ?? DateTime.now,
-       _timerFactory = timerFactory ?? Timer.new;
+       _timerFactory = timerFactory ?? Timer.new,
+       _access = access ?? ValueNotifier(false),
+       _ownsAccess = access == null {
+    _access.addListener(_accessChanged);
+  }
 
   static const snapshotLimit = 500;
   final ConsoleApi _api;
@@ -26,6 +32,25 @@ final class AlertFeedController extends ChangeNotifier {
   StreamSubscription<FeedWakeUp>? _subscription;
   Timer? _safety;
   Timer? _retry;
+  Timer? _delay;
+  final ValueNotifier<bool> _access;
+  final bool _ownsAccess;
+  DateTime? lastRead;
+  DateTime? _heldSince;
+  Duration? retryDelay;
+  ConsolePhase _phase = ConsolePhase.loading;
+
+  /// The current connection state.
+  ConsolePhase get phase => _phase;
+
+  /// Whether this alert list has had a quiet held-back episode.
+  bool get heldDelay {
+    final since = _heldSince;
+    return since != null &&
+        (_phase == ConsolePhase.live || _phase == ConsolePhase.delayed) &&
+        clock().difference(since) >= const Duration(seconds: 30);
+  }
+
   Future<void>? _flight;
   bool _started = false;
   bool _disposed = false;
@@ -72,16 +97,21 @@ final class AlertFeedController extends ChangeNotifier {
   Future<void> start() {
     if (_started || _disposed) return _flight ?? Future.value();
     _started = true;
+    if (_access.value) {
+      _accessChanged();
+      return Future.value();
+    }
     _openStream();
     _scheduleSafety();
+    _armDelay();
     return pull();
   }
 
   void _scheduleSafety() {
     _safety = _timerFactory(const Duration(seconds: 10), () {
-      if (_disposed) return;
+      if (_disposed || _access.value) return;
       if (partial) _snapshotRequired = true;
-      unawaited(pull());
+      if (!_disconnected) unawaited(pull());
       _scheduleSafety();
       notifyListeners();
     });
@@ -94,7 +124,13 @@ final class AlertFeedController extends ChangeNotifier {
         (_) {
           if (!_disposed) unawaited(pull());
         },
-        onError: (Object error, StackTrace stack) => _lostStream(),
+        onError: (Object error, StackTrace stack) {
+          if (consoleDenied(error)) {
+            _access.value = true;
+          } else {
+            _lostStream();
+          }
+        },
         onDone: _lostStream,
       );
     } catch (_) {
@@ -103,42 +139,99 @@ final class AlertFeedController extends ChangeNotifier {
   }
 
   void _lostStream() {
-    if (_disposed) return;
+    if (_disposed || _access.value) return;
     _streamFailed = true;
+    _generation++;
     _markDisconnected();
   }
 
   void _markDisconnected() {
-    if (_disposed) return;
+    if (_disposed || _access.value) return;
     _disconnected = true;
+    _phase = ConsolePhase.offline;
+    _heldSince = null;
+    _delay?.cancel();
+    if (_retry?.isActive ?? false) {
+      notifyListeners();
+      return;
+    }
+    final delay = retryDelay = consoleBackoff(_retryAttempt++);
     notifyListeners();
-    if (_retry?.isActive ?? false) return;
-    const seconds = [1, 2, 4, 10];
-    final delay = seconds[_retryAttempt.clamp(0, seconds.length - 1)];
-    _retryAttempt++;
-    _retry = _timerFactory(Duration(seconds: delay), () {
-      if (_disposed) return;
+    _retry = _timerFactory(delay, () {
+      if (_disposed || _access.value) return;
+      _phase = ConsolePhase.reconnecting;
+      notifyListeners();
       if (_streamFailed) {
         final old = _subscription;
         _subscription = null;
         if (old != null) unawaited(old.cancel());
         _openStream();
       }
+      _phase = ConsolePhase.catchingUp;
+      notifyListeners();
       unawaited(pull());
     });
   }
 
+  void _armDelay() {
+    _delay?.cancel();
+    _delay = _timerFactory(const Duration(seconds: 30), () {
+      if (_disposed ||
+          _access.value ||
+          _disconnected ||
+          _phase == ConsolePhase.error)
+        return;
+      if (lastRead != null) {
+        _phase = ConsolePhase.delayed;
+        notifyListeners();
+      }
+    });
+  }
+
+  void _accessChanged() {
+    if (_disposed) return;
+    if (_access.value) {
+      _generation++;
+      _alerts.clear();
+      _tombstones.clear();
+      _cursor = null;
+      _omittedCount = 0;
+      lastRead = null;
+      _heldSince = null;
+      _retryAttempt = 0;
+      retryDelay = null;
+      _disconnected = false;
+      _snapshotRequired = true;
+      _pullAgain = false;
+      _phase = ConsolePhase.denied;
+      _safety?.cancel();
+      _retry?.cancel();
+      _delay?.cancel();
+      final old = _subscription;
+      _subscription = null;
+      if (old != null) unawaited(old.cancel());
+      notifyListeners();
+    } else if (_started) {
+      _phase = ConsolePhase.loading;
+      _openStream();
+      _scheduleSafety();
+      _armDelay();
+      unawaited(pull());
+    }
+  }
+
   /// Coalesces wake-ups while keeping at most one snapshot or feed in flight.
   Future<void> pull() {
-    if (_disposed) return Future.value();
+    if (_disposed || _access.value) return Future.value();
     _pullAgain = true;
     return _flight ??= _drain().whenComplete(() {
       _flight = null;
+      if (_pullAgain && !_disposed && !_access.value) unawaited(pull());
     });
   }
 
   Future<void> _drain() async {
-    while (_pullAgain && !_disposed) {
+    while (_pullAgain && !_disposed && !_access.value) {
       _pullAgain = false;
       try {
         if (_snapshotRequired) {
@@ -153,12 +246,19 @@ final class AlertFeedController extends ChangeNotifier {
           _cursor = snapshot.cursor;
           _omittedCount = snapshot.omittedCount;
           _snapshotRequired = false;
+          _heldSince = null;
         } else {
           final generation = _generation;
           final response = await _api.feed(_cursor!, 200);
           if (_disposed || generation != _generation) return;
+          var changed = false;
           for (final alert in response.alerts) {
-            _apply(alert);
+            if (_apply(alert)) changed = true;
+          }
+          if (response.heldBack && !changed) {
+            _heldSince ??= clock();
+          } else {
+            _heldSince = null;
           }
           _cursor = response.nextCursor;
           _pullAgain |= response.more;
@@ -167,21 +267,38 @@ final class AlertFeedController extends ChangeNotifier {
           _disconnected = false;
           _retryAttempt = 0;
           _retry?.cancel();
+          retryDelay = null;
+          _phase = ConsolePhase.live;
         }
+        lastRead = clock();
+        _armDelay();
         notifyListeners();
       } on InvalidCursorException {
         _snapshotRequired = true;
         _pullAgain = true;
-      } catch (_) {
+      } catch (error) {
         _pullAgain = false;
-        _markDisconnected();
+        if (_disposed || _access.value) return;
+        if (consoleDenied(error)) {
+          _access.value = true;
+        } else if (consoleOffline(error)) {
+          _markDisconnected();
+        } else {
+          _phase = ConsolePhase.error;
+          _disconnected = false;
+          _delay?.cancel();
+          _heldSince = null;
+          retryDelay = const Duration(seconds: 10);
+          notifyListeners();
+        }
       }
     }
   }
 
-  void _apply(AlertView alert) {
-    final known = _alerts[alert.id]?.version ?? _tombstones[alert.id] ?? -1;
-    if (alert.version <= known) return;
+  bool _apply(AlertView alert) {
+    final previous = _alerts[alert.id];
+    final known = previous?.version ?? _tombstones[alert.id] ?? -1;
+    if (alert.version <= known) return false;
     if (alert.status == 'resolved') {
       _alerts.remove(alert.id);
       _tombstones.remove(alert.id);
@@ -193,6 +310,7 @@ final class AlertFeedController extends ChangeNotifier {
       _tombstones.remove(alert.id);
       _alerts[alert.id] = alert;
     }
+    return previous != null || alert.status != 'resolved';
   }
 
   @override
@@ -201,6 +319,9 @@ final class AlertFeedController extends ChangeNotifier {
     _generation++;
     _safety?.cancel();
     _retry?.cancel();
+    _delay?.cancel();
+    _access.removeListener(_accessChanged);
+    if (_ownsAccess) _access.dispose();
     final subscription = _subscription;
     if (subscription != null) unawaited(subscription.cancel());
     super.dispose();
