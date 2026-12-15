@@ -65,6 +65,10 @@ Future<void> storeFixturePayload(
   QueryParameters? parameters,
 }) => session.db.seedStorageExecute(sql, parameters: parameters);
 
+const _fixtureProcessor = '''SELECT set_config('correlia.processor_version',
+  CASE WHEN EXISTS (SELECT 1 FROM correlia_schema_versions WHERE version=26)
+  THEN '2' ELSE '1' END,true)''';
+
 /// Makes metered SQL fixture data explicit without disabling the commit guard.
 extension StorageFixtureWrites on Database {
   /// Runs a current processor's fixture mutation with a transaction-local fence.
@@ -75,7 +79,7 @@ extension StorageFixtureWrites on Database {
   }) {
     Future<int> update(Transaction tx) async {
       await unsafeSimpleExecute(
-        "SET LOCAL correlia.processor_version = '1'",
+        _fixtureProcessor,
         transaction: tx,
       );
       return unsafeExecute(sql, parameters: parameters, transaction: tx);
@@ -86,7 +90,7 @@ extension StorageFixtureWrites on Database {
 
   /// Clears a fixture table, reclaiming any metered payload in the same commit.
   Future<void> deleteFixtureRows(String table) => unsafeSimpleExecute(
-    "SET LOCAL correlia.processor_version = '1'; "
+    '$_fixtureProcessor; '
     'DELETE FROM "$table"; SELECT correlia_storage_settle(\'reclaim\')',
   );
 
@@ -112,7 +116,7 @@ extension StorageFixtureWrites on Database {
           : null;
       if (metered) {
         await unsafeSimpleExecute(
-          "SET LOCAL correlia.processor_version = '1'",
+          _fixtureProcessor,
           transaction: tx,
         );
       }

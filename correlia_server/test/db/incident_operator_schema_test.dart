@@ -49,6 +49,58 @@ VALUES (correlia_now(),'1413b3af-f5bf-40cc-b308-${id.toString().padLeft(12, '0')
 
 void main() {
   withServerpod(
+    'incident console cutover',
+    (builder, _) {
+      test(
+        'old operator commits are refused without rewriting old receipts',
+        () async {
+          final session = builder.build();
+          addTearDown(session.close);
+          await applySchemaSteps(session, [
+            for (final step in schemaSteps)
+              if (step.version < 26) step,
+          ]);
+          await installStorageFixture(session, _now);
+          await session.db.unsafeSimpleExecute(_seedIncidents);
+          String receipt(String actor) =>
+              '''
+          INSERT INTO incident_operator_requests(actor_ref,request_id,request_hash,created_at,deadline,result)
+          VALUES ('$actor','$_request',decode(repeat('00',32),'hex'),correlia_now(),'infinity','{"id":"2"}')
+        ''';
+          await session.db.unsafeExecute(receipt('legacy'));
+          await applySchemaSteps(session, schemaSteps);
+          await expectLater(
+            session.db.transaction((tx) async {
+              await session.db.unsafeExecute(
+                receipt('outdated'),
+                transaction: tx,
+              );
+              await session.db.unsafeExecute(
+                'UPDATE incidents SET version=2 WHERE id=2',
+                transaction: tx,
+              );
+            }),
+            _sqlState('55000'),
+          );
+          expect(
+            (await session.db.unsafeQuery(
+              "SELECT actor_ref,result->>'id' FROM incident_operator_requests",
+            )).single.toList(),
+            ['legacy', '2'],
+          );
+          expect(
+            (await session.db.unsafeQuery(
+              'SELECT version FROM incidents WHERE id=2',
+            )).single[0],
+            1,
+          );
+        },
+      );
+    },
+    rollbackDatabase: RollbackDatabase.disabled,
+    testGroupTagsOverride: ['db'],
+  );
+  withServerpod(
     'incident operator schema',
     (builder, _) {
       test(
@@ -104,8 +156,8 @@ void main() {
             String result = "'{\"id\":\"2\"}'",
           }) =>
               '''
-          INSERT INTO incident_operator_requests(actor_ref,request_id,request_hash,created_at,deadline,result)
-            VALUES ('$actor','$_request',decode(repeat('00',32),'hex'),correlia_now(),$deadline,$result)
+          INSERT INTO incident_operator_requests(actor_ref,request_id,request_hash,created_at,deadline,result,writer_version)
+            VALUES ('$actor','$_request',decode(repeat('00',32),'hex'),correlia_now(),$deadline,$result,1)
         ''';
           await session.db.unsafeSimpleExecute('''
           ${receipt('alpha', "'infinity'")}; ${receipt('bravo', "'infinity'")};

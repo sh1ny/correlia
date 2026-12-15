@@ -78,6 +78,9 @@ final class _Incident {
   EventTimestamp? crossedAt;
   int? crossedVersion;
   EventTimestamp? resolvedAt;
+  EventTimestamp? reopenedAt;
+  EventTimestamp? priorResolvedAt;
+  int? memberReorderVersion;
   final counts = <EventSeverity, int>{};
 
   IncidentFacts get facts => IncidentFacts(
@@ -104,6 +107,8 @@ final class _Incident {
   }
 }
 
+enum _Departure { cleared, merge, split }
+
 final class _Member {
   _Member(
     this.alert,
@@ -116,6 +121,11 @@ final class _Member {
     this.host, {
     this.left,
     this.afterClose = false,
+    this.firstPlacementVersion,
+    this.lastReorderVersion,
+    this.rejoined,
+    this.departure,
+    this.departureIncident,
   });
   final int alert;
   final int incident;
@@ -127,6 +137,16 @@ final class _Member {
   String? host;
   EventTimestamp? left;
   bool afterClose;
+  final int? firstPlacementVersion;
+  int? lastReorderVersion;
+  final bool? rejoined;
+  _Departure? departure;
+  int? departureIncident;
+
+  void reorder(_Incident i, int version) {
+    lastReorderVersion = version;
+    i.memberReorderVersion = version;
+  }
 }
 
 typedef _Entry = ({int id, int version, String kind, AlertChange change});
@@ -230,6 +250,8 @@ final class _IncidentBatch {
             prior.remove(m.rule);
             m.left = observed;
             m.afterClose = i.status == IncidentStatus.closed;
+            m.departure = _Departure.cleared;
+            m.reorder(i, i.version + 1);
             _host(i, m.host, -1);
             i.severity(m.severity, null);
             i.activeMembers--;
@@ -256,6 +278,7 @@ final class _IncidentBatch {
               i.severity(m.severity, event.severity);
               m.severity = event.severity;
               touched.add(m);
+              m.reorder(i, i.version + 1);
               visible(i, 'severity_changed');
             }
             cross(i);
@@ -300,6 +323,8 @@ final class _IncidentBatch {
         case Reopen(:final incidentId):
           i = incidents[incidentId]!;
           i.status = IncidentStatus.open;
+          i.priorResolvedAt = i.resolvedAt;
+          i.reopenedAt = observed;
           i.resolvedAt = null;
           admitting[group] = i;
           kind = 'reopened';
@@ -335,18 +360,25 @@ final class _IncidentBatch {
         links.add((from: closed, to: i.id, reason: LinkReason.closed));
       }
       final host = i.contribution(event);
+      final old = members[(i.id, alert)];
       final m = _Member(
         alert,
         i.id,
         rule.id,
-        members[(i.id, alert)]?.first ?? observed,
+        old?.first ?? observed,
         observed,
         joins[_entered++],
         event.severity,
         host,
+        firstPlacementVersion: old == null
+            ? i.version + 1
+            : old.firstPlacementVersion,
+        rejoined: old == null ? null : true,
       );
-      final old = members[(i.id, alert)];
-      if (old != null) touched.remove(old);
+      if (old != null) {
+        touched.remove(old);
+        m.reorder(i, i.version + 1);
+      }
       remember(m);
       touched.add(m);
       changed.add(i);

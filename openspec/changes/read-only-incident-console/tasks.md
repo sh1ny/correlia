@@ -74,9 +74,9 @@ Before apply, obtain the owner's design and build approvals through Ormy. Keep t
 
 ## 1. ADR, writer facts and schema
 
-- [ ] 1.1 Write ADR 0043 and update the in-force index. Carry C3 (observed, recorded and missing history) and C8 (visible activity classification and index) into the ADR.
-- [ ] 1.2 Add PostgreSQL tests for prospective reopen times, merge size, clear and move history, first placement and reorder through reactivation, legacy NULLs, and new writer fencing. Drive real writers; fail on missing facts, false reconstruction, same-observation rejoins or rejection at the wrong transaction boundary.
-- [ ] 1.3 Add SQL-owned step 0026, update all affected writers and pending/receipt fences, and keep public outputs and the existing correlation decisions unchanged. Prove upgrade with stored legacy rows and rejection of obsolete writes. Use the existing schema, operator move and pipeline-upgrade test files for regressions. Document the stopped-writer upgrade in the schema notes.
+- [x] 1.1 Write ADR 0043 and update the in-force index. Carry C3 (observed, recorded and missing history) and C8 (visible activity classification and index) into the ADR.
+- [x] 1.2 Add PostgreSQL tests for prospective reopen times, merge size, clear and move history, first placement and reorder through reactivation, legacy NULLs, and new writer fencing. Drive real writers; fail on missing facts, false reconstruction, same-observation rejoins or rejection at the wrong transaction boundary.
+- [x] 1.3 Add SQL-owned step 0026, update all affected writers and pending/receipt fences, and keep public outputs and the existing correlation decisions unchanged. Prove upgrade with stored legacy rows and rejection of obsolete writes. Use the existing schema, operator move and pipeline-upgrade test files for regressions. Document the stopped-writer upgrade in the schema notes.
 
 ## 2. Bounded and authorized incident reads
 

@@ -188,6 +188,12 @@ extension IncidentOperatorWriter on IncidentWriter {
       }
     }
     final destination = to ?? await _splitOpening(tx, from, now, instant);
+    final departure = action is MergeIncidents
+        ? _Departure.merge
+        : _Departure.split;
+    final movedCount = from.activeMembers;
+    from.version++;
+    if (departure == _Departure.merge) destination.version++;
     // Keep counters in memory, but transfer memberships and host deltas in
     // bounded pages inside the same transaction. Earlier pages remain private.
     final changes = _IncidentBatch();
@@ -200,21 +206,20 @@ extension IncidentOperatorWriter on IncidentWriter {
         changes,
         instant,
         evidence,
+        departure,
       );
-      await _flushMemberships(tx, changes);
+      await _flushMemberships(tx, changes, moveDestination: destination);
       changes.touched.clear();
       changes.moved.clear();
       changes.hosts.clear();
       if (affected.length < statePageSize) break;
       affected = await readPage(affected.last['alert_id'] as int);
     }
-    from.version++;
     from.updatedAt = now;
-    final merge = action is MergeIncidents;
+    final merge = departure == _Departure.merge;
     if (merge) {
       from.status = IncidentStatus.closed;
       from.admissionEnd ??= AdmissionEnd.close;
-      destination.version++;
     }
     destination.updatedAt = now;
     final beforeCross = [
@@ -254,13 +259,15 @@ extension IncidentOperatorWriter on IncidentWriter {
     if (merge) {
       await _query(
         tx,
-        '''UPDATE incidents SET merged_into_id=@target,closed_at=@now,closed_by=@actor
+        '''UPDATE incidents SET merged_into_id=@target,closed_at=@now,closed_by=@actor,
+          merged_member_count=@count
         WHERE id=@source''',
         {
           'target': destination.id,
           'now': now,
           'actor': actor.reference,
           'source': from.id,
+          'count': movedCount,
         },
       );
     }
@@ -422,6 +429,7 @@ extension IncidentOperatorWriter on IncidentWriter {
     _IncidentBatch changes,
     EventTimestamp instant,
     bool evidence,
+    _Departure departure,
   ) async {
     final hostCounting =
         to.policy.threshold.unit == ThresholdUnit.distinctHosts;
@@ -446,6 +454,7 @@ extension IncidentOperatorWriter on IncidentWriter {
           row['next_join'] as int,
           old.severity,
           host,
+          firstPlacementVersion: to.version,
         ),
       ));
     }
@@ -470,6 +479,9 @@ extension IncidentOperatorWriter on IncidentWriter {
     for (final (old, replacement) in replacements) {
       old.left = instant;
       old.afterClose = false;
+      old.departure = departure;
+      old.departureIncident = to.id;
+      old.reorder(from, from.version);
       changes._host(from, old.host, -1);
       changes._host(to, replacement.host, 1);
       from.severity(old.severity, null);

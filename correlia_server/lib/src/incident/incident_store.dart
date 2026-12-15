@@ -28,6 +28,14 @@ _Member _member(_Row row) => _Member(
   row['host_key'] as String?,
   left: _at(row, 'left'),
   afterClose: row['left_after_close'] as bool,
+  firstPlacementVersion: row['first_placement_version'] as int?,
+  lastReorderVersion: row['last_reorder_version'] as int?,
+  rejoined: row['rejoined'] as bool?,
+  departure: switch (row['departure_kind']) {
+    final String kind => _Departure.values.byName(kind),
+    _ => null,
+  },
+  departureIncident: row['departure_incident_id'] as int?,
 );
 
 _Incident _loadIncident(_Row row) {
@@ -59,6 +67,9 @@ _Incident _loadIncident(_Row row) {
         ..activeMembers = row['active_members'] as int
         ..distinctHosts = row['distinct_hosts'] as int
         ..resolvedAt = _at(row, 'resolved')
+        ..reopenedAt = _at(row, 'reopened')
+        ..priorResolvedAt = _at(row, 'prior_resolved')
+        ..memberReorderVersion = row['member_reorder_version'] as int?
         ..crossedAt = _at(row, 'crossed')
         ..crossedVersion = row['crossed_version'] as int?;
   if (row['peak_severity'] case final String peak) {
@@ -283,14 +294,27 @@ ORDER BY id FOR NO KEY UPDATE${probe ? ' NOWAIT' : ''}''',
     }
   }
 
-  Future<void> _flushMemberships(Transaction tx, _IncidentBatch b) async {
+  Future<void> _flushMemberships(
+    Transaction tx,
+    _IncidentBatch b, {
+    _Incident? moveDestination,
+  }) async {
     // Release active slots before inserting their replacements.
-    for (final active in [false, true]) {
-      await _writePages(
-        tx,
-        _saveMembers,
-        b.touched.where((m) => (m.left == null) == active).map(_memberRow),
-      );
+    await _writePages(
+      tx,
+      _saveMembers,
+      b.touched.where((m) => m.left != null).map(_memberRow),
+    );
+    final active = b.touched.where((m) => m.left == null).map(_memberRow);
+    if (moveDestination == null) {
+      await _writePages(tx, _saveMembers, active);
+    } else {
+      for (final page in writePages(active)) {
+        final rows = await _query(tx, _saveMovedMembers, {'rows': page.data});
+        if (rows.single['last_reorder_version'] case final int version) {
+          moveDestination.memberReorderVersion = version;
+        }
+      }
     }
     await _writePages(
       tx,
@@ -381,6 +405,11 @@ _Row _incidentRow(_Incident i) => {
   for (final s in severityOrder) 'active_${s.name}': i.counts[s] ?? 0,
   'resolved_seconds': i.resolvedAt?.seconds,
   'resolved_nanos': i.resolvedAt?.nanos,
+  'reopened_seconds': i.reopenedAt?.seconds,
+  'reopened_nanos': i.reopenedAt?.nanos,
+  'prior_resolved_seconds': i.priorResolvedAt?.seconds,
+  'prior_resolved_nanos': i.priorResolvedAt?.nanos,
+  'member_reorder_version': i.memberReorderVersion,
   'crossed_seconds': i.crossedAt?.seconds,
   'crossed_nanos': i.crossedAt?.nanos,
   'crossed_version': i.crossedVersion,
@@ -429,6 +458,11 @@ _Row _memberRow(_Member m) => {
   'left_seconds': m.left?.seconds,
   'left_nanos': m.left?.nanos,
   'left_after_close': m.afterClose,
+  'first_placement_version': m.firstPlacementVersion,
+  'last_reorder_version': m.lastReorderVersion,
+  'rejoined': m.rejoined,
+  'departure_kind': m.departure?.name,
+  'departure_incident_id': m.departureIncident,
 };
 
 const _insertIncidents = '''INSERT INTO incidents
@@ -436,6 +470,9 @@ const _insertIncidents = '''INSERT INTO incidents
 const _updateIncidents = '''UPDATE incidents i SET
   status=x.status,admission_open=x.admission_open,admission_end=x.admission_end,
   resolved_seconds=x.resolved_seconds,resolved_nanos=x.resolved_nanos,
+  reopened_seconds=x.reopened_seconds,reopened_nanos=x.reopened_nanos,
+  prior_resolved_seconds=x.prior_resolved_seconds,prior_resolved_nanos=x.prior_resolved_nanos,
+  member_reorder_version=x.member_reorder_version,
   active_members=x.active_members,active_critical=x.active_critical,active_error=x.active_error,
   active_warning=x.active_warning,active_info=x.active_info,active_unknown=x.active_unknown,
   distinct_hosts=x.distinct_hosts,observation_count=x.observation_count,
@@ -443,9 +480,21 @@ const _updateIncidents = '''UPDATE incidents i SET
   crossed_seconds=x.crossed_seconds,crossed_nanos=x.crossed_nanos,crossed_version=x.crossed_version,
   version=x.version,updated_at=x.updated_at
   FROM json_populate_recordset(NULL::incidents,@rows::json) x WHERE i.id=x.id''';
-const _saveMembers = '''INSERT INTO incident_alerts
+const _upsertMembers = '''INSERT INTO incident_alerts
   SELECT * FROM json_populate_recordset(NULL::incident_alerts,@rows::json)
   ON CONFLICT(incident_id,alert_id) DO UPDATE SET active=excluded.active,severity=excluded.severity,
     host_key=excluded.host_key,last_joined_seconds=excluded.last_joined_seconds,
     last_joined_nanos=excluded.last_joined_nanos,left_seconds=excluded.left_seconds,
-    left_nanos=excluded.left_nanos,join_seq=excluded.join_seq,left_after_close=excluded.left_after_close''';
+    left_nanos=excluded.left_nanos,join_seq=excluded.join_seq,left_after_close=excluded.left_after_close,
+    departure_kind=excluded.departure_kind,departure_incident_id=excluded.departure_incident_id''';
+
+const _saveMembers = '''$_upsertMembers,
+    last_reorder_version=excluded.last_reorder_version,rejoined=excluded.rejoined''';
+
+// For a conflict the destination already has the member. Preserve its first
+// placement and join, and report a reorder instead of classifying a new join.
+const _saveMovedMembers =
+    '''WITH moved AS (
+  $_upsertMembers,last_reorder_version=excluded.first_placement_version,rejoined=true
+  RETURNING last_reorder_version
+) SELECT max(last_reorder_version) AS last_reorder_version FROM moved''';

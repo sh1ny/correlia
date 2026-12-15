@@ -40,6 +40,7 @@ const defaultPartitionCutoverTimeoutSeconds = 3600;
 const _partitionCutoverVersion = 18;
 const _retainedStorageVersion = 22;
 const _incidentOperatorVersion = 25;
+const _incidentConsoleVersion = 26;
 
 /// A sanitized schema initialization failure.
 final class SchemaStepException implements Exception {
@@ -130,6 +131,10 @@ List<SchemaStep> get schemaSteps => [
     _incidentOperatorVersion,
     File('schema/0025_incident_operator.sql').readAsStringSync(),
   ),
+  SchemaStep(
+    _incidentConsoleVersion,
+    File('schema/0026_incident_console_history.sql').readAsStringSync(),
+  ),
 ];
 
 /// Installs the publisher-version trigger and backfill boundaries in one
@@ -204,7 +209,8 @@ Future<void> applySchemaSteps(
               stepTimeoutInSecondsForTest ??
               (step.version == _partitionCutoverVersion ||
                       step.version == _retainedStorageVersion ||
-                      step.version == _incidentOperatorVersion
+                      step.version == _incidentOperatorVersion ||
+                      step.version == _incidentConsoleVersion
                   ? partitionCutoverTimeoutSeconds
                   : null),
         );

@@ -501,7 +501,7 @@ final class PipelineRepository {
 
   Future<bool> _markProcessor(Transaction tx) async {
     final rows = await session.db.unsafeQuery(
-      '''SELECT set_config('correlia.processor_version','1',true),
+      '''SELECT set_config('correlia.processor_version','2',true),
          correlia_wide_gap(resume_at,coalesce(@now::timestamptz,statement_timestamp()))
          FROM pipeline_wide_turn''',
       parameters: QueryParameters.named({'now': _turnClock?.call().toUtc()}),
