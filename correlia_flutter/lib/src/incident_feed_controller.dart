@@ -319,6 +319,15 @@ final class IncidentFeedController extends ChangeNotifier {
   bool _hasPanel(IncidentPanel panel) =>
       _enabled && identical(_panels[panel.id], panel) && panel.frozenAt == null;
 
+  void _rememberNamespaces(Iterable<ConsoleIncidentView> rows) {
+    for (final row in rows) {
+      if (row.namespace case final namespace?
+          when isSourceNamespace(namespace)) {
+        sourceIds.remember(namespace);
+      }
+    }
+  }
+
   Future<void> _readList() async {
     final generation = _epoch;
     final snapshot = _wantSnapshot || _window == null;
@@ -339,10 +348,12 @@ final class IncidentFeedController extends ChangeNotifier {
         if (!_valid(generation)) return;
         entries = page.entries;
         result = page.window;
+        _rememberNamespaces(page.updates);
         _wantSnapshot = page.more;
         _due |= page.more;
       }
       final previous = _current;
+      _rememberNamespaces(result.rows);
       _current = {for (final row in result.rows) row.id: row};
       _window = result;
       for (final panel in _panels.values) {

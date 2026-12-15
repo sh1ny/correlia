@@ -36,6 +36,10 @@ final class ConsoleSourceIds extends ChangeNotifier {
   bool isWhole(String id) =>
       id.length <= 8 || _collisions.contains(_ending(id));
 
+  /// The visible suffix, if this view is currently abbreviating [id].
+  String? shortened(String id, {bool ignoreMode = false}) =>
+      (ignoreMode || !_full) && !isWhole(id) ? _ending(id) : null;
+
   /// Describes the source at the end of the accessible Alerts row label.
   String alertRowLabel(String id) =>
       isWhole(id) ? 'source $id' : 'source ending ${_ending(id)}';
@@ -43,6 +47,20 @@ final class ConsoleSourceIds extends ChangeNotifier {
   void _toggle() {
     _full = !_full;
     notifyListeners();
+  }
+}
+
+final _sourceId = RegExp(r'^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$');
+
+/// Distinguishes a stored source ID from a named opening namespace.
+bool isSourceNamespace(String namespace) =>
+    namespace.length == 36 && _sourceId.hasMatch(namespace);
+
+/// Keeps each hyphen with the segment before it so copy needs no separators.
+Iterable<String> sourceIdSegments(String id) sync* {
+  final parts = id.split('-');
+  for (var i = 0; i < parts.length; i++) {
+    yield i == parts.length - 1 ? parts[i] : '${parts[i]}-';
   }
 }
 
@@ -87,15 +105,16 @@ final class ConsoleSourceHeader extends StatelessWidget {
   }
 }
 
-final class _SourceSelection extends StatefulWidget {
-  const _SourceSelection({required this.child});
+/// A separate clipboard selection without a keyboard tab stop.
+final class ConsoleTextSelection extends StatefulWidget {
+  const ConsoleTextSelection({super.key, required this.child});
   final Widget child;
 
   @override
-  State<_SourceSelection> createState() => _SourceSelectionState();
+  State<ConsoleTextSelection> createState() => _SourceSelectionState();
 }
 
-final class _SourceSelectionState extends State<_SourceSelection> {
+final class _SourceSelectionState extends State<ConsoleTextSelection> {
   final _focus = FocusNode(skipTraversal: true);
 
   @override
@@ -134,8 +153,7 @@ final class ConsoleSourceLabel extends StatelessWidget {
         child: Text('Unknown', style: style),
       );
     }
-    if (wide && !ids.full && !ids.isWhole(id)) {
-      final ending = _ending(id);
+    if ((wide ? ids.shortened(id) : null) case final ending?) {
       return Tooltip(
         message: id,
         excludeFromSemantics: true,
@@ -146,21 +164,16 @@ final class ConsoleSourceLabel extends StatelessWidget {
         ),
       );
     }
-    final parts = id.split('-');
     return Semantics(
       label: 'Source $id',
       excludeSemantics: true,
       // A single selection container keeps adjacent columns out of the copy
       // when the ID wraps onto two lines.
-      child: _SourceSelection(
+      child: ConsoleTextSelection(
         child: Wrap(
           children: [
-            for (var i = 0; i < parts.length; i++)
-              Text(
-                '${parts[i]}${i == parts.length - 1 ? '' : '-'}',
-                softWrap: false,
-                style: style,
-              ),
+            for (final part in sourceIdSegments(id))
+              Text(part, softWrap: false, style: style),
           ],
         ),
       ),

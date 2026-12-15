@@ -24,12 +24,14 @@ final class IncidentListPage extends StatefulWidget {
 final class _Placed {
   _Placed(this.row)
     : open = row.status == 'open',
+      sharedValues = grouping(row, expanded: false),
       key = GlobalKey(),
       group = GlobalKey(),
       focus = FocusNode(skipTraversal: true),
       freshBatch = 0;
   _Placed.withFocus(this.row, _Placed old)
     : open = row.status == 'open',
+      sharedValues = old.sharedValues,
       key = old.key,
       group = old.group,
       focus = old.focus,
@@ -38,6 +40,7 @@ final class _Placed {
       freshBatch = old.freshBatch;
   ConsoleIncidentView row;
   final bool open;
+  final String sharedValues;
   final GlobalKey key, group;
   final FocusNode focus;
   DateTime? freshUntil;
@@ -48,13 +51,13 @@ final class _Placed {
 
 final class _IncidentListPageState extends State<IncidentListPage> {
   IncidentFeedController get _controller => widget.controller;
-  final _view = GlobalKey();
   final _scroll = ScrollController();
   final _reading = ConsoleReadingPosition();
   final _selectionFocus = FocusNode(skipTraversal: true);
   final _listFocus = FocusNode();
   final _placed = <String, _Placed>{};
   List<_Placed> _order = [];
+  Set<(String, String)> _distinguish = const {};
   ConsoleIncidentSnapshot? _snapshot;
   List<ConsoleIncidentView> _new = [];
   int _moved = 0;
@@ -64,7 +67,6 @@ final class _IncidentListPageState extends State<IncidentListPage> {
   bool _selected = false;
   bool _navFocused = false;
   bool _openDebut = false;
-  bool _applying = false;
   DateTime? _pointerUntil;
   DateTime? _lastSpeech;
   String? _spoken;
@@ -108,7 +110,7 @@ final class _IncidentListPageState extends State<IncidentListPage> {
   }
 
   void _scrollChanged() {
-    if (_scroll.offset <= 0 && !_applying) _idleChanged();
+    if (_scroll.offset <= 0) _idleChanged();
   }
 
   void _idleChanged() {
@@ -263,6 +265,7 @@ final class _IncidentListPageState extends State<IncidentListPage> {
     }
     _placed.clear();
     _order = [];
+    _distinguish = const {};
     _snapshot = null;
     _new = [];
     _moved = 0;
@@ -283,10 +286,24 @@ final class _IncidentListPageState extends State<IncidentListPage> {
     _requestedSpeech = null;
   }
 
+  void _updateNamespaceLabels() {
+    final first = <(String, String), String?>{};
+    final distinguish = <(String, String)>{};
+    for (final item in _order) {
+      if (item.row.splitFrom != null) continue;
+      final key = (item.row.ruleId, item.sharedValues);
+      final namespace = item.row.namespace;
+      if (first.putIfAbsent(key, () => namespace) != namespace) {
+        distinguish.add(key);
+      }
+    }
+    _distinguish = distinguish;
+  }
+
   void _apply({bool explicit = false}) {
     final latest = _snapshot;
     if (latest == null) return;
-    final anchor = _anchor();
+    _reading.preserve(_scroll);
     final oldId = _lastFocus;
     final oldIndex = _order.indexWhere((p) => p.row.id == oldId);
     final focusLost =
@@ -328,6 +345,7 @@ final class _IncidentListPageState extends State<IncidentListPage> {
       ..clear()
       ..addAll(next);
     _order = live;
+    _updateNamespaceLabels();
     _new = [];
     _moved = 0;
     _openDebut = false;
@@ -343,13 +361,12 @@ final class _IncidentListPageState extends State<IncidentListPage> {
         : null;
     _lastFocus =
         focus ?? (next.containsKey(oldId) ? oldId : live.firstOrNull?.row.id);
-    if (anchor != null || focus != null || retired.isNotEmpty) {
+    if (focus != null || retired.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         for (final placed in retired) {
           placed.focus.dispose();
         }
         if (!mounted) return;
-        if (anchor case (final id, final offset)) _restoreAnchor(id, offset);
         if (focus != null) _focus(focus, scroll: false);
       });
     }
@@ -362,42 +379,6 @@ final class _IncidentListPageState extends State<IncidentListPage> {
 
   _Placed _move(_Placed old, ConsoleIncidentView row) =>
       _Placed.withFocus(row, old);
-
-  (String, double)? _anchor() {
-    if (!_scroll.hasClients || _scroll.offset <= 0) return null;
-    final top = _bounds(_view)?.top;
-    if (top == null) return null;
-    for (final placed in _order) {
-      final rect = _bounds(placed.key);
-      if (rect != null && rect.bottom > top)
-        return (placed.row.id, rect.top - top);
-    }
-    return null;
-  }
-
-  Rect? _bounds(GlobalKey key) {
-    final render = key.currentContext?.findRenderObject();
-    if (render is! RenderBox || !render.attached || !render.hasSize)
-      return null;
-    final origin = render.localToGlobal(Offset.zero);
-    return origin.isFinite ? origin & render.size : null;
-  }
-
-  void _restoreAnchor(String id, double offset) {
-    if (!_scroll.hasClients) return;
-    final key = _placed[id]?.key;
-    final top = _bounds(_view)?.top;
-    final rowTop = key == null ? null : _bounds(key)?.top;
-    if (top == null || rowTop == null) return;
-    _applying = true;
-    _scroll.jumpTo(
-      (_scroll.offset + rowTop - top - offset).clamp(
-        0,
-        _scroll.position.maxScrollExtent,
-      ),
-    );
-    _applying = false;
-  }
 
   void _focus(String id, {bool scroll = true}) {
     final item = _placed[id];
@@ -432,11 +413,13 @@ final class _IncidentListPageState extends State<IncidentListPage> {
     if (_controller.panel(id) != null) {
       final index = _order.indexWhere((p) => p.row.id == id);
       final frozen = _controller.panel(id)!.frozenAt != null;
+      if (frozen) _reading.preserve(_scroll);
       _controller.collapse(id);
       if (frozen) {
         final retired = _placed.remove(id);
         setState(() {
           _order.remove(retired);
+          _updateNamespaceLabels();
           if (_snapshot case final latest?) _calculate(latest);
         });
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -679,6 +662,14 @@ final class _IncidentListPageState extends State<IncidentListPage> {
               key: placed.key,
               width: width,
               row: placed.row,
+              values: placed.sharedValues,
+              distinguishNamespace:
+                  placed.row.splitFrom == null &&
+                  _distinguish.contains((
+                    placed.row.ruleId,
+                    placed.sharedValues,
+                  )),
+              sources: _controller.sourceIds,
               now: now,
               open: panel != null,
               tinted: placed.tintUntil?.isAfter(now) ?? false,
@@ -722,6 +713,7 @@ final class _IncidentListPageState extends State<IncidentListPage> {
                       row: placed.row,
                       panel: panel,
                       reading: _reading,
+                      preserveReading: () => _reading.preserve(_scroll),
                       width: width,
                       controller: _controller,
                       onLink: _openLink,
@@ -841,7 +833,6 @@ final class _IncidentListPageState extends State<IncidentListPage> {
                       return KeyEventResult.ignored;
                     },
                     child: CustomScrollView(
-                      key: _view,
                       controller: _scroll,
                       slivers: slivers,
                     ),

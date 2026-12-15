@@ -297,6 +297,9 @@ final class IncidentRow extends StatelessWidget {
     super.key,
     required this.width,
     required this.row,
+    required this.values,
+    required this.distinguishNamespace,
+    required this.sources,
     required this.now,
     required this.open,
     required this.focus,
@@ -308,6 +311,9 @@ final class IncidentRow extends StatelessWidget {
   });
   final double width;
   final ConsoleIncidentView row;
+  final String values;
+  final bool distinguishNamespace;
+  final ConsoleSourceIds sources;
   final DateTime now;
   final bool open, tinted, fresh;
   final FocusNode focus;
@@ -321,14 +327,26 @@ final class IncidentRow extends StatelessWidget {
     final lifecycle = incidentStatus(row);
     final owner = row.owner;
     final acknowledged = owner ?? 'Not acknowledged';
-    final values = grouping(row, expanded: false);
+    final namespace = row.namespace;
+    final id = namespace != null && isSourceNamespace(namespace)
+        ? namespace
+        : null;
+    final short = id == null ? null : sources.shortened(id, ignoreMode: true);
+    final scope = switch ((distinguishNamespace, id, short, namespace)) {
+      (false, _, _, _) => null,
+      (true, _, final suffix?, _) => 'source ending $suffix',
+      (true, final source?, null, _) => 'source $source',
+      (true, null, null, final name?) => 'namespace $name',
+      _ => 'any source',
+    };
+    final scopeSuffix = scope == null ? '' : ', $scope';
     final count =
         '${consoleCount(row.firing)} of ${consoleCount(row.members)} firing';
     final severity = row.currentSeverity == null
         ? 'No alert is firing.'
         : 'Severity ${row.currentSeverity}${row.currentSeverity == row.peakSeverity ? '' : ', peak ${row.peakSeverity}'}.';
     final a11y =
-        'Incident ${row.id}, $lifecycle. $severity $count. Rule ${row.ruleId}${values.isEmpty ? '' : ', $values'}. ${owner == null ? acknowledged : 'Acknowledged by $owner'}. Opened ${consoleShortTime(row.openedAt, now)}${row.lastChange == null ? '' : ', last change ${consoleShortTime(row.lastChange!, now)}'}.';
+        'Incident ${row.id}, $lifecycle. $severity $count. Rule ${row.ruleId}${values.isEmpty ? '' : ', $values'}$scopeSuffix. ${owner == null ? acknowledged : 'Acknowledged by $owner'}. Opened ${consoleShortTime(row.openedAt, now)}${row.lastChange == null ? '' : ', last change ${consoleShortTime(row.lastChange!, now)}'}.';
     final arrow = ExcludeSemantics(
       child: AnimatedRotation(
         turns: open ? 0.25 : 0,
@@ -354,28 +372,99 @@ final class IncidentRow extends StatelessWidget {
       overflow: TextOverflow.ellipsis,
       style: TextStyle(color: colors.muted),
     );
-    final heading = width >= 1240
-        ? LayoutBuilder(
-            builder: (context, constraints) => Row(
-              children: [
-                ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxWidth: constraints.maxWidth * .62,
-                  ),
-                  child: rule,
-                ),
-                if (values.isNotEmpty) ...[
-                  const SizedBox(width: 8),
-                  Expanded(child: detail),
-                ],
-              ],
-            ),
+    final label = !distinguishNamespace
+        ? null
+        : short != null
+        ? Tooltip(
+            message: id!,
+            excludeFromSemantics: true,
+            child: Text('source $short'),
           )
-        : Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [rule, if (values.isNotEmpty) detail],
-          );
+        : id != null
+        ? Wrap(
+            children: [
+              const Text('source '),
+              for (final part in sourceIdSegments(id))
+                Text(part, softWrap: false),
+            ],
+          )
+        : Text(namespace == null ? 'any source' : 'namespace $namespace');
+    final inlineText = !distinguishNamespace || width <= 1000
+        ? null
+        : short != null
+        ? 'source $short'
+        : namespace == null
+        ? 'any source'
+        : null;
+    final heading = LayoutBuilder(
+      builder: (context, constraints) {
+        final splitHeading = width < 1240;
+        final ruleLimit = constraints.maxWidth * .62;
+        final comma = values.isEmpty ? '' : ', ';
+        Widget? inline;
+        if (inlineText != null) {
+          final style = DefaultTextStyle.of(context).style;
+          final direction = Directionality.of(context);
+          final scale = MediaQuery.textScalerOf(context);
+          double measure(String text, [TextStyle? override]) => text.isEmpty
+              ? 0
+              : TextPainter.computeWidth(
+                  text: TextSpan(text: text, style: style.merge(override)),
+                  textDirection: direction,
+                  textScaler: scale,
+                );
+          final valuesWidth = splitHeading
+              ? constraints.maxWidth
+              : constraints.maxWidth -
+                    measure(row.ruleId, rule.style).clamp(0, ruleLimit) -
+                    8;
+          if (valuesWidth >=
+              measure(values).clamp(0, 80) +
+                  measure(comma) +
+                  measure(inlineText)) {
+            inline = Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [if (comma.isNotEmpty) Text(comma), label!],
+            );
+          }
+        }
+        final firstLine = splitHeading
+            ? rule
+            : Row(
+                children: [
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: ruleLimit),
+                    child: rule,
+                  ),
+                  if (values.isNotEmpty || inline != null) ...[
+                    const SizedBox(width: 8),
+                    if (values.isNotEmpty) Flexible(child: detail),
+                    ?inline,
+                  ],
+                ],
+              );
+        if (!splitHeading && (label == null || inline != null))
+          return firstLine;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            firstLine,
+            if (splitHeading)
+              if (inline != null)
+                Row(
+                  children: [
+                    if (values.isNotEmpty) Flexible(child: detail),
+                    inline,
+                  ],
+                )
+              else if (values.isNotEmpty)
+                detail,
+            if (inline == null) ?label,
+          ],
+        );
+      },
+    );
     return Focus(
       focusNode: focus,
       onFocusChange: focusChanged,
@@ -546,6 +635,85 @@ final class IncidentRow extends StatelessWidget {
   };
 }
 
+final class _OpeningGrouping extends StatelessWidget {
+  const _OpeningGrouping({
+    required this.row,
+    required this.width,
+    required this.sources,
+    required this.related,
+  });
+  final ConsoleIncidentView row;
+  final double width;
+  final ConsoleSourceIds sources;
+  final List<ConsoleIncidentRelation> related;
+
+  @override
+  Widget build(BuildContext context) {
+    final one = row.members == 1;
+    final splitFrom = row.splitFrom;
+    final prefix = splitFrom == null
+        ? 'Rule '
+        : 'This incident keeps the grouping of incident $splitFrom: rule ';
+    final values = grouping(row, expanded: true);
+    final introduction = switch (splitFrom) {
+      String() => values.isEmpty ? '' : ', ',
+      _ when one => ' grouped this alert by ',
+      _ when related.any((r) => r.kind == 'merge' && !r.outgoing) =>
+        ' put these alerts together, except those merged in, because they share ',
+      _ => ' put these alerts together because they share ',
+    };
+    final namespace = row.namespace;
+    final id = namespace != null && isSourceNamespace(namespace)
+        ? namespace
+        : null;
+    final ending = id != null && width > 1000 ? sources.shortened(id) : null;
+    final suffix = switch ((namespace, splitFrom, id, one)) {
+      (null, _, _, _) => '',
+      (_, String(), null, _) => ', namespace ',
+      (_, String(), String(), _) => ', source ',
+      (_, _, String(), true) => ', and by its source ',
+      (_, _, String(), false) => ', and come from source ',
+      (_, _, null, true) => ', and by the namespace of its source, ',
+      _ => ', and come from sources in namespace ',
+    };
+    WidgetSpan inline(Widget child) => WidgetSpan(
+      child: child,
+      alignment: PlaceholderAlignment.baseline,
+      baseline: TextBaseline.alphabetic,
+    );
+    final explanation = Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(text: prefix),
+          TextSpan(
+            text: row.ruleId,
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+          TextSpan(text: '$introduction$values$suffix'),
+          if (ending != null)
+            inline(
+              Tooltip(
+                message: id!,
+                excludeFromSemantics: true,
+                child: Text('$ending.'),
+              ),
+            )
+          else if (id != null)
+            for (final part in sourceIdSegments(id))
+              inline(
+                Text(part.endsWith('-') ? part : '$part.', softWrap: false),
+              )
+          else
+            TextSpan(text: '${namespace ?? ''}.'),
+        ],
+      ),
+      semanticsLabel:
+          '$prefix${row.ruleId}$introduction$values$suffix${ending == null ? namespace ?? '' : 'ending $ending'}.',
+    );
+    return id == null ? explanation : ConsoleTextSelection(child: explanation);
+  }
+}
+
 /// One incident's facts and member history in the surrounding scroll view.
 final class IncidentDetails extends StatefulWidget {
   const IncidentDetails({
@@ -553,6 +721,7 @@ final class IncidentDetails extends StatefulWidget {
     required this.row,
     required this.panel,
     required this.reading,
+    required this.preserveReading,
     required this.width,
     required this.controller,
     required this.onLink,
@@ -562,6 +731,7 @@ final class IncidentDetails extends StatefulWidget {
   final ConsoleIncidentView row;
   final IncidentPanel panel;
   final ConsoleReadingPosition reading;
+  final VoidCallback preserveReading;
   final double width;
   final IncidentFeedController controller;
   final ValueChanged<String> onLink;
@@ -577,6 +747,22 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
   final _firstNew = GlobalKey();
   String? _focusAlert;
   bool _pageInFlight = false;
+  late List<ConsoleIncidentRelation> _lastRelated;
+
+  @override
+  void initState() {
+    super.initState();
+    _lastRelated = widget.panel.related;
+  }
+
+  @override
+  void didUpdateWidget(IncidentDetails oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final related = widget.panel.related;
+    if (identical(_lastRelated, related)) return;
+    _lastRelated = related;
+    widget.preserveReading();
+  }
 
   @override
   void dispose() {
@@ -642,22 +828,11 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
           'This incident is no longer among the 500 listed. Its details stay as they were at ${consoleClock(frozen)} until you collapse it.',
         ),
       if (ruleNotice(row) case final notice?) _notice(notice),
-      Text.rich(
-        TextSpan(
-          children: [
-            const TextSpan(text: 'Rule '),
-            TextSpan(
-              text: row.ruleId,
-              style: const TextStyle(fontWeight: FontWeight.w700),
-            ),
-            TextSpan(
-              text: row.members == 1
-                  ? ' grouped this alert by '
-                  : ' put these alerts together because they share ',
-            ),
-            TextSpan(text: '${grouping(row, expanded: true)}.'),
-          ],
-        ),
+      _OpeningGrouping(
+        row: row,
+        width: width,
+        sources: sources,
+        related: related,
       ),
       const SizedBox(height: 8),
       if (width >= 1240)

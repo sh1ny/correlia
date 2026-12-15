@@ -1,6 +1,7 @@
 import 'package:correlia_client/correlia_client.dart';
 
 import 'console_foundation.dart';
+import 'console_source_ids.dart';
 
 /// The lifecycle label is independent of the owner and severity.
 String incidentStatus(ConsoleIncidentView row) => switch (row) {
@@ -128,13 +129,20 @@ String incidentExplanation(
   final cutoff = limit == null
       ? null
       : time(row.openedAt.add(Duration(seconds: limit)));
+  final scope = switch (row.namespace) {
+    null => '',
+    final String namespace when isSourceNamespace(namespace) =>
+      ' from this source',
+    _ => ' from sources in this namespace',
+  };
   final condition = switch ((row.ruleState, cutoff)) {
     ('removed', _) =>
       'Its rule was removed. Only alerts already being processed at that moment can still join automatically.',
     ('edited', final at) =>
       'Its rule was edited, so a new alert joins automatically only if it is still grouped by the same values${at == null ? '' : ' and was observed before $at'}.',
-    (_, final at?) => 'New matching alerts observed before $at still join it.',
-    _ => 'New matching alerts still join it.',
+    (_, final at?) =>
+      'New matching alerts$scope observed before $at still join it.',
+    _ => 'New matching alerts$scope still join it.',
   };
   return 'Open.$history $condition';
 }

@@ -1,0 +1,759 @@
+import 'dart:async';
+import 'dart:ui' show PointerDeviceKind;
+
+import 'package:correlia_client/correlia_client.dart';
+import 'package:correlia_flutter/main.dart';
+import 'package:correlia_flutter/src/console_reading_position.dart';
+import 'package:correlia_flutter/src/incident_list_page.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'console_fakes.dart';
+import 'incident_console_fakes.dart';
+
+const _source = '27e8a60d-b41f-4c73-9e52-0f9d38c6ab27';
+const _collision = 'a126b882-1bf0-43a8-9194-17fa38c6ab27';
+const _other = '8d19b421-a5e4-4717-9fad-488d64a0e35d';
+const _ending = '38c6ab27';
+const _named = 'core-monitoring';
+
+ConsoleIncidentView _looksLike(
+  String id,
+  String? namespace, {
+  String status = 'open',
+  int count = 2,
+  String rule = 'service-down',
+}) =>
+    incident(
+      id,
+      status: status,
+      members: count,
+      firing: status == 'open' ? count : 0,
+      rule: rule,
+    ).copyWith(
+      namespace: namespace,
+      parts: [
+        ...incident('1').parts,
+        ...incident(
+          '1',
+        ).parts.map((p) => p.copyWith(selector: 'labels.site', value: 'fra2')),
+      ],
+    );
+
+void main() {
+  late FakeConsoleApi alerts;
+  late FakeIncidentApi incidents;
+  late FakeTimers timers;
+  setUp(() {
+    alerts = FakeConsoleApi()
+      ..initial = AlertSnapshot(
+        alerts: [
+          alertView(
+            1,
+            summary: 'Primary source alert',
+          ).copyWith(sourceInstance: _source),
+        ],
+        omittedCount: 0,
+        cursor: 'v1.1.0',
+      );
+    incidents = FakeIncidentApi();
+    timers = FakeTimers();
+  });
+  tearDown(() async {
+    await alerts.close();
+    await incidents.close();
+  });
+
+  Future<void> loadConsoleFont(WidgetTester tester) => tester.runAsync(
+    () async {
+      final font = FontLoader('Atkinson Hyperlegible Next')
+        ..addFont(rootBundle.load('assets/fonts/AtkinsonHyperlegibleNext.ttf'));
+      await font.load();
+    },
+  );
+
+  Future<void> size(WidgetTester tester, double width) async {
+    await tester.binding.setSurfaceSize(Size(width, 900));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> start(
+    WidgetTester tester,
+    List<ConsoleIncidentView> rows, {
+    double width = 1440,
+    String path = '/incidents',
+  }) async {
+    incidents.initial = window(rows);
+    await size(tester, width);
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final urls = PlatformRouteInformationProvider(
+      initialRouteInformation: RouteInformation(uri: Uri.parse(path)),
+    );
+    addTearDown(urls.dispose);
+    await tester.pumpWidget(
+      CorreliaApp(
+        routeInformationProvider: urls,
+        alertsApi: alerts,
+        incidentsApi: incidents,
+        clock: () => testNow,
+        timerFactory: timers.create,
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Finder row(String id) => find.byKey(ValueKey('incident-$id'));
+  String label(WidgetTester tester, String id) =>
+      tester.getSemantics(row(id)).label;
+  Finder inRow(String id, Finder child) =>
+      find.descendant(of: row(id), matching: child);
+  Future<void> open(WidgetTester tester, String id) async {
+    await tester.ensureVisible(row(id));
+    await tester.pump();
+    await tester.tap(row(id));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> tab(WidgetTester tester, String name) async {
+    await tester.tap(find.byKey(ValueKey('tab-$name')));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> update(
+    WidgetTester tester,
+    List<ConsoleIncidentView> rows,
+  ) async {
+    incidents.initial = window(rows);
+    await tester
+        .widget<IncidentListPage>(find.byType(IncidentListPage))
+        .controller
+        .pull();
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('ui37_look_alike_labels_follow_displayed_rows', (tester) async {
+    final semantics = tester.ensureSemantics();
+    try {
+      final first = _looksLike('1', _source);
+      final same = _looksLike('2', _source);
+      final split = _looksLike('6', _other).copyWith(splitFrom: '1');
+      final differentRule = _looksLike('3', null, rule: 'another-rule');
+      final ended = _looksLike('4', _named, status: 'resolved');
+      final any = _looksLike('5', null, status: 'resolved');
+      final rows = [first, same, split, differentRule];
+      await loadConsoleFont(tester);
+      await start(tester, rows);
+      expect(label(tester, '1'), isNot(contains('source ending')));
+      expect(label(tester, '2'), isNot(contains('source ending')));
+      await open(tester, '1');
+      await update(tester, [...rows, ended, any]);
+      expect(find.text('Show changes'), findsOneWidget);
+      expect(row('4'), findsNothing);
+      expect(label(tester, '1'), isNot(contains('source ending')));
+      await tester.tap(find.text('Show changes'));
+      await tester.pumpAndSettle();
+      expect(
+        label(tester, '1'),
+        contains('site = fra2, source ending $_ending.'),
+      );
+      expect(
+        label(tester, '2'),
+        contains('site = fra2, source ending $_ending.'),
+      );
+      expect(label(tester, '3'), isNot(contains('any source')));
+      expect(label(tester, '6'), contains('site = fra2.'));
+      expect(label(tester, '6'), isNot(contains('site = fra2, source')));
+      expect(label(tester, '4'), contains('site = fra2, namespace $_named.'));
+      expect(label(tester, '5'), contains('site = fra2, any source.'));
+      final wide = inRow('1', find.textContaining('site = fra2'));
+      final short = inRow('1', find.byTooltip(_source));
+      expect(tester.getCenter(short).dy, closeTo(tester.getCenter(wide).dy, 1));
+      await size(tester, 1000);
+      expect(
+        tester.getTopLeft(short).dy,
+        greaterThan(tester.getTopLeft(wide).dy),
+      );
+      await size(tester, 390);
+      expect(inRow('1', find.text('source $_ending')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await size(tester, 1440);
+      await update(tester, rows);
+      expect(label(tester, '1'), contains('source ending $_ending.'));
+      await tester.tap(find.text('Show changes'));
+      await tester.pumpAndSettle();
+      expect(label(tester, '1'), isNot(contains('source ending')));
+      expect(row('4'), findsNothing);
+    } finally {
+      semantics.dispose();
+    }
+  });
+
+  testWidgets('ui37 keeps the member being read below a pinned heading', (
+    tester,
+  ) async {
+    final first = _looksLike('1', _named);
+    final second = incident('2', members: 50);
+    final twin = _looksLike('3', null, status: 'resolved');
+    final alerts = [
+      for (var i = 1; i <= 50; i++) member('$i', summary: 'Member $i'),
+    ];
+    incidents.details.add(() async => members(alerts));
+    await start(tester, [first, second], width: 820);
+    await open(tester, '2');
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -630));
+    await tester.pumpAndSettle();
+    Finder memberRow(String text) => find.ancestor(
+      of: find.text(text),
+      matching: find.byType(ConsoleReadingRow),
+    );
+    final bottom = tester.getBottomLeft(row('2')).dy;
+    final reading = alerts.map((m) => m.summary!).firstWhere((summary) {
+      final finder = memberRow(summary);
+      return finder.evaluate().isNotEmpty &&
+          tester.getBottomLeft(finder).dy > bottom;
+    });
+    final position = tester.getTopLeft(memberRow(reading)).dy;
+    await update(tester, [first, second, twin]);
+    await tester.tap(find.text('Show changes'));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(memberRow(reading)).dy, closeTo(position, 1));
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, 1000));
+    await tester.pumpAndSettle();
+    expect(inRow('1', find.text('namespace $_named')), findsOneWidget);
+  });
+
+  testWidgets('ui37 reserves the values before placing a short label', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    try {
+      final rule = 'rule-${List.filled(59, 'k').join()}';
+      final first = _looksLike('1', _source, rule: rule);
+      final any = _looksLike('2', null, rule: rule);
+      final named = _looksLike('3', _named, rule: rule);
+      final shortValues = [
+        ConsoleIncidentPart(
+          selector: 'a',
+          value: 'b',
+          shortened: false,
+          hashed: false,
+        ),
+      ];
+      final short = first.copyWith(
+        id: '4',
+        parts: shortValues,
+        ruleId: 'replica-down',
+      );
+      final shortAny = any.copyWith(
+        id: '5',
+        parts: shortValues,
+        ruleId: 'replica-down',
+      );
+      await loadConsoleFont(tester);
+      await start(tester, [first, any, named, short, shortAny], width: 1001);
+      final narrowName = label(tester, '1');
+      for (final (width, sourceInline, anyInline) in [
+        (1001.0, true, true),
+        (1100.0, true, true),
+        (1239.0, true, true),
+        (1240.0, false, false),
+        (1300.0, false, false),
+        (1440.0, false, true),
+      ]) {
+        await size(tester, width);
+        for (final (id, text, inline) in [
+          ('1', 'source $_ending', sourceInline),
+          ('2', 'any source', anyInline),
+          ('3', 'namespace $_named', false),
+          ('4', 'source $_ending', width != 1240),
+        ]) {
+          final scope = inRow(id, find.text(text));
+          final values = inRow(
+            id,
+            find.text(id == '4' ? 'a = b' : 'host = host-1, site = fra2'),
+          );
+          final ruleStart = inRow(
+            id,
+            find.text(id == '4' ? 'replica-down' : rule),
+          );
+          final placement = tester.getRect(scope);
+          final valueBox = tester.getRect(values);
+          expect(
+            placement.top,
+            inline ? closeTo(valueBox.top, 1) : greaterThan(valueBox.top),
+            reason: '$id at $width',
+          );
+          if (!inline)
+            expect(placement.left, closeTo(tester.getRect(ruleStart).left, 1));
+          if (inline && id != '4')
+            expect(valueBox.width, greaterThanOrEqualTo(80));
+          expect(
+            placement.right,
+            lessThanOrEqualTo(tester.getRect(row(id)).right),
+          );
+        }
+        expect(label(tester, '1'), narrowName);
+      }
+    } finally {
+      semantics.dispose();
+    }
+  });
+
+  group('ui38_explanation_uses_the_opening_namespace', () {
+    final incoming = ConsoleIncidentRelation(
+      incidentId: '2',
+      kind: 'merge',
+      outgoing: false,
+      crossed: true,
+      occurredAt: testNow,
+      openedAt: testNow,
+    );
+    for (final (scope, count, status, suffix)
+        in <(String?, int, String, String)>[
+          (_source, 1, 'open', ', source ending $_ending.'),
+          (_named, 2, 'resolved', ', namespace $_named.'),
+          (null, 2, 'closed', '.'),
+        ]) {
+      testWidgets('split keeps inherited grouping for $scope and $status', (
+        tester,
+      ) async {
+        final semantics = tester.ensureSemantics();
+        try {
+          incidents.details.add(
+            () async => members(
+              [
+                member('1').copyWith(source: _other),
+              ],
+              related: [incoming],
+            ),
+          );
+          await start(tester, [
+            _looksLike(
+              '1',
+              scope,
+              count: count,
+              status: status,
+            ).copyWith(splitFrom: '3'),
+            _looksLike('3', scope, status: 'resolved'),
+          ]);
+          await open(tester, '1');
+          expect(
+            find.bySemanticsLabel(
+              'This incident keeps the grouping of incident 3: rule service-down, labels.host = host-1 and labels.site = fra2$suffix',
+            ),
+            findsOneWidget,
+          );
+          expect(
+            find.bySemanticsLabel('Source ending 64a0e35d'),
+            findsOneWidget,
+          );
+          expect(
+            find.textContaining('except those merged in', findRichText: true),
+            findsNothing,
+          );
+          if (status == 'open')
+            expect(
+              find.textContaining('New alerts do not join it automatically.'),
+              findsOneWidget,
+            );
+        } finally {
+          semantics.dispose();
+        }
+      });
+    }
+
+    for (final (count, related, qualified)
+        in <(int, List<ConsoleIncidentRelation>?, bool)>[
+          (2, [incoming], true),
+          (2, [incoming.copyWith(crossed: false)], true),
+          (1, [incoming], false),
+          (2, [incoming.copyWith(outgoing: true)], false),
+          (2, null, false),
+        ]) {
+      testWidgets(
+        'received merge qualifies only a known receiver with several alerts: $count ${related?.first.outgoing}',
+        (tester) async {
+          final semantics = tester.ensureSemantics();
+          try {
+            incidents.details.add(
+              () async => members([member('1')], related: related),
+            );
+            await start(tester, [_looksLike('1', _source, count: count)]);
+            await open(tester, '1');
+            final words = count == 1
+                ? 'grouped this alert by labels.host = host-1 and labels.site = fra2, and by its source ending $_ending.'
+                : 'put these alerts together${qualified ? ', except those merged in,' : ''} because they share labels.host = host-1 and labels.site = fra2, and come from source ending $_ending.';
+            expect(
+              find.bySemanticsLabel('Rule service-down $words'),
+              findsOneWidget,
+            );
+            expect(
+              find.text(
+                'Open. New matching alerts from this source still join it.',
+              ),
+              findsOneWidget,
+            );
+          } finally {
+            semantics.dispose();
+          }
+        },
+      );
+    }
+    testWidgets(
+      'a newly loaded merge qualifies the explanation without moving the member being read',
+      (tester) async {
+        final semantics = tester.ensureSemantics();
+        try {
+          final first = _looksLike('1', _source, count: 50);
+          final data = [
+            for (var i = 1; i <= 50; i++) member('$i', summary: 'Member $i'),
+          ];
+          incidents.details.add(() async => members(data));
+          final ordinary = find.bySemanticsLabel(
+            RegExp(
+              r'Rule service-down put these alerts together because they share',
+            ),
+          );
+          final qualified = find.bySemanticsLabel(
+            RegExp(
+              r'Rule service-down put these alerts together, except those merged in, because they share',
+            ),
+          );
+          await start(tester, [first], width: 820);
+          await open(tester, '1');
+          expect(ordinary, findsOneWidget);
+          await tester.drag(
+            find.byType(CustomScrollView),
+            const Offset(0, -630),
+          );
+          await tester.pumpAndSettle();
+          Finder memberRow(String text) => find.ancestor(
+            of: find.text(text),
+            matching: find.byType(ConsoleReadingRow),
+          );
+          final bottom = tester.getBottomLeft(row('1')).dy;
+          final anchor = data.map((m) => m.summary!).firstWhere((summary) {
+            final finder = memberRow(summary);
+            return finder.evaluate().isNotEmpty &&
+                tester.getBottomLeft(finder).dy > bottom;
+          });
+          final offset = tester.getTopLeft(memberRow(anchor)).dy;
+          incidents.refreshResult = ConsoleIncidentMemberRefresh(
+            rows: [],
+            related: [incoming],
+          );
+          await update(tester, [first.copyWith(version: '2', members: 52)]);
+          expect(tester.getTopLeft(memberRow(anchor)).dy, closeTo(offset, 1));
+          await tester.drag(
+            find.byType(CustomScrollView),
+            const Offset(0, 1000),
+          );
+          await tester.pumpAndSettle();
+          expect(qualified, findsOneWidget);
+          expect(ordinary, findsNothing);
+        } finally {
+          semantics.dispose();
+        }
+      },
+    );
+
+    for (final (scope, count, expected, status) in <(String?, int, String, String)>[
+      (
+        _source,
+        2,
+        ', and come from source ending $_ending.',
+        'Open. New matching alerts from this source still join it.',
+      ),
+      (
+        _source,
+        1,
+        ', and by its source ending $_ending.',
+        'Open. New matching alerts from this source still join it.',
+      ),
+      (
+        _named,
+        2,
+        ', and come from sources in namespace $_named.',
+        'Open. New matching alerts from sources in this namespace still join it.',
+      ),
+      (
+        _named,
+        1,
+        ', and by the namespace of its source, $_named.',
+        'Open. New matching alerts from sources in this namespace still join it.',
+      ),
+      (null, 2, '.', 'Open. New matching alerts still join it.'),
+      (null, 1, '.', 'Open. New matching alerts still join it.'),
+    ]) {
+      testWidgets('grouping phrase for scope $scope with $count alerts', (
+        tester,
+      ) async {
+        final semantics = tester.ensureSemantics();
+        try {
+          await start(tester, [_looksLike('1', scope, count: count)]);
+          await open(tester, '1');
+          final intro = count == 1
+              ? 'grouped this alert by '
+              : 'put these alerts together because they share ';
+          expect(
+            find.bySemanticsLabel(
+              'Rule service-down ${intro}labels.host = host-1 and labels.site = fra2$expected',
+            ),
+            findsOneWidget,
+          );
+          expect(find.text(status), findsOneWidget);
+        } finally {
+          semantics.dispose();
+        }
+      });
+    }
+
+    testWidgets(
+      'only ordinary open admission carries the namespace, with its stored observation cutoff',
+      (tester) async {
+        final semantics = tester.ensureSemantics();
+        try {
+          final expectedTime = testNow.toLocal().add(
+            const Duration(seconds: 95),
+          );
+          String two(int part) => part.toString().padLeft(2, '0');
+          final cutoff =
+              '${two(expectedTime.hour)}:${two(expectedTime.minute)}:${two(expectedTime.second)}';
+          final plain = _looksLike('1', _source).copyWith(capSeconds: 95);
+          await start(tester, [plain]);
+          await open(tester, '1');
+          expect(
+            find.text(
+              'Open. New matching alerts from this source observed before $cutoff still join it.',
+            ),
+            findsOneWidget,
+          );
+          await update(tester, [
+            plain.copyWith(ruleState: 'removed', version: '2'),
+          ]);
+          expect(
+            find.text(
+              'Open. Its rule was removed. Only alerts already being processed at that moment can still join automatically.',
+            ),
+            findsOneWidget,
+          );
+          await update(tester, [
+            plain.copyWith(wasReopened: true, version: '3'),
+          ]);
+          expect(
+            find.text(
+              'Open. It had resolved and reopened. New matching alerts from this source observed before $cutoff still join it.',
+            ),
+            findsOneWidget,
+          );
+          await update(tester, [
+            plain.copyWith(
+              status: 'resolved',
+              firing: 0,
+              canReopen: false,
+              version: '4',
+            ),
+          ]);
+          expect(find.text('Resolved. It does not reopen.'), findsOneWidget);
+          expect(
+            find.bySemanticsLabel(
+              RegExp(r'Rule service-down .*come from source ending 38c6ab27\.'),
+            ),
+            findsOneWidget,
+          );
+        } finally {
+          semantics.dispose();
+        }
+      },
+    );
+  });
+
+  group('ui39_namespace_ids_share_the_source_collision_rules', () {
+    testWidgets(
+      'copying the wrapped explanation adds no characters or line breaks',
+      (tester) async {
+        final semantics = tester.ensureSemantics();
+        final binding =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        String? clipboard;
+        binding.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'Clipboard.setData')
+            clipboard =
+                (call.arguments as Map<Object?, Object?>)['text'] as String?;
+          return null;
+        });
+        try {
+          const id = '11111111-2222-3333-4444-555555555555';
+          await loadConsoleFont(tester);
+          await start(tester, [_looksLike('1', id)], width: 320);
+          await open(tester, '1');
+          const sentence =
+              'Rule service-down put these alerts together because they share labels.host = host-1 and labels.site = fra2, and come from source $id.';
+          final explanation = find.bySemanticsLabel(sentence);
+          expect(explanation, findsOneWidget);
+          final segments = [
+            for (final text in [
+              '11111111-',
+              '2222-',
+              '3333-',
+              '4444-',
+              '555555555555.',
+            ])
+              find.text(text),
+          ];
+          expect(
+            segments.map((f) => tester.getTopLeft(f).dy).toSet().length,
+            greaterThan(1),
+          );
+          final mouse = await tester.startGesture(
+            tester.getTopLeft(segments.first) + const Offset(0, 8),
+            kind: PointerDeviceKind.mouse,
+          );
+          await mouse.moveBy(const Offset(20, 0));
+          await tester.pump();
+          await mouse.moveTo(
+            tester.getTopRight(segments.last) - const Offset(4, -8),
+          );
+          await tester.pump();
+          await mouse.up();
+          await tester.pump();
+          await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+          await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+          await tester.pump();
+          expect(clipboard, id);
+          await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+          await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+          await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+          await tester.pump();
+          expect(clipboard, sentence);
+        } finally {
+          binding.setMockMethodCallHandler(SystemChannels.platform, null);
+          semantics.dispose();
+        }
+      },
+    );
+    testWidgets(
+      'only prose follows the toggle; a loaded namespace collision reaches Alerts',
+      (tester) async {
+        final semantics = tester.ensureSemantics();
+        try {
+          final first = _looksLike('1', _source);
+          final named = _looksLike('2', _named);
+          incidents.details.add(
+            () async => members([member('1').copyWith(source: _other)]),
+          );
+          await start(tester, [first, named]);
+          await open(tester, '1');
+          final prefix = RegExp(r'Rule service-down .*come from source ');
+          Finder prose(String ending) => find.bySemanticsLabel(
+            RegExp('${prefix.pattern}${RegExp.escape(ending)}\\.'),
+          );
+          expect(prose('ending $_ending'), findsOneWidget);
+          expect(label(tester, '1'), contains('source ending $_ending.'));
+          await tester.tap(find.bySemanticsLabel('Show full source IDs'));
+          await tester.pumpAndSettle();
+          expect(prose(_source), findsOneWidget);
+          expect(label(tester, '1'), contains('source ending $_ending.'));
+          await tester.tap(find.bySemanticsLabel('Show short source IDs'));
+          await tester.pumpAndSettle();
+          await size(tester, 1000);
+          expect(prose(_source), findsOneWidget);
+          expect(label(tester, '1'), contains('source ending $_ending.'));
+          await size(tester, 1440);
+          expect(prose('ending $_ending'), findsOneWidget);
+          await update(tester, [first, named, _looksLike('3', _collision)]);
+          expect(row('3'), findsNothing);
+          expect(prose(_source), findsOneWidget);
+          expect(label(tester, '1'), contains('source $_source.'));
+          await tab(tester, 'alerts');
+          expect(
+            find.bySemanticsLabel(
+              'warning: Primary source alert; source $_source',
+            ),
+            findsOneWidget,
+          );
+        } finally {
+          semantics.dispose();
+        }
+      },
+    );
+
+    testWidgets('a namespace in a feed update counts even outside the window', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        final first = _looksLike('1', _source);
+        await start(tester, [first], path: '/');
+        expect(
+          find.bySemanticsLabel(
+            'warning: Primary source alert; source ending $_ending',
+          ),
+          findsOneWidget,
+        );
+        incidents.pages.add(
+          () async => changes(
+            window([first]),
+          ).copyWith(updates: [_looksLike('2', _collision)]),
+        );
+        await tester
+            .widget<IncidentListPage>(
+              find.byType(IncidentListPage, skipOffstage: false),
+            )
+            .controller
+            .pull();
+        await tester.pumpAndSettle();
+        expect(
+          find.bySemanticsLabel(
+            'warning: Primary source alert; source $_source',
+          ),
+          findsOneWidget,
+        );
+      } finally {
+        semantics.dispose();
+      }
+    });
+
+    testWidgets(
+      'a late incident reply after refusal cannot restore a namespace collision',
+      (tester) async {
+        final semantics = tester.ensureSemantics();
+        try {
+          await start(tester, [incident('1')]);
+          final late = Completer<ConsoleIncidentFeed>();
+          incidents.pages.add(() => late.future);
+          final controller = tester
+              .widget<IncidentListPage>(find.byType(IncidentListPage))
+              .controller;
+          final reading = controller.pull();
+          await tester.pump();
+          alerts.failure = ConsoleAccessDeniedException(
+            message: 'Console access denied',
+          );
+          alerts.streams.single.add(FeedWakeUp());
+          await tester.pumpAndSettle();
+          expect(
+            find.text('This console does not have access'),
+            findsOneWidget,
+          );
+          alerts.failure = null;
+          await tester.tap(find.text('Try again'));
+          await tester.pumpAndSettle();
+          late.complete(changes(window([_looksLike('2', _collision)])));
+          await reading;
+          await tester.pumpAndSettle();
+          await tab(tester, 'alerts');
+          expect(
+            find.bySemanticsLabel(
+              'warning: Primary source alert; source ending $_ending',
+            ),
+            findsOneWidget,
+          );
+        } finally {
+          semantics.dispose();
+        }
+      },
+    );
+  });
+}
