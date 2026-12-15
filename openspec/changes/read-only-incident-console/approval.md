@@ -9,3 +9,15 @@ The owner also accepted:
 - **D9:** With and without console reads, the new server's median drain time must be no more than one second above `4bd68004` without readers. Keep the approved repeated, interleaved benchmark outside CI.
 
 This records approval of the design in commit `f51acd1493`; it does not change the reviewed contract.
+
+## D10 Source display approval
+
+The owner answered “Yes, as described” on 2026-12-15. The question named these points for both Alerts and Incidents:
+
+- Wide screens show the last 8 characters of the source ID, with one “Show full” button beside the column header.
+- Narrow screens and phones show the full ID on its own line under the alert text.
+- Two sources with the same 8 characters both show the full ID.
+- When the display switches between short and full, the reader stays on the row they were reading.
+- No server change. Source names are a separate later change.
+
+The designer settled the widths, labels, tooltip and screen-reader wording.

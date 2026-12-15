@@ -103,6 +103,17 @@ Scope and the owner's prior decisions are in [proposal.md](proposal.md). The fol
 - **Important:** no, it changes only the benchmark comparison, not the approved load sizes or what the console does.
 - **Chosen by:** agent, at Ormy's direction as coordinator. The owner did not choose the baseline and can change it at design approval.
 
+### D10: Display source IDs without adding source names
+
+- **Choice:** Both lists use the source instance ID they already receive. Above 1,000 px, show its last eight characters in the Source column with the full ID in a tooltip. At 1,000 px or below, put the full ID under the summary; this layout has no Source header or toggle. Full IDs break only at hyphens, independent of the platform's line-breaking rules. Copying one returns the exact received ID without extra characters or line breaks. Row IDs are selectable text, not controls.
+- **Mode and reading position:** Show full or Show short changes both lists until reload. Use a 160 px incident Source column at normal text size both in full mode and in short mode when known IDs collide. A mode change or newly discovered collision keeps the first visible row and its offset in both lists, including members and the hidden tab. Keep the toggled control in view and focused. If a separate live update removes the last matching Alerts row and the header, return focus from the control to the Alerts filter.
+- **Collision:** Remember the IDs received by either list for this page. Different IDs with the same ending always appear in full, even after a tab switch, a filter change or the originating row leaving its list. Reload forgets the IDs; access denial also clears them with the rest of the console data.
+- **Access and search:** An Alerts row uses the short accessible source phrase unless that ending collides; the source itself has an accessible name matching what it shows. Buttons say “Show full source IDs” and “Show short source IDs”. Search still matches the full ID without regard to case. Only a missing alert record shows “Unknown”. Do not infer a source name or kind or change a server read.
+- **Rejected:** Invent a name from configuration or show a prefix that can be shared by unrelated sources. Always showing full IDs uses space in the wide list; abbreviating colliding IDs makes distinct sources look alike.
+- **Reversal cost:** Low. The lookups and preference belong to this page, not persisted data.
+- **Important:** yes, affects the operator's ability to tell sources apart.
+- **Chosen by:** The owner approved the behavior on 2026-12-15 (“Yes, as described”). The designer settled the widths, labels, tooltip and screen-reader text. See `approval.md` for the exact approval.
+
 ### Decision summary
 
 | # | Decision | Choice | Rejected | Reversal cost | Important | Chosen by |
@@ -120,10 +131,19 @@ Scope and the owner's prior decisions are in [proposal.md](proposal.md). The fol
 | D7 | Read admission and failure | Retry busy reads; expire over-budget reads without partial counts | Queue arbitrary reads or acquire writer locks | Medium | yes | user behavior; agent scheduling |
 | D8 | Load acceptance | 300 ms p95 at 10,000 and successful first load at 100,000 under correlation | SQL-only evidence or a one-million-incident guarantee | Medium | yes | user |
 | D9 | Drain baseline | Both new-server medians within one second of unchanged main without readers | Compare only the two new-server cases | Low | no | agent, at Ormy's direction |
+| D10 | Source identity | Shared display mode, full IDs on narrow layouts and collisions | Names, kinds or ambiguous abbreviations | Low | yes | user; presentation details by designer |
 
 ### Approval boundary
 
-The owner selected the behavior above and accepted the designer's wording on 2026-12-14. Ormy chose the stricter drain baseline in D9 as coordinator, not as the owner. The owner can change that baseline at design approval. The design and build still need separate approval through Ormy.
+The 2026-12-14 decisions cover S1–S4 and D1–D8 under their recorded attributions. Ormy chose the stricter D9 baseline as coordinator; the owner accepted it with the build on 2026-12-15. The owner separately approved D10 on 2026-12-15. See `approval.md` for both approvals and their scope.
+
+### Review scope
+
+Review what operators see and whether it is true, what a client can send to
+the reads, consistency and load while correlation runs, which data reaches
+the browser, and whether the specs and documentation describe those limits.
+The visual direction is settled. Check that the implementation follows it
+without reopening the design choice.
 
 ## Assumptions
 
@@ -212,6 +232,7 @@ flowchart LR
 | Last visible time, split actor and relations | Read projection | Calculated in each read. An immutable rule definition cache, if needed, is keyed by snapshot ID; active ID is read in the current transaction. | Activity, links and stored provenance; active configuration row |
 | Window, category totals and cursor | Console data controller | One committed response at a time; older requests cannot overwrite newer generations. Clear on denial. | Server read result; cursor is opaque |
 | Pending order, screen anchor, focus, selection, expansions and accepted members | List and expansion controllers | Browser session. A held expansion survives tab navigation. Collapse or access denial releases its member state. | Browser memory only |
+| Source display mode and encountered IDs | One app-level notifier shared by both lists | Controllers record IDs only from accepted replies in the current generation, whether or not a row is drawn. Denial clears the IDs, but not the mode. Reload clears both. | Browser memory only |
 | Retry, announcement and tint state | App clock and controllers | Cancellable on disposal, denial or generation change. No retry loop after denial. | Browser memory only |
 
 ## Read contracts and data
@@ -248,7 +269,7 @@ The shell has “Correlia”, both list tabs with counts, “Development only”
 
 On an incident row use the nine columns in this order: Severity now, Peak, Status, No., Rule and what the alerts share, Acknowledged by, Alerts, Opened, Last change. Keep the rule ID and bounded stored display parts; use short selector labels in the row, full paths in the expansion, and “(hashed)” or “… (shortened)” when appropriate. Keep current and peak separate, include “None” with no firing members, show the person symbol and owner or “Not acknowledged,” and emphasize the unowned open case. Use device-local short times with exact tooltips and exact dated times with seconds and UTC offset in expanded facts. Count firing of total, including departed memberships in the denominator. Cap row labels at display width, not accessible or expanded text.
 
-Lead with the rule explanation if the rule is edited or removed, but put the frozen-window notice first if there is one. Then explain why this rule grouped the alerts, singular if one, and show Status, Severity, optional Related, Acknowledged by, Opened, Last change and the member count. Use full wrapped Alert and Source text, first join and “again” for a return, and the recorded left time and destination. Treat an absent alert record as “Details of this alert have expired” with “Unknown” source and no source link.
+Lead with the rule explanation if the rule is edited or removed, but put the frozen-window notice first if there is one. Then explain why this rule grouped the alerts, singular if one, and show Status, Severity, optional Related, Acknowledged by, Opened, Last change and the member count. Wrap the full alert summary and show the source ID as in D10. Show first join and “again” for a return, and the recorded left time and destination. Treat an absent alert record as “Details of this alert have expired” with “Unknown” source and no source link.
 
 Compose status in two steps. The first match among merged, manual close and resolved supplies the whole status for an ended incident. If a resolved incident cannot reopen, that finality takes precedence over any rule condition. Otherwise give the observed-time cutoff and the applicable rule condition. A past wall time alone does not change it. For an open incident, put “Open.” first, then split history, reopen history or neither. Append exactly one admission condition, in this order: split, cap refused, removed rule, edited rule with the opening cap if set, unchanged rule with a cap, ordinary admission. A split cannot reopen, and a merge or manual close cannot become open again. Row status follows merged, manual close, resolved, split, reopened and open; it does not inherit the rule warning. Explanation of an edited or removed rule, ownership, severity, threshold and related incident facts remain independent.
 
@@ -311,10 +332,10 @@ The scenario IDs below refer to the change's two delta specs. Instance labels IN
 | INC11, INC12, INC13, INC14, INC15 | UI9 for INC11–12, UI10 for INC13, UI11 for INC14–15. |
 | INC16, INC17, INC18, INC19, INC20 | UI12 for INC16–18 and INC20, UI13 for INC19; CF6, CF18–20 prove the data. |
 | INC21, INC22, INC23, INC24, INC25 | UI9 for INC21–22, UI15 for INC23–24, UI16 and CF14 for INC25. |
-| INC26, INC27, INC28, INC29, INC30, INC31 | UI18 and UI33–35 for INC26–28, UI19 and CF17 for INC29, UI20 for INC30–31. |
+| INC26, INC27, INC28, INC29, INC30, INC31 | UI18 and UI33–35 for INC26–28, UI19, UI36 and CF17 for INC29, UI20 for INC30–31 and UI36 for source layout and copying. |
 | INC32, INC33 | UI14, CF7. Edit, removal, restoration and old pinned work. |
 | INC34, INC35, INC36, INC37, INC38 | UI25 and UI32 for INC34–36; UI26 for no successful read on either tab (INC37) and the quiet held-back warning only on Alerts (INC38). CF8 and CF11 cover the cursor and watermark. |
-| INC39, INC40, INC41, INC42, INC43, INC44 | UI27, UI28, UI28, UI2, UI1 and UI30 respectively. |
+| INC39, INC40, INC41, INC42, INC43, INC44 | UI27, UI28, UI28, UI2 and UI36 for INC42, UI1, and UI30 respectively. |
 | INC45, INC46, INC47, INC48 | UI21. Open-line several, one, no listed open, and no listed incidents. |
 | INC49, INC50, INC51 | UI22 for INC49 and INC51; UI23 for INC50. |
 | INC52, INC53, INC54, INC55, INC56, INC57 | UI21. Resolved-line several, one, no ended, both with empty or populated list, and after omitted older rows. |
@@ -342,7 +363,7 @@ The scenario IDs below refer to the change's two delta specs. Instance labels IN
 | Window and feed | 500 window IDs, at most 1,000 scanned ledger entries per request (200 in the browser), one current projection per distinct changed ID. Reuse rows shared by the window and page. Compute category counts and ordering in PostgreSQL. The browser requests one coalesced refresh per 500 ms wake interval plus its 10-second safety pull. It does not drain a backlog through repeated full-window reads. |
 | Member reads and related IDs | 50 then up to 200 rows, one extra key to detect more; at most 200 targeted IDs per refresh or 10,000 excluded IDs for a rebase. Fetch summaries after keyset selection. Find links in both directions through predecessor and successor indexes and read provenance to distinguish a move from a prior manual link. Cap a detail response at 16,384 relation references using a limit plus one; return a sanitized page error rather than silently truncate. |
 | Read resources | At most two incident DB reads per API process without a server wait queue. A two-second request budget covers pool entry and SQL. Use server statement and idle-in-transaction limits within that budget, and no new SQL after cancellation. One incident RPC is in flight per browser: coalesce a pending list pull, give a requested member page the next turn after a due list read, and refresh already loaded rows only after those. A busy read retries promptly without clearing data. No writer row locks, remote I/O or database snapshots spanning browser actions. |
-| Browser data | One current and one shown window, referenced by keys rather than copied per change. Keep at most one staged member page and a bounded tail per open panel. Member rows already requested by the reader are retained only for an open panel, rendered lazily and freed on collapse, access denial or navigation out of the app. No background prefetch of incident history. |
+| Browser data | One current and one shown window, referenced by keys rather than copied per change. Keep at most one staged member page and a bounded tail per open panel. Member rows already requested by the reader are retained only for an open panel, rendered lazily and freed on collapse, access denial or navigation out of the app. The source record needs at most one entry per distinct encountered ID and holds no alert or incident data. No background prefetch of incident history. |
 | Retained scale | Counts scan incident history and ended ordering probes the ledger for the eligible ended rows. Sorting a member page can visit the selected incident's memberships, not another incident's history. Use the same deadline at 100,000 and prove an exact first load succeeds during writes. That is the tested ceiling until M10 once the final benchmark passes; above it a read can fail within the budget. Retention stays M10 work. |
 
 ### Planning measurements

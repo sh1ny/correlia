@@ -107,7 +107,7 @@ An expansion SHALL page firing and departed memberships in the incident's scroll
 
 #### Scenario: UI20 other memberships and long text remain usable
 - **WHEN** a member belongs to several crossed incidents and its summary, source, rule, group values or owner is long
-- **THEN** loaded incident numbers link in place, omitted numbers are plain, alert text and source wrap without clipping, and any row abbreviation can be read in full in expansion and in the row's accessible name
+- **THEN** loaded incident numbers link in place, omitted numbers are plain, alert summaries wrap without clipping, source IDs follow the source display rules, and abbreviated rule, group and owner text is available in full in the expansion and row's accessible name
 
 #### Scenario: UI34 accept new members in bounded pages
 - **WHEN** more than 200 new members are waiting behind “Show them”, another joins during that action and a later page of the accepted interval fails
@@ -183,6 +183,20 @@ The console SHALL use the same light and dark foundation on both tabs, no horizo
 #### Scenario: UI31 announcements and motion do not compete with reading
 - **WHEN** the reader opens a row or receives rapid updates with a screen reader or reduced motion enabled
 - **THEN** the row speaks its expanded state and facts, details and alerts have their named region and table, decorative symbols are silent, changed values do not chatter, the latest polite message is delivered at most once every 10 seconds, and reduced motion removes the arrow turn but keeps the update tint
+
+### Requirement: Show source IDs without ambiguity on both lists
+
+The console SHALL show the source instance ID on both lists without adding source names or kinds. It SHALL show the full ID below the summary on narrow screens and allow readers to show or copy full IDs in the wide Source column. A shared suffix must never make two source IDs look the same.
+
+#### Scenario: UI36 source IDs are unambiguous and findable
+- **WHEN** a reader uses either list at wide and narrow widths, uses the Source header control, or loads two distinct IDs with the same last eight characters across either list
+- **THEN** at 1,000 px the full ID sits under the summary without a Source column or toggle, and at 1,001 px the Source column shows the last eight characters with a tooltip for the full ID; an ID of eight characters or fewer is already full
+- **AND** full IDs wrap only at hyphens regardless of platform, copying a wrapped all-digit ID returns it unchanged, and only a missing alert record shows “Unknown”
+- **AND** the wide header control shows “Show full” or “Show short” with the corresponding accessible name ending in “source IDs”; it stays in view, retains focus and switches both lists until reload, while row IDs are selectable text
+- **AND** receiving a collision or changing the display mode preserves the first visible row and its offset in both lists, including a member row and the hidden tab
+- **AND** colliding IDs stay in full wherever shown until reload or access refusal clears their record; at normal text size the incident Source column is 160 px in full mode or while known IDs collide, and a late reply after denial cannot restore a collision
+- **AND** the Alerts row's accessible name ends in “source ending” and the suffix, or “source” and the full ID for a collision; the source itself is named “Source ending” and the suffix when shortened, “Source” and the full ID when full, or “Source unknown” when details are missing
+- **AND** the Alerts filter matches the full source ID, including any visible suffix, without regard to case
 
 ## MODIFIED Requirements
 
