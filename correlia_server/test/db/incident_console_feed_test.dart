@@ -45,13 +45,14 @@ void main() {
         MembershipAction action, {
         Completer<void>? staged,
         Future<void>? release,
+        DateTime? recordedAt,
       }) => session.db.transaction((tx) async {
         final value = await IncidentWriter(session, beforeQuery: () async {})
             .changeMembership(
               tx,
               action,
               actor: const OperatorActor('console-history-test'),
-              now: h.now,
+              now: recordedAt ?? h.now,
             );
         staged?.complete();
         await release;
@@ -346,8 +347,14 @@ void main() {
         await h.fire('right', t: 2, labels: {'grp': 'right'});
         final [left, right] = await h.incidentIds();
         final initial = await snapshot();
+        final backdated = h.now.subtract(const Duration(minutes: 5));
+        expect(
+          initial.rows.every((row) => row.lastChange!.isAfter(backdated)),
+          isTrue,
+        );
         final linked = await action(
           LinkIncidents(await ref(left), await ref(right)),
+          recordedAt: backdated,
         );
         await h.operate(
           left,
@@ -372,8 +379,8 @@ void main() {
           '$left',
         ]);
         expect(page.window.rows.map((r) => r.lastChange), [
-          page.entries.first.occurredAt,
-          page.entries.first.occurredAt,
+          backdated,
+          backdated,
         ]);
       });
 

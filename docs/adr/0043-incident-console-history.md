@@ -10,7 +10,13 @@ The existing writer records the last observed reopen and the preceding observed 
 
 First placement sets an immutable incident-local version on a member. A later sort change sets a separate version, including when a move reactivates a departed row. New placements do not invalidate a page through an earlier set of members. A reorder within that set requires a new read. No read adds a writer lock or changes incident decisions, output copies, or retention.
 
-The console reads last change from an index over an explicit list of visible activity kinds. Manual links count; notes and internal activity do not. Classify each new incident activity kind before using it in the console. Change the visibility predicate and its index together if the kind is visible. Use separate indexed activity evidence for previous reopens, without using recorded activity time as observed time.
+Last change is the recorded time of the latest visible incident version. Select
+the version from an index over an explicit list of activity kinds, not by
+ranking activity timestamps: a clock can move backwards. Manual links count;
+notes and internal activity do not. Classify each new incident activity kind
+before using it in the console. Change the visibility predicate and its index
+together if the kind is visible. Use separate indexed activity evidence for
+previous reopens without using recorded activity time as observed time.
 
 ## Upgrade
 

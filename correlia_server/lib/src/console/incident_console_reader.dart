@@ -20,7 +20,7 @@ const _severityOrder = '''CASE current_severity WHEN 'critical' THEN 0
 
 const _latestVisible = '''SELECT occurred_at FROM activity
   WHERE entity_kind='incident' AND entity_id=i.id AND correlia_console_visible(change_kind)
-  ORDER BY occurred_at DESC,id DESC LIMIT 1''';
+  ORDER BY entity_version DESC,id DESC LIMIT 1''';
 
 /// Reads the bounded incident list and durable changes from one view.
 final class IncidentConsoleReader {

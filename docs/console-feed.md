@@ -9,6 +9,8 @@ including IPv4-mapped IPv6 loopback peers; forwarded-address headers are never t
 those hosts. These checks also apply to WebSocket streams. Worker processes and
 all other modes refuse console access; webhook ingress is unaffected.
 
+## Alerts
+
 `snapshot()` returns up to 500 firing alerts, ordered by severity and newest
 firing time, with unknown firing times last, then id as a deterministic tie-breaker.
 It includes an `omittedCount` and an opaque cursor. Snapshot rows and the
@@ -37,3 +39,98 @@ connected. After a dropped stream, reconnect and resume from the last cursor.
 
 Streams opened while the API is still starting are retained: starting the
 watermark subsystem schedules polling for those existing subscribers too.
+
+## Source IDs
+
+Above 1,000 px both lists show the last eight characters of source IDs by
+default. A short ending is not a unique identifier outside this page. If
+two IDs this page has received have the same ending, both appear in full.
+Select **Show full** to see and copy complete IDs in either list; use them
+in configuration and support requests. On narrow screens the alert rows
+and expanded explanations always show complete IDs. Folded incident
+labels stay short unless the ending collides. The Alerts filter still
+searches the full ID. The console does not show a source name or kind.
+
+## Incidents
+
+Open `/incidents` or select **Incidents** in the console. `/` still opens
+Alerts. The incident reads use the same local-only guard as Alerts, before
+validating the request. They do not accept machine credentials, expose notes,
+or modify incidents. Both lists use `alertConsole.wakeUps()`.
+
+- `incidentConsole.snapshot()` returns at most 500 incidents that have reached
+  their threshold. Open incidents come first: critical, error, warning, unknown,
+  info, then none; newest opening time first within each severity. The most
+  recently changed ended incidents fill the remaining places. Incident numbers
+  break ties. This sort does not change the stored current or peak severity.
+- `incidentConsole.feed(cursor, limit)` clamps the limit to 1–1,000. The browser
+  asks for 200. Each page contains the current window and all four totals, even
+  if the change affected only a hidden count. Activity is ordered by transaction
+  ID and then activity ID, strictly below the transaction watermark. The cursor advances
+  over hidden and note-only entries without returning their details. An incident
+  projection can be newer than the accompanying activity. Counts, projections
+  and cursor come from one database view.
+- The four totals are crossed open, crossed ended, uncrossed open and uncrossed
+  resolved. A group that was closed or merged before crossing counts in none.
+  The two uncrossed counts cover all retained groups, not just the 500. The
+  screen may hold changes to the reading order while its counts and displayed
+  values update. A frozen expansion outside the window is not a current row.
+- `incidentConsole.members(incidentId)` takes a 50-row first page; send its
+  `nextCursor` for pages of up to 200. Firing memberships precede departed ones,
+  then sort by display severity, first join time and alert ID. The first call
+  captures a placement ceiling. To accept later joins, send that ceiling as
+  `afterPlacement` without a cursor and use the new ceiling on its reply.
+  `refresh(incidentId, alertIds, includeRelated: …)` returns current facts for
+  up to 200 distinct loaded alert IDs, without repositioning them.
+- No transaction or copy survives a member request. A new join outside the
+  accepted interval does not invalidate its cursor. A reorder inside that
+  interval returns `stale_member_page`. Start again with the same placement
+  bounds and at most 10,000 excluded alert IDs already on display. Continue
+  with the new cursor and skip any remaining duplicates by alert ID. Keep the
+  old display until a usable page arrives. An alert record that no longer
+  exists does not erase its membership. An old membership without a recorded
+  departure reason says only that it left.
+- An incident retains its opening `namespace`. Null means the rule groups
+  across namespaces. A source-shaped ID identifies the default per-source
+  scope; a configured name can cover several sources. Early format-1
+  configurations could use a source-shaped string as a namespace name.
+  The Source column shows the member's actual source ID. When the rule and
+  shared-value text match on displayed rows with different scopes, the
+  console labels each one except incidents split off by hand. A split can
+  neither show nor cause a label. Its expansion names the incident whose
+  grouping it keeps. Labels change with the rows, by **Show changes** or
+  when the reader is idle. Folded rows show the values recorded at opening.
+  Alerts merged in by hand may not share them. If an incident with several
+  members was not split off, the expansion qualifies the grouping
+  explanation once Related shows an incoming merge. Until then it uses the
+  ordinary explanation. If a source is later
+  configured with a different namespace, its new alerts group separately;
+  the console does not detect this change. The source display control
+  changes an ID in the expansion, not in the folded row. A source ID seen
+  in an incident's namespace also counts toward ending collisions.
+- Incident and alert IDs are decimal strings, not browser numbers. Cursors
+  are opaque and limited to 256 ASCII bytes. Member and refresh reads return
+  `not_found` for both a missing incident and an uncrossed one. A crossed
+  incident outside the 500 can still be read; the cap is not access control.
+- Each API process admits at most two incident reads at once. Retry
+  `console_read_busy` rather than clearing the current display. An admitted
+  read has a two-second budget including connection acquisition. A failed
+  read returns no partial rows or counts. The first load is tested with up
+  to 100,000 retained incidents. Above that, reads can exceed the budget
+  and fail. A member page or refresh also fails if it would return more
+  than 16,384 combined Related and “Also in” references.
+- On reconnect or cursor rejection the Incidents tab takes one current
+  snapshot and refreshes expanded rows; Alerts still resumes from its
+  existing cursor. If an incident feed page reports `more`, the browser
+  replaces its position with a fresh snapshot. A successful current incident
+  read is live even when `heldBack` is true. Only Alerts shows the held-back
+  notice, after 30 seconds of successful, held-back reads with no alert
+  change or snapshot reload. Access refusal clears both tabs until the
+  reader explicitly retries.
+
+Last change is the recorded time of the latest visible incident version,
+not the row's write time. A manual link moves it; a note does not. Reopen times
+are observed times, not the time an activity entry was recorded. Older data is not backfilled.
+The browser receives only the fields needed for display: no credential, note,
+raw alert payload, internal lock key or rule body. Grouping values that appear
+on-screen do not go into console access errors, logs or output messages.
