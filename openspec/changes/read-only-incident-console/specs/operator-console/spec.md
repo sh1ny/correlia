@@ -54,7 +54,8 @@ An expansion SHALL explain why the opening rule grouped its alerts or, for a spl
 
 #### Scenario: UI9 ownership and severity are separate from status
 - **WHEN** open, resolved and closed incidents include owned and unowned rows and severity that has dropped, is unknown, or has no firing members
-- **THEN** acknowledgement does not change status, unowned open rows stand out, a different peak is bold, unknown uses a question mark and neutral wording, and no active severity reads “None” without hiding the peak
+- **THEN** acknowledgement does not change status, unowned open rows stand out, a different peak is bold in its column, and unknown uses a question mark and neutral wording
+- **AND** when no member is firing, outlined bars up to the peak sit beside “None” in Severity now; phones put the peak text after “None”, and ended rows use regular weight for the rule ID
 
 #### Scenario: UI10 resolved is conditional on observed time and rule state
 - **WHEN** a resolved incident's rule is unchanged, edited or removed, and the wall clock passes the observed-time limit
@@ -64,11 +65,13 @@ An expansion SHALL explain why the opening rule grouped its alerts or, for a spl
 #### Scenario: UI11 close and merge explain different histories
 - **WHEN** one incident was manually closed with firing members, one with none, and a third was merged
 - **THEN** their rows say “Closed by hand” or “Merged into” as applicable, the close explains how many were firing at close, and the merge names the destination, verified actor and time and uses a number only when the moved count is known
+- **AND** Status links a displayed merge destination in the sentence without repeating it under Related
 
 #### Scenario: UI12 split, successor and manual relationships are distinct
 - **WHEN** an incident is split, receives a merge, reaches its age limit, or has a manual or automatic predecessor link
 - **THEN** the expansion names the recorded kind, time and other incident; it does not read a manual link as a move, and a displayed incident can be opened in place while an unavailable or below-threshold one is named without a link
-- **AND** a successor linked or a related peer crossing while the incident is expanded appears in its related facts without collapsing the row
+- **AND** Status links the listed origin of an open split and the listed successor of an open incident that reached its age limit, without repeating either in Related; the origin of an ended split appears in Related
+- **AND** a successor linked or a related peer crossing while the incident is expanded appears without collapsing the row, and references are underlined at the sentence's size and weight
 
 #### Scenario: UI13 reopened facts do not guess at missing history
 - **WHEN** one incident reopens for an observation earlier than its previous resolve and an older one has only evidence that it reopened

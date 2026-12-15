@@ -289,7 +289,14 @@ The shell has “Correlia”, both list tabs with counts, “Development only”
 
 On an incident row use the nine columns in this order: Severity now, Peak, Status, No., Rule and what the alerts share, Acknowledged by, Alerts, Opened, Last change. Keep the rule ID and bounded stored display parts; use short selector labels in the row, full paths in the expansion, and “(hashed)” or “… (shortened)” when appropriate. Keep current and peak separate, include “None” with no firing members, show the person symbol and owner or “Not acknowledged,” and emphasize the unowned open case. Use device-local short times with exact tooltips and exact dated times with seconds and UTC offset in expanded facts. Count firing of total, including departed memberships in the denominator. Cap row labels at display width, not accessible or expanded text.
 
-Lead with the rule explanation if the rule is edited or removed, but put the frozen-window notice first if there is one. Then explain why this rule grouped the alerts, singular if one, and show Status, Severity, optional Related, Acknowledged by, Opened, Last change and the member count. Wrap the full alert summary and show the source ID as in D10. Show first join and “again” for a return, and the recorded left time and destination. Treat an absent alert record as “Details of this alert have expired” with “Unknown” source and no source link.
+Lead with the rule explanation if the rule is edited or removed, but put the frozen-window notice first if there is one. Then give the grouping explanation in D11 and show Status, Severity, optional Related, Acknowledged by, Opened, Last change and the member count. Wrap the full alert summary and show the source ID as in D10. Show first join and “again” for a return, and the recorded left time and destination. Treat an absent alert record as “Details of this alert have expired” with “Unknown” source and no source link.
+
+Link the incident reference in the Status sentence for a merge target,
+open split origin or age-limit successor. Do not repeat that reference
+under Related. When a split incident ends, its origin moves to Related.
+Use one space around an in-sentence link and the surrounding text's size
+and weight. Start a sentence with “Incident” when the link comes first.
+Do not link to an incident outside the current list.
 
 Compose status in two steps. The first match among merged, manual close and resolved supplies the whole status for an ended incident. If a resolved incident cannot reopen, that finality takes precedence over any rule condition. Otherwise give the observed-time cutoff and the applicable rule condition. A past wall time alone does not change it. For an open incident, put “Open.” first, then split history, reopen history or neither. Append exactly one admission condition, in this order: split, cap refused, removed rule, edited rule with the opening cap if set, unchanged rule with a cap, ordinary admission. A split cannot reopen, and a merge or manual close cannot become open again. Row status follows merged, manual close, resolved, split, reopened and open; it does not inherit the rule warning. Explanation of an edited or removed rule, ownership, severity, threshold and related incident facts remain independent.
 
@@ -338,7 +345,16 @@ Preserve Alerts' filter and links. Use one scroll area per active route and virt
 | warning ground/ink | `#FFF1CF` / `#4E3800` | `#3B2F10` / `#F6DD9B` | error ground/ink | `#FCE4E2` / `#7C0E14` | `#481D1E` / `#FFC9C5` |
 | skeleton | `#DCE6E7` | `#22373C` | critical label ink | `#FFFFFF` | `#FFFFFF` |
 
-Use solid one-to-four severity bars for info through critical and outlined bars for the peak, a question mark for unknown, and words beside all marks. The red critical label belongs only to incident rows. Status marks use text color: ring, ring-arrow, split arrows, ring-tick, barred square, merged arrows; firing/cleared/moved use dot/tick/arrow. Check AA contrast, the focus outline and control borders across held, hover and error surfaces in both themes.
+Use solid one-to-four bars beside the current severity for info through
+critical and a question mark for unknown. Outline the remaining bars up to
+the recorded peak, including beside “None” when nothing is firing. Peak
+is text only and is bold in its column when it differs from current
+severity. On phones the bars and current severity precede the peak text.
+The rule ID is regular weight on ended rows. The red critical label
+belongs only to incident rows. Status marks use text color: ring,
+ring-arrow, split arrows, ring-tick, barred square, merged arrows.
+Firing, cleared and moved use a dot, tick and arrow. Check AA contrast,
+the focus outline and control borders in both themes.
 
 ### State coverage
 
