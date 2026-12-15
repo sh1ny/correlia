@@ -20,6 +20,7 @@ final class IncidentPanel {
   _DetailJob? _failed;
   int _revision = 0;
   int _refreshOffset = 0;
+  bool _refreshAgain = false;
   bool _loading = false;
   int _acceptedTotal = 0;
   String? _acceptedThrough;
@@ -364,6 +365,8 @@ final class IncidentFeedController extends ChangeNotifier {
             panel._frozenAt = panel._lastRead ?? _lastRead ?? clock();
             panel._revision++;
             panel._loading = false;
+            panel._refreshOffset = 0;
+            panel._refreshAgain = false;
           }
           _refresh.remove(panel);
         } else {
@@ -388,6 +391,7 @@ final class IncidentFeedController extends ChangeNotifier {
                         previous.containsKey(r.incidentId) !=
                         _current.containsKey(r.incidentId),
                   ))) {
+            if (panel._refreshOffset != 0) panel._refreshAgain = true;
             _refresh.add(panel);
           }
         }
@@ -635,6 +639,10 @@ final class IncidentFeedController extends ChangeNotifier {
         _refresh.add(panel);
       } else {
         panel._refreshOffset = 0;
+        if (panel._refreshAgain) {
+          panel._refreshAgain = false;
+          _refresh.add(panel);
+        }
       }
       notifyListeners();
     } catch (error) {

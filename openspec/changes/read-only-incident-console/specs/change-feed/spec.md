@@ -73,7 +73,7 @@ The incident feed SHALL follow the durable activity cursor and watermark. It SHA
 
 ### Requirement: Page current and past incident members
 
-A member read SHALL return up to 50 initially and up to 200 on continuation or rebase. It SHALL order firing before departed, each by display severity, first join and alert ID. Each page SHALL provide counts and a continuation from one committed view. A new placement above the accepted cohort SHALL NOT invalidate its continuation. A sort change within that cohort SHALL invalidate it.
+A member read SHALL return up to 50 initially and up to 200 on continuation or rebase. It SHALL order firing before departed, each by display severity, first join and alert ID. Each page SHALL provide counts and a continuation from one committed view. A new placement above the accepted cohort SHALL NOT invalidate its continuation. A sort change within that cohort SHALL invalidate it. The server SHALL NOT keep a transaction, lock or copy of the member list between page reads.
 
 #### Scenario: CF14 paging returns the full ordered cohort once
 - **WHEN** a crossed incident has more than 250 members with firing, cleared and moved members, tied ranks and a returning alert

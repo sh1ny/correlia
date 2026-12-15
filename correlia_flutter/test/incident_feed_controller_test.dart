@@ -107,6 +107,45 @@ void main() {
     },
   );
 
+  test('a change during a member refresh revisits earlier slices', () async {
+    final initial = window([incident('1', members: 201)]);
+    api.initial = initial;
+    await controller.start();
+    final rows = List.generate(201, (i) => member('${i + 1}'));
+    api.details.addAll([
+      () async => members(rows.take(50).toList(), total: 201, next: 'more'),
+      () async => members(rows.skip(50).toList(), total: 201),
+    ]);
+    await controller.open('1');
+    await controller.loadMore('1');
+    final firstSlice = Completer<ConsoleIncidentMemberRefresh>();
+    final firstStarted = Completer<void>();
+    api.pendingRefreshes.addAll([
+      () {
+        firstStarted.complete();
+        return firstSlice.future;
+      },
+      () async => ConsoleIncidentMemberRefresh(rows: []),
+      () async => ConsoleIncidentMemberRefresh(
+        rows: [member('1', active: false, departure: 'cleared')],
+      ),
+    ]);
+    api.pages.add(() async => changes(window([incident('1', version: 2)])));
+    final reading = controller.pull();
+    await firstStarted.future;
+    api.pages.add(() async => changes(window([incident('1', version: 3)])));
+    final next = controller.pull();
+    firstSlice.complete(ConsoleIncidentMemberRefresh(rows: []));
+    await (reading, next).wait;
+    expect(api.refreshes.map((r) => (r.ids.first, r.related)), [
+      ('1', true),
+      ('201', false),
+      ('1', true),
+      ('201', false),
+    ]);
+    expect(controller.panel('1')!.rows.first.active, isFalse);
+  });
+
   test('ui28_server_errors_do_not_look_like_denied_access', () async {
     api.nextSnapshot = () async => throw ServerpodClientInternalServerError();
     await controller.start();

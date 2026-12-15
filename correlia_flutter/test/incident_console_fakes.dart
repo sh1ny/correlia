@@ -122,6 +122,7 @@ final class FakeIncidentApi implements IncidentConsoleApi {
       >[];
   final details = <Future<ConsoleIncidentMembers> Function()>[];
   final refreshes = <({String incident, List<String> ids, bool related})>[];
+  final pendingRefreshes = <Future<ConsoleIncidentMemberRefresh> Function()>[];
   final streams = <StreamController<FeedWakeUp>>[];
   Future<ConsoleIncidentSnapshot> Function()? nextSnapshot;
   ConsoleIncidentMemberRefresh refreshResult = ConsoleIncidentMemberRefresh(
@@ -174,7 +175,9 @@ final class FakeIncidentApi implements IncidentConsoleApi {
     required bool includeRelated,
   }) async {
     refreshes.add((incident: id, ids: ids, related: includeRelated));
-    return refreshResult;
+    return pendingRefreshes.isEmpty
+        ? refreshResult
+        : pendingRefreshes.removeAt(0)();
   }
 
   @override

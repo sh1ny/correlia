@@ -774,16 +774,28 @@ final class _IncidentListPageState extends State<IncidentListPage> {
                     },
                   ),
                   if (panel != null)
-                    IncidentDetails(
-                      row: placed.row,
-                      panel: panel,
-                      reading: _reading,
-                      preserveReading: () => _reading.preserve(_scroll),
-                      width: width,
-                      controller: _controller,
-                      onLink: _openLink,
-                      onCollapse: () => _toggle(id),
-                      onSpeech: (text) => setState(() => _speak(text)),
+                    Focus(
+                      canRequestFocus: false,
+                      includeSemantics: false,
+                      onKeyEvent: (_, event) {
+                        if (event is! KeyDownEvent ||
+                            event.logicalKey != LogicalKeyboardKey.escape) {
+                          return KeyEventResult.ignored;
+                        }
+                        unawaited(_toggle(id));
+                        return KeyEventResult.handled;
+                      },
+                      child: IncidentDetails(
+                        row: placed.row,
+                        panel: panel,
+                        reading: _reading,
+                        preserveReading: () => _reading.preserve(_scroll),
+                        width: width,
+                        controller: _controller,
+                        onLink: _openLink,
+                        onCollapse: () => _toggle(id),
+                        onSpeech: (text) => setState(() => _speak(text)),
+                      ),
                     ),
                 ],
               ),
@@ -892,16 +904,6 @@ final class _IncidentListPageState extends State<IncidentListPage> {
                           _lastFocus != null) {
                         _focus(_lastFocus!);
                       }
-                    },
-                    onKeyEvent: (_, event) {
-                      if (event is KeyDownEvent &&
-                          event.logicalKey == LogicalKeyboardKey.escape &&
-                          _lastFocus != null &&
-                          _controller.panel(_lastFocus!) != null) {
-                        unawaited(_toggle(_lastFocus!));
-                        return KeyEventResult.handled;
-                      }
-                      return KeyEventResult.ignored;
                     },
                     child: CustomScrollView(
                       controller: _scroll,

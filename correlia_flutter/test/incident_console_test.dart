@@ -1484,6 +1484,33 @@ void main() {
     expect(focusedIncident(), '1');
   });
 
+  testWidgets('ui30 Escape closes the incident containing keyboard focus', (
+    tester,
+  ) async {
+    await show(
+      tester,
+      window([incident('1'), incident('2')]),
+      width: 820,
+    );
+    await tester.tap(row('1'));
+    await tester.pumpAndSettle();
+    await tester.tap(row('2').hitTestable());
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.home);
+    await tester.pumpAndSettle();
+    expect(focusedIncident(), '1');
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    expect(focusedIncident(), isNull);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(controller.panel('1'), isNotNull);
+    expect(controller.panel('2'), isNull);
+    expect(focusedIncident(), '2');
+  });
+
   testWidgets('ui31_announcements_and_motion_do_not_compete_with_reading', (
     tester,
   ) async {

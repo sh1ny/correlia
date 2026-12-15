@@ -122,7 +122,7 @@ An expansion SHALL page firing and departed memberships in the incident's scroll
 
 ### Requirement: Show hidden groups without changing list navigation
 
-The console SHALL show separate, noninteractive lines for open and resolved groups that never crossed their thresholds. It SHALL place them in the matching section, or below an empty list in open-then-resolved order. Counts SHALL update together and only structural changes that move the reader's position SHALL wait.
+The console SHALL show separate, noninteractive lines for open and resolved groups that never crossed their thresholds. A group closed by hand or merged before reaching its threshold SHALL appear in neither count. The console SHALL place the lines in the matching sections, or below an empty list in open-then-resolved order. Counts SHALL update together and only structural changes that move the reader's position SHALL wait.
 
 #### Scenario: UI21 hidden counts have their own placement and grammar
 - **WHEN** either hidden count is zero, one or several, including no listed open rows, no listed ended rows, an empty list with or without rules, and a partial ended list

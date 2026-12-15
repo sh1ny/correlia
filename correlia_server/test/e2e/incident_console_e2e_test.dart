@@ -81,16 +81,36 @@ void main() {
         (api, 'localhost', 'https://bad.example'),
         (worker, 'localhost', 'http://localhost'),
       ]) {
-        final reply = await _read(
-          target,
-          'feed',
-          {'cursor': 'not-valid', 'limit': 10},
-          host: host,
-          origin: origin,
-        );
-        expect(reply.status, isNot(200));
-        expect(_exception(reply), endsWith('ConsoleAccessDeniedException'));
-        expect(reply.body, isNot(contains('not-valid')));
+        for (final (method, args) in <(String, Map<String, Object?>)>[
+          ('snapshot', {}),
+          ('feed', {'cursor': 'not-valid', 'limit': 10}),
+          ('members', {'incidentId': 'not-valid'}),
+          (
+            'refresh',
+            {
+              'incidentId': 'not-valid',
+              'alertIds': ['not-valid'],
+              'includeRelated': true,
+            },
+          ),
+        ]) {
+          final reply = await _read(
+            target,
+            method,
+            args,
+            host: host,
+            origin: origin,
+          );
+          final reason =
+              '$method at ${target.apiPort}, Host $host, Origin $origin';
+          expect(reply.status, isNot(200), reason: reason);
+          expect(
+            _exception(reply),
+            endsWith('ConsoleAccessDeniedException'),
+            reason: reason,
+          );
+          expect(reply.body, isNot(contains('not-valid')), reason: reason);
+        }
       }
     }),
   );

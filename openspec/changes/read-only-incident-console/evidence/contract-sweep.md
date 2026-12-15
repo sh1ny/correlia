@@ -56,6 +56,8 @@ measured results, not the recorded observations.
 | Live-region batching | Never publish the pending announcement | UI31 still sees the initial announcement after the 10-second timer |
 | Held-back Alerts | Measure silence since the first held-back reply instead of time covered by successful reads | UI26 sees the held-back notice after only one successful reply |
 | Folded incident window | Mount all collapsed rows regardless of the viewport | UI30 counts all 500 row widgets; only the cache, requested focus and reading anchor may mount |
+| Expanded panel keyboard focus | Collapse the last focused row instead of the panel handling Escape | With two details open, UI30 closes the wrong one |
+| Update during a member refresh | Continue the current sweep without scheduling another | A second incident change leaves the first 200 members and Related stale until the safety pull |
 
 Two browser problems each produced a failing test before the fix:
 UI29 found a wrapped grouping value ending 8 px below its folded
