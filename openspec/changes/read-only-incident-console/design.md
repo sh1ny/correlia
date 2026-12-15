@@ -322,6 +322,15 @@ Render two separate hidden lines. Use singular and plural with comma-separated c
 
 Preserve Alerts' filter and links. Use one scroll area per active route and virtualize the incident and member rows together. Keep the wide expanded incident row and shared column headers sticky as approved, except the phone row and headers. A row is a roving-focus button with an expanded flag and complete label, and its content is a named region with a named table. Section headings are level 2; the alert count is level 3. Up and Down, Home and End skip all prose; Enter and Space toggle, Escape collapses, and a linked listed number jumps, expands and focuses. Pointer release after selection cannot toggle a row. At 200 percent text move down to the next layout and grow the reserved status and row heights without clipping. Polite announcements coalesce to the latest at most once per 10 seconds; only errors interrupt, and ordinary cell or hidden-count changes are silent.
 
+Claude wording decision, 2026-12-16: In Status and Related, keep the
+relationship sentence and its recorded time when the referenced incident is
+below its threshold. Leave the number unlinked and place “(below its rule's
+threshold and not listed)” after it instead of “(not in this list)”. A manual
+link keeps “Linked by hand at 14:26 to incident 1050, which is below its rule's
+threshold and not listed.” Screen readers get the same sentence. If the
+referenced incident reaches its threshold and is listed, drop the note and show
+the link without closing the details or moving focus.
+
 ### Shared foundation
 
 | Measurement | Use |

@@ -1113,10 +1113,15 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
   }) {
     final status = incidentExplanation(row, related, now);
     final target = status.incidentId;
-    final other = [
-      for (final relation in related)
-        if (!_inStatus(relation, row, target)) relation,
-    ];
+    ConsoleIncidentRelation? statusRelation;
+    final other = <ConsoleIncidentRelation>[];
+    for (final relation in related) {
+      if (_inStatus(relation, row, target)) {
+        statusRelation = relation;
+      } else {
+        other.add(relation);
+      }
+    }
     return [
       _fact(
         'Status',
@@ -1127,6 +1132,7 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
                 before: status.before,
                 after: status.after,
                 capitalized: status.capitalized,
+                crossed: statusRelation?.crossed ?? true,
               ),
         labelWidth: labelWidth,
       ),
@@ -1237,6 +1243,7 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
       after: after,
       capitalized: before.isEmpty,
       crossed: relation.crossed,
+      manual: relation.kind == 'manual',
     );
   }
 
@@ -1246,15 +1253,16 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
     required String after,
     required bool capitalized,
     bool crossed = true,
+    bool manual = false,
   }) {
     final caption = '${capitalized ? 'Incident' : 'incident'} $id';
-    if (!crossed) {
-      return Text(
-        "$before$caption, which is below its rule's threshold and not listed.",
-      );
-    }
     if (widget.controller.currentRow(id) == null) {
-      return Text('$before$caption (not in this list)$after');
+      const belowThreshold = "below its rule's threshold and not listed";
+      final note = crossed ? 'not in this list' : belowThreshold;
+      final sentence = !crossed && manual
+          ? '$before$caption, which is $belowThreshold.'
+          : '$before$caption ($note)$after';
+      return Semantics(container: true, child: Text(sentence));
     }
     return _incidentLinkLine(
       id: id,

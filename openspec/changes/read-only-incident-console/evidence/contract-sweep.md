@@ -58,6 +58,7 @@ measured results, not the recorded observations.
 | Folded incident window | Mount all collapsed rows regardless of the viewport | UI30 counts all 500 row widgets; only the cache, requested focus and reading anchor may mount |
 | Expanded panel keyboard focus | Collapse the last focused row instead of the panel handling Escape | With two details open, UI30 closes the wrong one |
 | Update during a member refresh | Continue the current sweep without scheduling another | A second incident change leaves the first 200 members and Related stale until the safety pull |
+| Below-threshold relation | Replace the rest of the sentence with the threshold note | UI12 loses the recorded split action and time |
 
 Two browser problems each produced a failing test before the fix:
 UI29 found a wrapped grouping value ending 8 px below its folded

@@ -419,6 +419,100 @@ void main() {
     openedAt: testNow,
   );
 
+  testWidgets('ui12 keeps the kind and time of unlisted relationships', (
+    tester,
+  ) async {
+    final at = consoleClock(testNow, seconds: false);
+    const below = "below its rule's threshold and not listed";
+    final cases = [
+      ('2', 'split', true, 'was split off from this one'),
+      ('3', 'merge', false, 'was merged into this one'),
+      ('4', 'cap', true, 'Followed by'),
+      ('5', 'split', false, 'Split off from'),
+      ('6', 'manual', true, 'Linked by hand'),
+      ('7', 'resolved', false, 'which had resolved'),
+      ('8', 'closed', false, 'which was closed'),
+    ];
+    api.details.add(
+      () async => members(
+        [],
+        related: [
+          for (final (id, kind, outgoing, _) in cases)
+            relation(id, kind, outgoing: outgoing, crossed: false),
+        ],
+      ),
+    );
+    final semantics = tester.ensureSemantics();
+    try {
+      await show(tester, window([incident('1')]), width: 820);
+      await expand(tester, '1');
+      for (final (id, kind, outgoing, wording) in cases) {
+        expect(
+          find.byWidgetPredicate(
+            (widget) =>
+                widget is Text &&
+                (widget.data ?? '').contains(
+                  RegExp('incident $id\\b', caseSensitive: false),
+                ) &&
+                (widget.data ?? '').contains(wording) &&
+                (widget.data ?? '').contains(
+                  kind == 'manual' ? ', which is $below.' : ' ($below)',
+                ) &&
+                !(widget.data ?? '').contains('(not in this list)') &&
+                ((!outgoing && (kind == 'resolved' || kind == 'closed')) ||
+                    (widget.data ?? '').contains(at)),
+          ),
+          findsOneWidget,
+          reason: '$kind ${outgoing ? 'outgoing' : 'incoming'}',
+        );
+        expect(
+          find.bySemanticsLabel(
+            RegExp('^incident $id\$', caseSensitive: false),
+          ),
+          findsNothing,
+        );
+      }
+    } finally {
+      semantics.dispose();
+    }
+  });
+
+  testWidgets('ui12 Status replaces the threshold note without moving focus', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    try {
+      final original = incident('1').copyWith(admissionEnd: 'cap');
+      final successor = relation('9', 'cap', outgoing: true, crossed: false);
+      api.details.add(() async => members([], related: [successor]));
+      await show(tester, window([original]), width: 820);
+      await expand(tester, '1');
+      final expected =
+          "Incident 9 (below its rule's threshold and not listed) opened for them at ${consoleClock(testNow, seconds: true)}.";
+      final unavailable = find.textContaining(expected);
+      expect(unavailable, findsOneWidget);
+      expect(
+        find.bySemanticsLabel(RegExp(RegExp.escape(expected))),
+        findsOneWidget,
+      );
+      expect(find.bySemanticsLabel('Incident 9'), findsNothing);
+      expect(find.text('Related'), findsNothing);
+      expect(focusedIncident(), '1');
+
+      api.refreshResult = ConsoleIncidentMemberRefresh(
+        rows: [],
+        related: [successor.copyWith(crossed: true)],
+      );
+      await update(tester, window([original, incident('9')]));
+      expect(unavailable, findsNothing);
+      expect(find.bySemanticsLabel('Incident 9'), findsOneWidget);
+      expect(controller.panel('1'), isNotNull);
+      expect(focusedIncident(), '1');
+    } finally {
+      semantics.dispose();
+    }
+  });
+
   testWidgets(
     'ui11 links a listed merge target in Status, with no duplicate in Related',
     (tester) async {

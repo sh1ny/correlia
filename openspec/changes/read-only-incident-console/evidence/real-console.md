@@ -31,7 +31,7 @@ and group name check wrapping and truncation in the chosen font.
 | Partial and frozen | `1440-frozen`, `1440-partial-window`: webhook traffic resolved the remaining members of the expansion, then crossed 520 other groups. The expansion froze. After those 520 resolved, the status showed 500 of 534 with all 13 open incidents included. |
 | Connection and error | `1440-offline`: the list stayed in place during browser offline mode and caught up on reconnect. `1440-server-error`: an exclusive lock in the proof fixture triggered the read deadline without simulating a disconnection. Releasing the lock restored the live list. |
 
-The 189 captures are in the worker's gitignored
+The 190 captures are in the worker's gitignored
 `.dart_tool/incident-console-evidence/verified/`. `png-dimensions.tsv`
 records the decoded pixel width, height and SHA-256 for each capture.
 The `INC61-breakpoint-*` series uses the final build and replaces the
@@ -106,7 +106,9 @@ Shift+Tab. On Incidents, End reached incident 160, Up and Down moved
 through the last rows, and Home returned to incident 93. Enter and Escape
 kept its browser focus as its expanded state changed. The Alerts check
 used the existing filter to show one alert with a source link. Tab and
-Shift+Tab both returned to the tabs.
+Shift+Tab both returned to the tabs. With incidents 93 and 1 both open,
+Escape from the source toggle in incident 1 closed only incident 1 and
+returned focus to its row.
 
 `virtual-reading-*` shows incident 1 with the two look-alike rows. “Show
 full” kept the first member 138 CSS px below the pinned row. Scrolling

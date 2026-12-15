@@ -71,7 +71,8 @@ An expansion SHALL explain why the opening rule grouped its alerts or, for a spl
 - **WHEN** an incident is split, receives a merge, reaches its age limit, or has a manual or automatic predecessor link
 - **THEN** the expansion names the recorded kind, time and other incident; it does not read a manual link as a move, and a displayed incident can be opened in place while an unavailable or below-threshold one is named without a link
 - **AND** Status links the listed origin of an open split and the listed successor of an open incident that reached its age limit, without repeating either in Related; the origin of an ended split appears in Related
-- **AND** a successor linked or a related peer crossing while the incident is expanded appears without collapsing the row, and references are underlined at the sentence's size and weight
+- **AND** a below-threshold reference in Status or Related preserves the normal action and time with the same wording for screen readers. It shows the unlinked number followed by “(below its rule's threshold and not listed)” instead of “(not in this list)”. For a manual link, the sentence ends “, which is below its rule's threshold and not listed.”
+- **AND** when a successor is linked or a related peer becomes listed, the link appears in place of the unlinked reference without collapsing the expansion or moving focus. The link is underlined at the sentence's size and weight.
 
 #### Scenario: UI13 reopened facts do not guess at missing history
 - **WHEN** one incident reopens for an observation earlier than its previous resolve and an older one has only evidence that it reopened
