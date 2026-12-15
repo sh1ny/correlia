@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 
 import 'console_connection.dart';
 import 'console_foundation.dart';
+import 'console_reading_position.dart';
 import 'incident_feed_controller.dart';
 import 'incident_widgets.dart';
 import 'incident_words.dart';
@@ -42,12 +43,14 @@ final class _Placed {
   DateTime? freshUntil;
   DateTime? tintUntil;
   int freshBatch;
+  bool frozen = false;
 }
 
 final class _IncidentListPageState extends State<IncidentListPage> {
   IncidentFeedController get _controller => widget.controller;
   final _view = GlobalKey();
   final _scroll = ScrollController();
+  final _reading = ConsoleReadingPosition();
   final _selectionFocus = FocusNode(skipTraversal: true);
   final _listFocus = FocusNode();
   final _placed = <String, _Placed>{};
@@ -71,11 +74,13 @@ final class _IncidentListPageState extends State<IncidentListPage> {
   Timer? _pointerTimer;
   Timer? _speechTimer;
   Timer? _paintTimer;
+  ConsolePhase? _observedPhase;
 
   @override
   void initState() {
     super.initState();
     _controller.addListener(_changed);
+    _controller.sourceIds.addListener(_sourceChanged);
     _scroll.addListener(_scrollChanged);
     _acceptView();
   }
@@ -85,9 +90,16 @@ final class _IncidentListPageState extends State<IncidentListPage> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller == _controller) return;
     oldWidget.controller.removeListener(_changed);
+    oldWidget.controller.sourceIds.removeListener(_sourceChanged);
     _controller.addListener(_changed);
+    _controller.sourceIds.addListener(_sourceChanged);
     _clear();
     _acceptView();
+  }
+
+  void _sourceChanged() {
+    _reading.preserve(_scroll);
+    setState(() {});
   }
 
   void _changed() {
@@ -127,6 +139,23 @@ final class _IncidentListPageState extends State<IncidentListPage> {
 
   void _acceptView() {
     final latest = _controller.window;
+    final previousPhase = _observedPhase;
+    final phase = _observedPhase = _controller.phase;
+    if (phase != previousPhase) {
+      switch (phase) {
+        case ConsolePhase.offline:
+          _speak('Connection lost.');
+        case ConsolePhase.catchingUp:
+          _speak('Connected again.');
+        case ConsolePhase.delayed:
+          _speak('This list may be out of date.');
+        case ConsolePhase.live:
+          if (previousPhase == ConsolePhase.catchingUp && latest != null)
+            _speak(_initialSpeech(latest));
+        default:
+          break;
+      }
+    }
     if (latest == null) {
       if (_snapshot != null) _clear();
       return;
@@ -142,7 +171,27 @@ final class _IncidentListPageState extends State<IncidentListPage> {
       var changed = false;
       for (final placed in _order) {
         final row = _controller.currentRow(placed.row.id);
-        if (row == null || identical(placed.row, row)) continue;
+        final panel = _controller.panel(placed.row.id);
+        if (row == null) {
+          if (!placed.frozen && panel?.frozenAt != null) {
+            placed.frozen = true;
+            _speak(
+              'Incident ${placed.row.id} is no longer among the 500 listed.',
+            );
+          }
+          continue;
+        }
+        placed.frozen = false;
+        if (identical(placed.row, row)) continue;
+        if (panel != null &&
+            panel.renderedRows.isNotEmpty &&
+            row.members > placed.row.members) {
+          final count = panel.arrivals(row.members);
+          if (count > 0)
+            _speak(
+              'Incident ${row.id}: ${consoleCount(count)} ${count == 1 ? 'alert' : 'alerts'} joined.',
+            );
+        }
         if (_different(placed.row, row)) {
           placed.tintUntil = _controller.clock().add(
             const Duration(seconds: 2),
@@ -156,11 +205,6 @@ final class _IncidentListPageState extends State<IncidentListPage> {
     }
     if (!_busy && (_waiting || _removalWaiting)) _apply();
     if (_waiting) _speak(_waitingText());
-    if (!_waiting &&
-        _requestedSpeech != null &&
-        _pendingSpeech == _requestedSpeech) {
-      _pendingSpeech = null;
-    }
     if (latest.hiddenResolved > 0) _hiddenResolved = true;
   }
 
@@ -660,24 +704,24 @@ final class _IncidentListPageState extends State<IncidentListPage> {
                 if (!_selected) unawaited(_toggle(id));
               },
             );
+            final anchor = ConsoleReadingRow(
+              position: _reading,
+              coversTop: width >= 700 && panel != null,
+              child: row,
+            );
             slivers.add(
               SliverMainAxisGroup(
                 key: placed.group,
                 slivers: [
                   if (width >= 700)
-                    SliverPersistentHeader(
-                      pinned: true,
-                      delegate: IncidentPinnedRow(
-                        row,
-                        incidentRowHeight(context, width),
-                      ),
-                    )
+                    PinnedHeaderSliver(child: anchor)
                   else
-                    SliverToBoxAdapter(child: row),
+                    SliverToBoxAdapter(child: anchor),
                   if (panel != null)
                     IncidentDetails(
                       row: placed.row,
                       panel: panel,
+                      reading: _reading,
                       width: width,
                       controller: _controller,
                       onLink: _openLink,
@@ -704,7 +748,6 @@ final class _IncidentListPageState extends State<IncidentListPage> {
             );
         }
       }
-      final textStyle = TextStyle(color: colors.muted);
       final summary = snapshot == null
           ? (firstError ? '' : 'Loading incidents')
           : total == 0
@@ -720,25 +763,43 @@ final class _IncidentListPageState extends State<IncidentListPage> {
           children: [
             ConsoleStatusLine(
               width: width,
-              child: Wrap(
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 12,
-                children: [
-                  if (summary.isNotEmpty) Text(summary, style: textStyle),
-                  if (status != null)
-                    Text(status)
-                  else if (_controller.lastRead case final at?)
-                    if (total > 0)
-                      Text('Last update ${consoleClock(at)}', style: textStyle),
-                  if (_waiting) ...[
-                    Text(_waitingText()),
-                    TextButton(
-                      onPressed: () => setState(() => _apply(explicit: true)),
-                      child: const Text('Show changes'),
-                    ),
-                  ],
-                ],
-              ),
+              live: _controller.phase == ConsolePhase.error,
+              lastRead: status == null && total > 0
+                  ? _controller.lastRead
+                  : null,
+              tone: switch (_controller.phase) {
+                ConsolePhase.error => ConsoleTone.error,
+                ConsolePhase.offline ||
+                ConsolePhase.reconnecting ||
+                ConsolePhase.catchingUp ||
+                ConsolePhase.delayed => ConsoleTone.warning,
+                _ =>
+                  _waiting
+                      ? ConsoleTone.held
+                      : omittedOpen > 0
+                      ? ConsoleTone.warning
+                      : ConsoleTone.plain,
+              },
+              child: status != null
+                  ? Text(status)
+                  : _waiting
+                  ? Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 12,
+                      children: [
+                        Text(_waitingText()),
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            backgroundColor: colors.link,
+                            foregroundColor: colors.surface,
+                          ),
+                          onPressed: () =>
+                              setState(() => _apply(explicit: true)),
+                          child: const Text('Show changes'),
+                        ),
+                      ],
+                    )
+                  : Text(summary),
             ),
             if (_spoken case final speech?)
               Semantics(
@@ -807,6 +868,7 @@ final class _IncidentListPageState extends State<IncidentListPage> {
   @override
   void dispose() {
     _controller.removeListener(_changed);
+    _controller.sourceIds.removeListener(_sourceChanged);
     _scroll.dispose();
     _selectionFocus.dispose();
     _listFocus.dispose();

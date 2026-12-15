@@ -37,7 +37,7 @@ void main() {
     api.streams.single.add(FeedWakeUp());
     await tester.pump();
     expect(find.text('Disk full'), findsOneWidget);
-    expect(find.textContaining('monitor-a'), findsWidgets);
+    expect(find.text('91ed8e31-'), findsOneWidget);
     expect(find.textContaining('1h'), findsWidgets);
   });
   testWidgets('resolved_alert_leaves_the_list', (tester) async {
@@ -131,13 +131,19 @@ void main() {
       cursor: 'v1.1.0',
     );
     await show(tester);
-    expect(find.byType(SelectionArea), findsOneWidget);
+    expect(
+      find.ancestor(
+        of: find.text('Disk full'),
+        matching: find.byType(SelectionArea),
+      ),
+      findsOneWidget,
+    );
     final link = tester.widget<Link>(find.byType(Link));
     expect(link.uri, Uri.parse('https://monitor.example/alert'));
     expect(link.target, LinkTarget.blank);
     final semantics = tester.ensureSemantics();
     expect(
-      find.bySemanticsLabel('warning: Disk full; source monitor-a'),
+      find.bySemanticsLabel('warning: Disk full; source ending 48fa0183'),
       findsOneWidget,
     );
     semantics.dispose();

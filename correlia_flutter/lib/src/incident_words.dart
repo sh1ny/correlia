@@ -149,7 +149,13 @@ String severityExplanation(ConsoleIncidentView row) {
       'Unknown. No firing alert has a known severity in this incident.',
     _ => '${current[0].toUpperCase()}${current.substring(1)} now.',
   };
-  return '$text${peak == null || peak == current ? '' : ' The peak was $peak.'}';
+  return '$text${peak == null
+      ? ''
+      : peak != current
+      ? ' The peak was $peak.'
+      : current == 'unknown'
+      ? ''
+      : ' It has not been higher.'}';
 }
 
 /// Singular and plural member totals, including a cleared membership.

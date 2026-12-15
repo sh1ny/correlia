@@ -4,6 +4,7 @@ import 'package:correlia_client/correlia_client.dart';
 import 'package:correlia_flutter/src/console_api.dart';
 
 final testNow = DateTime.utc(2026, 11, 12, 12);
+const testSource = '91ed8e31-6151-44b3-b031-6fc248fa0183';
 
 AlertView alertView(
   int id, {
@@ -18,7 +19,7 @@ AlertView alertView(
   status: status,
   severity: severity,
   summary: summary,
-  sourceInstance: 'monitor-a',
+  sourceInstance: testSource,
   firingSince: testNow.subtract(const Duration(hours: 1)),
   lastObservedAt: testNow,
   generatorUrl: generatorUrl,

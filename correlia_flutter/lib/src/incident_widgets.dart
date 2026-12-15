@@ -7,11 +7,13 @@ import 'package:flutter/semantics.dart' show SemanticsRole;
 import 'package:url_launcher/link.dart';
 
 import 'console_foundation.dart';
+import 'console_reading_position.dart';
+import 'console_source_ids.dart';
 import 'incident_feed_controller.dart';
 import 'incident_words.dart';
 
 /// The minimum row extent in the selected responsive layout.
-double incidentRowHeight(BuildContext context, double width) =>
+double _incidentRowHeight(BuildContext context, double width) =>
     (width >= 1240
         ? 40
         : width >= 700
@@ -34,7 +36,7 @@ final class IncidentLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = ConsoleColors.of(context);
     return Container(
-      constraints: BoxConstraints(minHeight: heading ? 32 : 40),
+      constraints: BoxConstraints(minHeight: heading ? 42 : 40),
       padding: EdgeInsets.symmetric(
         horizontal: consoleMargin(width),
         vertical: 6,
@@ -165,7 +167,7 @@ final class IncidentHeaders extends StatelessWidget {
         border: Border(bottom: BorderSide(color: colors.lineStrong)),
       ),
       child: DefaultTextStyle(
-        style: TextStyle(fontSize: 13, height: 16 / 13, color: colors.muted),
+        style: Theme.of(context).textTheme.bodySmall!,
         child: _IncidentCells(
           width: width,
           headings: true,
@@ -198,35 +200,45 @@ final class _IncidentCells extends StatelessWidget {
   final bool headings;
   @override
   Widget build(BuildContext context) {
-    Widget stack(int first, int second) => Column(
+    Widget stack(int first, int second, {bool trailing = false}) => Column(
       mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: trailing
+          ? CrossAxisAlignment.end
+          : CrossAxisAlignment.start,
       children: [cells[first], cells[second]],
     );
+    Widget right(Widget child) =>
+        Align(alignment: Alignment.centerRight, child: child);
     Widget inline(int first, int second) => Wrap(
       spacing: 8,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [cells[first], cells[second]],
     );
     if (width < 700) {
-      return Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      Widget sides(Widget first, Widget second) => Row(
         children: [
-          Padding(padding: const EdgeInsets.only(top: 3), child: cells[0]),
+          Expanded(flex: 6, child: first),
           const SizedBox(width: 8),
           Expanded(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                inline(1, 2),
-                inline(3, 4),
-                cells[5],
-                inline(7, 6),
-                inline(8, 9),
-              ],
+            flex: 5,
+            child: Align(alignment: Alignment.centerRight, child: second),
+          ),
+        ],
+      );
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          sides(
+            inline(1, 2),
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [cells[3], cells[0]],
             ),
           ),
+          cells[5],
+          sides(cells[6], cells[7]),
+          sides(inline(4, 8), cells[9]),
         ],
       );
     }
@@ -255,17 +267,25 @@ final class _IncidentCells extends StatelessWidget {
           width: width <= 1000 ? 142 : 126,
           child: width <= 1000
               ? (headings
-                    ? const Text('Alerts / Acknowledged by')
-                    : stack(7, 6))
-              : cells[7],
+                    ? const Text(
+                        'Alerts / Acknowledged by',
+                        textAlign: TextAlign.right,
+                      )
+                    : right(stack(7, 6, trailing: true)))
+              : right(cells[7]),
         ),
         SizedBox(
           width: 113,
           child: width < 1240
-              ? (headings ? const Text('Opened / Last change') : stack(8, 9))
-              : cells[8],
+              ? (headings
+                    ? const Text(
+                        'Opened / Last change',
+                        textAlign: TextAlign.right,
+                      )
+                    : right(stack(8, 9, trailing: true)))
+              : right(cells[8]),
         ),
-        if (width >= 1240) SizedBox(width: 134, child: cells[9]),
+        if (width >= 1240) SizedBox(width: 105, child: right(cells[9])),
       ],
     );
   }
@@ -335,14 +355,21 @@ final class IncidentRow extends StatelessWidget {
       style: TextStyle(color: colors.muted),
     );
     final heading = width >= 1240
-        ? Row(
-            children: [
-              Flexible(flex: 62, child: rule),
-              if (values.isNotEmpty) ...[
-                const SizedBox(width: 8),
-                Flexible(flex: 38, child: detail),
+        ? LayoutBuilder(
+            builder: (context, constraints) => Row(
+              children: [
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: constraints.maxWidth * .62,
+                  ),
+                  child: rule,
+                ),
+                if (values.isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  Expanded(child: detail),
+                ],
               ],
-            ],
+            ),
           )
         : Column(
             mainAxisSize: MainAxisSize.min,
@@ -372,7 +399,7 @@ final class IncidentRow extends StatelessWidget {
               onTap: onToggle,
               child: Container(
                 constraints: BoxConstraints(
-                  minHeight: incidentRowHeight(context, width),
+                  minHeight: _incidentRowHeight(context, width),
                 ),
                 decoration: BoxDecoration(
                   color: open || tinted ? colors.held : colors.surface,
@@ -400,6 +427,7 @@ final class IncidentRow extends StatelessWidget {
                       child: ConsoleSeverity(
                         severity: row.currentSeverity,
                         chip: true,
+                        emphasize: true,
                       ),
                     ),
                     if (width < 700)
@@ -409,12 +437,21 @@ final class IncidentRow extends StatelessWidget {
                             : 'peak ${row.peakSeverity ?? 'none'}',
                         style: TextStyle(color: colors.muted),
                       )
+                    else if (row.peakSeverity == row.currentSeverity)
+                      Text(
+                        row.peakSeverity == null
+                            ? 'None'
+                            : '${row.peakSeverity![0].toUpperCase()}${row.peakSeverity!.substring(1)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: colors.muted),
+                      )
                     else
                       Align(
                         alignment: Alignment.centerLeft,
                         child: ConsoleSeverity(
                           severity: row.peakSeverity,
-                          emphasize: row.peakSeverity != row.currentSeverity,
+                          emphasize: true,
                           peak: true,
                         ),
                       ),
@@ -432,7 +469,14 @@ final class IncidentRow extends StatelessWidget {
                         ),
                       ],
                     ),
-                    Text(row.id, style: TextStyle(color: colors.muted)),
+                    Text(
+                      width < 700
+                          ? '${row.id}, opened'
+                          : width <= 1000
+                          ? 'No. ${row.id}'
+                          : row.id,
+                      style: TextStyle(color: colors.muted),
+                    ),
                     heading,
                     Text(
                       acknowledged,
@@ -458,15 +502,18 @@ final class IncidentRow extends StatelessWidget {
                         value: row.lastChange,
                         now: now,
                         focusable: false,
+                        prefix: width < 700 ? 'Changed ' : '',
                       )
                     else
                       Wrap(
                         spacing: 4,
+                        alignment: WrapAlignment.end,
                         children: [
                           ConsoleTime(
                             value: row.lastChange,
                             now: now,
                             focusable: false,
+                            prefix: width < 700 ? 'Changed ' : '',
                           ),
                           Text(
                             'New',
@@ -499,32 +546,13 @@ final class IncidentRow extends StatelessWidget {
   };
 }
 
-/// The expanded incident's row sticks only while its details are scrolling.
-final class IncidentPinnedRow extends SliverPersistentHeaderDelegate {
-  IncidentPinnedRow(this.row, this.extent);
-  final IncidentRow row;
-  final double extent;
-  @override
-  double get minExtent => extent;
-  @override
-  double get maxExtent => extent;
-  @override
-  Widget build(
-    BuildContext context,
-    double shrinkOffset,
-    bool overlapsContent,
-  ) => row;
-  @override
-  bool shouldRebuild(IncidentPinnedRow oldDelegate) =>
-      oldDelegate.row != row || oldDelegate.extent != extent;
-}
-
 /// One incident's facts and member history in the surrounding scroll view.
 final class IncidentDetails extends StatefulWidget {
   const IncidentDetails({
     super.key,
     required this.row,
     required this.panel,
+    required this.reading,
     required this.width,
     required this.controller,
     required this.onLink,
@@ -533,6 +561,7 @@ final class IncidentDetails extends StatefulWidget {
   });
   final ConsoleIncidentView row;
   final IncidentPanel panel;
+  final ConsoleReadingPosition reading;
   final double width;
   final IncidentFeedController controller;
   final ValueChanged<String> onLink;
@@ -597,11 +626,12 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
     final colors = ConsoleColors.of(context);
     final now = widget.controller.clock();
     final rows = panel.renderedRows;
+    final sources = widget.controller.sourceIds;
     final frozen = panel.frozenAt;
     final related = panel.related;
     final arrivals = panel.arrivals(row.members);
     final margin = EdgeInsets.fromLTRB(
-      consoleMargin(width) + (width < 700 ? 16 : 27),
+      consoleMargin(width) + (width < 700 ? 0 : 36),
       0,
       consoleMargin(width),
       0,
@@ -630,34 +660,37 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
         ),
       ),
       const SizedBox(height: 8),
-      _fact('Status', Text(incidentExplanation(row, related, now))),
-      _fact('Severity', Text(severityExplanation(row))),
-      if (related.isNotEmpty)
-        _fact(
-          'Related',
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              for (final relation in related) _related(relation, now),
-            ],
-          ),
-        ),
-      _fact(
-        'Acknowledged by',
-        Text(
-          row.owner == null
-              ? (row.status == 'open' ? 'Nobody yet' : 'Nobody')
-              : '${row.owner}${row.acknowledgedAt == null ? '' : ' at ${consoleClock(row.acknowledgedAt!)}'}',
-        ),
-      ),
-      _fact('Opened', Text(consoleExactTime(row.openedAt))),
-      if (row.lastChange case final at?)
-        _fact('Last change', Text(consoleExactTime(at))),
+      if (width >= 1240)
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              flex: 7,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: _statusFacts(row, related, now, labelWidth: 92),
+              ),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              flex: 3,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: _timingFacts(row),
+              ),
+            ),
+          ],
+        )
+      else ...[
+        ..._statusFacts(row, related, now),
+        ..._timingFacts(row),
+      ],
     ];
     return SliverSemantics(
       label: 'Incident ${row.id} details',
       container: true,
       explicitChildNodes: true,
+      role: SemanticsRole.region,
       sliver: SliverMainAxisGroup(
         slivers: [
           SliverToBoxAdapter(
@@ -699,7 +732,7 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
                           ),
                         ],
                       ),
-                    if (panel.loading && rows.isEmpty)
+                    if (panel.loading && !panel.failed && rows.isEmpty)
                       Semantics(
                         liveRegion: true,
                         child: const Text('Loading alerts'),
@@ -709,7 +742,7 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
               ),
             ),
           ),
-          if (panel.loading && rows.isEmpty)
+          if (panel.loading && !panel.failed && rows.isEmpty)
             SliverToBoxAdapter(
               child: ColoredBox(
                 color: colors.panel,
@@ -740,18 +773,34 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
                         color: colors.panel,
                         child: Padding(
                           padding: margin,
-                          child: _MemberCells(
-                            width: width,
-                            heading: true,
-                            cells: const [
-                              Text('State'),
-                              Text('Severity'),
-                              Text('Alert'),
-                              Text('Source'),
-                              Text('Joined'),
-                              Text('Left'),
-                              SizedBox.shrink(),
-                            ],
+                          child: Container(
+                            constraints: const BoxConstraints(minHeight: 30),
+                            decoration: BoxDecoration(
+                              border: Border(
+                                top: BorderSide(color: colors.lineStrong),
+                                bottom: BorderSide(color: colors.line),
+                              ),
+                            ),
+                            child: DefaultTextStyle(
+                              style: Theme.of(context).textTheme.bodySmall!,
+                              child: _MemberCells(
+                                width: width,
+                                sources: sources,
+                                heading: true,
+                                cells: [
+                                  const Text('State'),
+                                  const Text('Severity'),
+                                  const Text('Alert'),
+                                  if (width > 1000)
+                                    ConsoleSourceHeader(ids: sources)
+                                  else
+                                    const SizedBox.shrink(),
+                                  const Text('Joined'),
+                                  const Text('Left'),
+                                  const SizedBox.shrink(),
+                                ],
+                              ),
+                            ),
                           ),
                         ),
                       ),
@@ -761,13 +810,16 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
                     addSemanticIndexes: false,
                     itemBuilder: (context, index) {
                       final member = rows[index];
-                      final item = _MemberRow(
+                      final item = ConsoleReadingRow(
                         key: ValueKey(member.alertId),
-                        member: member,
-                        width: width,
-                        controller: widget.controller,
-                        onLink: widget.onLink,
-                        margin: margin,
+                        position: widget.reading,
+                        child: _MemberRow(
+                          member: member,
+                          width: width,
+                          controller: widget.controller,
+                          onLink: widget.onLink,
+                          margin: margin,
+                        ),
                       );
                       if (member.alertId != _focusAlert) return item;
                       return Focus(
@@ -831,18 +883,61 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
     );
   }
 
+  List<Widget> _statusFacts(
+    ConsoleIncidentView row,
+    List<ConsoleIncidentRelation> related,
+    DateTime now, {
+    double labelWidth = 132,
+  }) => [
+    _fact(
+      'Status',
+      Text(incidentExplanation(row, related, now)),
+      labelWidth: labelWidth,
+    ),
+    _fact('Severity', Text(severityExplanation(row)), labelWidth: labelWidth),
+    if (related.isNotEmpty)
+      _fact(
+        'Related',
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final relation in related) _related(relation, now),
+          ],
+        ),
+        labelWidth: labelWidth,
+      ),
+  ];
+
+  List<Widget> _timingFacts(ConsoleIncidentView row) => [
+    _fact(
+      'Acknowledged by',
+      Text(
+        row.owner == null
+            ? (row.status == 'open' ? 'Nobody yet' : 'Nobody')
+            : '${row.owner}${row.acknowledgedAt == null ? '' : ' at ${consoleClock(row.acknowledgedAt!)}'}',
+      ),
+    ),
+    _fact('Opened', Text(consoleExactTime(row.openedAt))),
+    if (row.lastChange case final at?)
+      _fact('Last change', Text(consoleExactTime(at))),
+  ];
+
   Widget _notice(String text) => Padding(
     padding: const EdgeInsets.only(bottom: 8),
     child: Text(text, style: TextStyle(color: ConsoleColors.of(context).muted)),
   );
 
-  Widget _fact(String label, Widget value) => widget.width < 700
+  Widget _fact(String label, Widget value, {double labelWidth = 132}) =>
+      widget.width < 700
       ? Padding(
           padding: const EdgeInsets.only(bottom: 6),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
+              Text(
+                label,
+                style: TextStyle(color: ConsoleColors.of(context).muted),
+              ),
               value,
             ],
           ),
@@ -853,10 +948,10 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               SizedBox(
-                width: 144,
+                width: labelWidth,
                 child: Text(
                   label,
-                  style: const TextStyle(fontWeight: FontWeight.w700),
+                  style: TextStyle(color: ConsoleColors.of(context).muted),
                 ),
               ),
               Expanded(child: value),
@@ -934,12 +1029,16 @@ final class _IncidentLink extends StatelessWidget {
 final class _MemberCells extends StatelessWidget {
   const _MemberCells({
     required this.width,
+    required this.sources,
     required List<Widget> cells,
     this.heading = false,
+    this.sourceLink,
   }) : _cells = cells;
   final double width;
   final List<Widget> _cells;
   final bool heading;
+  final ConsoleSourceIds sources;
+  final Widget? sourceLink;
   @override
   Widget build(BuildContext context) {
     final cells = [
@@ -961,30 +1060,72 @@ final class _MemberCells extends StatelessWidget {
 
   Widget _layout(List<Widget> cells) {
     if (width < 700) {
+      final identity = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [cells[2], cells[3]],
+      );
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Wrap(spacing: 8, children: [cells[0], cells[1]]),
-          cells[2],
-          cells[3],
+          if (sourceLink case final link?)
+            Row(
+              children: [
+                Expanded(child: identity),
+                link,
+              ],
+            )
+          else
+            identity,
           cells[4],
           cells[5],
           cells[6],
         ],
       );
     }
+    if (width <= 1000) {
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          SizedBox(width: 92, child: cells[0]),
+          SizedBox(width: 111, child: cells[1]),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                cells[2],
+                if (!heading) ...[cells[3], cells[6]],
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 117,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                cells[4],
+                if (!heading) cells[5],
+              ],
+            ),
+          ),
+          SizedBox(width: 24, child: sourceLink),
+        ],
+      );
+    }
     return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        SizedBox(width: 78, child: cells[0]),
-        SizedBox(width: 80, child: cells[1]),
+        SizedBox(width: 108, child: cells[0]),
+        SizedBox(width: 128, child: cells[1]),
         Expanded(flex: 4, child: cells[2]),
         const SizedBox(width: 8),
-        Expanded(flex: 2, child: cells[3]),
+        SizedBox(width: sources.needsFullColumn ? 160 : 130, child: cells[3]),
         const SizedBox(width: 8),
         SizedBox(width: width > 1000 ? 154 : 117, child: cells[4]),
         SizedBox(width: width > 1000 ? 108 : 92, child: cells[5]),
         Expanded(flex: 2, child: cells[6]),
+        SizedBox(width: 24, child: sourceLink),
       ],
     );
   }
@@ -992,7 +1133,6 @@ final class _MemberCells extends StatelessWidget {
 
 final class _MemberRow extends StatelessWidget {
   const _MemberRow({
-    super.key,
     required this.member,
     required this.width,
     required this.controller,
@@ -1055,8 +1195,17 @@ final class _MemberRow extends StatelessWidget {
         : Link(
             uri: uri,
             target: LinkTarget.blank,
-            builder: (context, follow) =>
-                TextButton(onPressed: follow, child: const Text('Open source')),
+            builder: (context, follow) => IconButton(
+              onPressed: follow,
+              tooltip: 'Open source',
+              color: colors.link,
+              icon: const Icon(Icons.open_in_new, size: 15),
+              constraints: BoxConstraints.tightFor(
+                width: onPhone ? 44 : 24,
+                height: onPhone ? 44 : 24,
+              ),
+              padding: EdgeInsets.zero,
+            ),
           );
     final other = member.alsoIn;
     return ColoredBox(
@@ -1069,11 +1218,53 @@ final class _MemberRow extends StatelessWidget {
         ),
         child: _MemberCells(
           width: width,
+          sources: controller.sourceIds,
+          sourceLink: source,
           cells: [
-            Text(state),
-            ConsoleSeverity(severity: member.severity),
-            Text(member.summary ?? 'Details of this alert have expired'),
-            Text(member.source ?? 'Unknown'),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (state != 'Left')
+                  ExcludeSemantics(
+                    child: Padding(
+                      padding: const EdgeInsets.only(right: 5),
+                      child: Icon(
+                        state == 'Firing'
+                            ? Icons.circle
+                            : state == 'Cleared'
+                            ? Icons.check
+                            : Icons.arrow_forward,
+                        size: state == 'Firing' ? 8 : 13,
+                        color: member.active ? colors.ink : colors.muted,
+                      ),
+                    ),
+                  ),
+                Flexible(
+                  child: Text(
+                    state,
+                    style: TextStyle(
+                      color: member.active ? colors.ink : colors.muted,
+                      fontWeight: member.active ? FontWeight.w700 : null,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            ConsoleSeverity(severity: member.severity, emphasize: true),
+            Text(
+              member.summary ?? 'Details of this alert have expired',
+              style: TextStyle(
+                color: member.active ? colors.ink : colors.muted,
+              ),
+            ),
+            ConsoleSourceLabel(
+              id: member.source,
+              ids: controller.sourceIds,
+              wide: width > 1000,
+              style: width > 1000
+                  ? Theme.of(context).textTheme.bodySmall
+                  : TextStyle(color: colors.muted),
+            ),
             Text(onPhone ? 'Joined $joined' : joined),
             departure,
             Wrap(
@@ -1093,7 +1284,6 @@ final class _MemberRow extends StatelessWidget {
                     Text(other[i]),
                   if (i + 1 < other.length) const Text(','),
                 ],
-                ?source,
               ],
             ),
           ],

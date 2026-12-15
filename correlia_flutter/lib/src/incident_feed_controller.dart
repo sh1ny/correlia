@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'alert_feed_controller.dart' show TimerFactory;
 import 'console_api.dart';
 import 'console_connection.dart';
+import 'console_source_ids.dart';
 
 /// The member history already loaded for an expanded incident.
 final class IncidentPanel {
@@ -81,7 +82,10 @@ final class IncidentFeedController extends ChangeNotifier {
     DateTime Function()? clock,
     TimerFactory? timerFactory,
     ValueNotifier<bool>? access,
+    ConsoleSourceIds? sourceIds,
   }) : clock = clock ?? DateTime.now,
+       sourceIds = sourceIds ?? ConsoleSourceIds(),
+       _ownsSourceIds = sourceIds == null,
        _timer = timerFactory ?? Timer.new,
        _access = access ?? ValueNotifier(false),
        _ownsAccess = access == null {
@@ -94,6 +98,10 @@ final class IncidentFeedController extends ChangeNotifier {
   final TimerFactory _timer;
   final ValueNotifier<bool> _access;
   final bool _ownsAccess;
+  final bool _ownsSourceIds;
+
+  /// Source presentation shared with the Alerts list for this page.
+  final ConsoleSourceIds sourceIds;
 
   /// The operator console's clock for labels and update timers.
   final DateTime Function() clock;
@@ -446,13 +454,14 @@ final class IncidentFeedController extends ChangeNotifier {
     final panel = _panels[id];
     final previous = panel?._failed;
     if (panel == null || previous == null) return Future.value();
-    return _enqueue(panel, previous.mode, rebase: previous.rebase);
+    return _enqueue(panel, previous.mode, rebase: previous.rebase, retry: true);
   }
 
   Future<void> _enqueue(
     IncidentPanel panel,
     _Page mode, {
     bool rebase = false,
+    bool retry = false,
   }) {
     if (!_hasPanel(panel) || panel._loading) return Future.value();
     final job = _DetailJob(panel, mode)..rebase = rebase;
@@ -462,7 +471,7 @@ final class IncidentFeedController extends ChangeNotifier {
       return Future.value();
     }
     panel._loading = true;
-    panel._failed = null;
+    if (!retry) panel._failed = null;
     _details.add(job);
     notifyListeners();
     unawaited(_pump());
@@ -493,11 +502,13 @@ final class IncidentFeedController extends ChangeNotifier {
         panel._acceptedTotal += page.cohortTotal;
         if (page.related case final related?) panel._related = related;
         for (final member in page.rows) {
+          sourceIds.remember(member.source);
           panel._shown[member.alertId] = member;
         }
         panel._rendered = null;
         panel._lastRead = clock();
       }
+      if (active()) panel._failed = null;
     } catch (error) {
       if (!active()) return;
       if (consoleDenied(error)) {
@@ -553,7 +564,10 @@ final class IncidentFeedController extends ChangeNotifier {
         if (!active()) return;
         if (page.related case final related?) panel._related = related;
         cursor = page.nextCursor;
-        pending.addAll(page.rows);
+        for (final row in page.rows) {
+          sourceIds.remember(row.source);
+          pending.add(row);
+        }
         rebase = false;
       } on IncidentConsoleException catch (error) {
         if (error.code != 'stale_member_page') rethrow;
@@ -593,8 +607,10 @@ final class IncidentFeedController extends ChangeNotifier {
           revision != panel._revision)
         return;
       for (final row in update.rows) {
-        if (panel._shown.containsKey(row.alertId))
+        if (panel._shown.containsKey(row.alertId)) {
+          sourceIds.remember(row.source);
           panel._shown[row.alertId] = row;
+        }
       }
       if (update.related case final related?) panel._related = related;
       if (update.rows.isNotEmpty) panel._rendered = null;
@@ -640,6 +656,7 @@ final class IncidentFeedController extends ChangeNotifier {
       _details.clear();
       _refresh.clear();
       _panels.clear();
+      sourceIds.clearSeen();
       _current = const {};
       _window = null;
       _lastRead = null;
@@ -671,6 +688,7 @@ final class IncidentFeedController extends ChangeNotifier {
     _details.clear();
     _access.removeListener(_accessChanged);
     if (_ownsAccess) _access.dispose();
+    if (_ownsSourceIds) sourceIds.dispose();
     super.dispose();
   }
 }

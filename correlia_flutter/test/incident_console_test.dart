@@ -158,7 +158,8 @@ void main() {
       find.descendant(of: row('1'), matching: find.text('Resolved')),
       findsOneWidget,
     );
-    expect(find.text('2 open, 1 resolved or closed'), findsOneWidget);
+    expect(find.text('Open 2'), findsOneWidget);
+    expect(find.text('Resolved and closed 1'), findsOneWidget);
   });
 
   testWidgets('ui7_show_changes_preserves_the_readers_place', (tester) async {
@@ -386,7 +387,10 @@ void main() {
     );
     await show(tester, window([incident('1', firing: 1, members: 1)]));
     await expand(tester, '1');
-    expect(find.textContaining('grouped this alert by'), findsOneWidget);
+    expect(
+      find.textContaining('grouped this alert by labels.host = host-1.'),
+      findsOneWidget,
+    );
     expect(find.text('1 alert, firing'), findsOneWidget);
     expect(find.text('Single alert'), findsOneWidget);
     expect(find.text('Show 200 more'), findsNothing);
@@ -646,6 +650,33 @@ void main() {
     expect(target.height, greaterThanOrEqualTo(44));
     expect(find.text('Severity now'), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('ui29_folded_desktop_rows_contain_both_lines_of_shared_values', (
+    tester,
+  ) async {
+    final first = incident('1').copyWith(
+      parts: [
+        for (final (selector, value) in [
+          ('labels.host', 'server-west-europe'),
+          ('labels.site', 'west-europe-site'),
+        ])
+          ConsoleIncidentPart(
+            selector: selector,
+            value: value,
+            shortened: false,
+            hashed: false,
+          ),
+      ],
+    );
+    await show(tester, window([first, incident('2')]), width: 708);
+    final grouped = tester.getRect(
+      find.descendant(of: row('1'), matching: find.textContaining('host = ')),
+    );
+    final firstRow = tester.getRect(row('1'));
+    final nextRow = tester.getRect(row('2'));
+    expect(grouped.bottom, lessThan(firstRow.bottom));
+    expect(nextRow.top, greaterThanOrEqualTo(firstRow.bottom));
   });
 
   testWidgets('ui30_focus_and_selection_operate_independently', (tester) async {

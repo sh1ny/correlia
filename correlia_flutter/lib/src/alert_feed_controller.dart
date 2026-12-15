@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import 'console_api.dart';
 import 'console_connection.dart';
+import 'console_source_ids.dart';
 
 /// Creates a cancellable one-shot timer, injectable for deterministic tests.
 typedef TimerFactory = Timer Function(Duration delay, void Function() callback);
@@ -16,7 +17,10 @@ final class AlertFeedController extends ChangeNotifier {
     DateTime Function()? clock,
     TimerFactory? timerFactory,
     ValueNotifier<bool>? access,
+    ConsoleSourceIds? sourceIds,
   }) : clock = clock ?? DateTime.now,
+       sourceIds = sourceIds ?? ConsoleSourceIds(),
+       _ownsSourceIds = sourceIds == null,
        _timerFactory = timerFactory ?? Timer.new,
        _access = access ?? ValueNotifier(false),
        _ownsAccess = access == null {
@@ -36,6 +40,11 @@ final class AlertFeedController extends ChangeNotifier {
   int _streamGeneration = 0;
   final ValueNotifier<bool> _access;
   final bool _ownsAccess;
+  final bool _ownsSourceIds;
+
+  /// Source presentation shared with the incident list for this page.
+  final ConsoleSourceIds sourceIds;
+
   DateTime? lastRead;
   DateTime? _heldSince;
   Duration? retryDelay;
@@ -207,6 +216,7 @@ final class AlertFeedController extends ChangeNotifier {
       _streamGeneration++;
       _alerts.clear();
       _tombstones.clear();
+      sourceIds.clearSeen();
       _cursor = null;
       _omittedCount = 0;
       lastRead = null;
@@ -312,6 +322,7 @@ final class AlertFeedController extends ChangeNotifier {
     final previous = _alerts[alert.id];
     final known = previous?.version ?? _tombstones[alert.id] ?? -1;
     if (alert.version <= known) return false;
+    sourceIds.remember(alert.sourceInstance);
     if (alert.status == 'resolved') {
       _alerts.remove(alert.id);
       _tombstones.remove(alert.id);
@@ -335,6 +346,7 @@ final class AlertFeedController extends ChangeNotifier {
     _delay?.cancel();
     _access.removeListener(_accessChanged);
     if (_ownsAccess) _access.dispose();
+    if (_ownsSourceIds) sourceIds.dispose();
     final subscription = _subscription;
     if (subscription != null) unawaited(subscription.cancel());
     super.dispose();

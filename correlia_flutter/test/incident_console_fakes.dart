@@ -80,7 +80,7 @@ ConsoleIncidentMember member(
   active: active,
   severity: severity,
   summary: summary,
-  source: summary == null ? null : 'monitor-a',
+  source: summary == null ? null : testSource,
   firstJoined: testNow,
   lastJoined: testNow,
   rejoined: false,

@@ -31,7 +31,10 @@ void main() {
     await incidents.close();
   });
 
-  Future<void> start(WidgetTester tester, {String? path}) async {
+  Future<PlatformRouteInformationProvider?> start(
+    WidgetTester tester, {
+    String? path,
+  }) async {
     final provider = path == null
         ? null
         : PlatformRouteInformationProvider(
@@ -48,6 +51,7 @@ void main() {
       ),
     );
     await tester.pump();
+    return provider;
   }
 
   Future<void> tab(WidgetTester tester, String name) async {
@@ -56,18 +60,39 @@ void main() {
   }
 
   testWidgets('ui1_switch_tabs_and_return_to_the_same_place', (tester) async {
-    await start(tester);
+    incidents.initial = window([incident('1', members: 50)]);
+    final routes = await start(tester, path: '/alerts');
     await tab(tester, 'incidents');
     incidents.details.add(
-      () async => members([member('10', summary: 'Disk array alarm')]),
+      () async => members([
+        for (var index = 1; index <= 50; index++)
+          member('$index', summary: 'Disk array alarm $index'),
+      ]),
     );
     await tester.tap(find.byKey(const ValueKey('incident-1')));
-    await tester.pump();
-    expect(find.text('Disk array alarm'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.text('Disk array alarm 1'), findsOneWidget);
+    final list = find.byType(CustomScrollView);
+    await tester.drag(list, const Offset(0, -410));
+    await tester.pumpAndSettle();
+    double readingOffset() => tester
+        .state<ScrollableState>(
+          find.descendant(of: list, matching: find.byType(Scrollable)).first,
+        )
+        .position
+        .pixels;
+    final position = readingOffset();
+    expect(position, greaterThan(0));
+    alerts.pages.add(page([alertView(10, summary: 'Fired on hidden Alerts')]));
+    alerts.streams.single.add(FeedWakeUp());
+    await tester.pumpAndSettle();
     await tab(tester, 'alerts');
-    expect(find.text('CPU high'), findsOneWidget);
-    await tab(tester, 'incidents');
-    expect(find.text('Disk array alarm'), findsOneWidget);
+    expect(find.text('Fired on hidden Alerts'), findsOneWidget);
+    await routes!.didPushRouteInformation(
+      RouteInformation(uri: Uri.parse('/incidents')),
+    );
+    await tester.pumpAndSettle();
+    expect(readingOffset(), position);
     expect(incidents.requests, hasLength(1));
     expect((alerts.snapshots, incidents.snapshots), (1, 1));
   });
@@ -83,6 +108,37 @@ void main() {
     await tester.pump();
     expect(find.text('CPU high'), findsOneWidget);
     expect(find.text('Disk full'), findsNothing);
+  });
+
+  testWidgets('ui29_console_and_table_text_use_the_shipped_legible_font', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    incidents.details.add(
+      () async => members([member('1', summary: 'Alert on 0O1lI')]),
+    );
+    await start(tester, path: '/alerts');
+    const font = 'Atkinson Hyperlegible Next';
+    String? family(String label) => tester
+        .widget<RichText>(
+          find.descendant(
+            of: find.text(label),
+            matching: find.byType(RichText),
+          ),
+        )
+        .text
+        .style
+        ?.fontFamily;
+    expect(family('Disk full'), font);
+    expect(family('Last observed'), font);
+    await tab(tester, 'incidents');
+    expect(family('service-down'), font);
+    expect(family('Severity now'), font);
+    await tester.tap(find.byKey(const ValueKey('incident-1')));
+    await tester.pumpAndSettle();
+    expect(family('Alert on 0O1lI'), font);
+    expect(family('Joined'), font);
   });
 
   testWidgets('ui27_refusal_clears_the_whole_console_session', (tester) async {

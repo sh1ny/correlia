@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show SemanticsBinding, SemanticsHandle;
 import 'package:flutter_web_plugins/url_strategy.dart';
 
 import 'client.dart';
@@ -10,6 +11,7 @@ import 'src/alert_list_page.dart';
 import 'src/console_api.dart';
 import 'src/console_connection.dart';
 import 'src/console_foundation.dart';
+import 'src/console_source_ids.dart';
 import 'src/incident_feed_controller.dart';
 import 'src/incident_list_page.dart';
 
@@ -43,24 +45,30 @@ class CorreliaApp extends StatefulWidget {
 
 class _CorreliaAppState extends State<CorreliaApp> {
   final _denied = ValueNotifier(false);
+  final _sourceIds = ConsoleSourceIds();
   late final AlertFeedController _alerts;
   late final IncidentFeedController _incidents;
   late final _ConsoleRouter _router;
+  SemanticsHandle? _semantics;
 
   @override
   void initState() {
     super.initState();
+    // Expose the web console to assistive technology on first load.
+    if (kIsWeb) _semantics = SemanticsBinding.instance.ensureSemantics();
     _alerts = AlertFeedController(
       api: widget.alertsApi ?? ServerConsoleApi(client),
       clock: widget.clock,
       timerFactory: widget.timerFactory,
       access: _denied,
+      sourceIds: _sourceIds,
     );
     _incidents = IncidentFeedController(
       api: widget.incidentsApi ?? ServerIncidentConsoleApi(client),
       clock: widget.clock,
       timerFactory: widget.timerFactory,
       access: _denied,
+      sourceIds: _sourceIds,
     );
     _router = _ConsoleRouter(_alerts, _incidents, _denied);
     unawaited(_alerts.start());
@@ -72,7 +80,9 @@ class _CorreliaAppState extends State<CorreliaApp> {
     _router.dispose();
     _alerts.dispose();
     _incidents.dispose();
+    _sourceIds.dispose();
     _denied.dispose();
+    _semantics?.dispose();
     super.dispose();
   }
 
@@ -212,45 +222,70 @@ final class _Shell extends StatelessWidget {
                     fontWeight: FontWeight.w700,
                   ),
                 );
-                final state = Text(
-                  phase.label,
-                  style: TextStyle(color: colors.shellInk, fontSize: 13),
+                final state = Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ExcludeSemantics(
+                      child: Icon(
+                        Icons.circle,
+                        size: 8,
+                        color: colors.shellInk,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      phase.label,
+                      style: TextStyle(color: colors.shellInk, fontSize: 15),
+                    ),
+                  ],
                 );
                 final dev = Text(
                   'Development only',
-                  style: TextStyle(color: colors.shellMuted, fontSize: 13),
+                  style: TextStyle(color: colors.shellMuted, fontSize: 15),
                 );
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     ColoredBox(
                       color: colors.shell,
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(horizontal: gutter),
-                        child: Column(
-                          children: [
-                            ConstrainedBox(
-                              constraints: const BoxConstraints(minHeight: 48),
+                      child: Column(
+                        children: [
+                          Padding(
+                            padding: EdgeInsets.symmetric(horizontal: gutter),
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(
+                                minHeight: phone ? 44 : 48,
+                              ),
                               child: Row(
                                 children: [
-                                  caption,
-                                  const SizedBox(width: 16),
+                                  if (phone)
+                                    caption
+                                  else
+                                    SizedBox(width: 93, child: caption),
                                   if (!phone) ...tabs,
-                                  Expanded(child:Align(alignment:Alignment.centerRight,child:Wrap(
-                                    spacing:12,alignment:WrapAlignment.end,
-                                    children:[dev,state],
-                                  ))),
+                                  Expanded(
+                                    child: Align(
+                                      alignment: Alignment.centerRight,
+                                      child: Wrap(
+                                        spacing: 12,
+                                        alignment: WrapAlignment.end,
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
+                                        children: [dev, state],
+                                      ),
+                                    ),
+                                  ),
                                 ],
                               ),
                             ),
-                            if (phone)
-                              Row(
-                                children: [
-                                  for (final tab in tabs) Expanded(child: tab),
-                                ],
-                              ),
-                          ],
-                        ),
+                          ),
+                          if (phone)
+                            Row(
+                              children: [
+                                for (final tab in tabs) Expanded(child: tab),
+                              ],
+                            ),
+                        ],
                       ),
                     ),
                     Expanded(
@@ -292,19 +327,44 @@ final class _Shell extends StatelessWidget {
     bool phone,
   ) => Semantics(
     selected: value == route,
-    child: TextButton(
-      key: ValueKey('tab-${value.name}'),
-      onPressed: () => onTab(value),
-      style: TextButton.styleFrom(
-        foregroundColor: colors.shellInk,
-        backgroundColor: value == route ? colors.shellActive : null,
-        minimumSize: Size(0, phone ? 44 : 40),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        color: value == route ? colors.shellActive : null,
+        border: Border(
+          bottom: BorderSide(
+            width: 3,
+            color: value == route ? colors.shellInk : Colors.transparent,
+          ),
+        ),
       ),
-      child: Text(
-        '${value.title}${count == null ? '' : '  ${consoleCount(count)}'}',
-        textAlign: TextAlign.center,
+      child: TextButton(
+        key: ValueKey('tab-${value.name}'),
+        onPressed: () => onTab(value),
+        style: TextButton.styleFrom(
+          foregroundColor: value == route ? colors.shellInk : colors.shellMuted,
+          minimumSize: Size(0, phone ? 46 : 48),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          shape: const RoundedRectangleBorder(),
+        ),
+        child: Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(
+                text: value.title,
+                style: TextStyle(
+                  fontWeight: value == route ? FontWeight.w700 : null,
+                ),
+              ),
+              if (count != null)
+                TextSpan(
+                  text:
+                      '  ${consoleCount(count)}${value == _ConsoleRoute.incidents ? ' open' : ''}',
+                ),
+            ],
+          ),
+          textAlign: TextAlign.center,
+        ),
       ),
     ),
   );

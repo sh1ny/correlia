@@ -27,6 +27,10 @@ final class ConsoleColors {
   Color get shellMuted => _color(0xffb4cdd0, 0xffa6c2c6);
   Color get shellActive => _color(0xff1d525c, 0xff174650);
   Color get criticalFill => _color(0xffb0121b, 0xffc9252b);
+  Color get warnGround => _color(0xfffff1cf, 0xff3b2f10);
+  Color get warnInk => _color(0xff4e3800, 0xfff6dd9b);
+  Color get badGround => _color(0xfffce4e2, 0xff481d1e);
+  Color get badInk => _color(0xff7c0e14, 0xffffc9c5);
 
   /// The color of one display severity, including unknown and none.
   Color severity(String? value) => switch (value) {
@@ -62,13 +66,13 @@ ThemeData consoleTheme(Brightness brightness) {
   );
   return theme.copyWith(
     textTheme: theme.textTheme.copyWith(
-      bodyMedium: TextStyle(
+      bodyMedium: theme.textTheme.bodyMedium!.copyWith(
         color: colors.ink,
         fontSize: 15,
         height: 20 / 15,
         fontFeatures: const [FontFeature.tabularFigures()],
       ),
-      bodySmall: TextStyle(
+      bodySmall: theme.textTheme.bodySmall!.copyWith(
         color: colors.muted,
         fontSize: 13,
         height: 16 / 13,
@@ -120,13 +124,13 @@ const _months = [
 ];
 
 /// Formats a compact row timestamp relative to the console clock.
-String consoleShortTime(DateTime value, DateTime now) {
+String consoleShortTime(DateTime value, DateTime now, {bool seconds = false}) {
   final t = value.toLocal();
   final n = now.toLocal();
   final prefix = (n.year, n.month, n.day) == (t.year, t.month, t.day)
       ? ''
       : '${t.day} ${_months[t.month - 1]} ';
-  return '$prefix${consoleClock(t, seconds: false)}';
+  return '$prefix${consoleClock(t, seconds: seconds)}';
 }
 
 /// Formats a dated local timestamp with the exact UTC offset.
@@ -181,32 +185,66 @@ final class ConsoleStatusLine extends StatelessWidget {
     required this.width,
     required this.child,
     this.live = false,
+    this.lastRead,
+    this.tone = ConsoleTone.plain,
   });
   final double width;
   final Widget child;
   final bool live;
+  final DateTime? lastRead;
+  final ConsoleTone tone;
 
   @override
   Widget build(BuildContext context) {
     final scale = MediaQuery.textScalerOf(context).scale(15) / 15;
-    return ColoredBox(
-      color: ConsoleColors.of(context).ground,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(minHeight: (width < 700 ? 60 : 44) * scale),
-        child: Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: consoleMargin(width),
-            vertical: 6,
-          ),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: Semantics(liveRegion: live, child: child),
-          ),
+    final colors = ConsoleColors.of(context);
+    final (ground, ink) = switch (tone) {
+      ConsoleTone.plain => (colors.surface, colors.ink),
+      ConsoleTone.held => (colors.held, colors.ink),
+      ConsoleTone.warning => (colors.warnGround, colors.warnInk),
+      ConsoleTone.error => (colors.badGround, colors.badInk),
+    };
+    final timestamp = lastRead;
+    return Container(
+      decoration: BoxDecoration(
+        color: ground,
+        border: Border(bottom: BorderSide(color: colors.line)),
+      ),
+      constraints: BoxConstraints(minHeight: (width < 700 ? 60 : 44) * scale),
+      padding: EdgeInsets.symmetric(
+        horizontal: consoleMargin(width),
+        vertical: 4,
+      ),
+      alignment: Alignment.centerLeft,
+      child: DefaultTextStyle.merge(
+        style: TextStyle(color: ink),
+        child: Row(
+          children: [
+            Expanded(
+              child: Semantics(liveRegion: live, child: child),
+            ),
+            if (timestamp != null) ...[
+              const SizedBox(width: 12),
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: (width < 700 ? 94 : 192) * scale,
+                ),
+                child: Text(
+                  'Last update ${consoleClock(timestamp)}',
+                  textAlign: TextAlign.right,
+                  style: TextStyle(color: colors.muted),
+                ),
+              ),
+            ],
+          ],
         ),
       ),
     );
   }
 }
+
+/// The palette for the reserved connection and pending-changes line.
+enum ConsoleTone { plain, held, warning, error }
 
 /// A short timestamp with the exact local time on hover or focus.
 final class ConsoleTime extends StatelessWidget {
@@ -215,10 +253,13 @@ final class ConsoleTime extends StatelessWidget {
     required this.value,
     required this.now,
     this.focusable = true,
+    this.prefix = '',
+    this.seconds = false,
   });
   final DateTime? value;
   final DateTime now;
-  final bool focusable;
+  final bool focusable, seconds;
+  final String prefix;
   @override
   Widget build(BuildContext context) => switch (value) {
     final at? => Focus(
@@ -227,7 +268,7 @@ final class ConsoleTime extends StatelessWidget {
       child: Tooltip(
         message: consoleExactTime(at),
         child: Text(
-          consoleShortTime(at, now),
+          '$prefix${consoleShortTime(at, now, seconds: seconds)}',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
@@ -255,61 +296,61 @@ final class ConsoleSeverity extends StatelessWidget {
     final colors = ConsoleColors.of(context);
     final value = severity;
     final filled = chip && value == 'critical';
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: filled ? colors.criticalFill : null,
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Padding(
-        padding: filled
-            ? const EdgeInsets.symmetric(horizontal: 6, vertical: 2)
-            : EdgeInsets.zero,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (value == 'unknown')
-              ExcludeSemantics(
-                child: Padding(
-                  padding: const EdgeInsets.only(right: 4),
-                  child: Text(
-                    '?',
-                    style: TextStyle(
-                      color: colors.severity(value),
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ),
-            if (value != null && value != 'unknown')
-              ExcludeSemantics(
-                child: Padding(
-                  padding: const EdgeInsets.only(right: 4),
-                  child: CustomPaint(
-                    size: const Size(14, 12),
-                    painter: _SeverityBars(
-                      value,
-                      filled ? Colors.white : colors.severity(value),
-                      peak,
-                    ),
-                  ),
-                ),
-              ),
-            Flexible(
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (value == 'unknown')
+          ExcludeSemantics(
+            child: Padding(
+              padding: const EdgeInsets.only(right: 4),
               child: Text(
-                value == null
-                    ? 'None'
-                    : '${value[0].toUpperCase()}${value.substring(1)}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                '?',
                 style: TextStyle(
-                  color: filled ? Colors.white : colors.severity(value),
-                  fontWeight: emphasize || filled ? FontWeight.w700 : null,
+                  color: colors.severity(value),
+                  fontWeight: FontWeight.w700,
                 ),
               ),
             ),
-          ],
+          ),
+        if (value != null && value != 'unknown')
+          ExcludeSemantics(
+            child: Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: CustomPaint(
+                size: const Size(23, 14),
+                painter: _SeverityBars(
+                  value,
+                  colors.severity(value),
+                  peak,
+                ),
+              ),
+            ),
+          ),
+        Flexible(
+          child: Container(
+            decoration: filled
+                ? BoxDecoration(
+                    color: colors.criticalFill,
+                    borderRadius: BorderRadius.circular(4),
+                  )
+                : null,
+            padding: filled
+                ? const EdgeInsets.symmetric(horizontal: 6, vertical: 2)
+                : null,
+            child: Text(
+              value == null
+                  ? 'None'
+                  : '${value[0].toUpperCase()}${value.substring(1)}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: filled ? Colors.white : colors.severity(value),
+                fontWeight: emphasize || filled ? FontWeight.w700 : null,
+              ),
+            ),
+          ),
         ),
-      ),
+      ],
     );
   }
 }
@@ -328,16 +369,20 @@ final class _SeverityBars extends CustomPainter {
       'warning' => 2,
       _ => 1,
     };
-    final paint = Paint()
-      ..color = color
-      ..strokeWidth = 1;
+    final paint = Paint()..color = color;
     for (var step = 0; step < 4; step++) {
-      paint.style = peak || step >= active
+      final missing = step >= active;
+      paint.style = !missing && peak
           ? PaintingStyle.stroke
           : PaintingStyle.fill;
-      final h = 3.0 + step * 2.7;
+      final height = missing ? 1.0 : 4.0 + step * 3;
       canvas.drawRect(
-        Rect.fromLTWH(0.5 + step * 3.5, size.height - h - 0.5, 2, h),
+        Rect.fromLTWH(
+          0.5 + step * 5.5,
+          size.height - height - 0.5,
+          3.5,
+          height,
+        ),
         paint,
       );
     }

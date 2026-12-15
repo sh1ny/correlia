@@ -103,7 +103,7 @@ Before apply, obtain the owner's design and build approvals through Ormy. Keep t
 
 - [x] 6.1 Write failing widget and controller cases for UI3–UI24, UI29–UI31 and UI34–UI35. Use the INC1–INC60 map to cover combined statuses, wording and plurals, omissions, hidden counts, held order, frozen evictions, expanded relationships and members, and retry. Assert keyboard focus, semantics, motion preference and reading place.
 - [x] 6.2 Build the incident list and in-place expansion using the shared Alerts foundation. Do not add a per-incident route, filters, actions or note rendering. Keep approved colors, text and responsive behavior; update order only when the reading state permits and loaded member rows without repositioning them.
-- [ ] 6.3 Test and build the shared source-ID presentation in UI36 approved in `approval.md`. Include an all-digit UUID, cross-tab colliding UUIDs, a late reply after denial, exact copying, both sides of the layout breakpoint, the keyboard toggle and reading position on both tabs. Update the old `source monitor-a` semantics assertion for the new accessible label.
+- [x] 6.3 Test and build the shared source-ID presentation in UI36 approved in `approval.md`. Include an all-digit UUID, cross-tab colliding UUIDs, a late reply after denial, exact copying, both sides of the layout breakpoint, the keyboard toggle and reading position on both tabs. Update the old `source monitor-a` semantics assertion for the new accessible label.
 
 ## 7. Contract, load and real-browser proof
 
