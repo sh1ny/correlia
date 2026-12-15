@@ -200,8 +200,9 @@ final class AlertFeedController extends ChangeNotifier {
       if (_disposed ||
           _access.value ||
           _disconnected ||
-          _phase == ConsolePhase.error)
+          _phase == ConsolePhase.error) {
         return;
+      }
       if (lastRead != null) {
         _phase = ConsolePhase.delayed;
         notifyListeners();

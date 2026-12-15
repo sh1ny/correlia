@@ -109,7 +109,11 @@ final class _AlertListPageState extends State<AlertListPage> {
                     : ConsoleTone.warning,
                 child: Text(
                   status ??
-                      (controller.lastRead == null ? 'Loading alerts' : count),
+                      (firstFailure
+                          ? ''
+                          : controller.lastRead == null
+                          ? 'Loading alerts'
+                          : count),
                 ),
               ),
               if (controller.lastRead != null)

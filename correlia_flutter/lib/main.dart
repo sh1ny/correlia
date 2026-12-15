@@ -295,14 +295,12 @@ final class _Shell extends StatelessWidget {
                               index: route.index,
                               sizing: StackFit.expand,
                               children: [
-                                FocusScope(
-                                  canRequestFocus:
-                                      route == _ConsoleRoute.alerts,
+                                ExcludeFocus(
+                                  excluding: route != _ConsoleRoute.alerts,
                                   child: AlertListPage(controller: alerts),
                                 ),
-                                FocusScope(
-                                  canRequestFocus:
-                                      route == _ConsoleRoute.incidents,
+                                ExcludeFocus(
+                                  excluding: route != _ConsoleRoute.incidents,
                                   child: IncidentListPage(
                                     controller: incidents,
                                   ),

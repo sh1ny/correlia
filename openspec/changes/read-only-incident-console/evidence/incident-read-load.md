@@ -4,16 +4,19 @@ Passed on 2026-12-15 in WSL Ubuntu on an i7-13700K workspace with six
 logical CPUs. The control was `4bd680042323`. The new server came from the
 tree now at `2a179b3e82dd`, with the two following production files
 replaced before the runs in `load/round*-*.log` and `load/ceiling-read.log`.
-Both the bench checkout and the shipping files have these SHA-256 values:
+The bench files match the group 7 commit (`92d7d2118b`) byte for byte:
 
 | File under `correlia_server/` | SHA-256 |
 | --- | --- |
 | `lib/src/console/incident_console_reader.dart` | `deeda8c50569b6b23a612fa682fbf359c531abe75a6774ae71978903c4624f7e` |
 | `schema/0026_incident_console_history.sql` | `5cd4ac98bed4b67e6872c181d3883c76d9c75367d3344b01fdf8f1464386608a` |
 
-These are the only production server files changed relative to that tree.
-The query plan used the ledger lookup ordered by `entity_version DESC, id
-DESC`. There was no other local build or benchmark running.
+Those were the only production server files changed relative to the bench
+checkout. The pre-push analyzer later required braces in guarded server
+branches and a null-aware collection element in `incident_console_reader.dart`.
+It did not change the SQL, projected rows, or read budget. The query plan
+used the ledger lookup ordered by `entity_version DESC, id DESC`. There
+was no other local build or benchmark running.
 
 ## Run
 

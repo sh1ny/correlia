@@ -31,6 +31,14 @@ void main() {
     );
   }
 
+  testWidgets('first failed snapshot is not shown as loading', (tester) async {
+    api.failure = StateError('failed first snapshot');
+    await show(tester);
+    expect(find.text('The alerts did not load'), findsOneWidget);
+    expect(find.text('Loading alerts'), findsNothing);
+    expect(find.text('Try now'), findsOneWidget);
+  });
+
   testWidgets('new_alert_appears_live', (tester) async {
     await show(tester);
     api.pages.add(page([alertView(1)]));

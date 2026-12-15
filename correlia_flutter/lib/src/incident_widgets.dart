@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:correlia_client/correlia_client.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/semantics.dart' show OrdinalSortKey, SemanticsRole;
 import 'package:url_launcher/link.dart';
 
@@ -461,8 +460,9 @@ final class IncidentRow extends StatelessWidget {
                   ],
                 ],
               );
-        if (!splitHeading && (label == null || inline != null))
+        if (!splitHeading && (label == null || inline != null)) {
           return firstLine;
+        }
         return Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -843,10 +843,11 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
         }
       });
     }
-    if (rows.length != size)
+    if (rows.length != size) {
       widget.onSpeech(
         '${consoleCount(rows.length)} of ${consoleCount(widget.row.members)} alerts shown.',
       );
+    }
   }
 
   @override
@@ -1347,10 +1348,10 @@ final class _MemberCells extends StatelessWidget {
   const _MemberCells({
     required this.width,
     required this.sources,
-    required List<Widget> cells,
+    required this._cells,
     this.heading = false,
     this.sourceLink,
-  }) : _cells = cells;
+  });
   final double width;
   final List<Widget> _cells;
   final bool heading;

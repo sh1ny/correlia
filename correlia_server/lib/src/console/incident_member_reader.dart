@@ -81,8 +81,9 @@ final class _MemberCursor {
           severity > 4 ||
           ns < 0 ||
           ns >= 1000000000 ||
-          (departed != '0' && departed != '1'))
+          (departed != '0' && departed != '1')) {
         _bad();
+      }
       return _MemberCursor(incidentMemberId(id), lower, upper, revision, (
         departed: departed == '1',
         rank: severity,
@@ -123,8 +124,9 @@ final class IncidentMemberRequest {
       if (afterPlacement != null ||
           throughPlacement != null ||
           excludedIds != null ||
-          (limit != null && limit != _pageSize))
+          (limit != null && limit != _pageSize)) {
         _bad();
+      }
       final parsed = _MemberCursor.parse(cursor);
       if (parsed.incident != id) _bad();
       return IncidentMemberRequest._(
@@ -143,8 +145,9 @@ final class IncidentMemberRequest {
         ? null
         : incidentMemberId(throughPlacement);
     if (excludedIds != null && upper == null ||
-        lower != null && upper != null && lower > upper)
+        lower != null && upper != null && lower > upper) {
       _bad();
+    }
     final size = lower == null && upper == null ? _firstSize : _pageSize;
     if (limit != null && limit != size) _bad();
     return IncidentMemberRequest._(
@@ -224,8 +227,9 @@ final class IncidentMemberReader {
         ''',
           {...keys, 'reorder': cursor.reorder},
         );
-        if (changed.single[0] == true)
+        if (changed.single[0] == true) {
           throw IncidentConsoleException(code: 'stale_member_page');
+        }
       }
       final boundary = await _sql.query(
         '''
@@ -234,8 +238,9 @@ final class IncidentMemberReader {
       ''',
         {...keys, 'alert': anchor.id},
       );
-      if (boundary.isEmpty || _key(boundary.single.toColumnMap()) != anchor)
+      if (boundary.isEmpty || _key(boundary.single.toColumnMap()) != anchor) {
         _bad();
+      }
     }
     final counts = (await _sql.query('''
       SELECT count(*),count(*) FILTER(WHERE $_cohort) FROM incident_alerts m WHERE m.incident_id=@id
@@ -332,8 +337,9 @@ final class IncidentMemberReader {
         'limit': _relationLimit - links + 1,
       },
     );
-    if (peers.length + links > _relationLimit)
+    if (peers.length + links > _relationLimit) {
       throw IncidentConsoleException(code: 'console_read_failed');
+    }
     final byAlert = <int, List<String>>{};
     for (final row in peers) {
       (byAlert[row[0] as int] ??= []).add('${row[1]}');
@@ -364,8 +370,9 @@ String? _sourceUrl(String? value) {
       (uri.scheme != 'http' && uri.scheme != 'https') ||
       !uri.hasAuthority ||
       uri.host.isEmpty ||
-      uri.userInfo.isNotEmpty)
+      uri.userInfo.isNotEmpty) {
     return null;
+  }
   return uri.toString();
 }
 

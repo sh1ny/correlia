@@ -2,7 +2,10 @@ import 'dart:async';
 
 import 'package:correlia_client/correlia_client.dart';
 import 'package:correlia_flutter/main.dart';
+import 'package:correlia_flutter/src/alert_list_page.dart';
+import 'package:correlia_flutter/src/incident_widgets.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'console_fakes.dart';
@@ -97,6 +100,75 @@ void main() {
     expect(readingOffset(), position);
     expect(incidents.requests, hasLength(1));
     expect((alerts.snapshots, incidents.snapshots), (1, 1));
+  });
+
+  testWidgets('ui30 keyboard traversal can leave either list', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await start(tester, path: '/incidents');
+    const incidentsTab = ValueKey('tab-incidents');
+    const alertsTab = ValueKey('tab-alerts');
+    bool hasPrimaryFocus(Key tab) =>
+        FocusManager.instance.primaryFocus?.context
+            ?.findAncestorWidgetOfExactType<TextButton>()
+            ?.key ==
+        tab;
+    Future<void> key(LogicalKeyboardKey key) async {
+      await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> back() async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await key(LogicalKeyboardKey.tab);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    }
+
+    await key(LogicalKeyboardKey.tab);
+    expect(hasPrimaryFocus(alertsTab), isTrue);
+    await key(LogicalKeyboardKey.tab);
+    expect(hasPrimaryFocus(incidentsTab), isTrue);
+    await key(LogicalKeyboardKey.tab);
+    expect(
+      FocusManager.instance.primaryFocus?.context
+          ?.findAncestorWidgetOfExactType<IncidentRow>()
+          ?.row
+          .id,
+      '1',
+    );
+    await back();
+    expect(hasPrimaryFocus(incidentsTab), isTrue);
+    await key(LogicalKeyboardKey.tab);
+    await key(LogicalKeyboardKey.tab);
+    expect(hasPrimaryFocus(alertsTab), isTrue);
+    await key(LogicalKeyboardKey.enter);
+    await key(LogicalKeyboardKey.tab);
+    expect(hasPrimaryFocus(incidentsTab), isTrue);
+    await key(LogicalKeyboardKey.tab);
+    expect(
+      tester
+          .widget<EditableText>(find.byType(EditableText))
+          .focusNode
+          .hasPrimaryFocus,
+      isTrue,
+    );
+    await back();
+    expect(hasPrimaryFocus(incidentsTab), isTrue);
+    await key(LogicalKeyboardKey.tab);
+    bool inAlerts() =>
+        FocusManager.instance.primaryFocus?.context
+            ?.findAncestorWidgetOfExactType<AlertListPage>() !=
+        null;
+    final visited = <FocusNode>{};
+    while (inAlerts()) {
+      expect(
+        visited.add(FocusManager.instance.primaryFocus!),
+        isTrue,
+        reason: 'Tab revisited a control without leaving Alerts',
+      );
+      await key(LogicalKeyboardKey.tab);
+    }
+    expect(visited, isNotEmpty);
   });
 
   testWidgets('ui2_direct_navigation_and_the_existing_alert_list', (

@@ -23,8 +23,9 @@ final class IncidentReadBudget {
     Session request,
     Future<T> Function(IncidentReadSql) read,
   ) async {
-    if (_admitted == 2)
+    if (_admitted == 2) {
       throw IncidentConsoleException(code: 'console_read_busy');
+    }
     _admitted++;
     final watch = Stopwatch()..start();
     final elapsed = elapsedForTest ?? () => watch.elapsed;

@@ -49,6 +49,11 @@ measured results, not the recorded observations.
 | Current severity marks | Suppress peak bars when no member fires | UI9 finds no bars beside None at 390 or 1,440 px |
 | Compact headers and status | Use the combined “Severity now / peak” heading and let “Merged into 1038” wrap in the narrow status cell | UI29 misses “Severity now” at 700 px and detects a second status line at 1,439 px |
 | Departed severity marks | Keep the firing color after a member leaves | UI19 sees warning color on the cleared member |
+| Tab traversal | Restore a closed-loop scope around each tab's contents | UI30 cannot return from an incident row to the tab bar |
+| Incident tab stop | Keep the list entry point in traversal while a descendant has focus | UI30 cannot move backward from a row to the tab bar |
+| Apply held order | Omit the reading anchor when applying an update | UI7 sees the reading row move from 158 px to 207 px |
+| Member page focus | Skip the focus request for the first new member | UI16 does not find Alert 51 under the focused node |
+| Live-region batching | Never publish the pending announcement | UI31 still sees the initial announcement after the 10-second timer |
 
 Two browser problems each produced a failing test before the fix:
 UI29 found a wrapped grouping value ending 8 px below its folded

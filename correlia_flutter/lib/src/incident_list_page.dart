@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:correlia_client/correlia_client.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -152,8 +151,9 @@ final class _IncidentListPageState extends State<IncidentListPage> {
         case ConsolePhase.delayed:
           _speak('This list may be out of date.');
         case ConsolePhase.live:
-          if (previousPhase == ConsolePhase.catchingUp && latest != null)
+          if (previousPhase == ConsolePhase.catchingUp && latest != null) {
             _speak(_initialSpeech(latest));
+          }
         default:
           break;
       }
@@ -189,10 +189,11 @@ final class _IncidentListPageState extends State<IncidentListPage> {
             panel.renderedRows.isNotEmpty &&
             row.members > placed.row.members) {
           final count = panel.arrivals(row.members);
-          if (count > 0)
+          if (count > 0) {
             _speak(
               'Incident ${row.id}: ${consoleCount(count)} ${count == 1 ? 'alert' : 'alerts'} joined.',
             );
+          }
         }
         if (_different(placed.row, row)) {
           placed.tintUntil = _controller.clock().add(
@@ -370,10 +371,11 @@ final class _IncidentListPageState extends State<IncidentListPage> {
         if (focus != null) _focus(focus, scroll: false);
       });
     }
-    if (additions > 0 && !initial)
+    if (additions > 0 && !initial) {
       _speak(
         '${consoleCount(additions)} new ${additions == 1 ? 'incident' : 'incidents'} added. ${consoleCount(latest.openTotal)} open.',
       );
+    }
     _armPaintTimer();
   }
 
@@ -390,8 +392,9 @@ final class _IncidentListPageState extends State<IncidentListPage> {
       if (sliver != null) {
         unawaited(Scrollable.ensureVisible(sliver));
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && _lastFocus == id && identical(_placed[id], item))
+          if (mounted && _lastFocus == id && identical(_placed[id], item)) {
             item.focus.requestFocus();
+          }
         });
       }
       return;
@@ -439,8 +442,9 @@ final class _IncidentListPageState extends State<IncidentListPage> {
   }
 
   KeyEventResult _key(_Placed row, KeyEvent event) {
-    if (event is! KeyDownEvent && event is! KeyRepeatEvent)
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
       return KeyEventResult.ignored;
+    }
     final key = event.logicalKey;
     final index = _order.indexOf(row);
     if (key == LogicalKeyboardKey.arrowDown ||
@@ -452,8 +456,9 @@ final class _IncidentListPageState extends State<IncidentListPage> {
           : key == LogicalKeyboardKey.end
           ? _order.length - 1
           : index + (key == LogicalKeyboardKey.arrowDown ? 1 : -1);
-      if (_order.isNotEmpty)
+      if (_order.isNotEmpty) {
         _focus(_order[target.clamp(0, _order.length - 1)].row.id);
+      }
     } else if (key == LogicalKeyboardKey.enter ||
         key == LogicalKeyboardKey.space ||
         key == LogicalKeyboardKey.escape &&
@@ -476,17 +481,19 @@ final class _IncidentListPageState extends State<IncidentListPage> {
       ]) {
         if (at != null &&
             at.isAfter(now) &&
-            (next == null || at.isBefore(next)))
+            (next == null || at.isBefore(next))) {
           next = at;
+        }
       }
     }
-    if (next != null)
+    if (next != null) {
       _paintTimer = _controller.schedule(next.difference(now), () {
         if (mounted) {
           setState(() {});
           _armPaintTimer();
         }
       });
+    }
   }
 
   String _initialSpeech(ConsoleIncidentSnapshot view) {
@@ -496,7 +503,7 @@ final class _IncidentListPageState extends State<IncidentListPage> {
               : 'No correlation rules are configured.')
         : view.openTotal == 0
         ? 'No incident is open.'
-        : '${consoleCount(view.openTotal)} open incidents, highest ${view.rows.first.currentSeverity ?? 'none'}.';
+        : '${consoleCount(view.openTotal)} open ${view.openTotal == 1 ? 'incident' : 'incidents'}, highest ${view.rows.first.currentSeverity ?? 'none'}.';
     return [
       prefix,
       if (view.hiddenOpen > 0)
@@ -545,8 +552,9 @@ final class _IncidentListPageState extends State<IncidentListPage> {
       final line = hiddenGroups(count, open: true, hasRows: _hasRows(true));
       return line.replaceFirst(' and not listed.', '.');
     }
-    if (newRows.isEmpty)
+    if (newRows.isEmpty) {
       return '${consoleCount(_moved)} ${_moved == 1 ? 'incident' : 'incidents'} would move.';
+    }
     final rank = ['critical', 'error', 'warning', 'unknown', 'info'];
     var severity = rank.length;
     for (final row in newRows) {
@@ -625,10 +633,12 @@ final class _IncidentListPageState extends State<IncidentListPage> {
             ),
           ),
         );
-        if (_hiddenOpen)
+        if (_hiddenOpen) {
           slivers.add(_hiddenLine(snapshot.hiddenOpen, true, width));
-        if (_hiddenResolved)
+        }
+        if (_hiddenResolved) {
           slivers.add(_hiddenLine(snapshot.hiddenResolved, false, width));
+        }
       } else {
         for (final open in [true, false]) {
           final rows = _order
@@ -644,7 +654,7 @@ final class _IncidentListPageState extends State<IncidentListPage> {
               ),
             ),
           );
-          if (rows.isEmpty)
+          if (rows.isEmpty) {
             slivers.add(
               SliverToBoxAdapter(
                 child: _line(
@@ -655,6 +665,7 @@ final class _IncidentListPageState extends State<IncidentListPage> {
                 ),
               ),
             );
+          }
           for (final placed in rows) {
             final id = placed.row.id;
             final panel = _controller.panel(id);
@@ -684,10 +695,11 @@ final class _IncidentListPageState extends State<IncidentListPage> {
                   _lastFocus = id;
                 } else {
                   _navFocused = _order.any((p) => p.focus.hasFocus);
-                  if (!_navFocused)
+                  if (!_navFocused) {
                     WidgetsBinding.instance.addPostFrameCallback((_) {
                       _idleChanged();
                     });
+                  }
                 }
               },
               onKey: (event) => _key(placed, event),
@@ -730,7 +742,7 @@ final class _IncidentListPageState extends State<IncidentListPage> {
                 : '${consoleCount(omittedOpen)} open and ${consoleCount(omittedEnded)} resolved and closed incidents are not shown.';
             slivers.add(SliverToBoxAdapter(child: _line(width, text)));
           }
-          if (open ? _hiddenOpen : _hiddenResolved)
+          if (open ? _hiddenOpen : _hiddenResolved) {
             slivers.add(
               _hiddenLine(
                 open ? snapshot.hiddenOpen : snapshot.hiddenResolved,
@@ -738,6 +750,7 @@ final class _IncidentListPageState extends State<IncidentListPage> {
                 width,
               ),
             );
+          }
         }
       }
       final summary = snapshot == null
@@ -816,11 +829,16 @@ final class _IncidentListPageState extends State<IncidentListPage> {
                   child: Focus(
                     focusNode: _listFocus,
                     canRequestFocus: hasRows,
+                    skipTraversal: _listFocus.hasFocus,
                     onFocusChange: (focused) {
+                      // Once inside, Tab traverses from the focused row or
+                      // control, not through the list's entry point again.
+                      _listFocus.skipTraversal = focused;
                       if (focused &&
                           _listFocus.hasPrimaryFocus &&
-                          _lastFocus != null)
+                          _lastFocus != null) {
                         _focus(_lastFocus!);
+                      }
                     },
                     onKeyEvent: (_, event) {
                       if (event is KeyDownEvent &&

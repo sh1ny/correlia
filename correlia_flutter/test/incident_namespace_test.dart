@@ -280,10 +280,12 @@ void main() {
             inline ? closeTo(valueBox.top, 1) : greaterThan(valueBox.top),
             reason: '$id at $width',
           );
-          if (!inline)
+          if (!inline) {
             expect(placement.left, closeTo(tester.getRect(ruleStart).left, 1));
-          if (inline && id != '4')
+          }
+          if (inline && id != '4') {
             expect(valueBox.width, greaterThanOrEqualTo(80));
+          }
           if (id == '4' && width == 1510) {
             expect(valueBox.width, lessThan(80));
             expect(inRow(id, find.byTooltip('a = b')), findsOneWidget);
@@ -352,11 +354,12 @@ void main() {
             find.textContaining('except those merged in', findRichText: true),
             findsNothing,
           );
-          if (status == 'open')
+          if (status == 'open') {
             expect(
               find.textContaining('New alerts do not join it automatically.'),
               findsOneWidget,
             );
+          }
         } finally {
           semantics.dispose();
         }
@@ -578,9 +581,10 @@ void main() {
             TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
         String? clipboard;
         binding.setMockMethodCallHandler(SystemChannels.platform, (call) async {
-          if (call.method == 'Clipboard.setData')
+          if (call.method == 'Clipboard.setData') {
             clipboard =
                 (call.arguments as Map<Object?, Object?>)['text'] as String?;
+          }
           return null;
         });
         try {

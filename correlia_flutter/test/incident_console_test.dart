@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:correlia_client/correlia_client.dart';
 import 'package:correlia_flutter/src/console_foundation.dart';
@@ -36,6 +37,10 @@ void main() {
   });
 
   Finder row(String id) => find.byKey(ValueKey('incident-$id'));
+  String? focusedIncident() => FocusManager.instance.primaryFocus?.context
+      ?.findAncestorWidgetOfExactType<IncidentRow>()
+      ?.row
+      .id;
   Future<void> show(
     WidgetTester tester,
     ConsoleIncidentSnapshot snapshot, {
@@ -174,21 +179,70 @@ void main() {
   });
 
   testWidgets('ui7_show_changes_preserves_the_readers_place', (tester) async {
-    await show(tester, window([incident('1'), incident('2')]));
-    await expand(tester, '1');
-    await update(tester, window([incident('3'), incident('1'), incident('2')]));
+    final rows = [for (var n = 1; n <= 40; n++) incident('$n')];
+    await show(tester, window(rows));
+    final view = find.byType(CustomScrollView);
+    final scroll = tester.widget<CustomScrollView>(view).controller!;
+    // Keep an expansion open below the first visible collapsed row.
+    await expand(tester, '12');
+    scroll.jumpTo(310);
+    await tester.pumpAndSettle();
+    final anchor = row('8');
+    final before = tester.getTopLeft(anchor).dy;
+    expect(before, greaterThan(0));
+
+    await update(
+      tester,
+      window([
+        incident('41'),
+        ...rows.take(11),
+        incident('42'),
+        ...rows.skip(11),
+      ]),
+    );
     await tester.tap(find.text('Show changes'));
     await tester.pumpAndSettle();
-    expect(
-      find.descendant(of: row('3'), matching: find.text('New')),
-      findsOneWidget,
-    );
-    expect(controller.panel('1'), isNotNull);
-    expect(
-      tester.getTopLeft(row('3')).dy,
-      lessThan(tester.getTopLeft(row('1')).dy),
-    );
+    expect(tester.getTopLeft(anchor).dy, closeTo(before, 1));
+    expect(controller.panel('12'), isNotNull);
+    expect(focusedIncident(), '41');
   });
+
+  for (final nextBatchFirst in [false, true]) {
+    testWidgets('ui7 New waits for both gates (batch first: $nextBatchFirst)', (
+      tester,
+    ) async {
+      await show(tester, window([incident('1')]));
+      final before = FocusManager.instance.primaryFocus;
+      final rows = [incident('2'), incident('1')];
+      await update(tester, window(rows));
+      expect(FocusManager.instance.primaryFocus, same(before));
+      final fresh = find.descendant(of: row('2'), matching: find.text('New'));
+      expect(fresh, findsOneWidget);
+
+      Future<void> batch() => update(tester, window([...rows, incident('3')]));
+      Future<void> elapse() async {
+        now = now.add(const Duration(seconds: 60));
+        for (final timer in timers.timers.toList()) {
+          if (timer.isActive && timer.duration == const Duration(seconds: 60)) {
+            timer.fire();
+          }
+        }
+        await tester.pump();
+      }
+
+      if (nextBatchFirst) {
+        await batch();
+        expect(fresh, findsOneWidget);
+        await elapse();
+      } else {
+        await elapse();
+        expect(fresh, findsOneWidget);
+        await batch();
+      }
+      expect(fresh, findsNothing);
+      expect(FocusManager.instance.primaryFocus, same(before));
+    });
+  }
 
   testWidgets('ui8_an_expanded_row_falls_outside_the_current_window', (
     tester,
@@ -599,8 +653,9 @@ void main() {
         } else {
           expect(highest.left, greaterThan(current.right));
         }
-        if (width >= 700)
+        if (width >= 700) {
           expect(tester.widget<Text>(peak).style?.fontWeight, FontWeight.w700);
+        }
         expect(rule.style?.fontWeight, isNot(FontWeight.w600));
         expect(within('2', find.text('Warning')), findsOneWidget);
         expect(within('3', find.text('None')), findsOneWidget);
@@ -1008,22 +1063,38 @@ void main() {
         next: 'a',
       ),
       () async => members(
-        [for (var n = 51; n <= 250; n++) member('$n')],
+        [for (var n = 51; n <= 250; n++) member('$n', summary: 'Alert $n')],
         accepted: 260,
         next: 'b',
       ),
     ]);
     await show(tester, window([incident('1', members: 260)]));
     await expand(tester, '1');
-    await controller.loadMore('1');
-    await tester.pump();
+    final more = find.text('Show 200 more');
+    await tester.scrollUntilVisible(more, 400);
+    expect(find.text('50 of 260 shown, most severe first'), findsOneWidget);
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    final focused = find.byWidgetPredicate(
+      (w) => w is Focus && w.focusNode?.hasPrimaryFocus == true,
+    );
+    expect(
+      find.descendant(of: focused, matching: find.text('Alert 51')),
+      findsOneWidget,
+    );
     expect(controller.panel('1')!.rows.map((r) => r.alertId), [
       for (var n = 1; n <= 250; n++) '$n',
     ]);
     expect(api.requests.last.cursor, 'a');
+    final collapse = find.text('Collapse incident');
+    await tester.scrollUntilVisible(collapse, 500);
+    expect(find.text('250 of 260 shown, most severe first'), findsOneWidget);
+    await tester.tap(collapse);
+    await tester.pumpAndSettle();
+    expect(focusedIncident(), '1');
   });
 
-  testWidgets('ui17_expanded_memberships_change_in_place', (tester) async {
+  testWidgets('ui17 expanded_memberships_change_in_place', (tester) async {
     api.details.add(
       () => Future.value(
         members([
@@ -1241,7 +1312,7 @@ void main() {
   ) async {
     await show(
       tester,
-      window([incident('1', rule: '${'long' * 30}')]),
+      window([incident('1', rule: 'long' * 30)]),
       width: 390,
       scale: 2,
       dark: true,
@@ -1281,33 +1352,122 @@ void main() {
     expect(nextRow.top, greaterThanOrEqualTo(firstRow.bottom));
   });
 
+  testWidgets('ui30 selecting row text does not expand it', (tester) async {
+    await show(tester, window([incident('1', rule: 'selectable')]), width: 390);
+    String? copied;
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied = (call.arguments as Map<Object?, Object?>)['text'] as String?;
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    final selectable = find.text('selectable');
+    final bounds = tester.getRect(selectable);
+    final start = bounds.topLeft + const Offset(2, 8);
+    final gesture = await tester.startGesture(
+      start,
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    await gesture.moveBy(const Offset(24, 0));
+    await tester.pump(const Duration(milliseconds: 100));
+    await gesture.moveTo(bounds.topRight + const Offset(-2, 8));
+    await tester.pump();
+    await gesture.up();
+    await tester.pump();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(copied, contains('selectable'));
+    expect(controller.panel('1'), isNull);
+  });
+
   testWidgets('ui30_focus_and_selection_operate_independently', (tester) async {
-    await show(tester, window([incident('1'), incident('2')], hiddenOpen: 3));
+    await show(
+      tester,
+      window([
+        incident('1'),
+        incident('2', status: 'closed').copyWith(mergedInto: '1'),
+      ]),
+    );
     await tester.sendKeyEvent(LogicalKeyboardKey.tab);
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.end);
+    await tester.pump();
+    expect(focusedIncident(), '2');
+    final outline = find
+        .descendant(of: row('2'), matching: find.byType(Container))
+        .first;
+    final decoration =
+        tester.widget<Container>(outline).foregroundDecoration!
+            as BoxDecoration;
+    expect((decoration.border! as Border).top.width, 2);
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pump();
     expect(controller.panel('2'), isNotNull);
-    expect(controller.panel('1'), isNull);
+    expect(focusedIncident(), '2');
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pump();
     expect(controller.panel('2'), isNull);
+    expect(focusedIncident(), '2');
     await tester.sendKeyEvent(LogicalKeyboardKey.space);
     await tester.pump();
     expect(controller.panel('2'), isNotNull);
+    await tester.tap(find.text('incident 1'));
+    await tester.pumpAndSettle();
+    expect(controller.panel('1'), isNotNull);
+    expect(focusedIncident(), '1');
   });
 
   testWidgets('ui31_announcements_and_motion_do_not_compete_with_reading', (
     tester,
   ) async {
     final semantics = tester.ensureSemantics();
-    await show(tester, window([incident('1')]));
+    final first = incident('1');
+    await show(tester, window([first]));
+    const initial = '1 open incident, highest warning.';
+    Finder polite(String label) => find.byWidgetPredicate(
+      (w) =>
+          w is Semantics &&
+          w.properties.liveRegion == true &&
+          w.properties.label == label,
+    );
+    expect(polite(initial), findsOneWidget);
+    final revised = incident('1', version: 2, firing: 1);
+    await update(tester, window([revised]));
+    final painted = find
+        .descendant(of: row('1'), matching: find.byType(Container))
+        .first;
+    final color = ConsoleColors.of(tester.element(painted));
+    expect(
+      (tester.widget<Container>(painted).decoration! as BoxDecoration).color,
+      color.held,
+    );
+    expect(polite(initial), findsOneWidget);
     await expand(tester, '1');
+    expect(find.text('2 alerts, 1 firing'), findsOneWidget);
     expect(find.bySemanticsLabel('Incident 1 details'), findsOneWidget);
     expect(find.bySemanticsLabel('Alerts in incident 1'), findsOneWidget);
-    await update(tester, window([incident('1', version: 2, firing: 1)]));
-    expect(find.text('2 alerts, 1 firing'), findsOneWidget);
+    await update(tester, window([revised, incident('2')]));
+    final timer = timers.timers.lastWhere(
+      (t) => t.isActive && t.duration == const Duration(seconds: 10),
+    );
+    await update(tester, window([revised, incident('2'), incident('3')]));
+    const superseded = '1 new incident, highest warning.';
+    const latest = '2 new incidents, highest warning.';
+    expect(polite(initial), findsOneWidget);
+    expect(polite(latest), findsNothing);
+    now = now.add(const Duration(seconds: 10));
+    timer.fire();
+    await tester.pump();
+    expect(polite(initial), findsNothing);
+    expect(polite(superseded), findsNothing);
+    expect(polite(latest), findsOneWidget);
     expect(
       tester
           .widgetList<AnimatedRotation>(find.byType(AnimatedRotation))

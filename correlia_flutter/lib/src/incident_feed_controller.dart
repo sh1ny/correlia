@@ -265,8 +265,9 @@ final class IncidentFeedController extends ChangeNotifier {
       if (!_enabled ||
           _offline ||
           _phase == ConsolePhase.error ||
-          _window == null)
+          _window == null) {
         return;
+      }
       _phase = ConsolePhase.delayed;
       notifyListeners();
     });
@@ -430,8 +431,9 @@ final class IncidentFeedController extends ChangeNotifier {
 
   /// Opens a panel and requests its first 50 members.
   Future<void> open(String id) {
-    if (!_enabled || !_current.containsKey(id) || _panels.containsKey(id))
+    if (!_enabled || !_current.containsKey(id) || _panels.containsKey(id)) {
       return Future.value();
+    }
     final panel = _panels[id] = IncidentPanel._(id);
     return _enqueue(panel, _Page.first);
   }
@@ -559,8 +561,9 @@ final class IncidentFeedController extends ChangeNotifier {
     while (active()) {
       while (pending.isNotEmpty && appended.length < 200) {
         final item = pending.removeFirst();
-        if (!panel._shown.containsKey(item.alertId))
+        if (!panel._shown.containsKey(item.alertId)) {
           appended.putIfAbsent(item.alertId, () => item);
+        }
       }
       if (appended.length == 200 || (cursor == null && !rebase)) break;
       try {
@@ -615,8 +618,9 @@ final class IncidentFeedController extends ChangeNotifier {
       );
       if (!_valid(generation) ||
           !_hasPanel(panel) ||
-          revision != panel._revision)
+          revision != panel._revision) {
         return;
+      }
       for (final row in update.rows) {
         if (panel._shown.containsKey(row.alertId)) {
           sourceIds.remember(row.source);

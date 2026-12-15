@@ -97,8 +97,7 @@ final class IncidentConsoleReader {
             ),
       ],
       updates: [
-        for (final id in changed)
-          if (current[id] case final row?) row,
+        for (final id in changed) ?current[id],
       ],
       more: rows.length > limit,
       heldBack: held,

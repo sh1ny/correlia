@@ -112,8 +112,9 @@ IncidentStatusText incidentExplanation(
     final event = at == null
         ? 'Resolved.'
         : 'Resolved at ${time(at)}, when its last alert cleared.';
-    if (!row.canReopen || at == null)
+    if (!row.canReopen || at == null) {
       return plain('$event It does not reopen.');
+    }
     final cutoff = time(at.add(Duration(seconds: row.reopenSeconds)));
     final condition = switch (row.ruleState) {
       'edited' => ' and still grouped by the same values',
@@ -220,10 +221,11 @@ String incidentAlerts(int total, int firing) => switch ((total, firing)) {
 
 /// A plain line for one of the two uncrossed counts.
 String hiddenGroups(int count, {required bool open, required bool hasRows}) {
-  if (count == 0)
+  if (count == 0) {
     return open
         ? "No more groups are below their rule's threshold."
         : "No more groups resolved below their rule's threshold.";
+  }
   final label =
       '${consoleCount(count)}${hasRows ? ' more' : ''} ${count == 1 ? 'group' : 'groups'}';
   final verb = count == 1 ? 'is' : 'are';
