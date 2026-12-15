@@ -130,4 +130,75 @@ void main() {
     expect(api.requests.single.incident, '1');
     expect(api.feeds, hasLength(2));
   });
+
+  test('ui34_accept_new_members_in_bounded_pages', () async {
+    api.initial = window([incident('1', members: 1)]);
+    await controller.start();
+    api.details.add(() async => members([member('1')], through: '1'));
+    await controller.open('1');
+    api.details.add(
+      () async => members(
+        [for (var n = 2; n <= 201; n++) member('$n')],
+        through: '241',
+        accepted: 240,
+        next: 'accepted-1',
+      ),
+    );
+    await controller.showArrivals('1');
+    final panel = controller.panel('1')!;
+    expect(panel.rows.length, 201);
+    expect(panel.arrivals(242), 1);
+    api.details.add(
+      () async => throw IncidentConsoleException(code: 'console_read_failed'),
+    );
+    await controller.loadMore('1');
+    expect(panel.rows.length, 201);
+    expect(panel.failed, isTrue);
+    api.details.add(
+      () async => members(
+        [for (var n = 202; n <= 241; n++) member('$n')],
+        through: '241',
+      ),
+    );
+    await controller.retryMembers('1');
+    expect(panel.rows.map((r) => r.alertId), [
+      for (var n = 1; n <= 241; n++) '$n',
+    ]);
+    expect(panel.arrivals(242), 1);
+  });
+
+  test('ui35_rebases_and_late_responses_preserve_the_newer_page', () async {
+    api.initial = window([incident('1', members: 400)]);
+    await controller.start();
+    api.details.add(() async => members([member('10')], next: 'first'));
+    await controller.open('1');
+    Future<ConsoleIncidentMembers> stale() async =>
+        throw IncidentConsoleException(code: 'stale_member_page');
+    api.details.addAll([
+      stale,
+      () async => members([member('11')], next: 'again-stale'),
+      stale,
+    ]);
+    await controller.loadMore('1');
+    final panel = controller.panel('1')!;
+    expect(panel.rows.map((r) => r.alertId), ['10']);
+    expect(panel.failed, isTrue);
+    api.details.add(() async => members([member('11')]));
+    await controller.retryMembers('1');
+    expect(api.requests.last.excluded, ['10']);
+    expect(api.requests.last.cursor, isNull);
+    expect(panel.rows.map((r) => r.alertId), ['10', '11']);
+
+    controller.collapse('1');
+    final late = Completer<ConsoleIncidentMembers>();
+    api.details.add(() => late.future);
+    final old = controller.open('1');
+    controller.collapse('1');
+    api.details.add(() async => members([member('88')]));
+    final fresh = controller.open('1');
+    late.complete(members([member('89')]));
+    await old;
+    await fresh;
+    expect(controller.panel('1')!.rows.map((r) => r.alertId), ['88']);
+  });
 }

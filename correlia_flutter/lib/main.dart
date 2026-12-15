@@ -236,15 +236,10 @@ final class _Shell extends StatelessWidget {
                                   caption,
                                   const SizedBox(width: 16),
                                   if (!phone) ...tabs,
-                                  const Spacer(),
-                                  if (MediaQuery.textScalerOf(
-                                            context,
-                                          ).scale(13) <
-                                          22 ||
-                                      width >= 440)
-                                    Flexible(child: dev),
-                                  const SizedBox(width: 12),
-                                  Flexible(child: state),
+                                  Expanded(child:Align(alignment:Alignment.centerRight,child:Wrap(
+                                    spacing:12,alignment:WrapAlignment.end,
+                                    children:[dev,state],
+                                  ))),
                                 ],
                               ),
                             ),

@@ -1,317 +1,816 @@
 import 'dart:async';
 
 import 'package:correlia_client/correlia_client.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'console_connection.dart';
 import 'console_foundation.dart';
 import 'incident_feed_controller.dart';
+import 'incident_widgets.dart';
+import 'incident_words.dart';
 
-/// The current incident window with read-only member panels in the list.
-final class IncidentListPage extends StatelessWidget {
+/// The current list and its locally held reading order.
+final class IncidentListPage extends StatefulWidget {
   const IncidentListPage({super.key, required this.controller});
   final IncidentFeedController controller;
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: controller,
-    builder: (context, _) => LayoutBuilder(
-      builder: (context, constraints) {
-        final width = consoleLayoutWidth(context, constraints.maxWidth);
-        final colors = ConsoleColors.of(context);
-        final window = controller.window;
-        final status = consoleConnectionText(
-          controller.phase,
-          controller.lastRead,
-          controller.retryDelay,
-        );
-        final slivers = <Widget>[];
-        if (window == null) {
-          if (controller.phase == ConsolePhase.error) {
-            slivers.add(
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Text('The incidents did not load'),
-                      const Text(
-                        'The server reported an error. The console tries again by itself every 10 seconds.',
-                      ),
-                      TextButton(
-                        onPressed: controller.pull,
-                        child: const Text('Try now'),
-                      ),
-                    ],
-                  ),
-                ),
+  State<IncidentListPage> createState() => _IncidentListPageState();
+}
+
+final class _Placed {
+  _Placed(this.row)
+    : open = row.status == 'open',
+      key = GlobalKey(),
+      group = GlobalKey(),
+      focus = FocusNode(skipTraversal: true),
+      freshBatch = 0;
+  _Placed.withFocus(this.row, _Placed old)
+    : open = row.status == 'open',
+      key = old.key,
+      group = old.group,
+      focus = old.focus,
+      freshUntil = old.freshUntil,
+      tintUntil = old.tintUntil,
+      freshBatch = old.freshBatch;
+  ConsoleIncidentView row;
+  final bool open;
+  final GlobalKey key, group;
+  final FocusNode focus;
+  DateTime? freshUntil;
+  DateTime? tintUntil;
+  int freshBatch;
+}
+
+final class _IncidentListPageState extends State<IncidentListPage> {
+  IncidentFeedController get _controller => widget.controller;
+  final _view = GlobalKey();
+  final _scroll = ScrollController();
+  final _selectionFocus = FocusNode(skipTraversal: true);
+  final _listFocus = FocusNode();
+  final _placed = <String, _Placed>{};
+  List<_Placed> _order = [];
+  ConsoleIncidentSnapshot? _snapshot;
+  List<ConsoleIncidentView> _new = [];
+  int _moved = 0;
+  int _batch = 0;
+  bool _hiddenOpen = false;
+  bool _hiddenResolved = false;
+  bool _selected = false;
+  bool _navFocused = false;
+  bool _openDebut = false;
+  bool _applying = false;
+  DateTime? _pointerUntil;
+  DateTime? _lastSpeech;
+  String? _spoken;
+  String? _pendingSpeech;
+  String? _requestedSpeech;
+  String? _lastFocus;
+  Timer? _pointerTimer;
+  Timer? _speechTimer;
+  Timer? _paintTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(_changed);
+    _scroll.addListener(_scrollChanged);
+    _acceptView();
+  }
+
+  @override
+  void didUpdateWidget(IncidentListPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller == _controller) return;
+    oldWidget.controller.removeListener(_changed);
+    _controller.addListener(_changed);
+    _clear();
+    _acceptView();
+  }
+
+  void _changed() {
+    if (!mounted) return;
+    setState(_acceptView);
+  }
+
+  void _scrollChanged() {
+    if (_scroll.offset <= 0 && !_applying) _idleChanged();
+  }
+
+  void _idleChanged() {
+    if (!mounted || _busy) return;
+    if (_waiting || _removalWaiting) setState(() => _apply());
+  }
+
+  bool get _busy =>
+      (_scroll.hasClients && _scroll.offset > 0) ||
+      _controller.hasOpenPanels ||
+      _navFocused ||
+      _selected ||
+      (_pointerUntil?.isAfter(_controller.clock()) ?? false);
+  bool get _waiting => _new.isNotEmpty || _moved > 0 || _openDebut;
+  bool get _removalWaiting =>
+      _snapshot != null &&
+      ((_hiddenOpen && _snapshot!.hiddenOpen == 0) ||
+          (_hiddenResolved && _snapshot!.hiddenResolved == 0));
+
+  void _pointer(PointerEvent event) {
+    _pointerUntil = _controller.clock().add(const Duration(seconds: 5));
+    _pointerTimer?.cancel();
+    _pointerTimer = _controller.schedule(const Duration(seconds: 5), () {
+      _pointerUntil = null;
+      _idleChanged();
+    });
+  }
+
+  void _acceptView() {
+    final latest = _controller.window;
+    if (latest == null) {
+      if (_snapshot != null) _clear();
+      return;
+    }
+    final previous = _snapshot;
+    _snapshot = latest;
+    if (previous == null) {
+      _apply();
+      _speak(_initialSpeech(latest));
+      return;
+    }
+    if (!identical(previous, latest)) {
+      var changed = false;
+      for (final placed in _order) {
+        final row = _controller.currentRow(placed.row.id);
+        if (row == null || identical(placed.row, row)) continue;
+        if (_different(placed.row, row)) {
+          placed.tintUntil = _controller.clock().add(
+            const Duration(seconds: 2),
+          );
+          changed = true;
+        }
+        placed.row = row;
+      }
+      if (changed) _armPaintTimer();
+      _calculate(latest);
+    }
+    if (!_busy && (_waiting || _removalWaiting)) _apply();
+    if (_waiting) _speak(_waitingText());
+    if (!_waiting &&
+        _requestedSpeech != null &&
+        _pendingSpeech == _requestedSpeech) {
+      _pendingSpeech = null;
+    }
+    if (latest.hiddenResolved > 0) _hiddenResolved = true;
+  }
+
+  static bool _different(ConsoleIncidentView left, ConsoleIncidentView right) =>
+      left.version != right.version ||
+      left.members != right.members ||
+      left.firing != right.firing ||
+      left.lastChange != right.lastChange ||
+      left.ruleState != right.ruleState;
+
+  void _calculate(ConsoleIncidentSnapshot latest) {
+    _new = [
+      for (final row in latest.rows)
+        if (!_placed.containsKey(row.id)) row,
+    ];
+    final retained = <String, int>{};
+    var removed = 0;
+    var sectionMoves = 0;
+    for (final local in _order) {
+      final id = local.row.id;
+      final canonical = _controller.currentRow(id);
+      if (canonical == null) {
+        if (_controller.panel(id) == null) removed++;
+      } else if ((canonical.status == 'open') != local.open) {
+        sectionMoves++;
+      } else {
+        retained[id] = retained.length;
+      }
+    }
+    final increasing = <int>[];
+    for (final row in latest.rows) {
+      final place = retained[row.id];
+      if (place == null) continue;
+      var low = 0, high = increasing.length;
+      while (low < high) {
+        final middle = (low + high) >>> 1;
+        if (increasing[middle] < place) {
+          low = middle + 1;
+        } else {
+          high = middle;
+        }
+      }
+      if (low == increasing.length) {
+        increasing.add(place);
+      } else {
+        increasing[low] = place;
+      }
+    }
+    _moved = removed + sectionMoves + retained.length - increasing.length;
+    _openDebut = !_hiddenOpen && latest.hiddenOpen > 0;
+  }
+
+  void _clear() {
+    for (final placed in _placed.values) {
+      placed.focus.dispose();
+    }
+    _placed.clear();
+    _order = [];
+    _snapshot = null;
+    _new = [];
+    _moved = 0;
+    _batch = 0;
+    _lastFocus = null;
+    _navFocused = false;
+    _selected = false;
+    _hiddenOpen = false;
+    _hiddenResolved = false;
+    _openDebut = false;
+    _pointerUntil = null;
+    _paintTimer?.cancel();
+    _speechTimer?.cancel();
+    _pointerTimer?.cancel();
+    _lastSpeech = null;
+    _spoken = null;
+    _pendingSpeech = null;
+    _requestedSpeech = null;
+  }
+
+  void _apply({bool explicit = false}) {
+    final latest = _snapshot;
+    if (latest == null) return;
+    final anchor = _anchor();
+    final oldId = _lastFocus;
+    final oldIndex = _order.indexWhere((p) => p.row.id == oldId);
+    final focusLost =
+        oldId != null && (_placed[oldId]?.focus.hasFocus ?? false);
+    final first = _new.firstOrNull?.id;
+    final additions = _new.length;
+    final initial = _placed.isEmpty && _batch == 0;
+    _batch++;
+    final next = <String, _Placed>{};
+    final live = <_Placed>[];
+    for (final row in latest.rows) {
+      final old = _placed[row.id];
+      final item = old == null
+          ? _Placed(row)
+          : old.open == (row.status == 'open')
+          ? old
+          : _move(old, row);
+      item.row = row;
+      if (!initial && old == null) {
+        item.freshUntil = _controller.clock().add(const Duration(seconds: 60));
+        item.freshBatch = _batch;
+      }
+      next[row.id] = item;
+      live.add(item);
+    }
+    for (var i = 0; i < _order.length; i++) {
+      final local = _order[i];
+      if (!next.containsKey(local.row.id) &&
+          _controller.panel(local.row.id) != null) {
+        live.insert(i.clamp(0, live.length), local);
+        next[local.row.id] = local;
+      }
+    }
+    final retired = [
+      for (final entry in _placed.entries)
+        if (!next.containsKey(entry.key)) entry.value,
+    ];
+    _placed
+      ..clear()
+      ..addAll(next);
+    _order = live;
+    _new = [];
+    _moved = 0;
+    _openDebut = false;
+    _hiddenOpen = latest.hiddenOpen > 0;
+    _hiddenResolved = latest.hiddenResolved > 0;
+    final fallback = live.isEmpty
+        ? null
+        : live[oldIndex.clamp(0, live.length - 1)].row.id;
+    final focus = explicit
+        ? (first ?? (next.containsKey(oldId) ? oldId : fallback))
+        : focusLost && !next.containsKey(oldId)
+        ? fallback
+        : null;
+    _lastFocus =
+        focus ?? (next.containsKey(oldId) ? oldId : live.firstOrNull?.row.id);
+    if (anchor != null || focus != null || retired.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        for (final placed in retired) {
+          placed.focus.dispose();
+        }
+        if (!mounted) return;
+        if (anchor case (final id, final offset)) _restoreAnchor(id, offset);
+        if (focus != null) _focus(focus, scroll: false);
+      });
+    }
+    if (additions > 0 && !initial)
+      _speak(
+        '${consoleCount(additions)} new ${additions == 1 ? 'incident' : 'incidents'} added. ${consoleCount(latest.openTotal)} open.',
+      );
+    _armPaintTimer();
+  }
+
+  _Placed _move(_Placed old, ConsoleIncidentView row) =>
+      _Placed.withFocus(row, old);
+
+  (String, double)? _anchor() {
+    if (!_scroll.hasClients || _scroll.offset <= 0) return null;
+    final top = _bounds(_view)?.top;
+    if (top == null) return null;
+    for (final placed in _order) {
+      final rect = _bounds(placed.key);
+      if (rect != null && rect.bottom > top)
+        return (placed.row.id, rect.top - top);
+    }
+    return null;
+  }
+
+  Rect? _bounds(GlobalKey key) {
+    final render = key.currentContext?.findRenderObject();
+    if (render is! RenderBox || !render.attached || !render.hasSize)
+      return null;
+    final origin = render.localToGlobal(Offset.zero);
+    return origin.isFinite ? origin & render.size : null;
+  }
+
+  void _restoreAnchor(String id, double offset) {
+    if (!_scroll.hasClients) return;
+    final key = _placed[id]?.key;
+    final top = _bounds(_view)?.top;
+    final rowTop = key == null ? null : _bounds(key)?.top;
+    if (top == null || rowTop == null) return;
+    _applying = true;
+    _scroll.jumpTo(
+      (_scroll.offset + rowTop - top - offset).clamp(
+        0,
+        _scroll.position.maxScrollExtent,
+      ),
+    );
+    _applying = false;
+  }
+
+  void _focus(String id, {bool scroll = true}) {
+    final item = _placed[id];
+    if (item == null) return;
+    _lastFocus = id;
+    final target = item.key.currentContext;
+    if (target == null) {
+      final sliver = item.group.currentContext;
+      if (sliver != null) {
+        unawaited(Scrollable.ensureVisible(sliver));
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _lastFocus == id && identical(_placed[id], item))
+            item.focus.requestFocus();
+        });
+      }
+      return;
+    }
+    item.focus.requestFocus();
+    if (scroll) unawaited(Scrollable.ensureVisible(target));
+  }
+
+  void _openLink(String id) {
+    if (_controller.currentRow(id) == null) return;
+    if (!_placed.containsKey(id)) setState(() => _apply());
+    if (_controller.panel(id) == null) unawaited(_controller.open(id));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focus(id);
+    });
+  }
+
+  Future<void> _toggle(String id) async {
+    if (_controller.panel(id) != null) {
+      final index = _order.indexWhere((p) => p.row.id == id);
+      final frozen = _controller.panel(id)!.frozenAt != null;
+      _controller.collapse(id);
+      if (frozen) {
+        final retired = _placed.remove(id);
+        setState(() {
+          _order.remove(retired);
+          if (_snapshot case final latest?) _calculate(latest);
+        });
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          retired?.focus.dispose();
+        });
+        if (_order.isNotEmpty) {
+          _focus(_order[index.clamp(0, _order.length - 1)].row.id);
+        }
+      } else {
+        _focus(id, scroll: false);
+      }
+      _idleChanged();
+    } else {
+      _focus(id, scroll: false);
+      await _controller.open(id);
+    }
+  }
+
+  KeyEventResult _key(_Placed row, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent)
+      return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    final index = _order.indexOf(row);
+    if (key == LogicalKeyboardKey.arrowDown ||
+        key == LogicalKeyboardKey.arrowUp ||
+        key == LogicalKeyboardKey.home ||
+        key == LogicalKeyboardKey.end) {
+      final target = key == LogicalKeyboardKey.home
+          ? 0
+          : key == LogicalKeyboardKey.end
+          ? _order.length - 1
+          : index + (key == LogicalKeyboardKey.arrowDown ? 1 : -1);
+      if (_order.isNotEmpty)
+        _focus(_order[target.clamp(0, _order.length - 1)].row.id);
+    } else if (key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.space ||
+        key == LogicalKeyboardKey.escape &&
+            _controller.panel(row.row.id) != null) {
+      if (event is KeyDownEvent) unawaited(_toggle(row.row.id));
+    } else {
+      return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
+  }
+
+  void _armPaintTimer() {
+    _paintTimer?.cancel();
+    final now = _controller.clock();
+    DateTime? next;
+    for (final item in _order) {
+      for (final at in [
+        item.tintUntil,
+        if (item.freshBatch < _batch) item.freshUntil,
+      ]) {
+        if (at != null &&
+            at.isAfter(now) &&
+            (next == null || at.isBefore(next)))
+          next = at;
+      }
+    }
+    if (next != null)
+      _paintTimer = _controller.schedule(next.difference(now), () {
+        if (mounted) {
+          setState(() {});
+          _armPaintTimer();
+        }
+      });
+  }
+
+  String _initialSpeech(ConsoleIncidentSnapshot view) {
+    final prefix = view.rows.isEmpty
+        ? (view.hasRules
+              ? 'No incidents yet.'
+              : 'No correlation rules are configured.')
+        : view.openTotal == 0
+        ? 'No incident is open.'
+        : '${consoleCount(view.openTotal)} open incidents, highest ${view.rows.first.currentSeverity ?? 'none'}.';
+    return [
+      prefix,
+      if (view.hiddenOpen > 0)
+        hiddenGroups(view.hiddenOpen, open: true, hasRows: _hasRows(true)),
+      if (view.hiddenResolved > 0)
+        hiddenGroups(
+          view.hiddenResolved,
+          open: false,
+          hasRows: _hasRows(false),
+        ),
+    ].join(' ');
+  }
+
+  void _speak(String text) {
+    if (text == _requestedSpeech || text.isEmpty) return;
+    _requestedSpeech = text;
+    final now = _controller.clock();
+    final elapsed = _lastSpeech == null
+        ? const Duration(seconds: 10)
+        : now.difference(_lastSpeech!);
+    if (elapsed >= const Duration(seconds: 10)) {
+      _spoken = text;
+      _lastSpeech = now;
+      _pendingSpeech = null;
+      return;
+    }
+    _pendingSpeech = text;
+    if (_speechTimer?.isActive ?? false) return;
+    _speechTimer = _controller.schedule(
+      const Duration(seconds: 10) - elapsed,
+      () {
+        if (!mounted || _pendingSpeech == null) return;
+        setState(() {
+          _spoken = _pendingSpeech;
+          _lastSpeech = _controller.clock();
+          _pendingSpeech = null;
+        });
+      },
+    );
+  }
+
+  String _waitingText() {
+    final newRows = _new;
+    if (newRows.isEmpty && _moved == 0) {
+      final count = _snapshot!.hiddenOpen;
+      final line = hiddenGroups(count, open: true, hasRows: _hasRows(true));
+      return line.replaceFirst(' and not listed.', '.');
+    }
+    if (newRows.isEmpty)
+      return '${consoleCount(_moved)} ${_moved == 1 ? 'incident' : 'incidents'} would move.';
+    final rank = ['critical', 'error', 'warning', 'unknown', 'info'];
+    var severity = rank.length;
+    for (final row in newRows) {
+      final index = rank.indexOf(row.currentSeverity ?? '');
+      if (index >= 0 && index < severity) severity = index;
+    }
+    final highest = severity == rank.length
+        ? ''
+        : ', highest ${rank[severity]}';
+    return '${consoleCount(newRows.length)} new ${newRows.length == 1 ? 'incident' : 'incidents'}$highest.${_moved == 0 ? '' : ' ${consoleCount(_moved)} ${_moved == 1 ? 'other' : 'others'} would move.'}';
+  }
+
+  bool _hasRows(bool open) => _order.any(
+    (row) => row.open == open && _controller.currentRow(row.row.id) != null,
+  );
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final width = consoleLayoutWidth(context, constraints.maxWidth);
+      final colors = ConsoleColors.of(context);
+      final snapshot = _snapshot;
+      final now = _controller.clock();
+      final total = (snapshot?.openTotal ?? 0) + (snapshot?.endedTotal ?? 0);
+      final openShown =
+          snapshot?.rows.where((r) => r.status == 'open').length ?? 0;
+      final shown = snapshot?.rows.length ?? 0;
+      final omittedOpen = (snapshot?.openTotal ?? 0) - openShown;
+      final omittedEnded = (snapshot?.endedTotal ?? 0) - (shown - openShown);
+      final partial = omittedOpen > 0 || omittedEnded > 0;
+      final status = consoleConnectionText(
+        _controller.phase,
+        _controller.lastRead,
+        _controller.retryDelay,
+      );
+      final firstError =
+          snapshot == null && _controller.phase == ConsolePhase.error;
+      final slivers = <Widget>[];
+      if (snapshot == null) {
+        if (firstError) {
+          slivers.add(
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: IncidentEmpty(
+                title: 'The incidents did not load',
+                subtitle:
+                    'The server reported an error. The console tries again by itself every 10 seconds.',
+                onRetry: _controller.pull,
               ),
-            );
-          } else if (controller.phase == ConsolePhase.loading) {
-            slivers.add(
-              SliverList.builder(
-                itemCount: 14,
-                itemBuilder: (context, index) => const _Skeleton(),
-              ),
-            );
-          }
-        } else if (window.rows.isEmpty) {
+            ),
+          );
+        } else if (_controller.phase == ConsolePhase.loading) {
           slivers.add(
             SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      window.hasRules
-                          ? 'No incidents yet'
-                          : 'No correlation rules are configured',
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                    if (window.hasRules)
-                      const Text(
-                        'An incident appears here by itself when firing alerts match a correlation rule and reach its threshold.',
-                      ),
-                  ],
+              child: Column(
+                children: List.generate(
+                  14,
+                  (_) => const ConsoleSkeleton(
+                    height: 40,
+                  ),
                 ),
               ),
             ),
           );
-        } else {
-          for (final open in [true, false]) {
-            final rows = window.rows.where((i) => (i.status == 'open') == open);
-            final total = open ? window.openTotal : window.endedTotal;
+        }
+      } else if (_order.isEmpty) {
+        slivers.add(
+          SliverToBoxAdapter(
+            child: IncidentEmpty(
+              title: snapshot.hasRules
+                  ? 'No incidents yet'
+                  : 'No correlation rules are configured',
+              subtitle: snapshot.hasRules
+                  ? 'An incident appears here by itself when firing alerts match a correlation rule and reach its threshold.'
+                  : 'Without a correlation rule, Correlia records alerts but opens no incidents. Add a rule to the ingest configuration and publish it.',
+            ),
+          ),
+        );
+        if (_hiddenOpen)
+          slivers.add(_hiddenLine(snapshot.hiddenOpen, true, width));
+        if (_hiddenResolved)
+          slivers.add(_hiddenLine(snapshot.hiddenResolved, false, width));
+      } else {
+        for (final open in [true, false]) {
+          final rows = _order
+              .where((p) => p.open == open)
+              .toList(growable: false);
+          final count = open ? snapshot.openTotal : snapshot.endedTotal;
+          slivers.add(
+            SliverToBoxAdapter(
+              child: _line(
+                width,
+                '${open ? 'Open' : 'Resolved and closed'} ${consoleCount(count)}',
+                heading: true,
+              ),
+            ),
+          );
+          if (rows.isEmpty)
             slivers.add(
               SliverToBoxAdapter(
-                child: Semantics(
-                  headingLevel: 2,
-                  child: Text(
-                    '${open ? 'Open' : 'Resolved and closed'} ${consoleCount(total)}',
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
+                child: _line(
+                  width,
+                  open
+                      ? 'No incident is open.'
+                      : 'No incident is resolved or closed.',
                 ),
               ),
             );
-            if (rows.isEmpty)
-              slivers.add(
-                SliverToBoxAdapter(
-                  child: Text(
-                    open
-                        ? 'No incident is open.'
-                        : 'No incident is resolved or closed.',
-                  ),
-                ),
-              );
-            for (final row in rows) {
-              final panel = controller.panel(row.id);
-              slivers.add(
-                SliverToBoxAdapter(
-                  child: Material(
-                    color: colors.surface,
-                    child: InkWell(
-                      key: ValueKey('incident-${row.id}'),
-                      onTap: () => panel == null
-                          ? unawaited(controller.open(row.id))
-                          : controller.collapse(row.id),
-                      child: Container(
-                        constraints: const BoxConstraints(minHeight: 40),
-                        decoration: BoxDecoration(
-                          border: Border(
-                            bottom: BorderSide(color: colors.line),
-                          ),
-                        ),
-                        child: Wrap(
-                          spacing: 16,
-                          runSpacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            ConsoleSeverity(
-                              severity: row.currentSeverity,
-                              chip: true,
-                            ),
-                            ConsoleSeverity(severity: row.peakSeverity),
-                            Text(
-                              row.status == 'open'
-                                  ? 'Open'
-                                  : row.status == 'resolved'
-                                  ? 'Resolved'
-                                  : 'Closed by hand',
-                            ),
-                            Text(row.id),
-                            Text(row.ruleId),
-                            Text(row.owner ?? 'Not acknowledged'),
-                            Text('${row.firing} of ${row.members} firing'),
-                            ConsoleTime(
-                              value: row.openedAt,
-                              now: controller.clock(),
-                            ),
-                            ConsoleTime(
-                              value: row.lastChange,
-                              now: controller.clock(),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              );
-              if (panel != null) {
-                final loaded = panel.rows.toList(growable: false);
-                slivers.add(SliverToBoxAdapter(child: _PanelFacts(row: row)));
-                if (panel.loading && loaded.isEmpty) {
-                  slivers.add(
-                    SliverToBoxAdapter(
-                      child: Semantics(
-                        liveRegion: true,
-                        child: const Text('Loading alerts'),
-                      ),
-                    ),
-                  );
+          for (final placed in rows) {
+            final id = placed.row.id;
+            final panel = _controller.panel(id);
+            final row = IncidentRow(
+              key: placed.key,
+              width: width,
+              row: placed.row,
+              now: now,
+              open: panel != null,
+              tinted: placed.tintUntil?.isAfter(now) ?? false,
+              fresh:
+                  placed.freshUntil != null &&
+                  (placed.freshBatch == _batch ||
+                      placed.freshUntil!.isAfter(now)),
+              focus: placed.focus,
+              focusChanged: (focused) {
+                if (focused) {
+                  _navFocused = true;
+                  _lastFocus = id;
+                } else {
+                  _navFocused = _order.any((p) => p.focus.hasFocus);
+                  if (!_navFocused)
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      _idleChanged();
+                    });
                 }
-                slivers.add(
-                  SliverList.builder(
-                    itemCount: loaded.length,
-                    itemBuilder: (context, index) =>
-                        _MemberLine(member: loaded[index]),
-                  ),
-                );
-                slivers.add(
-                  SliverToBoxAdapter(
-                    child: Wrap(
-                      spacing: 12,
-                      children: [
-                        if (panel.failed) ...[
-                          Text(
-                            loaded.isEmpty
-                                ? 'The alerts in this incident did not load.'
-                                : 'The next alerts did not load. The ${consoleCount(loaded.length)} above loaded earlier and may have changed since.',
-                          ),
-                          TextButton(
-                            onPressed: () => controller.retryMembers(row.id),
-                            child: const Text('Try again'),
-                          ),
-                        ] else if (panel.hasMore)
-                          TextButton(
-                            onPressed: panel.loading
-                                ? null
-                                : () => controller.loadMore(row.id),
-                            child: const Text('Show 200 more'),
-                          ),
-                        TextButton(
-                          onPressed: () => controller.collapse(row.id),
-                          child: const Text('Collapse incident'),
-                        ),
-                      ],
+              },
+              onKey: (event) => _key(placed, event),
+              onToggle: () {
+                if (!_selected) unawaited(_toggle(id));
+              },
+            );
+            slivers.add(
+              SliverMainAxisGroup(
+                key: placed.group,
+                slivers: [
+                  if (width >= 700)
+                    SliverPersistentHeader(
+                      pinned: true,
+                      delegate: IncidentPinnedRow(
+                        row,
+                        incidentRowHeight(context, width),
+                      ),
+                    )
+                  else
+                    SliverToBoxAdapter(child: row),
+                  if (panel != null)
+                    IncidentDetails(
+                      row: placed.row,
+                      panel: panel,
+                      width: width,
+                      controller: _controller,
+                      onLink: _openLink,
+                      onCollapse: () => _toggle(id),
+                      onSpeech: (text) => setState(() => _speak(text)),
                     ),
-                  ),
-                );
-              }
-            }
+                ],
+              ),
+            );
           }
-        }
-        return Material(
-          color: colors.surface,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              ConsoleStatusLine(
-                width: width,
-                live: status != null,
-                child: Text(
-                  status ??
-                      (window == null
-                          ? 'Loading incidents'
-                          : 'Last update ${consoleClock(controller.lastRead!)}'),
-                ),
+          if (!open && partial) {
+            final text = omittedOpen == 0
+                ? '${consoleCount(omittedEnded)} older resolved and closed incidents are not shown.'
+                : '${consoleCount(omittedOpen)} open and ${consoleCount(omittedEnded)} resolved and closed incidents are not shown.';
+            slivers.add(SliverToBoxAdapter(child: _line(width, text)));
+          }
+          if (open ? _hiddenOpen : _hiddenResolved)
+            slivers.add(
+              _hiddenLine(
+                open ? snapshot.hiddenOpen : snapshot.hiddenResolved,
+                open,
+                width,
               ),
-              Expanded(
-                child: SelectionArea(
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: consoleMargin(width),
+            );
+        }
+      }
+      final textStyle = TextStyle(color: colors.muted);
+      final summary = snapshot == null
+          ? (firstError ? '' : 'Loading incidents')
+          : total == 0
+          ? 'No incidents'
+          : partial
+          ? '${consoleCount(shown)} of ${consoleCount(total)} incidents shown. ${omittedOpen == 0 ? 'All open ones are included.' : '${consoleCount(omittedOpen)} open ones are missing.'}'
+          : '${consoleCount(snapshot.openTotal)} open, ${consoleCount(snapshot.endedTotal)} resolved or closed';
+      final hasRows = _order.isNotEmpty;
+      return Material(
+        color: colors.surface,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ConsoleStatusLine(
+              width: width,
+              child: Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                children: [
+                  if (summary.isNotEmpty) Text(summary, style: textStyle),
+                  if (status != null)
+                    Text(status)
+                  else if (_controller.lastRead case final at?)
+                    if (total > 0)
+                      Text('Last update ${consoleClock(at)}', style: textStyle),
+                  if (_waiting) ...[
+                    Text(_waitingText()),
+                    TextButton(
+                      onPressed: () => setState(() => _apply(explicit: true)),
+                      child: const Text('Show changes'),
                     ),
-                    child: CustomScrollView(slivers: slivers),
+                  ],
+                ],
+              ),
+            ),
+            if (_spoken case final speech?)
+              Semantics(
+                container: true,
+                liveRegion: true,
+                label: speech,
+                child: const SizedBox(width: 1, height: 1),
+              ),
+            if (hasRows && width >= 700) IncidentHeaders(width: width),
+            Expanded(
+              child: SelectionArea(
+                focusNode: _selectionFocus,
+                onSelectionChanged: (content) {
+                  final before = _selected;
+                  _selected = content?.plainText.isNotEmpty ?? false;
+                  if (before && !_selected) _idleChanged();
+                },
+                child: Listener(
+                  onPointerHover: _pointer,
+                  onPointerMove: _pointer,
+                  onPointerDown: _pointer,
+                  child: Focus(
+                    focusNode: _listFocus,
+                    canRequestFocus: hasRows,
+                    onFocusChange: (focused) {
+                      if (focused &&
+                          _listFocus.hasPrimaryFocus &&
+                          _lastFocus != null)
+                        _focus(_lastFocus!);
+                    },
+                    onKeyEvent: (_, event) {
+                      if (event is KeyDownEvent &&
+                          event.logicalKey == LogicalKeyboardKey.escape &&
+                          _lastFocus != null &&
+                          _controller.panel(_lastFocus!) != null) {
+                        unawaited(_toggle(_lastFocus!));
+                        return KeyEventResult.handled;
+                      }
+                      return KeyEventResult.ignored;
+                    },
+                    child: CustomScrollView(
+                      key: _view,
+                      controller: _scroll,
+                      slivers: slivers,
+                    ),
                   ),
                 ),
               ),
-            ],
-          ),
-        );
-      },
-    ),
-  );
-}
-
-final class _PanelFacts extends StatelessWidget {
-  const _PanelFacts({required this.row});
-  final ConsoleIncidentView row;
-  @override
-  Widget build(BuildContext context) => ColoredBox(
-    color: ConsoleColors.of(context).panel,
-    child: Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Rule ${row.ruleId} put these alerts together because they share ${row.parts.map((p) => '${p.selector} = ${p.value ?? ''}').join(' and ')}.',
-          ),
-          Text('Acknowledged by ${row.owner ?? 'Not acknowledged'}'),
-          Text('Opened ${consoleExactTime(row.openedAt)}'),
-          if (row.lastChange case final at?)
-            Text('Last change ${consoleExactTime(at)}'),
-          Semantics(
-            headingLevel: 3,
-            child: Text(
-              '${consoleCount(row.members)} alerts, ${consoleCount(row.firing)} firing',
             ),
-          ),
-        ],
-      ),
-    ),
-  );
-}
-
-final class _MemberLine extends StatelessWidget {
-  const _MemberLine({required this.member});
-  final ConsoleIncidentMember member;
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-    child: Wrap(
-      spacing: 12,
-      runSpacing: 4,
-      children: [
-        Text(
-          member.active
-              ? 'Firing'
-              : member.departure == 'cleared'
-              ? 'Cleared'
-              : member.departure == null
-              ? 'Left'
-              : 'Moved',
+          ],
         ),
-        ConsoleSeverity(severity: member.severity),
-        Text(member.summary ?? 'Details of this alert have expired'),
-        Text(member.source ?? 'Unknown'),
-        Text(consoleClock(member.firstJoined)),
-        if (member.leftAt case final left?) Text(consoleClock(left)),
-      ],
-    ),
+      );
+    },
   );
-}
 
-final class _Skeleton extends StatelessWidget {
-  const _Skeleton();
-  @override
-  Widget build(BuildContext context) => ExcludeSemantics(
-    child: Container(
-      height: 40,
-      margin: const EdgeInsets.only(bottom: 1),
-      color: ConsoleColors.of(context).panel,
+  Widget _line(double width, String text, {bool heading = false}) =>
+      IncidentLine(width: width, text: text, heading: heading);
+
+  Widget _hiddenLine(int count, bool open, double width) => SliverToBoxAdapter(
+    child: _line(
+      width,
+      hiddenGroups(count, open: open, hasRows: _hasRows(open)),
     ),
   );
+
+  @override
+  void dispose() {
+    _controller.removeListener(_changed);
+    _scroll.dispose();
+    _selectionFocus.dispose();
+    _listFocus.dispose();
+    _clear();
+    super.dispose();
+  }
 }

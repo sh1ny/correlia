@@ -29,6 +29,11 @@ final class IncidentPanel {
   /// Members in the order the reader first saw them.
   Iterable<ConsoleIncidentMember> get rows => _shown.values;
 
+  /// A stable, directly indexed view for lazy member row layout.
+  List<ConsoleIncidentMember> get renderedRows =>
+      _rendered ??= _shown.values.toList(growable: false);
+  List<ConsoleIncidentMember>? _rendered;
+
   /// The current relationships, separate from the member order.
   List<ConsoleIncidentRelation> get related => _related;
 
@@ -131,6 +136,13 @@ final class IncidentFeedController extends ChangeNotifier {
 
   /// The panel kept for [id], or `null` when it is collapsed.
   IncidentPanel? panel(String id) => _panels[id];
+
+  /// Whether any panel is open, including a frozen panel.
+  bool get hasOpenPanels => _panels.isNotEmpty;
+
+  /// Runs one UI deadline using the console's injected timer.
+  Timer schedule(Duration delay, VoidCallback callback) =>
+      _timer(delay, callback);
 
   /// The current canonical window row for [id].
   ConsoleIncidentView? currentRow(String id) => _current[id];
@@ -444,6 +456,11 @@ final class IncidentFeedController extends ChangeNotifier {
   }) {
     if (!_hasPanel(panel) || panel._loading) return Future.value();
     final job = _DetailJob(panel, mode)..rebase = rebase;
+    if (_offline) {
+      panel._failed = job;
+      notifyListeners();
+      return Future.value();
+    }
     panel._loading = true;
     panel._failed = null;
     _details.add(job);
@@ -478,6 +495,7 @@ final class IncidentFeedController extends ChangeNotifier {
         for (final member in page.rows) {
           panel._shown[member.alertId] = member;
         }
+        panel._rendered = null;
         panel._lastRead = clock();
       }
     } catch (error) {
@@ -549,6 +567,7 @@ final class IncidentFeedController extends ChangeNotifier {
     }
     if (!active()) return;
     panel._shown.addAll(appended);
+    panel._rendered = null;
     cohort.cursor = cursor;
     cohort.tail
       ..clear()
@@ -578,6 +597,7 @@ final class IncidentFeedController extends ChangeNotifier {
           panel._shown[row.alertId] = row;
       }
       if (update.related case final related?) panel._related = related;
+      if (update.rows.isNotEmpty) panel._rendered = null;
       panel._lastRead = clock();
       if (offset + ids.length < panel._shown.length) {
         panel._refreshOffset = offset + ids.length;

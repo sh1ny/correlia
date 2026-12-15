@@ -1,0 +1,1104 @@
+import 'dart:async';
+
+import 'package:correlia_client/correlia_client.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/semantics.dart' show SemanticsRole;
+import 'package:url_launcher/link.dart';
+
+import 'console_foundation.dart';
+import 'incident_feed_controller.dart';
+import 'incident_words.dart';
+
+/// The minimum row extent in the selected responsive layout.
+double incidentRowHeight(BuildContext context, double width) =>
+    (width >= 1240
+        ? 40
+        : width >= 700
+        ? 56
+        : 128) *
+    (MediaQuery.textScalerOf(context).scale(15) / 15);
+
+/// A noninteractive section title, placeholder or hidden-group count.
+final class IncidentLine extends StatelessWidget {
+  const IncidentLine({
+    super.key,
+    required this.width,
+    required this.text,
+    this.heading = false,
+  });
+  final double width;
+  final String text;
+  final bool heading;
+  @override
+  Widget build(BuildContext context) {
+    final colors = ConsoleColors.of(context);
+    return Container(
+      constraints: BoxConstraints(minHeight: heading ? 32 : 40),
+      padding: EdgeInsets.symmetric(
+        horizontal: consoleMargin(width),
+        vertical: 6,
+      ),
+      decoration: BoxDecoration(
+        color: heading ? colors.panel : null,
+        border: Border(bottom: BorderSide(color: colors.line)),
+      ),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Semantics(
+          headingLevel: heading ? 2 : null,
+          child: Text(
+            text,
+            style: TextStyle(
+              color: heading ? colors.ink : colors.muted,
+              fontWeight: heading ? FontWeight.w700 : null,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The short explanation shown in an empty or unavailable incident list.
+final class IncidentEmpty extends StatelessWidget {
+  const IncidentEmpty({
+    super.key,
+    required this.title,
+    required this.subtitle,
+    this.onRetry,
+  });
+  final String title, subtitle;
+  final VoidCallback? onRetry;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(24, 32, 24, 24),
+    child: Align(
+      alignment: Alignment.topLeft,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 620),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Semantics(
+              headingLevel: 1,
+              child: Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 22,
+                  height: 28 / 22,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              subtitle,
+              style: const TextStyle(fontSize: 16, height: 24 / 16),
+            ),
+            if (onRetry != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: TextButton(
+                  onPressed: onRetry,
+                  child: const Text('Try now'),
+                ),
+              ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// A loading line without a semantics node or focus target.
+final class ConsoleSkeleton extends StatelessWidget {
+  const ConsoleSkeleton({super.key, required this.height});
+  final double height;
+  @override
+  Widget build(BuildContext context) {
+    final colors = ConsoleColors.of(context);
+    return ExcludeSemantics(
+      child: Container(
+        height: height,
+        padding: const EdgeInsets.symmetric(horizontal: 24),
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: colors.line)),
+        ),
+        child: Row(
+          children: [
+            for (final flex in [1, 3, 2, 1])
+              Expanded(
+                flex: flex,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Container(
+                    height: 10,
+                    width: 32.0 * flex,
+                    decoration: BoxDecoration(
+                      color: Color(colors.dark ? 0xff22373c : 0xffdce6e7),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The incident columns stay visible above the shared scroll surface.
+final class IncidentHeaders extends StatelessWidget {
+  const IncidentHeaders({super.key, required this.width});
+  final double width;
+  @override
+  Widget build(BuildContext context) {
+    final colors = ConsoleColors.of(context);
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: consoleMargin(width)),
+      constraints: const BoxConstraints(minHeight: 32),
+      decoration: BoxDecoration(
+        color: colors.panel,
+        border: Border(bottom: BorderSide(color: colors.lineStrong)),
+      ),
+      child: DefaultTextStyle(
+        style: TextStyle(fontSize: 13, height: 16 / 13, color: colors.muted),
+        child: _IncidentCells(
+          width: width,
+          headings: true,
+          cells: [
+            const SizedBox.shrink(),
+            const Text('Severity now'),
+            const Text('Peak'),
+            const Text('Status'),
+            const Text('No.'),
+            const Text('Rule and what the alerts share'),
+            const Text('Acknowledged by'),
+            const Text('Alerts'),
+            const Text('Opened'),
+            const Text('Last change'),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+final class _IncidentCells extends StatelessWidget {
+  const _IncidentCells({
+    required this.width,
+    required this.cells,
+    this.headings = false,
+  });
+  final double width;
+  final List<Widget> cells;
+  final bool headings;
+  @override
+  Widget build(BuildContext context) {
+    Widget stack(int first, int second) => Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [cells[first], cells[second]],
+    );
+    Widget inline(int first, int second) => Wrap(
+      spacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [cells[first], cells[second]],
+    );
+    if (width < 700) {
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(padding: const EdgeInsets.only(top: 3), child: cells[0]),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                inline(1, 2),
+                inline(3, 4),
+                cells[5],
+                inline(7, 6),
+                inline(8, 9),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
+    return Row(
+      children: [
+        SizedBox(width: 27, child: cells[0]),
+        SizedBox(
+          width: width < 1240 ? 102 : 110,
+          child: width < 1240
+              ? (headings ? const Text('Severity now / peak') : stack(1, 2))
+              : cells[1],
+        ),
+        if (width >= 1240) SizedBox(width: 96, child: cells[2]),
+        SizedBox(
+          width: width <= 1000 ? 107 : 138,
+          child: width <= 1000
+              ? (headings ? const Text('Status / No.') : stack(3, 4))
+              : cells[3],
+        ),
+        if (width > 1000) SizedBox(width: 64, child: cells[4]),
+        Expanded(child: cells[5]),
+        const SizedBox(width: 8),
+        if (width > 1000)
+          SizedBox(width: width >= 1240 ? 152 : 142, child: cells[6]),
+        SizedBox(
+          width: width <= 1000 ? 142 : 126,
+          child: width <= 1000
+              ? (headings
+                    ? const Text('Alerts / Acknowledged by')
+                    : stack(7, 6))
+              : cells[7],
+        ),
+        SizedBox(
+          width: 113,
+          child: width < 1240
+              ? (headings ? const Text('Opened / Last change') : stack(8, 9))
+              : cells[8],
+        ),
+        if (width >= 1240) SizedBox(width: 134, child: cells[9]),
+      ],
+    );
+  }
+}
+
+/// An incident's accessible toggle and folded summary columns.
+final class IncidentRow extends StatelessWidget {
+  const IncidentRow({
+    super.key,
+    required this.width,
+    required this.row,
+    required this.now,
+    required this.open,
+    required this.focus,
+    required this.focusChanged,
+    required this.onKey,
+    required this.onToggle,
+    this.tinted = false,
+    this.fresh = false,
+  });
+  final double width;
+  final ConsoleIncidentView row;
+  final DateTime now;
+  final bool open, tinted, fresh;
+  final FocusNode focus;
+  final ValueChanged<bool> focusChanged;
+  final KeyEventResult Function(KeyEvent) onKey;
+  final VoidCallback onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = ConsoleColors.of(context);
+    final lifecycle = incidentStatus(row);
+    final owner = row.owner;
+    final acknowledged = owner ?? 'Not acknowledged';
+    final values = grouping(row, expanded: false);
+    final count =
+        '${consoleCount(row.firing)} of ${consoleCount(row.members)} firing';
+    final severity = row.currentSeverity == null
+        ? 'No alert is firing.'
+        : 'Severity ${row.currentSeverity}${row.currentSeverity == row.peakSeverity ? '' : ', peak ${row.peakSeverity}'}.';
+    final a11y =
+        'Incident ${row.id}, $lifecycle. $severity $count. Rule ${row.ruleId}${values.isEmpty ? '' : ', $values'}. ${owner == null ? acknowledged : 'Acknowledged by $owner'}. Opened ${consoleShortTime(row.openedAt, now)}${row.lastChange == null ? '' : ', last change ${consoleShortTime(row.lastChange!, now)}'}.';
+    final arrow = ExcludeSemantics(
+      child: AnimatedRotation(
+        turns: open ? 0.25 : 0,
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 160),
+        child: const Icon(Icons.chevron_right, size: 19),
+      ),
+    );
+    final rule = Text(
+      row.ruleId,
+      maxLines: width < 700 ? 2 : 1,
+      overflow: TextOverflow.ellipsis,
+      style: const TextStyle(fontWeight: FontWeight.w600),
+    );
+    final detail = Text(
+      values,
+      maxLines: width < 700
+          ? 2
+          : width <= 1000
+          ? 2
+          : 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(color: colors.muted),
+    );
+    final heading = width >= 1240
+        ? Row(
+            children: [
+              Flexible(flex: 62, child: rule),
+              if (values.isNotEmpty) ...[
+                const SizedBox(width: 8),
+                Flexible(flex: 38, child: detail),
+              ],
+            ],
+          )
+        : Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [rule, if (values.isNotEmpty) detail],
+          );
+    return Focus(
+      focusNode: focus,
+      onFocusChange: focusChanged,
+      onKeyEvent: (_, event) => onKey(event),
+      includeSemantics: false,
+      child: Builder(
+        builder: (context) => Semantics(
+          key: ValueKey('incident-${row.id}'),
+          label: a11y,
+          button: true,
+          expanded: open,
+          focusable: true,
+          focused: Focus.of(context).hasFocus,
+          container: true,
+          excludeSemantics: true,
+          onTap: onToggle,
+          child: MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onToggle,
+              child: Container(
+                constraints: BoxConstraints(
+                  minHeight: incidentRowHeight(context, width),
+                ),
+                decoration: BoxDecoration(
+                  color: open || tinted ? colors.held : colors.surface,
+                  border: Border(
+                    bottom: BorderSide(color: colors.line),
+                  ),
+                ),
+                foregroundDecoration: focus.hasFocus
+                    ? BoxDecoration(
+                        border: Border.all(width: 2, color: colors.link),
+                      )
+                    : null,
+                alignment: Alignment.centerLeft,
+                padding: EdgeInsets.symmetric(
+                  horizontal: consoleMargin(width),
+                  vertical: width < 700 ? 8 : 4,
+                ),
+                child: _IncidentCells(
+                  width: width,
+                  cells: [
+                    arrow,
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      widthFactor: 1,
+                      child: ConsoleSeverity(
+                        severity: row.currentSeverity,
+                        chip: true,
+                      ),
+                    ),
+                    if (width < 700)
+                      Text(
+                        row.peakSeverity == row.currentSeverity
+                            ? ''
+                            : 'peak ${row.peakSeverity ?? 'none'}',
+                        style: TextStyle(color: colors.muted),
+                      )
+                    else
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: ConsoleSeverity(
+                          severity: row.peakSeverity,
+                          emphasize: row.peakSeverity != row.currentSeverity,
+                          peak: true,
+                        ),
+                      ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(_statusIcon(row), size: 13, color: colors.muted),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            lifecycle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                    Text(row.id, style: TextStyle(color: colors.muted)),
+                    heading,
+                    Text(
+                      acknowledged,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: owner == null && row.status != 'open'
+                            ? colors.muted
+                            : colors.ink,
+                        fontWeight: owner == null && row.status == 'open'
+                            ? FontWeight.w700
+                            : null,
+                      ),
+                    ),
+                    Text(count, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    ConsoleTime(
+                      value: row.openedAt,
+                      now: now,
+                      focusable: false,
+                    ),
+                    if (!fresh)
+                      ConsoleTime(
+                        value: row.lastChange,
+                        now: now,
+                        focusable: false,
+                      )
+                    else
+                      Wrap(
+                        spacing: 4,
+                        children: [
+                          ConsoleTime(
+                            value: row.lastChange,
+                            now: now,
+                            focusable: false,
+                          ),
+                          Text(
+                            'New',
+                            style: TextStyle(
+                              color: colors.link,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  static IconData _statusIcon(ConsoleIncidentView row) => switch (row) {
+    ConsoleIncidentView(mergedInto: final String _) => Icons.merge,
+    ConsoleIncidentView(status: 'closed') =>
+      Icons.indeterminate_check_box_outlined,
+    ConsoleIncidentView(status: 'resolved') => Icons.check_circle_outline,
+    ConsoleIncidentView(splitFrom: final String _) => Icons.call_split,
+    ConsoleIncidentView(wasReopened: true) => Icons.history,
+    _ => Icons.circle_outlined,
+  };
+}
+
+/// The expanded incident's row sticks only while its details are scrolling.
+final class IncidentPinnedRow extends SliverPersistentHeaderDelegate {
+  IncidentPinnedRow(this.row, this.extent);
+  final IncidentRow row;
+  final double extent;
+  @override
+  double get minExtent => extent;
+  @override
+  double get maxExtent => extent;
+  @override
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) => row;
+  @override
+  bool shouldRebuild(IncidentPinnedRow oldDelegate) =>
+      oldDelegate.row != row || oldDelegate.extent != extent;
+}
+
+/// One incident's facts and member history in the surrounding scroll view.
+final class IncidentDetails extends StatefulWidget {
+  const IncidentDetails({
+    super.key,
+    required this.row,
+    required this.panel,
+    required this.width,
+    required this.controller,
+    required this.onLink,
+    required this.onCollapse,
+    required this.onSpeech,
+  });
+  final ConsoleIncidentView row;
+  final IncidentPanel panel;
+  final double width;
+  final IncidentFeedController controller;
+  final ValueChanged<String> onLink;
+  final VoidCallback onCollapse;
+  final ValueChanged<String> onSpeech;
+  @override
+  State<IncidentDetails> createState() => _IncidentDetailsState();
+}
+
+final class _IncidentDetailsState extends State<IncidentDetails> {
+  final _count = FocusNode(skipTraversal: true);
+  final _member = FocusNode(skipTraversal: true);
+  final _firstNew = GlobalKey();
+  String? _focusAlert;
+  bool _pageInFlight = false;
+
+  @override
+  void dispose() {
+    _count.dispose();
+    _member.dispose();
+    super.dispose();
+  }
+
+  Future<void> _page(
+    Future<void> Function(String) action, {
+    bool arrivals = false,
+    bool retry = false,
+  }) async {
+    if (_pageInFlight) return;
+    _pageInFlight = true;
+    final size = widget.panel.renderedRows.length;
+    await action(widget.row.id);
+    if (!mounted) return;
+    _pageInFlight = false;
+    final panel = widget.panel;
+    if (panel.failed || panel.frozenAt != null) return;
+    final rows = panel.renderedRows;
+    if (arrivals) {
+      _count.requestFocus();
+    } else if (!retry && rows.length > size) {
+      setState(() => _focusAlert = rows[size].alertId);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final context = _firstNew.currentContext;
+        if (context != null) {
+          _member.requestFocus();
+          unawaited(Scrollable.ensureVisible(context));
+        }
+      });
+    }
+    if (rows.length != size)
+      widget.onSpeech(
+        '${consoleCount(rows.length)} of ${consoleCount(widget.row.members)} alerts shown.',
+      );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final row = widget.row;
+    final panel = widget.panel;
+    final width = widget.width;
+    final colors = ConsoleColors.of(context);
+    final now = widget.controller.clock();
+    final rows = panel.renderedRows;
+    final frozen = panel.frozenAt;
+    final related = panel.related;
+    final arrivals = panel.arrivals(row.members);
+    final margin = EdgeInsets.fromLTRB(
+      consoleMargin(width) + (width < 700 ? 16 : 27),
+      0,
+      consoleMargin(width),
+      0,
+    );
+    final bodyFacts = <Widget>[
+      if (frozen != null)
+        _notice(
+          'This incident is no longer among the 500 listed. Its details stay as they were at ${consoleClock(frozen)} until you collapse it.',
+        ),
+      if (ruleNotice(row) case final notice?) _notice(notice),
+      Text.rich(
+        TextSpan(
+          children: [
+            const TextSpan(text: 'Rule '),
+            TextSpan(
+              text: row.ruleId,
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+            TextSpan(
+              text: row.members == 1
+                  ? ' grouped this alert by '
+                  : ' put these alerts together because they share ',
+            ),
+            TextSpan(text: '${grouping(row, expanded: true)}.'),
+          ],
+        ),
+      ),
+      const SizedBox(height: 8),
+      _fact('Status', Text(incidentExplanation(row, related, now))),
+      _fact('Severity', Text(severityExplanation(row))),
+      if (related.isNotEmpty)
+        _fact(
+          'Related',
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final relation in related) _related(relation, now),
+            ],
+          ),
+        ),
+      _fact(
+        'Acknowledged by',
+        Text(
+          row.owner == null
+              ? (row.status == 'open' ? 'Nobody yet' : 'Nobody')
+              : '${row.owner}${row.acknowledgedAt == null ? '' : ' at ${consoleClock(row.acknowledgedAt!)}'}',
+        ),
+      ),
+      _fact('Opened', Text(consoleExactTime(row.openedAt))),
+      if (row.lastChange case final at?)
+        _fact('Last change', Text(consoleExactTime(at))),
+    ];
+    return SliverSemantics(
+      label: 'Incident ${row.id} details',
+      container: true,
+      explicitChildNodes: true,
+      sliver: SliverMainAxisGroup(
+        slivers: [
+          SliverToBoxAdapter(
+            child: ColoredBox(
+              color: colors.panel,
+              child: Padding(
+                padding: margin.add(const EdgeInsets.symmetric(vertical: 12)),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    ...bodyFacts,
+                    const SizedBox(height: 8),
+                    Focus(
+                      focusNode: _count,
+                      child: Semantics(
+                        headingLevel: 3,
+                        child: Text(
+                          incidentAlerts(row.members, row.firing),
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ),
+                    if (frozen == null && arrivals > 0 && rows.isNotEmpty)
+                      Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 8,
+                        children: [
+                          Text(
+                            '${consoleCount(arrivals)} ${arrivals == 1 ? 'alert' : 'alerts'} joined.',
+                          ),
+                          TextButton(
+                            onPressed: panel.loading
+                                ? null
+                                : () => _page(
+                                    widget.controller.showArrivals,
+                                    arrivals: true,
+                                  ),
+                            child: const Text('Show them'),
+                          ),
+                        ],
+                      ),
+                    if (panel.loading && rows.isEmpty)
+                      Semantics(
+                        liveRegion: true,
+                        child: const Text('Loading alerts'),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          if (panel.loading && rows.isEmpty)
+            SliverToBoxAdapter(
+              child: ColoredBox(
+                color: colors.panel,
+                child: Padding(
+                  padding: margin,
+                  child: Column(
+                    children: List.generate(
+                      row.members.clamp(0, 50),
+                      (_) => const ConsoleSkeleton(
+                        height: 34,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          if (!panel.loading || rows.isNotEmpty)
+            SliverSemantics(
+              label: 'Alerts in incident ${row.id}',
+              container: true,
+              role: SemanticsRole.table,
+              explicitChildNodes: true,
+              sliver: SliverMainAxisGroup(
+                slivers: [
+                  if (width >= 700)
+                    SliverToBoxAdapter(
+                      child: ColoredBox(
+                        color: colors.panel,
+                        child: Padding(
+                          padding: margin,
+                          child: _MemberCells(
+                            width: width,
+                            heading: true,
+                            cells: const [
+                              Text('State'),
+                              Text('Severity'),
+                              Text('Alert'),
+                              Text('Source'),
+                              Text('Joined'),
+                              Text('Left'),
+                              SizedBox.shrink(),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  SliverList.builder(
+                    itemCount: rows.length,
+                    addSemanticIndexes: false,
+                    itemBuilder: (context, index) {
+                      final member = rows[index];
+                      final item = _MemberRow(
+                        key: ValueKey(member.alertId),
+                        member: member,
+                        width: width,
+                        controller: widget.controller,
+                        onLink: widget.onLink,
+                        margin: margin,
+                      );
+                      if (member.alertId != _focusAlert) return item;
+                      return Focus(
+                        key: _firstNew,
+                        focusNode: _member,
+                        includeSemantics: false,
+                        child: item,
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ),
+          SliverToBoxAdapter(
+            child: ColoredBox(
+              color: colors.panel,
+              child: Padding(
+                padding: margin.add(const EdgeInsets.symmetric(vertical: 6)),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (panel.failed && frozen == null) ...[
+                      Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          rows.isEmpty
+                              ? 'The alerts in this incident did not load.'
+                              : 'The next alerts did not load. The ${consoleCount(rows.length)} above loaded earlier and may have changed since.',
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () =>
+                            _page(widget.controller.retryMembers, retry: true),
+                        child: const Text('Try again'),
+                      ),
+                    ] else if (frozen == null && panel.hasMore) ...[
+                      TextButton(
+                        onPressed: panel.loading
+                            ? null
+                            : () => _page(widget.controller.loadMore),
+                        child: const Text('Show 200 more'),
+                      ),
+                      Text(
+                        '${consoleCount(rows.length)} of ${consoleCount(row.members)} shown, most severe first',
+                        style: TextStyle(color: colors.muted),
+                      ),
+                    ],
+                    TextButton(
+                      onPressed: widget.onCollapse,
+                      child: const Text('Collapse incident'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _notice(String text) => Padding(
+    padding: const EdgeInsets.only(bottom: 8),
+    child: Text(text, style: TextStyle(color: ConsoleColors.of(context).muted)),
+  );
+
+  Widget _fact(String label, Widget value) => widget.width < 700
+      ? Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
+              value,
+            ],
+          ),
+        )
+      : Padding(
+          padding: const EdgeInsets.only(bottom: 4),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: 144,
+                child: Text(
+                  label,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
+              Expanded(child: value),
+            ],
+          ),
+        );
+
+  Widget _related(ConsoleIncidentRelation relation, DateTime now) {
+    final id = relation.incidentId;
+    final at = consoleShortTime(relation.occurredAt, now);
+    final (before, after) = switch ((relation.kind, relation.outgoing)) {
+      ('merge', true) => ('Merged into ', ' at $at.'),
+      ('merge', false) => ('', ' was merged into this one at $at.'),
+      ('split', true) => ('', ' was split off from this one at $at.'),
+      ('split', false) => ('Split off from ', ' at $at.'),
+      ('cap', false) => ('Follows ', ', which reached its age limit.'),
+      ('closed', false) => ('Follows ', ', which was closed.'),
+      ('resolved', false) => ('Follows ', ', which had resolved.'),
+      ('cap', true) => (
+        'Followed by ',
+        ' at ${consoleShortTime(relation.openedAt, now)}.',
+      ),
+      ('closed' || 'resolved', true) => ('Followed by ', ' at $at.'),
+      _ => ('Linked by hand at $at to ', '.'),
+    };
+    if (!relation.crossed)
+      return Text(
+        '${before}incident $id, which is below its rule\'s threshold and not listed.',
+      );
+    if (widget.controller.currentRow(id) == null)
+      return Text('${before}incident $id (not in this list)$after');
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        if (before.isNotEmpty) Text(before),
+        _IncidentLink(
+          id: id,
+          label: 'Open incident $id',
+          caption: 'incident $id',
+          onLink: widget.onLink,
+        ),
+        Text(after),
+      ],
+    );
+  }
+}
+
+final class _IncidentLink extends StatelessWidget {
+  const _IncidentLink({
+    required this.id,
+    required this.label,
+    required this.caption,
+    required this.onLink,
+  });
+  final String id, label, caption;
+  final ValueChanged<String> onLink;
+  @override
+  Widget build(BuildContext context) => TextButton(
+    onPressed: () => onLink(id),
+    style: TextButton.styleFrom(
+      padding: const EdgeInsets.symmetric(horizontal: 2),
+      minimumSize: Size(0, MediaQuery.sizeOf(context).width < 700 ? 44 : 24),
+    ),
+    child: Semantics(
+      label: label,
+      excludeSemantics: true,
+      child: Text(
+        caption,
+        style: const TextStyle(decoration: TextDecoration.underline),
+      ),
+    ),
+  );
+}
+
+final class _MemberCells extends StatelessWidget {
+  const _MemberCells({
+    required this.width,
+    required List<Widget> cells,
+    this.heading = false,
+  }) : _cells = cells;
+  final double width;
+  final List<Widget> _cells;
+  final bool heading;
+  @override
+  Widget build(BuildContext context) {
+    final cells = [
+      for (final entry in _cells)
+        Semantics(
+          container: true,
+          explicitChildNodes: true,
+          role: heading ? SemanticsRole.columnHeader : SemanticsRole.cell,
+          child: entry,
+        ),
+    ];
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      role: SemanticsRole.row,
+      child: _layout(cells),
+    );
+  }
+
+  Widget _layout(List<Widget> cells) {
+    if (width < 700) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(spacing: 8, children: [cells[0], cells[1]]),
+          cells[2],
+          cells[3],
+          cells[4],
+          cells[5],
+          cells[6],
+        ],
+      );
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(width: 78, child: cells[0]),
+        SizedBox(width: 80, child: cells[1]),
+        Expanded(flex: 4, child: cells[2]),
+        const SizedBox(width: 8),
+        Expanded(flex: 2, child: cells[3]),
+        const SizedBox(width: 8),
+        SizedBox(width: width > 1000 ? 154 : 117, child: cells[4]),
+        SizedBox(width: width > 1000 ? 108 : 92, child: cells[5]),
+        Expanded(flex: 2, child: cells[6]),
+      ],
+    );
+  }
+}
+
+final class _MemberRow extends StatelessWidget {
+  const _MemberRow({
+    super.key,
+    required this.member,
+    required this.width,
+    required this.controller,
+    required this.onLink,
+    required this.margin,
+  });
+  final ConsoleIncidentMember member;
+  final double width;
+  final EdgeInsets margin;
+  final IncidentFeedController controller;
+  final ValueChanged<String> onLink;
+  @override
+  Widget build(BuildContext context) {
+    final colors = ConsoleColors.of(context);
+    final state = member.active
+        ? 'Firing'
+        : switch (member.departure) {
+            'cleared' => 'Cleared',
+            'merge' || 'split' => 'Moved',
+            _ => 'Left',
+          };
+    final join = consoleClock(member.firstJoined);
+    final joined = member.rejoined
+        ? '$join, again ${consoleClock(member.lastJoined)}'
+        : join;
+    final left = member.leftAt;
+    final destination = member.departureIncidentId;
+    final leftText = left == null
+        ? ''
+        : consoleClock(left, seconds: destination == null);
+    final opens =
+        destination != null && controller.currentRow(destination) != null;
+    final onPhone = width < 700;
+    final movedPrefix = onPhone ? 'Moved to ' : 'To ';
+    final departure = member.active
+        ? const SizedBox.shrink()
+        : destination == null
+        ? Text('${onPhone ? '$state ' : ''}$leftText')
+        : opens
+        ? Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(movedPrefix),
+              _IncidentLink(
+                id: destination,
+                label: 'Moved to incident $destination',
+                caption: destination,
+                onLink: onLink,
+              ),
+              Text(', $leftText'),
+            ],
+          )
+        : Text('$movedPrefix$destination, $leftText');
+    final uri = Uri.tryParse(member.sourceUrl ?? '');
+    final source =
+        uri == null ||
+            !uri.hasAuthority ||
+            uri.scheme != 'http' && uri.scheme != 'https'
+        ? null
+        : Link(
+            uri: uri,
+            target: LinkTarget.blank,
+            builder: (context, follow) =>
+                TextButton(onPressed: follow, child: const Text('Open source')),
+          );
+    final other = member.alsoIn;
+    return ColoredBox(
+      color: colors.panel,
+      child: Container(
+        padding: margin.add(const EdgeInsets.symmetric(vertical: 4)),
+        constraints: const BoxConstraints(minHeight: 34),
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: colors.line)),
+        ),
+        child: _MemberCells(
+          width: width,
+          cells: [
+            Text(state),
+            ConsoleSeverity(severity: member.severity),
+            Text(member.summary ?? 'Details of this alert have expired'),
+            Text(member.source ?? 'Unknown'),
+            Text(onPhone ? 'Joined $joined' : joined),
+            departure,
+            Wrap(
+              spacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (other.isNotEmpty) const Text('Also in'),
+                for (var i = 0; i < other.length; i++) ...[
+                  if (controller.currentRow(other[i]) != null)
+                    _IncidentLink(
+                      id: other[i],
+                      label: 'Also in incident ${other[i]}',
+                      caption: other[i],
+                      onLink: onLink,
+                    )
+                  else
+                    Text(other[i]),
+                  if (i + 1 < other.length) const Text(','),
+                ],
+                ?source,
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

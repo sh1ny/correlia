@@ -209,7 +209,7 @@ final class _AlertRow extends StatelessWidget {
         : const SizedBox.shrink();
     final severity = Align(
       alignment: Alignment.centerLeft,
-      child: ConsoleSeverity(severity: alert.severity, chip: true),
+      child: ConsoleSeverity(severity: alert.severity),
     );
     return Semantics(
       container: true,

@@ -33,6 +33,7 @@ final class AlertFeedController extends ChangeNotifier {
   Timer? _safety;
   Timer? _retry;
   Timer? _delay;
+  int _streamGeneration = 0;
   final ValueNotifier<bool> _access;
   final bool _ownsAccess;
   DateTime? lastRead;
@@ -118,23 +119,33 @@ final class AlertFeedController extends ChangeNotifier {
   }
 
   void _openStream() {
+    final generation = ++_streamGeneration;
+    bool current() =>
+        !_disposed && !_access.value && generation == _streamGeneration;
     _streamFailed = false;
     try {
       _subscription = _api.wakeUps().listen(
         (_) {
-          if (!_disposed) unawaited(pull());
+          if (current() && !_disconnected) unawaited(pull());
         },
         onError: (Object error, StackTrace stack) {
+          if (!current()) return;
           if (consoleDenied(error)) {
             _access.value = true;
           } else {
             _lostStream();
           }
         },
-        onDone: _lostStream,
+        onDone: () {
+          if (current()) _lostStream();
+        },
       );
-    } catch (_) {
-      _lostStream();
+    } catch (error) {
+      if (consoleDenied(error)) {
+        _access.value = true;
+      } else {
+        _lostStream();
+      }
     }
   }
 
@@ -166,6 +177,7 @@ final class AlertFeedController extends ChangeNotifier {
         _subscription = null;
         if (old != null) unawaited(old.cancel());
         _openStream();
+        if (_access.value || _phase == ConsolePhase.offline) return;
       }
       _phase = ConsolePhase.catchingUp;
       notifyListeners();
@@ -192,6 +204,7 @@ final class AlertFeedController extends ChangeNotifier {
     if (_disposed) return;
     if (_access.value) {
       _generation++;
+      _streamGeneration++;
       _alerts.clear();
       _tombstones.clear();
       _cursor = null;
@@ -233,9 +246,10 @@ final class AlertFeedController extends ChangeNotifier {
   Future<void> _drain() async {
     while (_pullAgain && !_disposed && !_access.value) {
       _pullAgain = false;
+      final generation = _generation;
+      final snapshotNeeded = _snapshotRequired;
       try {
-        if (_snapshotRequired) {
-          final generation = ++_generation;
+        if (snapshotNeeded) {
           final snapshot = await _api.snapshot();
           if (_disposed || generation != _generation) return;
           _alerts.clear();
@@ -248,7 +262,6 @@ final class AlertFeedController extends ChangeNotifier {
           _snapshotRequired = false;
           _heldSince = null;
         } else {
-          final generation = _generation;
           final response = await _api.feed(_cursor!, 200);
           if (_disposed || generation != _generation) return;
           var changed = false;
@@ -273,13 +286,13 @@ final class AlertFeedController extends ChangeNotifier {
         lastRead = clock();
         _armDelay();
         notifyListeners();
-      } on InvalidCursorException {
-        _snapshotRequired = true;
-        _pullAgain = true;
       } catch (error) {
+        if (_disposed || _access.value || generation != _generation) return;
         _pullAgain = false;
-        if (_disposed || _access.value) return;
-        if (consoleDenied(error)) {
+        if (error is InvalidCursorException && !snapshotNeeded) {
+          _snapshotRequired = true;
+          _pullAgain = true;
+        } else if (consoleDenied(error)) {
           _access.value = true;
         } else if (consoleOffline(error)) {
           _markDisconnected();

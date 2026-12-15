@@ -210,14 +210,28 @@ final class ConsoleStatusLine extends StatelessWidget {
 
 /// A short timestamp with the exact local time on hover or focus.
 final class ConsoleTime extends StatelessWidget {
-  const ConsoleTime({super.key, required this.value, required this.now});
+  const ConsoleTime({
+    super.key,
+    required this.value,
+    required this.now,
+    this.focusable = true,
+  });
   final DateTime? value;
   final DateTime now;
+  final bool focusable;
   @override
   Widget build(BuildContext context) => switch (value) {
-    final at? => Tooltip(
-      message: consoleExactTime(at),
-      child: Text(consoleShortTime(at, now)),
+    final at? => Focus(
+      canRequestFocus: focusable,
+      skipTraversal: !focusable,
+      child: Tooltip(
+        message: consoleExactTime(at),
+        child: Text(
+          consoleShortTime(at, now),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ),
     ),
     _ => const Text(''),
   };
@@ -230,10 +244,12 @@ final class ConsoleSeverity extends StatelessWidget {
     required this.severity,
     this.chip = false,
     this.emphasize = false,
+    this.peak = false,
   });
   final String? severity;
   final bool chip;
   final bool emphasize;
+  final bool peak;
   @override
   Widget build(BuildContext context) {
     final colors = ConsoleColors.of(context);
@@ -248,16 +264,88 @@ final class ConsoleSeverity extends StatelessWidget {
         padding: filled
             ? const EdgeInsets.symmetric(horizontal: 6, vertical: 2)
             : EdgeInsets.zero,
-        child: Text(
-          value == null
-              ? 'None'
-              : '${value[0].toUpperCase()}${value.substring(1)}',
-          style: TextStyle(
-            color: filled ? Colors.white : colors.severity(value),
-            fontWeight: emphasize || filled ? FontWeight.w700 : null,
-          ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (value == 'unknown')
+              ExcludeSemantics(
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 4),
+                  child: Text(
+                    '?',
+                    style: TextStyle(
+                      color: colors.severity(value),
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            if (value != null && value != 'unknown')
+              ExcludeSemantics(
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 4),
+                  child: CustomPaint(
+                    size: const Size(14, 12),
+                    painter: _SeverityBars(
+                      value,
+                      filled ? Colors.white : colors.severity(value),
+                      peak,
+                    ),
+                  ),
+                ),
+              ),
+            Flexible(
+              child: Text(
+                value == null
+                    ? 'None'
+                    : '${value[0].toUpperCase()}${value.substring(1)}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: filled ? Colors.white : colors.severity(value),
+                  fontWeight: emphasize || filled ? FontWeight.w700 : null,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
+}
+
+final class _SeverityBars extends CustomPainter {
+  const _SeverityBars(this.severity, this.color, this.peak);
+  final String severity;
+  final Color color;
+  final bool peak;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final active = switch (severity) {
+      'critical' => 4,
+      'error' => 3,
+      'warning' => 2,
+      _ => 1,
+    };
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 1;
+    for (var step = 0; step < 4; step++) {
+      paint.style = peak || step >= active
+          ? PaintingStyle.stroke
+          : PaintingStyle.fill;
+      final h = 3.0 + step * 2.7;
+      canvas.drawRect(
+        Rect.fromLTWH(0.5 + step * 3.5, size.height - h - 0.5, 2, h),
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_SeverityBars oldDelegate) =>
+      oldDelegate.color != color ||
+      oldDelegate.severity != severity ||
+      oldDelegate.peak != peak;
 }
