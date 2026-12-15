@@ -100,7 +100,7 @@ Of the round 1 suggestions, frozen rows, the age-limit wording, feed updates, th
 
 The approved rules fix the main truthfulness problem from round 1 without server work. The remaining changes settle one layout ambiguity, one reading-position gap, and text and tests that still describe the earlier behavior. None reopens an owner decision.
 
-VERDICT: APPROVE_WITH_CHANGES
+D11 verdict: APPROVE_WITH_CHANGES
 
 ## Required Changes
 
@@ -116,7 +116,7 @@ VERDICT: APPROVE_WITH_CHANGES
    - In "Explain an incident without changing it", change the opening to: "An expansion SHALL explain why the opening rule grouped its alerts or, for a split-off incident, which incident's grouping it keeps. It SHALL retain the stored grouping values and markers, and distinguish lifecycle, ownership and current versus peak severity."
    - In "Distinguish incidents that have the same rule and shared values", change the second sentence to: "It SHALL distinguish folded rows only when the displayed rule and shared-value text match but their namespaces differ, and SHALL exclude split-off incidents from that comparison and its labels."
 
-CHANGES_APPLIED: yes
+D11 required changes applied: yes
 
 ## Rebuttals
 
@@ -125,3 +125,32 @@ CHANGES_APPLIED: yes
 3. Task 6.4 replaces the split-label test and covers the responsive thresholds and Related states.
 4. D11, UI38 and task 6.4 require the visible member to stay in place when Related changes.
 5. The requirements now distinguish a split from normal grouping.
+
+## Folded row breakpoint amendment
+
+Claude Opus 5.5 reviewed the amendment read-only. The review found no
+blocking issue and five changes to the specification, task and evidence.
+The expanded facts switch at 1,240 px. The member table already shows all
+columns above 1,000 px, including Source, and does not change.
+
+The spec states both existing breakpoints and how enlarged text affects
+the layout. Task 6.5 covers the folded row and header together and keeps
+the expanded layout independent. The tests cover the specified widths,
+plus a source-label case with less than 80 px of values. The browser
+evidence and mutation results replace the earlier layout proof.
+
+A second Claude Opus 5.5 pass verified both breakpoints and the source-label
+rule. It found three issues: the narrow table could shorten counts and
+ownership, an older observation or cutoff could read like today's time,
+and the console docs omitted two read limits. Counts and “Not acknowledged”
+now wrap. Expanded times on other days include the date and UTC offset;
+same-day wording stays the same. The console docs list the tested
+100,000-incident ceiling and the 16,384-reference cap.
+
+VERDICT: APPROVE_WITH_CHANGES
+
+CHANGES_APPLIED: yes
+
+Claude rechecked all three corrections. No new required changes remain.
+The focused test also checks the date of an age-limit successor in Related.
+Group 7 still requires final real-browser captures after these corrections.

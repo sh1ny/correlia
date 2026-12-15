@@ -54,7 +54,7 @@ An expansion SHALL explain why the opening rule grouped its alerts or, for a spl
 
 #### Scenario: UI9 ownership and severity are separate from status
 - **WHEN** open, resolved and closed incidents include owned and unowned rows and severity that has dropped, is unknown, or has no firing members
-- **THEN** acknowledgement does not change status, unowned open rows stand out, a different peak is bold in its column, and unknown uses a question mark and neutral wording
+- **THEN** acknowledgement does not change status, unowned open rows stand out, a different peak value is bold in table layouts, and unknown uses a question mark and neutral wording
 - **AND** when no member is firing, outlined bars up to the peak sit beside “None” in Severity now; phones put the peak text after “None”, and ended rows use regular weight for the rule ID
 
 #### Scenario: UI10 resolved is conditional on observed time and rule state
@@ -176,8 +176,13 @@ The console SHALL distinguish a lost connection, retry, catch-up, a stalled read
 The console SHALL use the same light and dark foundation on both tabs, no horizontal scroll, width-specific column folding, selectable text, keyboard navigation, and named accessible buttons, regions and tables. It SHALL preserve contrast, browser text enlargement, local-time labels and reduced-motion behavior.
 
 #### Scenario: UI29 narrow layouts and enlarged text fit without clipping
+- **GIVEN** at normal text size, window widths from 1,001 to 1,439 px use two-line incident rows with a minimum height of 56 px, and from 1,440 px they use one-line rows with a minimum height of 40 px before any extra source-label line
+- **AND** expanded facts use two columns from 1,240 px and the member table shows all columns above 1,000 px, independently of the folded rows and headers
+- **AND** enlarged text divides the width used for these breakpoints by the text scale, up to 200 percent, and increases the minimum row heights
 - **WHEN** either list is viewed at its desktop, middle or phone breakpoints, in light or dark and at up to 200 percent text size
 - **THEN** fields fold into the approved order with no horizontal scrolling or clipped content, short times have exact tooltips, and phone targets remain at least 44 pixels
+- **AND** the alert count and “Not acknowledged” are never shortened
+- **AND** a resolve, reopen, cutoff, successor, acknowledgement, join or departure from a different local day includes its date and UTC offset
 
 #### Scenario: UI30 focus and selection operate independently
 - **WHEN** the reader uses Tab, Up, Down, Home, End, Enter, Space or Escape, selects text with the pointer, or follows a link to a listed incident
@@ -210,7 +215,7 @@ The console SHALL explain the grouping scope of an expanded incident using its e
 - **THEN** each of those rows shows its own “source <ID>”, “namespace <name>” or “any source” in the normal text color; a split-off incident does not join any set and never shows a label
 - **AND** if a new row, removal or move is held, the labels change only when the corresponding row change is shown, keeping the first visible row and its offset, including a member below a pinned incident
 - **AND** above 1,000 px a short ID or “any source” follows the values after a comma only if the values retain at least 80 px or their full width, whichever is less; otherwise the label gets its own line at the column's full width, without the comma
-- **AND** at 1,240 px and above the rule ID keeps the width it has without a label; a full ID or configured name always has its own line, and moving a label does not change the accessible row name
+- **AND** in the one-line layout at 1,440 px and above the rule ID keeps the width it has without a label; a full ID or configured name always has its own line, and moving a label does not change the accessible row name
 - **AND** at 1,000 px or below each label wraps on its own line, never clipped, and the row's accessible name appends the same distinction after the values
 
 #### Scenario: UI38 the explanation names the opening scope and limits ordinary admission

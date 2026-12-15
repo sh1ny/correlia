@@ -39,3 +39,10 @@ qualifies its explanation. Split rows do not show or cause folded labels.
 Above 1,000 px the short label moves below the values if keeping it on
 their line would leave them less than 80 px or their full width, whichever
 is less. Accessible names and status sentences are unchanged by placement.
+
+On 2026-12-15 the owner chose “1440 px, as proposed” for one-line
+incident rows and their headers. The two-line layout now runs from
+1,001 to 1,439 px, and the layout at 1,000 px and below is unchanged.
+The expansion is unchanged. Its facts still switch at 1,240 px, and
+its member table already shows all columns above 1,000 px.
+The existing 80 px source-label rule still applies.

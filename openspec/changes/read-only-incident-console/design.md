@@ -120,7 +120,7 @@ Scope and the owner's prior decisions are in [proposal.md](proposal.md). The fol
 - **Details:** Append the stored grouping scope to the first explanation in every lifecycle state. For several alerts, use “, and come from source <ID>.” or “, and come from sources in namespace <name>.” For one, use “, and by its source <ID>.” or “, and by the namespace of its source, <name>.” For null, keep the existing sentence. Only the ordinary open admission sentences change: “New matching alerts from this source still join it.” or “New matching alerts from sources in this namespace still join it.” With an unreached opening age limit, insert “ observed before <time>” before “ still join it.” Other status sentences and precedence do not change.
 - **Operator moves:** When `splitFrom` is set, start with “This incident keeps the grouping of incident <number>: rule <rule>, <values>”. Add “, source <ID>” or “, namespace <name>” for a non-null scope and end with a period. The number is plain text. This applies to every status and member count and takes precedence over a received merge. Otherwise, when there are several alerts and loaded Related facts identify an incoming merge, use “put these alerts together, except those merged in, because they share” in the usual sentence. Do not qualify it for one alert, an outgoing merge or unknown Related facts.
 - **Folded rows:** Group displayed rows in both sections by rule ID and formatted shared-value text before truncation. Exclude split-off incidents from the sets and leave their shared values in place. If a set contains distinct namespaces, counting null as one, label each of its rows: “source <ID>”, “namespace <name>” or “any source”. Add or remove labels with the rows, not their pending changes. Use normal text color for labels.
-- **Placement:** Above 1,000 px, a short source or “any source” follows the values after a comma if the values retain 80 px or their full text width, whichever is less. At 1,240 px and above, measure that space with the rule ID at the width it uses without a label. Otherwise give the label the full width of its own line and omit the comma. Names and full IDs always have their own line, as do all labels at 1,000 px and below. Moving a label does not change the accessible row name.
+- **Placement:** Above 1,000 px, a short source or “any source” follows the values after a comma if the values retain 80 px or their full text width, whichever is less. In the one-line layout from 1,440 px, the rule ID keeps the width it uses without a label. Otherwise give the label the full width of its own line and omit the comma. Names and full IDs always have their own line, as do all labels at 1,000 px and below. Moving a label does not change the accessible row name.
 - **Reading position:** Keep the first visible row and its offset when folded labels, the Related list or the explanation change, including a member under a pinned incident heading. A frozen expansion is a displayed row for this comparison, not for current counts or links.
 - **ID presentation:** Folded rows show the last eight characters at every width, with full ID on hover and no response to the display toggle. The expanded explanation follows D10. A full ID wraps only at hyphens; copying it or the whole sentence introduces no characters or line breaks. The explanation is one accessible sentence. Admit source-shaped namespaces from current-generation snapshot rows and from both the window and updates of accepted feed pages to the shared collision record. Collisions use full IDs everywhere. Accessible text reads “source ending <suffix>” for a short ID, and the full source, namespace name or “any source” otherwise.
 - **Boundary:** UI only. Use existing browser data, no additional read or write, no new control. Use one scan of the displayed rows to derive the distinguishing labels. Existing access refusal and generation rules still clear or discard browser data. The admission sentence describes the namespace recorded at opening. If a source is later configured with a different namespace, new alerts from it group separately, and the console does not detect it.
@@ -151,7 +151,7 @@ Scope and the owner's prior decisions are in [proposal.md](proposal.md). The fol
 
 ### Approval boundary
 
-The 2026-12-14 decisions cover S1–S4 and D1–D8 under their recorded attributions. Ormy chose the stricter D9 baseline as coordinator; the owner accepted it with the build on 2026-12-15. The owner separately approved D10 and D11 on 2026-12-15. See `approval.md` for each approval and its scope.
+The 2026-12-14 decisions cover S1–S4 and D1–D8 under their recorded attributions. Ormy chose the stricter D9 baseline as coordinator; the owner accepted it with the build on 2026-12-15. The owner separately approved D10, D11 and the 1440 px breakpoint that day. See `approval.md` for the scope of each approval.
 
 ### Review scope
 
@@ -296,7 +296,9 @@ open split origin or age-limit successor. Do not repeat that reference
 under Related. When a split incident ends, its origin moves to Related.
 Use one space around an in-sentence link and the surrounding text's size
 and weight. Start a sentence with “Incident” when the link comes first.
-Do not link to an incident outside the current list.
+On phones a sentence with one link uses the width of the line as its
+touch target, without padding the inline text or pushing Related rows
+apart. Do not link to an incident outside the current list.
 
 Compose status in two steps. The first match among merged, manual close and resolved supplies the whole status for an ended incident. If a resolved incident cannot reopen, that finality takes precedence over any rule condition. Otherwise give the observed-time cutoff and the applicable rule condition. A past wall time alone does not change it. For an open incident, put “Open.” first, then split history, reopen history or neither. Append exactly one admission condition, in this order: split, cap refused, removed rule, edited rule with the opening cap if set, unchanged rule with a cap, ordinary admission. A split cannot reopen, and a merge or manual close cannot become open again. Row status follows merged, manual close, resolved, split, reopened and open; it does not inherit the rule warning. Explanation of an edited or removed rule, ownership, severity, threshold and related incident facts remain independent.
 
@@ -325,7 +327,10 @@ Preserve Alerts' filter and links. Use one scroll area per active route and virt
 | Measurement | Use |
 |---|---|
 | 48 px shell, 44 px status (60 px on phones), 32 px headers | Reserve space before data arrives. Do not show headers on phones. |
-| ≥1240 px, 1001–1239 px, 700–1000 px, <700 px | One 40 px incident row; two lines and 56 px with peak and last change underneath; number and owner also move under status and count; then five stacked lines and two wide tabs. No lateral scroll. |
+| ≥1440 px, 1001–1439 px, 700–1000 px, <700 px | One-line 40 px incident rows from 1440 px. Two-line 56 px rows below that: peak and last change move underneath the current severity and opened time. At 1000 px and below, the number and owner also move under status and count. Phones have five stacked lines and two wide tabs. No lateral scroll. |
+| Expanded incident at 1240 px | Facts use two columns from 1240 px and one below. The member table shows all columns above 1000 px. Both are unchanged. |
+| Incident counts and ownership | Always show the full alert count and “Not acknowledged”. Wrap them if they do not fit. Owner names may still be shortened. |
+| Expanded times | Resolve, reopen, cutoff, successor, acknowledgement, join and departure times from a different local day include the date and UTC offset. The quoted status examples use times from today unless they show a date. |
 | 24 px page margin, 16 px on phone; steps 4/8/12/16/20/24/32/48 px | Member lines ≥34 px; Alert list rows and hidden lines 40 px at normal size and grow when they wrap. Buttons 32 px high with 6 px radius, critical label 4 px radius, no shadows. Phone targets ≥44 px. |
 | Atkinson Hyperlegible Next with tabular digits | Bundle the publicly licensed font and OFL, not a private design asset or runtime download. Font styles are 22/28–700 headings, 17/24–700 shell name, 16/24–400 empty prose, 15/20–700 section and alert headings, 15/20–650 rule/severity/unowned/active tab, 15/20–400 body, 14/20–400 second lines, 13/16–400 headers and 650 “New.” |
 | 160 ms arrow, two-second tint, two-pixel inset focus line | System light/dark and reduced motion. Remove the turn, not the tint, for reduced motion. |
@@ -348,12 +353,13 @@ Preserve Alerts' filter and links. Use one scroll area per active route and virt
 Use solid one-to-four bars beside the current severity for info through
 critical and a question mark for unknown. Outline the remaining bars up to
 the recorded peak, including beside “None” when nothing is firing. Peak
-is text only and is bold in its column when it differs from current
-severity. On phones the bars and current severity precede the peak text.
+is text only. In table layouts its value is bold when it differs from
+current severity. On phones the bars and current severity precede the peak text.
 The rule ID is regular weight on ended rows. The red critical label
 belongs only to incident rows. Status marks use text color: ring,
 ring-arrow, split arrows, ring-tick, barred square, merged arrows.
-Firing, cleared and moved use a dot, tick and arrow. Check AA contrast,
+Firing, cleared and moved use a dot, tick and arrow. Departed members
+show their last severity in muted text and bars. Check AA contrast,
 the focus outline and control borders in both themes.
 
 ### State coverage
