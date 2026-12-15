@@ -14,6 +14,10 @@ import 'dart:async' as _ida;
 import 'package:correlia_client/src/protocol/alert_snapshot.dart' as _iwtce40m;
 import 'package:correlia_client/src/protocol/console_incident_feed.dart'
     as _is3mhv3q;
+import 'package:correlia_client/src/protocol/console_incident_member_refresh.dart'
+    as _iizfhr57;
+import 'package:correlia_client/src/protocol/console_incident_members.dart'
+    as _in11s3mw;
 import 'package:correlia_client/src/protocol/console_incident_snapshot.dart'
     as _idamnoci;
 import 'package:correlia_client/src/protocol/feed_page.dart' as _ic2oo2k5;
@@ -188,6 +192,42 @@ class EndpointIncidentConsole extends _isc.EndpointRef {
     {
       'cursor': cursor,
       'limit': limit,
+    },
+  );
+
+  /// Returns a page through one incident's accepted membership interval.
+  _ida.Future<_in11s3mw.ConsoleIncidentMembers> members(
+    String incidentId, {
+    String? cursor,
+    String? afterPlacement,
+    String? throughPlacement,
+    List<String>? excludedIds,
+    int? limit,
+  }) => caller.callServerEndpoint<_in11s3mw.ConsoleIncidentMembers>(
+    'incidentConsole',
+    'members',
+    {
+      'incidentId': incidentId,
+      'cursor': cursor,
+      'afterPlacement': afterPlacement,
+      'throughPlacement': throughPlacement,
+      'excludedIds': excludedIds,
+      'limit': limit,
+    },
+  );
+
+  /// Refreshes already loaded alerts and, optionally, the incident's links.
+  _ida.Future<_iizfhr57.ConsoleIncidentMemberRefresh> refresh(
+    String incidentId,
+    List<String> alertIds, {
+    required bool includeRelated,
+  }) => caller.callServerEndpoint<_iizfhr57.ConsoleIncidentMemberRefresh>(
+    'incidentConsole',
+    'refresh',
+    {
+      'incidentId': incidentId,
+      'alertIds': alertIds,
+      'includeRelated': includeRelated,
     },
   );
 }

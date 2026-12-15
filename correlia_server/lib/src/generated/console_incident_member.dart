@@ -1,0 +1,240 @@
+/* AUTOMATICALLY GENERATED CODE DO NOT MODIFY */
+/*   To generate run: "serverpod generate"    */
+
+// ignore_for_file: implementation_imports
+// ignore_for_file: library_private_types_in_public_api
+// ignore_for_file: non_constant_identifier_names
+// ignore_for_file: public_member_api_docs
+// ignore_for_file: type_literal_in_constant_pattern
+// ignore_for_file: use_super_parameters
+// ignore_for_file: invalid_use_of_internal_member
+
+// ignore_for_file: no_leading_underscores_for_library_prefixes
+import 'package:correlia_server/src/generated/protocol.dart' as _i4dbeo9h;
+import 'package:serverpod/serverpod.dart' as _is;
+
+abstract class ConsoleIncidentMember
+    implements _is.SerializableModel, _is.ProtocolSerialization {
+  ConsoleIncidentMember._({
+    required this.alertId,
+    required this.active,
+    required this.severity,
+    this.summary,
+    this.source,
+    this.sourceUrl,
+    required this.firstJoined,
+    required this.lastJoined,
+    required this.rejoined,
+    this.leftAt,
+    this.departure,
+    this.departureIncidentId,
+    required this.alsoIn,
+  });
+
+  factory ConsoleIncidentMember({
+    required String alertId,
+    required bool active,
+    required String severity,
+    String? summary,
+    String? source,
+    String? sourceUrl,
+    required DateTime firstJoined,
+    required DateTime lastJoined,
+    required bool rejoined,
+    DateTime? leftAt,
+    String? departure,
+    String? departureIncidentId,
+    required List<String> alsoIn,
+  }) = _ConsoleIncidentMemberImpl;
+
+  factory ConsoleIncidentMember.fromJson(
+    Map<String, dynamic> jsonSerialization,
+  ) {
+    return ConsoleIncidentMember(
+      alertId: jsonSerialization['alertId'] as String,
+      active: _is.BoolJsonExtension.fromJson(jsonSerialization['active']),
+      severity: jsonSerialization['severity'] as String,
+      summary: jsonSerialization['summary'] as String?,
+      source: jsonSerialization['source'] as String?,
+      sourceUrl: jsonSerialization['sourceUrl'] as String?,
+      firstJoined: _is.DateTimeJsonExtension.fromJson(
+        jsonSerialization['firstJoined'],
+      ),
+      lastJoined: _is.DateTimeJsonExtension.fromJson(
+        jsonSerialization['lastJoined'],
+      ),
+      rejoined: _is.BoolJsonExtension.fromJson(jsonSerialization['rejoined']),
+      leftAt: jsonSerialization['leftAt'] == null
+          ? null
+          : _is.DateTimeJsonExtension.fromJson(jsonSerialization['leftAt']),
+      departure: jsonSerialization['departure'] as String?,
+      departureIncidentId: jsonSerialization['departureIncidentId'] as String?,
+      alsoIn: _i4dbeo9h.Protocol().deserialize<List<String>>(
+        jsonSerialization['alsoIn'],
+      ),
+    );
+  }
+
+  String alertId;
+
+  bool active;
+
+  String severity;
+
+  String? summary;
+
+  String? source;
+
+  String? sourceUrl;
+
+  DateTime firstJoined;
+
+  DateTime lastJoined;
+
+  bool rejoined;
+
+  DateTime? leftAt;
+
+  String? departure;
+
+  String? departureIncidentId;
+
+  List<String> alsoIn;
+
+  /// Returns a shallow copy of this [ConsoleIncidentMember]
+  /// with some or all fields replaced by the given arguments.
+  @_is.useResult
+  ConsoleIncidentMember copyWith({
+    String? alertId,
+    bool? active,
+    String? severity,
+    String? summary,
+    String? source,
+    String? sourceUrl,
+    DateTime? firstJoined,
+    DateTime? lastJoined,
+    bool? rejoined,
+    DateTime? leftAt = const _is.$UndefinedDateTime(),
+    String? departure,
+    String? departureIncidentId,
+    List<String>? alsoIn,
+  });
+  @override
+  Map<String, dynamic> toJson() {
+    return {
+      '__className__': 'ConsoleIncidentMember',
+      'alertId': alertId,
+      'active': active,
+      'severity': severity,
+      if (summary != null) 'summary': summary,
+      if (source != null) 'source': source,
+      if (sourceUrl != null) 'sourceUrl': sourceUrl,
+      'firstJoined': firstJoined.toJson(),
+      'lastJoined': lastJoined.toJson(),
+      'rejoined': rejoined,
+      if (leftAt != null) 'leftAt': leftAt?.toJson(),
+      if (departure != null) 'departure': departure,
+      if (departureIncidentId != null)
+        'departureIncidentId': departureIncidentId,
+      'alsoIn': alsoIn.toJson(),
+    };
+  }
+
+  @override
+  Map<String, dynamic> toJsonForProtocol() {
+    return {
+      '__className__': 'ConsoleIncidentMember',
+      'alertId': alertId,
+      'active': active,
+      'severity': severity,
+      if (summary != null) 'summary': summary,
+      if (source != null) 'source': source,
+      if (sourceUrl != null) 'sourceUrl': sourceUrl,
+      'firstJoined': firstJoined.toJson(),
+      'lastJoined': lastJoined.toJson(),
+      'rejoined': rejoined,
+      if (leftAt != null) 'leftAt': leftAt?.toJson(),
+      if (departure != null) 'departure': departure,
+      if (departureIncidentId != null)
+        'departureIncidentId': departureIncidentId,
+      'alsoIn': alsoIn.toJson(),
+    };
+  }
+
+  @override
+  String toString() {
+    return _is.SerializationManager.encode(this);
+  }
+}
+
+class _Undefined {}
+
+class _ConsoleIncidentMemberImpl extends ConsoleIncidentMember {
+  _ConsoleIncidentMemberImpl({
+    required String alertId,
+    required bool active,
+    required String severity,
+    String? summary,
+    String? source,
+    String? sourceUrl,
+    required DateTime firstJoined,
+    required DateTime lastJoined,
+    required bool rejoined,
+    DateTime? leftAt,
+    String? departure,
+    String? departureIncidentId,
+    required List<String> alsoIn,
+  }) : super._(
+         alertId: alertId,
+         active: active,
+         severity: severity,
+         summary: summary,
+         source: source,
+         sourceUrl: sourceUrl,
+         firstJoined: firstJoined,
+         lastJoined: lastJoined,
+         rejoined: rejoined,
+         leftAt: leftAt,
+         departure: departure,
+         departureIncidentId: departureIncidentId,
+         alsoIn: alsoIn,
+       );
+
+  /// Returns a shallow copy of this [ConsoleIncidentMember]
+  /// with some or all fields replaced by the given arguments.
+  @_is.useResult
+  @override
+  ConsoleIncidentMember copyWith({
+    String? alertId,
+    bool? active,
+    String? severity,
+    Object? summary = _Undefined,
+    Object? source = _Undefined,
+    Object? sourceUrl = _Undefined,
+    DateTime? firstJoined,
+    DateTime? lastJoined,
+    bool? rejoined,
+    DateTime? leftAt = const _is.$UndefinedDateTime(),
+    Object? departure = _Undefined,
+    Object? departureIncidentId = _Undefined,
+    List<String>? alsoIn,
+  }) {
+    return ConsoleIncidentMember(
+      alertId: alertId ?? this.alertId,
+      active: active ?? this.active,
+      severity: severity ?? this.severity,
+      summary: summary is String? ? summary : this.summary,
+      source: source is String? ? source : this.source,
+      sourceUrl: sourceUrl is String? ? sourceUrl : this.sourceUrl,
+      firstJoined: firstJoined ?? this.firstJoined,
+      lastJoined: lastJoined ?? this.lastJoined,
+      rejoined: rejoined ?? this.rejoined,
+      leftAt: leftAt is _is.UndefinedSentinel ? this.leftAt : leftAt,
+      departure: departure is String? ? departure : this.departure,
+      departureIncidentId: departureIncidentId is String?
+          ? departureIncidentId
+          : this.departureIncidentId,
+      alsoIn: alsoIn ?? this.alsoIn.map((e0) => e0).toList(),
+    );
+  }
+}

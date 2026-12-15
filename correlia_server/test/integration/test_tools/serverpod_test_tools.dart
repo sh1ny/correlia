@@ -16,6 +16,10 @@ import 'dart:io' as _idi;
 import 'package:correlia_server/src/generated/alert_snapshot.dart' as _idgsfjfz;
 import 'package:correlia_server/src/generated/console_incident_feed.dart'
     as _ifhmnll2;
+import 'package:correlia_server/src/generated/console_incident_member_refresh.dart'
+    as _igcm0bvk;
+import 'package:correlia_server/src/generated/console_incident_members.dart'
+    as _io1tw87v;
 import 'package:correlia_server/src/generated/console_incident_snapshot.dart'
     as _iaasog7e;
 import 'package:correlia_server/src/generated/feed_page.dart' as _iz0uuwqz;
@@ -596,6 +600,86 @@ class _IncidentConsoleEndpoint {
                   _localCallContext.arguments,
                 )
                 as _ida.Future<_ifhmnll2.ConsoleIncidentFeed>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<_io1tw87v.ConsoleIncidentMembers> members(
+    _ist.TestSessionBuilder sessionBuilder,
+    String incidentId, {
+    String? cursor,
+    String? afterPlacement,
+    String? throughPlacement,
+    List<String>? excludedIds,
+    int? limit,
+  }) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'incidentConsole',
+            method: 'members',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'incidentConsole',
+          methodName: 'members',
+          parameters: _ist.testObjectToJson({
+            'incidentId': incidentId,
+            'cursor': cursor,
+            'afterPlacement': afterPlacement,
+            'throughPlacement': throughPlacement,
+            'excludedIds': excludedIds,
+            'limit': limit,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue =
+            await (_localCallContext.method.call(
+                  _localUniqueSession,
+                  _localCallContext.arguments,
+                )
+                as _ida.Future<_io1tw87v.ConsoleIncidentMembers>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<_igcm0bvk.ConsoleIncidentMemberRefresh> refresh(
+    _ist.TestSessionBuilder sessionBuilder,
+    String incidentId,
+    List<String> alertIds, {
+    required bool includeRelated,
+  }) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'incidentConsole',
+            method: 'refresh',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'incidentConsole',
+          methodName: 'refresh',
+          parameters: _ist.testObjectToJson({
+            'incidentId': incidentId,
+            'alertIds': alertIds,
+            'includeRelated': includeRelated,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue =
+            await (_localCallContext.method.call(
+                  _localUniqueSession,
+                  _localCallContext.arguments,
+                )
+                as _ida.Future<_igcm0bvk.ConsoleIncidentMemberRefresh>);
         return _localReturnValue;
       } finally {
         await _localUniqueSession.close();

@@ -165,6 +165,47 @@ void main() {
         expect(_exception(reply), endsWith('InvalidCursorException'));
         expect(reply.body, isNot(anyOf(contains(token), contains('SQLSTATE'))));
       }
+      final pg = await p.connect();
+      await fixOperatorClock(pg);
+      final visible = await operatorIncident(pg);
+      final hidden = await operatorIncident(pg, group: 'hidden');
+      await pg.execute(
+        Sql.named('''
+        UPDATE incidents SET crossed_seconds=opened_seconds,crossed_nanos=0,crossed_version=1 WHERE id=@id
+      '''),
+        parameters: {'id': visible},
+      );
+      Future<String?> error(String method, Map<String, Object?> data) async {
+        final reply = await _read(api, method, data);
+        expect(reply.status, isNot(200));
+        expect(reply.body, isNot(contains('SQLSTATE')));
+        return operatorError(reply);
+      }
+
+      for (final fields in <Map<String, Object?>>[
+        {'incidentId': '0$visible'},
+        {'incidentId': '9223372036854775808'},
+        {
+          'incidentId': '$visible',
+          'cursor': 'm1.${visible + 1}.-.1.0.0.2.0.0.1',
+        },
+        {'incidentId': '$visible', 'cursor': 'm1.$visible.-.1.0.0.2.0.0.1'},
+        {'incidentId': '$visible', 'cursor': 'x' * 257},
+        {'incidentId': '$visible', 'limit': 201},
+      ]) {
+        expect(await error('members', fields), 'invalid_member_request');
+      }
+      expect(
+        await error('refresh', {
+          'incidentId': '$visible',
+          'alertIds': List.generate(201, (i) => '${i + 1}'),
+          'includeRelated': false,
+        }),
+        'invalid_member_request',
+      );
+      for (final id in [hidden, 9901]) {
+        expect(await error('members', {'incidentId': '$id'}), 'not_found');
+      }
     }),
   );
 }
