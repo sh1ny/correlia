@@ -1,6 +1,14 @@
 -- Stop every Correlia process for this forward-only step.
 SELECT pg_advisory_xact_lock(1129271884);
 
+-- Use the same classification for visible history, the index and feed replies.
+CREATE FUNCTION correlia_console_visible(kind text) RETURNS boolean
+LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $$
+  SELECT kind IN ('opened','member_joined','member_rejoined','member_left',
+    'severity_changed','resolved','reopened','admission_ended','threshold_crossed',
+    'closed','acknowledged','unacknowledged','linked','merged_in','merged_out','split_opened','split_out')
+$$;
+
 ALTER TABLE incidents
   ADD COLUMN reopened_seconds bigint,
   ADD COLUMN reopened_nanos integer,

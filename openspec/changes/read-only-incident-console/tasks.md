@@ -4,9 +4,9 @@
 
 | Requirement | Scenario | Test file | Test name | State |
 |---|---|---|---|---|
-| change-feed → Read incidents through the local console boundary | CF1 local reads are separate from operator access | `correlia_server/test/e2e/incident_console_e2e_test.dart` | `cf1_local_reads_are_separate_from_operator_access` | red |
-| change-feed → Read incidents through the local console boundary | CF2 denied requests do not inspect incidents | `correlia_server/test/e2e/incident_console_e2e_test.dart` | `cf2_denied_requests_do_not_inspect_incidents` | red |
-| change-feed → Read incidents through the local console boundary | CF3 sensitive fields stay inside their boundaries | `correlia_server/test/e2e/incident_console_e2e_test.dart` | `cf3_sensitive_fields_stay_inside_their_boundaries` | red |
+| change-feed → Read incidents through the local console boundary | CF1 local reads are separate from operator access | `correlia_server/test/e2e/incident_console_e2e_test.dart` | `cf1_local_reads_are_separate_from_operator_access` | green |
+| change-feed → Read incidents through the local console boundary | CF2 denied requests do not inspect incidents | `correlia_server/test/e2e/incident_console_e2e_test.dart` | `cf2_denied_requests_do_not_inspect_incidents` | green |
+| change-feed → Read incidents through the local console boundary | CF3 sensitive fields stay inside their boundaries | `correlia_server/test/e2e/incident_console_e2e_test.dart` | `cf3_sensitive_fields_stay_inside_their_boundaries` | green |
 | change-feed → Capture the incident window and counts together | CF4 both sides of the 500 boundary | `correlia_server/test/db/incident_console_feed_test.dart` | `cf4_both_sides_of_the_500_boundary` | red |
 | change-feed → Capture the incident window and counts together | CF5 ordering does not recalculate incident severity | `correlia_server/test/db/incident_console_feed_test.dart` | `cf5_ordering_does_not_recalculate_incident_severity` | red |
 | change-feed → Capture the incident window and counts together | CF6 hidden groups are not omitted rows | `correlia_server/test/db/incident_console_feed_test.dart` | `cf6_hidden_groups_are_not_omitted_rows` | red |
@@ -30,8 +30,8 @@
 | change-feed → Page current and past incident members | CF23 an upgraded member retains its cohort | `correlia_server/test/db/incident_console_members_test.dart` | `cf23_an_upgraded_member_retains_its_cohort` | red |
 | change-feed → Page current and past incident members | CF24 rebase skips displayed members in one bounded read | `correlia_server/test/db/incident_console_members_test.dart` | `cf24_rebase_skips_displayed_members_in_one_bounded_read` | red |
 | change-feed → Page current and past incident members | CF28 a merge back reactivates an existing member as a reorder | `correlia_server/test/db/incident_console_members_test.dart` | `cf28_a_merge_back_reactivates_an_existing_member_as_a_reorder` | red |
-| change-feed → Bound incident read work without blocking correlation | CF25 competing reads get a bounded busy result | `correlia_server/test/db/incident_console_read_budget_test.dart` | `cf25_competing_reads_get_a_bounded_busy_result` | red |
-| change-feed → Bound incident read work without blocking correlation | CF26 the read deadline closes its transaction | `correlia_server/test/db/incident_console_read_budget_test.dart` | `cf26_the_read_deadline_closes_its_transaction` | red |
+| change-feed → Bound incident read work without blocking correlation | CF25 competing reads get a bounded busy result | `correlia_server/test/db/incident_console_read_budget_test.dart` | `cf25_competing_reads_get_a_bounded_busy_result` | green |
+| change-feed → Bound incident read work without blocking correlation | CF26 the read deadline closes its transaction | `correlia_server/test/db/incident_console_read_budget_test.dart` | `cf26_the_read_deadline_closes_its_transaction` | green |
 | operator-console → Navigate between live read-only console lists | UI1 switch tabs and return to the same place | `correlia_flutter/test/console_shell_test.dart` | `ui1_switch_tabs_and_return_to_the_same_place` | red |
 | operator-console → Navigate between live read-only console lists | UI2 direct navigation and the existing alert list | `correlia_flutter/test/console_shell_test.dart` | `ui2_direct_navigation_and_the_existing_alert_list` | red |
 | operator-console → Show the honest incident window and full counts | UI3 first snapshot is pending or empty | `correlia_flutter/test/incident_console_test.dart` | `ui3_first_snapshot_is_pending_or_empty` | red |
@@ -80,8 +80,8 @@ Before apply, obtain the owner's design and build approvals through Ormy. Keep t
 
 ## 2. Bounded and authorized incident reads
 
-- [ ] 2.1 Write loopback transport tests for CF1–CF3 and invalid wire inputs in CF16, and barrier tests for CF25–CF26. Check refusal before database admission, correct request roles, browser-safe replies, and no leaks into logs or sinks. Use distinct canaries and capture real serialization.
-- [ ] 2.2 Implement generated RPC models and the local guard, validation, read slot and cancellation handling. Keep worker, production, machine endpoints and notes outside this surface. Run the boundary and deadline tests and the existing local Alerts/feed tests.
+- [x] 2.1 Write loopback transport tests for CF1–CF3 and invalid wire inputs in CF16, and barrier tests for CF25–CF26. Check refusal before database admission, correct request roles, browser-safe replies, and no leaks into logs or sinks. Use distinct canaries and capture real serialization.
+- [x] 2.2 Implement generated RPC models and the local guard, validation, read slot and cancellation handling. Keep worker, production, machine endpoints and notes outside this surface. Run the boundary and deadline tests and the existing local Alerts/feed tests.
 
 ## 3. Coherent incident window and change feed
 

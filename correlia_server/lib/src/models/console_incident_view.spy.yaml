@@ -1,0 +1,31 @@
+class: ConsoleIncidentView
+fields:
+  id: String
+  version: String
+  status: String
+  ruleId: String
+  ruleState: String?
+  namespace: String?
+  parts: List<ConsoleIncidentPart>
+  currentSeverity: String?
+  peakSeverity: String?
+  owner: String?
+  acknowledgedAt: DateTime?
+  firing: int
+  members: int
+  openedAt: DateTime
+  resolvedAt: DateTime?
+  closedAt: DateTime?
+  closedBy: String?
+  lastChange: DateTime?
+  reopenedAt: DateTime?
+  previousResolveAt: DateTime?
+  wasReopened: bool
+  reopenSeconds: int
+  canReopen: bool
+  capSeconds: int?
+  admissionEnd: String?
+  splitFrom: String?
+  splitBy: String?
+  mergedInto: String?
+  mergedMembers: int?

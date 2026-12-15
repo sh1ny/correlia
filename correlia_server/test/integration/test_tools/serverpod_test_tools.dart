@@ -14,6 +14,10 @@
 import 'dart:async' as _ida;
 import 'dart:io' as _idi;
 import 'package:correlia_server/src/generated/alert_snapshot.dart' as _idgsfjfz;
+import 'package:correlia_server/src/generated/console_incident_feed.dart'
+    as _ifhmnll2;
+import 'package:correlia_server/src/generated/console_incident_snapshot.dart'
+    as _iaasog7e;
 import 'package:correlia_server/src/generated/feed_page.dart' as _iz0uuwqz;
 import 'package:correlia_server/src/generated/feed_wake_up.dart' as _iusodja6;
 import 'package:correlia_server/src/generated/icinga2_consumer_status.dart'
@@ -177,6 +181,8 @@ class TestEndpoints {
 
   late final _Icinga2StreamEndpoint icinga2Stream;
 
+  late final _IncidentConsoleEndpoint incidentConsole;
+
   late final _IncidentOperatorEndpoint incidentOperator;
 
   late final _MappingPreviewEndpoint mappingPreview;
@@ -200,6 +206,10 @@ class _InternalTestEndpoints extends TestEndpoints
       serializationManager,
     );
     icinga2Stream = _Icinga2StreamEndpoint(
+      endpoints,
+      serializationManager,
+    );
+    incidentConsole = _IncidentConsoleEndpoint(
       endpoints,
       serializationManager,
     );
@@ -510,6 +520,82 @@ class _Icinga2StreamEndpoint {
                   _localCallContext.arguments,
                 )
                 as _ida.Future<_i12hxr9i.Icinga2ConsumerStatus?>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+}
+
+class _IncidentConsoleEndpoint {
+  _IncidentConsoleEndpoint(
+    this._endpointDispatch,
+    this._serializationManager,
+  );
+
+  final _is.EndpointDispatch _endpointDispatch;
+
+  final _is.SerializationManager _serializationManager;
+
+  _ida.Future<_iaasog7e.ConsoleIncidentSnapshot> snapshot(
+    _ist.TestSessionBuilder sessionBuilder,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'incidentConsole',
+            method: 'snapshot',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'incidentConsole',
+          methodName: 'snapshot',
+          parameters: _ist.testObjectToJson({}),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue =
+            await (_localCallContext.method.call(
+                  _localUniqueSession,
+                  _localCallContext.arguments,
+                )
+                as _ida.Future<_iaasog7e.ConsoleIncidentSnapshot>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+
+  _ida.Future<_ifhmnll2.ConsoleIncidentFeed> feed(
+    _ist.TestSessionBuilder sessionBuilder,
+    String cursor,
+    int limit,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'incidentConsole',
+            method: 'feed',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'incidentConsole',
+          methodName: 'feed',
+          parameters: _ist.testObjectToJson({
+            'cursor': cursor,
+            'limit': limit,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue =
+            await (_localCallContext.method.call(
+                  _localUniqueSession,
+                  _localCallContext.arguments,
+                )
+                as _ida.Future<_ifhmnll2.ConsoleIncidentFeed>);
         return _localReturnValue;
       } finally {
         await _localUniqueSession.close();

@@ -1,0 +1,6 @@
+class: ConsoleIncidentPart
+fields:
+  selector: String
+  value: String?
+  shortened: bool
+  hashed: bool

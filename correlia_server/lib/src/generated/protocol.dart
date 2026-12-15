@@ -19,6 +19,11 @@ import 'alert_snapshot.dart' as _iz3t21fy;
 import 'alert_view.dart' as _i897ft9c;
 import 'condition_trace.dart' as _i0ehnxud;
 import 'console_access_denied_exception.dart' as _i25sduw2;
+import 'console_incident_change.dart' as _ig74vgso;
+import 'console_incident_feed.dart' as _i6cg2w3j;
+import 'console_incident_part.dart' as _il98gud7;
+import 'console_incident_snapshot.dart' as _i5x8vg67;
+import 'console_incident_view.dart' as _iot3u54s;
 import 'correlation_group_part_preview.dart' as _i56gwpgu;
 import 'correlation_preview.dart' as _i0wpsa5t;
 import 'correlation_rule_preview.dart' as _iexlqsx2;
@@ -33,6 +38,7 @@ import 'icinga2_stream_lease.dart' as _iwydjvnk;
 import 'icinga2_stream_resync.dart' as _i6orwhmp;
 import 'icinga2_stream_status.dart' as _iph5wq9a;
 import 'incident_action_result.dart' as _isa5z7yf;
+import 'incident_console_exception.dart' as _invsc010;
 import 'incident_operator_exception.dart' as _ia8fi2mr;
 import 'incident_operator_note.dart' as _ihyy0mf2;
 import 'incident_operator_notes_page.dart' as _inb7koqu;
@@ -75,6 +81,11 @@ export 'alert_snapshot.dart';
 export 'alert_view.dart';
 export 'condition_trace.dart';
 export 'console_access_denied_exception.dart';
+export 'console_incident_change.dart';
+export 'console_incident_feed.dart';
+export 'console_incident_part.dart';
+export 'console_incident_snapshot.dart';
+export 'console_incident_view.dart';
 export 'correlation_group_part_preview.dart';
 export 'correlation_preview.dart';
 export 'correlation_rule_preview.dart';
@@ -89,6 +100,7 @@ export 'icinga2_stream_lease.dart';
 export 'icinga2_stream_resync.dart';
 export 'icinga2_stream_status.dart';
 export 'incident_action_result.dart';
+export 'incident_console_exception.dart';
 export 'incident_operator_exception.dart';
 export 'incident_operator_note.dart';
 export 'incident_operator_notes_page.dart';
@@ -145,6 +157,11 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_i897ft9c.AlertView>,
           _is.getType<_i0ehnxud.ConditionTrace>,
           _is.getType<_i25sduw2.ConsoleAccessDeniedException>,
+          _is.getType<_ig74vgso.ConsoleIncidentChange>,
+          _is.getType<_i6cg2w3j.ConsoleIncidentFeed>,
+          _is.getType<_il98gud7.ConsoleIncidentPart>,
+          _is.getType<_i5x8vg67.ConsoleIncidentSnapshot>,
+          _is.getType<_iot3u54s.ConsoleIncidentView>,
           _is.getType<_i56gwpgu.CorrelationGroupPartPreview>,
           _is.getType<_i0wpsa5t.CorrelationPreview>,
           _is.getType<_iexlqsx2.CorrelationRulePreview>,
@@ -159,6 +176,7 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_i6orwhmp.Icinga2StreamResyncRow>,
           _is.getType<_iph5wq9a.Icinga2StreamStatusRow>,
           _is.getType<_isa5z7yf.IncidentActionResult>,
+          _is.getType<_invsc010.IncidentConsoleException>,
           _is.getType<_ia8fi2mr.IncidentOperatorException>,
           _is.getType<_ihyy0mf2.IncidentOperatorNote>,
           _is.getType<_inb7koqu.IncidentOperatorNotesPage>,
@@ -201,6 +219,11 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_i897ft9c.AlertView?>,
           _is.getType<_i0ehnxud.ConditionTrace?>,
           _is.getType<_i25sduw2.ConsoleAccessDeniedException?>,
+          _is.getType<_ig74vgso.ConsoleIncidentChange?>,
+          _is.getType<_i6cg2w3j.ConsoleIncidentFeed?>,
+          _is.getType<_il98gud7.ConsoleIncidentPart?>,
+          _is.getType<_i5x8vg67.ConsoleIncidentSnapshot?>,
+          _is.getType<_iot3u54s.ConsoleIncidentView?>,
           _is.getType<_i56gwpgu.CorrelationGroupPartPreview?>,
           _is.getType<_i0wpsa5t.CorrelationPreview?>,
           _is.getType<_iexlqsx2.CorrelationRulePreview?>,
@@ -215,6 +238,7 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_i6orwhmp.Icinga2StreamResyncRow?>,
           _is.getType<_iph5wq9a.Icinga2StreamStatusRow?>,
           _is.getType<_isa5z7yf.IncidentActionResult?>,
+          _is.getType<_invsc010.IncidentConsoleException?>,
           _is.getType<_ia8fi2mr.IncidentOperatorException?>,
           _is.getType<_ihyy0mf2.IncidentOperatorNote?>,
           _is.getType<_inb7koqu.IncidentOperatorNotesPage?>,
@@ -252,6 +276,9 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_iy99nx4o.StoredEnrichmentError?>,
           _is.getType<_ix76ovok.TransportKey?>,
           _is.getType<List<_i897ft9c.AlertView>>,
+          _is.getType<List<_ig74vgso.ConsoleIncidentChange>>,
+          _is.getType<List<_iot3u54s.ConsoleIncidentView>>,
+          _is.getType<List<_il98gud7.ConsoleIncidentPart>>,
           _is.getType<List<_iexlqsx2.CorrelationRulePreview>>,
           _is.getType<List<_i0ehnxud.ConditionTrace>>,
           _is.getType<List<_i56gwpgu.CorrelationGroupPartPreview>>,
@@ -281,6 +308,11 @@ class Protocol extends _is.DatabaseSerializationManager
           'AlertView',
           'ConditionTrace',
           'ConsoleAccessDeniedException',
+          'ConsoleIncidentChange',
+          'ConsoleIncidentFeed',
+          'ConsoleIncidentPart',
+          'ConsoleIncidentSnapshot',
+          'ConsoleIncidentView',
           'CorrelationGroupPartPreview',
           'CorrelationPreview',
           'CorrelationRulePreview',
@@ -295,6 +327,7 @@ class Protocol extends _is.DatabaseSerializationManager
           'Icinga2StreamResyncRow',
           'Icinga2StreamStatusRow',
           'IncidentActionResult',
+          'IncidentConsoleException',
           'IncidentOperatorException',
           'IncidentOperatorNote',
           'IncidentOperatorNotesPage',
@@ -1675,6 +1708,21 @@ class Protocol extends _is.DatabaseSerializationManager
     if (t == _i25sduw2.ConsoleAccessDeniedException) {
       return _i25sduw2.ConsoleAccessDeniedException.fromJson(data) as T;
     }
+    if (t == _ig74vgso.ConsoleIncidentChange) {
+      return _ig74vgso.ConsoleIncidentChange.fromJson(data) as T;
+    }
+    if (t == _i6cg2w3j.ConsoleIncidentFeed) {
+      return _i6cg2w3j.ConsoleIncidentFeed.fromJson(data) as T;
+    }
+    if (t == _il98gud7.ConsoleIncidentPart) {
+      return _il98gud7.ConsoleIncidentPart.fromJson(data) as T;
+    }
+    if (t == _i5x8vg67.ConsoleIncidentSnapshot) {
+      return _i5x8vg67.ConsoleIncidentSnapshot.fromJson(data) as T;
+    }
+    if (t == _iot3u54s.ConsoleIncidentView) {
+      return _iot3u54s.ConsoleIncidentView.fromJson(data) as T;
+    }
     if (t == _i56gwpgu.CorrelationGroupPartPreview) {
       return _i56gwpgu.CorrelationGroupPartPreview.fromJson(data) as T;
     }
@@ -1716,6 +1764,9 @@ class Protocol extends _is.DatabaseSerializationManager
     }
     if (t == _isa5z7yf.IncidentActionResult) {
       return _isa5z7yf.IncidentActionResult.fromJson(data) as T;
+    }
+    if (t == _invsc010.IncidentConsoleException) {
+      return _invsc010.IncidentConsoleException.fromJson(data) as T;
     }
     if (t == _ia8fi2mr.IncidentOperatorException) {
       return _ia8fi2mr.IncidentOperatorException.fromJson(data) as T;
@@ -1848,6 +1899,36 @@ class Protocol extends _is.DatabaseSerializationManager
               : null)
           as T;
     }
+    if (t == _is.getType<_ig74vgso.ConsoleIncidentChange?>()) {
+      return (data != null
+              ? _ig74vgso.ConsoleIncidentChange.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _is.getType<_i6cg2w3j.ConsoleIncidentFeed?>()) {
+      return (data != null
+              ? _i6cg2w3j.ConsoleIncidentFeed.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _is.getType<_il98gud7.ConsoleIncidentPart?>()) {
+      return (data != null
+              ? _il98gud7.ConsoleIncidentPart.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _is.getType<_i5x8vg67.ConsoleIncidentSnapshot?>()) {
+      return (data != null
+              ? _i5x8vg67.ConsoleIncidentSnapshot.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _is.getType<_iot3u54s.ConsoleIncidentView?>()) {
+      return (data != null
+              ? _iot3u54s.ConsoleIncidentView.fromJson(data)
+              : null)
+          as T;
+    }
     if (t == _is.getType<_i56gwpgu.CorrelationGroupPartPreview?>()) {
       return (data != null
               ? _i56gwpgu.CorrelationGroupPartPreview.fromJson(data)
@@ -1916,6 +1997,12 @@ class Protocol extends _is.DatabaseSerializationManager
     if (t == _is.getType<_isa5z7yf.IncidentActionResult?>()) {
       return (data != null
               ? _isa5z7yf.IncidentActionResult.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _is.getType<_invsc010.IncidentConsoleException?>()) {
+      return (data != null
+              ? _invsc010.IncidentConsoleException.fromJson(data)
               : null)
           as T;
     }
@@ -2098,6 +2185,24 @@ class Protocol extends _is.DatabaseSerializationManager
               .toList()
           as T;
     }
+    if (t == List<_ig74vgso.ConsoleIncidentChange>) {
+      return (data as List)
+              .map((e) => deserialize<_ig74vgso.ConsoleIncidentChange>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_iot3u54s.ConsoleIncidentView>) {
+      return (data as List)
+              .map((e) => deserialize<_iot3u54s.ConsoleIncidentView>(e))
+              .toList()
+          as T;
+    }
+    if (t == List<_il98gud7.ConsoleIncidentPart>) {
+      return (data as List)
+              .map((e) => deserialize<_il98gud7.ConsoleIncidentPart>(e))
+              .toList()
+          as T;
+    }
     if (t == List<_iexlqsx2.CorrelationRulePreview>) {
       return (data as List)
               .map((e) => deserialize<_iexlqsx2.CorrelationRulePreview>(e))
@@ -2240,6 +2345,11 @@ class Protocol extends _is.DatabaseSerializationManager
       _i897ft9c.AlertView => 'AlertView',
       _i0ehnxud.ConditionTrace => 'ConditionTrace',
       _i25sduw2.ConsoleAccessDeniedException => 'ConsoleAccessDeniedException',
+      _ig74vgso.ConsoleIncidentChange => 'ConsoleIncidentChange',
+      _i6cg2w3j.ConsoleIncidentFeed => 'ConsoleIncidentFeed',
+      _il98gud7.ConsoleIncidentPart => 'ConsoleIncidentPart',
+      _i5x8vg67.ConsoleIncidentSnapshot => 'ConsoleIncidentSnapshot',
+      _iot3u54s.ConsoleIncidentView => 'ConsoleIncidentView',
       _i56gwpgu.CorrelationGroupPartPreview => 'CorrelationGroupPartPreview',
       _i0wpsa5t.CorrelationPreview => 'CorrelationPreview',
       _iexlqsx2.CorrelationRulePreview => 'CorrelationRulePreview',
@@ -2254,6 +2364,7 @@ class Protocol extends _is.DatabaseSerializationManager
       _i6orwhmp.Icinga2StreamResyncRow => 'Icinga2StreamResyncRow',
       _iph5wq9a.Icinga2StreamStatusRow => 'Icinga2StreamStatusRow',
       _isa5z7yf.IncidentActionResult => 'IncidentActionResult',
+      _invsc010.IncidentConsoleException => 'IncidentConsoleException',
       _ia8fi2mr.IncidentOperatorException => 'IncidentOperatorException',
       _ihyy0mf2.IncidentOperatorNote => 'IncidentOperatorNote',
       _inb7koqu.IncidentOperatorNotesPage => 'IncidentOperatorNotesPage',
@@ -2317,6 +2428,16 @@ class Protocol extends _is.DatabaseSerializationManager
         return 'ConditionTrace';
       case _i25sduw2.ConsoleAccessDeniedException():
         return 'ConsoleAccessDeniedException';
+      case _ig74vgso.ConsoleIncidentChange():
+        return 'ConsoleIncidentChange';
+      case _i6cg2w3j.ConsoleIncidentFeed():
+        return 'ConsoleIncidentFeed';
+      case _il98gud7.ConsoleIncidentPart():
+        return 'ConsoleIncidentPart';
+      case _i5x8vg67.ConsoleIncidentSnapshot():
+        return 'ConsoleIncidentSnapshot';
+      case _iot3u54s.ConsoleIncidentView():
+        return 'ConsoleIncidentView';
       case _i56gwpgu.CorrelationGroupPartPreview():
         return 'CorrelationGroupPartPreview';
       case _i0wpsa5t.CorrelationPreview():
@@ -2345,6 +2466,8 @@ class Protocol extends _is.DatabaseSerializationManager
         return 'Icinga2StreamStatusRow';
       case _isa5z7yf.IncidentActionResult():
         return 'IncidentActionResult';
+      case _invsc010.IncidentConsoleException():
+        return 'IncidentConsoleException';
       case _ia8fi2mr.IncidentOperatorException():
         return 'IncidentOperatorException';
       case _ihyy0mf2.IncidentOperatorNote():
@@ -2449,6 +2572,21 @@ class Protocol extends _is.DatabaseSerializationManager
     if (dataClassName == 'ConsoleAccessDeniedException') {
       return deserialize<_i25sduw2.ConsoleAccessDeniedException>(data['data']);
     }
+    if (dataClassName == 'ConsoleIncidentChange') {
+      return deserialize<_ig74vgso.ConsoleIncidentChange>(data['data']);
+    }
+    if (dataClassName == 'ConsoleIncidentFeed') {
+      return deserialize<_i6cg2w3j.ConsoleIncidentFeed>(data['data']);
+    }
+    if (dataClassName == 'ConsoleIncidentPart') {
+      return deserialize<_il98gud7.ConsoleIncidentPart>(data['data']);
+    }
+    if (dataClassName == 'ConsoleIncidentSnapshot') {
+      return deserialize<_i5x8vg67.ConsoleIncidentSnapshot>(data['data']);
+    }
+    if (dataClassName == 'ConsoleIncidentView') {
+      return deserialize<_iot3u54s.ConsoleIncidentView>(data['data']);
+    }
     if (dataClassName == 'CorrelationGroupPartPreview') {
       return deserialize<_i56gwpgu.CorrelationGroupPartPreview>(data['data']);
     }
@@ -2490,6 +2628,9 @@ class Protocol extends _is.DatabaseSerializationManager
     }
     if (dataClassName == 'IncidentActionResult') {
       return deserialize<_isa5z7yf.IncidentActionResult>(data['data']);
+    }
+    if (dataClassName == 'IncidentConsoleException') {
+      return deserialize<_invsc010.IncidentConsoleException>(data['data']);
     }
     if (dataClassName == 'IncidentOperatorException') {
       return deserialize<_ia8fi2mr.IncidentOperatorException>(data['data']);

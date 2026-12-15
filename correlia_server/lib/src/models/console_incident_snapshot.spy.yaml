@@ -1,0 +1,9 @@
+class: ConsoleIncidentSnapshot
+fields:
+  rows: List<ConsoleIncidentView>
+  openTotal: int
+  endedTotal: int
+  hiddenOpen: int
+  hiddenResolved: int
+  hasRules: bool
+  cursor: String

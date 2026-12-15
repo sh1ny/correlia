@@ -1,0 +1,286 @@
+import 'dart:convert';
+
+import 'package:serverpod/serverpod.dart';
+
+import '../correlation/correlation_document.dart';
+import '../feed/feed_cursor.dart';
+import '../generated/protocol.dart';
+import 'incident_read_budget.dart';
+
+const _tenant = 'default';
+const _windowLimit = 500;
+
+typedef _Row = Map<String, Object?>;
+
+// Storage orders unknown below info for correlation, but the console follows
+// the existing alert list. Display the stored current and peak values.
+const _severityOrder = '''CASE current_severity WHEN 'critical' THEN 0
+  WHEN 'error' THEN 1 WHEN 'warning' THEN 2 WHEN 'unknown' THEN 3
+  WHEN 'info' THEN 4 ELSE 5 END''';
+
+const _latestVisible = '''SELECT occurred_at FROM activity
+  WHERE entity_kind='incident' AND entity_id=i.id AND correlia_console_visible(change_kind)
+  ORDER BY occurred_at DESC,id DESC LIMIT 1''';
+
+/// Reads the bounded incident list and durable changes from one view.
+final class IncidentConsoleReader {
+  /// Uses the admitted read's short, read-only transaction.
+  IncidentConsoleReader(this._sql);
+
+  final IncidentReadSql _sql;
+
+  Future<BigInt> _watermark() async => BigInt.parse(
+    (await _sql.query(
+          'SELECT pg_snapshot_xmin(pg_current_snapshot())::text',
+        )).single[0]
+        as String,
+  );
+
+  /// Returns an exact current window and the handover cursor.
+  Future<ConsoleIncidentSnapshot> snapshot() async {
+    final xmin = await _watermark();
+    return (await _view(FeedCursor(xmin, BigInt.zero), const [])).$1;
+  }
+
+  /// Pages readable activity and includes the exact current window.
+  Future<ConsoleIncidentFeed> feed(FeedCursor position, int limit) async {
+    final xmin = await _watermark();
+    if (position.txid > xmin ||
+        (position.txid == xmin && position.id != BigInt.zero)) {
+      throw InvalidCursorException(message: 'Invalid feed cursor');
+    }
+    final rows = await _sql.query(
+      '''
+      SELECT txid::text,id::text,entity_id,entity_version,change_kind,occurred_at,
+        related_incident_id,entity_kind='incident' AND correlia_console_visible(change_kind)
+      FROM activity WHERE (txid,id)>(@tx::xid8,@id::bigint) AND txid<@xmin::xid8
+      ORDER BY txid,id LIMIT @limit
+    ''',
+      {
+        'tx': '${position.txid}',
+        'id': '${position.id}',
+        'xmin': '$xmin',
+        'limit': limit + 1,
+      },
+    );
+    final entries = <DatabaseResultRow>[];
+    final changed = <int>{};
+    var next = position;
+    for (final row in rows.take(limit)) {
+      next = FeedCursor(
+        BigInt.parse(row[0] as String),
+        BigInt.parse(row[1] as String),
+      );
+      if (row[7] == true) {
+        entries.add(row);
+        changed.add(row[2] as int);
+      }
+    }
+    final held =
+        (await _sql.query(
+              'SELECT EXISTS(SELECT 1 FROM activity WHERE txid>=@xmin::xid8)',
+              {'xmin': '$xmin'},
+            )).single[0]
+            as bool;
+    final (window, current) = await _view(next, changed);
+    return ConsoleIncidentFeed(
+      window: window,
+      entries: [
+        for (final row in entries)
+          if (current.containsKey(row[2] as int))
+            ConsoleIncidentChange(
+              incidentId: '${row[2]}',
+              incidentVersion: '${row[3]}',
+              kind: row[4] as String,
+              occurredAt: row[5] as DateTime,
+              relatedIncidentId: _decimal(row[6]),
+            ),
+      ],
+      updates: [
+        for (final id in changed)
+          if (current[id] case final row?) row,
+      ],
+      more: rows.length > limit,
+      heldBack: held,
+    );
+  }
+
+  Future<(ConsoleIncidentSnapshot, Map<int, ConsoleIncidentView>)> _view(
+    FeedCursor cursor,
+    Iterable<int> changed,
+  ) async {
+    final counts = (await _sql.query(
+      '''
+      SELECT count(*) FILTER(WHERE crossed_version IS NOT NULL AND status='open'),
+        count(*) FILTER(WHERE crossed_version IS NOT NULL AND status<>'open'),
+        count(*) FILTER(WHERE crossed_version IS NULL AND status='open'),
+        count(*) FILTER(WHERE crossed_version IS NULL AND status='resolved')
+      FROM incidents WHERE tenant=@tenant
+    ''',
+      const {'tenant': _tenant},
+    )).single;
+    final open = await _sql.query(
+      '''
+      SELECT id FROM incidents WHERE tenant=@tenant AND status='open' AND crossed_version IS NOT NULL
+      ORDER BY $_severityOrder,opened_seconds DESC,opened_nanos DESC,id LIMIT $_windowLimit
+    ''',
+      const {'tenant': _tenant},
+    );
+    final take = _windowLimit - open.length;
+    final ordered = [for (final row in open) row[0] as int];
+    if (take != 0 && (counts[1] as int) != 0) {
+      final ended = await _sql.query(
+        '''
+        SELECT i.id FROM incidents i LEFT JOIN LATERAL ($_latestVisible) v ON true
+        WHERE i.tenant=@tenant AND i.status<>'open' AND i.crossed_version IS NOT NULL
+        ORDER BY v.occurred_at DESC NULLS LAST,i.id LIMIT @take
+      ''',
+        {'tenant': _tenant, 'take': take},
+      );
+      ordered.addAll(ended.map((r) => r[0] as int));
+    }
+    final selected = {...ordered, ...changed};
+    final rows = selected.isEmpty
+        ? const <DatabaseResultRow>[]
+        : await _sql.query(
+            '''
+      SELECT i.id,i.version,i.status,i.rule_id,i.snapshot_id,i.group_namespace,i.display_parts::text,
+        i.current_severity,i.peak_severity,i.owner_ref,i.acknowledged_at,i.active_members,
+        i.opened_seconds,i.opened_nanos,i.resolved_seconds,i.resolved_nanos,i.closed_at,i.closed_by,
+        i.reopened_seconds,i.reopened_nanos,i.prior_resolved_seconds,i.prior_resolved_nanos,
+        i.reopen_seconds,i.max_open_seconds,i.admission_end,i.split_from_id,i.merged_into_id,i.merged_member_count,
+        v.occurred_at AS last_change,split.actor_ref AS split_by,
+        (i.reopened_seconds IS NOT NULL OR EXISTS (SELECT 1 FROM activity a
+          WHERE a.entity_kind='incident' AND a.entity_id=i.id AND a.change_kind='reopened')) AS was_reopened,
+        (SELECT count(*) FROM incident_alerts m WHERE m.incident_id=i.id) AS members,
+        (i.status='resolved' AND i.split_from_id IS NULL AND i.reopen_seconds>0 AND i.admission_open
+          AND NOT EXISTS (SELECT 1 FROM incidents newer
+            WHERE (newer.tenant,newer.rule_id,newer.group_digest)=(i.tenant,i.rule_id,i.group_digest)
+              AND ((newer.split_from_id IS NULL AND newer.id>i.id)
+                   OR (newer.status='open' AND newer.admission_open)))) AS can_reopen
+      FROM incidents i LEFT JOIN LATERAL ($_latestVisible) v ON true
+      LEFT JOIN LATERAL (SELECT actor_ref FROM activity a
+        WHERE i.split_from_id IS NOT NULL AND a.entity_kind='incident' AND a.entity_id=i.id
+          AND a.change_kind='split_opened' AND a.entity_version=1 LIMIT 1) split ON true
+      WHERE i.tenant=@tenant AND i.id=ANY(@ids::bigint[]) AND i.crossed_version IS NOT NULL
+    ''',
+            {'tenant': _tenant, 'ids': selected.toList()},
+          );
+    final rowMaps = [for (final row in rows) row.toColumnMap()];
+    final configs = await _sql.query(
+      '''
+      SELECT c."snapshotId", (c."publicJson"::jsonb->'correlation')::text,
+        c."snapshotId"=a."snapshotId" AS active
+      FROM ingest_config_snapshot c LEFT JOIN ingest_active_config a ON a.singleton=1
+      WHERE c."snapshotId"=a."snapshotId" OR c."snapshotId"=ANY(@ids::text[])
+    ''',
+      {
+        'ids': {
+          for (final row in rowMaps) row['snapshot_id'] as String,
+        }.toList(),
+      },
+    );
+    var active = const <String, String>{};
+    final opening = <String, Map<String, String>>{};
+    for (final row in configs) {
+      final definitions = _definitions(row[1] as String?);
+      opening[row[0] as String] = definitions;
+      if (row[2] == true) active = definitions;
+    }
+    final current = <int, ConsoleIncidentView>{};
+    for (final row in rowMaps) {
+      final id = row['id'] as int;
+      final ruleId = row['rule_id'] as String;
+      final original = opening[row['snapshot_id']]?[ruleId];
+      final actual = active[ruleId];
+      final ruleState = actual == null
+          ? 'removed'
+          : original == null
+          ? null
+          : actual == original
+          ? 'unchanged'
+          : 'edited';
+      current[id] = _project(row, ruleId, ruleState);
+    }
+    return (
+      ConsoleIncidentSnapshot(
+        rows: [for (final id in ordered) current[id]!],
+        openTotal: counts[0] as int,
+        endedTotal: counts[1] as int,
+        hiddenOpen: counts[2] as int,
+        hiddenResolved: counts[3] as int,
+        hasRules: active.isNotEmpty,
+        cursor: cursor.encode(),
+      ),
+      current,
+    );
+  }
+}
+
+String? _decimal(Object? id) => id == null ? null : '$id';
+
+DateTime? _time(_Row row, String name) => switch (row['${name}_seconds']) {
+  final int seconds => DateTime.fromMicrosecondsSinceEpoch(
+    seconds * Duration.microsecondsPerSecond +
+        (row['${name}_nanos'] as int) ~/ 1000,
+    isUtc: true,
+  ),
+  _ => null,
+};
+
+Map<String, String> _definitions(String? source) {
+  if (source == null) return const {};
+  final canonical = CorrelationDocument.parse(
+    jsonDecode(source),
+    fromSnapshot: true,
+  ).snapshotJson;
+  final rules = canonical['rules'] as List<Object?>?;
+  if (rules == null) return const {};
+  return {
+    for (final rule in rules.cast<_Row>())
+      rule['id'] as String: jsonEncode(rule),
+  };
+}
+
+ConsoleIncidentView _project(_Row row, String ruleId, String? ruleState) =>
+    ConsoleIncidentView(
+      id: '${row['id']}',
+      version: '${row['version']}',
+      status: row['status'] as String,
+      ruleId: ruleId,
+      ruleState: ruleState,
+      namespace: row['group_namespace'] as String?,
+      parts: [
+        for (final part
+            in (jsonDecode(row['display_parts'] as String) as List<Object?>)
+                .cast<_Row>())
+          ConsoleIncidentPart(
+            selector: part['selector'] as String,
+            value: part['value'] as String?,
+            shortened: part['truncated'] as bool,
+            hashed: part['digest'] as bool,
+          ),
+      ],
+      currentSeverity: row['current_severity'] as String?,
+      peakSeverity: row['peak_severity'] as String?,
+      owner: row['owner_ref'] as String?,
+      acknowledgedAt: row['acknowledged_at'] as DateTime?,
+      firing: row['active_members'] as int,
+      members: row['members'] as int,
+      openedAt: _time(row, 'opened')!,
+      resolvedAt: _time(row, 'resolved'),
+      closedAt: row['closed_at'] as DateTime?,
+      closedBy: row['closed_by'] as String?,
+      lastChange: row['last_change'] as DateTime?,
+      reopenedAt: _time(row, 'reopened'),
+      previousResolveAt: _time(row, 'prior_resolved'),
+      wasReopened: row['was_reopened'] as bool,
+      reopenSeconds: row['reopen_seconds'] as int,
+      canReopen: row['can_reopen'] as bool,
+      capSeconds: row['max_open_seconds'] as int?,
+      admissionEnd: row['admission_end'] as String?,
+      splitFrom: _decimal(row['split_from_id']),
+      splitBy: row['split_by'] as String?,
+      mergedInto: _decimal(row['merged_into_id']),
+      mergedMembers: row['merged_member_count'] as int?,
+    );

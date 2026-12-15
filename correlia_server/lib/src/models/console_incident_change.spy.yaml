@@ -1,0 +1,7 @@
+class: ConsoleIncidentChange
+fields:
+  incidentId: String
+  incidentVersion: String
+  kind: String
+  relatedIncidentId: String?
+  occurredAt: DateTime
