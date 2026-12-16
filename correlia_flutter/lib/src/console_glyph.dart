@@ -17,6 +17,7 @@ enum ConsoleSymbol {
   information,
   cleared,
   moved,
+  warning,
 }
 
 /// Draws a decorative icon at the current text size.
@@ -100,10 +101,17 @@ final class _GlyphPainter extends CustomPainter {
         trace(const [Offset(8, 3), Offset(13, 3), Offset(13, 8)]);
         canvas.drawLine(const Offset(13, 3), const Offset(7, 9), pen);
       case ConsoleSymbol.split:
-        trace(const [Offset(2.5, 8), Offset(7, 8), Offset(12, 3)]);
-        trace(const [Offset(7, 8), Offset(12, 13)]);
-        trace(const [Offset(9, 3), Offset(12, 3), Offset(12, 6)]);
-        trace(const [Offset(9, 13), Offset(12, 13), Offset(12, 10)]);
+        canvas.drawPath(
+          Path()
+            ..moveTo(3, 8)
+            ..lineTo(6, 8)
+            ..quadraticBezierTo(10, 8, 12, 3)
+            ..moveTo(6, 8)
+            ..quadraticBezierTo(10, 8, 12, 13),
+          pen,
+        );
+        trace(const [Offset(10, 2), Offset(12, 3), Offset(13, 5)]);
+        trace(const [Offset(13, 11), Offset(12, 13), Offset(10, 14)]);
       case ConsoleSymbol.reopen:
         canvas.drawArc(
           const Rect.fromLTWH(2.5, 2.5, 11, 11),
@@ -118,11 +126,10 @@ final class _GlyphPainter extends CustomPainter {
         trace(const [Offset(5.5, 8), Offset(13, 8), Offset(10, 5)]);
         canvas.drawLine(const Offset(13, 8), const Offset(10, 11), pen);
       case ConsoleSymbol.resolved:
-      case ConsoleSymbol.cleared:
-        if (symbol == ConsoleSymbol.resolved) {
-          canvas.drawCircle(const Offset(8, 8), 6, pen);
-        }
+        canvas.drawCircle(const Offset(8, 8), 6, pen);
         trace(const [Offset(5, 8), Offset(7.2, 10), Offset(11, 6)]);
+      case ConsoleSymbol.cleared:
+        trace(const [Offset(2.5, 8), Offset(6, 11), Offset(12.5, 4.5)]);
       case ConsoleSymbol.closed:
         canvas.drawRRect(
           RRect.fromRectAndRadius(
@@ -140,6 +147,19 @@ final class _GlyphPainter extends CustomPainter {
       case ConsoleSymbol.moved:
         trace(const [Offset(3, 8), Offset(12, 8), Offset(9, 5)]);
         canvas.drawLine(const Offset(12, 8), const Offset(9, 11), pen);
+      case ConsoleSymbol.warning:
+        pen.strokeWidth = 1.65;
+        canvas.drawPath(
+          Path()
+            ..moveTo(8, 2.4)
+            ..lineTo(14.1, 13)
+            ..lineTo(1.9, 13)
+            ..close(),
+          pen,
+        );
+        canvas.drawLine(const Offset(8, 6), const Offset(8, 8.6), pen);
+        pen.style = PaintingStyle.fill;
+        canvas.drawCircle(const Offset(8, 10.9), .85, pen);
     }
     canvas.restore();
   }

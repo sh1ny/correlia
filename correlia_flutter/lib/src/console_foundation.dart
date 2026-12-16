@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'console_connection.dart';
+import 'console_glyph.dart';
 
 /// Shared colors for the two console lists.
 final class ConsoleColors {
@@ -180,28 +181,25 @@ final class ConsoleMessageAction extends StatelessWidget {
               ),
             )
           : Text(text, style: style);
-      if (below) {
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 8,
-          children: [
-            message,
-            if (enlarged)
-              SizedBox(width: double.infinity, child: action)
-            else
-              action,
-          ],
-        );
-      }
-      return Row(
+      // Relayout without remounting a focused action when the message grows.
+      final button = SizedBox(
+        key: const ValueKey('action'),
+        width: below && enlarged ? double.infinity : null,
+        child: action,
+      );
+      final copy = Flexible(
+        key: const ValueKey('message'),
+        flex: below ? 0 : 1,
+        child: message,
+      );
+      return Flex(
+        direction: below ? Axis.vertical : Axis.horizontal,
         mainAxisSize: MainAxisSize.min,
-        spacing: 12,
-        children: [
-          if (actionFirst) action,
-          Flexible(child: message),
-          if (!actionFirst) action,
-        ],
+        crossAxisAlignment: below
+            ? CrossAxisAlignment.start
+            : CrossAxisAlignment.center,
+        spacing: below ? 8 : 12,
+        children: !below && actionFirst ? [button, copy] : [copy, button],
       );
     },
   );
@@ -328,11 +326,7 @@ final class ConsoleWarning extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ExcludeSemantics(
-    child: Icon(
-      Icons.warning_amber_outlined,
-      size: MediaQuery.textScalerOf(context).scale(16),
-      color: color,
-    ),
+    child: ConsoleGlyph(ConsoleSymbol.warning, color: color),
   );
 }
 
@@ -595,7 +589,7 @@ final class ConsoleSeverity extends StatelessWidget {
     final currentBars = _barCount(value);
     final peakBars = _barCount(peakSeverity);
     final scale = MediaQuery.textScalerOf(context).scale(15) / 15;
-    final bars = Size(23 * scale, 14 * scale);
+    final bars = Size(22 * scale, 14 * scale);
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -610,7 +604,9 @@ final class ConsoleSeverity extends StatelessWidget {
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     color: ink,
-                    fontWeight: muted ? null : FontWeight.w700,
+                    fontSize: 19,
+                    height: 1,
+                    fontWeight: FontWeight.w400,
                   ),
                 ),
               ),
@@ -626,6 +622,8 @@ final class ConsoleSeverity extends StatelessWidget {
                   currentBars,
                   peakBars,
                   ink,
+                  colors.ink,
+                  colors.muted,
                 ),
               ),
             ),
@@ -674,30 +672,44 @@ int _barCount(String? severity) => switch (severity) {
 };
 
 final class _SeverityBars extends CustomPainter {
-  const _SeverityBars(this.current, this.peak, this.color);
+  const _SeverityBars(
+    this.current,
+    this.peak,
+    this.color,
+    this.outline,
+    this.dash,
+  );
   final int current, peak;
-  final Color color;
+  final Color color, outline, dash;
 
   @override
   void paint(Canvas canvas, Size size) {
     canvas.save();
-    canvas.scale(size.width / 23, size.height / 14);
-    final paint = Paint()..color = color;
+    canvas.scale(size.width / 22, size.height / 14);
+    final paint = Paint()..isAntiAlias = false;
     for (var step = 0; step < 4; step++) {
-      final missing = step >= current && step >= peak;
-      paint.style = step >= current && step < peak
-          ? PaintingStyle.stroke
-          : PaintingStyle.fill;
-      final height = missing ? 1.0 : 4.0 + step * 3;
-      canvas.drawRect(
-        Rect.fromLTWH(
-          0.5 + step * 5.5,
-          14 - height - 0.5,
-          3.5,
-          height,
-        ),
-        paint,
-      );
+      final x = step * 6.0;
+      final height = 5.0 + step * 3;
+      if (step < current) {
+        paint
+          ..style = PaintingStyle.fill
+          ..color = color;
+        canvas.drawRect(Rect.fromLTWH(x, 14 - height, 4, height), paint);
+      } else if (step < peak) {
+        paint
+          ..style = PaintingStyle.stroke
+          ..color = outline;
+        // Put both edges of the one-pixel stroke on integer coordinates.
+        canvas.drawRect(
+          Rect.fromLTWH(x + .5, 14.5 - height, 3, height - 1),
+          paint,
+        );
+      } else {
+        paint
+          ..style = PaintingStyle.fill
+          ..color = dash;
+        canvas.drawRect(Rect.fromLTWH(x, 13, 4, 1), paint);
+      }
     }
     canvas.restore();
   }
@@ -705,6 +717,8 @@ final class _SeverityBars extends CustomPainter {
   @override
   bool shouldRepaint(_SeverityBars oldDelegate) =>
       oldDelegate.color != color ||
+      oldDelegate.outline != outline ||
+      oldDelegate.dash != dash ||
       oldDelegate.current != current ||
       oldDelegate.peak != peak;
 }

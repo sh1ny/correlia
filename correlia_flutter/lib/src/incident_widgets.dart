@@ -332,32 +332,26 @@ final class _IncidentCells extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 3,
         children: [
-          if (enlarged)
-            Wrap(
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
               spacing: 12,
               runSpacing: 4,
               alignment: WrapAlignment.spaceBetween,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 inline(1, 2),
-                Wrap(
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [cells[3], cells[0]],
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 6,
+                  children: [
+                    Flexible(child: cells[3]),
+                    cells[0],
+                  ],
                 ),
               ],
-            )
-          else
-            sides(
-              inline(1, 2),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                spacing: 6,
-                children: [
-                  Flexible(child: cells[3]),
-                  cells[0],
-                ],
-              ),
             ),
+          ),
           cells[5],
           if (enlarged) ...[
             cells[6],
@@ -379,14 +373,14 @@ final class _IncidentCells extends StatelessWidget {
         SizedBox(width: base * scale, child: child);
     return Row(
       children: [
-        column(27, cells[0]),
+        column(32, Align(alignment: Alignment.centerLeft, child: cells[0])),
         column(
-          singleLine ? 110 : (compact ? 123 : 129),
+          singleLine ? 124 : (compact ? 118 : 124),
           !singleLine && !headings ? stack(1, 2) : cells[1],
         ),
         if (singleLine) column(76, cells[2]),
         column(
-          160,
+          singleLine ? 154 : 160,
           Padding(
             padding: const EdgeInsets.only(right: 8),
             child: narrow && !headings ? stack(3, 4) : cells[3],
@@ -1337,7 +1331,11 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
               child: Padding(
                 padding: margin.add(
                   EdgeInsets.only(
-                    top: !initialFailure && (failed || panel.hasMore) ? 12 : 0,
+                    top: initialFailure && width < 700
+                        ? 8
+                        : !initialFailure && (failed || panel.hasMore)
+                        ? 12
+                        : 0,
                     bottom: width < 700 ? 18 : 20,
                   ),
                 ),
@@ -1346,7 +1344,7 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
                   children: [
                     if (separatePageWarning) ...[
                       failureNotice(pageFailureText()),
-                      const SizedBox(height: 8),
+                      SizedBox(height: width < 700 && !initialFailure ? 16 : 8),
                     ],
                     Wrap(
                       spacing: 16,
@@ -1602,6 +1600,7 @@ Widget _incidentLinkLine({
   required String after,
   required ValueChanged<String> onLink,
   required bool touch,
+  TextStyle? style,
 }) {
   final line = Text.rich(
     TextSpan(
@@ -1621,6 +1620,7 @@ Widget _incidentLinkLine({
           TextSpan(text: after, semanticsIdentifier: 'reference-suffix'),
       ],
     ),
+    style: style,
   );
   if (!touch) return line;
   // Give the whole line to touch without padding the inline link.
@@ -1823,11 +1823,15 @@ final class _MemberRow extends StatelessWidget {
     final opens =
         destination != null && controller.currentRow(destination) != null;
     final onPhone = width < 700;
+    final departureStyle = TextStyle(
+      color: colors.muted,
+      fontSize: width <= 1000 ? 14 : null,
+    );
     final movedPrefix = onPhone ? 'Moved to ' : 'To ';
     final departure = member.active
         ? const SizedBox.shrink()
         : destination == null
-        ? Text('${onPhone ? '$state ' : ''}$leftText')
+        ? Text('${onPhone ? '$state ' : ''}$leftText', style: departureStyle)
         : opens
         ? _incidentLinkLine(
             id: destination,
@@ -1837,8 +1841,9 @@ final class _MemberRow extends StatelessWidget {
             after: ', $leftText',
             onLink: onLink,
             touch: onPhone,
+            style: departureStyle,
           )
-        : Text('$movedPrefix$destination, $leftText');
+        : Text('$movedPrefix$destination, $leftText', style: departureStyle);
     final uri = Uri.tryParse(member.sourceUrl ?? '');
     final source =
         uri == null ||

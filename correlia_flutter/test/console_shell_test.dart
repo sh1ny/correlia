@@ -517,7 +517,7 @@ void main() {
       await tester.pump();
       expect(find.text(state), findsOneWidget);
       expect(
-        find.byIcon(Icons.warning_amber_outlined),
+        find.byType(ConsoleWarning),
         findsNWidgets(state == 'Offline' ? 2 : 1),
       );
       if (state == 'Error') {

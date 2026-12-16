@@ -861,7 +861,7 @@ void main() {
         final bars = within(
           '1',
           find.byWidgetPredicate(
-            (w) => w is CustomPaint && w.size == const Size(23, 14),
+            (w) => w is CustomPaint && w.size == const Size(22, 14),
           ),
         );
         expect(bars, findsOneWidget);
@@ -869,7 +869,10 @@ void main() {
         expect(
           tester.renderObject(bars),
           paints
-            ..rect(style: PaintingStyle.stroke)
+            ..rect(
+              style: PaintingStyle.stroke,
+              color: ConsoleColors.of(tester.element(bars)).ink,
+            )
             ..rect(style: PaintingStyle.stroke)
             ..rect(style: PaintingStyle.stroke)
             ..rect(style: PaintingStyle.fill),
@@ -914,7 +917,16 @@ void main() {
         firing: 0,
       ).copyWith(mergedInto: '1038'),
     ];
-    await show(tester, window(rows), width: 700, shippedTheme: true);
+    await show(tester, window(rows), width: 390, shippedTheme: true);
+    final merged = find.text('Merged into 1038');
+    final mergedRow = row('4');
+    expect(tester.getSize(merged).height, lessThan(24));
+    final none = find.descendant(of: mergedRow, matching: find.text('None'));
+    expect(
+      tester.getRect(merged).left,
+      greaterThan(tester.getRect(none).right),
+    );
+    expect(tester.getCenter(merged).dy, tester.getCenter(none).dy);
     for (final width in [
       700.0,
       820.0,
@@ -1204,7 +1216,7 @@ void main() {
         final bars = find.descendant(
           of: readingRow,
           matching: find.byWidgetPredicate(
-            (w) => w is CustomPaint && w.size == const Size(23, 14),
+            (w) => w is CustomPaint && w.size == const Size(22, 14),
           ),
         );
         expect(tester.renderObject(bars), paints..rect(color: ink));
@@ -1655,6 +1667,93 @@ void main() {
     expect(tester.getCenter(collapse).dy, tester.getCenter(retry).dy);
   });
 
+  for (final width in [390.0, 1440.0]) {
+    testWidgets(
+      'departure times are muted and links keep their color at $width px',
+      (tester) async {
+        final left = testNow.add(const Duration(minutes: 2));
+        api.details.add(
+          () async => members([
+            member(
+              '10',
+              active: false,
+              departure: 'cleared',
+            ).copyWith(leftAt: left),
+            member(
+              '11',
+              active: false,
+              departure: 'merge',
+              destination: '2',
+            ).copyWith(leftAt: left),
+          ]),
+        );
+        await show(
+          tester,
+          window([incident('1'), incident('2')]),
+          width: width,
+          shippedTheme: true,
+        );
+        await expand(tester, '1');
+        final cleared = find.text(
+          '${width < 700 ? 'Cleared ' : ''}${consoleClock(left)}',
+        );
+        final colors = ConsoleColors.of(tester.element(cleared));
+        expect(tester.widget<Text>(cleared).style?.color, colors.muted);
+        final moved = find.textContaining(
+          '${width < 700 ? 'Moved to' : 'To'} ',
+        );
+        if (width < 700) {
+          await tester.scrollUntilVisible(moved, 150);
+        }
+        expect(tester.widget<Text>(moved).style?.color, colors.muted);
+        final link = find.descendant(
+          of: find.bySemanticsLabel('Moved to incident 2'),
+          matching: find.text('2'),
+        );
+        expect(tester.widget<Text>(link).style?.color, colors.link);
+        if (width >= 700) {
+          expect(
+            tester
+                .widgetList<Text>(find.text(consoleClock(testNow)))
+                .every(
+                  (joined) => joined.style?.color != colors.muted,
+                ),
+            isTrue,
+          );
+          expect(find.text(consoleClock(testNow)), findsNWidgets(2));
+        }
+      },
+    );
+  }
+
+  testWidgets(
+    'the expanded grouping marks a shortened value with an ellipsis',
+    (tester) async {
+      await show(
+        tester,
+        window([
+          incident('1').copyWith(
+            parts: [
+              ConsoleIncidentPart(
+                selector: 'labels.request_route',
+                value: '/reports/monthly/billing',
+                shortened: true,
+                hashed: false,
+              ),
+            ],
+          ),
+        ]),
+      );
+      await expand(tester, '1');
+      expect(
+        find.textContaining(
+          'labels.request_route = /reports/monthly/billing… (shortened)',
+        ),
+        findsOneWidget,
+      );
+    },
+  );
+
   testWidgets('a moved alert links to its destination only once', (
     tester,
   ) async {
@@ -1782,6 +1881,103 @@ void main() {
     );
   }
 
+  testWidgets('Show changes keeps focus when its message wraps', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      final font = FontLoader('Atkinson Hyperlegible Next')
+        ..addFont(rootBundle.load('assets/fonts/AtkinsonHyperlegibleNext.ttf'));
+      await font.load();
+    });
+    final first = incident('1');
+    final second = incident('2');
+    await show(
+      tester,
+      window([first, second]),
+      width: 600,
+      scale: 1.2,
+      shippedTheme: true,
+    );
+    await expand(tester, '1');
+    final third = incident('3');
+    await update(tester, window([third, first, second]));
+    final action = find.text('Show changes');
+    final focus = Focus.of(tester.element(action))..requestFocus();
+    await tester.pump();
+    expect(FocusManager.instance.primaryFocus, same(focus));
+    expect(
+      tester.getRect(action).left,
+      greaterThan(
+        tester.getRect(find.text('1 new incident, highest warning.')).right,
+      ),
+    );
+
+    await update(
+      tester,
+      window([
+        third,
+        incident('4'),
+        first,
+        second.copyWith(status: 'resolved', version: '2', firing: 0),
+      ]),
+    );
+    expect(
+      tester.getRect(action).top,
+      greaterThanOrEqualTo(
+        tester
+            .getRect(
+              find.text(
+                '2 new incidents, highest warning. 1 other would move.',
+              ),
+            )
+            .bottom,
+      ),
+    );
+    expect(FocusManager.instance.primaryFocus, same(focus));
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(row('3'), findsOneWidget);
+    expect(controller.panel('1'), isNotNull);
+  });
+
+  testWidgets('Show them keeps focus when its message wraps', (tester) async {
+    await tester.runAsync(() async {
+      final font = FontLoader('Atkinson Hyperlegible Next')
+        ..addFont(rootBundle.load('assets/fonts/AtkinsonHyperlegibleNext.ttf'));
+      await font.load();
+    });
+    final kept = member('10');
+    api.details.add(() async => members([kept]));
+    api.refreshResult = ConsoleIncidentMemberRefresh(rows: [kept]);
+    await show(
+      tester,
+      window([incident('1', members: 1, firing: 1)]),
+      width: 390,
+      scale: 1.6,
+      shippedTheme: true,
+    );
+    await expand(tester, '1');
+    await update(tester, window([incident('1', members: 2, version: 2)]));
+    final action = find.text('Show them');
+    await tester.scrollUntilVisible(action, 150);
+    final focus = Focus.of(tester.element(action))..requestFocus();
+    await tester.pump();
+    expect(FocusManager.instance.primaryFocus, same(focus));
+    expect(
+      tester.getRect(action).left,
+      greaterThan(tester.getRect(find.text('1 alert joined.')).right),
+    );
+
+    await update(tester, window([incident('1', members: 1250, version: 3)]));
+    expect(
+      tester.getRect(action).top,
+      greaterThanOrEqualTo(
+        tester.getRect(find.text('1,249 alerts joined.')).bottom,
+      ),
+    );
+    expect(FocusManager.instance.primaryFocus, same(focus));
+  });
+
   testWidgets('ui19_missing_alert_details_do_not_erase_membership', (
     tester,
   ) async {
@@ -1845,6 +2041,50 @@ void main() {
       greaterThan(
         tester.getTopLeft(find.text('No incident is resolved or closed.')).dy,
       ),
+    );
+  });
+
+  testWidgets('a hidden count change does not tint unaffected rows', (
+    tester,
+  ) async {
+    final unchanged = incident('1');
+    final changed = incident('2');
+    final ended = incident('3', status: 'resolved');
+    await show(tester, window([unchanged, changed, ended], hiddenOpen: 1));
+    row('1')
+        .evaluate()
+        .single
+        .findAncestorWidgetOfExactType<IncidentRow>()!
+        .focus
+        .requestFocus();
+    await tester.pump();
+    await update(
+      tester,
+      window([
+        incident('1'),
+        changed.copyWith(version: '2', owner: 'operator'),
+        incident('3', status: 'resolved'),
+      ]),
+    );
+    for (final (id, tinted) in [('1', false), ('2', true), ('3', false)]) {
+      final color = ConsoleColors.of(tester.element(row(id)));
+      expect(
+        find.descendant(
+          of: row(id),
+          matching: find.byWidgetPredicate(
+            (w) =>
+                w is Container &&
+                w.decoration is BoxDecoration &&
+                (w.decoration as BoxDecoration).color ==
+                    (tinted ? color.held : color.surface),
+          ),
+        ),
+        findsOneWidget,
+      );
+    }
+    expect(
+      find.text("No more groups are below their rule's threshold."),
+      findsOneWidget,
     );
   });
 
