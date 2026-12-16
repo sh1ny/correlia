@@ -62,6 +62,132 @@ void main() {
     await tester.pump();
   }
 
+  for (final screen in ['folded', 'expanded', 'error', 'empty']) {
+    testWidgets('$screen text changes palette on the first theme frame', (
+      tester,
+    ) async {
+      tester.binding.platformDispatcher.platformBrightnessTestValue =
+          Brightness.light;
+      addTearDown(
+        tester.binding.platformDispatcher.clearPlatformBrightnessTestValue,
+      );
+      await tester.binding.setSurfaceSize(const Size(1440, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      if (screen == 'empty') incidents.initial = window([]);
+      if (screen == 'error') {
+        incidents.nextSnapshot = () async => throw StateError('read failed');
+      }
+      if (screen == 'expanded') {
+        incidents.details.add(
+          () async => members([member('1'), member('2')]),
+        );
+      }
+      await start(tester, path: '/incidents');
+      if (screen == 'expanded') {
+        await tester.tap(find.byKey(const ValueKey('incident-1')));
+      }
+      await tester.pumpAndSettle();
+      final sample = switch (screen) {
+        'folded' => 'service-down',
+        'expanded' => 'Nobody yet',
+        'error' => 'The incidents did not load',
+        _ => 'No incidents yet',
+      };
+
+      List<(String, Color?)> ink() {
+        final result = <(String, Color?)>[];
+        void visit(InlineSpan span, Color? color) {
+          color = span.style?.color ?? color;
+          if (span is TextSpan) {
+            if (span.text case final text? when text.trim().isNotEmpty) {
+              result.add((text, color));
+            }
+            for (final child in span.children ?? const <InlineSpan>[]) {
+              visit(child, color);
+            }
+          }
+        }
+
+        for (final paragraph in tester.widgetList<RichText>(
+          find.byType(RichText).hitTestable(),
+        )) {
+          visit(paragraph.text, null);
+        }
+        return result;
+      }
+
+      final light = ink();
+      expect(light, contains((sample, const Color(0xff10262a))));
+      tester.binding.platformDispatcher.platformBrightnessTestValue =
+          Brightness.dark;
+      await tester.pumpAndSettle();
+      final dark = ink();
+      expect(dark, contains((sample, const Color(0xffe4eeee))));
+
+      tester.binding.platformDispatcher.platformBrightnessTestValue =
+          Brightness.light;
+      await tester.pump();
+      expect(ink(), light);
+
+      tester.binding.platformDispatcher.platformBrightnessTestValue =
+          Brightness.dark;
+      await tester.pump();
+      expect(ink(), dark);
+    });
+  }
+
+  testWidgets(
+    'connecting hides only the count of the tab that is still loading',
+    (
+      tester,
+    ) async {
+      final pending = Completer<ConsoleIncidentSnapshot>();
+      incidents.nextSnapshot = () => pending.future;
+      await start(tester, path: '/incidents');
+      expect(find.text('Connecting'), findsOneWidget);
+      expect(find.byIcon(Icons.circle_outlined), findsOneWidget);
+      expect(find.text('Incidents'), findsOneWidget);
+      expect(find.text('Alerts  2'), findsOneWidget);
+
+      pending.complete(window([incident('1')]));
+      await tester.pumpAndSettle();
+      expect(find.text('Live'), findsOneWidget);
+      expect(find.text('Incidents  1 open'), findsOneWidget);
+    },
+  );
+
+  for (final state in ['Offline', 'Error', 'No access']) {
+    testWidgets('$state uses a warning marker without duplicating text', (
+      tester,
+    ) async {
+      if (state == 'Error') {
+        incidents.nextSnapshot = () async => throw StateError('read failed');
+      }
+      if (state == 'No access') {
+        incidents.nextSnapshot = () async =>
+            throw ConsoleAccessDeniedException(message: 'local only');
+      }
+      await start(tester, path: '/incidents');
+      if (state == 'Offline') {
+        incidents.streams.single.addError(TimeoutException('transport gone'));
+      }
+      await tester.pump();
+      expect(find.text(state), findsOneWidget);
+      expect(
+        find.byIcon(Icons.warning_amber_outlined),
+        findsNWidgets(state == 'Offline' ? 2 : 1),
+      );
+      if (state == 'Error') {
+        expect(find.widgetWithText(OutlinedButton, 'Try now'), findsOneWidget);
+      } else if (state == 'No access') {
+        expect(
+          find.widgetWithText(OutlinedButton, 'Try again'),
+          findsOneWidget,
+        );
+      }
+    });
+  }
+
   testWidgets('ui1_switch_tabs_and_return_to_the_same_place', (tester) async {
     await tester.binding.setSurfaceSize(const Size(820, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -276,7 +402,12 @@ void main() {
           matching: find.byType(InkWell),
         ),
         'Alerts filter' => find.byType(TextField),
-        _ => find.widgetWithText(TextButton, place),
+        _ => find.ancestor(
+          of: find.text(place),
+          matching: find.byWidgetPredicate(
+            (widget) => widget is ButtonStyleButton,
+          ),
+        ),
       };
       final scope = tester.element(target.first);
       bool hasFocus() {

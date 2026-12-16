@@ -64,17 +64,22 @@ ThemeData consoleTheme(Brightness brightness) {
     visualDensity: VisualDensity.compact,
     splashFactory: NoSplash.splashFactory,
   );
+  final text = theme.textTheme;
   return theme.copyWith(
-    textTheme: theme.textTheme.copyWith(
-      bodyMedium: theme.textTheme.bodyMedium!.copyWith(
+    textTheme: text.copyWith(
+      bodyMedium: text.bodyMedium!.copyWith(
         color: colors.ink,
         fontSize: 15,
+        fontWeight: FontWeight.w400,
+        letterSpacing: 0,
         height: 20 / 15,
         fontFeatures: const [FontFeature.tabularFigures()],
       ),
-      bodySmall: theme.textTheme.bodySmall!.copyWith(
+      bodySmall: text.bodySmall!.copyWith(
         color: colors.muted,
         fontSize: 13,
+        fontWeight: FontWeight.w400,
+        letterSpacing: 0,
         height: 16 / 13,
         fontFeatures: const [FontFeature.tabularFigures()],
       ),
@@ -85,6 +90,24 @@ ThemeData consoleTheme(Brightness brightness) {
         minimumSize: const Size(0, 32),
         padding: const EdgeInsets.symmetric(horizontal: 8),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+        animationDuration: Duration.zero,
+        textStyle: text.labelLarge!.copyWith(letterSpacing: 0),
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        foregroundColor: colors.ink,
+        backgroundColor: colors.surface,
+        side: BorderSide(color: colors.lineStrong),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+        textStyle: text.bodyMedium!.copyWith(
+          letterSpacing: 0,
+          fontWeight: FontWeight.w600,
+        ),
+        visualDensity: VisualDensity.standard,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        animationDuration: Duration.zero,
       ),
     ),
   );
@@ -100,6 +123,117 @@ double consoleMargin(double width) => width < 700 ? 16 : 24;
 /// Shows an operator-facing count in the console's English copy.
 String consoleCount(int value) =>
     '$value'.replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
+
+/// An outlined console action, with a larger target at phone widths.
+final class ConsoleAction extends StatelessWidget {
+  const ConsoleAction({
+    super.key,
+    required this.width,
+    required this.label,
+    required this.onPressed,
+  });
+
+  final double width;
+  final String label;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) => OutlinedButton(
+    onPressed: onPressed,
+    style: OutlinedButton.styleFrom(
+      minimumSize: Size(0, width < 700 ? 44 : 32),
+    ),
+    child: Text(label),
+  );
+}
+
+/// An empty, unavailable or denied list message at the start of the page.
+final class ConsoleBlank extends StatelessWidget {
+  const ConsoleBlank({
+    super.key,
+    required this.width,
+    required this.title,
+    required this.body,
+    this.action,
+    this.headingFocus,
+  });
+
+  final double width;
+  final String title, body;
+  final Widget? action;
+  final FocusNode? headingFocus;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = ConsoleColors.of(context);
+    final phone = width < 700;
+    final bodyStyle = Theme.of(context).textTheme.bodyMedium!;
+    final zeroWidth = TextPainter.computeWidth(
+      text: TextSpan(text: '0', style: bodyStyle),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    );
+    final heading = Semantics(
+      headingLevel: 1,
+      liveRegion: headingFocus != null,
+      child: Text(
+        title,
+        style: bodyStyle.copyWith(
+          color: colors.ink,
+          fontSize: 22,
+          height: 28 / 22,
+          letterSpacing: -.22,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+    return Align(
+      alignment: Alignment.topLeft,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: zeroWidth * 60),
+        child: Padding(
+          padding: phone
+              ? const EdgeInsets.fromLTRB(16, 48, 16, 24)
+              : const EdgeInsets.fromLTRB(60, 72, 24, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (headingFocus case final focus?)
+                Focus(focusNode: focus, child: heading)
+              else
+                heading,
+              const SizedBox(height: 8),
+              Text(
+                body,
+                style: bodyStyle.copyWith(
+                  color: colors.muted,
+                  fontSize: 16,
+                  height: 1.5,
+                ),
+              ),
+              if (action case final button?) ...[
+                const SizedBox(height: 16),
+                button,
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A warning glyph shared by the shell, status line and error messages.
+final class ConsoleWarning extends StatelessWidget {
+  const ConsoleWarning({super.key, required this.color});
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: Icon(Icons.warning_amber_outlined, size: 16, color: color),
+  );
+}
 
 /// Formats a local clock time for a row or status sentence.
 String consoleClock(DateTime value, {bool seconds = true}) {
@@ -188,10 +322,11 @@ final class ConsoleStatusLine extends StatelessWidget {
     this.live = false,
     this.lastRead,
     this.tone = ConsoleTone.plain,
+    this.warning = false,
   });
   final double width;
   final Widget child;
-  final bool live;
+  final bool live, warning;
   final DateTime? lastRead;
   final ConsoleTone tone;
 
@@ -221,19 +356,26 @@ final class ConsoleStatusLine extends StatelessWidget {
         style: TextStyle(color: ink),
         child: Row(
           children: [
+            if (warning) ...[
+              ConsoleWarning(color: ink),
+              const SizedBox(width: 8),
+            ],
             Expanded(
               child: Semantics(liveRegion: live, child: child),
             ),
             if (timestamp != null) ...[
-              const SizedBox(width: 12),
-              ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: (width < 700 ? 94 : 192) * scale,
-                ),
+              SizedBox(width: width < 700 ? 12 : 16),
+              Container(
+                width: width < 700 ? (width / 3).clamp(0, 132) * scale : null,
+                constraints: BoxConstraints(maxWidth: 192 * scale),
                 child: Text(
-                  'Last update ${consoleClock(timestamp)}',
+                  'Last update${width < 700 ? '\n' : ' '}${consoleClock(timestamp)}',
                   textAlign: TextAlign.right,
-                  style: TextStyle(color: colors.muted),
+                  style: TextStyle(
+                    color: colors.muted,
+                    fontSize: width < 700 ? 14 : null,
+                    height: width < 700 ? 18 / 14 : null,
+                  ),
                 ),
               ),
             ],
@@ -256,10 +398,11 @@ final class ConsoleTime extends StatelessWidget {
     this.focusable = true,
     this.prefix = '',
     this.seconds = false,
+    this.mutedPrefix = false,
   });
   final DateTime? value;
   final DateTime now;
-  final bool focusable, seconds;
+  final bool focusable, seconds, mutedPrefix;
   final String prefix;
   @override
   Widget build(BuildContext context) => switch (value) {
@@ -268,8 +411,18 @@ final class ConsoleTime extends StatelessWidget {
       skipTraversal: !focusable,
       child: Tooltip(
         message: consoleExactTime(at),
-        child: Text(
-          '$prefix${consoleShortTime(at, now, seconds: seconds)}',
+        child: Text.rich(
+          TextSpan(
+            text: mutedPrefix ? null : prefix,
+            children: [
+              if (mutedPrefix)
+                TextSpan(
+                  text: prefix,
+                  style: TextStyle(color: ConsoleColors.of(context).muted),
+                ),
+              TextSpan(text: consoleShortTime(at, now, seconds: seconds)),
+            ],
+          ),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),

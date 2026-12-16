@@ -654,11 +654,16 @@ final class _IncidentListPageState extends State<IncidentListPage> {
           slivers.add(
             SliverFillRemaining(
               hasScrollBody: false,
-              child: IncidentEmpty(
+              child: ConsoleBlank(
+                width: width,
                 title: 'The incidents did not load',
-                subtitle:
+                body:
                     'The server reported an error. The console tries again by itself every 10 seconds.',
-                onRetry: _controller.pull,
+                action: ConsoleAction(
+                  width: width,
+                  label: 'Try now',
+                  onPressed: _controller.pull,
+                ),
               ),
             ),
           );
@@ -668,9 +673,7 @@ final class _IncidentListPageState extends State<IncidentListPage> {
               child: Column(
                 children: List.generate(
                   14,
-                  (_) => const ConsoleSkeleton(
-                    height: 40,
-                  ),
+                  (index) => IncidentSkeleton(width: width, index: index),
                 ),
               ),
             ),
@@ -679,11 +682,12 @@ final class _IncidentListPageState extends State<IncidentListPage> {
       } else if (_order.isEmpty) {
         slivers.add(
           SliverToBoxAdapter(
-            child: IncidentEmpty(
+            child: ConsoleBlank(
+              width: width,
               title: snapshot.hasRules
                   ? 'No incidents yet'
                   : 'No correlation rules are configured',
-              subtitle: snapshot.hasRules
+              body: snapshot.hasRules
                   ? 'An incident appears here by itself when firing alerts match a correlation rule and reach its threshold.'
                   : 'Without a correlation rule, Correlia records alerts but opens no incidents. Add a rule to the ingest configuration and publish it.',
             ),
@@ -703,14 +707,14 @@ final class _IncidentListPageState extends State<IncidentListPage> {
           final count = open ? snapshot.openTotal : snapshot.endedTotal;
           slivers.add(
             SliverToBoxAdapter(
-              child: _line(
-                width,
-                '${open ? 'Open' : 'Resolved and closed'} ${consoleCount(count)}',
-                heading: true,
+              child: IncidentLine(
+                width: width,
+                text: open ? 'Open' : 'Resolved and closed',
+                count: count,
               ),
             ),
           );
-          if (rows.isEmpty) {
+          if (rows.isEmpty && count == 0) {
             slivers.add(
               SliverToBoxAdapter(
                 child: _line(
@@ -865,49 +869,58 @@ final class _IncidentListPageState extends State<IncidentListPage> {
       final hasRows = _order.isNotEmpty;
       return Material(
         color: colors.surface,
+        animationDuration: Duration.zero,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            ConsoleStatusLine(
-              width: width,
-              live: _controller.phase == ConsolePhase.error,
-              lastRead: status == null && total > 0
-                  ? _controller.lastRead
-                  : null,
-              tone: switch (_controller.phase) {
-                ConsolePhase.error => ConsoleTone.error,
-                ConsolePhase.offline ||
-                ConsolePhase.reconnecting ||
-                ConsolePhase.catchingUp ||
-                ConsolePhase.delayed => ConsoleTone.warning,
-                _ =>
-                  _waiting
-                      ? ConsoleTone.held
-                      : omittedOpen > 0
-                      ? ConsoleTone.warning
-                      : ConsoleTone.plain,
-              },
-              child: status != null
-                  ? Text(status)
-                  : _waiting
-                  ? Wrap(
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 12,
-                      children: [
-                        Text(_waitingText()),
-                        TextButton(
-                          style: TextButton.styleFrom(
-                            backgroundColor: colors.link,
-                            foregroundColor: colors.surface,
+            if (!firstError)
+              ConsoleStatusLine(
+                width: width,
+                live: _controller.phase == ConsolePhase.error,
+                warning: status != null && _controller.phase.warns,
+                lastRead: status == null && (!_waiting || width >= 700)
+                    ? _controller.lastRead
+                    : null,
+                tone: switch (_controller.phase) {
+                  ConsolePhase.error => ConsoleTone.error,
+                  ConsolePhase.offline ||
+                  ConsolePhase.reconnecting ||
+                  ConsolePhase.catchingUp ||
+                  ConsolePhase.delayed => ConsoleTone.warning,
+                  _ =>
+                    _waiting
+                        ? ConsoleTone.held
+                        : omittedOpen > 0
+                        ? ConsoleTone.warning
+                        : ConsoleTone.plain,
+                },
+                child: status != null
+                    ? Text(status)
+                    : _waiting
+                    ? Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 12,
+                        children: [
+                          Text(_waitingText()),
+                          TextButton(
+                            style: TextButton.styleFrom(
+                              backgroundColor: colors.link,
+                              foregroundColor: colors.surface,
+                              minimumSize: Size(0, width < 700 ? 44 : 32),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                              ),
+                              visualDensity: VisualDensity.standard,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            onPressed: () =>
+                                setState(() => _apply(explicit: true)),
+                            child: const Text('Show changes'),
                           ),
-                          onPressed: () =>
-                              setState(() => _apply(explicit: true)),
-                          child: const Text('Show changes'),
-                        ),
-                      ],
-                    )
-                  : Text(summary),
-            ),
+                        ],
+                      )
+                    : Text(summary),
+              ),
             if (_spoken case final speech?)
               Semantics(
                 key: ValueKey(_lastSpeech),
@@ -916,7 +929,9 @@ final class _IncidentListPageState extends State<IncidentListPage> {
                 label: speech,
                 child: const SizedBox(width: 1, height: 1),
               ),
-            if (hasRows && width >= 700) IncidentHeaders(width: width),
+            if (width >= 700 &&
+                (hasRows || _controller.phase == ConsolePhase.loading))
+              IncidentHeaders(width: width),
             Expanded(
               child: SelectionArea(
                 focusNode: _selectionFocus,
@@ -957,8 +972,8 @@ final class _IncidentListPageState extends State<IncidentListPage> {
     },
   );
 
-  Widget _line(double width, String text, {bool heading = false}) =>
-      IncidentLine(width: width, text: text, heading: heading);
+  Widget _line(double width, String text) =>
+      IncidentLine(width: width, text: text);
 
   Widget _hiddenLine(int count, bool open, double width) => SliverToBoxAdapter(
     child: _line(

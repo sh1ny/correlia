@@ -134,7 +134,8 @@ Incidents SHALL display the bounded crossed list in Open and Resolved and closed
 
 #### Scenario: UI3 first snapshot is pending or empty
 - **WHEN** the incident snapshot is pending, then completes without crossed incidents with or without active rules
-- **THEN** pending shows “Loading incidents” with 14 unfocusable skeleton rows and no counts; the empty result distinguishes “No incidents yet” from “No correlation rules are configured” and has no list tab stop
+- **THEN** the connection reads “Connecting” with a hollow circle and the list reads “Loading incidents” with 14 unfocusable skeleton rows; only a tab that has received its first list shows a count
+- **AND** the empty result distinguishes “No incidents yet” from “No correlation rules are configured”, shows the last update, and has no list tab stop
 
 #### Scenario: UI4 complete list and no open incident
 - **WHEN** a live list has open and ended rows, then the last open incident ends
@@ -156,7 +157,7 @@ The console SHALL update row values and totals from one current read without mov
 #### Scenario: UI7 show changes preserves the reader's place
 - **WHEN** the reader presses “Show changes” or the same changes arrive when the reader is idle
 - **THEN** the new order appears without changing the anchored top row or expansion state where those rows remain; explicit apply focuses the first new row or the last used row, while an automatic apply does not steal focus
-- **AND** a new row has “New” until both the next applied change batch and 60 seconds have passed
+- **AND** a new row has “New” before its last-change time until both the next applied change batch and 60 seconds have passed
 
 #### Scenario: UI8 an expanded row falls outside the current window
 - **WHEN** an expanded incident leaves the 500
@@ -290,6 +291,10 @@ The console SHALL distinguish a lost connection, retry, catch-up, a stalled read
 ### Requirement: Keep the approved layout accessible at every width
 
 The console SHALL use the same light and dark foundation on both tabs, no horizontal scroll, width-specific column folding, selectable text, keyboard navigation, and named accessible buttons, regions and tables. It SHALL preserve contrast, browser text enlargement, local-time labels and reduced-motion behavior.
+
+#### Scenario: The system theme changes while the console is open
+- **WHEN** the system switches between light and dark while a folded list, expanded incident, empty page or error page is visible
+- **THEN** text and its background change to the new palette in the same frame without replacing the open page or its data
 
 #### Scenario: UI29 narrow layouts and enlarged text fit without clipping
 - **GIVEN** at normal text size, window widths from 1,001 to 1,439 px use two-line incident rows with a minimum height of 56 px, and from 1,440 px they use one-line rows with a minimum height of 40 px before any extra source-label line

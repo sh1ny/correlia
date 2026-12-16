@@ -91,6 +91,7 @@ class _CorreliaAppState extends State<CorreliaApp> {
     title: 'Correlia',
     theme: consoleTheme(Brightness.light),
     darkTheme: consoleTheme(Brightness.dark),
+    themeAnimationDuration: Duration.zero,
     routerDelegate: _router,
     routeInformationParser: const _ConsoleParser(),
     routeInformationProvider: widget.routeInformationProvider,
@@ -200,6 +201,7 @@ final class _Shell extends StatelessWidget {
                     : incidents.phase;
                 final tabs = [
                   _tab(
+                    context,
                     colors,
                     _ConsoleRoute.alerts,
                     locked || alerts.lastRead == null
@@ -208,6 +210,7 @@ final class _Shell extends StatelessWidget {
                     phone,
                   ),
                   _tab(
+                    context,
                     colors,
                     _ConsoleRoute.incidents,
                     locked ? null : incidents.window?.openTotal,
@@ -220,19 +223,25 @@ final class _Shell extends StatelessWidget {
                     color: colors.shellInk,
                     fontSize: 17,
                     fontWeight: FontWeight.w700,
+                    letterSpacing: -.17,
                   ),
                 );
                 final state = Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    ExcludeSemantics(
-                      child: Icon(
-                        Icons.circle,
-                        size: 8,
-                        color: colors.shellInk,
+                    if (phase.warns || phase == ConsolePhase.delayed)
+                      ConsoleWarning(color: colors.shellInk)
+                    else
+                      ExcludeSemantics(
+                        child: Icon(
+                          phase == ConsolePhase.live
+                              ? Icons.circle
+                              : Icons.circle_outlined,
+                          size: 8,
+                          color: colors.shellInk,
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 7),
                     Text(
                       phase.label,
                       style: TextStyle(color: colors.shellInk, fontSize: 15),
@@ -241,7 +250,10 @@ final class _Shell extends StatelessWidget {
                 );
                 final dev = Text(
                   'Development only',
-                  style: TextStyle(color: colors.shellMuted, fontSize: 15),
+                  style: TextStyle(
+                    color: colors.shellMuted,
+                    fontSize: phone ? 14 : 15,
+                  ),
                 );
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -261,13 +273,16 @@ final class _Shell extends StatelessWidget {
                                   if (phone)
                                     caption
                                   else
-                                    SizedBox(width: 93, child: caption),
+                                    Padding(
+                                      padding: const EdgeInsets.only(right: 32),
+                                      child: caption,
+                                    ),
                                   if (!phone) ...tabs,
                                   Expanded(
                                     child: Align(
                                       alignment: Alignment.centerRight,
                                       child: Wrap(
-                                        spacing: 12,
+                                        spacing: phone ? 14 : 20,
                                         alignment: WrapAlignment.end,
                                         crossAxisAlignment:
                                             WrapCrossAlignment.center,
@@ -290,7 +305,10 @@ final class _Shell extends StatelessWidget {
                     ),
                     Expanded(
                       child: locked
-                          ? _AccessDenied(onRetry: () => denied.value = false)
+                          ? _AccessDenied(
+                              width: width,
+                              onRetry: () => denied.value = false,
+                            )
                           : IndexedStack(
                               index: route.index,
                               sizing: StackFit.expand,
@@ -319,49 +337,64 @@ final class _Shell extends StatelessWidget {
   }
 
   Widget _tab(
+    BuildContext context,
     ConsoleColors colors,
     _ConsoleRoute value,
     int? count,
     bool phone,
   ) => Semantics(
     selected: value == route,
-    child: DecoratedBox(
-      decoration: BoxDecoration(
-        color: value == route ? colors.shellActive : null,
-        border: Border(
-          bottom: BorderSide(
-            width: 3,
-            color: value == route ? colors.shellInk : Colors.transparent,
-          ),
+    child: SizedBox(
+      height: phone ? 46 : 48,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: value == route ? colors.shellActive : null,
         ),
-      ),
-      child: TextButton(
-        key: ValueKey('tab-${value.name}'),
-        onPressed: () => onTab(value),
-        style: TextButton.styleFrom(
-          foregroundColor: value == route ? colors.shellInk : colors.shellMuted,
-          minimumSize: Size(0, phone ? 46 : 48),
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-          shape: const RoundedRectangleBorder(),
-        ),
-        child: Text.rich(
-          TextSpan(
-            children: [
-              TextSpan(
-                text: value.title,
-                style: TextStyle(
-                  fontWeight: value == route ? FontWeight.w700 : null,
-                ),
+        position: DecorationPosition.background,
+        child: DecoratedBox(
+          position: DecorationPosition.foreground,
+          decoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(
+                width: 3,
+                color: value == route ? colors.shellInk : Colors.transparent,
               ),
-              if (count != null)
-                TextSpan(
-                  text:
-                      '  ${consoleCount(count)}${value == _ConsoleRoute.incidents ? ' open' : ''}',
-                ),
-            ],
+            ),
           ),
-          textAlign: TextAlign.center,
+          child: TextButton(
+            key: ValueKey('tab-${value.name}'),
+            onPressed: () => onTab(value),
+            style: TextButton.styleFrom(
+              foregroundColor: value == route
+                  ? colors.shellInk
+                  : colors.shellMuted,
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              visualDensity: VisualDensity.standard,
+              textStyle: Theme.of(context).textTheme.bodyMedium,
+              padding: EdgeInsets.symmetric(horizontal: phone ? 8 : 16),
+              shape: const RoundedRectangleBorder(),
+            ),
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(
+                    text: value.title,
+                    style: TextStyle(
+                      fontWeight: value == route ? FontWeight.w600 : null,
+                    ),
+                  ),
+                  if (count != null)
+                    TextSpan(
+                      text:
+                          '  ${consoleCount(count)}${value == _ConsoleRoute.incidents ? ' open' : ''}',
+                      style: const TextStyle(fontWeight: FontWeight.w400),
+                    ),
+                ],
+              ),
+              textAlign: TextAlign.center,
+            ),
+          ),
         ),
       ),
     ),
@@ -369,7 +402,8 @@ final class _Shell extends StatelessWidget {
 }
 
 final class _AccessDenied extends StatefulWidget {
-  const _AccessDenied({required this.onRetry});
+  const _AccessDenied({required this.width, required this.onRetry});
+  final double width;
   final VoidCallback onRetry;
 
   @override
@@ -394,37 +428,20 @@ final class _AccessDeniedState extends State<_AccessDenied> {
   }
 
   @override
-  Widget build(BuildContext context) => Center(
+  Widget build(BuildContext context) => Material(
+    color: ConsoleColors.of(context).surface,
+    animationDuration: Duration.zero,
     child: SingleChildScrollView(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 560),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Focus(
-                focusNode: _headingFocus,
-                child: Semantics(
-                  headingLevel: 1,
-                  liveRegion: true,
-                  child: const Text(
-                    'This console does not have access',
-                    style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Until Correlia has sign-in, the console answers only on the machine that runs the server, and only in development mode. Open it there with the address localhost.',
-              ),
-              const SizedBox(height: 8),
-              TextButton(
-                onPressed: widget.onRetry,
-                child: const Text('Try again'),
-              ),
-            ],
-          ),
+      child: ConsoleBlank(
+        width: widget.width,
+        headingFocus: _headingFocus,
+        title: 'This console does not have access',
+        body:
+            'Until Correlia has sign-in, the console answers only on the machine that runs the server, and only in development mode. Open it there with the address localhost.',
+        action: ConsoleAction(
+          width: widget.width,
+          label: 'Try again',
+          onPressed: widget.onRetry,
         ),
       ),
     ),

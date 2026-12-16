@@ -96,16 +96,16 @@ void main() {
     api.nextSnapshot = () => pending.future;
     await show(tester, window([]));
     expect(find.text('Loading incidents'), findsOneWidget);
-    expect(
-      find.byWidgetPredicate((w) => w is ConsoleSkeleton && w.height == 40),
-      findsNWidgets(14),
-    );
+    expect(find.byType(IncidentSkeleton), findsNWidgets(14));
+    expect(find.text('Severity now'), findsOneWidget);
     pending.complete(window([], hasRules: false));
     await tester.pumpAndSettle();
     expect(find.text('No correlation rules are configured'), findsOneWidget);
     expect(find.text('No incidents'), findsOneWidget);
-    await update(tester, window([]));
+    expect(find.text('Last update ${consoleClock(testNow)}'), findsOneWidget);
+    await update(tester, window([], hiddenOpen: 3, hiddenResolved: 12));
     expect(find.text('No incidents yet'), findsOneWidget);
+    expect(find.text('Last update ${consoleClock(testNow)}'), findsOneWidget);
   });
 
   testWidgets('ui4_complete_list_and_no_open_incident', (tester) async {
@@ -266,7 +266,48 @@ void main() {
       await show(tester, window([incident('1')], open: 1 + open, ended: ended));
       expect(find.textContaining(status), findsOneWidget);
       expect(find.text(footer), findsOneWidget);
+      if (ended != 0) {
+        expect(find.text('No incident is resolved or closed.'), findsNothing);
+      }
     });
+  }
+
+  for (final (dark, foreground) in [
+    (false, const Color(0xff4a6064)),
+    (true, const Color(0xffa2b7ba)),
+  ]) {
+    testWidgets(
+      'section totals are secondary text in ${dark ? 'dark' : 'light'} mode',
+      (
+        tester,
+      ) async {
+        await show(
+          tester,
+          window([incident('1'), incident('2', status: 'resolved')]),
+          dark: dark,
+          shippedTheme: true,
+        );
+        for (final title in ['Open 1', 'Resolved and closed 1']) {
+          final text = tester.widget<Text>(find.text(title));
+          final count = (text.textSpan! as TextSpan).children!.single.style!;
+          expect(count.fontWeight, FontWeight.w400);
+          expect(count.color, foreground);
+          final decorations = tester.widgetList<Container>(
+            find.ancestor(
+              of: find.text(title),
+              matching: find.byType(Container),
+            ),
+          );
+          expect(
+            decorations
+                .map((widget) => widget.decoration)
+                .whereType<BoxDecoration>()
+                .any((decoration) => decoration.color != null),
+            isFalse,
+          );
+        }
+      },
+    );
   }
 
   testWidgets('ui8_an_expanded_row_falls_outside_the_current_window', (
@@ -1312,10 +1353,16 @@ void main() {
     await show(tester, window([incident('1', members: 90)]));
     await expand(tester, '1');
     expect(find.text('Loading alerts'), findsOneWidget);
+    final placeholders = find.byKey(const ValueKey('member-placeholders'));
+    expect(placeholders, findsOneWidget);
     expect(
-      find.byWidgetPredicate((w) => w is ConsoleSkeleton && w.height == 34),
+      find.descendant(
+        of: placeholders,
+        matching: find.byType(ExcludeSemantics),
+      ),
       findsNWidgets(50),
     );
+    expect(find.text('State'), findsOneWidget);
     pending.completeError(
       IncidentConsoleException(code: 'console_read_failed'),
     );
@@ -1324,6 +1371,10 @@ void main() {
       find.text('The alerts in this incident did not load.'),
       findsOneWidget,
     );
+    expect(find.text('State'), findsNothing);
+    expect(find.byType(ConsoleWarning), findsOneWidget);
+    expect(find.widgetWithText(OutlinedButton, 'Try again'), findsOneWidget);
+    expect(find.text('Collapse incident'), findsNothing);
     api.details.add(
       () async => members(
         [member('10', summary: 'Kept member')],
@@ -1669,7 +1720,7 @@ void main() {
   ) async {
     await show(
       tester,
-      window([incident('1'), incident('2')]),
+      window([incident('1'), incident('2', members: 3)]),
       width: 820,
     );
     await tester.tap(row('1'));
@@ -1679,10 +1730,12 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.home);
     await tester.pumpAndSettle();
     expect(focusedIncident(), '1');
-    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    final secondPanelHeading = Focus.of(
+      tester.element(find.text('3 alerts, 2 firing')),
+    );
+    secondPanelHeading.requestFocus();
     await tester.pumpAndSettle();
-    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-    await tester.pumpAndSettle();
+    expect(secondPanelHeading.hasPrimaryFocus, isTrue);
     expect(focusedIncident(), isNull);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();

@@ -4,7 +4,7 @@ import 'package:correlia_client/correlia_client.dart';
 
 /// The connection state of one console list.
 enum ConsolePhase {
-  loading('Loading'),
+  loading('Connecting'),
   live('Live'),
   offline('Offline'),
   reconnecting('Reconnecting'),
@@ -17,6 +17,12 @@ enum ConsolePhase {
 
   /// The status word in the console bar.
   final String label;
+
+  /// Whether this connection state carries a warning triangle.
+  bool get warns => switch (this) {
+    offline || error || denied => true,
+    _ => false,
+  };
 }
 
 /// Whether a generated transport or endpoint refused local access.

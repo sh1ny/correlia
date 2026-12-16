@@ -109,56 +109,81 @@ final class _AlertListPageState extends State<AlertListPage> {
             controller.lastRead == null;
         return Material(
           color: colors.surface,
+          animationDuration: Duration.zero,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              ConsoleStatusLine(
-                width: width,
-                live: status != null,
-                lastRead: status == null ? controller.lastRead : null,
-                tone: controller.phase == ConsolePhase.error
-                    ? ConsoleTone.error
-                    : status == null
-                    ? ConsoleTone.plain
-                    : ConsoleTone.warning,
-                child: Text(
-                  status ??
-                      (firstFailure
-                          ? ''
-                          : controller.lastRead == null
-                          ? 'Loading alerts'
-                          : count),
+              if (!firstFailure)
+                ConsoleStatusLine(
+                  width: width,
+                  warning: status != null && controller.phase.warns,
+                  live: status != null,
+                  lastRead: status == null ? controller.lastRead : null,
+                  tone: controller.phase == ConsolePhase.error
+                      ? ConsoleTone.error
+                      : status == null
+                      ? ConsoleTone.plain
+                      : ConsoleTone.warning,
+                  child: Text(
+                    status ??
+                        (firstFailure
+                            ? ''
+                            : controller.lastRead == null
+                            ? 'Loading alerts'
+                            : count),
+                  ),
                 ),
-              ),
               if (controller.lastRead != null)
                 Container(
                   decoration: BoxDecoration(
                     border: Border(bottom: BorderSide(color: colors.line)),
                   ),
                   padding: padding.add(
-                    const EdgeInsets.symmetric(vertical: 10),
+                    EdgeInsets.symmetric(vertical: width < 700 ? 8 : 10),
                   ),
                   alignment: Alignment.centerLeft,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 380),
-                    child: TextField(
-                      focusNode: _filterFocus,
-                      decoration: const InputDecoration(
-                        isDense: true,
-                        contentPadding: EdgeInsets.symmetric(
-                          vertical: 8,
-                          horizontal: 8,
+                  child: SizedBox(
+                    width: width < 700 ? double.infinity : 380,
+                    height: width < 700 ? 44 : 36,
+                    child: ListenableBuilder(
+                      listenable: _filterFocus,
+                      builder: (context, field) => DecoratedBox(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                            color: _filterFocus.hasFocus
+                                ? colors.link
+                                : colors.lineStrong,
+                            width: _filterFocus.hasFocus ? 2 : 1,
+                          ),
                         ),
-                        hintText: 'Filter by summary, source or severity',
-                        prefixIconConstraints: BoxConstraints(
-                          minWidth: 32,
-                          minHeight: 34,
-                        ),
-                        prefixIcon: Icon(Icons.search, size: 18),
-                        border: OutlineInputBorder(),
+                        child: field,
                       ),
-                      onChanged: (value) =>
-                          setState(() => _filter = value.toLowerCase()),
+                      child: Center(
+                        child: TextField(
+                          focusNode: _filterFocus,
+                          style: Theme.of(context).textTheme.bodyMedium,
+                          decoration: InputDecoration(
+                            isDense: true,
+                            border: InputBorder.none,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                            ),
+                            hintText: 'Filter by summary, source or severity',
+                            hintStyle: TextStyle(color: colors.muted),
+                            prefixIconConstraints: const BoxConstraints(
+                              minWidth: 34,
+                            ),
+                            prefixIcon: Icon(
+                              Icons.search,
+                              size: 16,
+                              color: colors.ink,
+                            ),
+                          ),
+                          onChanged: (value) =>
+                              setState(() => _filter = value.toLowerCase()),
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -191,19 +216,17 @@ final class _AlertListPageState extends State<AlertListPage> {
               Expanded(
                 child: SelectionArea(
                   child: firstFailure
-                      ? Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Text('The alerts did not load'),
-                              const Text(
+                      ? SingleChildScrollView(
+                          child: ConsoleBlank(
+                            width: width,
+                            title: 'The alerts did not load',
+                            body:
                                 'The server reported an error. The console tries again by itself every 10 seconds.',
-                              ),
-                              TextButton(
-                                onPressed: controller.pull,
-                                child: const Text('Try now'),
-                              ),
-                            ],
+                            action: ConsoleAction(
+                              width: width,
+                              label: 'Try now',
+                              onPressed: controller.pull,
+                            ),
                           ),
                         )
                       : filtered.isEmpty
@@ -255,24 +278,21 @@ final class _WideAlertCells extends StatelessWidget {
   final Widget? source;
   @override
   Widget build(BuildContext context) => Row(
+    spacing: 16,
     children: [
-      SizedBox(width: 128, child: severity),
+      SizedBox(width: 112, child: severity),
       Expanded(child: alert),
-      const SizedBox(width: 12),
-      if (source case final column?) ...[
-        SizedBox(width: 190, child: column),
-        const SizedBox(width: 12),
-      ],
+      if (source case final column?) SizedBox(width: 170, child: column),
       SizedBox(
-        width: 96,
+        width: 110,
         child: Align(alignment: Alignment.centerRight, child: age),
       ),
       SizedBox(
-        width: 136,
+        width: 120,
         child: Align(alignment: Alignment.centerRight, child: time),
       ),
       SizedBox(
-        width: source == null ? 40 : 144,
+        width: source == null ? 20 : 128,
         child: Align(alignment: Alignment.centerRight, child: action),
       ),
     ],
@@ -315,6 +335,11 @@ final class _AlertRow extends StatelessWidget {
                 ? IconButton(
                     onPressed: follow,
                     color: colors.link,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(
+                      minHeight: 32,
+                      minWidth: 20,
+                    ),
                     icon: const Icon(Icons.open_in_new, size: 16),
                     tooltip: 'Open source',
                   )
@@ -334,7 +359,7 @@ final class _AlertRow extends StatelessWidget {
         : const SizedBox.shrink();
     final severity = Align(
       alignment: Alignment.centerLeft,
-      child: ConsoleSeverity(severity: alert.severity),
+      child: ConsoleSeverity(severity: alert.severity, emphasize: true),
     );
     return Semantics(
       container: true,
@@ -345,7 +370,7 @@ final class _AlertRow extends StatelessWidget {
         constraints: const BoxConstraints(minHeight: 40),
         padding: EdgeInsets.symmetric(
           horizontal: consoleMargin(width),
-          vertical: 4,
+          vertical: width < 700 ? 11 : 6,
         ),
         decoration: BoxDecoration(
           border: Border(bottom: BorderSide(color: colors.line)),
@@ -369,6 +394,7 @@ final class _AlertRow extends StatelessWidget {
                 action: action,
               )
             : Column(
+                spacing: 3,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
@@ -379,24 +405,29 @@ final class _AlertRow extends StatelessWidget {
                   ),
                   Text(alert.summary),
                   id,
-                  SizedBox(
+                  Container(
                     width: double.infinity,
-                    child: Wrap(
-                      alignment: WrapAlignment.spaceBetween,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 8,
-                      children: [
-                        DefaultTextStyle.merge(
-                          style: TextStyle(color: colors.muted),
-                          child: ConsoleTime(
-                            value: alert.lastObservedAt,
-                            now: now,
-                            prefix: 'Last observed ',
-                            seconds: true,
+                    constraints: const BoxConstraints(minHeight: 44),
+                    alignment: Alignment.centerLeft,
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 8,
+                        children: [
+                          DefaultTextStyle.merge(
+                            style: TextStyle(color: colors.muted, fontSize: 14),
+                            child: ConsoleTime(
+                              value: alert.lastObservedAt,
+                              now: now,
+                              prefix: 'Last observed ',
+                              seconds: true,
+                            ),
                           ),
-                        ),
-                        action,
-                      ],
+                          action,
+                        ],
+                      ),
                     ),
                   ),
                 ],
