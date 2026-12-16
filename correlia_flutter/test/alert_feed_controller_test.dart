@@ -324,10 +324,15 @@ void main() {
       await flush();
       expect(controller.phase, ConsolePhase.catchingUp);
       expect(controller.alerts.single.id, 1);
-      recovered.complete(page([alertView(1, version: 2, status: 'resolved')]));
+      api.pending = null;
+      api.pages.add(page([alertView(2)], cursor: 'v1.3.0'));
+      recovered.complete(
+        page([alertView(1, version: 2, status: 'resolved')], cursor: 'v1.2.0'),
+      );
       await flush();
       expect(controller.phase, ConsolePhase.live);
-      expect(controller.alerts, isEmpty);
+      expect(controller.alerts.single.id, 2);
+      expect(api.cursors.last, 'v1.2.0');
     },
   );
 

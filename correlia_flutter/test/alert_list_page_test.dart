@@ -112,6 +112,15 @@ void main() {
     await tester.pump();
     expect(find.text('Disk full'), findsOneWidget);
     expect(find.text('CPU high'), findsNothing);
+    expect(
+      find.text('1 of 2 loaded alerts matches the filter.'),
+      findsOneWidget,
+    );
+    await tester.enterText(find.byType(TextField), 'unmatched');
+    await tester.pump();
+    expect(find.text('0 of 2 loaded alerts match the filter.'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'disk');
+    await tester.pump();
     api.pages.add(page([alertView(2, version: 2, summary: 'CPU very high')]));
     await controller.pull();
     await tester.pump();
@@ -128,7 +137,46 @@ void main() {
     await tester.pump();
     expect(find.text('No alerts match'), findsOneWidget);
     expect(find.text('Disk full'), findsNothing);
+    expect(find.text('0 of 1 loaded alerts match the filter.'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), 'disk');
+    await tester.pump();
+    expect(
+      find.text('1 of 1 loaded alert matches the filter.'),
+      findsOneWidget,
+    );
   });
+
+  testWidgets('a partial filter reports loaded matches and the full total', (
+    tester,
+  ) async {
+    api.initial = AlertSnapshot(
+      alerts: [
+        for (var id = 1; id <= 500; id++)
+          alertView(id, summary: id <= 3 ? 'Disk full' : 'CPU high'),
+      ],
+      omittedCount: 1810,
+      cursor: 'v1.1.0',
+    );
+    await show(tester);
+    await tester.enterText(find.byType(TextField), 'disk');
+    await tester.pump();
+    expect(
+      find.text(
+        '3 of 500 loaded alerts match the filter. 2,310 firing alerts in total.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Disk full'), findsNWidgets(3));
+    expect(find.text('CPU high'), findsNothing);
+    await tester.enterText(find.byType(TextField), '');
+    await tester.pump();
+    expect(
+      find.text('500 of 2,310 firing alerts shown, most severe first'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('generator_link_and_selectable_text', (tester) async {
     api.initial = AlertSnapshot(
       alerts: [

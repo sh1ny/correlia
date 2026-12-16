@@ -14,6 +14,7 @@ The console SHALL open Alerts at `/` and `/alerts` and Incidents at `/incidents`
 #### Scenario: UI2 direct navigation and the existing alert list
 - **WHEN** a reader opens or reloads either path, or enters a summary, source or severity value in the existing Alerts filter
 - **THEN** the requested list opens; Alerts keeps its filtered live rows, partial count, time fields, selection and source link in the new shared foundation, and neither list adds an incident action
+- **AND** with a filter, the Alerts bar reports loaded matches, for example “1 of 2 loaded alerts matches the filter.” A partial list also gives the full firing total, separate from the loaded match count. Without a filter the bar keeps its firing-alert count.
 
 ### Requirement: Show the honest incident window and full counts
 
@@ -30,6 +31,7 @@ Incidents SHALL display the bounded crossed list in Open and Resolved and closed
 #### Scenario: UI5 the 500 limit distinguishes omitted open and ended incidents
 - **WHEN** more than 500 crossed incidents exist, first with at most 500 open and then with more than 500 open
 - **THEN** the partial status and final line state how many are shown and omitted; the first case states all open incidents are included, and the second warns how many open and ended incidents are missing; End selects the last loaded row
+- **AND** the status says “1 open incident is missing.” for one omitted open incident. The final line names only the omitted categories and uses singular forms for a count of one, including “1 older resolved or closed incident is not shown.” for just one ended omission.
 
 ### Requirement: Hold structural changes while the reader is busy
 

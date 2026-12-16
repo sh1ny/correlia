@@ -142,7 +142,7 @@ final class AlertFeedController extends ChangeNotifier {
             _phase = ConsolePhase.catchingUp;
             notifyListeners();
           }
-          if (!_disconnected) unawaited(pull());
+          if (_phase != ConsolePhase.offline) unawaited(pull());
         },
         onError: (Object error, StackTrace stack) {
           if (!current()) return;
@@ -297,7 +297,12 @@ final class AlertFeedController extends ChangeNotifier {
           _retryAttempt = 0;
           _retry?.cancel();
           retryDelay = null;
-          _phase = ConsolePhase.live;
+          final recovering =
+              _phase == ConsolePhase.reconnecting ||
+              _phase == ConsolePhase.catchingUp;
+          _phase = recovering && _pullAgain
+              ? ConsolePhase.catchingUp
+              : ConsolePhase.live;
         }
         lastRead = clock();
         _armDelay();

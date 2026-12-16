@@ -85,11 +85,25 @@ final class _AlertListPageState extends State<AlertListPage> {
           held: controller.heldDelay,
         );
         final total = alerts.length + controller.omittedCount;
-        final count = controller.omittedCount > 0
-            ? '${consoleCount(alerts.length)} of ${consoleCount(total)} firing alerts shown, most severe first'
-            : controller.partial
-            ? 'Partial list · refreshing bounds'
-            : '${consoleCount(total)} firing ${total == 1 ? 'alert' : 'alerts'} shown, most severe first';
+        final String count;
+        if (_filter.isNotEmpty) {
+          final matches = filtered.length;
+          final noun = matches == 1 && alerts.length == 1 ? 'alert' : 'alerts';
+          final verb = matches == 1 ? 'matches' : 'match';
+          final remaining = controller.omittedCount > 0
+              ? ' ${consoleCount(total)} firing alerts in total.'
+              : '';
+          count =
+              '${consoleCount(matches)} of ${consoleCount(alerts.length)} loaded $noun $verb the filter.$remaining';
+        } else if (controller.omittedCount > 0) {
+          count =
+              '${consoleCount(alerts.length)} of ${consoleCount(total)} firing alerts shown, most severe first';
+        } else if (controller.partial) {
+          count = 'Partial list · refreshing bounds';
+        } else {
+          count =
+              '${consoleCount(total)} firing ${total == 1 ? 'alert' : 'alerts'} shown, most severe first';
+        }
         final firstFailure =
             controller.phase == ConsolePhase.error &&
             controller.lastRead == null;

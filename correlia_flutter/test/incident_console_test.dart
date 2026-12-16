@@ -244,6 +244,31 @@ void main() {
     });
   }
 
+  for (final (open, ended, status, footer) in [
+    (1, 0, '1 open incident is missing.', '1 open incident is not shown.'),
+    (112, 0, '112 open ones are missing.', '112 open incidents are not shown.'),
+    (
+      0,
+      1,
+      'All open ones are included.',
+      '1 older resolved or closed incident is not shown.',
+    ),
+    (
+      112,
+      1,
+      '112 open ones are missing.',
+      '112 open and 1 resolved or closed incident are not shown.',
+    ),
+  ]) {
+    testWidgets('ui5 names $open open and $ended ended omissions', (
+      tester,
+    ) async {
+      await show(tester, window([incident('1')], open: 1 + open, ended: ended));
+      expect(find.textContaining(status), findsOneWidget);
+      expect(find.text(footer), findsOneWidget);
+    });
+  }
+
   testWidgets('ui8_an_expanded_row_falls_outside_the_current_window', (
     tester,
   ) async {

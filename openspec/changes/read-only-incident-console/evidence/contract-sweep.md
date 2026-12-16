@@ -63,7 +63,9 @@ measured results, not the recorded observations.
 | Frozen incident order | Reinsert frozen rows at their old index without respecting the section boundary | UI8 Down skips a frozen open row or visits a frozen ended row before the remaining open rows |
 | Repeated announcements | Keep one live-region node and suppress an identical message across episodes | UI31 sees the same semantic announcement after the next delayed episode |
 | Reconnect status | Enter catch-up when starting a request without transport evidence | UI25 sees catch-up on both tabs while the retry is pending and still offline |
+| Wake-up during Alerts catch-up | Drop a wake-up until the catch-up read returns | UI25 misses the alert committed after that read took its view |
 | Server-error retry | Re-enter catch-up before every recovery snapshot | UI28 sees a new catch-up transition on a safety retry after a confirmed server error |
+| Filtered or omitted counts | Keep using the unfiltered Alerts count or pluralize every omitted count | UI2 reports more alerts shown than match, and UI5 misstates single or open-only omissions |
 
 Two browser problems each produced a failing test before the fix:
 UI29 found a wrapped grouping value ending 8 px below its folded

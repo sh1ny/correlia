@@ -331,6 +331,14 @@ threshold and not listed.” Screen readers get the same sentence. If the
 referenced incident reaches its threshold and is listed, drop the note and show
 the link without closing the details or moving focus.
 
+Claude wording decision, 2026-12-16: The filtered Alerts status counts
+matches among loaded rows and adds the firing total when some alerts
+were omitted. The unfiltered status is unchanged. The incident status
+uses “1 open incident is missing.” when one is missing. The final line
+omits any category with no missing incidents and uses the singular for
+one, including when exactly one ended incident is omitted alongside
+open incidents. The approved plural examples still apply.
+
 ### Shared foundation
 
 | Measurement | Use |

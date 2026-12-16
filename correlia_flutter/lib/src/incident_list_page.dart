@@ -825,9 +825,18 @@ final class _IncidentListPageState extends State<IncidentListPage> {
             );
           }
           if (!open && partial) {
-            final text = omittedOpen == 0
-                ? '${consoleCount(omittedEnded)} older resolved and closed incidents are not shown.'
-                : '${consoleCount(omittedOpen)} open and ${consoleCount(omittedEnded)} resolved and closed incidents are not shown.';
+            final text = switch ((omittedOpen, omittedEnded)) {
+              (1, 0) => '1 open incident is not shown.',
+              (_, 0) =>
+                '${consoleCount(omittedOpen)} open incidents are not shown.',
+              (0, 1) => '1 older resolved or closed incident is not shown.',
+              (0, _) =>
+                '${consoleCount(omittedEnded)} older resolved and closed incidents are not shown.',
+              (_, 1) =>
+                '${consoleCount(omittedOpen)} open and 1 resolved or closed incident are not shown.',
+              _ =>
+                '${consoleCount(omittedOpen)} open and ${consoleCount(omittedEnded)} resolved and closed incidents are not shown.',
+            };
             slivers.add(SliverToBoxAdapter(child: _line(width, text)));
           }
           if (open ? _hiddenOpen : _hiddenResolved) {
@@ -841,12 +850,17 @@ final class _IncidentListPageState extends State<IncidentListPage> {
           }
         }
       }
+      final openOmissions = switch (omittedOpen) {
+        0 => 'All open ones are included.',
+        1 => '1 open incident is missing.',
+        _ => '${consoleCount(omittedOpen)} open ones are missing.',
+      };
       final summary = snapshot == null
           ? (firstError ? '' : 'Loading incidents')
           : total == 0
           ? 'No incidents'
           : partial
-          ? '${consoleCount(shown)} of ${consoleCount(total)} incidents shown. ${omittedOpen == 0 ? 'All open ones are included.' : '${consoleCount(omittedOpen)} open ones are missing.'}'
+          ? '${consoleCount(shown)} of ${consoleCount(total)} incidents shown. $openOmissions'
           : '${consoleCount(snapshot.openTotal)} open, ${consoleCount(snapshot.endedTotal)} resolved or closed';
       final hasRows = _order.isNotEmpty;
       return Material(
