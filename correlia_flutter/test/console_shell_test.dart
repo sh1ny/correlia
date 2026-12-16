@@ -4,6 +4,7 @@ import 'package:correlia_client/correlia_client.dart';
 import 'package:correlia_flutter/main.dart';
 import 'package:correlia_flutter/src/alert_list_page.dart';
 import 'package:correlia_flutter/src/console_foundation.dart';
+import 'package:correlia_flutter/src/console_glyph.dart';
 import 'package:correlia_flutter/src/incident_widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -92,6 +93,17 @@ void main() {
     )..layout(maxWidth: paragraph.size.width);
     try {
       expect(paragraph.didExceedMaxLines, isFalse);
+      final plain = paragraph.text.toPlainText();
+      for (final word in RegExp(r'\S+').allMatches(plain)) {
+        final boxes = paragraph.getBoxesForSelection(
+          TextSelection(baseOffset: word.start, extentOffset: word.end),
+        );
+        expect(
+          boxes.map((box) => box.top).toSet(),
+          hasLength(1),
+          reason: word[0],
+        );
+      }
       expect(
         paragraph.size.height,
         greaterThanOrEqualTo(fullText.height),
@@ -178,6 +190,12 @@ void main() {
           expectVisibleText(tester, paragraphIn(find.text('Open source')));
         }
         expectVisibleText(tester, paragraphIn(find.text('Critical')));
+        if (width == 320 && scale == 2) {
+          expectVisibleText(
+            tester,
+            paragraphIn(find.text('Last update ${consoleClock(testNow)}')),
+          );
+        }
         expectVisibleText(
           tester,
           paragraphIn(find.byType(ConsoleTime)),
@@ -193,6 +211,21 @@ void main() {
       },
     );
   }
+
+  testWidgets('console glyphs grow with enlarged system text', (tester) async {
+    await useLargeText(tester, scale: 1);
+    await start(tester, path: '/alerts');
+    Finder symbol(ConsoleSymbol kind) => find.byWidgetPredicate(
+      (widget) => widget is ConsoleGlyph && widget.symbol == kind,
+    );
+    final atNormal = tester.getSize(symbol(ConsoleSymbol.search));
+    tester.binding.platformDispatcher.textScaleFactorTestValue = 2;
+    await tester.pumpAndSettle();
+    expect(
+      tester.getSize(symbol(ConsoleSymbol.search)).width,
+      greaterThan(atNormal.width),
+    );
+  });
 
   testWidgets('enlarged connection words fit on a 320 px console', (
     tester,
@@ -253,7 +286,7 @@ void main() {
   });
 
   for (final scale in [1.0, 2.0]) {
-    testWidgets('Show changes stays beside its message at 320 px and $scale×', (
+    testWidgets('Show changes reflows with its message at 320 px and $scale×', (
       tester,
     ) async {
       await useLargeText(tester, scale: scale);
@@ -281,8 +314,14 @@ void main() {
       expectVisibleText(tester, paragraphIn(summary));
       final message = tester.getRect(summary);
       final button = tester.getRect(action);
-      expect(message.right, lessThan(button.left));
-      expect(button.center.dy, inInclusiveRange(message.top, message.bottom));
+      if (scale > 1) {
+        expect(button.top, greaterThanOrEqualTo(message.bottom));
+        expect(button.left, message.left);
+        expect(button.right, greaterThanOrEqualTo(message.right));
+      } else {
+        expect(message.right, lessThan(button.left));
+        expect(button.center.dy, inInclusiveRange(message.top, message.bottom));
+      }
       await tester.tap(action);
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('incident-3')), findsOneWidget);
@@ -442,7 +481,14 @@ void main() {
       incidents.nextSnapshot = () => pending.future;
       await start(tester, path: '/incidents');
       expect(find.text('Connecting'), findsOneWidget);
-      expect(find.byIcon(Icons.circle_outlined), findsOneWidget);
+      expect(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is ConsoleGlyph &&
+              widget.symbol == ConsoleSymbol.connecting,
+        ),
+        findsOneWidget,
+      );
       expect(find.text('Incidents'), findsOneWidget);
       expect(find.text('Alerts  2'), findsOneWidget);
 

@@ -4,6 +4,7 @@ import 'dart:ui' show PointerDeviceKind;
 import 'package:correlia_client/correlia_client.dart';
 import 'package:correlia_flutter/src/console_connection.dart';
 import 'package:correlia_flutter/src/console_foundation.dart';
+import 'package:correlia_flutter/src/console_glyph.dart';
 import 'package:correlia_flutter/src/console_reading_position.dart';
 import 'package:correlia_flutter/src/incident_feed_controller.dart';
 import 'package:correlia_flutter/src/incident_list_page.dart';
@@ -290,7 +291,7 @@ void main() {
         );
         for (final title in ['Open 1', 'Resolved and closed 1']) {
           final text = tester.widget<Text>(find.text(title));
-          final count = (text.textSpan! as TextSpan).children!.single.style!;
+          final count = (text.textSpan! as TextSpan).children!.last.style!;
           expect(count.fontWeight, FontWeight.w400);
           expect(count.color, foreground);
           final decorations = tester.widgetList<Container>(
@@ -415,14 +416,20 @@ void main() {
     expect(
       find.descendant(
         of: row('1'),
-        matching: find.byIcon(Icons.person_outline),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is ConsoleGlyph && widget.symbol == ConsoleSymbol.person,
+        ),
       ),
       findsOneWidget,
     );
     expect(
       find.descendant(
         of: row('2'),
-        matching: find.byIcon(Icons.person_outline),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is ConsoleGlyph && widget.symbol == ConsoleSymbol.person,
+        ),
       ),
       findsNothing,
     );
@@ -1243,7 +1250,14 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(find.byIcon(Icons.info_outline), findsOneWidget);
+      expect(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is ConsoleGlyph &&
+              widget.symbol == ConsoleSymbol.information,
+        ),
+        findsOneWidget,
+      );
       expect(
         find.textContaining('New alerts do not join it automatically.'),
         findsOneWidget,
@@ -1611,6 +1625,133 @@ void main() {
     expect(find.textContaining('Connection lost.'), findsOneWidget);
   });
 
+  testWidgets('a moved alert links to its destination only once', (
+    tester,
+  ) async {
+    api.details.add(
+      () async => members([
+        member(
+          '10',
+          active: false,
+          departure: 'split',
+          destination: '2',
+        ).copyWith(leftAt: testNow, alsoIn: ['2', '3']),
+      ]),
+    );
+    await show(tester, window([incident('1'), incident('2'), incident('3')]));
+    await expand(tester, '1');
+    expect(find.bySemanticsLabel('Moved to incident 2'), findsOneWidget);
+    expect(find.bySemanticsLabel('Also in incident 2'), findsNothing);
+    expect(find.bySemanticsLabel('Also in incident 3'), findsOneWidget);
+  });
+
+  testWidgets(
+    'pointer preserves row focus without painting the keyboard outline',
+    (tester) async {
+      final original = window([incident('1')]);
+      await show(tester, original);
+      await expand(tester, '1');
+
+      Finder outline(String id) => find.descendant(
+        of: row(id),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is Container && widget.foregroundDecoration != null,
+        ),
+      );
+      expect(focusedIncident(), '1');
+      expect(outline('1'), findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      expect(focusedIncident(), '1');
+      expect(outline('1'), findsOneWidget);
+
+      await update(tester, window([incident('2'), incident('1')]));
+      await tester.tap(find.text('Show changes'));
+      await tester.pumpAndSettle();
+      expect(focusedIncident(), '2');
+      expect(outline('2'), findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pumpAndSettle();
+      expect(focusedIncident(), '2');
+      expect(outline('2'), findsOneWidget);
+    },
+  );
+
+  for (final width in [320.0, 390.0]) {
+    testWidgets(
+      'expanded incident and held message keep every word at $width px and 200 percent',
+      (
+        tester,
+      ) async {
+        await tester.runAsync(() async {
+          final font = FontLoader('Atkinson Hyperlegible Next')
+            ..addFont(
+              rootBundle.load('assets/fonts/AtkinsonHyperlegibleNext.ttf'),
+            );
+          await font.load();
+        });
+        api.details.add(() async => members([member('10')]));
+        await show(
+          tester,
+          window([incident('1042')]),
+          width: width,
+          scale: 2,
+          shippedTheme: true,
+        );
+        await expand(tester, '1042');
+        await update(
+          tester,
+          window([incident('1043'), incident('1042', status: 'resolved')]),
+        );
+        final message = find.text(
+          '1 new incident, highest warning. 1 other would move.',
+        );
+        for (final target in [
+          message,
+          find.descendant(
+            of: row('1042'),
+            matching: find.text('Not acknowledged'),
+          ),
+          find.descendant(
+            of: row('1042'),
+            matching: find.textContaining('1042, opened', findRichText: true),
+          ),
+          find.descendant(
+            of: row('1042'),
+            matching: find.textContaining('Changed ', findRichText: true),
+          ),
+        ]) {
+          final element = target.evaluate().single;
+          final paragraph = element.renderObject is RenderParagraph
+              ? element.renderObject! as RenderParagraph
+              : tester.renderObject<RenderParagraph>(
+                  find.descendant(of: target, matching: find.byType(RichText)),
+                );
+          expect(paragraph.didExceedMaxLines, isFalse);
+          for (final word in RegExp(
+            r'\S+',
+          ).allMatches(paragraph.text.toPlainText())) {
+            final boxes = paragraph.getBoxesForSelection(
+              TextSelection(baseOffset: word.start, extentOffset: word.end),
+            );
+            expect(
+              boxes.map((box) => box.top).toSet(),
+              hasLength(1),
+              reason: word[0],
+            );
+          }
+        }
+        final button = find.widgetWithText(TextButton, 'Show changes');
+        expect(
+          tester.getRect(button).top,
+          greaterThanOrEqualTo(tester.getRect(message).bottom),
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   testWidgets('ui19_missing_alert_details_do_not_erase_membership', (
     tester,
   ) async {
@@ -1681,10 +1822,21 @@ void main() {
     await show(tester, window([incident('1')], hiddenOpen: 1));
     await expand(tester, '1');
     await update(tester, window([incident('2'), incident('1')]));
-    expect(
-      find.text("No more groups are below their rule's threshold."),
-      findsOneWidget,
+    final changed = find.text(
+      "No more groups are below their rule's threshold.",
     );
+    expect(changed, findsOneWidget);
+    final highlight = find.ancestor(
+      of: changed,
+      matching: find.byWidgetPredicate(
+        (widget) =>
+            widget is DecoratedBox &&
+            widget.decoration is BoxDecoration &&
+            (widget.decoration as BoxDecoration).color ==
+                ConsoleColors.of(tester.element(changed)).held,
+      ),
+    );
+    expect(highlight, findsOneWidget);
     await tester.tap(find.text('Show changes'));
     await tester.pumpAndSettle();
     expect(
@@ -1779,6 +1931,33 @@ void main() {
       );
     }
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('compact phone empty list keeps Last update on one line', (
+    tester,
+  ) async {
+    await show(
+      tester,
+      window([], hiddenOpen: 3, hiddenResolved: 12),
+      width: 390,
+      shippedTheme: true,
+    );
+    final stamp = find.text('Last update ${consoleClock(testNow)}');
+    final paragraph = tester.renderObject<RenderParagraph>(
+      find.descendant(of: stamp, matching: find.byType(RichText)),
+    );
+    expect(
+      paragraph
+          .getBoxesForSelection(
+            TextSelection(
+              baseOffset: 0,
+              extentOffset: paragraph.text.toPlainText().length,
+            ),
+          )
+          .map((box) => box.top)
+          .toSet(),
+      hasLength(1),
+    );
   });
 
   testWidgets('wide incident severity fits in one word at 200 percent', (

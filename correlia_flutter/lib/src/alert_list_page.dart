@@ -5,6 +5,7 @@ import 'package:url_launcher/link.dart';
 import 'alert_feed_controller.dart';
 import 'console_connection.dart';
 import 'console_foundation.dart';
+import 'console_glyph.dart';
 import 'console_reading_position.dart';
 import 'console_source_ids.dart';
 
@@ -178,10 +179,13 @@ final class _AlertListPageState extends State<AlertListPage> {
                             prefixIconConstraints: const BoxConstraints(
                               minWidth: 34,
                             ),
-                            prefixIcon: Icon(
-                              Icons.search,
-                              size: 16,
-                              color: colors.ink,
+                            prefixIcon: Center(
+                              widthFactor: 1.6,
+                              heightFactor: 1,
+                              child: ConsoleGlyph(
+                                ConsoleSymbol.search,
+                                color: colors.ink,
+                              ),
                             ),
                           ),
                           onChanged: (value) =>
@@ -301,7 +305,7 @@ final class _WideAlertCells extends StatelessWidget {
           child: Align(alignment: Alignment.centerRight, child: time),
         ),
         SizedBox(
-          width: source == null ? 20 : 128 * scale,
+          width: (source == null ? 20 : 128) * scale,
           child: Align(alignment: Alignment.centerRight, child: action),
         ),
       ],
@@ -329,10 +333,10 @@ final class _AlertRow extends StatelessWidget {
       id: alert.sourceInstance,
       ids: sources,
       wide: wide,
-      style: TextStyle(color: colors.muted),
+      style: TextStyle(color: colors.muted, fontSize: width < 700 ? 14 : 15),
     );
     final firing = alert.firingSince;
-    final age = firing == null ? 'Unknown' : _age(now.difference(firing));
+    final age = firing == null ? 'unknown' : _age(now.difference(firing));
     final uri = Uri.tryParse(alert.generatorUrl ?? '');
     final Widget action =
         uri != null &&
@@ -350,7 +354,7 @@ final class _AlertRow extends StatelessWidget {
                       minHeight: 32,
                       minWidth: 20,
                     ),
-                    icon: const Icon(Icons.open_in_new, size: 16),
+                    icon: const ConsoleGlyph(ConsoleSymbol.sourceLink),
                     tooltip: 'Open source',
                   )
                 : TextButton.icon(
@@ -359,7 +363,7 @@ final class _AlertRow extends StatelessWidget {
                       padding: const EdgeInsets.only(left: 5),
                       minimumSize: Size(0, width < 700 ? 44 : 32),
                     ),
-                    icon: const Icon(Icons.open_in_new, size: 15),
+                    icon: const ConsoleGlyph(ConsoleSymbol.sourceLink),
                     label: const Text(
                       'Open source',
                       style: TextStyle(decoration: TextDecoration.underline),

@@ -100,16 +100,111 @@ ThemeData consoleTheme(Brightness brightness) {
         backgroundColor: colors.surface,
         side: BorderSide(color: colors.lineStrong),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-        textStyle: text.bodyMedium!.copyWith(
-          letterSpacing: 0,
-          fontWeight: FontWeight.w600,
-        ),
+        textStyle: consoleActionText(text.bodyMedium!),
         visualDensity: VisualDensity.standard,
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         padding: const EdgeInsets.symmetric(horizontal: 14),
         animationDuration: Duration.zero,
       ),
     ),
+  );
+}
+
+/// The shared label style for filled and outlined console actions.
+TextStyle consoleActionText(TextStyle base) => base.copyWith(
+  fontSize: 15,
+  height: 20 / 15,
+  fontWeight: FontWeight.w600,
+  letterSpacing: 0,
+);
+
+/// Measures an unwrapped console label using the active font and text size.
+double consoleTextWidth(BuildContext context, String text, TextStyle style) =>
+    TextPainter.computeWidth(
+      text: TextSpan(text: text, style: style),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    );
+
+/// Gives the message and action separate lines when they cannot share the space.
+final class ConsoleMessageAction extends StatelessWidget {
+  const ConsoleMessageAction({
+    super.key,
+    required this.text,
+    required this.label,
+    required this.action,
+    this.style,
+    this.warning = false,
+    this.stack = false,
+    this.actionFirst = false,
+  });
+
+  final String text, label;
+  final Widget action;
+  final TextStyle? style;
+  final bool warning, stack, actionFirst;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final textStyle = DefaultTextStyle.of(context).style.merge(style);
+      final scale = MediaQuery.textScalerOf(context);
+      final textWidth =
+          consoleTextWidth(context, text, textStyle) +
+          (warning ? scale.scale(16) + 10 : 0);
+      final buttonWidth =
+          consoleTextWidth(
+            context,
+            label,
+            consoleActionText(Theme.of(context).textTheme.bodyMedium!),
+          ) +
+          28;
+      final enlarged = scale.scale(15) > 15;
+      final availableForText = constraints.maxWidth - buttonWidth - 12;
+      final below = stack || availableForText < (enlarged ? textWidth : 132);
+      final message = warning
+          ? Semantics(
+              liveRegion: true,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 10,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: ConsoleWarning(
+                      color: textStyle.color ?? ConsoleColors.of(context).ink,
+                    ),
+                  ),
+                  Flexible(child: Text(text, style: style)),
+                ],
+              ),
+            )
+          : Text(text, style: style);
+      if (below) {
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 8,
+          children: [
+            message,
+            if (enlarged)
+              SizedBox(width: double.infinity, child: action)
+            else
+              action,
+          ],
+        );
+      }
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 12,
+        children: [
+          if (actionFirst) action,
+          Flexible(child: message),
+          if (!actionFirst) action,
+        ],
+      );
+    },
   );
 }
 
@@ -234,7 +329,11 @@ final class ConsoleWarning extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ExcludeSemantics(
-    child: Icon(Icons.warning_amber_outlined, size: 16, color: color),
+    child: Icon(
+      Icons.warning_amber_outlined,
+      size: MediaQuery.textScalerOf(context).scale(16),
+      color: color,
+    ),
   );
 }
 
@@ -326,10 +425,11 @@ final class ConsoleStatusLine extends StatelessWidget {
     this.lastRead,
     this.tone = ConsoleTone.plain,
     this.warning = false,
+    this.compactTimestamp = false,
   });
   final double width;
   final Widget child;
-  final bool live, warning;
+  final bool live, warning, compactTimestamp;
   final DateTime? lastRead;
   final ConsoleTone tone;
 
@@ -344,6 +444,13 @@ final class ConsoleStatusLine extends StatelessWidget {
       ConsoleTone.error => (colors.badGround, colors.badInk),
     };
     final timestamp = lastRead;
+    final phone = width < 700;
+    final stampStyle = Theme.of(context).textTheme.bodyMedium!.copyWith(
+      color: colors.muted,
+      fontSize: phone ? 14 : 15,
+      height: phone ? 18 / 14 : null,
+    );
+    final message = Semantics(liveRegion: live, child: child);
     return Container(
       decoration: BoxDecoration(
         color: ground,
@@ -357,32 +464,60 @@ final class ConsoleStatusLine extends StatelessWidget {
       alignment: Alignment.centerLeft,
       child: DefaultTextStyle.merge(
         style: TextStyle(color: ink),
-        child: Row(
-          children: [
-            if (warning) ...[
-              ConsoleWarning(color: ink),
-              const SizedBox(width: 8),
-            ],
-            Expanded(
-              child: Semantics(liveRegion: live, child: child),
-            ),
-            if (timestamp != null) ...[
-              SizedBox(width: width < 700 ? 12 : 16),
-              Container(
-                width: width < 700 ? (width / 3).clamp(0, 132) * scale : null,
-                constraints: BoxConstraints(maxWidth: 192 * scale),
-                child: Text(
-                  'Last update${width < 700 ? '\n' : ' '}${consoleClock(timestamp)}',
-                  textAlign: TextAlign.right,
-                  style: TextStyle(
-                    color: colors.muted,
-                    fontSize: width < 700 ? 14 : null,
-                    height: width < 700 ? 18 / 14 : null,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final gap = phone ? 12.0 : 16.0;
+            final time = timestamp == null ? null : consoleClock(timestamp);
+            final stamp = time == null ? '' : 'Last update $time';
+            final stampWidth = time == null
+                ? 0.0
+                : consoleTextWidth(context, stamp, stampStyle).ceilToDouble();
+            final text = switch (child) {
+              Text(:final data) => data,
+              ConsoleMessageAction(:final text, :final label) => '$text $label',
+              _ => null,
+            };
+            final natural = text == null
+                ? 0.0
+                : consoleTextWidth(
+                    context,
+                    text,
+                    DefaultTextStyle.of(context).style,
+                  );
+            final fits = natural + stampWidth + gap + 1 <= constraints.maxWidth;
+            if (time != null && scale > 1 && !fits) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                spacing: 4,
+                children: [
+                  message,
+                  Text(stamp, style: stampStyle),
+                ],
+              );
+            }
+            final oneLine = !phone || scale > 1 || compactTimestamp && fits;
+            return Row(
+              children: [
+                if (warning) ...[
+                  ConsoleWarning(color: ink),
+                  const SizedBox(width: 8),
+                ],
+                Expanded(child: message),
+                if (time != null) ...[
+                  SizedBox(width: gap),
+                  SizedBox(
+                    width: oneLine ? stampWidth + 1 : (width / 3).clamp(0, 132),
+                    child: Text(
+                      oneLine ? stamp : 'Last update\n$time',
+                      textAlign: TextAlign.right,
+                      style: stampStyle,
+                    ),
                   ),
-                ),
-              ),
-            ],
-          ],
+                ],
+              ],
+            );
+          },
         ),
       ),
     );
@@ -460,18 +595,24 @@ final class ConsoleSeverity extends StatelessWidget {
     final ink = muted ? colors.muted : colors.severity(value);
     final currentBars = _barCount(value);
     final peakBars = _barCount(peakSeverity);
+    final scale = MediaQuery.textScalerOf(context).scale(15) / 15;
+    final bars = Size(23 * scale, 14 * scale);
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         if (value == 'unknown')
           ExcludeSemantics(
             child: Padding(
-              padding: const EdgeInsets.only(right: 4),
-              child: Text(
-                '?',
-                style: TextStyle(
-                  color: ink,
-                  fontWeight: muted ? null : FontWeight.w700,
+              padding: const EdgeInsets.only(right: 8),
+              child: SizedBox(
+                width: bars.width,
+                child: Text(
+                  '?',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: ink,
+                    fontWeight: muted ? null : FontWeight.w700,
+                  ),
                 ),
               ),
             ),
@@ -479,9 +620,9 @@ final class ConsoleSeverity extends StatelessWidget {
         if (value != 'unknown' && (currentBars > 0 || peakBars > 0))
           ExcludeSemantics(
             child: Padding(
-              padding: const EdgeInsets.only(right: 4),
+              padding: EdgeInsets.only(right: filled ? 4 : 8),
               child: CustomPaint(
-                size: const Size(23, 14),
+                size: bars,
                 painter: _SeverityBars(
                   currentBars,
                   peakBars,
@@ -499,7 +640,7 @@ final class ConsoleSeverity extends StatelessWidget {
                   )
                 : null,
             padding: filled
-                ? const EdgeInsets.symmetric(horizontal: 6, vertical: 2)
+                ? const EdgeInsets.symmetric(horizontal: 7, vertical: 1)
                 : null,
             child: Text(
               value == null
@@ -540,6 +681,8 @@ final class _SeverityBars extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.scale(size.width / 23, size.height / 14);
     final paint = Paint()..color = color;
     for (var step = 0; step < 4; step++) {
       final missing = step >= current && step >= peak;
@@ -550,13 +693,14 @@ final class _SeverityBars extends CustomPainter {
       canvas.drawRect(
         Rect.fromLTWH(
           0.5 + step * 5.5,
-          size.height - height - 0.5,
+          14 - height - 0.5,
           3.5,
           height,
         ),
         paint,
       );
     }
+    canvas.restore();
   }
 
   @override

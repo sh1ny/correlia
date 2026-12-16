@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:correlia_client/correlia_client.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter/services.dart';
@@ -67,6 +68,9 @@ final class _IncidentListPageState extends State<IncidentListPage> {
   bool _hiddenResolved = false;
   bool _selected = false;
   bool _navFocused = false;
+  bool _keyboardFocus = false;
+  DateTime? _openGroupTintUntil;
+  DateTime? _resolvedGroupTintUntil;
   bool _openDebut = false;
   DateTime? _pointerUntil;
   DateTime? _lastSpeech;
@@ -85,6 +89,8 @@ final class _IncidentListPageState extends State<IncidentListPage> {
     _controller.addListener(_changed);
     _controller.sourceIds.addListener(_sourceChanged);
     _scroll.addListener(_scrollChanged);
+    HardwareKeyboard.instance.addHandler(_keyboardInput);
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_pointerInput);
     _acceptView();
   }
 
@@ -130,6 +136,19 @@ final class _IncidentListPageState extends State<IncidentListPage> {
       _snapshot != null &&
       ((_hiddenOpen && _snapshot!.hiddenOpen == 0) ||
           (_hiddenResolved && _snapshot!.hiddenResolved == 0));
+
+  bool _keyboardInput(KeyEvent event) {
+    if (event is KeyDownEvent && !_keyboardFocus) {
+      setState(() => _keyboardFocus = true);
+    }
+    return false;
+  }
+
+  void _pointerInput(PointerEvent event) {
+    if (event is PointerDownEvent && _keyboardFocus) {
+      setState(() => _keyboardFocus = false);
+    }
+  }
 
   void _pointer(PointerEvent event) {
     _pointerUntil = _controller.clock().add(const Duration(seconds: 5));
@@ -210,6 +229,17 @@ final class _IncidentListPageState extends State<IncidentListPage> {
         }
         placed.row = row;
       }
+      if (latest.hiddenOpen != previous.hiddenOpen ||
+          latest.hiddenResolved != previous.hiddenResolved) {
+        final until = _controller.clock().add(const Duration(seconds: 2));
+        if (latest.hiddenOpen != previous.hiddenOpen) {
+          _openGroupTintUntil = until;
+        }
+        if (latest.hiddenResolved != previous.hiddenResolved) {
+          _resolvedGroupTintUntil = until;
+        }
+        changed = true;
+      }
       if (changed) _armPaintTimer();
       _calculate(latest);
     }
@@ -288,6 +318,8 @@ final class _IncidentListPageState extends State<IncidentListPage> {
     _selected = false;
     _hiddenOpen = false;
     _hiddenResolved = false;
+    _openGroupTintUntil = null;
+    _resolvedGroupTintUntil = null;
     _openDebut = false;
     _pointerUntil = null;
     _paintTimer?.cancel();
@@ -526,20 +558,22 @@ final class _IncidentListPageState extends State<IncidentListPage> {
     _paintTimer?.cancel();
     final now = _controller.clock();
     DateTime? next;
-    for (final item in _order) {
-      for (final at in [
-        item.tintUntil,
-        if (item.freshBatch < _batch) item.freshUntil,
-      ]) {
-        if (at != null &&
-            at.isAfter(now) &&
-            (next == null || at.isBefore(next))) {
-          next = at;
-        }
+    void consider(DateTime? at) {
+      if (at != null &&
+          at.isAfter(now) &&
+          (next == null || at.isBefore(next!))) {
+        next = at;
       }
     }
-    if (next != null) {
-      _paintTimer = _controller.schedule(next.difference(now), () {
+
+    consider(_openGroupTintUntil);
+    consider(_resolvedGroupTintUntil);
+    for (final item in _order) {
+      consider(item.tintUntil);
+      if (item.freshBatch < _batch) consider(item.freshUntil);
+    }
+    if (next case final deadline?) {
+      _paintTimer = _controller.schedule(deadline.difference(now), () {
         if (mounted) {
           setState(() {});
           _armPaintTimer();
@@ -694,10 +728,20 @@ final class _IncidentListPageState extends State<IncidentListPage> {
           ),
         );
         if (_hiddenOpen) {
-          slivers.add(_hiddenLine(snapshot.hiddenOpen, true, width));
+          slivers.add(
+            _hiddenLine(snapshot.hiddenOpen, true, width, empty: true),
+          );
         }
         if (_hiddenResolved) {
-          slivers.add(_hiddenLine(snapshot.hiddenResolved, false, width));
+          slivers.add(
+            _hiddenLine(
+              snapshot.hiddenResolved,
+              false,
+              width,
+              empty: true,
+              afterOpen: _hiddenOpen,
+            ),
+          );
         }
       } else {
         for (final open in [true, false]) {
@@ -748,6 +792,7 @@ final class _IncidentListPageState extends State<IncidentListPage> {
                   (placed.freshBatch == _batch ||
                       placed.freshUntil!.isAfter(now)),
               focus: placed.focus,
+              keyboardFocus: _keyboardFocus,
               focusChanged: (focused) {
                 if (focused) {
                   _navFocused = true;
@@ -879,6 +924,7 @@ final class _IncidentListPageState extends State<IncidentListPage> {
                 width: width,
                 live: _controller.phase == ConsolePhase.error,
                 warning: status != null,
+                compactTimestamp: snapshot?.rows.isEmpty ?? false,
                 lastRead: status == null && (!_waiting || width >= 700)
                     ? _controller.lastRead
                     : null,
@@ -898,37 +944,27 @@ final class _IncidentListPageState extends State<IncidentListPage> {
                 child: status != null
                     ? Text(status)
                     : _waiting
-                    ? Row(
-                        mainAxisSize: MainAxisSize.min,
-                        spacing: 12,
-                        children: [
-                          Flexible(child: Text(_waitingText())),
-                          TextButton(
-                            style: TextButton.styleFrom(
-                              backgroundColor: colors.link,
-                              foregroundColor: colors.surface,
-                              minimumSize: Size(0, width < 700 ? 44 : 32),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                              ),
-                              visualDensity: VisualDensity.standard,
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ? ConsoleMessageAction(
+                        text: _waitingText(),
+                        label: 'Show changes',
+                        action: TextButton(
+                          style: TextButton.styleFrom(
+                            backgroundColor: colors.link,
+                            foregroundColor: colors.surface,
+                            textStyle: consoleActionText(
+                              Theme.of(context).textTheme.bodyMedium!,
                             ),
-                            onPressed: () =>
-                                setState(() => _apply(explicit: true)),
-                            child: const Text('Show changes'),
+                            minimumSize: Size(0, width < 700 ? 44 : 32),
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                            visualDensity: VisualDensity.standard,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           ),
-                        ],
+                          onPressed: () =>
+                              setState(() => _apply(explicit: true)),
+                          child: const Text('Show changes'),
+                        ),
                       )
                     : Text(summary),
-              ),
-            if (_spoken case final speech?)
-              Semantics(
-                key: ValueKey(_lastSpeech),
-                container: true,
-                liveRegion: true,
-                label: speech,
-                child: const SizedBox(width: 1, height: 1),
               ),
             if (width >= 700 &&
                 (hasRows || _controller.phase == ConsolePhase.loading))
@@ -959,9 +995,23 @@ final class _IncidentListPageState extends State<IncidentListPage> {
                         _focus(_lastFocus!);
                       }
                     },
-                    child: CustomScrollView(
-                      controller: _scroll,
-                      slivers: slivers,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        CustomScrollView(controller: _scroll, slivers: slivers),
+                        if (_spoken case final speech?)
+                          Positioned(
+                            left: 0,
+                            top: 0,
+                            child: Semantics(
+                              key: ValueKey(_lastSpeech),
+                              container: true,
+                              liveRegion: true,
+                              label: speech,
+                              child: const SizedBox(width: 1, height: 1),
+                            ),
+                          ),
+                      ],
                     ),
                   ),
                 ),
@@ -976,15 +1026,36 @@ final class _IncidentListPageState extends State<IncidentListPage> {
   Widget _line(double width, String text) =>
       IncidentLine(width: width, text: text);
 
-  Widget _hiddenLine(int count, bool open, double width) => SliverToBoxAdapter(
-    child: _line(
-      width,
-      hiddenGroups(count, open: open, hasRows: _hasRows(open)),
+  Widget _hiddenLine(
+    int count,
+    bool open,
+    double width, {
+    bool empty = false,
+    bool afterOpen = false,
+  }) => SliverToBoxAdapter(
+    child: IncidentLine(
+      width: width,
+      text: hiddenGroups(count, open: open, hasRows: _hasRows(open)),
+      highlighted:
+          (open ? _openGroupTintUntil : _resolvedGroupTintUntil)?.isAfter(
+            _controller.clock(),
+          ) ??
+          false,
+      padding: empty
+          ? EdgeInsets.fromLTRB(
+              width < 700 ? 16 : 60,
+              width < 700 && !afterOpen ? 12 : 0,
+              consoleMargin(width),
+              width < 700 ? 12 : 24,
+            )
+          : null,
     ),
   );
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_keyboardInput);
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(_pointerInput);
     _controller.removeListener(_changed);
     _controller.sourceIds.removeListener(_sourceChanged);
     _scroll.dispose();

@@ -236,6 +236,7 @@ An expansion SHALL page firing and departed memberships in the incident's scroll
 #### Scenario: UI20 other memberships and long text remain usable
 - **WHEN** a member belongs to several crossed incidents and its summary, source, rule, group values or owner is long
 - **THEN** loaded incident numbers link in place, omitted numbers are plain, alert summaries wrap without clipping, source IDs follow the source display rules, and abbreviated rule, group and owner text is available in full in the expansion and row's accessible name
+- **AND** a moved alert shows its destination once. “Also in” still lists its other incidents.
 
 #### Scenario: UI34 accept new members in bounded pages
 - **WHEN** more than 200 new members are waiting behind “Show them”, another joins during that action and a later page of the accepted interval fails
@@ -256,6 +257,7 @@ The console SHALL show separate, noninteractive lines for open and resolved grou
 #### Scenario: UI22 an uncrossed group becomes listed
 - **WHEN** one of several or the last open hidden groups crosses while the reader is busy
 - **THEN** displayed counts and existing line text update, a zero line says “No more groups are below their rule's threshold.” while held, and the new incident joins at its sorted position with “New” when changes are applied
+- **AND** the changed line is highlighted without taking focus
 
 #### Scenario: UI23 first appearance and last removal respect the reader
 - **WHEN** the first open hidden line would appear while busy or a displayed hidden line falls to zero without another move
@@ -311,11 +313,13 @@ The console SHALL use the same light and dark foundation on both tabs, no horizo
 - **WHEN** either list is viewed at its desktop, middle or phone breakpoints, in light or dark and at up to 200 percent text size
 - **THEN** fields fold into the approved order with no horizontal scrolling or clipped content, short times have exact tooltips, and phone targets remain at least 44 pixels
 - **AND** the alert count and “Not acknowledged” are never shortened
+- **AND** status words and times stay whole. An action moves to its own line at enlarged sizes when it no longer fits beside the message. Icons scale with the text.
 - **AND** a resolve, reopen, cutoff, successor, acknowledgement, join or departure from a different local day includes its date and UTC offset
 
 #### Scenario: UI30 focus and selection operate independently
 - **WHEN** the reader uses Tab, Up, Down, Home, End, Enter, Space or Escape, selects text with the pointer, or follows a link to a listed incident
-- **THEN** the list is one tab stop with a visible 2-pixel focus outline, row navigation skips static text, expand and collapse keep or restore focus, selecting text does not toggle the row, and an incident link expands, scrolls to and focuses its destination
+- **THEN** the list is one tab stop, row navigation skips static text, expand and collapse keep or restore focus, selecting text does not toggle the row, and an incident link expands, scrolls to and focuses its destination
+- **AND** the focused row shows a 2-pixel outline only when the last input was a key press. Pointer actions still move focus when required.
 
 #### Scenario: UI31 announcements and motion do not compete with reading
 - **WHEN** the reader opens a row or receives rapid updates with a screen reader or reduced motion enabled

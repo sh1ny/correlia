@@ -1,0 +1,150 @@
+import 'package:flutter/material.dart';
+
+/// The small pictograms used by the console shell and lists.
+enum ConsoleSymbol {
+  chevron,
+  open,
+  person,
+  live,
+  connecting,
+  search,
+  sourceLink,
+  split,
+  reopen,
+  merge,
+  resolved,
+  closed,
+  information,
+  cleared,
+  moved,
+}
+
+/// Draws a decorative icon at the current text size.
+final class ConsoleGlyph extends StatelessWidget {
+  const ConsoleGlyph(this.symbol, {super.key, this.color});
+
+  final ConsoleSymbol symbol;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final diameter = switch (symbol) {
+      ConsoleSymbol.live || ConsoleSymbol.connecting => 8.0,
+      _ => 16.0,
+    };
+    final extent = MediaQuery.textScalerOf(context).scale(diameter);
+    return CustomPaint(
+      size: Size.square(extent),
+      painter: _GlyphPainter(
+        symbol,
+        color ??
+            IconTheme.of(context).color ??
+            Theme.of(context).colorScheme.onSurface,
+      ),
+    );
+  }
+}
+
+final class _GlyphPainter extends CustomPainter {
+  const _GlyphPainter(this.symbol, this.color);
+  final ConsoleSymbol symbol;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.scale(size.width / 16, size.height / 16);
+    final pen = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.6
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    void trace(List<Offset> points) {
+      final path = Path()..moveTo(points.first.dx, points.first.dy);
+      for (final p in points.skip(1)) {
+        path.lineTo(p.dx, p.dy);
+      }
+      canvas.drawPath(path, pen);
+    }
+
+    switch (symbol) {
+      case ConsoleSymbol.chevron:
+        trace(const [Offset(6, 3.5), Offset(10.5, 8), Offset(6, 12.5)]);
+      case ConsoleSymbol.open:
+      case ConsoleSymbol.connecting:
+        if (symbol == ConsoleSymbol.connecting) pen.strokeWidth = 2.4;
+        canvas.drawCircle(const Offset(8, 8), 6, pen);
+      case ConsoleSymbol.live:
+        pen.style = PaintingStyle.fill;
+        canvas.drawCircle(const Offset(8, 8), 8, pen);
+      case ConsoleSymbol.person:
+        canvas.drawCircle(const Offset(8, 5), 2.5, pen);
+        canvas.drawPath(
+          Path()
+            ..moveTo(3, 13)
+            ..cubicTo(4, 8, 12, 8, 13, 13),
+          pen,
+        );
+      case ConsoleSymbol.search:
+        canvas.drawCircle(const Offset(6.7, 6.7), 4.2, pen);
+        canvas.drawLine(const Offset(9.8, 9.8), const Offset(13, 13), pen);
+      case ConsoleSymbol.sourceLink:
+        trace(const [
+          Offset(6, 4),
+          Offset(3, 4),
+          Offset(3, 13),
+          Offset(12, 13),
+          Offset(12, 10),
+        ]);
+        trace(const [Offset(8, 3), Offset(13, 3), Offset(13, 8)]);
+        canvas.drawLine(const Offset(13, 3), const Offset(7, 9), pen);
+      case ConsoleSymbol.split:
+        trace(const [Offset(2.5, 8), Offset(7, 8), Offset(12, 3)]);
+        trace(const [Offset(7, 8), Offset(12, 13)]);
+        trace(const [Offset(9, 3), Offset(12, 3), Offset(12, 6)]);
+        trace(const [Offset(9, 13), Offset(12, 13), Offset(12, 10)]);
+      case ConsoleSymbol.reopen:
+        canvas.drawArc(
+          const Rect.fromLTWH(2.5, 2.5, 11, 11),
+          -.15,
+          5.65,
+          false,
+          pen,
+        );
+        trace(const [Offset(13.5, 2.5), Offset(13.5, 6), Offset(10, 6)]);
+      case ConsoleSymbol.merge:
+        trace(const [Offset(3, 3), Offset(5.5, 8), Offset(3, 13)]);
+        trace(const [Offset(5.5, 8), Offset(13, 8), Offset(10, 5)]);
+        canvas.drawLine(const Offset(13, 8), const Offset(10, 11), pen);
+      case ConsoleSymbol.resolved:
+      case ConsoleSymbol.cleared:
+        if (symbol == ConsoleSymbol.resolved) {
+          canvas.drawCircle(const Offset(8, 8), 6, pen);
+        }
+        trace(const [Offset(5, 8), Offset(7.2, 10), Offset(11, 6)]);
+      case ConsoleSymbol.closed:
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            const Rect.fromLTWH(3, 3, 10, 10),
+            const Radius.circular(1),
+          ),
+          pen,
+        );
+        canvas.drawLine(const Offset(5.5, 8), const Offset(10.5, 8), pen);
+      case ConsoleSymbol.information:
+        canvas.drawCircle(const Offset(8, 8), 6, pen);
+        canvas.drawLine(const Offset(8, 7.8), const Offset(8, 11), pen);
+        pen.style = PaintingStyle.fill;
+        canvas.drawCircle(const Offset(8, 5), 0.9, pen);
+      case ConsoleSymbol.moved:
+        trace(const [Offset(3, 8), Offset(12, 8), Offset(9, 5)]);
+        canvas.drawLine(const Offset(12, 8), const Offset(9, 11), pen);
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_GlyphPainter oldDelegate) =>
+      oldDelegate.color != color || oldDelegate.symbol != symbol;
+}

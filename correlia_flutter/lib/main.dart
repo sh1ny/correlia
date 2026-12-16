@@ -11,6 +11,7 @@ import 'src/alert_list_page.dart';
 import 'src/console_api.dart';
 import 'src/console_connection.dart';
 import 'src/console_foundation.dart';
+import 'src/console_glyph.dart';
 import 'src/console_source_ids.dart';
 import 'src/incident_feed_controller.dart';
 import 'src/incident_list_page.dart';
@@ -226,6 +227,14 @@ final class _Shell extends StatelessWidget {
                     letterSpacing: -.17,
                   ),
                 );
+                final phaseStyle = TextStyle(
+                  color: colors.shellInk,
+                  fontSize: 15,
+                );
+                final devStyle = TextStyle(
+                  color: colors.shellMuted,
+                  fontSize: phone ? 14 : 15,
+                );
                 final state = Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -233,30 +242,43 @@ final class _Shell extends StatelessWidget {
                       ConsoleWarning(color: colors.shellInk)
                     else
                       ExcludeSemantics(
-                        child: Icon(
+                        child: ConsoleGlyph(
                           phase == ConsolePhase.live
-                              ? Icons.circle
-                              : Icons.circle_outlined,
-                          size: 8,
+                              ? ConsoleSymbol.live
+                              : ConsoleSymbol.connecting,
                           color: colors.shellInk,
                         ),
                       ),
                     const SizedBox(width: 7),
-                    Flexible(
-                      child: Text(
-                        phase.label,
-                        style: TextStyle(color: colors.shellInk, fontSize: 15),
-                      ),
-                    ),
+                    Text(phase.label, style: phaseStyle, softWrap: false),
                   ],
                 );
-                final dev = Text(
-                  'Development only',
-                  style: TextStyle(
-                    color: colors.shellMuted,
-                    fontSize: phone ? 14 : 15,
-                  ),
+                const development = 'Development only';
+                final dev = Text(development, style: devStyle, softWrap: false);
+                final baseStyle = Theme.of(context).textTheme.bodyMedium!;
+                final phaseIcon = MediaQuery.textScalerOf(context).scale(
+                  phase.warns || phase == ConsolePhase.delayed ? 16 : 8,
                 );
+                final separate =
+                    phone &&
+                    consoleTextWidth(
+                              context,
+                              'Correlia',
+                              baseStyle.merge(caption.style),
+                            ) +
+                            consoleTextWidth(
+                              context,
+                              development,
+                              baseStyle.merge(devStyle),
+                            ) +
+                            consoleTextWidth(
+                              context,
+                              phase.label,
+                              baseStyle.merge(phaseStyle),
+                            ) +
+                            phaseIcon +
+                            35 >
+                        constraints.maxWidth - 2 * gutter;
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -270,30 +292,45 @@ final class _Shell extends StatelessWidget {
                               constraints: BoxConstraints(
                                 minHeight: phone ? 44 : 48,
                               ),
-                              child: Row(
-                                children: [
-                                  if (phone)
-                                    caption
-                                  else
-                                    Padding(
-                                      padding: const EdgeInsets.only(right: 32),
-                                      child: caption,
-                                    ),
-                                  if (!phone) ...tabs,
-                                  Expanded(
-                                    child: Align(
-                                      alignment: Alignment.centerRight,
-                                      child: Wrap(
-                                        spacing: phone ? 14 : 20,
-                                        alignment: WrapAlignment.end,
-                                        crossAxisAlignment:
-                                            WrapCrossAlignment.center,
-                                        children: [dev, state],
+                              child: separate
+                                  ? Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 8,
                                       ),
+                                      child: Align(
+                                        alignment: Alignment.centerLeft,
+                                        child: Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          spacing: 6,
+                                          children: [caption, dev, state],
+                                        ),
+                                      ),
+                                    )
+                                  : Row(
+                                      children: [
+                                        Padding(
+                                          padding: EdgeInsets.only(
+                                            right: phone ? 14 : 32,
+                                          ),
+                                          child: caption,
+                                        ),
+                                        if (!phone) ...tabs,
+                                        Expanded(
+                                          child: Align(
+                                            alignment: Alignment.centerRight,
+                                            child: Wrap(
+                                              spacing: phone ? 14 : 20,
+                                              alignment: WrapAlignment.end,
+                                              crossAxisAlignment:
+                                                  WrapCrossAlignment.center,
+                                              children: [dev, state],
+                                            ),
+                                          ),
+                                        ),
+                                      ],
                                     ),
-                                  ),
-                                ],
-                              ),
                             ),
                           ),
                           if (phone)
