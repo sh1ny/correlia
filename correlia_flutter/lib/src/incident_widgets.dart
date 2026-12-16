@@ -353,15 +353,19 @@ final class _IncidentCells extends StatelessWidget {
             ),
           ),
           cells[5],
-          if (enlarged) ...[
-            cells[6],
-            cells[7],
-            cells[8],
-            cells[9],
-          ] else ...[
-            sides(cells[6], cells[7]),
-            sides(cells[8], cells[9]),
-          ],
+          if (enlarged) ...[cells[6], cells[7]] else sides(cells[6], cells[7]),
+          DefaultTextStyle.merge(
+            style: const TextStyle(fontSize: 14, height: 20 / 14),
+            child: SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                spacing: 8,
+                runSpacing: 3,
+                children: [cells[8], cells[9]],
+              ),
+            ),
+          ),
         ],
       );
     }
@@ -742,6 +746,7 @@ final class IncidentRow extends StatelessWidget {
                       now: now,
                       focusable: false,
                       prefix: width < 700 ? '${row.id}, opened ' : '',
+                      wrap: width < 700,
                     ),
                     if (!fresh)
                       ConsoleTime(
@@ -750,6 +755,7 @@ final class IncidentRow extends StatelessWidget {
                         focusable: false,
                         prefix: width < 700 ? 'Changed ' : '',
                         mutedPrefix: width < 700,
+                        wrap: width < 700,
                       )
                     else
                       Wrap(
@@ -770,6 +776,7 @@ final class IncidentRow extends StatelessWidget {
                             focusable: false,
                             prefix: width < 700 ? 'Changed ' : '',
                             mutedPrefix: width < 700,
+                            wrap: width < 700,
                           ),
                         ],
                       ),

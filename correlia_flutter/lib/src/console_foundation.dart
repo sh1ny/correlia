@@ -478,36 +478,48 @@ final class ConsoleStatusLine extends StatelessWidget {
                     DefaultTextStyle.of(context).style,
                   );
             final fits = natural + stampWidth + gap + 1 <= constraints.maxWidth;
-            if (time != null && scale > 1 && !fits) {
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                spacing: 4,
-                children: [
-                  message,
-                  Text(stamp, style: stampStyle),
-                ],
-              );
-            }
+            final stackTimestamp = time != null && scale > 1 && !fits;
             final oneLine = !phone || scale > 1 || compactTimestamp && fits;
-            return Row(
+            // Keep the message mounted when a live update moves Last update.
+            return Flex(
+              direction: stackTimestamp ? Axis.vertical : Axis.horizontal,
+              crossAxisAlignment: stackTimestamp
+                  ? CrossAxisAlignment.start
+                  : CrossAxisAlignment.center,
+              mainAxisSize: stackTimestamp
+                  ? MainAxisSize.min
+                  : MainAxisSize.max,
+              spacing: stackTimestamp ? 4 : 0,
               children: [
-                if (warning) ...[
+                if (warning && !stackTimestamp) ...[
                   ConsoleWarning(color: ink),
                   const SizedBox(width: 8),
                 ],
-                Expanded(child: message),
-                if (time != null) ...[
-                  SizedBox(width: gap),
-                  SizedBox(
-                    width: oneLine ? stampWidth + 1 : (width / 3).clamp(0, 132),
-                    child: Text(
-                      oneLine ? stamp : 'Last update\n$time',
-                      textAlign: TextAlign.right,
-                      style: stampStyle,
+                Flexible(
+                  key: const ValueKey('status-message'),
+                  flex: stackTimestamp ? 0 : 1,
+                  fit: FlexFit.tight,
+                  child: message,
+                ),
+                if (time != null)
+                  Padding(
+                    key: const ValueKey('status-time'),
+                    padding: EdgeInsets.only(left: stackTimestamp ? 0 : gap),
+                    child: SizedBox(
+                      width: stackTimestamp
+                          ? null
+                          : oneLine
+                          ? stampWidth + 1
+                          : (width / 3).clamp(0, 132),
+                      child: Text(
+                        oneLine ? stamp : 'Last update\n$time',
+                        textAlign: stackTimestamp
+                            ? TextAlign.left
+                            : TextAlign.right,
+                        style: stampStyle,
+                      ),
                     ),
                   ),
-                ],
               ],
             );
           },
@@ -530,10 +542,14 @@ final class ConsoleTime extends StatelessWidget {
     this.prefix = '',
     this.seconds = false,
     this.mutedPrefix = false,
+    this.wrap = false,
   });
   final DateTime? value;
   final DateTime now;
   final bool focusable, seconds, mutedPrefix;
+
+  /// Whether to wrap the timestamp even at normal text size.
+  final bool wrap;
   final String prefix;
   @override
   Widget build(BuildContext context) => switch (value) {
@@ -554,8 +570,10 @@ final class ConsoleTime extends StatelessWidget {
               TextSpan(text: consoleShortTime(at, now, seconds: seconds)),
             ],
           ),
-          maxLines: MediaQuery.textScalerOf(context).scale(15) > 15 ? null : 1,
-          overflow: MediaQuery.textScalerOf(context).scale(15) > 15
+          maxLines: wrap || MediaQuery.textScalerOf(context).scale(15) > 15
+              ? null
+              : 1,
+          overflow: wrap || MediaQuery.textScalerOf(context).scale(15) > 15
               ? TextOverflow.visible
               : TextOverflow.ellipsis,
         ),

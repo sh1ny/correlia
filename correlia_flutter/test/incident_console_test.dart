@@ -2203,6 +2203,94 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  for (final width in [320.0, 360.0, 390.0]) {
+    for (final scale in [1.0, 2.0]) {
+      testWidgets(
+        'dated phone cards keep complete timestamps at $width px and $scale×',
+        (
+          tester,
+        ) async {
+          await tester.runAsync(() async {
+            final font = FontLoader('Atkinson Hyperlegible Next')
+              ..addFont(
+                rootBundle.load('assets/fonts/AtkinsonHyperlegibleNext.ttf'),
+              );
+            await font.load();
+          });
+          now = DateTime(2026, 12, 16, 10);
+          final opened = DateTime(2026, 12, 15, 22, 7);
+          final changed = DateTime(2026, 12, 15, 23, 11);
+          final cases = [
+            ('1033', 'open'),
+            ('1234567', 'open'),
+            ('1034', 'resolved'),
+            ('1234568', 'resolved'),
+            ('1035', 'closed'),
+            ('1234569', 'closed'),
+          ];
+          await show(
+            tester,
+            window([
+              for (final (id, status) in cases)
+                incident(
+                  id,
+                  status: status,
+                ).copyWith(openedAt: opened, lastChange: changed),
+            ]),
+            width: width,
+            scale: scale,
+            shippedTheme: true,
+          );
+
+          for (final (id, status) in cases) {
+            await tester.scrollUntilVisible(row(id), 125);
+            final times = find.descendant(
+              of: row(id),
+              matching: find.byType(ConsoleTime),
+            );
+            final openPara = tester.renderObject<RenderParagraph>(
+              find.descendant(of: times.at(0), matching: find.byType(RichText)),
+            );
+            final changePara = tester.renderObject<RenderParagraph>(
+              find.descendant(of: times.at(1), matching: find.byType(RichText)),
+            );
+            for (final (para, text, clock) in [
+              (openPara, '$id, opened 15 Dec 22:07', '22:07'),
+              (changePara, 'Changed 15 Dec 23:11', '23:11'),
+            ]) {
+              expect(para.text.toPlainText(), text, reason: status);
+              expect(para.didExceedMaxLines, isFalse, reason: text);
+              final clockBoxes = para.getBoxesForSelection(
+                TextSelection(
+                  baseOffset: text.indexOf(clock),
+                  extentOffset: text.length,
+                ),
+              );
+              expect(
+                clockBoxes.map((box) => box.top).toSet(),
+                hasLength(1),
+                reason: text,
+              );
+              expect(
+                clockBoxes.every((box) => box.right <= para.size.width),
+                isTrue,
+              );
+            }
+            final opening = tester.getRect(times.at(0));
+            final update = tester.getRect(times.at(1));
+            if (width == 390 && scale == 1 && id.length == 4) {
+              expect(update.top, opening.top);
+              expect(update.left, greaterThan(opening.right));
+            } else if (scale == 2 || width == 320) {
+              expect(update.top, greaterThanOrEqualTo(opening.bottom));
+            }
+          }
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+  }
+
   testWidgets('compact phone empty list keeps Last update on one line', (
     tester,
   ) async {

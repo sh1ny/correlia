@@ -171,6 +171,8 @@ void main() {
               summary: 'CPU high',
               severity: 'critical',
               generatorUrl: 'https://monitor.example.test/alerts',
+            ).copyWith(
+              lastObservedAt: testNow.subtract(const Duration(days: 1)),
             ),
           ],
         );
@@ -211,6 +213,61 @@ void main() {
       },
     );
   }
+
+  testWidgets('Show changes keeps focus when Last update stacks', (
+    tester,
+  ) async {
+    const width = 716.0;
+    await useLargeText(tester, width: width, scale: 1.02);
+    final waiting = ValueNotifier('1 new incident, highest warning.');
+    addTearDown(waiting.dispose);
+    var activated = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: consoleTheme(Brightness.light),
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.topCenter,
+            child: ValueListenableBuilder<String>(
+              valueListenable: waiting,
+              builder: (context, text, _) => ConsoleStatusLine(
+                width: width,
+                lastRead: testNow,
+                child: ConsoleMessageAction(
+                  text: text,
+                  label: 'Show changes',
+                  action: TextButton(
+                    onPressed: () => activated = true,
+                    child: const Text('Show changes'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final action = find.text('Show changes');
+    final stamp = find.text('Last update ${consoleClock(testNow)}');
+    final focus = Focus.of(tester.element(action))..requestFocus();
+    await tester.pump();
+    expect(FocusManager.instance.primaryFocus, same(focus));
+    expect(
+      tester.getRect(stamp).left,
+      greaterThan(tester.getRect(action).right),
+    );
+
+    waiting.value =
+        '230 new incidents, highest warning. 249 others would move.';
+    await tester.pump();
+    expect(
+      tester.getRect(stamp).top,
+      greaterThan(tester.getRect(action).bottom),
+    );
+    expect(FocusManager.instance.primaryFocus, same(focus));
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    expect(activated, isTrue);
+  });
 
   testWidgets('console glyphs grow with enlarged system text', (tester) async {
     await useLargeText(tester, scale: 1);
