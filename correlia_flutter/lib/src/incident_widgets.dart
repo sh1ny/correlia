@@ -307,45 +307,39 @@ final class _IncidentCells extends StatelessWidget {
     final narrow = width <= 1000;
     final compact = width <= 1100;
     final singleLine = width >= _singleLineIncidentWidth;
+    final scale = (MediaQuery.textScalerOf(context).scale(15) / 15).clamp(1, 2);
+    SizedBox column(double base, Widget child) =>
+        SizedBox(width: base * scale, child: child);
     return Row(
       children: [
-        SizedBox(width: 27, child: cells[0]),
-        SizedBox(
-          width: singleLine ? 110 : (compact ? 123 : 129),
-          child: !singleLine && !headings ? stack(1, 2) : cells[1],
+        column(27, cells[0]),
+        column(
+          singleLine ? 110 : (compact ? 123 : 129),
+          !singleLine && !headings ? stack(1, 2) : cells[1],
         ),
-        if (singleLine) SizedBox(width: 76, child: cells[2]),
-        SizedBox(
-          width: 160,
-          child: Padding(
+        if (singleLine) column(76, cells[2]),
+        column(
+          160,
+          Padding(
             padding: const EdgeInsets.only(right: 8),
-            child: width <= 1000 && !headings ? stack(3, 4) : cells[3],
+            child: narrow && !headings ? stack(3, 4) : cells[3],
           ),
         ),
-        if (width > 1000)
-          SizedBox(width: singleLine ? 52 : 64, child: cells[4]),
+        if (!narrow) column(singleLine ? 52 : 64, cells[4]),
         Expanded(child: cells[5]),
         if (!headings || !narrow) const SizedBox(width: 8),
-        if (!narrow)
-          SizedBox(
-            width: singleLine
-                ? 152
-                : compact
-                ? 116
-                : 142,
-            child: cells[6],
-          ),
-        SizedBox(
-          width: singleLine
+        if (!narrow) column(singleLine ? 152 : (compact ? 116 : 142), cells[6]),
+        column(
+          singleLine
               ? 164
               : (narrow ? (headings ? 38 : 146) : (compact ? 110 : 126)),
-          child: width <= 1000 && !headings
+          narrow && !headings
               ? right(stack(7, 6, trailing: true))
               : right(cells[7]),
         ),
-        SizedBox(
-          width: 113,
-          child: !singleLine
+        column(
+          113,
+          !singleLine
               ? (headings
                     ? const Text(
                         'Opened, changed',
@@ -354,7 +348,7 @@ final class _IncidentCells extends StatelessWidget {
                     : right(stack(8, 9, trailing: true)))
               : right(cells[8]),
         ),
-        if (singleLine) SizedBox(width: 105, child: right(cells[9])),
+        if (singleLine) column(105, right(cells[9])),
       ],
     );
   }
@@ -863,7 +857,7 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
   late bool _showedRefreshFailure;
   int _refreshAnnouncement = 0;
   bool _announceFailure = false;
-  String? _refreshSpeech;
+  int? _announcedLoadedCount;
 
   bool get _showRefreshFailure =>
       widget.panel.refreshFailed &&
@@ -898,12 +892,12 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
     _lastRelated = related;
     if (refreshFailure) {
       _claimRefreshAnnouncement();
-      _refreshSpeech = null;
+      _announcedLoadedCount = null;
     } else if (_showedRefreshFailure && !widget.panel.refreshFailed) {
-      final count = widget.panel.renderedRows.length;
-      _refreshSpeech =
-          '${consoleCount(count)} ${count == 1 ? 'alert' : 'alerts'} loaded.';
+      _announcedLoadedCount = widget.panel.renderedRows.length;
       if (_refreshRetry.hasPrimaryFocus) widget.onReturnFocus();
+    } else if (_announcedLoadedCount != widget.panel.renderedRows.length) {
+      _announcedLoadedCount = null;
     }
     if (!refreshFailure) _announceFailure = false;
     _showedRefreshFailure = refreshFailure;
@@ -1145,11 +1139,12 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
                       ),
                       const SizedBox(height: 12),
                     ],
-                    if (_refreshSpeech case final speech?)
+                    if (_announcedLoadedCount case final count?)
                       Semantics(
                         liveRegion: true,
                         container: true,
-                        label: speech,
+                        label:
+                            '${consoleCount(count)} ${count == 1 ? 'alert' : 'alerts'} loaded.',
                         child: const SizedBox(width: 1, height: 1),
                       ),
                   ],

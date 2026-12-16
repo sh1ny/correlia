@@ -1523,6 +1523,18 @@ void main() {
     try {
       await tester.pump();
       expect(find.bySemanticsLabel('1 alert loaded.'), findsOneWidget);
+      await update(
+        tester,
+        window([incident('1', version: 3, firing: 1, members: 2)]),
+      );
+      api.details.add(
+        () async =>
+            members([member('11', summary: 'Just arrived')], through: '22'),
+      );
+      await tester.tap(find.text('Show them'));
+      await tester.pumpAndSettle();
+      expect(find.text('Just arrived'), findsOneWidget);
+      expect(find.bySemanticsLabel('1 alert loaded.'), findsNothing);
     } finally {
       semantics.dispose();
     }
@@ -1767,6 +1779,36 @@ void main() {
       );
     }
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('wide incident severity fits in one word at 200 percent', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      final font = FontLoader('Atkinson Hyperlegible Next')
+        ..addFont(rootBundle.load('assets/fonts/AtkinsonHyperlegibleNext.ttf'));
+      await font.load();
+    });
+    await show(
+      tester,
+      window([incident('1')]),
+      width: 1440,
+      scale: 2,
+      shippedTheme: true,
+    );
+    final warning = find.descendant(
+      of: row('1'),
+      matching: find.text('Warning'),
+    );
+    final paragraph = tester.renderObject<RenderParagraph>(
+      find.descendant(of: warning, matching: find.byType(RichText)),
+    );
+    expect(
+      paragraph.getBoxesForSelection(
+        const TextSelection(baseOffset: 0, extentOffset: 7),
+      ),
+      hasLength(1),
+    );
   });
 
   testWidgets('ui30 offscreen incidents mount on keyboard demand', (
