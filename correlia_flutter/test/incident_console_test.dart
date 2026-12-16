@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:ui' show PointerDeviceKind;
+import 'dart:ui' show PointerDeviceKind, SemanticsFlag;
 
 import 'package:correlia_client/correlia_client.dart';
 import 'package:correlia_flutter/src/console_foundation.dart';
@@ -1664,6 +1664,46 @@ void main() {
     expect(controller.panel('1'), isNotNull);
     expect(controller.panel('2'), isNull);
     expect(focusedIncident(), '2');
+  });
+
+  testWidgets('ui31 announces a second delayed episode to screen readers', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    final view = window([incident('1')]);
+    await show(tester, view);
+
+    Future<int> delayedNode() async {
+      final reply = Completer<ConsoleIncidentFeed>();
+      api.pages.add(() => reply.future);
+      final reading = controller.pull();
+      now = now.add(const Duration(seconds: 30));
+      timers.timers
+          .lastWhere(
+            (t) => t.isActive && t.duration == const Duration(seconds: 30),
+          )
+          .fire();
+      await tester.pump();
+      final warning = find.bySemanticsLabel('This list may be out of date.');
+      expect(warning, findsOneWidget);
+      final node = tester.getSemantics(warning);
+      expect(
+        node.getSemanticsData().hasFlag(SemanticsFlag.isLiveRegion),
+        isTrue,
+      );
+      reply.complete(changes(view));
+      await reading;
+      await tester.pump();
+      return node.id;
+    }
+
+    try {
+      final first = await delayedNode();
+      final second = await delayedNode();
+      expect(second, isNot(first), reason: 'publish a fresh announcement');
+    } finally {
+      semantics.dispose();
+    }
   });
 
   testWidgets('ui31_announcements_and_motion_do_not_compete_with_reading', (

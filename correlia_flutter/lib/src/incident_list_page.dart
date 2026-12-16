@@ -50,6 +50,7 @@ final class _Placed {
 }
 
 final class _IncidentListPageState extends State<IncidentListPage> {
+  static const _delayedSpeech = 'This list may be out of date.';
   IncidentFeedController get _controller => widget.controller;
   final _scroll = ScrollController();
   final _reading = ConsoleReadingPosition();
@@ -71,7 +72,7 @@ final class _IncidentListPageState extends State<IncidentListPage> {
   DateTime? _lastSpeech;
   String? _spoken;
   String? _pendingSpeech;
-  String? _requestedSpeech;
+  String? _waitingSpeech;
   String? _lastFocus;
   Timer? _pointerTimer;
   Timer? _speechTimer;
@@ -144,13 +145,16 @@ final class _IncidentListPageState extends State<IncidentListPage> {
     final previousPhase = _observedPhase;
     final phase = _observedPhase = _controller.phase;
     if (phase != previousPhase) {
+      if (previousPhase == ConsolePhase.delayed) {
+        _forgetPendingSpeech(_delayedSpeech);
+      }
       switch (phase) {
         case ConsolePhase.offline:
           _speak('Connection lost.');
         case ConsolePhase.catchingUp:
           _speak('Connected again.');
         case ConsolePhase.delayed:
-          _speak('This list may be out of date.');
+          _speak(_delayedSpeech);
         case ConsolePhase.live:
           if (previousPhase == ConsolePhase.catchingUp && latest != null) {
             _speak(_initialSpeech(latest));
@@ -208,7 +212,12 @@ final class _IncidentListPageState extends State<IncidentListPage> {
       _calculate(latest);
     }
     if (!_busy && (_waiting || _removalWaiting)) _apply();
-    if (_waiting) _speak(_waitingText());
+    final waiting = _waiting ? _waitingText() : null;
+    if (waiting != _waitingSpeech) {
+      _forgetPendingSpeech(_waitingSpeech);
+      _waitingSpeech = waiting;
+      if (waiting != null) _speak(waiting);
+    }
     if (latest.hiddenResolved > 0) _hiddenResolved = true;
   }
 
@@ -285,7 +294,7 @@ final class _IncidentListPageState extends State<IncidentListPage> {
     _lastSpeech = null;
     _spoken = null;
     _pendingSpeech = null;
-    _requestedSpeech = null;
+    _waitingSpeech = null;
   }
 
   void _updateNamespaceLabels() {
@@ -355,6 +364,8 @@ final class _IncidentListPageState extends State<IncidentListPage> {
       ..addAll(next);
     _order = live;
     _updateNamespaceLabels();
+    _forgetPendingSpeech(_waitingSpeech);
+    _waitingSpeech = null;
     _new = [];
     _moved = 0;
     _openDebut = false;
@@ -556,9 +567,12 @@ final class _IncidentListPageState extends State<IncidentListPage> {
     ].join(' ');
   }
 
+  void _forgetPendingSpeech(String? text) {
+    if (text == _pendingSpeech) _pendingSpeech = null;
+  }
+
   void _speak(String text) {
-    if (text == _requestedSpeech || text.isEmpty) return;
-    _requestedSpeech = text;
+    if (text.isEmpty) return;
     final now = _controller.clock();
     final elapsed = _lastSpeech == null
         ? const Duration(seconds: 10)
@@ -880,6 +894,7 @@ final class _IncidentListPageState extends State<IncidentListPage> {
             ),
             if (_spoken case final speech?)
               Semantics(
+                key: ValueKey(_lastSpeech),
                 container: true,
                 liveRegion: true,
                 label: speech,

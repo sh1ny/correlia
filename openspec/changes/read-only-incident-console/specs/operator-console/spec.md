@@ -47,6 +47,7 @@ The console SHALL update row values and totals from one current read without mov
 #### Scenario: UI8 an expanded row falls outside the current window
 - **WHEN** an expanded incident leaves the 500
 - **THEN** its row and already read details freeze with their last update time, do not count as a current row, and disappear when collapsed; focus moves to the next surviving row or the nearest surviving row if it was last
+- **AND** the frozen row is not a relation navigation target; references to it remain plain text
 
 ### Requirement: Explain an incident without changing it
 
