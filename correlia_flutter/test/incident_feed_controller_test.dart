@@ -44,6 +44,9 @@ void main() {
     api.nextSnapshot = () => next.future;
     fire(const Duration(seconds: 1));
     await flush();
+    expect(controller.phase, ConsolePhase.reconnecting);
+    api.streams.last.add(FeedWakeUp());
+    await flush();
     expect(controller.phase, ConsolePhase.catchingUp);
     expect(controller.window!.hiddenOpen, 2);
     next.complete(
@@ -61,6 +64,49 @@ void main() {
     );
     await controller.pull();
     expect(api.snapshots, 3);
+  });
+
+  test('ui25 a failed retry never claims the connection returned', () async {
+    api.initial = window([incident('1')]);
+    await controller.start();
+    final phases = <ConsolePhase>[];
+    controller.addListener(() => phases.add(controller.phase));
+    await api.streams.single.close();
+
+    final pending = Completer<ConsoleIncidentSnapshot>();
+    api.nextSnapshot = () => pending.future;
+    fire(const Duration(seconds: 1));
+    expect(controller.phase, ConsolePhase.reconnecting);
+    pending.completeError(const ServerpodClientNetworkException('offline'));
+    await flush();
+
+    expect(phases, [
+      ConsolePhase.offline,
+      ConsolePhase.reconnecting,
+      ConsolePhase.offline,
+    ]);
+    expect(controller.window!.rows.single.id, '1');
+  });
+
+  test('ui28 server-error retries do not announce a reconnect again', () async {
+    api.initial = window([incident('1')]);
+    await controller.start();
+    await api.streams.single.close();
+    api.nextSnapshot = () async => throw ServerpodClientInternalServerError();
+    fire(const Duration(seconds: 1));
+    await flush();
+    expect(controller.phase, ConsolePhase.error);
+
+    final phases = <ConsolePhase>[];
+    controller.addListener(() => phases.add(controller.phase));
+    final pending = Completer<ConsoleIncidentSnapshot>();
+    api.nextSnapshot = () => pending.future;
+    fire(const Duration(seconds: 10));
+    expect(controller.phase, ConsolePhase.error);
+    pending.completeError(ServerpodClientInternalServerError());
+    await flush();
+    expect(phases, [ConsolePhase.error]);
+    expect(controller.window!.rows.single.id, '1');
   });
 
   test(

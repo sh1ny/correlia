@@ -120,7 +120,6 @@ final class IncidentFeedController extends ChangeNotifier {
   bool _due = false;
   bool _busy = false;
   bool _wantSnapshot = true;
-  bool _recover = false;
   bool _afterList = false;
   int _epoch = 0;
   int _streamEpoch = 0;
@@ -186,6 +185,7 @@ final class IncidentFeedController extends ChangeNotifier {
       _stream = _api.wakeUps().listen(
         (_) {
           if (!_enabled || generation != _streamEpoch) return;
+          _confirmTransport();
           if (_busy) {
             _retry?.cancel();
             _busy = false;
@@ -225,7 +225,6 @@ final class IncidentFeedController extends ChangeNotifier {
 
   void _lost() {
     _epoch++;
-    _recover = true;
     _wantSnapshot = true;
     _busy = false;
     _cancelStream();
@@ -330,13 +329,15 @@ final class IncidentFeedController extends ChangeNotifier {
     }
   }
 
+  void _confirmTransport() {
+    if (_phase != ConsolePhase.reconnecting) return;
+    _phase = ConsolePhase.catchingUp;
+    notifyListeners();
+  }
+
   Future<void> _readList() async {
     final generation = _epoch;
     final snapshot = _wantSnapshot || _window == null;
-    if (_recover && _phase != ConsolePhase.catchingUp) {
-      _phase = ConsolePhase.catchingUp;
-      notifyListeners();
-    }
     try {
       final ConsoleIncidentSnapshot result;
       final List<ConsoleIncidentChange> entries;
@@ -398,7 +399,6 @@ final class IncidentFeedController extends ChangeNotifier {
       }
       _lastRead = clock();
       _phase = ConsolePhase.live;
-      _recover = false;
       _failures = 0;
       _retryDelay = null;
       _armDelay();
@@ -415,6 +415,7 @@ final class IncidentFeedController extends ChangeNotifier {
         _access.value = true;
       } else if (error is IncidentConsoleException &&
           error.code == 'console_read_busy') {
+        _confirmTransport();
         _due = true;
         _waitBusy();
       } else if (consoleOffline(error)) {
@@ -671,7 +672,6 @@ final class IncidentFeedController extends ChangeNotifier {
       _wake = null;
       _due = false;
       _busy = false;
-      _recover = false;
       _failures = 0;
       for (final job in _details) {
         job.finished.complete();

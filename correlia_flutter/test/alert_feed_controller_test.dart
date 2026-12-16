@@ -293,6 +293,45 @@ void main() {
     expect(api.cursors.last, 'v1.1.0');
   });
   test(
+    'ui25 Alerts claims a reconnect only after a wake-up or reply',
+    () async {
+      api.initial = AlertSnapshot(
+        alerts: [alertView(1)],
+        omittedCount: 0,
+        cursor: 'v1.1.0',
+      );
+      await controller.start();
+      final phases = <ConsolePhase>[];
+      controller.addListener(() => phases.add(controller.phase));
+      api.streams.single.addError(StateError('socket closed'));
+      await flush();
+
+      final failed = api.pending = Completer<FeedPage>();
+      timers.timers.last.fire();
+      expect(controller.phase, ConsolePhase.reconnecting);
+      failed.completeError(const ServerpodClientNetworkException('offline'));
+      await flush();
+      expect(phases, [
+        ConsolePhase.offline,
+        ConsolePhase.reconnecting,
+        ConsolePhase.offline,
+      ]);
+
+      final recovered = api.pending = Completer<FeedPage>();
+      timers.timers.last.fire();
+      expect(controller.phase, ConsolePhase.reconnecting);
+      api.streams.last.add(FeedWakeUp());
+      await flush();
+      expect(controller.phase, ConsolePhase.catchingUp);
+      expect(controller.alerts.single.id, 1);
+      recovered.complete(page([alertView(1, version: 2, status: 'resolved')]));
+      await flush();
+      expect(controller.phase, ConsolePhase.live);
+      expect(controller.alerts, isEmpty);
+    },
+  );
+
+  test(
     'stream loss retries the stream and pulls from the retained cursor',
     () async {
       api.initial = AlertSnapshot(

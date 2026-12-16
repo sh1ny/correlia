@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:ui' show PointerDeviceKind, SemanticsFlag;
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:correlia_client/correlia_client.dart';
 import 'package:correlia_flutter/src/console_foundation.dart';
@@ -1687,10 +1687,7 @@ void main() {
       final warning = find.bySemanticsLabel('This list may be out of date.');
       expect(warning, findsOneWidget);
       final node = tester.getSemantics(warning);
-      expect(
-        node.getSemanticsData().hasFlag(SemanticsFlag.isLiveRegion),
-        isTrue,
-      );
+      expect(node.getSemanticsData().flagsCollection.isLiveRegion, isTrue);
       reply.complete(changes(view));
       await reading;
       await tester.pump();

@@ -156,7 +156,9 @@ final class _IncidentListPageState extends State<IncidentListPage> {
         case ConsolePhase.delayed:
           _speak(_delayedSpeech);
         case ConsolePhase.live:
-          if (previousPhase == ConsolePhase.catchingUp && latest != null) {
+          if ((previousPhase == ConsolePhase.catchingUp ||
+                  previousPhase == ConsolePhase.reconnecting) &&
+              latest != null) {
             _speak(_initialSpeech(latest));
           }
         default:

@@ -62,6 +62,8 @@ measured results, not the recorded observations.
 | Access refusal | Use autofocus instead of requesting focus after replacing the view | UI27 leaves keyboard focus away from the access heading when a tab, incident row, Show changes or the Alerts filter had focus |
 | Frozen incident order | Reinsert frozen rows at their old index without respecting the section boundary | UI8 Down skips a frozen open row or visits a frozen ended row before the remaining open rows |
 | Repeated announcements | Keep one live-region node and suppress an identical message across episodes | UI31 sees the same semantic announcement after the next delayed episode |
+| Reconnect status | Enter catch-up when starting a request without transport evidence | UI25 sees catch-up on both tabs while the retry is pending and still offline |
+| Server-error retry | Re-enter catch-up before every recovery snapshot | UI28 sees a new catch-up transition on a safety retry after a confirmed server error |
 
 Two browser problems each produced a failing test before the fix:
 UI29 found a wrapped grouping value ending 8 px below its folded

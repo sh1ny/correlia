@@ -137,7 +137,12 @@ final class AlertFeedController extends ChangeNotifier {
     try {
       _subscription = _api.wakeUps().listen(
         (_) {
-          if (current() && !_disconnected) unawaited(pull());
+          if (!current()) return;
+          if (_phase == ConsolePhase.reconnecting) {
+            _phase = ConsolePhase.catchingUp;
+            notifyListeners();
+          }
+          if (!_disconnected) unawaited(pull());
         },
         onError: (Object error, StackTrace stack) {
           if (!current()) return;
@@ -190,8 +195,6 @@ final class AlertFeedController extends ChangeNotifier {
         _openStream();
         if (_access.value || _phase == ConsolePhase.offline) return;
       }
-      _phase = ConsolePhase.catchingUp;
-      notifyListeners();
       unawaited(pull());
     });
   }
@@ -305,6 +308,10 @@ final class AlertFeedController extends ChangeNotifier {
         if (error is InvalidCursorException && !snapshotNeeded) {
           _snapshotRequired = true;
           _pullAgain = true;
+          if (_phase == ConsolePhase.reconnecting) {
+            _phase = ConsolePhase.catchingUp;
+            notifyListeners();
+          }
         } else if (consoleDenied(error)) {
           _access.value = true;
         } else if (consoleOffline(error)) {
