@@ -192,6 +192,61 @@ void main() {
     expect(controller.panel('1')!.rows.first.active, isFalse);
   });
 
+  test(
+    'retry refreshes every loaded slice without accepting new joins',
+    () async {
+      api.initial = window([incident('1', members: 201)]);
+      await controller.start();
+      final rows = List.generate(201, (i) => member('${i + 1}'));
+      api.details.addAll([
+        () async => members(
+          rows.take(50).toList(),
+          accepted: 201,
+          through: '21',
+          next: 'more',
+        ),
+        () async => members(rows.skip(50).toList(), through: '21'),
+      ]);
+      await controller.open('1');
+      await controller.loadMore('1');
+      final panel = controller.panel('1')!;
+      api.initial = window([incident('1', version: 2, members: 202)]);
+      api.pendingRefreshes.add(
+        () async => throw IncidentConsoleException(code: 'console_read_failed'),
+      );
+      await controller.pull();
+      expect(panel.refreshFailed, isTrue);
+
+      final cleared = rows.last.copyWith(active: false, departure: 'cleared');
+      api.details.add(
+        () async =>
+            members([rows[1], rows.first], through: '21', next: 'rebased'),
+      );
+      final second = Completer<ConsoleIncidentMemberRefresh>();
+      final reachedSecond = Completer<void>();
+      api.pendingRefreshes.addAll([
+        () async => ConsoleIncidentMemberRefresh(rows: []),
+        () {
+          reachedSecond.complete();
+          return second.future;
+        },
+      ]);
+      final retry = controller.retryMembers('1');
+      await reachedSecond.future;
+      expect(panel.refreshFailed, isTrue);
+      second.complete(ConsoleIncidentMemberRefresh(rows: [cleared]));
+      await retry;
+      expect(panel.refreshFailed, isFalse);
+      expect(
+        panel.rows.map((row) => row.alertId),
+        rows.map((row) => row.alertId),
+      );
+      expect(panel.rows.last.active, isFalse);
+      expect(panel.arrivals(202), 1);
+      expect(api.requests.last.through, '21');
+    },
+  );
+
   test('ui28_server_errors_do_not_look_like_denied_access', () async {
     api.nextSnapshot = () async => throw ServerpodClientInternalServerError();
     await controller.start();

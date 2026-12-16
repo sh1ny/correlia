@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show OrdinalSortKey, SemanticsRole;
 import 'package:url_launcher/link.dart';
 
+import 'console_connection.dart';
 import 'console_foundation.dart';
 import 'console_reading_position.dart';
 import 'console_source_ids.dart';
@@ -267,6 +268,7 @@ final class _IncidentCells extends StatelessWidget {
       children: [cells[first], cells[second]],
     );
     if (width < 700) {
+      final enlarged = MediaQuery.textScalerOf(context).scale(15) > 15;
       Widget sides(Widget first, Widget second) => Row(
         children: [
           Expanded(flex: 6, child: first),
@@ -290,8 +292,15 @@ final class _IncidentCells extends StatelessWidget {
             ),
           ),
           cells[5],
-          sides(cells[6], cells[7]),
-          sides(cells[8], cells[9]),
+          if (enlarged) ...[
+            cells[6],
+            cells[7],
+            cells[8],
+            cells[9],
+          ] else ...[
+            sides(cells[6], cells[7]),
+            sides(cells[8], cells[9]),
+          ],
         ],
       );
     }
@@ -416,10 +425,12 @@ final class IncidentRow extends StatelessWidget {
         child: Icon(Icons.chevron_right, size: 16, color: colors.muted),
       ),
     );
+    final enlarged = MediaQuery.textScalerOf(context).scale(15) > 15;
+    final overflow = enlarged ? TextOverflow.visible : TextOverflow.ellipsis;
     final rule = Text(
       row.ruleId,
-      maxLines: width < 700 ? 2 : 1,
-      overflow: TextOverflow.ellipsis,
+      maxLines: enlarged ? null : (width < 700 ? 2 : 1),
+      overflow: overflow,
       style: row.status == 'open'
           ? const TextStyle(fontWeight: FontWeight.w600)
           : null,
@@ -428,12 +439,8 @@ final class IncidentRow extends StatelessWidget {
     final peakDiffers = peak != row.currentSeverity;
     final detail = Text(
       values,
-      maxLines: width < 700
-          ? 2
-          : width <= 1000
-          ? 2
-          : 1,
-      overflow: TextOverflow.ellipsis,
+      maxLines: enlarged ? null : (width <= 1000 ? 2 : 1),
+      overflow: overflow,
       textWidthBasis: TextWidthBasis.longestLine,
       style: TextStyle(color: colors.muted),
     );
@@ -616,8 +623,8 @@ final class IncidentRow extends StatelessWidget {
                         width < 700
                             ? (peakDiffers ? 'peak ${peak ?? 'none'}' : '')
                             : _severityWord(peak),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                        maxLines: enlarged ? null : 1,
+                        overflow: overflow,
                         style: TextStyle(
                           color: width >= 700 && peakDiffers
                               ? colors.ink
@@ -658,10 +665,8 @@ final class IncidentRow extends StatelessWidget {
                         Flexible(
                           child: Text(
                             acknowledged,
-                            maxLines: owner == null ? null : 1,
-                            overflow: owner == null
-                                ? null
-                                : TextOverflow.ellipsis,
+                            maxLines: owner == null || enlarged ? null : 1,
+                            overflow: owner == null ? null : overflow,
                             style: TextStyle(
                               color: owner == null && row.status != 'open'
                                   ? colors.muted
@@ -830,6 +835,7 @@ final class IncidentDetails extends StatefulWidget {
     required this.controller,
     required this.onLink,
     required this.onCollapse,
+    required this.onReturnFocus,
     required this.onSpeech,
   });
   final ConsoleIncidentView row;
@@ -840,6 +846,7 @@ final class IncidentDetails extends StatefulWidget {
   final IncidentFeedController controller;
   final ValueChanged<String> onLink;
   final VoidCallback onCollapse;
+  final VoidCallback onReturnFocus;
   final ValueChanged<String> onSpeech;
   @override
   State<IncidentDetails> createState() => _IncidentDetailsState();
@@ -848,30 +855,65 @@ final class IncidentDetails extends StatefulWidget {
 final class _IncidentDetailsState extends State<IncidentDetails> {
   final _count = FocusNode(skipTraversal: true);
   final _member = FocusNode(skipTraversal: true);
+  final _refreshRetry = FocusNode();
   final _firstNew = GlobalKey();
   String? _focusAlert;
   bool _pageInFlight = false;
   late List<ConsoleIncidentRelation> _lastRelated;
+  late bool _showedRefreshFailure;
+  int _refreshAnnouncement = 0;
+  bool _announceFailure = false;
+  String? _refreshSpeech;
+
+  bool get _showRefreshFailure =>
+      widget.panel.refreshFailed &&
+      widget.panel.frozenAt == null &&
+      (widget.controller.phase == ConsolePhase.live ||
+          widget.controller.phase == ConsolePhase.delayed);
 
   @override
   void initState() {
     super.initState();
     _lastRelated = widget.panel.related;
+    _showedRefreshFailure = _showRefreshFailure;
+    if (_showedRefreshFailure) _claimRefreshAnnouncement();
+  }
+
+  void _claimRefreshAnnouncement() {
+    if (widget.panel.takeRefreshFailureAnnouncement()) {
+      _refreshAnnouncement++;
+      _announceFailure = true;
+    }
   }
 
   @override
   void didUpdateWidget(IncidentDetails oldWidget) {
     super.didUpdateWidget(oldWidget);
     final related = widget.panel.related;
-    if (identical(_lastRelated, related)) return;
+    final refreshFailure = _showRefreshFailure;
+    if (!identical(_lastRelated, related) ||
+        _showedRefreshFailure != refreshFailure) {
+      widget.preserveReading();
+    }
     _lastRelated = related;
-    widget.preserveReading();
+    if (refreshFailure) {
+      _claimRefreshAnnouncement();
+      _refreshSpeech = null;
+    } else if (_showedRefreshFailure && !widget.panel.refreshFailed) {
+      final count = widget.panel.renderedRows.length;
+      _refreshSpeech =
+          '${consoleCount(count)} ${count == 1 ? 'alert' : 'alerts'} loaded.';
+      if (_refreshRetry.hasPrimaryFocus) widget.onReturnFocus();
+    }
+    if (!refreshFailure) _announceFailure = false;
+    _showedRefreshFailure = refreshFailure;
   }
 
   @override
   void dispose() {
     _count.dispose();
     _member.dispose();
+    _refreshRetry.dispose();
     super.dispose();
   }
 
@@ -887,7 +929,7 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
     if (!mounted) return;
     _pageInFlight = false;
     final panel = widget.panel;
-    if (panel.failed || panel.frozenAt != null) return;
+    if (panel.failed || panel.refreshFailed || panel.frozenAt != null) return;
     final rows = panel.renderedRows;
     if (arrivals) {
       _count.requestFocus();
@@ -922,31 +964,26 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
     final related = panel.related;
     final arrivals = panel.arrivals(row.members);
     final initialLoad = panel.loading && !panel.failed && rows.isEmpty;
-    final failed = panel.failed && frozen == null;
+    final refreshFailure = _showRefreshFailure;
+    final failed = panel.failed && frozen == null && !panel.refreshFailed;
     final initialFailure = failed && rows.isEmpty;
-    final failureNotice = failed
-        ? Semantics(
-            liveRegion: true,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 10,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(top: 2),
-                  child: ConsoleWarning(color: colors.ink),
-                ),
-                Flexible(
-                  child: Text(
-                    initialFailure
-                        ? 'The alerts in this incident did not load.'
-                        : 'The next alerts did not load. The ${consoleCount(rows.length)} above loaded earlier and may have changed since.',
-                  ),
-                ),
-              ],
-            ),
-          )
-        : null;
+    Widget failureNotice(String text, {Key? key, bool live = true}) =>
+        Semantics(
+          key: key,
+          liveRegion: live,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 10,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: ConsoleWarning(color: colors.ink),
+              ),
+              Flexible(child: Text(text)),
+            ],
+          ),
+        );
     final margin = EdgeInsets.fromLTRB(
       width < 700
           ? 16
@@ -967,7 +1004,21 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
         _notice(
           'This incident is no longer among the 500 listed. Its details stay as they were at ${consoleClock(frozen)} until you collapse it.',
         ),
-      if (ruleNotice(row) case final notice?) _notice(notice),
+      if (ruleNotice(row) case final notice?)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 10,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Icon(Icons.info_outline, size: 16, color: colors.ink),
+              ),
+              Flexible(child: Text(notice)),
+            ],
+          ),
+        ),
       ConstrainedBox(
         constraints: BoxConstraints(maxWidth: zeroWidth * 110),
         child: _OpeningGrouping(
@@ -1052,7 +1103,7 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
                               ConsoleAction(
                                 width: width,
                                 label: 'Show them',
-                                onPressed: panel.loading
+                                onPressed: panel.loading || panel.refreshFailed
                                     ? null
                                     : () => _page(
                                         widget.controller.showArrivals,
@@ -1072,6 +1123,35 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
                         ),
                       ),
                     ),
+                    if (refreshFailure) ...[
+                      const SizedBox(height: 8),
+                      failureNotice(
+                        rows.length == 1
+                            ? 'This alert did not update. It loaded earlier and may have changed since.'
+                            : 'These alerts did not update. They loaded earlier and may have changed since.',
+                        key: ValueKey(_refreshAnnouncement),
+                        live: _announceFailure,
+                      ),
+                      const SizedBox(height: 8),
+                      ConsoleAction(
+                        width: width,
+                        label: 'Try again',
+                        focusNode: _refreshRetry,
+                        onPressed: () {
+                          if (panel.loading) return;
+                          widget.preserveReading();
+                          unawaited(widget.controller.retryMembers(row.id));
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    if (_refreshSpeech case final speech?)
+                      Semantics(
+                        liveRegion: true,
+                        container: true,
+                        label: speech,
+                        child: const SizedBox(width: 1, height: 1),
+                      ),
                   ],
                 ),
               ),
@@ -1192,7 +1272,7 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
               child: Padding(
                 padding: margin.add(
                   EdgeInsets.only(
-                    top: panel.failed || panel.hasMore ? 12 : 0,
+                    top: failed || panel.hasMore ? 12 : 0,
                     bottom: width < 700 ? 18 : 20,
                   ),
                 ),
@@ -1200,7 +1280,9 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     if (initialFailure) ...[
-                      failureNotice!,
+                      failureNotice(
+                        'The alerts in this incident did not load.',
+                      ),
                       const SizedBox(height: 8),
                     ],
                     Wrap(
@@ -1208,7 +1290,10 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
                       runSpacing: 8,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        if (!initialFailure) ?failureNotice,
+                        if (failed && !initialFailure)
+                          failureNotice(
+                            'The next alerts did not load. The ${consoleCount(rows.length)} above loaded earlier and may have changed since.',
+                          ),
                         if (failed)
                           ConsoleAction(
                             width: width,
@@ -1218,7 +1303,9 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
                               retry: true,
                             ),
                           )
-                        else if (frozen == null && panel.hasMore) ...[
+                        else if (frozen == null &&
+                            !panel.refreshFailed &&
+                            panel.hasMore) ...[
                           ConsoleAction(
                             width: width,
                             label: 'Show 200 more',

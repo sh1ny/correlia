@@ -18,6 +18,9 @@ final class IncidentPanel {
   final _shown = <String, ConsoleIncidentMember>{};
   final _cohorts = <_Cohort>[];
   _DetailJob? _failed;
+  bool _refreshFailed = false;
+  bool _announceRefreshFailure = false;
+  String? _firstThrough;
   int _revision = 0;
   int _refreshOffset = 0;
   bool _refreshAgain = false;
@@ -45,6 +48,16 @@ final class IncidentPanel {
   /// Whether a page failed without clearing previously shown members.
   bool get failed => _failed != null;
 
+  /// Whether refreshing already shown alerts failed.
+  bool get refreshFailed => _refreshFailed;
+
+  /// Claims the live announcement once, even if the stale panel is reopened.
+  bool takeRefreshFailureAnnouncement() {
+    final announce = _announceRefreshFailure;
+    _announceRefreshFailure = false;
+    return announce;
+  }
+
   /// Whether an accepted cohort still has unread alerts.
   bool get hasMore =>
       _cohorts.any((c) => c.cursor != null || c.tail.isNotEmpty);
@@ -65,14 +78,16 @@ final class _Cohort {
   final tail = Queue<ConsoleIncidentMember>();
 }
 
-enum _Page { first, more, accept }
+enum _Page { first, more, accept, refresh }
 
 final class _DetailJob {
-  _DetailJob(this.panel, this.mode);
+  _DetailJob(this.panel, this.mode) : revision = panel._revision;
   final IncidentPanel panel;
   final _Page mode;
+  final int revision;
   final finished = Completer<void>();
   bool rebase = false;
+  int? refreshOffset;
 }
 
 /// Follows one current incident list and serializes its member reads.
@@ -107,6 +122,7 @@ final class IncidentFeedController extends ChangeNotifier {
   /// The operator console's clock for labels and update timers.
   final DateTime Function() clock;
   final _panels = <String, IncidentPanel>{};
+  final _collapsedStale = <String, IncidentPanel>{};
   final _details = Queue<_DetailJob>();
   final _refresh = <IncidentPanel>{};
   StreamSubscription<FeedWakeUp>? _stream;
@@ -358,6 +374,7 @@ final class IncidentFeedController extends ChangeNotifier {
       final previous = _current;
       _rememberNamespaces(result.rows);
       _current = {for (final row in result.rows) row.id: row};
+      _collapsedStale.removeWhere((id, _) => !_current.containsKey(id));
       _window = result;
       for (final panel in _panels.values) {
         final row = _current[panel.id];
@@ -439,8 +456,12 @@ final class IncidentFeedController extends ChangeNotifier {
     if (!_enabled || !_current.containsKey(id) || _panels.containsKey(id)) {
       return Future.value();
     }
-    final panel = _panels[id] = IncidentPanel._(id);
-    return _enqueue(panel, _Page.first);
+    final stale = _collapsedStale.remove(id);
+    final panel = _panels[id] = stale ?? IncidentPanel._(id);
+    if (stale == null) return _enqueue(panel, _Page.first);
+    _refresh.add(panel);
+    notifyListeners();
+    return _pump();
   }
 
   /// Releases the member state for a collapsed incident.
@@ -448,13 +469,20 @@ final class IncidentFeedController extends ChangeNotifier {
     final panel = _panels.remove(id);
     if (panel == null) return;
     _refresh.remove(panel);
+    if (panel.refreshFailed && _current.containsKey(id)) {
+      panel._revision++;
+      panel._loading = false;
+      panel._refreshOffset = 0;
+      panel._refreshAgain = false;
+      _collapsedStale[id] = panel;
+    }
     notifyListeners();
   }
 
   /// Requests the next page of an accepted interval.
   Future<void> loadMore(String id) {
     final panel = _panels[id];
-    return panel == null || !panel.hasMore
+    return panel == null || panel.refreshFailed || !panel.hasMore
         ? Future.value()
         : _enqueue(panel, _Page.more);
   }
@@ -462,16 +490,22 @@ final class IncidentFeedController extends ChangeNotifier {
   /// Accepts the new joins up to the next read's placement ceiling.
   Future<void> showArrivals(String id) {
     final panel = _panels[id];
-    return panel == null || panel._acceptedThrough == null
+    return panel == null ||
+            panel.refreshFailed ||
+            panel._acceptedThrough == null
         ? Future.value()
         : _enqueue(panel, _Page.accept);
   }
 
-  /// Retries the failed page without removing existing rows.
+  /// Retries a failed refresh or page without dropping already shown rows.
   Future<void> retryMembers(String id) {
     final panel = _panels[id];
-    final previous = panel?._failed;
-    if (panel == null || previous == null) return Future.value();
+    if (panel == null) return Future.value();
+    if (panel.refreshFailed) {
+      return _enqueue(panel, _Page.refresh, retry: true);
+    }
+    final previous = panel._failed;
+    if (previous == null) return Future.value();
     return _enqueue(panel, previous.mode, rebase: previous.rebase, retry: true);
   }
 
@@ -499,12 +533,22 @@ final class IncidentFeedController extends ChangeNotifier {
   Future<void> _readDetail(_DetailJob job) async {
     final panel = job.panel;
     final generation = _epoch;
-    final revision = panel._revision;
     bool active() =>
-        _valid(generation) && _hasPanel(panel) && revision == panel._revision;
+        _valid(generation) &&
+        _hasPanel(panel) &&
+        job.revision == panel._revision;
     var requeued = false;
     try {
       if (!active()) return;
+      if (job.mode == _Page.refresh) {
+        final complete = await _retryRefresh(job, active);
+        if (!active()) return;
+        if (!complete) {
+          _details.addLast(job);
+          requeued = true;
+        }
+        return;
+      }
       if (job.mode == _Page.more) {
         await _more(job, active);
       } else {
@@ -515,6 +559,9 @@ final class IncidentFeedController extends ChangeNotifier {
           panel._cohorts.add(
             _Cohort(after, page.throughPlacement, page.nextCursor),
           );
+        }
+        if (job.mode == _Page.first) {
+          panel._firstThrough = page.throughPlacement;
         }
         panel._acceptedThrough = page.throughPlacement;
         panel._acceptedTotal += page.cohortTotal;
@@ -537,14 +584,16 @@ final class IncidentFeedController extends ChangeNotifier {
         requeued = true;
         _waitBusy();
       } else if (consoleOffline(error)) {
-        panel._failed = job;
+        if (job.mode != _Page.refresh) panel._failed = job;
         _lost();
+      } else if (job.mode == _Page.refresh) {
+        panel._announceRefreshFailure = true;
       } else {
         panel._failed = job;
       }
     } finally {
       if (!requeued) {
-        if (_hasPanel(panel) && revision == panel._revision) {
+        if (_hasPanel(panel) && job.revision == panel._revision) {
           panel._loading = false;
           notifyListeners();
         }
@@ -609,6 +658,50 @@ final class IncidentFeedController extends ChangeNotifier {
     panel._lastRead = clock();
   }
 
+  Future<bool> _retryRefresh(_DetailJob job, bool Function() active) async {
+    final panel = job.panel;
+    if (job.refreshOffset == null) {
+      // Start at the first accepted interval, not at a stale continuation or
+      // at a new ceiling. New joins still wait for Show them.
+      final first = await _api.members(
+        panel.id,
+        throughPlacement: panel._firstThrough,
+      );
+      if (!active()) return false;
+      _mergeRefresh(panel, first.rows, first.related);
+      job.refreshOffset = 0;
+    }
+    final offset = job.refreshOffset!;
+    final ids = panel._shown.keys.skip(offset).take(200).toList();
+    final update = await _api.refresh(
+      panel.id,
+      ids,
+      includeRelated: offset == 0,
+    );
+    if (!active()) return false;
+    _mergeRefresh(panel, update.rows, update.related);
+    job.refreshOffset = offset + ids.length;
+    if (job.refreshOffset! < panel._shown.length) return false;
+    panel._refreshFailed = false;
+    return true;
+  }
+
+  void _mergeRefresh(
+    IncidentPanel panel,
+    List<ConsoleIncidentMember> rows,
+    List<ConsoleIncidentRelation>? related,
+  ) {
+    for (final row in rows) {
+      if (panel._shown.containsKey(row.alertId)) {
+        sourceIds.remember(row.source);
+        panel._shown[row.alertId] = row;
+      }
+    }
+    if (related != null) panel._related = related;
+    if (rows.isNotEmpty) panel._rendered = null;
+    panel._lastRead = clock();
+  }
+
   Future<void> _refreshPanel(IncidentPanel panel) async {
     if (!_hasPanel(panel)) return;
     final generation = _epoch;
@@ -626,15 +719,7 @@ final class IncidentFeedController extends ChangeNotifier {
           revision != panel._revision) {
         return;
       }
-      for (final row in update.rows) {
-        if (panel._shown.containsKey(row.alertId)) {
-          sourceIds.remember(row.source);
-          panel._shown[row.alertId] = row;
-        }
-      }
-      if (update.related case final related?) panel._related = related;
-      if (update.rows.isNotEmpty) panel._rendered = null;
-      panel._lastRead = clock();
+      _mergeRefresh(panel, update.rows, update.related);
       if (offset + ids.length < panel._shown.length) {
         panel._refreshOffset = offset + ids.length;
         _refresh.add(panel);
@@ -643,11 +728,17 @@ final class IncidentFeedController extends ChangeNotifier {
         if (panel._refreshAgain) {
           panel._refreshAgain = false;
           _refresh.add(panel);
+        } else {
+          panel._refreshFailed = false;
         }
       }
       notifyListeners();
     } catch (error) {
-      if (!_valid(generation) || !_hasPanel(panel)) return;
+      if (!_valid(generation) ||
+          !_hasPanel(panel) ||
+          revision != panel._revision) {
+        return;
+      }
       if (consoleDenied(error)) {
         _access.value = true;
       } else if (error is IncidentConsoleException &&
@@ -656,6 +747,12 @@ final class IncidentFeedController extends ChangeNotifier {
         _waitBusy();
       } else if (consoleOffline(error)) {
         _lost();
+      } else if (panel._shown.isNotEmpty) {
+        panel._refreshOffset = 0;
+        panel._refreshAgain = false;
+        if (!panel._refreshFailed) panel._announceRefreshFailure = true;
+        panel._refreshFailed = true;
+        notifyListeners();
       }
     }
   }
@@ -679,6 +776,7 @@ final class IncidentFeedController extends ChangeNotifier {
       _details.clear();
       _refresh.clear();
       _panels.clear();
+      _collapsedStale.clear();
       sourceIds.clearSeen();
       _current = const {};
       _window = null;

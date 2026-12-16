@@ -157,6 +157,7 @@ void main() {
             alertView(
               2,
               summary: 'CPU high',
+              severity: 'critical',
               generatorUrl: 'https://monitor.example.test/alerts',
             ),
           ],
@@ -176,6 +177,11 @@ void main() {
         if (width == 320) {
           expectVisibleText(tester, paragraphIn(find.text('Open source')));
         }
+        expectVisibleText(tester, paragraphIn(find.text('Critical')));
+        expectVisibleText(
+          tester,
+          paragraphIn(find.byType(ConsoleTime)),
+        );
         final editing = tester.state<EditableTextState>(
           find.byType(EditableText),
         );

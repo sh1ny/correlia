@@ -281,26 +281,32 @@ final class _WideAlertCells extends StatelessWidget {
   final Widget severity, alert, age, time, action;
   final Widget? source;
   @override
-  Widget build(BuildContext context) => Row(
-    spacing: 16,
-    children: [
-      SizedBox(width: 112, child: severity),
-      Expanded(child: alert),
-      if (source case final column?) SizedBox(width: 170, child: column),
-      SizedBox(
-        width: 110,
-        child: Align(alignment: Alignment.centerRight, child: age),
-      ),
-      SizedBox(
-        width: 120,
-        child: Align(alignment: Alignment.centerRight, child: time),
-      ),
-      SizedBox(
-        width: source == null ? 20 : 128,
-        child: Align(alignment: Alignment.centerRight, child: action),
-      ),
-    ],
-  );
+  Widget build(BuildContext context) {
+    final scale = (MediaQuery.textScalerOf(context).scale(15) / 15)
+        .clamp(1, 2)
+        .toDouble();
+    return Row(
+      spacing: 16,
+      children: [
+        SizedBox(width: 112 * scale, child: severity),
+        Expanded(child: alert),
+        if (source case final column?)
+          SizedBox(width: 170 * scale, child: column),
+        SizedBox(
+          width: 110 * scale,
+          child: Align(alignment: Alignment.centerRight, child: age),
+        ),
+        SizedBox(
+          width: 120 * scale,
+          child: Align(alignment: Alignment.centerRight, child: time),
+        ),
+        SizedBox(
+          width: source == null ? 20 : 128 * scale,
+          child: Align(alignment: Alignment.centerRight, child: action),
+        ),
+      ],
+    );
+  }
 }
 
 final class _AlertRow extends StatelessWidget {

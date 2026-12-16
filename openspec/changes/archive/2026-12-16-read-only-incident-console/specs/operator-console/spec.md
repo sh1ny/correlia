@@ -108,6 +108,14 @@ An expansion SHALL page firing and departed memberships in the incident's scroll
 - **THEN** the facts already available stay visible; loading uses at most 50 member skeleton lines, first failure reports that alerts did not load, and a later failure says “The next alerts did not load. The [shown count] above loaded earlier and may have changed since.” with “Try again” and “Collapse incident”
 - **AND** after a stale continuation, pressing “Try again” restarts at the first page, keeps the displayed rows and scroll anchor, and merges subsequent pages by alert ID without missing or repeating a member in the refreshed cohort
 
+#### Scenario: A failed refresh warns beside the loaded incident alerts
+- **WHEN** a refresh of loaded incident alerts fails while the incident list is current
+- **THEN** the panel keeps its alert rows, the incident facts and totals keep updating from the list, and the connection still reads “Live”
+- **AND** above the alert table, a warning says “These alerts did not update. They loaded earlier and may have changed since.” or “This alert did not update. It loaded earlier and may have changed since.” for one shown alert, with “Try again” below; this replaces any next-page warning and leaves focus where it was
+- **AND** “Try again” restarts at the first page, merges by alert ID without dropping rows or moving the reader, and retains focus on the button while the read runs and if it fails
+- **AND** a complete retry or automatic refresh clears the warning, announces the number of loaded alerts, and returns focus to the incident row if the retry button had focus
+- **AND** closing and reopening the incident retains an unresolved warning, but connection loss and denied access use the whole-console notices instead
+
 #### Scenario: UI19 missing alert details do not erase membership
 - **WHEN** the member read contains a stored membership with no underlying alert details, or an older departure has no known reason or destination
 - **THEN** the row says “Details of this alert have expired” and “Unknown” source with no source link if details are missing, retains the membership facts, and says “Left” or “Moved” without an invented destination as appropriate

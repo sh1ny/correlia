@@ -131,15 +131,18 @@ final class ConsoleAction extends StatelessWidget {
     required this.width,
     required this.label,
     required this.onPressed,
+    this.focusNode,
   });
 
   final double width;
   final String label;
   final VoidCallback? onPressed;
+  final FocusNode? focusNode;
 
   @override
   Widget build(BuildContext context) => OutlinedButton(
     onPressed: onPressed,
+    focusNode: focusNode,
     style: OutlinedButton.styleFrom(
       minimumSize: Size(0, width < 700 ? 44 : 32),
     ),
@@ -423,8 +426,10 @@ final class ConsoleTime extends StatelessWidget {
               TextSpan(text: consoleShortTime(at, now, seconds: seconds)),
             ],
           ),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
+          maxLines: MediaQuery.textScalerOf(context).scale(15) > 15 ? null : 1,
+          overflow: MediaQuery.textScalerOf(context).scale(15) > 15
+              ? TextOverflow.visible
+              : TextOverflow.ellipsis,
         ),
       ),
     ),
@@ -500,8 +505,12 @@ final class ConsoleSeverity extends StatelessWidget {
               value == null
                   ? 'None'
                   : '${value[0].toUpperCase()}${value.substring(1)}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+              maxLines: MediaQuery.textScalerOf(context).scale(15) > 15
+                  ? null
+                  : 1,
+              overflow: MediaQuery.textScalerOf(context).scale(15) > 15
+                  ? TextOverflow.visible
+                  : TextOverflow.ellipsis,
               style: TextStyle(
                 color: filled ? Colors.white : ink,
                 fontWeight: !muted && (emphasize || filled)

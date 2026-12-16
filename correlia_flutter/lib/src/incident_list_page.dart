@@ -821,6 +821,7 @@ final class _IncidentListPageState extends State<IncidentListPage> {
                         controller: _controller,
                         onLink: _openLink,
                         onCollapse: () => _toggle(id),
+                        onReturnFocus: () => _focus(id, scroll: false),
                         onSpeech: (text) => setState(() => _speak(text)),
                       ),
                     ),

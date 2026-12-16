@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui' show PointerDeviceKind;
 
 import 'package:correlia_client/correlia_client.dart';
+import 'package:correlia_flutter/src/console_connection.dart';
 import 'package:correlia_flutter/src/console_foundation.dart';
 import 'package:correlia_flutter/src/console_reading_position.dart';
 import 'package:correlia_flutter/src/incident_feed_controller.dart';
@@ -1242,6 +1243,7 @@ void main() {
         ),
         findsOneWidget,
       );
+      expect(find.byIcon(Icons.info_outline), findsOneWidget);
       expect(
         find.textContaining('New alerts do not join it automatically.'),
         findsOneWidget,
@@ -1428,6 +1430,175 @@ void main() {
     );
   });
 
+  const staleOne =
+      'This alert did not update. It loaded earlier and may have changed since.';
+  const staleMany =
+      'These alerts did not update. They loaded earlier and may have changed since.';
+  const memberReadFailed = 'console_read_failed';
+
+  testWidgets('ui refresh failure keeps stale alerts beside current counts', (
+    tester,
+  ) async {
+    api.details.add(
+      () async => members([member('10', summary: 'Retained alert')]),
+    );
+    await show(tester, window([incident('1', firing: 1, members: 1)]));
+    await expand(tester, '1');
+    final before = FocusManager.instance.primaryFocus;
+    api.pendingRefreshes.add(
+      () async => throw IncidentConsoleException(code: memberReadFailed),
+    );
+    await update(
+      tester,
+      window([incident('1', version: 2, firing: 0, members: 1)]),
+    );
+
+    expect(find.text(staleOne), findsOneWidget);
+    expect(find.text('1 alert, not firing'), findsOneWidget);
+    expect(find.text('Firing'), findsOneWidget);
+    expect(controller.phase, ConsolePhase.live);
+    expect(FocusManager.instance.primaryFocus, same(before));
+    expect(
+      tester.getRect(find.text(staleOne)).bottom,
+      lessThan(tester.getRect(find.text('Retained alert')).top),
+    );
+
+    api.pendingRefreshes.add(
+      () async => throw IncidentConsoleException(code: memberReadFailed),
+    );
+    await tester.tap(row('1'));
+    await tester.pump();
+    expect(find.text(staleOne), findsNothing);
+    await expand(tester, '1');
+    expect(find.text(staleOne), findsOneWidget);
+    expect(find.text('Retained alert'), findsOneWidget);
+  });
+
+  testWidgets('ui refresh retry keeps focus and rows until recovery', (
+    tester,
+  ) async {
+    final old = member('10', summary: 'Retained alert');
+    final cleared = old.copyWith(active: false, departure: 'cleared');
+    api.details.add(() async => members([old], through: '21'));
+    await show(tester, window([incident('1', firing: 1, members: 1)]));
+    await expand(tester, '1');
+    api.pendingRefreshes.add(
+      () async => throw IncidentConsoleException(code: memberReadFailed),
+    );
+    await update(
+      tester,
+      window([incident('1', version: 2, firing: 0, members: 1)]),
+    );
+
+    final retry = find.widgetWithText(OutlinedButton, 'Try again');
+    final pending = Completer<ConsoleIncidentMembers>();
+    api.details.add(() => pending.future);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    final buttonFocus = tester.widget<OutlinedButton>(retry).focusNode!;
+    expect(FocusManager.instance.primaryFocus, same(buttonFocus));
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(FocusManager.instance.primaryFocus, same(buttonFocus));
+    expect(find.text(staleOne), findsOneWidget);
+    expect(find.text('Retained alert'), findsOneWidget);
+    expect(api.requests.last.cursor, isNull);
+    expect(api.requests.last.through, '21');
+    pending.completeError(IncidentConsoleException(code: memberReadFailed));
+    await tester.pumpAndSettle();
+    expect(FocusManager.instance.primaryFocus, same(buttonFocus));
+    expect(find.text(staleOne), findsOneWidget);
+
+    api.details.add(() async => members([cleared], through: '21'));
+    api.pendingRefreshes.add(
+      () async => ConsoleIncidentMemberRefresh(rows: [cleared]),
+    );
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+    expect(find.text(staleOne), findsNothing);
+    expect(find.text('Retained alert'), findsOneWidget);
+    expect(find.text('Cleared'), findsOneWidget);
+    expect(focusedIncident(), '1');
+    final semantics = tester.ensureSemantics();
+    try {
+      await tester.pump();
+      expect(find.bySemanticsLabel('1 alert loaded.'), findsOneWidget);
+    } finally {
+      semantics.dispose();
+    }
+  });
+
+  testWidgets('ui refresh warning replaces a next-page notice until recovery', (
+    tester,
+  ) async {
+    final first = member('10', summary: 'Clearing member');
+    final second = member('20', summary: 'Unchanged member');
+    api.details.add(
+      () async => members([first, second], accepted: 80, next: 'next'),
+    );
+    final initial = window([incident('1', firing: 2, members: 80)]);
+    await show(tester, initial);
+    await expand(tester, '1');
+    api.details.add(
+      () async => throw IncidentConsoleException(code: memberReadFailed),
+    );
+    await controller.loadMore('1');
+    await tester.pump();
+    final nextPageError = find.textContaining('The next alerts did not load.');
+    expect(nextPageError, findsOneWidget);
+
+    api.pendingRefreshes.add(
+      () async => throw IncidentConsoleException(code: memberReadFailed),
+    );
+    await update(
+      tester,
+      window([incident('1', version: 2, firing: 0, members: 80)]),
+    );
+    expect(find.text('80 alerts, none firing'), findsOneWidget);
+    expect(nextPageError, findsNothing);
+    expect(find.text(staleMany), findsOneWidget);
+    expect(find.text('Try again'), findsOneWidget);
+
+    api.refreshResult = ConsoleIncidentMemberRefresh(
+      rows: [
+        first.copyWith(active: false, departure: 'cleared'),
+        second,
+      ],
+    );
+    await update(
+      tester,
+      window([incident('1', version: 3, firing: 1, members: 80)]),
+    );
+    expect(find.text(staleMany), findsNothing);
+    expect(nextPageError, findsOneWidget);
+    expect(find.text('Clearing member'), findsOneWidget);
+    expect(find.text('Cleared'), findsOneWidget);
+  });
+
+  testWidgets('ui refresh warning yields to loss of the connection', (
+    tester,
+  ) async {
+    api.details.add(() async => members([member('10')]));
+    await show(tester, window([incident('1', firing: 1, members: 1)]));
+    await expand(tester, '1');
+    api.pendingRefreshes.add(
+      () async => throw IncidentConsoleException(code: memberReadFailed),
+    );
+    await update(
+      tester,
+      window([incident('1', version: 2, firing: 0, members: 1)]),
+    );
+    expect(find.text(staleOne), findsOneWidget);
+
+    api.streams.single.addError(
+      const ServerpodClientNetworkException('no transport'),
+    );
+    await tester.pumpAndSettle();
+    expect(controller.phase, ConsolePhase.offline);
+    expect(find.text(staleOne), findsNothing);
+    expect(find.textContaining('Connection lost.'), findsOneWidget);
+  });
+
   testWidgets('ui19_missing_alert_details_do_not_erase_membership', (
     tester,
   ) async {
@@ -1583,6 +1754,18 @@ void main() {
     expect(target.width, lessThanOrEqualTo(390));
     expect(target.height, greaterThanOrEqualTo(44));
     expect(find.text('Severity now'), findsNothing);
+    final folded = find.descendant(
+      of: row('1'),
+      matching: find.byType(RichText),
+    );
+    for (final element in folded.evaluate()) {
+      final paragraph = element.renderObject! as RenderParagraph;
+      expect(
+        paragraph.didExceedMaxLines,
+        isFalse,
+        reason: paragraph.text.toPlainText(),
+      );
+    }
     expect(tester.takeException(), isNull);
   });
 
