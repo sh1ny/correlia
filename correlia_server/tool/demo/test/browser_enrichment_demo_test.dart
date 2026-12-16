@@ -172,8 +172,12 @@ void main() {
             await chromium.rendered('No firing alerts'),
         diagnostic: () => chromium.diagnostic,
       );
+      await _until(
+        () => chromium.rendered('Live', exact: true),
+        diagnostic: () => chromium.diagnostic,
+      );
+      expect(await chromium.rendered('Development only', exact: true), isTrue);
       expect(chromium.mainNavigations, navigations);
-      expect(await chromium.rendered('Live · development only'), isTrue);
       expect(foreign, isEmpty);
     },
     timeout: const Timeout(Duration(minutes: 10)),
@@ -396,7 +400,7 @@ final class _Chrome {
     }
   }
 
-  Future<bool> rendered(String text) async {
+  Future<bool> rendered(String text, {bool exact = false}) async {
     // Click Flutter's existing accessibility control if it is still shown.
     await send('Runtime.evaluate', {
       'expression': '''
@@ -417,7 +421,9 @@ final class _Chrome {
         if (node case {'ignored': false, 'name': {'value': final String value}})
           value,
     ];
-    return _accessibility.any((name) => name.contains(text));
+    return _accessibility.any(
+      (name) => exact ? name == text : name.contains(text),
+    );
   }
 
   String get diagnostic =>
