@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:correlia_client/correlia_client.dart';
 import 'package:correlia_flutter/main.dart';
 import 'package:correlia_flutter/src/alert_list_page.dart';
+import 'package:correlia_flutter/src/console_foundation.dart';
 import 'package:correlia_flutter/src/incident_widgets.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -37,6 +39,7 @@ void main() {
   Future<PlatformRouteInformationProvider?> start(
     WidgetTester tester, {
     String? path,
+    DateTime Function()? clock,
   }) async {
     final provider = path == null
         ? null
@@ -49,7 +52,7 @@ void main() {
         alertsApi: alerts,
         incidentsApi: incidents,
         routeInformationProvider: provider,
-        clock: () => testNow,
+        clock: clock ?? () => testNow,
         timerFactory: timers.create,
       ),
     );
@@ -61,6 +64,294 @@ void main() {
     await tester.tap(find.byKey(ValueKey('tab-$name')));
     await tester.pump();
   }
+
+  Future<void> useLargeText(
+    WidgetTester tester, {
+    double width = 320,
+    double scale = 2,
+  }) async {
+    await tester.runAsync(() async {
+      final font = FontLoader('Atkinson Hyperlegible Next')
+        ..addFont(rootBundle.load('assets/fonts/AtkinsonHyperlegibleNext.ttf'));
+      await font.load();
+    });
+    await tester.binding.setSurfaceSize(Size(width, 1200));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    tester.binding.platformDispatcher.textScaleFactorTestValue = scale;
+    addTearDown(
+      tester.binding.platformDispatcher.clearTextScaleFactorTestValue,
+    );
+  }
+
+  void expectVisibleText(WidgetTester tester, Finder richText) {
+    final paragraph = tester.renderObject<RenderParagraph>(richText);
+    final fullText = TextPainter(
+      text: paragraph.text,
+      textDirection: paragraph.textDirection,
+      textScaler: paragraph.textScaler,
+    )..layout(maxWidth: paragraph.size.width);
+    try {
+      expect(paragraph.didExceedMaxLines, isFalse);
+      expect(
+        paragraph.size.height,
+        greaterThanOrEqualTo(fullText.height),
+        reason: paragraph.text.toPlainText(),
+      );
+      final screen = tester.getRect(find.byType(Scaffold));
+      final painted = tester.getRect(richText);
+      expect(painted.left, greaterThanOrEqualTo(screen.left));
+      expect(painted.right, lessThanOrEqualTo(screen.right));
+    } finally {
+      fullText.dispose();
+    }
+  }
+
+  Finder paragraphIn(Finder parent) =>
+      find.descendant(of: parent, matching: find.byType(RichText));
+
+  for (final (width, scale) in [
+    (320.0, 1.5),
+    (320.0, 2.0),
+    (390.0, 1.5),
+    (390.0, 2.0),
+  ]) {
+    testWidgets('enlarged tabs show both counts at $width px and $scale×', (
+      tester,
+    ) async {
+      await useLargeText(tester, width: width, scale: scale);
+      alerts.initial = alerts.initial.copyWith(omittedCount: 3169);
+      incidents.initial = window([incident('1')], open: 12);
+      await start(tester, path: '/incidents');
+      for (final (name, text) in [
+        ('incidents', 'Incidents  12 open'),
+        ('alerts', 'Alerts  3,171'),
+      ]) {
+        final button = find.byKey(ValueKey('tab-$name'));
+        final paragraph = paragraphIn(button);
+        expect(tester.widget<RichText>(paragraph).text.toPlainText(), text);
+        expectVisibleText(tester, paragraph);
+        expect(
+          tester.getSize(button).height,
+          greaterThanOrEqualTo(tester.getSize(paragraph).height),
+        );
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final (width, scale) in [
+    (320.0, 1.5),
+    (320.0, 2.0),
+    (1440.0, 1.5),
+    (1440.0, 2.0),
+  ]) {
+    testWidgets(
+      'enlarged Alerts filter and source link fit at $width px and $scale×',
+      (
+        tester,
+      ) async {
+        await useLargeText(tester, width: width, scale: scale);
+        alerts.initial = alerts.initial.copyWith(
+          alerts: [
+            alertView(1),
+            alertView(
+              2,
+              summary: 'CPU high',
+              generatorUrl: 'https://monitor.example.test/alerts',
+            ),
+          ],
+        );
+        await start(tester, path: '/alerts');
+        final field = find.byType(TextField);
+        final hint = paragraphIn(
+          find.text('Filter by summary, source or severity'),
+        );
+        expectVisibleText(tester, hint);
+        await tester.enterText(field, 'cpu');
+        await tester.pumpAndSettle();
+        expect(
+          find.text('1 of 2 loaded alerts matches the filter.'),
+          findsOneWidget,
+        );
+        if (width == 320) {
+          expectVisibleText(tester, paragraphIn(find.text('Open source')));
+        }
+        final editing = tester.state<EditableTextState>(
+          find.byType(EditableText),
+        );
+        expect(
+          tester.getSize(field).height,
+          greaterThanOrEqualTo(editing.renderEditable.preferredLineHeight),
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets('enlarged connection words fit on a 320 px console', (
+    tester,
+  ) async {
+    await useLargeText(tester);
+    final first = Completer<ConsoleIncidentSnapshot>();
+    incidents.nextSnapshot = () => first.future;
+    await start(tester, path: '/incidents');
+
+    void shows(String text, {int warnings = 0}) {
+      expectVisibleText(tester, paragraphIn(find.text(text)));
+      expect(
+        find.byType(ConsoleWarning),
+        findsNWidgets(warnings),
+        reason: text,
+      );
+      expect(tester.takeException(), isNull, reason: text);
+    }
+
+    shows('Connecting');
+    first.complete(incidents.initial);
+    await tester.pumpAndSettle();
+    shows('Live');
+    incidents.streams.single.addError(TimeoutException('transport gone'));
+    await tester.pumpAndSettle();
+    shows('Offline', warnings: 2);
+
+    final fresh = Completer<ConsoleIncidentSnapshot>();
+    incidents.nextSnapshot = () => fresh.future;
+    timers.timers
+        .firstWhere(
+          (t) => t.isActive && t.duration == const Duration(seconds: 1),
+        )
+        .fire();
+    await tester.pumpAndSettle();
+    shows('Reconnecting', warnings: 1);
+    incidents.streams.last.add(FeedWakeUp());
+    await tester.pumpAndSettle();
+    shows('Catching up', warnings: 1);
+    fresh.complete(incidents.initial);
+    await tester.pumpAndSettle();
+    shows('Live');
+  });
+
+  testWidgets('enlarged Error and its retry action fit on a 320 px console', (
+    tester,
+  ) async {
+    await useLargeText(tester);
+    incidents.nextSnapshot = () async =>
+        throw ServerpodClientInternalServerError();
+    await start(tester, path: '/incidents');
+    expectVisibleText(tester, paragraphIn(find.text('Error')));
+    expectVisibleText(
+      tester,
+      paragraphIn(find.widgetWithText(OutlinedButton, 'Try now')),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final scale in [1.0, 2.0]) {
+    testWidgets('Show changes stays beside its message at 320 px and $scale×', (
+      tester,
+    ) async {
+      await useLargeText(tester, scale: scale);
+      final first = incident('1');
+      incidents.initial = window([first]);
+      incidents.details.add(() async => members([member('10')]));
+      await start(tester, path: '/incidents');
+      await tester.tap(find.byKey(const ValueKey('incident-1')));
+      await tester.pumpAndSettle();
+      incidents.pages.add(
+        () async => changes(window([incident('3'), first])),
+      );
+      incidents.streams.single.add(FeedWakeUp());
+      await tester.pump();
+      timers.timers
+          .singleWhere(
+            (t) =>
+                t.isActive && t.duration == const Duration(milliseconds: 500),
+          )
+          .fire();
+      await tester.pumpAndSettle();
+      final action = find.widgetWithText(TextButton, 'Show changes');
+      final summary = find.textContaining('new incident');
+      expectVisibleText(tester, paragraphIn(action));
+      expectVisibleText(tester, paragraphIn(summary));
+      final message = tester.getRect(summary);
+      final button = tester.getRect(action);
+      expect(message.right, lessThan(button.left));
+      expect(button.center.dy, inInclusiveRange(message.top, message.bottom));
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('incident-3')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('enlarged Delayed and No access words fit on a 320 px console', (
+    tester,
+  ) async {
+    await useLargeText(tester);
+    var now = testNow;
+    await start(tester, path: '/alerts', clock: () => now);
+    for (var i = 0; i <= 3; i++) {
+      now = testNow.add(Duration(seconds: i * 10));
+      alerts.pages.add(
+        page([], cursor: 'v1.2.${i + 1}').copyWith(heldBack: true),
+      );
+      alerts.streams.single.add(FeedWakeUp());
+      await tester.pumpAndSettle();
+    }
+    expectVisibleText(tester, paragraphIn(find.text('Delayed')));
+    expect(find.byType(ConsoleWarning), findsNWidgets(2));
+    alerts.failure = ConsoleAccessDeniedException(message: 'local only');
+    alerts.streams.single.add(FeedWakeUp());
+    await tester.pumpAndSettle();
+    expectVisibleText(tester, paragraphIn(find.text('No access')));
+    expectVisibleText(
+      tester,
+      paragraphIn(find.widgetWithText(OutlinedButton, 'Try again')),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('enlarged outlined controls fit at 320 px and keep their text', (
+    tester,
+  ) async {
+    await useLargeText(tester);
+    const labels = [
+      'Try now',
+      'Try again',
+      'Show them',
+      'Show 200 more',
+      'Collapse incident',
+    ];
+    final pressed = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: consoleTheme(Brightness.light),
+        home: Scaffold(
+          body: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final label in labels)
+                  ConsoleAction(
+                    width: 320,
+                    label: label,
+                    onPressed: () => pressed.add(label),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    for (final label in labels) {
+      final button = find.widgetWithText(OutlinedButton, label);
+      expectVisibleText(tester, paragraphIn(button));
+      expect(tester.getSize(button).height, greaterThanOrEqualTo(44));
+      await tester.tap(button);
+    }
+    expect(pressed, labels);
+  });
 
   for (final screen in ['folded', 'expanded', 'error', 'empty']) {
     testWidgets('$screen text changes palette on the first theme frame', (

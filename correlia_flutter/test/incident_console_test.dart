@@ -1348,9 +1348,18 @@ void main() {
   testWidgets('ui18_member_loading_and_retry_retain_usable_data', (
     tester,
   ) async {
+    await tester.runAsync(() async {
+      final font = FontLoader('Atkinson Hyperlegible Next')
+        ..addFont(rootBundle.load('assets/fonts/AtkinsonHyperlegibleNext.ttf'));
+      await font.load();
+    });
     final pending = Completer<ConsoleIncidentMembers>();
     api.details.add(() => pending.future);
-    await show(tester, window([incident('1', members: 90)]));
+    await show(
+      tester,
+      window([incident('1', members: 90)]),
+      shippedTheme: true,
+    );
     await expand(tester, '1');
     expect(find.text('Loading alerts'), findsOneWidget);
     final placeholders = find.byKey(const ValueKey('member-placeholders'));
@@ -1373,7 +1382,16 @@ void main() {
     );
     expect(find.text('State'), findsNothing);
     expect(find.byType(ConsoleWarning), findsOneWidget);
-    expect(find.widgetWithText(OutlinedButton, 'Try again'), findsOneWidget);
+    final retry = find.widgetWithText(OutlinedButton, 'Try again');
+    expect(retry, findsOneWidget);
+    expect(
+      tester.getRect(retry).top,
+      greaterThan(
+        tester
+            .getRect(find.text('The alerts in this incident did not load.'))
+            .bottom,
+      ),
+    );
     expect(find.text('Collapse incident'), findsNothing);
     api.details.add(
       () async => members(
@@ -1390,11 +1408,23 @@ void main() {
     await controller.loadMore('1');
     await tester.pump();
     expect(find.text('Kept member'), findsOneWidget);
+    final pagingError = find.text(
+      'The next alerts did not load. The 1 above loaded earlier and may have changed since.',
+    );
+    expect(pagingError, findsOneWidget);
+    final message = tester.getRect(pagingError);
+    final retryRect = tester.getRect(retry);
+    final collapse = tester.getRect(
+      find.widgetWithText(OutlinedButton, 'Collapse incident'),
+    );
+    expect(retryRect.left, greaterThan(message.right));
     expect(
-      find.text(
-        'The next alerts did not load. The 1 above loaded earlier and may have changed since.',
-      ),
-      findsOneWidget,
+      message.center.dy,
+      inInclusiveRange(retryRect.top, retryRect.bottom),
+    );
+    expect(
+      retryRect.center.dy,
+      inInclusiveRange(collapse.top, collapse.bottom),
     );
   });
 

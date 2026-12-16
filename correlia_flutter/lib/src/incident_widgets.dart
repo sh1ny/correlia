@@ -922,7 +922,31 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
     final related = panel.related;
     final arrivals = panel.arrivals(row.members);
     final initialLoad = panel.loading && !panel.failed && rows.isEmpty;
-    final initialFailure = panel.failed && rows.isEmpty && frozen == null;
+    final failed = panel.failed && frozen == null;
+    final initialFailure = failed && rows.isEmpty;
+    final failureNotice = failed
+        ? Semantics(
+            liveRegion: true,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 10,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: ConsoleWarning(color: colors.ink),
+                ),
+                Flexible(
+                  child: Text(
+                    initialFailure
+                        ? 'The alerts in this incident did not load.'
+                        : 'The next alerts did not load. The ${consoleCount(rows.length)} above loaded earlier and may have changed since.',
+                  ),
+                ),
+              ],
+            ),
+          )
+        : null;
     final margin = EdgeInsets.fromLTRB(
       width < 700
           ? 16
@@ -1175,27 +1199,8 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (panel.failed && frozen == null) ...[
-                      Semantics(
-                        liveRegion: true,
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          spacing: 10,
-                          children: [
-                            Padding(
-                              padding: const EdgeInsets.only(top: 2),
-                              child: ConsoleWarning(color: colors.ink),
-                            ),
-                            Expanded(
-                              child: Text(
-                                initialFailure
-                                    ? 'The alerts in this incident did not load.'
-                                    : 'The next alerts did not load. The ${consoleCount(rows.length)} above loaded earlier and may have changed since.',
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
+                    if (initialFailure) ...[
+                      failureNotice!,
                       const SizedBox(height: 8),
                     ],
                     Wrap(
@@ -1203,7 +1208,8 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
                       runSpacing: 8,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        if (panel.failed && frozen == null)
+                        if (!initialFailure) ?failureNotice,
+                        if (failed)
                           ConsoleAction(
                             width: width,
                             label: 'Try again',

@@ -877,7 +877,7 @@ final class _IncidentListPageState extends State<IncidentListPage> {
               ConsoleStatusLine(
                 width: width,
                 live: _controller.phase == ConsolePhase.error,
-                warning: status != null && _controller.phase.warns,
+                warning: status != null,
                 lastRead: status == null && (!_waiting || width >= 700)
                     ? _controller.lastRead
                     : null,
@@ -897,11 +897,11 @@ final class _IncidentListPageState extends State<IncidentListPage> {
                 child: status != null
                     ? Text(status)
                     : _waiting
-                    ? Wrap(
-                        crossAxisAlignment: WrapCrossAlignment.center,
+                    ? Row(
+                        mainAxisSize: MainAxisSize.min,
                         spacing: 12,
                         children: [
-                          Text(_waitingText()),
+                          Flexible(child: Text(_waitingText())),
                           TextButton(
                             style: TextButton.styleFrom(
                               backgroundColor: colors.link,

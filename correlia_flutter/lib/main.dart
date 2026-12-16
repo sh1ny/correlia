@@ -242,9 +242,11 @@ final class _Shell extends StatelessWidget {
                         ),
                       ),
                     const SizedBox(width: 7),
-                    Text(
-                      phase.label,
-                      style: TextStyle(color: colors.shellInk, fontSize: 15),
+                    Flexible(
+                      child: Text(
+                        phase.label,
+                        style: TextStyle(color: colors.shellInk, fontSize: 15),
+                      ),
                     ),
                   ],
                 );
@@ -295,10 +297,13 @@ final class _Shell extends StatelessWidget {
                             ),
                           ),
                           if (phone)
-                            Row(
-                              children: [
-                                for (final tab in tabs) Expanded(child: tab),
-                              ],
+                            IntrinsicHeight(
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  for (final tab in tabs) Expanded(child: tab),
+                                ],
+                              ),
                             ),
                         ],
                       ),
@@ -344,8 +349,8 @@ final class _Shell extends StatelessWidget {
     bool phone,
   ) => Semantics(
     selected: value == route,
-    child: SizedBox(
-      height: phone ? 46 : 48,
+    child: ConstrainedBox(
+      constraints: BoxConstraints(minHeight: phone ? 46 : 48),
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: value == route ? colors.shellActive : null,

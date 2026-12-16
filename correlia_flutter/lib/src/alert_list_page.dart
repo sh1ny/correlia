@@ -116,7 +116,7 @@ final class _AlertListPageState extends State<AlertListPage> {
               if (!firstFailure)
                 ConsoleStatusLine(
                   width: width,
-                  warning: status != null && controller.phase.warns,
+                  warning: status != null,
                   live: status != null,
                   lastRead: status == null ? controller.lastRead : null,
                   tone: controller.phase == ConsolePhase.error
@@ -142,9 +142,11 @@ final class _AlertListPageState extends State<AlertListPage> {
                     EdgeInsets.symmetric(vertical: width < 700 ? 8 : 10),
                   ),
                   alignment: Alignment.centerLeft,
-                  child: SizedBox(
+                  child: Container(
                     width: width < 700 ? double.infinity : 380,
-                    height: width < 700 ? 44 : 36,
+                    constraints: BoxConstraints(
+                      minHeight: width < 700 ? 44 : 36,
+                    ),
                     child: ListenableBuilder(
                       listenable: _filterFocus,
                       builder: (context, field) => DecoratedBox(
@@ -168,8 +170,10 @@ final class _AlertListPageState extends State<AlertListPage> {
                             border: InputBorder.none,
                             contentPadding: const EdgeInsets.symmetric(
                               horizontal: 10,
+                              vertical: 8,
                             ),
                             hintText: 'Filter by summary, source or severity',
+                            hintMaxLines: 3,
                             hintStyle: TextStyle(color: colors.muted),
                             prefixIconConstraints: const BoxConstraints(
                               minWidth: 34,
