@@ -60,6 +60,7 @@ measured results, not the recorded observations.
 | Update during a member refresh | Continue the current sweep without scheduling another | A second incident change leaves the first 200 members and Related stale until the safety pull |
 | Below-threshold relation | Replace the rest of the sentence with the threshold note | UI12 loses the recorded split action and time |
 | Access refusal | Use autofocus instead of requesting focus after replacing the view | UI27 leaves keyboard focus away from the access heading when a tab, incident row, Show changes or the Alerts filter had focus |
+| Frozen incident order | Reinsert frozen rows at their old index without respecting the section boundary | UI8 Down skips a frozen open row or visits a frozen ended row before the remaining open rows |
 
 Two browser problems each produced a failing test before the fix:
 UI29 found a wrapped grouping value ending 8 px below its folded

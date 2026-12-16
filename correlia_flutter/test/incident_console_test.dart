@@ -264,6 +264,67 @@ void main() {
     expect(row('1'), findsNothing);
   });
 
+  for (final frozenOpen in [true, false]) {
+    testWidgets(
+      'ui8 a frozen ${frozenOpen ? 'open' : 'ended'} row keeps visual keyboard order',
+      (
+        tester,
+      ) async {
+        final first = incident('1');
+        final frozen = incident('2', status: frozenOpen ? 'open' : 'closed');
+        final ended = incident('6', status: 'resolved');
+        await show(
+          tester,
+          window([first, if (frozenOpen) incident('3'), frozen, ended]),
+        );
+        await expand(tester, '2');
+        if (frozenOpen) {
+          await update(
+            tester,
+            window([first, frozen.copyWith(status: 'resolved'), ended]),
+          );
+        }
+        final beforeFrozen = frozenOpen ? ['1'] : ['1', '4', '5'];
+        final afterFrozen = frozenOpen ? '7' : '6';
+        await update(
+          tester,
+          window([
+            first,
+            if (frozenOpen)
+              incident('7', status: 'closed')
+            else ...[
+              incident('4'),
+              incident('5'),
+            ],
+            ended,
+          ]),
+        );
+        await tester.tap(find.text('Show changes'));
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining('no longer among the 500 listed'),
+          findsOneWidget,
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.home);
+        await tester.pumpAndSettle();
+        expect(focusedIncident(), beforeFrozen.first);
+        for (final id in [...beforeFrozen.skip(1), '2', afterFrozen]) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          await tester.pumpAndSettle();
+          expect(focusedIncident(), id);
+        }
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+        await tester.pumpAndSettle();
+        expect(focusedIncident(), '2');
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(row('2'), findsNothing);
+        expect(focusedIncident(), afterFrozen);
+      },
+    );
+  }
+
   testWidgets('ui9_ownership_and_severity_are_separate_from_status', (
     tester,
   ) async {

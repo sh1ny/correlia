@@ -316,6 +316,7 @@ final class _IncidentListPageState extends State<IncidentListPage> {
     _batch++;
     final next = <String, _Placed>{};
     final live = <_Placed>[];
+    var openEnd = 0;
     for (final row in latest.rows) {
       final old = _placed[row.id];
       final item = old == null
@@ -330,12 +331,18 @@ final class _IncidentListPageState extends State<IncidentListPage> {
       }
       next[row.id] = item;
       live.add(item);
+      if (item.open) openEnd++;
     }
     for (var i = 0; i < _order.length; i++) {
       final local = _order[i];
       if (!next.containsKey(local.row.id) &&
           _controller.panel(local.row.id) != null) {
-        live.insert(i.clamp(0, live.length), local);
+        // Frozen rows keep their section even if it shrinks or grows.
+        live.insert(
+          local.open ? i.clamp(0, openEnd) : i.clamp(openEnd, live.length),
+          local,
+        );
+        if (local.open) openEnd++;
         next[local.row.id] = local;
       }
     }
