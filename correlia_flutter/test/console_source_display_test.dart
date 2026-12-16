@@ -150,6 +150,8 @@ void main() {
           expect(_full(_sourceA), findsOneWidget);
           await tab(tester, 'incidents');
           await open(tester);
+          await tester.scrollUntilVisible(_full(_sourceA), 100);
+          await tester.pumpAndSettle();
           expect(find.text('Source'), findsNothing);
           expect(_full(_sourceA), findsOneWidget);
           expect(
