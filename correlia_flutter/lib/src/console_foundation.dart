@@ -135,14 +135,13 @@ final class ConsoleMessageAction extends StatelessWidget {
     required this.action,
     this.style,
     this.warning = false,
-    this.stack = false,
     this.actionFirst = false,
   });
 
   final String text, label;
   final Widget action;
   final TextStyle? style;
-  final bool warning, stack, actionFirst;
+  final bool warning, actionFirst;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -161,7 +160,7 @@ final class ConsoleMessageAction extends StatelessWidget {
           28;
       final enlarged = scale.scale(15) > 15;
       final availableForText = constraints.maxWidth - buttonWidth - 12;
-      final below = stack || availableForText < (enlarged ? textWidth : 132);
+      final below = availableForText < (enlarged ? textWidth : 132);
       final message = warning
           ? Semantics(
               liveRegion: true,

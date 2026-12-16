@@ -1625,6 +1625,36 @@ void main() {
     expect(find.textContaining('Connection lost.'), findsOneWidget);
   });
 
+  testWidgets('a phone places both paging actions below the failure message', (
+    tester,
+  ) async {
+    api.details.add(
+      () async => members([member('10')], accepted: 90, next: 'more'),
+    );
+    await show(
+      tester,
+      window([incident('1', members: 90)]),
+      width: 390,
+      shippedTheme: true,
+    );
+    await expand(tester, '1');
+    api.details.add(
+      () async => throw IncidentConsoleException(code: 'console_read_failed'),
+    );
+    await controller.loadMore('1');
+    await tester.pumpAndSettle();
+    final warning = find.textContaining('The next alerts did not load.');
+    final retry = find.widgetWithText(OutlinedButton, 'Try again');
+    final collapse = find.widgetWithText(OutlinedButton, 'Collapse incident');
+    await tester.ensureVisible(retry);
+    await tester.pump();
+    expect(
+      tester.getRect(retry).top,
+      greaterThan(tester.getRect(warning).bottom),
+    );
+    expect(tester.getCenter(collapse).dy, tester.getCenter(retry).dy);
+  });
+
   testWidgets('a moved alert links to its destination only once', (
     tester,
   ) async {

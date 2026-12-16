@@ -1026,6 +1026,15 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
     final refreshFailure = _showRefreshFailure;
     final failed = panel.failed && frozen == null && !panel.refreshFailed;
     final initialFailure = failed && rows.isEmpty;
+    final separatePageWarning = failed && (initialFailure || width < 700);
+    String pageFailureText() => initialFailure
+        ? 'The alerts in this incident did not load.'
+        : 'The next alerts did not load. The ${consoleCount(rows.length)} above loaded earlier and may have changed since.';
+    Widget retryPage() => ConsoleAction(
+      width: width,
+      label: 'Try again',
+      onPressed: () => _page(widget.controller.retryMembers, retry: true),
+    );
     Widget failureNotice(String text, {Key? key, bool live = true}) =>
         Semantics(
           key: key,
@@ -1335,27 +1344,29 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    if (separatePageWarning) ...[
+                      failureNotice(pageFailureText()),
+                      const SizedBox(height: 8),
+                    ],
                     Wrap(
                       spacing: 16,
                       runSpacing: 8,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        if (failed)
+                        if (separatePageWarning)
+                          SizedBox(
+                            width:
+                                MediaQuery.textScalerOf(context).scale(15) > 15
+                                ? double.infinity
+                                : null,
+                            child: retryPage(),
+                          )
+                        else if (failed)
                           ConsoleMessageAction(
-                            text: initialFailure
-                                ? 'The alerts in this incident did not load.'
-                                : 'The next alerts did not load. The ${consoleCount(rows.length)} above loaded earlier and may have changed since.',
+                            text: pageFailureText(),
                             label: 'Try again',
                             warning: true,
-                            stack: initialFailure,
-                            action: ConsoleAction(
-                              width: width,
-                              label: 'Try again',
-                              onPressed: () => _page(
-                                widget.controller.retryMembers,
-                                retry: true,
-                              ),
-                            ),
+                            action: retryPage(),
                           )
                         else if (frozen == null &&
                             !panel.refreshFailed &&
