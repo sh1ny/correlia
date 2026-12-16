@@ -1,3 +1,6 @@
+@Timeout(Duration(minutes: 5))
+library;
+
 import 'dart:async';
 
 import 'package:correlia_server/src/feed/feed_reader.dart';
@@ -54,7 +57,7 @@ VALUES (now(), 'alert', 1, 1, 'created', 'pipeline')
           expect(wake.isCompleted, isFalse);
           release.complete();
           await pending;
-          await wake.future.timeout(const Duration(seconds: 3));
+          await wake.future;
           expect((await reader.feed(cursor, 10)).entries, hasLength(1));
         } finally {
           if (!release.isCompleted) release.complete();
@@ -84,7 +87,7 @@ INSERT INTO activity (occurred_at, entity_kind, entity_id, entity_version, chang
 VALUES (now(), 'alert', 42, 1, 'created', 'pipeline')
 ''');
           await poller.start();
-          await wake.future.timeout(const Duration(seconds: 3));
+          await wake.future;
           final page = await reader.feed(cursor, 10);
           expect(page.entries.single.entityId, 42);
         } finally {

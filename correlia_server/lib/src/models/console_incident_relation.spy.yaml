@@ -1,0 +1,8 @@
+class: ConsoleIncidentRelation
+fields:
+  incidentId: String
+  kind: String
+  outgoing: bool
+  crossed: bool
+  occurredAt: DateTime
+  openedAt: DateTime

@@ -1,0 +1,9 @@
+class: ConsoleIncidentMembers
+fields:
+  rows: List<ConsoleIncidentMember>
+  throughPlacement: String
+  nextCursor: String?
+  total: int
+  firing: int
+  cohortTotal: int
+  related: List<ConsoleIncidentRelation>?

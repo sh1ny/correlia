@@ -149,8 +149,8 @@ final class IncidentOperatorRepository {
           final now = timing[1] as DateTime;
           final claimed = await sql.query(
             '''
-            INSERT INTO incident_operator_requests(actor_ref,request_id,request_hash,created_at,deadline)
-            VALUES (@actor,@request::uuid,@hash,@now,@deadline)
+            INSERT INTO incident_operator_requests(actor_ref,request_id,request_hash,created_at,deadline,writer_version)
+            VALUES (@actor,@request::uuid,@hash,@now,@deadline,1)
             ON CONFLICT DO NOTHING RETURNING request_id
           ''',
             {...match, 'now': now, 'deadline': deadline},

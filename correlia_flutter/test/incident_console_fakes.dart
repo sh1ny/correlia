@@ -1,0 +1,195 @@
+import 'dart:async';
+
+import 'package:correlia_client/correlia_client.dart';
+import 'package:correlia_flutter/src/console_api.dart';
+
+import 'console_fakes.dart';
+
+ConsoleIncidentView incident(
+  String id, {
+  String status = 'open',
+  int version = 1,
+  int firing = 2,
+  int members = 2,
+  String rule = 'service-down',
+}) => ConsoleIncidentView(
+  id: id,
+  version: '$version',
+  status: status,
+  ruleId: rule,
+  ruleState: 'unchanged',
+  parts: [
+    ConsoleIncidentPart(
+      selector: 'labels.host',
+      value: 'host-$id',
+      shortened: false,
+      hashed: false,
+    ),
+  ],
+  currentSeverity: firing == 0 ? null : 'warning',
+  peakSeverity: 'warning',
+  firing: firing,
+  members: members,
+  openedAt: testNow,
+  lastChange: testNow,
+  wasReopened: false,
+  reopenSeconds: 300,
+  canReopen: false,
+);
+
+ConsoleIncidentSnapshot window(
+  List<ConsoleIncidentView> rows, {
+  int? open,
+  int? ended,
+  int hiddenOpen = 0,
+  int hiddenResolved = 0,
+  bool hasRules = true,
+  String cursor = 'v1.1.0',
+}) => ConsoleIncidentSnapshot(
+  rows: rows,
+  openTotal: open ?? rows.where((r) => r.status == 'open').length,
+  endedTotal: ended ?? rows.where((r) => r.status != 'open').length,
+  hiddenOpen: hiddenOpen,
+  hiddenResolved: hiddenResolved,
+  hasRules: hasRules,
+  cursor: cursor,
+);
+
+ConsoleIncidentFeed changes(
+  ConsoleIncidentSnapshot snapshot, {
+  bool more = false,
+  bool held = false,
+  List<ConsoleIncidentChange> entries = const [],
+}) => ConsoleIncidentFeed(
+  window: snapshot,
+  entries: entries,
+  updates: [],
+  more: more,
+  heldBack: held,
+);
+
+ConsoleIncidentMember member(
+  String id, {
+  bool active = true,
+  String? summary = 'Alert on node',
+  String severity = 'warning',
+  String? departure,
+  String? destination,
+}) => ConsoleIncidentMember(
+  alertId: id,
+  active: active,
+  severity: severity,
+  summary: summary,
+  source: summary == null ? null : testSource,
+  firstJoined: testNow,
+  lastJoined: testNow,
+  rejoined: false,
+  departure: departure,
+  departureIncidentId: destination,
+  alsoIn: [],
+);
+
+ConsoleIncidentMembers members(
+  List<ConsoleIncidentMember> rows, {
+  int? total,
+  int? accepted,
+  String through = '2',
+  String? next,
+  List<ConsoleIncidentRelation>? related,
+}) => ConsoleIncidentMembers(
+  rows: rows,
+  throughPlacement: through,
+  nextCursor: next,
+  total: total ?? rows.length,
+  cohortTotal: accepted ?? rows.length,
+  firing: rows.where((r) => r.active).length,
+  related: related,
+);
+
+final class FakeIncidentApi implements IncidentConsoleApi {
+  ConsoleIncidentSnapshot initial = window([]);
+  final feeds = <String>[];
+  final pages = <Future<ConsoleIncidentFeed> Function()>[];
+  final requests =
+      <
+        ({
+          String incident,
+          String? cursor,
+          String? after,
+          String? through,
+          List<String>? excluded,
+        })
+      >[];
+  final details = <Future<ConsoleIncidentMembers> Function()>[];
+  final refreshes = <({String incident, List<String> ids, bool related})>[];
+  final pendingRefreshes = <Future<ConsoleIncidentMemberRefresh> Function()>[];
+  final streams = <StreamController<FeedWakeUp>>[];
+  Future<ConsoleIncidentSnapshot> Function()? nextSnapshot;
+  ConsoleIncidentMemberRefresh refreshResult = ConsoleIncidentMemberRefresh(
+    rows: [],
+  );
+  int snapshots = 0;
+
+  @override
+  Future<ConsoleIncidentSnapshot> snapshot() async {
+    snapshots++;
+    return nextSnapshot?.call() ?? initial;
+  }
+
+  @override
+  Future<ConsoleIncidentFeed> feed(String cursor, int limit) async {
+    feeds.add(cursor);
+    return pages.isEmpty ? changes(initial) : pages.removeAt(0)();
+  }
+
+  @override
+  Future<ConsoleIncidentMembers> members(
+    String id, {
+    String? cursor,
+    String? afterPlacement,
+    String? throughPlacement,
+    List<String>? excludedIds,
+  }) async {
+    requests.add((
+      incident: id,
+      cursor: cursor,
+      after: afterPlacement,
+      through: throughPlacement,
+      excluded: excludedIds,
+    ));
+    return details.isEmpty
+        ? ConsoleIncidentMembers(
+            rows: [],
+            throughPlacement: '2',
+            total: 0,
+            firing: 0,
+            cohortTotal: 0,
+          )
+        : details.removeAt(0)();
+  }
+
+  @override
+  Future<ConsoleIncidentMemberRefresh> refresh(
+    String id,
+    List<String> ids, {
+    required bool includeRelated,
+  }) async {
+    refreshes.add((incident: id, ids: ids, related: includeRelated));
+    return pendingRefreshes.isEmpty
+        ? refreshResult
+        : pendingRefreshes.removeAt(0)();
+  }
+
+  @override
+  Stream<FeedWakeUp> wakeUps() {
+    final stream = StreamController<FeedWakeUp>();
+    streams.add(stream);
+    return stream.stream;
+  }
+
+  Future<void> close() async {
+    for (final stream in streams) {
+      await stream.close();
+    }
+  }
+}

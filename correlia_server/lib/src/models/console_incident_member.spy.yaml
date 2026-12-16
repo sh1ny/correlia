@@ -1,0 +1,15 @@
+class: ConsoleIncidentMember
+fields:
+  alertId: String
+  active: bool
+  severity: String
+  summary: String?
+  source: String?
+  sourceUrl: String?
+  firstJoined: DateTime
+  lastJoined: DateTime
+  rejoined: bool
+  leftAt: DateTime?
+  departure: String?
+  departureIncidentId: String?
+  alsoIn: List<String>

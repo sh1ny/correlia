@@ -1,0 +1,2628 @@
+import 'dart:async';
+import 'dart:ui' show PointerDeviceKind;
+
+import 'package:correlia_client/correlia_client.dart';
+import 'package:correlia_flutter/src/console_connection.dart';
+import 'package:correlia_flutter/src/console_foundation.dart';
+import 'package:correlia_flutter/src/console_glyph.dart';
+import 'package:correlia_flutter/src/console_reading_position.dart';
+import 'package:correlia_flutter/src/incident_feed_controller.dart';
+import 'package:correlia_flutter/src/incident_list_page.dart';
+import 'package:correlia_flutter/src/incident_widgets.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/semantics.dart' show DebugSemanticsDumpOrder;
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'console_fakes.dart';
+import 'incident_console_fakes.dart';
+
+void main() {
+  late FakeIncidentApi api;
+  late FakeTimers timers;
+  late IncidentFeedController controller;
+  late DateTime now;
+  setUp(() {
+    api = FakeIncidentApi();
+    timers = FakeTimers();
+    now = testNow;
+    controller = IncidentFeedController(
+      api: api,
+      timerFactory: timers.create,
+      clock: () => now,
+    );
+  });
+  tearDown(() async {
+    controller.dispose();
+    await api.close();
+  });
+
+  Finder row(String id) => find.byKey(ValueKey('incident-$id'));
+  String? focusedIncident() => FocusManager.instance.primaryFocus?.context
+      ?.findAncestorWidgetOfExactType<IncidentRow>()
+      ?.row
+      .id;
+  Future<void> show(
+    WidgetTester tester,
+    ConsoleIncidentSnapshot snapshot, {
+    double width = 1440,
+    double scale = 1,
+    bool dark = false,
+    bool shippedTheme = false,
+  }) async {
+    api.initial = snapshot;
+    await tester.binding.setSurfaceSize(Size(width, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: shippedTheme
+            ? consoleTheme(dark ? Brightness.dark : Brightness.light)
+            : ThemeData(brightness: dark ? Brightness.dark : Brightness.light),
+        home: Builder(
+          builder: (context) => MediaQuery(
+            data: MediaQueryData(
+              size: shippedTheme
+                  ? MediaQuery.sizeOf(context)
+                  : Size(width, 900),
+              textScaler: TextScaler.linear(scale),
+              disableAnimations: true,
+            ),
+            child: Scaffold(body: IncidentListPage(controller: controller)),
+          ),
+        ),
+      ),
+    );
+    unawaited(controller.start());
+    await tester.pump();
+  }
+
+  Future<void> expand(WidgetTester tester, String id) async {
+    if (row(id).evaluate().isEmpty) {
+      await tester.scrollUntilVisible(row(id), 180);
+    }
+    await tester.ensureVisible(row(id));
+    await tester.pump();
+    await tester.tap(row(id));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> update(WidgetTester tester, ConsoleIncidentSnapshot next) async {
+    api.initial = next;
+    await controller.pull();
+    await tester.pump();
+  }
+
+  testWidgets('ui3_first_snapshot_is_pending_or_empty', (tester) async {
+    final pending = Completer<ConsoleIncidentSnapshot>();
+    api.nextSnapshot = () => pending.future;
+    await show(tester, window([]));
+    expect(find.text('Loading incidents'), findsOneWidget);
+    expect(find.byType(IncidentSkeleton), findsNWidgets(14));
+    expect(find.text('Severity now'), findsOneWidget);
+    pending.complete(window([], hasRules: false));
+    await tester.pumpAndSettle();
+    expect(find.text('No correlation rules are configured'), findsOneWidget);
+    expect(find.text('No incidents'), findsOneWidget);
+    expect(find.text('Last update ${consoleClock(testNow)}'), findsOneWidget);
+    await update(tester, window([], hiddenOpen: 3, hiddenResolved: 12));
+    expect(find.text('No incidents yet'), findsOneWidget);
+    expect(find.text('Last update ${consoleClock(testNow)}'), findsOneWidget);
+  });
+
+  testWidgets('ui4_complete_list_and_no_open_incident', (tester) async {
+    await show(
+      tester,
+      window([incident('1'), incident('2', status: 'resolved')]),
+    );
+    expect(find.text('1 open, 1 resolved or closed'), findsOneWidget);
+    await update(
+      tester,
+      window([
+        incident('1', status: 'resolved'),
+        incident('2', status: 'resolved'),
+      ]),
+    );
+    expect(find.text('0 open, 2 resolved or closed'), findsOneWidget);
+    expect(find.text('No incident is open.'), findsOneWidget);
+  });
+
+  testWidgets(
+    'ui5_the_500_limit_distinguishes_omitted_open_and_ended_incidents',
+    (tester) async {
+      await show(
+        tester,
+        window([incident('1'), incident('2', status: 'resolved')], ended: 1002),
+      );
+      expect(
+        find.text('2 of 1,003 incidents shown. All open ones are included.'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('1,001 older resolved and closed incidents are not shown.'),
+        findsOneWidget,
+      );
+      await update(
+        tester,
+        window([incident('1'), incident('3')], open: 112, ended: 1698),
+      );
+      expect(
+        find.text('2 of 1,810 incidents shown. 110 open ones are missing.'),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          '110 open and 1,698 resolved and closed incidents are not shown.',
+        ),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets('ui6_values_update_but_rows_wait', (tester) async {
+    await show(tester, window([incident('1'), incident('2')]));
+    await expand(tester, '1');
+    await update(
+      tester,
+      window([
+        incident('3'),
+        incident('2'),
+        incident('1', status: 'resolved', firing: 0, version: 2),
+      ]),
+    );
+    expect(find.text('Show changes'), findsOneWidget);
+    expect(row('3'), findsNothing);
+    expect(
+      find.descendant(of: row('1'), matching: find.text('Resolved')),
+      findsOneWidget,
+    );
+    expect(find.text('Open 2'), findsOneWidget);
+    expect(find.text('Resolved and closed 1'), findsOneWidget);
+  });
+
+  testWidgets('ui7_show_changes_preserves_the_readers_place', (tester) async {
+    final rows = [for (var n = 1; n <= 40; n++) incident('$n')];
+    await show(tester, window(rows));
+    final view = find.byType(CustomScrollView);
+    final scroll = tester.widget<CustomScrollView>(view).controller!;
+    // Keep an expansion open below the first visible collapsed row.
+    await expand(tester, '12');
+    scroll.jumpTo(310);
+    await tester.pumpAndSettle();
+    final anchor = row('8');
+    final before = tester.getTopLeft(anchor).dy;
+    expect(before, greaterThan(0));
+
+    await update(
+      tester,
+      window([
+        incident('41'),
+        ...rows.take(11),
+        incident('42'),
+        ...rows.skip(11),
+      ]),
+    );
+    await tester.tap(find.text('Show changes'));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(anchor).dy, closeTo(before, 1));
+    expect(controller.panel('12'), isNotNull);
+    expect(focusedIncident(), '41');
+  });
+
+  for (final nextBatchFirst in [false, true]) {
+    testWidgets('ui7 New waits for both gates (batch first: $nextBatchFirst)', (
+      tester,
+    ) async {
+      await show(tester, window([incident('1')]));
+      final before = FocusManager.instance.primaryFocus;
+      final rows = [incident('2'), incident('1')];
+      await update(tester, window(rows));
+      expect(FocusManager.instance.primaryFocus, same(before));
+      final fresh = find.descendant(of: row('2'), matching: find.text('New'));
+      expect(fresh, findsOneWidget);
+
+      Future<void> batch() => update(tester, window([...rows, incident('3')]));
+      Future<void> elapse() async {
+        now = now.add(const Duration(seconds: 60));
+        for (final timer in timers.timers.toList()) {
+          if (timer.isActive && timer.duration == const Duration(seconds: 60)) {
+            timer.fire();
+          }
+        }
+        await tester.pump();
+      }
+
+      if (nextBatchFirst) {
+        await batch();
+        expect(fresh, findsOneWidget);
+        await elapse();
+      } else {
+        await elapse();
+        expect(fresh, findsOneWidget);
+        await batch();
+      }
+      expect(fresh, findsNothing);
+      expect(FocusManager.instance.primaryFocus, same(before));
+    });
+  }
+
+  for (final (open, ended, status, footer) in [
+    (1, 0, '1 open incident is missing.', '1 open incident is not shown.'),
+    (112, 0, '112 open ones are missing.', '112 open incidents are not shown.'),
+    (
+      0,
+      1,
+      'All open ones are included.',
+      '1 older resolved or closed incident is not shown.',
+    ),
+    (
+      112,
+      1,
+      '112 open ones are missing.',
+      '112 open and 1 resolved or closed incident are not shown.',
+    ),
+  ]) {
+    testWidgets('ui5 names $open open and $ended ended omissions', (
+      tester,
+    ) async {
+      await show(tester, window([incident('1')], open: 1 + open, ended: ended));
+      expect(find.textContaining(status), findsOneWidget);
+      expect(find.text(footer), findsOneWidget);
+      if (ended != 0) {
+        expect(find.text('No incident is resolved or closed.'), findsNothing);
+      }
+    });
+  }
+
+  for (final (dark, foreground) in [
+    (false, const Color(0xff4a6064)),
+    (true, const Color(0xffa2b7ba)),
+  ]) {
+    testWidgets(
+      'section totals are secondary text in ${dark ? 'dark' : 'light'} mode',
+      (
+        tester,
+      ) async {
+        await show(
+          tester,
+          window([incident('1'), incident('2', status: 'resolved')]),
+          dark: dark,
+          shippedTheme: true,
+        );
+        for (final title in ['Open 1', 'Resolved and closed 1']) {
+          final text = tester.widget<Text>(find.text(title));
+          final count = (text.textSpan! as TextSpan).children!.last.style!;
+          expect(count.fontWeight, FontWeight.w400);
+          expect(count.color, foreground);
+          final decorations = tester.widgetList<Container>(
+            find.ancestor(
+              of: find.text(title),
+              matching: find.byType(Container),
+            ),
+          );
+          expect(
+            decorations
+                .map((widget) => widget.decoration)
+                .whereType<BoxDecoration>()
+                .any((decoration) => decoration.color != null),
+            isFalse,
+          );
+        }
+      },
+    );
+  }
+
+  testWidgets('ui8_an_expanded_row_falls_outside_the_current_window', (
+    tester,
+  ) async {
+    api.details.add(
+      () async => members([member('10', summary: 'Frozen member')]),
+    );
+    await show(tester, window([incident('1'), incident('2')]));
+    await expand(tester, '1');
+    await update(tester, window([incident('2')]));
+    expect(
+      find.textContaining('no longer among the 500 listed'),
+      findsOneWidget,
+    );
+    expect(find.text('Frozen member'), findsOneWidget);
+    expect(find.text('Open 1'), findsOneWidget);
+    await tester.tap(find.text('Collapse incident'));
+    await tester.pumpAndSettle();
+    expect(row('1'), findsNothing);
+  });
+
+  for (final frozenOpen in [true, false]) {
+    testWidgets(
+      'ui8 a frozen ${frozenOpen ? 'open' : 'ended'} row keeps visual keyboard order',
+      (
+        tester,
+      ) async {
+        final first = incident('1');
+        final frozen = incident('2', status: frozenOpen ? 'open' : 'closed');
+        final ended = incident('6', status: 'resolved');
+        await show(
+          tester,
+          window([first, if (frozenOpen) incident('3'), frozen, ended]),
+        );
+        await expand(tester, '2');
+        if (frozenOpen) {
+          await update(
+            tester,
+            window([first, frozen.copyWith(status: 'resolved'), ended]),
+          );
+        }
+        final beforeFrozen = frozenOpen ? ['1'] : ['1', '4', '5'];
+        final afterFrozen = frozenOpen ? '7' : '6';
+        await update(
+          tester,
+          window([
+            first,
+            if (frozenOpen)
+              incident('7', status: 'closed')
+            else ...[
+              incident('4'),
+              incident('5'),
+            ],
+            ended,
+          ]),
+        );
+        await tester.tap(find.text('Show changes'));
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining('no longer among the 500 listed'),
+          findsOneWidget,
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.home);
+        await tester.pumpAndSettle();
+        expect(focusedIncident(), beforeFrozen.first);
+        for (final id in [...beforeFrozen.skip(1), '2', afterFrozen]) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          await tester.pumpAndSettle();
+          expect(focusedIncident(), id);
+        }
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+        await tester.pumpAndSettle();
+        expect(focusedIncident(), '2');
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(row('2'), findsNothing);
+        expect(focusedIncident(), afterFrozen);
+      },
+    );
+  }
+
+  testWidgets('ui9_ownership_and_severity_are_separate_from_status', (
+    tester,
+  ) async {
+    final unknown = incident('1').copyWith(
+      currentSeverity: 'unknown',
+      peakSeverity: 'error',
+      owner: 'relay',
+    );
+    await show(
+      tester,
+      window([unknown, incident('2', status: 'closed', firing: 0)]),
+    );
+    expect(
+      find.descendant(of: row('1'), matching: find.text('Open')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: row('1'), matching: find.text('relay')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: row('1'),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is ConsoleGlyph && widget.symbol == ConsoleSymbol.person,
+        ),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: row('2'),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is ConsoleGlyph && widget.symbol == ConsoleSymbol.person,
+        ),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: row('2'), matching: find.text('None')),
+      findsOneWidget,
+    );
+    await expand(tester, '1');
+    expect(
+      find.text(
+        'Unknown. No firing alert has a known severity in this incident. The peak was error.',
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('ui10_resolved_is_conditional_on_observed_time_and_rule_state', (
+    tester,
+  ) async {
+    final at = testNow.subtract(const Duration(hours: 1));
+    final resolved = incident(
+      '1',
+      status: 'resolved',
+      firing: 0,
+    ).copyWith(resolvedAt: at, canReopen: true, ruleState: 'edited');
+    await show(tester, window([resolved]));
+    await expand(tester, '1');
+    expect(
+      find.textContaining('and still grouped by the same values.'),
+      findsOneWidget,
+    );
+    await update(tester, window([resolved.copyWith(ruleState: 'removed')]));
+    expect(
+      find.textContaining('already being processed when its rule was removed.'),
+      findsOneWidget,
+    );
+    await update(
+      tester,
+      window([resolved.copyWith(canReopen: false, ruleState: 'removed')]),
+    );
+    expect(find.textContaining('It does not reopen.'), findsOneWidget);
+    expect(
+      find.textContaining('already being processed when its rule was removed.'),
+      findsNothing,
+    );
+  });
+
+  testWidgets('ui11_close_and_merge_explain_different_histories', (
+    tester,
+  ) async {
+    await show(
+      tester,
+      window([
+        incident(
+          '1',
+          status: 'closed',
+        ).copyWith(closedAt: testNow, closedBy: 'closer', firingAtClose: 2),
+        incident(
+          '2',
+          status: 'closed',
+          firing: 0,
+        ).copyWith(closedAt: testNow, closedBy: 'closer', firingAtClose: 0),
+        incident(
+          '3',
+          status: 'closed',
+          firing: 0,
+        ).copyWith(closedAt: testNow, closedBy: 'merger', mergedInto: '1'),
+      ]),
+    );
+    await expand(tester, '1');
+    expect(find.textContaining('2 alerts were still firing.'), findsOneWidget);
+    controller.collapse('1');
+    await tester.pump();
+    await expand(tester, '2');
+    expect(find.textContaining('No alert was firing.'), findsOneWidget);
+    controller.collapse('2');
+    await tester.pump();
+    await expand(tester, '3');
+    expect(
+      find.textContaining('The alerts that were firing moved there.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('ui12_split_successor_and_manual_relationships_are_distinct', (
+    tester,
+  ) async {
+    final linked = ConsoleIncidentRelation(
+      incidentId: '2',
+      kind: 'manual',
+      outgoing: true,
+      crossed: false,
+      occurredAt: testNow,
+      openedAt: testNow,
+    );
+    api.details.add(() async => members([], related: [linked]));
+    await show(tester, window([incident('1')]));
+    await expand(tester, '1');
+    expect(
+      find.textContaining('below its rule\'s threshold and not listed'),
+      findsOneWidget,
+    );
+    api.refreshResult = ConsoleIncidentMemberRefresh(
+      rows: [],
+      related: [linked.copyWith(crossed: true)],
+    );
+    await update(tester, window([incident('1', version: 2), incident('2')]));
+    expect(find.bySemanticsLabel('incident 2'), findsOneWidget);
+  });
+
+  ConsoleIncidentRelation relation(
+    String id,
+    String kind, {
+    bool outgoing = false,
+    bool crossed = true,
+  }) => ConsoleIncidentRelation(
+    incidentId: id,
+    kind: kind,
+    outgoing: outgoing,
+    crossed: crossed,
+    occurredAt: testNow,
+    openedAt: testNow,
+  );
+
+  testWidgets('ui12 keeps the kind and time of unlisted relationships', (
+    tester,
+  ) async {
+    final at = consoleClock(testNow, seconds: false);
+    const below = "below its rule's threshold and not listed";
+    final cases = [
+      ('2', 'split', true, 'was split off from this one'),
+      ('3', 'merge', false, 'was merged into this one'),
+      ('4', 'cap', true, 'Followed by'),
+      ('5', 'split', false, 'Split off from'),
+      ('6', 'manual', true, 'Linked by hand'),
+      ('7', 'resolved', false, 'which had resolved'),
+      ('8', 'closed', false, 'which was closed'),
+    ];
+    api.details.add(
+      () async => members(
+        [],
+        related: [
+          for (final (id, kind, outgoing, _) in cases)
+            relation(id, kind, outgoing: outgoing, crossed: false),
+        ],
+      ),
+    );
+    final semantics = tester.ensureSemantics();
+    try {
+      await show(tester, window([incident('1')]), width: 820);
+      await expand(tester, '1');
+      for (final (id, kind, outgoing, wording) in cases) {
+        expect(
+          find.byWidgetPredicate(
+            (widget) =>
+                widget is Text &&
+                (widget.data ?? '').contains(
+                  RegExp('incident $id\\b', caseSensitive: false),
+                ) &&
+                (widget.data ?? '').contains(wording) &&
+                (widget.data ?? '').contains(
+                  kind == 'manual' ? ', which is $below.' : ' ($below)',
+                ) &&
+                !(widget.data ?? '').contains('(not in this list)') &&
+                ((!outgoing && (kind == 'resolved' || kind == 'closed')) ||
+                    (widget.data ?? '').contains(at)),
+          ),
+          findsOneWidget,
+          reason: '$kind ${outgoing ? 'outgoing' : 'incoming'}',
+        );
+        expect(
+          find.bySemanticsLabel(
+            RegExp('^incident $id\$', caseSensitive: false),
+          ),
+          findsNothing,
+        );
+      }
+    } finally {
+      semantics.dispose();
+    }
+  });
+
+  testWidgets('ui12 Status replaces the threshold note without moving focus', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    try {
+      final original = incident('1').copyWith(admissionEnd: 'cap');
+      final successor = relation('9', 'cap', outgoing: true, crossed: false);
+      api.details.add(() async => members([], related: [successor]));
+      await show(tester, window([original]), width: 820);
+      await expand(tester, '1');
+      final expected =
+          "Incident 9 (below its rule's threshold and not listed) opened for them at ${consoleClock(testNow, seconds: true)}.";
+      final unavailable = find.textContaining(expected);
+      expect(unavailable, findsOneWidget);
+      expect(
+        find.bySemanticsLabel(RegExp(RegExp.escape(expected))),
+        findsOneWidget,
+      );
+      expect(find.bySemanticsLabel('Incident 9'), findsNothing);
+      expect(find.text('Related'), findsNothing);
+      expect(focusedIncident(), '1');
+
+      api.refreshResult = ConsoleIncidentMemberRefresh(
+        rows: [],
+        related: [successor.copyWith(crossed: true)],
+      );
+      await update(tester, window([original, incident('9')]));
+      expect(unavailable, findsNothing);
+      expect(find.bySemanticsLabel('Incident 9'), findsOneWidget);
+      expect(controller.panel('1'), isNotNull);
+      expect(focusedIncident(), '1');
+    } finally {
+      semantics.dispose();
+    }
+  });
+
+  testWidgets(
+    'ui11 links a listed merge target in Status, with no duplicate in Related',
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        final merged = incident('1', status: 'closed', firing: 0).copyWith(
+          mergedInto: '2',
+          mergedMembers: 2,
+          closedBy: 'bridge',
+          closedAt: testNow,
+        );
+        api.details.add(
+          () async => members(
+            [
+              member(
+                '10',
+                active: false,
+                departure: 'merge',
+                destination: '2',
+              ).copyWith(leftAt: testNow),
+            ],
+            related: [relation('2', 'merge', outgoing: true)],
+          ),
+        );
+        await show(tester, window([incident('2'), merged]));
+        await expand(tester, '1');
+        expect(find.text('Related'), findsNothing);
+        final destination = find.bySemanticsLabel('incident 2');
+        expect(destination, findsOneWidget);
+        expect(find.bySemanticsLabel('Moved to incident 2'), findsOneWidget);
+        await tester.tap(destination);
+        await tester.pumpAndSettle();
+        expect(find.bySemanticsLabel('Incident 2 details'), findsOneWidget);
+      } finally {
+        semantics.dispose();
+      }
+    },
+  );
+
+  testWidgets(
+    'ui12 split origin moves from Status to Related only when ended',
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        final split = incident('1').copyWith(splitFrom: '2', splitBy: 'bridge');
+        api.details.add(
+          () async => members([], related: [relation('2', 'split')]),
+        );
+        await show(tester, window([incident('2'), split]), width: 390);
+        await expand(tester, '1');
+        final link = find.bySemanticsLabel('incident 2');
+        expect(link, findsOneWidget);
+        expect(find.text('Related'), findsNothing);
+        final text = find.text('incident 2');
+        final style = tester.widget<Text>(text).style;
+        expect(style?.decoration, TextDecoration.underline);
+        expect(style?.fontWeight, isNull);
+        expect(style?.fontSize, isNull);
+        await update(
+          tester,
+          window([
+            incident('2'),
+            split.copyWith(status: 'resolved', firing: 0, version: '2'),
+          ]),
+        );
+        await tester.pumpAndSettle();
+        expect(link, findsOneWidget);
+        expect(find.text('Related'), findsOneWidget);
+        expect(find.text('Resolved. It does not reopen.'), findsOneWidget);
+      } finally {
+        semantics.dispose();
+      }
+    },
+  );
+
+  testWidgets(
+    'ui12 links received moves and cap successors, leaving an unlisted target as text',
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        api.details.add(
+          () async => members(
+            [],
+            related: [
+              relation('2', 'merge'),
+              relation('3', 'split', outgoing: true),
+              relation('4', 'cap', outgoing: true),
+              relation('8', 'closed'),
+            ],
+          ),
+        );
+        await show(
+          tester,
+          window([
+            incident('1').copyWith(admissionEnd: 'cap'),
+            incident('3'),
+            incident('4'),
+            incident(
+              '2',
+              status: 'closed',
+              firing: 0,
+            ).copyWith(mergedInto: '1'),
+          ]),
+        );
+        await expand(tester, '1');
+        for (final id in ['2', '3', '4']) {
+          expect(find.bySemanticsLabel('Incident $id'), findsOneWidget);
+        }
+        expect(find.textContaining('was merged into this one'), findsOneWidget);
+        expect(
+          find.textContaining('was split off from this one'),
+          findsOneWidget,
+        );
+        final status = tester
+            .getSemantics(find.bySemanticsLabel('Incident 4'))
+            .parent!;
+        final ordered = status
+            .debugListChildrenInOrder(DebugSemanticsDumpOrder.traversalOrder)
+            .map((child) => child.label);
+        expect(ordered, [
+          startsWith('Open. It reached the age limit'),
+          'Incident 4',
+          contains('opened for them at'),
+        ]);
+        expect(
+          find.textContaining('Follows incident 8 (not in this list)'),
+          findsOneWidget,
+        );
+        expect(find.bySemanticsLabel('incident 8'), findsNothing);
+      } finally {
+        semantics.dispose();
+      }
+    },
+  );
+
+  testWidgets(
+    'ui12 phone Related keeps even lines and a full-width touch target',
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        await tester.runAsync(() async {
+          final font = FontLoader('Atkinson Hyperlegible Next')
+            ..addFont(
+              rootBundle.load('assets/fonts/AtkinsonHyperlegibleNext.ttf'),
+            );
+          await font.load();
+        });
+        api.details.add(
+          () async => members(
+            [],
+            related: [
+              relation('2', 'merge'),
+              relation('3', 'split', outgoing: true),
+            ],
+          ),
+        );
+        await show(
+          tester,
+          window([incident('1'), incident('2'), incident('3')]),
+          width: 390,
+          shippedTheme: true,
+        );
+        await expand(tester, '1');
+        final merge = tester.getRect(find.bySemanticsLabel('Incident 2'));
+        final split = tester.getRect(find.bySemanticsLabel('Incident 3'));
+        expect(split.top - merge.bottom, closeTo(4, 1));
+        await tester.tapAt(Offset(370, merge.center.dy));
+        await tester.pumpAndSettle();
+        expect(find.bySemanticsLabel('Incident 2 details'), findsOneWidget);
+      } finally {
+        semantics.dispose();
+      }
+    },
+  );
+
+  for (final width in [390.0, 1440.0]) {
+    testWidgets(
+      'ui9 ended rows keep outlined peak bars next to None at $width px',
+      (tester) async {
+        await show(
+          tester,
+          window([
+            incident(
+              '1',
+              status: 'resolved',
+              firing: 0,
+            ).copyWith(peakSeverity: 'error'),
+            incident(
+              '2',
+              status: 'closed',
+              firing: 1,
+            ).copyWith(peakSeverity: 'critical'),
+            incident(
+              '3',
+              status: 'closed',
+              firing: 0,
+            ).copyWith(mergedInto: '2'),
+          ]),
+          width: width,
+        );
+        Finder within(String id, Finder child) =>
+            find.descendant(of: row(id), matching: child);
+        final none = within('1', find.text('None'));
+        final peak = within(
+          '1',
+          find.text(width < 700 ? 'peak error' : 'Error'),
+        );
+        final rule = tester.widget<Text>(
+          within('1', find.text('service-down')),
+        );
+        final bars = within(
+          '1',
+          find.byWidgetPredicate(
+            (w) => w is CustomPaint && w.size == const Size(22, 14),
+          ),
+        );
+        expect(bars, findsOneWidget);
+        expect(tester.getRect(bars).right, lessThan(tester.getRect(none).left));
+        expect(
+          tester.renderObject(bars),
+          paints
+            ..rect(
+              style: PaintingStyle.stroke,
+              color: ConsoleColors.of(tester.element(bars)).ink,
+            )
+            ..rect(style: PaintingStyle.stroke)
+            ..rect(style: PaintingStyle.stroke)
+            ..rect(style: PaintingStyle.fill),
+        );
+        final current = tester.getRect(none);
+        final highest = tester.getRect(peak);
+        if (highest.top > current.top + 1) {
+          expect(width, 390);
+          expect(highest.top, greaterThanOrEqualTo(current.bottom));
+        } else {
+          expect(highest.left, greaterThan(current.right));
+        }
+        if (width >= 700) {
+          expect(tester.widget<Text>(peak).style?.fontWeight, FontWeight.w700);
+        }
+        expect(rule.style?.fontWeight, isNot(FontWeight.w600));
+        expect(within('2', find.text('Warning')), findsOneWidget);
+        expect(within('3', find.text('None')), findsOneWidget);
+      },
+    );
+  }
+
+  testWidgets('ui29 compact headers and status fit four lifecycle labels', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      final font = FontLoader('Atkinson Hyperlegible Next')
+        ..addFont(rootBundle.load('assets/fonts/AtkinsonHyperlegibleNext.ttf'));
+      await font.load();
+    });
+    final rows = [
+      incident('1', rule: 'split-rule').copyWith(splitFrom: '1038'),
+      incident(
+        '2',
+        rule: 'reopen-rule',
+      ).copyWith(wasReopened: true, peakSeverity: 'critical'),
+      incident('3', rule: 'close-rule', status: 'closed'),
+      incident(
+        '4',
+        rule: 'merge-rule',
+        status: 'closed',
+        firing: 0,
+      ).copyWith(mergedInto: '1038'),
+    ];
+    await show(tester, window(rows), width: 390, shippedTheme: true);
+    final merged = find.text('Merged into 1038');
+    final mergedRow = row('4');
+    expect(tester.getSize(merged).height, lessThan(24));
+    final none = find.descendant(of: mergedRow, matching: find.text('None'));
+    expect(
+      tester.getRect(merged).left,
+      greaterThan(tester.getRect(none).right),
+    );
+    expect(tester.getCenter(merged).dy, tester.getCenter(none).dy);
+    for (final width in [
+      700.0,
+      820.0,
+      1000.0,
+      1001.0,
+      1100.0,
+      1239.0,
+      1240.0,
+      1280.0,
+      1366.0,
+      1439.0,
+      1440.0,
+    ]) {
+      await tester.binding.setSurfaceSize(Size(width, 900));
+      await tester.pumpAndSettle();
+      if (width < 1440) {
+        for (final title in [
+          'Severity now',
+          'Status',
+          'Rule and what the alerts share',
+          'Alerts',
+          'Opened, changed',
+        ]) {
+          final header = find.text(title);
+          expect(header, findsOneWidget);
+          expect(
+            tester.getRect(header).height,
+            lessThan(21),
+            reason: '$title at $width px',
+          );
+        }
+        final reopened = find.descendant(
+          of: row('2'),
+          matching: find.text('Peak Critical', findRichText: true),
+        );
+        expect(reopened, findsOneWidget);
+        final span = tester.widget<RichText>(reopened).text as TextSpan;
+        FontWeight? weightOf(InlineSpan item, String text) {
+          if (item is! TextSpan) return null;
+          if (item.text == text) return item.style?.fontWeight;
+          return item.children
+              ?.map((child) => weightOf(child, text))
+              .nonNulls
+              .firstOrNull;
+        }
+
+        expect(weightOf(span, 'Critical'), FontWeight.w700);
+        expect(weightOf(span, 'Peak '), isNull);
+        if (width > 1000) expect(tester.getSize(row('2')).height, 56);
+      } else {
+        expect(find.text('Peak'), findsOneWidget);
+        expect(find.text('Opened'), findsOneWidget);
+        expect(find.text('Last change'), findsOneWidget);
+        expect(find.text('Opened, changed'), findsNothing);
+        expect(tester.getSize(row('2')).height, 40);
+      }
+      for (final (id, state, rule) in [
+        ('1', 'Open, split off', 'split-rule'),
+        ('2', 'Open, reopened', 'reopen-rule'),
+        ('3', 'Closed by hand', 'close-rule'),
+        ('4', 'Merged into 1038', 'merge-rule'),
+      ]) {
+        final label = find.descendant(of: row(id), matching: find.text(state));
+        final ruleBox = find.descendant(of: row(id), matching: find.text(rule));
+        expect(
+          tester
+              .renderObject<RenderParagraph>(
+                find.descendant(
+                  of: label,
+                  matching: find.byType(RichText),
+                ),
+              )
+              .didExceedMaxLines,
+          isFalse,
+          reason: state,
+        );
+        expect(
+          tester.getRect(label).height,
+          lessThan(25),
+          reason: '$state at $width px',
+        );
+        expect(
+          tester.getRect(ruleBox).left - tester.getRect(label).right,
+          greaterThanOrEqualTo(8),
+          reason: state,
+        );
+      }
+    }
+  });
+
+  testWidgets('ui29 large counts and unowned status are not shortened', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      final font = FontLoader('Atkinson Hyperlegible Next')
+        ..addFont(rootBundle.load('assets/fonts/AtkinsonHyperlegibleNext.ttf'));
+      await font.load();
+    });
+    await show(
+      tester,
+      window([incident('1', firing: 10000, members: 10000)]),
+      width: 1001,
+      shippedTheme: true,
+    );
+    for (final width in [1001.0, 1100.0, 1101.0, 1439.0, 1440.0]) {
+      await tester.binding.setSurfaceSize(Size(width, 900));
+      await tester.pumpAndSettle();
+      for (final text in ['10,000 of 10,000 firing', 'Not acknowledged']) {
+        final richText = find.descendant(
+          of: find.text(text),
+          matching: find.byType(RichText),
+        );
+        expect(
+          tester.renderObject<RenderParagraph>(richText).didExceedMaxLines,
+          isFalse,
+          reason: '$text at $width px',
+        );
+        expect(
+          tester.getRect(row('1')).contains(tester.getRect(richText).center),
+          isTrue,
+        );
+      }
+    }
+  });
+
+  testWidgets('ui29 older observations keep their date in incident details', (
+    tester,
+  ) async {
+    final today = testNow.toLocal();
+    final yesterday = DateTime(today.year, today.month, today.day - 1, 23, 58);
+    final cutoff = yesterday.add(const Duration(minutes: 3));
+    final priorCutoff = yesterday.add(const Duration(minutes: 1));
+    api.details.addAll([
+      () async => members([
+        member('20').copyWith(firstJoined: yesterday, lastJoined: yesterday),
+      ]),
+      () async => members([]),
+    ]);
+    await show(
+      tester,
+      window([
+        incident('1', status: 'resolved').copyWith(
+          canReopen: true,
+          resolvedAt: yesterday,
+          reopenSeconds: 180,
+        ),
+        incident('2', status: 'resolved').copyWith(
+          canReopen: true,
+          resolvedAt: yesterday,
+          reopenSeconds: 60,
+        ),
+      ]),
+    );
+    await expand(tester, '1');
+    expect(
+      find.text(
+        'Resolved at ${consoleExactTime(yesterday)}, when its last alert '
+        'cleared. It reopens only for a matching alert observed before '
+        '${consoleClock(cutoff)}.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text(consoleExactTime(yesterday)), findsOneWidget);
+    await expand(tester, '2');
+    expect(
+      find.textContaining('observed before ${consoleExactTime(priorCutoff)}.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('ui12 Related keeps the date of an earlier successor', (
+    tester,
+  ) async {
+    final priorDay = testNow.subtract(const Duration(days: 1));
+    api.details.add(
+      () async => members(
+        [],
+        related: [
+          ConsoleIncidentRelation(
+            incidentId: '4',
+            kind: 'cap',
+            outgoing: true,
+            crossed: true,
+            occurredAt: priorDay,
+            openedAt: priorDay,
+          ),
+        ],
+      ),
+    );
+    await show(
+      tester,
+      window([incident('3', status: 'closed').copyWith(admissionEnd: 'cap')]),
+    );
+    await expand(tester, '3');
+    expect(
+      find.text(
+        'Followed by incident 4 (not in this list) at '
+        '${consoleExactTime(priorDay)}.',
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('ui29 expanded columns switch independently at 1240', (
+    tester,
+  ) async {
+    api.details.add(() async => members([member('20')]));
+    await show(
+      tester,
+      window([incident('1')]),
+      width: 1239,
+      shippedTheme: true,
+    );
+    await expand(tester, '1');
+    final opened = find.byKey(const ValueKey('incident-1'));
+    for (final width in [
+      1001.0,
+      1239.0,
+      1240.0,
+      1280.0,
+      1366.0,
+      1439.0,
+      1440.0,
+    ]) {
+      await tester.binding.setSurfaceSize(Size(width, 900));
+      await tester.pumpAndSettle();
+      final state = find.text('State');
+      final left = find.text('Left');
+      final status = find.text('Open. New matching alerts still join it.');
+      final owner = find.text('Nobody yet');
+      expect(state, findsOneWidget);
+      expect(left, findsOneWidget);
+      expect(find.text('Source'), findsOneWidget);
+      final ownerStart = tester.getTopLeft(owner);
+      final statusStart = tester.getTopLeft(status);
+      if (width < 1240) {
+        expect(ownerStart.dy, greaterThan(statusStart.dy));
+      } else {
+        expect(ownerStart.dy, closeTo(statusStart.dy, 1));
+        expect(ownerStart.dx, greaterThan(statusStart.dx));
+      }
+      expect(tester.getSize(opened).height, width < 1440 ? 56 : 40);
+    }
+  });
+
+  testWidgets(
+    'ui19 departed alerts keep their severity labels and mute the bars',
+    (tester) async {
+      final active = member('20', summary: 'firing', severity: 'warning');
+      api.details.add(
+        () async => members([
+          active,
+          member('21', summary: 'cleared', active: false, departure: 'cleared'),
+          member(
+            '22',
+            summary: 'moved',
+            active: false,
+            departure: 'split',
+            destination: '2',
+          ),
+          member('23', summary: 'left', active: false),
+        ]),
+      );
+      await show(tester, window([incident('1', members: 4), incident('2')]));
+      await expand(tester, '1');
+      for (final (summary, muted) in [
+        ('firing', false),
+        ('cleared', true),
+        ('moved', true),
+        ('left', true),
+      ]) {
+        final readingRow = find
+            .ancestor(
+              of: find.text(summary),
+              matching: find.byType(ConsoleReadingRow),
+            )
+            .last;
+        final severity = find.descendant(
+          of: readingRow,
+          matching: find.text('Warning'),
+        );
+        final word = tester.widget<Text>(severity);
+        final colors = ConsoleColors.of(tester.element(severity));
+        final ink = muted ? colors.muted : colors.severity('warning');
+        expect(word.style?.color, ink);
+        expect(word.style?.fontWeight, muted ? isNull : FontWeight.w700);
+        final bars = find.descendant(
+          of: readingRow,
+          matching: find.byWidgetPredicate(
+            (w) => w is CustomPaint && w.size == const Size(22, 14),
+          ),
+        );
+        expect(tester.renderObject(bars), paints..rect(color: ink));
+      }
+    },
+  );
+
+  testWidgets('ui13_reopened_facts_do_not_guess_at_missing_history', (
+    tester,
+  ) async {
+    final reopened = incident('1').copyWith(
+      wasReopened: true,
+      reopenedAt: testNow.subtract(const Duration(seconds: 1)),
+      previousResolveAt: testNow,
+    );
+    await show(tester, window([reopened]));
+    await expand(tester, '1');
+    expect(
+      find.textContaining('and reopened for an alert observed at'),
+      findsOneWidget,
+    );
+    await update(
+      tester,
+      window([reopened.copyWith(reopenedAt: null, previousResolveAt: null)]),
+    );
+    expect(
+      find.textContaining('Open. It had resolved and reopened.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets(
+    'ui14_rule_changes_keep_the_opening_policy_and_combine_with_status',
+    (tester) async {
+      final split = incident(
+        '1',
+      ).copyWith(ruleState: 'removed', splitFrom: '9', splitBy: 'operator');
+      await show(tester, window([split]));
+      await expand(tester, '1');
+      expect(
+        find.text(
+          'This rule was removed. The incident still resolves when its alerts clear.',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is ConsoleGlyph &&
+              widget.symbol == ConsoleSymbol.information,
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('New alerts do not join it automatically.'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('Only alerts already being processed'),
+        findsNothing,
+      );
+      await update(tester, window([split.copyWith(ruleState: 'unchanged')]));
+      expect(find.textContaining('This rule was removed.'), findsNothing);
+      expect(
+        find.textContaining('New alerts do not join it automatically.'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets('ui15_one_alert_and_a_complete_small_membership', (tester) async {
+    api.details.add(
+      () async => members([member('10', summary: 'Single alert')]),
+    );
+    await show(tester, window([incident('1', firing: 1, members: 1)]));
+    await expand(tester, '1');
+    expect(
+      find.textContaining('grouped this alert by labels.host = host-1.'),
+      findsOneWidget,
+    );
+    expect(find.text('1 alert, firing'), findsOneWidget);
+    expect(find.text('Single alert'), findsOneWidget);
+    expect(find.text('Show 200 more'), findsNothing);
+  });
+
+  testWidgets('ui16_later_pages_add_members_without_losing_focus', (
+    tester,
+  ) async {
+    api.details.addAll([
+      () async => members(
+        [for (var n = 1; n <= 50; n++) member('$n')],
+        accepted: 260,
+        next: 'a',
+      ),
+      () async => members(
+        [for (var n = 51; n <= 250; n++) member('$n', summary: 'Alert $n')],
+        accepted: 260,
+        next: 'b',
+      ),
+    ]);
+    await show(tester, window([incident('1', members: 260)]));
+    await expand(tester, '1');
+    final more = find.text('Show 200 more');
+    await tester.scrollUntilVisible(more, 400);
+    expect(find.text('50 of 260 shown, most severe first'), findsOneWidget);
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    final focused = find.byWidgetPredicate(
+      (w) => w is Focus && w.focusNode?.hasPrimaryFocus == true,
+    );
+    expect(
+      find.descendant(of: focused, matching: find.text('Alert 51')),
+      findsOneWidget,
+    );
+    expect(controller.panel('1')!.rows.map((r) => r.alertId), [
+      for (var n = 1; n <= 250; n++) '$n',
+    ]);
+    expect(api.requests.last.cursor, 'a');
+    final collapse = find.text('Collapse incident');
+    await tester.scrollUntilVisible(collapse, 500);
+    expect(find.text('250 of 260 shown, most severe first'), findsOneWidget);
+    await tester.tap(collapse);
+    await tester.pumpAndSettle();
+    expect(focusedIncident(), '1');
+  });
+
+  testWidgets('ui17 expanded_memberships_change_in_place', (tester) async {
+    api.details.add(
+      () => Future.value(
+        members([
+          member('10', summary: 'First'),
+          member('11', summary: 'Second'),
+        ]),
+      ),
+    );
+    await show(tester, window([incident('1')]));
+    await expand(tester, '1');
+    api.refreshResult = ConsoleIncidentMemberRefresh(
+      rows: [
+        member('10', active: false, summary: 'First', departure: 'cleared'),
+        member('11', summary: 'Second').copyWith(
+          rejoined: true,
+          lastJoined: testNow.add(const Duration(seconds: 1)),
+        ),
+      ],
+    );
+    await update(tester, window([incident('1', members: 3, version: 2)]));
+    expect(find.text('1 alert joined.'), findsOneWidget);
+    expect(find.text('Show them'), findsOneWidget);
+    expect(find.textContaining(', again '), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('First')).dy,
+      lessThan(tester.getTopLeft(find.text('Second')).dy),
+    );
+  });
+
+  testWidgets('ui18_member_loading_and_retry_retain_usable_data', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      final font = FontLoader('Atkinson Hyperlegible Next')
+        ..addFont(rootBundle.load('assets/fonts/AtkinsonHyperlegibleNext.ttf'));
+      await font.load();
+    });
+    final pending = Completer<ConsoleIncidentMembers>();
+    api.details.add(() => pending.future);
+    await show(
+      tester,
+      window([incident('1', members: 90)]),
+      shippedTheme: true,
+    );
+    await expand(tester, '1');
+    expect(find.text('Loading alerts'), findsOneWidget);
+    final placeholders = find.byKey(const ValueKey('member-placeholders'));
+    expect(placeholders, findsOneWidget);
+    expect(
+      find.descendant(
+        of: placeholders,
+        matching: find.byType(ExcludeSemantics),
+      ),
+      findsNWidgets(50),
+    );
+    expect(find.text('State'), findsOneWidget);
+    pending.completeError(
+      IncidentConsoleException(code: 'console_read_failed'),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.text('The alerts in this incident did not load.'),
+      findsOneWidget,
+    );
+    expect(find.text('State'), findsNothing);
+    expect(find.byType(ConsoleWarning), findsOneWidget);
+    final retry = find.widgetWithText(OutlinedButton, 'Try again');
+    expect(retry, findsOneWidget);
+    expect(
+      tester.getRect(retry).top,
+      greaterThan(
+        tester
+            .getRect(find.text('The alerts in this incident did not load.'))
+            .bottom,
+      ),
+    );
+    expect(find.text('Collapse incident'), findsNothing);
+    api.details.add(
+      () async => members(
+        [member('10', summary: 'Kept member')],
+        accepted: 90,
+        next: 'a',
+      ),
+    );
+    await tester.tap(find.text('Try again'));
+    await tester.pump();
+    api.details.add(
+      () async => throw IncidentConsoleException(code: 'console_read_failed'),
+    );
+    await controller.loadMore('1');
+    await tester.pump();
+    expect(find.text('Kept member'), findsOneWidget);
+    final pagingError = find.text(
+      'The next alerts did not load. The 1 above loaded earlier and may have changed since.',
+    );
+    expect(pagingError, findsOneWidget);
+    final message = tester.getRect(pagingError);
+    final retryRect = tester.getRect(retry);
+    final collapse = tester.getRect(
+      find.widgetWithText(OutlinedButton, 'Collapse incident'),
+    );
+    expect(retryRect.left, greaterThan(message.right));
+    expect(
+      message.center.dy,
+      inInclusiveRange(retryRect.top, retryRect.bottom),
+    );
+    expect(
+      retryRect.center.dy,
+      inInclusiveRange(collapse.top, collapse.bottom),
+    );
+  });
+
+  const staleOne =
+      'This alert did not update. It loaded earlier and may have changed since.';
+  const staleMany =
+      'These alerts did not update. They loaded earlier and may have changed since.';
+  const memberReadFailed = 'console_read_failed';
+
+  testWidgets('ui refresh failure keeps stale alerts beside current counts', (
+    tester,
+  ) async {
+    api.details.add(
+      () async => members([member('10', summary: 'Retained alert')]),
+    );
+    await show(tester, window([incident('1', firing: 1, members: 1)]));
+    await expand(tester, '1');
+    final before = FocusManager.instance.primaryFocus;
+    api.pendingRefreshes.add(
+      () async => throw IncidentConsoleException(code: memberReadFailed),
+    );
+    await update(
+      tester,
+      window([incident('1', version: 2, firing: 0, members: 1)]),
+    );
+
+    expect(find.text(staleOne), findsOneWidget);
+    expect(find.text('1 alert, not firing'), findsOneWidget);
+    expect(find.text('Firing'), findsOneWidget);
+    expect(controller.phase, ConsolePhase.live);
+    expect(FocusManager.instance.primaryFocus, same(before));
+    expect(
+      tester.getRect(find.text(staleOne)).bottom,
+      lessThan(tester.getRect(find.text('Retained alert')).top),
+    );
+
+    api.pendingRefreshes.add(
+      () async => throw IncidentConsoleException(code: memberReadFailed),
+    );
+    await tester.tap(row('1'));
+    await tester.pump();
+    expect(find.text(staleOne), findsNothing);
+    await expand(tester, '1');
+    expect(find.text(staleOne), findsOneWidget);
+    expect(find.text('Retained alert'), findsOneWidget);
+  });
+
+  testWidgets('ui refresh retry keeps focus and rows until recovery', (
+    tester,
+  ) async {
+    final old = member('10', summary: 'Retained alert');
+    final cleared = old.copyWith(active: false, departure: 'cleared');
+    api.details.add(() async => members([old], through: '21'));
+    await show(tester, window([incident('1', firing: 1, members: 1)]));
+    await expand(tester, '1');
+    api.pendingRefreshes.add(
+      () async => throw IncidentConsoleException(code: memberReadFailed),
+    );
+    await update(
+      tester,
+      window([incident('1', version: 2, firing: 0, members: 1)]),
+    );
+
+    final retry = find.widgetWithText(OutlinedButton, 'Try again');
+    final pending = Completer<ConsoleIncidentMembers>();
+    api.details.add(() => pending.future);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    final buttonFocus = tester.widget<OutlinedButton>(retry).focusNode!;
+    expect(FocusManager.instance.primaryFocus, same(buttonFocus));
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(FocusManager.instance.primaryFocus, same(buttonFocus));
+    expect(find.text(staleOne), findsOneWidget);
+    expect(find.text('Retained alert'), findsOneWidget);
+    expect(api.requests.last.cursor, isNull);
+    expect(api.requests.last.through, '21');
+    pending.completeError(IncidentConsoleException(code: memberReadFailed));
+    await tester.pumpAndSettle();
+    expect(FocusManager.instance.primaryFocus, same(buttonFocus));
+    expect(find.text(staleOne), findsOneWidget);
+
+    api.details.add(() async => members([cleared], through: '21'));
+    api.pendingRefreshes.add(
+      () async => ConsoleIncidentMemberRefresh(rows: [cleared]),
+    );
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+    expect(find.text(staleOne), findsNothing);
+    expect(find.text('Retained alert'), findsOneWidget);
+    expect(find.text('Cleared'), findsOneWidget);
+    expect(focusedIncident(), '1');
+    final semantics = tester.ensureSemantics();
+    try {
+      await tester.pump();
+      expect(find.bySemanticsLabel('1 alert loaded.'), findsOneWidget);
+      await update(
+        tester,
+        window([incident('1', version: 3, firing: 1, members: 2)]),
+      );
+      api.details.add(
+        () async =>
+            members([member('11', summary: 'Just arrived')], through: '22'),
+      );
+      await tester.tap(find.text('Show them'));
+      await tester.pumpAndSettle();
+      expect(find.text('Just arrived'), findsOneWidget);
+      expect(find.bySemanticsLabel('1 alert loaded.'), findsNothing);
+    } finally {
+      semantics.dispose();
+    }
+  });
+
+  testWidgets('ui refresh warning replaces a next-page notice until recovery', (
+    tester,
+  ) async {
+    final first = member('10', summary: 'Clearing member');
+    final second = member('20', summary: 'Unchanged member');
+    api.details.add(
+      () async => members([first, second], accepted: 80, next: 'next'),
+    );
+    final initial = window([incident('1', firing: 2, members: 80)]);
+    await show(tester, initial);
+    await expand(tester, '1');
+    api.details.add(
+      () async => throw IncidentConsoleException(code: memberReadFailed),
+    );
+    await controller.loadMore('1');
+    await tester.pump();
+    final nextPageError = find.textContaining('The next alerts did not load.');
+    expect(nextPageError, findsOneWidget);
+
+    api.pendingRefreshes.add(
+      () async => throw IncidentConsoleException(code: memberReadFailed),
+    );
+    await update(
+      tester,
+      window([incident('1', version: 2, firing: 0, members: 80)]),
+    );
+    expect(find.text('80 alerts, none firing'), findsOneWidget);
+    expect(nextPageError, findsNothing);
+    expect(find.text(staleMany), findsOneWidget);
+    expect(find.text('Try again'), findsOneWidget);
+
+    api.refreshResult = ConsoleIncidentMemberRefresh(
+      rows: [
+        first.copyWith(active: false, departure: 'cleared'),
+        second,
+      ],
+    );
+    await update(
+      tester,
+      window([incident('1', version: 3, firing: 1, members: 80)]),
+    );
+    expect(find.text(staleMany), findsNothing);
+    expect(nextPageError, findsOneWidget);
+    expect(find.text('Clearing member'), findsOneWidget);
+    expect(find.text('Cleared'), findsOneWidget);
+  });
+
+  testWidgets('ui refresh warning yields to loss of the connection', (
+    tester,
+  ) async {
+    api.details.add(() async => members([member('10')]));
+    await show(tester, window([incident('1', firing: 1, members: 1)]));
+    await expand(tester, '1');
+    api.pendingRefreshes.add(
+      () async => throw IncidentConsoleException(code: memberReadFailed),
+    );
+    await update(
+      tester,
+      window([incident('1', version: 2, firing: 0, members: 1)]),
+    );
+    expect(find.text(staleOne), findsOneWidget);
+
+    api.streams.single.addError(
+      const ServerpodClientNetworkException('no transport'),
+    );
+    await tester.pumpAndSettle();
+    expect(controller.phase, ConsolePhase.offline);
+    expect(find.text(staleOne), findsNothing);
+    expect(find.textContaining('Connection lost.'), findsOneWidget);
+  });
+
+  testWidgets('a phone places both paging actions below the failure message', (
+    tester,
+  ) async {
+    api.details.add(
+      () async => members([member('10')], accepted: 90, next: 'more'),
+    );
+    await show(
+      tester,
+      window([incident('1', members: 90)]),
+      width: 390,
+      shippedTheme: true,
+    );
+    await expand(tester, '1');
+    api.details.add(
+      () async => throw IncidentConsoleException(code: 'console_read_failed'),
+    );
+    await controller.loadMore('1');
+    await tester.pumpAndSettle();
+    final warning = find.textContaining('The next alerts did not load.');
+    final retry = find.widgetWithText(OutlinedButton, 'Try again');
+    final collapse = find.widgetWithText(OutlinedButton, 'Collapse incident');
+    await tester.ensureVisible(retry);
+    await tester.pump();
+    expect(
+      tester.getRect(retry).top,
+      greaterThan(tester.getRect(warning).bottom),
+    );
+    expect(tester.getCenter(collapse).dy, tester.getCenter(retry).dy);
+  });
+
+  for (final width in [390.0, 1440.0]) {
+    testWidgets(
+      'departure times are muted and links keep their color at $width px',
+      (tester) async {
+        final left = testNow.add(const Duration(minutes: 2));
+        api.details.add(
+          () async => members([
+            member(
+              '10',
+              active: false,
+              departure: 'cleared',
+            ).copyWith(leftAt: left),
+            member(
+              '11',
+              active: false,
+              departure: 'merge',
+              destination: '2',
+            ).copyWith(leftAt: left),
+          ]),
+        );
+        await show(
+          tester,
+          window([incident('1'), incident('2')]),
+          width: width,
+          shippedTheme: true,
+        );
+        await expand(tester, '1');
+        final cleared = find.text(
+          '${width < 700 ? 'Cleared ' : ''}${consoleClock(left)}',
+        );
+        final colors = ConsoleColors.of(tester.element(cleared));
+        expect(tester.widget<Text>(cleared).style?.color, colors.muted);
+        final moved = find.textContaining(
+          '${width < 700 ? 'Moved to' : 'To'} ',
+        );
+        if (width < 700) {
+          await tester.scrollUntilVisible(moved, 150);
+        }
+        expect(tester.widget<Text>(moved).style?.color, colors.muted);
+        final link = find.descendant(
+          of: find.bySemanticsLabel('Moved to incident 2'),
+          matching: find.text('2'),
+        );
+        expect(tester.widget<Text>(link).style?.color, colors.link);
+        if (width >= 700) {
+          expect(
+            tester
+                .widgetList<Text>(find.text(consoleClock(testNow)))
+                .every(
+                  (joined) => joined.style?.color != colors.muted,
+                ),
+            isTrue,
+          );
+          expect(find.text(consoleClock(testNow)), findsNWidgets(2));
+        }
+      },
+    );
+  }
+
+  testWidgets(
+    'the expanded grouping marks a shortened value with an ellipsis',
+    (tester) async {
+      await show(
+        tester,
+        window([
+          incident('1').copyWith(
+            parts: [
+              ConsoleIncidentPart(
+                selector: 'labels.request_route',
+                value: '/reports/monthly/billing',
+                shortened: true,
+                hashed: false,
+              ),
+            ],
+          ),
+        ]),
+      );
+      await expand(tester, '1');
+      expect(
+        find.textContaining(
+          'labels.request_route = /reports/monthly/billing… (shortened)',
+        ),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets('a moved alert links to its destination only once', (
+    tester,
+  ) async {
+    api.details.add(
+      () async => members([
+        member(
+          '10',
+          active: false,
+          departure: 'split',
+          destination: '2',
+        ).copyWith(leftAt: testNow, alsoIn: ['2', '3']),
+      ]),
+    );
+    await show(tester, window([incident('1'), incident('2'), incident('3')]));
+    await expand(tester, '1');
+    expect(find.bySemanticsLabel('Moved to incident 2'), findsOneWidget);
+    expect(find.bySemanticsLabel('Also in incident 2'), findsNothing);
+    expect(find.bySemanticsLabel('Also in incident 3'), findsOneWidget);
+  });
+
+  testWidgets(
+    'pointer preserves row focus without painting the keyboard outline',
+    (tester) async {
+      final original = window([incident('1')]);
+      await show(tester, original);
+      await expand(tester, '1');
+
+      Finder outline(String id) => find.descendant(
+        of: row(id),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is Container && widget.foregroundDecoration != null,
+        ),
+      );
+      expect(focusedIncident(), '1');
+      expect(outline('1'), findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      expect(focusedIncident(), '1');
+      expect(outline('1'), findsOneWidget);
+
+      await update(tester, window([incident('2'), incident('1')]));
+      await tester.tap(find.text('Show changes'));
+      await tester.pumpAndSettle();
+      expect(focusedIncident(), '2');
+      expect(outline('2'), findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pumpAndSettle();
+      expect(focusedIncident(), '2');
+      expect(outline('2'), findsOneWidget);
+    },
+  );
+
+  for (final width in [320.0, 390.0]) {
+    testWidgets(
+      'expanded incident and held message keep every word at $width px and 200 percent',
+      (
+        tester,
+      ) async {
+        await tester.runAsync(() async {
+          final font = FontLoader('Atkinson Hyperlegible Next')
+            ..addFont(
+              rootBundle.load('assets/fonts/AtkinsonHyperlegibleNext.ttf'),
+            );
+          await font.load();
+        });
+        api.details.add(() async => members([member('10')]));
+        await show(
+          tester,
+          window([incident('1042')]),
+          width: width,
+          scale: 2,
+          shippedTheme: true,
+        );
+        await expand(tester, '1042');
+        await update(
+          tester,
+          window([incident('1043'), incident('1042', status: 'resolved')]),
+        );
+        final message = find.text(
+          '1 new incident, highest warning. 1 other would move.',
+        );
+        for (final target in [
+          message,
+          find.descendant(
+            of: row('1042'),
+            matching: find.text('Not acknowledged'),
+          ),
+          find.descendant(
+            of: row('1042'),
+            matching: find.textContaining('1042, opened', findRichText: true),
+          ),
+          find.descendant(
+            of: row('1042'),
+            matching: find.textContaining('Changed ', findRichText: true),
+          ),
+        ]) {
+          final element = target.evaluate().single;
+          final paragraph = element.renderObject is RenderParagraph
+              ? element.renderObject! as RenderParagraph
+              : tester.renderObject<RenderParagraph>(
+                  find.descendant(of: target, matching: find.byType(RichText)),
+                );
+          expect(paragraph.didExceedMaxLines, isFalse);
+          for (final word in RegExp(
+            r'\S+',
+          ).allMatches(paragraph.text.toPlainText())) {
+            final boxes = paragraph.getBoxesForSelection(
+              TextSelection(baseOffset: word.start, extentOffset: word.end),
+            );
+            expect(
+              boxes.map((box) => box.top).toSet(),
+              hasLength(1),
+              reason: word[0],
+            );
+          }
+        }
+        final button = find.widgetWithText(TextButton, 'Show changes');
+        expect(
+          tester.getRect(button).top,
+          greaterThanOrEqualTo(tester.getRect(message).bottom),
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets('Show changes keeps focus when its message wraps', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      final font = FontLoader('Atkinson Hyperlegible Next')
+        ..addFont(rootBundle.load('assets/fonts/AtkinsonHyperlegibleNext.ttf'));
+      await font.load();
+    });
+    final first = incident('1');
+    final second = incident('2');
+    await show(
+      tester,
+      window([first, second]),
+      width: 600,
+      scale: 1.2,
+      shippedTheme: true,
+    );
+    await expand(tester, '1');
+    final third = incident('3');
+    await update(tester, window([third, first, second]));
+    final action = find.text('Show changes');
+    final focus = Focus.of(tester.element(action))..requestFocus();
+    await tester.pump();
+    expect(FocusManager.instance.primaryFocus, same(focus));
+    expect(
+      tester.getRect(action).left,
+      greaterThan(
+        tester.getRect(find.text('1 new incident, highest warning.')).right,
+      ),
+    );
+
+    await update(
+      tester,
+      window([
+        third,
+        incident('4'),
+        first,
+        second.copyWith(status: 'resolved', version: '2', firing: 0),
+      ]),
+    );
+    expect(
+      tester.getRect(action).top,
+      greaterThanOrEqualTo(
+        tester
+            .getRect(
+              find.text(
+                '2 new incidents, highest warning. 1 other would move.',
+              ),
+            )
+            .bottom,
+      ),
+    );
+    expect(FocusManager.instance.primaryFocus, same(focus));
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(row('3'), findsOneWidget);
+    expect(controller.panel('1'), isNotNull);
+  });
+
+  testWidgets('Show them keeps focus when its message wraps', (tester) async {
+    await tester.runAsync(() async {
+      final font = FontLoader('Atkinson Hyperlegible Next')
+        ..addFont(rootBundle.load('assets/fonts/AtkinsonHyperlegibleNext.ttf'));
+      await font.load();
+    });
+    final kept = member('10');
+    api.details.add(() async => members([kept]));
+    api.refreshResult = ConsoleIncidentMemberRefresh(rows: [kept]);
+    await show(
+      tester,
+      window([incident('1', members: 1, firing: 1)]),
+      width: 390,
+      scale: 1.6,
+      shippedTheme: true,
+    );
+    await expand(tester, '1');
+    await update(tester, window([incident('1', members: 2, version: 2)]));
+    final action = find.text('Show them');
+    await tester.scrollUntilVisible(action, 150);
+    final focus = Focus.of(tester.element(action))..requestFocus();
+    await tester.pump();
+    expect(FocusManager.instance.primaryFocus, same(focus));
+    expect(
+      tester.getRect(action).left,
+      greaterThan(tester.getRect(find.text('1 alert joined.')).right),
+    );
+
+    await update(tester, window([incident('1', members: 1250, version: 3)]));
+    expect(
+      tester.getRect(action).top,
+      greaterThanOrEqualTo(
+        tester.getRect(find.text('1,249 alerts joined.')).bottom,
+      ),
+    );
+    expect(FocusManager.instance.primaryFocus, same(focus));
+  });
+
+  testWidgets('ui19_missing_alert_details_do_not_erase_membership', (
+    tester,
+  ) async {
+    api.details.add(
+      () async => members([
+        member('10', summary: null, active: false).copyWith(leftAt: testNow),
+      ]),
+    );
+    await show(tester, window([incident('1', firing: 0, members: 1)]));
+    await expand(tester, '1');
+    expect(find.text('Details of this alert have expired'), findsOneWidget);
+    expect(find.text('Unknown'), findsOneWidget);
+    expect(find.text('Left'), findsAtLeastNWidgets(1));
+    expect(find.text('Open source'), findsNothing);
+  });
+
+  testWidgets('ui20_other_memberships_and_long_text_remain_usable', (
+    tester,
+  ) async {
+    final long = 'host-${'server' * 24}';
+    api.details.add(
+      () async => members([
+        member('10', summary: long).copyWith(alsoIn: ['2', '8']),
+      ]),
+    );
+    await show(
+      tester,
+      window([incident('1', rule: long), incident('2')]),
+      width: 390,
+    );
+    await expand(tester, '1');
+    expect(find.text(long), findsWidgets);
+    final ownLink = find.bySemanticsLabel('Also in incident 2');
+    await tester.scrollUntilVisible(ownLink, 140);
+    expect(ownLink, findsOneWidget);
+    expect(find.bySemanticsLabel('Also in incident 8'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('ui21_hidden_counts_have_their_own_placement_and_grammar', (
+    tester,
+  ) async {
+    await show(
+      tester,
+      window([incident('1')], hiddenOpen: 1, hiddenResolved: 3),
+    );
+    final open = find.text(
+      "1 more group is below its rule's threshold and not listed.",
+    );
+    final ended = find.text(
+      "3 groups resolved below their rule's threshold and are not listed.",
+    );
+    expect(open, findsOneWidget);
+    expect(ended, findsOneWidget);
+    expect(
+      tester.getTopLeft(open).dy,
+      lessThan(tester.getTopLeft(find.text('Resolved and closed 0')).dy),
+    );
+    expect(
+      tester.getTopLeft(ended).dy,
+      greaterThan(
+        tester.getTopLeft(find.text('No incident is resolved or closed.')).dy,
+      ),
+    );
+  });
+
+  testWidgets('a hidden count change does not tint unaffected rows', (
+    tester,
+  ) async {
+    final unchanged = incident('1');
+    final changed = incident('2');
+    final ended = incident('3', status: 'resolved');
+    await show(tester, window([unchanged, changed, ended], hiddenOpen: 1));
+    row('1')
+        .evaluate()
+        .single
+        .findAncestorWidgetOfExactType<IncidentRow>()!
+        .focus
+        .requestFocus();
+    await tester.pump();
+    await update(
+      tester,
+      window([
+        incident('1'),
+        changed.copyWith(version: '2', owner: 'operator'),
+        incident('3', status: 'resolved'),
+      ]),
+    );
+    for (final (id, tinted) in [('1', false), ('2', true), ('3', false)]) {
+      final color = ConsoleColors.of(tester.element(row(id)));
+      expect(
+        find.descendant(
+          of: row(id),
+          matching: find.byWidgetPredicate(
+            (w) =>
+                w is Container &&
+                w.decoration is BoxDecoration &&
+                (w.decoration as BoxDecoration).color ==
+                    (tinted ? color.held : color.surface),
+          ),
+        ),
+        findsOneWidget,
+      );
+    }
+    expect(
+      find.text("No more groups are below their rule's threshold."),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('ui22_an_uncrossed_group_becomes_listed', (tester) async {
+    await show(tester, window([incident('1')], hiddenOpen: 1));
+    await expand(tester, '1');
+    await update(tester, window([incident('2'), incident('1')]));
+    final changed = find.text(
+      "No more groups are below their rule's threshold.",
+    );
+    expect(changed, findsOneWidget);
+    final highlight = find.ancestor(
+      of: changed,
+      matching: find.byWidgetPredicate(
+        (widget) =>
+            widget is DecoratedBox &&
+            widget.decoration is BoxDecoration &&
+            (widget.decoration as BoxDecoration).color ==
+                ConsoleColors.of(tester.element(changed)).held,
+      ),
+    );
+    expect(highlight, findsOneWidget);
+    await tester.tap(find.text('Show changes'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text("No more groups are below their rule's threshold."),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: row('2'), matching: find.text('New')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('ui23_first_appearance_and_last_removal_respect_the_reader', (
+    tester,
+  ) async {
+    await show(tester, window([incident('1')]));
+    await expand(tester, '1');
+    await update(
+      tester,
+      window([incident('1')], hiddenOpen: 1, hiddenResolved: 1),
+    );
+    expect(
+      find.text("1 more group is below its rule's threshold."),
+      findsOneWidget,
+    );
+    expect(
+      find.text(
+        "1 group resolved below its rule's threshold and is not listed.",
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Show changes'));
+    await tester.pumpAndSettle();
+    await update(tester, window([incident('1')]));
+    expect(find.text('Show changes'), findsNothing);
+    expect(
+      find.text("No more groups are below their rule's threshold."),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('ui24_resolve_and_reopen_transfer_both_numbers_together', (
+    tester,
+  ) async {
+    await show(tester, window([incident('1')], hiddenOpen: 1));
+    await expand(tester, '1');
+    await update(tester, window([incident('1')], hiddenResolved: 1));
+    expect(
+      find.text("No more groups are below their rule's threshold."),
+      findsOneWidget,
+    );
+    expect(
+      find.text(
+        "1 group resolved below its rule's threshold and is not listed.",
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Show changes'), findsNothing);
+    await update(tester, window([incident('1')], hiddenOpen: 1));
+    expect(
+      find.text("No more groups resolved below their rule's threshold."),
+      findsOneWidget,
+    );
+    expect(find.text('Open 1'), findsOneWidget);
+  });
+
+  testWidgets('ui29_narrow_layouts_and_enlarged_text_fit_without_clipping', (
+    tester,
+  ) async {
+    await show(
+      tester,
+      window([incident('1', rule: 'long' * 30)]),
+      width: 390,
+      scale: 2,
+      dark: true,
+    );
+    await expand(tester, '1');
+    final target = tester.getSize(row('1'));
+    expect(target.width, lessThanOrEqualTo(390));
+    expect(target.height, greaterThanOrEqualTo(44));
+    expect(find.text('Severity now'), findsNothing);
+    final folded = find.descendant(
+      of: row('1'),
+      matching: find.byType(RichText),
+    );
+    for (final element in folded.evaluate()) {
+      final paragraph = element.renderObject! as RenderParagraph;
+      expect(
+        paragraph.didExceedMaxLines,
+        isFalse,
+        reason: paragraph.text.toPlainText(),
+      );
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final width in [320.0, 360.0, 390.0]) {
+    for (final scale in [1.0, 2.0]) {
+      testWidgets(
+        'dated phone cards keep complete timestamps at $width px and $scale×',
+        (
+          tester,
+        ) async {
+          await tester.runAsync(() async {
+            final font = FontLoader('Atkinson Hyperlegible Next')
+              ..addFont(
+                rootBundle.load('assets/fonts/AtkinsonHyperlegibleNext.ttf'),
+              );
+            await font.load();
+          });
+          now = DateTime(2026, 12, 16, 10);
+          final opened = DateTime(2026, 12, 15, 22, 7);
+          final changed = DateTime(2026, 12, 15, 23, 11);
+          final cases = [
+            ('1033', 'open'),
+            ('1234567', 'open'),
+            ('1034', 'resolved'),
+            ('1234568', 'resolved'),
+            ('1035', 'closed'),
+            ('1234569', 'closed'),
+          ];
+          await show(
+            tester,
+            window([
+              for (final (id, status) in cases)
+                incident(
+                  id,
+                  status: status,
+                ).copyWith(openedAt: opened, lastChange: changed),
+            ]),
+            width: width,
+            scale: scale,
+            shippedTheme: true,
+          );
+
+          for (final (id, status) in cases) {
+            await tester.scrollUntilVisible(row(id), 125);
+            final times = find.descendant(
+              of: row(id),
+              matching: find.byType(ConsoleTime),
+            );
+            final openPara = tester.renderObject<RenderParagraph>(
+              find.descendant(of: times.at(0), matching: find.byType(RichText)),
+            );
+            final changePara = tester.renderObject<RenderParagraph>(
+              find.descendant(of: times.at(1), matching: find.byType(RichText)),
+            );
+            for (final (para, text, clock) in [
+              (openPara, '$id, opened 15 Dec 22:07', '22:07'),
+              (changePara, 'Changed 15 Dec 23:11', '23:11'),
+            ]) {
+              expect(para.text.toPlainText(), text, reason: status);
+              expect(para.didExceedMaxLines, isFalse, reason: text);
+              final clockBoxes = para.getBoxesForSelection(
+                TextSelection(
+                  baseOffset: text.indexOf(clock),
+                  extentOffset: text.length,
+                ),
+              );
+              expect(
+                clockBoxes.map((box) => box.top).toSet(),
+                hasLength(1),
+                reason: text,
+              );
+              expect(
+                clockBoxes.every((box) => box.right <= para.size.width),
+                isTrue,
+              );
+            }
+            final opening = tester.getRect(times.at(0));
+            final update = tester.getRect(times.at(1));
+            if (width == 390 && scale == 1 && id.length == 4) {
+              expect(update.top, opening.top);
+              expect(update.left, greaterThan(opening.right));
+            } else if (scale == 2 || width == 320) {
+              expect(update.top, greaterThanOrEqualTo(opening.bottom));
+            }
+          }
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+  }
+
+  testWidgets('compact phone empty list keeps Last update on one line', (
+    tester,
+  ) async {
+    await show(
+      tester,
+      window([], hiddenOpen: 3, hiddenResolved: 12),
+      width: 390,
+      shippedTheme: true,
+    );
+    final stamp = find.text('Last update ${consoleClock(testNow)}');
+    final paragraph = tester.renderObject<RenderParagraph>(
+      find.descendant(of: stamp, matching: find.byType(RichText)),
+    );
+    expect(
+      paragraph
+          .getBoxesForSelection(
+            TextSelection(
+              baseOffset: 0,
+              extentOffset: paragraph.text.toPlainText().length,
+            ),
+          )
+          .map((box) => box.top)
+          .toSet(),
+      hasLength(1),
+    );
+  });
+
+  testWidgets('wide incident severity fits in one word at 200 percent', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      final font = FontLoader('Atkinson Hyperlegible Next')
+        ..addFont(rootBundle.load('assets/fonts/AtkinsonHyperlegibleNext.ttf'));
+      await font.load();
+    });
+    await show(
+      tester,
+      window([incident('1')]),
+      width: 1440,
+      scale: 2,
+      shippedTheme: true,
+    );
+    final warning = find.descendant(
+      of: row('1'),
+      matching: find.text('Warning'),
+    );
+    final paragraph = tester.renderObject<RenderParagraph>(
+      find.descendant(of: warning, matching: find.byType(RichText)),
+    );
+    expect(
+      paragraph.getBoxesForSelection(
+        const TextSelection(baseOffset: 0, extentOffset: 7),
+      ),
+      hasLength(1),
+    );
+  });
+
+  testWidgets('ui30 offscreen incidents mount on keyboard demand', (
+    tester,
+  ) async {
+    await show(
+      tester,
+      window([for (var index = 1; index <= 500; index++) incident('$index')]),
+    );
+    expect(row('1'), findsOneWidget);
+    expect(row('500'), findsNothing);
+    expect(
+      find.byType(IncidentRow, skipOffstage: false).evaluate().length,
+      lessThan(50),
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    expect(focusedIncident(), '1');
+    await tester.sendKeyEvent(LogicalKeyboardKey.end);
+    await tester.pumpAndSettle();
+    expect(focusedIncident(), '500');
+    expect(row('500').hitTestable(), findsOneWidget);
+    expect(row('1'), findsNothing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+    expect(focusedIncident(), '499');
+    await tester.sendKeyEvent(LogicalKeyboardKey.home);
+    await tester.pumpAndSettle();
+    expect(focusedIncident(), '1');
+    expect(row('1').hitTestable(), findsOneWidget);
+    expect(row('500'), findsNothing);
+  });
+
+  testWidgets(
+    'ui7 applying hundreds of insertions retains the reading anchor',
+    (
+      tester,
+    ) async {
+      final original = [
+        for (var index = 1; index <= 200; index++) incident('$index'),
+      ];
+      await show(tester, window(original));
+      final view = find.byType(CustomScrollView);
+      tester.widget<CustomScrollView>(view).controller!.jumpTo(800);
+      await tester.pumpAndSettle();
+      final anchor = row('21');
+      final before = tester.getTopLeft(anchor).dy;
+      await update(
+        tester,
+        window([
+          for (var index = 201; index <= 500; index++) incident('$index'),
+          ...original,
+        ]),
+      );
+      expect(row('201'), findsNothing);
+      await tester.tap(find.text('Show changes'));
+      await tester.pumpAndSettle();
+      expect(focusedIncident(), '201');
+      expect(tester.getTopLeft(anchor).dy, closeTo(before, 1));
+    },
+  );
+
+  testWidgets('ui29_folded_desktop_rows_contain_both_lines_of_shared_values', (
+    tester,
+  ) async {
+    final first = incident('1').copyWith(
+      parts: [
+        for (final (selector, value) in [
+          ('labels.host', 'server-west-europe'),
+          ('labels.site', 'west-europe-site'),
+        ])
+          ConsoleIncidentPart(
+            selector: selector,
+            value: value,
+            shortened: false,
+            hashed: false,
+          ),
+      ],
+    );
+    await show(tester, window([first, incident('2')]), width: 708);
+    final grouped = tester.getRect(
+      find.descendant(of: row('1'), matching: find.textContaining('host = ')),
+    );
+    final firstRow = tester.getRect(row('1'));
+    final nextRow = tester.getRect(row('2'));
+    expect(grouped.bottom, lessThan(firstRow.bottom));
+    expect(nextRow.top, greaterThanOrEqualTo(firstRow.bottom));
+  });
+
+  testWidgets('ui30 selecting row text does not expand it', (tester) async {
+    await show(tester, window([incident('1', rule: 'selectable')]), width: 390);
+    String? copied;
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied = (call.arguments as Map<Object?, Object?>)['text'] as String?;
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    final selectable = find.text('selectable');
+    final bounds = tester.getRect(selectable);
+    final start = bounds.topLeft + const Offset(2, 8);
+    final gesture = await tester.startGesture(
+      start,
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    await gesture.moveBy(const Offset(24, 0));
+    await tester.pump(const Duration(milliseconds: 100));
+    await gesture.moveTo(bounds.topRight + const Offset(-2, 8));
+    await tester.pump();
+    await gesture.up();
+    await tester.pump();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(copied, contains('selectable'));
+    expect(controller.panel('1'), isNull);
+  });
+
+  testWidgets('ui30_focus_and_selection_operate_independently', (tester) async {
+    await show(
+      tester,
+      window([
+        incident('1'),
+        incident('2', status: 'closed').copyWith(mergedInto: '1'),
+      ]),
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.end);
+    await tester.pump();
+    expect(focusedIncident(), '2');
+    final outline = find
+        .descendant(of: row('2'), matching: find.byType(Container))
+        .first;
+    final decoration =
+        tester.widget<Container>(outline).foregroundDecoration!
+            as BoxDecoration;
+    expect((decoration.border! as Border).top.width, 2);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(controller.panel('2'), isNotNull);
+    expect(focusedIncident(), '2');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(controller.panel('2'), isNull);
+    expect(focusedIncident(), '2');
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pump();
+    expect(controller.panel('2'), isNotNull);
+    await tester.tap(find.text('incident 1'));
+    await tester.pumpAndSettle();
+    expect(controller.panel('1'), isNotNull);
+    expect(focusedIncident(), '1');
+  });
+
+  testWidgets('ui30 Escape closes the incident containing keyboard focus', (
+    tester,
+  ) async {
+    await show(
+      tester,
+      window([incident('1'), incident('2', members: 3)]),
+      width: 820,
+    );
+    await tester.tap(row('1'));
+    await tester.pumpAndSettle();
+    await tester.tap(row('2').hitTestable());
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.home);
+    await tester.pumpAndSettle();
+    expect(focusedIncident(), '1');
+    final secondPanelHeading = Focus.of(
+      tester.element(find.text('3 alerts, 2 firing')),
+    );
+    secondPanelHeading.requestFocus();
+    await tester.pumpAndSettle();
+    expect(secondPanelHeading.hasPrimaryFocus, isTrue);
+    expect(focusedIncident(), isNull);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(controller.panel('1'), isNotNull);
+    expect(controller.panel('2'), isNull);
+    expect(focusedIncident(), '2');
+  });
+
+  testWidgets('ui31 announces a second delayed episode to screen readers', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    final view = window([incident('1')]);
+    await show(tester, view);
+
+    Future<int> delayedNode() async {
+      final reply = Completer<ConsoleIncidentFeed>();
+      api.pages.add(() => reply.future);
+      final reading = controller.pull();
+      now = now.add(const Duration(seconds: 30));
+      timers.timers
+          .lastWhere(
+            (t) => t.isActive && t.duration == const Duration(seconds: 30),
+          )
+          .fire();
+      await tester.pump();
+      final warning = find.bySemanticsLabel('This list may be out of date.');
+      expect(warning, findsOneWidget);
+      final node = tester.getSemantics(warning);
+      expect(node.getSemanticsData().flagsCollection.isLiveRegion, isTrue);
+      reply.complete(changes(view));
+      await reading;
+      await tester.pump();
+      return node.id;
+    }
+
+    try {
+      final first = await delayedNode();
+      final second = await delayedNode();
+      expect(second, isNot(first), reason: 'publish a fresh announcement');
+    } finally {
+      semantics.dispose();
+    }
+  });
+
+  testWidgets('ui31_announcements_and_motion_do_not_compete_with_reading', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    final first = incident('1');
+    await show(tester, window([first]));
+    const initial = '1 open incident, highest warning.';
+    Finder polite(String label) => find.byWidgetPredicate(
+      (w) =>
+          w is Semantics &&
+          w.properties.liveRegion == true &&
+          w.properties.label == label,
+    );
+    expect(polite(initial), findsOneWidget);
+    final revised = incident('1', version: 2, firing: 1);
+    await update(tester, window([revised]));
+    final painted = find
+        .descendant(of: row('1'), matching: find.byType(Container))
+        .first;
+    final color = ConsoleColors.of(tester.element(painted));
+    expect(
+      (tester.widget<Container>(painted).decoration! as BoxDecoration).color,
+      color.held,
+    );
+    expect(polite(initial), findsOneWidget);
+    await expand(tester, '1');
+    expect(find.text('2 alerts, 1 firing'), findsOneWidget);
+    expect(find.bySemanticsLabel('Incident 1 details'), findsOneWidget);
+    expect(find.bySemanticsLabel('Alerts in incident 1'), findsOneWidget);
+    await update(tester, window([revised, incident('2')]));
+    final timer = timers.timers.lastWhere(
+      (t) => t.isActive && t.duration == const Duration(seconds: 10),
+    );
+    await update(tester, window([revised, incident('2'), incident('3')]));
+    const superseded = '1 new incident, highest warning.';
+    const latest = '2 new incidents, highest warning.';
+    expect(polite(initial), findsOneWidget);
+    expect(polite(latest), findsNothing);
+    now = now.add(const Duration(seconds: 10));
+    timer.fire();
+    await tester.pump();
+    expect(polite(initial), findsNothing);
+    expect(polite(superseded), findsNothing);
+    expect(polite(latest), findsOneWidget);
+    expect(
+      tester
+          .widgetList<AnimatedRotation>(find.byType(AnimatedRotation))
+          .every((w) => w.duration == Duration.zero),
+      isTrue,
+    );
+    semantics.dispose();
+  });
+}

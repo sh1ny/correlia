@@ -7,7 +7,10 @@ worked in a Flutter web console. Built on Dart, Serverpod and PostgreSQL.
 **Status:** M3 (Correlation and incidents) is in progress. The worker applies alert and incident
 changes together. See [correlation rules](docs/ingest-pipeline.md#define-correlation-rules) and
 [incident subscriptions](docs/ingest-pipeline.md#bootstrap-and-rotation) for configuration.
-The operator API and incident console are [planned](openspec/roadmap.md).
+The local development console has a [read-only incident list](docs/console-feed.md)
+at `/incidents`. The [incident operator API](docs/ingest-pipeline.md#incident-operator-rpc)
+is separate and off by default. Console actions and sign-in are planned for
+[M4](openspec/roadmap.md).
 
 The [offline walkthrough](docs/project-preview.html) shows the alert lifecycle as of 12 November
 2026, before Icinga2 ingestion and incident correlation.

@@ -12,6 +12,14 @@
 // ignore_for_file: no_leading_underscores_for_library_prefixes
 import 'dart:async' as _ida;
 import 'package:correlia_client/src/protocol/alert_snapshot.dart' as _iwtce40m;
+import 'package:correlia_client/src/protocol/console_incident_feed.dart'
+    as _is3mhv3q;
+import 'package:correlia_client/src/protocol/console_incident_member_refresh.dart'
+    as _iizfhr57;
+import 'package:correlia_client/src/protocol/console_incident_members.dart'
+    as _in11s3mw;
+import 'package:correlia_client/src/protocol/console_incident_snapshot.dart'
+    as _idamnoci;
 import 'package:correlia_client/src/protocol/feed_page.dart' as _ic2oo2k5;
 import 'package:correlia_client/src/protocol/feed_wake_up.dart' as _in8k0z4e;
 import 'package:correlia_client/src/protocol/icinga2_consumer_status.dart'
@@ -155,6 +163,72 @@ class EndpointIcinga2Stream extends _isc.EndpointRef {
     'icinga2Stream',
     'status',
     {'sourceId': sourceId},
+  );
+}
+
+/// Local, read-only incident list and activity.
+/// {@category Endpoint}
+class EndpointIncidentConsole extends _isc.EndpointRef {
+  EndpointIncidentConsole(_isc.EndpointCaller caller) : super(caller);
+
+  @override
+  String get name => 'incidentConsole';
+
+  /// Returns the current incident list, exact counts and durable cursor.
+  _ida.Future<_idamnoci.ConsoleIncidentSnapshot> snapshot() =>
+      caller.callServerEndpoint<_idamnoci.ConsoleIncidentSnapshot>(
+        'incidentConsole',
+        'snapshot',
+        {},
+      );
+
+  /// Returns the next activity page with the current incident list and counts.
+  _ida.Future<_is3mhv3q.ConsoleIncidentFeed> feed(
+    String cursor,
+    int limit,
+  ) => caller.callServerEndpoint<_is3mhv3q.ConsoleIncidentFeed>(
+    'incidentConsole',
+    'feed',
+    {
+      'cursor': cursor,
+      'limit': limit,
+    },
+  );
+
+  /// Returns a page through one incident's accepted membership interval.
+  _ida.Future<_in11s3mw.ConsoleIncidentMembers> members(
+    String incidentId, {
+    String? cursor,
+    String? afterPlacement,
+    String? throughPlacement,
+    List<String>? excludedIds,
+    int? limit,
+  }) => caller.callServerEndpoint<_in11s3mw.ConsoleIncidentMembers>(
+    'incidentConsole',
+    'members',
+    {
+      'incidentId': incidentId,
+      'cursor': cursor,
+      'afterPlacement': afterPlacement,
+      'throughPlacement': throughPlacement,
+      'excludedIds': excludedIds,
+      'limit': limit,
+    },
+  );
+
+  /// Refreshes already loaded alerts and, optionally, the incident's links.
+  _ida.Future<_iizfhr57.ConsoleIncidentMemberRefresh> refresh(
+    String incidentId,
+    List<String> alertIds, {
+    required bool includeRelated,
+  }) => caller.callServerEndpoint<_iizfhr57.ConsoleIncidentMemberRefresh>(
+    'incidentConsole',
+    'refresh',
+    {
+      'incidentId': incidentId,
+      'alertIds': alertIds,
+      'includeRelated': includeRelated,
+    },
   );
 }
 
@@ -396,6 +470,7 @@ class Client extends _isc.ServerpodClientShared {
     alertConsole = EndpointAlertConsole(this);
     deadLetter = EndpointDeadLetter(this);
     icinga2Stream = EndpointIcinga2Stream(this);
+    incidentConsole = EndpointIncidentConsole(this);
     incidentOperator = EndpointIncidentOperator(this);
     mappingPreview = EndpointMappingPreview(this);
     ruleSimulator = EndpointRuleSimulator(this);
@@ -406,6 +481,8 @@ class Client extends _isc.ServerpodClientShared {
   late final EndpointDeadLetter deadLetter;
 
   late final EndpointIcinga2Stream icinga2Stream;
+
+  late final EndpointIncidentConsole incidentConsole;
 
   late final EndpointIncidentOperator incidentOperator;
 
@@ -418,6 +495,7 @@ class Client extends _isc.ServerpodClientShared {
     'alertConsole': alertConsole,
     'deadLetter': deadLetter,
     'icinga2Stream': icinga2Stream,
+    'incidentConsole': incidentConsole,
     'incidentOperator': incidentOperator,
     'mappingPreview': mappingPreview,
     'ruleSimulator': ruleSimulator,

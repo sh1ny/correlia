@@ -1,0 +1,231 @@
+@Tags(['e2e'])
+@Timeout(Duration(minutes: 5))
+library;
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:postgres/postgres.dart';
+import 'package:test/test.dart';
+
+import '../support/child_server.dart';
+import '../support/incident_operator_process.dart';
+
+Future<OperatorWireReply> _read(
+  ChildServer child,
+  String method,
+  Map<String, Object?> data, {
+  String host = '127.0.0.1',
+  String origin = 'http://localhost:9000',
+}) async {
+  final http = HttpClient();
+  try {
+    final request = await http.postUrl(
+      Uri(
+        scheme: 'http',
+        host: '127.0.0.1',
+        port: child.apiPort,
+        path: '/incidentConsole/$method',
+      ),
+    );
+    request.headers
+      ..host = host
+      ..contentType = ContentType.json;
+    request.headers.set('Origin', origin);
+    request.headers.set('X-Forwarded-For', '127.0.0.1');
+    request.write(jsonEncode(data));
+    final response = await request.close();
+    return (
+      status: response.statusCode,
+      body: await response.transform(utf8.decoder).join(),
+    );
+  } finally {
+    http.close(force: true);
+  }
+}
+
+String? _exception(OperatorWireReply reply) => switch (jsonDecode(reply.body)) {
+  {'data': {'__className__': final String className}} => className,
+  _ => null,
+};
+
+void main() {
+  test(
+    'cf1_local_reads_are_separate_from_operator_access',
+    () => withOperatorProcess((p) async {
+      final api = await p.start();
+      final pg = await p.connect();
+      await fixOperatorClock(pg);
+      final id = await operatorIncident(pg);
+      final state = await _read(api, 'snapshot', {});
+      expect(state.status, 200);
+      expect(jsonDecode(state.body), containsPair('openTotal', 0));
+      for (final (method, args) in [
+        ('acknowledge', actionArgs(id, 1, 1)),
+        ('listNotes', {'incidentId': '$id', 'limit': 10}),
+      ]) {
+        final reply = await operatorRpc(api, method, args);
+        expect(reply.status, isNot(200));
+        expect(operatorError(reply), 'operator_access_denied');
+      }
+    }),
+  );
+
+  test(
+    'cf2_denied_requests_do_not_inspect_incidents',
+    () => withOperatorProcess((p) async {
+      final api = await p.start();
+      final worker = await p.start(role: 'worker');
+      for (final (target, host, origin) in [
+        (api, 'bad.example', 'http://localhost'),
+        (api, 'localhost', 'https://bad.example'),
+        (worker, 'localhost', 'http://localhost'),
+      ]) {
+        for (final (method, args) in <(String, Map<String, Object?>)>[
+          ('snapshot', {}),
+          ('feed', {'cursor': 'not-valid', 'limit': 10}),
+          ('members', {'incidentId': 'not-valid'}),
+          (
+            'refresh',
+            {
+              'incidentId': 'not-valid',
+              'alertIds': ['not-valid'],
+              'includeRelated': true,
+            },
+          ),
+        ]) {
+          final reply = await _read(
+            target,
+            method,
+            args,
+            host: host,
+            origin: origin,
+          );
+          final reason =
+              '$method at ${target.apiPort}, Host $host, Origin $origin';
+          expect(reply.status, isNot(200), reason: reason);
+          expect(
+            _exception(reply),
+            endsWith('ConsoleAccessDeniedException'),
+            reason: reason,
+          );
+          expect(reply.body, isNot(contains('not-valid')), reason: reason);
+        }
+      }
+    }),
+  );
+
+  test(
+    'cf3_sensitive_fields_stay_inside_their_boundaries',
+    () => withOperatorProcess((p) async {
+      final api = await p.start();
+      final pg = await p.connect();
+      await fixOperatorClock(pg);
+      const group = 'console-display-731';
+      const note = 'private-note-263';
+      const digest = 'group-digest-142';
+      final id = await operatorIncident(pg, group: digest);
+      await pg.execute(
+        Sql.named('''
+      UPDATE incidents SET display_parts='[{"selector":"labels.grp","value":"$group","truncated":false,"digest":false}]',
+        crossed_seconds=opened_seconds,crossed_nanos=opened_nanos,crossed_version=1 WHERE id=@id
+    '''),
+        parameters: {'id': id},
+      );
+      await pg.execute(
+        Sql.named('''
+      INSERT INTO incident_notes(incident_id,note_version,actor_ref,created_at,body)
+      VALUES (@id,1,'alpha',correlia_now(),@body)
+    '''),
+        parameters: {'id': id, 'body': note},
+      );
+      final before = (await pg.execute(
+        'SELECT count(*) FROM outbox',
+      )).single[0];
+      final reply = await _read(api, 'snapshot', {});
+      expect(reply.status, 200);
+      expect(reply.body, contains(group));
+      expect(
+        reply.body,
+        isNot(
+          anyOf(
+            contains(note),
+            contains(digest),
+            contains(alphaToken),
+            contains('snapshot_id'),
+          ),
+        ),
+      );
+      expect(
+        (await pg.execute('SELECT count(*) FROM outbox')).single[0],
+        before,
+      );
+      // The response guarantees this read has returned, including its log
+      // boundary. A stopped child gives the complete captured output.
+      await api.stop();
+      expect(
+        api.output,
+        isNot(anyOf(contains(group), contains(note), contains(digest))),
+      );
+    }),
+  );
+
+  test(
+    'cf16_input_bounds_and_incident_binding',
+    () => withOperatorProcess((p) async {
+      final api = await p.start();
+      for (final token in [
+        'xyz',
+        'v1.001.0',
+        'v1.18446744073709551616.0',
+        'x' * 257,
+      ]) {
+        final reply = await _read(api, 'feed', {'cursor': token, 'limit': 10});
+        expect(reply.status, isNot(200));
+        expect(_exception(reply), endsWith('InvalidCursorException'));
+        expect(reply.body, isNot(anyOf(contains(token), contains('SQLSTATE'))));
+      }
+      final pg = await p.connect();
+      await fixOperatorClock(pg);
+      final visible = await operatorIncident(pg);
+      final hidden = await operatorIncident(pg, group: 'hidden');
+      await pg.execute(
+        Sql.named('''
+        UPDATE incidents SET crossed_seconds=opened_seconds,crossed_nanos=0,crossed_version=1 WHERE id=@id
+      '''),
+        parameters: {'id': visible},
+      );
+      Future<String?> error(String method, Map<String, Object?> data) async {
+        final reply = await _read(api, method, data);
+        expect(reply.status, isNot(200));
+        expect(reply.body, isNot(contains('SQLSTATE')));
+        return operatorError(reply);
+      }
+
+      for (final fields in <Map<String, Object?>>[
+        {'incidentId': '0$visible'},
+        {'incidentId': '9223372036854775808'},
+        {
+          'incidentId': '$visible',
+          'cursor': 'm1.${visible + 1}.-.1.0.0.2.0.0.1',
+        },
+        {'incidentId': '$visible', 'cursor': 'm1.$visible.-.1.0.0.2.0.0.1'},
+        {'incidentId': '$visible', 'cursor': 'x' * 257},
+        {'incidentId': '$visible', 'limit': 201},
+      ]) {
+        expect(await error('members', fields), 'invalid_member_request');
+      }
+      expect(
+        await error('refresh', {
+          'incidentId': '$visible',
+          'alertIds': List.generate(201, (i) => '${i + 1}'),
+          'includeRelated': false,
+        }),
+        'invalid_member_request',
+      );
+      for (final id in [hidden, 9901]) {
+        expect(await error('members', {'incidentId': '$id'}), 'not_found');
+      }
+    }),
+  );
+}

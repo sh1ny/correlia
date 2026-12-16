@@ -1,0 +1,3 @@
+exception: IncidentConsoleException
+fields:
+  code: String

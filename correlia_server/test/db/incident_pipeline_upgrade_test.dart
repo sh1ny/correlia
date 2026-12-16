@@ -60,6 +60,7 @@ void main() {
           await expectLater(
             session.db.transaction((tx) async {
               await session.db.unsafeSimpleExecute('''
+                SET LOCAL correlia.processor_version='1';
                 INSERT INTO activity(occurred_at,entity_kind,entity_id,entity_version,change_kind,actor_kind)
                 VALUES (correlia_now(),'alert',1,1,'opened','pipeline');
                 $write;

@@ -59,7 +59,7 @@ The snapshot SHALL hold at most its limit of firing alerts, ordered by severity 
 
 ### Requirement: Connection loss is visible and recovered
 
-When the wake-up stream or a feed read fails, the console SHALL show a visible disconnected state. It SHALL retry with bounded backoff and resume from its last cursor. The alerts it already shows SHALL stay on screen, marked as possibly out of date. A cursor the server rejects SHALL make the console take a new snapshot.
+When the wake-up stream drops or transport for an Alerts feed read fails, the console SHALL show a visible disconnected state. It SHALL retry with bounded backoff and resume Alerts from its last cursor. The alerts it already shows SHALL stay on screen, marked as possibly out of date. A cursor the server rejects SHALL make the console take a new snapshot. Access denial and server errors SHALL follow the separate console error behavior, not transport recovery.
 
 #### Scenario: Server restart
 - **WHEN** the server stops while the console is open and starts again
@@ -113,3 +113,257 @@ As ADR 0003 requires from day one, the alert list SHALL:
 #### Scenario: Generator link and selectable text
 - **WHEN** an alert has a generator link and another has none
 - **THEN** the first row shows a link to that URL, the second shows no link, and the row text can be selected and exposes its severity, summary and source through semantics
+
+### Requirement: Navigate between live read-only console lists
+
+The console SHALL open Alerts at `/` and `/alerts` and Incidents at `/incidents`. Both lists SHALL stay live while either tab is hidden. Incidents SHALL expand in place and expose no incident mutation, notes, search, filters or settings.
+
+#### Scenario: UI1 switch tabs and return to the same place
+- **WHEN** a reader opens an incident, pages its alerts, scrolls, uses Alerts and returns by tab or browser history
+- **THEN** the browser title and path identify the selected list, the original scroll and member pages remain, and tab focus stays on navigation until the reader returns to the list
+- **AND** both lists have continued to receive changes; any structural incident change that would disturb the reader waits as if they were still there
+
+#### Scenario: UI2 direct navigation and the existing alert list
+- **WHEN** a reader opens or reloads either path, or enters a summary, source or severity value in the existing Alerts filter
+- **THEN** the requested list opens; Alerts keeps its filtered live rows, partial count, time fields, selection and source link in the new shared foundation, and neither list adds an incident action
+- **AND** with a filter, the Alerts bar reports loaded matches, for example “1 of 2 loaded alerts matches the filter.” A partial list also gives the full firing total, separate from the loaded match count. Without a filter the bar keeps its firing-alert count.
+
+### Requirement: Show the honest incident window and full counts
+
+Incidents SHALL display the bounded crossed list in Open and Resolved and closed, with full totals and exact omitted counts. Its rows SHALL show current and peak severity, status, number, opening rule and shared values, ownership, firing and total member count, opened time and last visible change.
+
+#### Scenario: UI3 first snapshot is pending or empty
+- **WHEN** the incident snapshot is pending, then completes without crossed incidents with or without active rules
+- **THEN** the connection reads “Connecting” with a hollow circle and the list reads “Loading incidents” with 14 unfocusable skeleton rows; only a tab that has received its first list shows a count
+- **AND** the empty result distinguishes “No incidents yet” from “No correlation rules are configured”, shows the last update, and has no list tab stop
+
+#### Scenario: UI4 complete list and no open incident
+- **WHEN** a live list has open and ended rows, then the last open incident ends
+- **THEN** the section totals and “Last update” are current, the Incidents tab counts open crossed incidents, and the empty Open section reads “No incident is open.” with the first ended row reachable by Tab
+
+#### Scenario: UI5 the 500 limit distinguishes omitted open and ended incidents
+- **WHEN** more than 500 crossed incidents exist, first with at most 500 open and then with more than 500 open
+- **THEN** the partial status and final line state how many are shown and omitted; the first case states all open incidents are included, and the second warns how many open and ended incidents are missing; End selects the last loaded row
+- **AND** the status says “1 open incident is missing.” for one omitted open incident. The final line names only the omitted categories and uses singular forms for a count of one, including “1 older resolved or closed incident is not shown.” for just one ended omission.
+
+### Requirement: Hold structural changes while the reader is busy
+
+The console SHALL update row values and totals from one current read without moving rows while the reader is busy. Insertions, removals and reordering SHALL wait for “Show changes” or an idle reader. Changes SHALL preserve the scroll anchor and expanded incidents and move focus only as required by the reader's action or the disappearance of a focused row.
+
+#### Scenario: UI6 values update but rows wait
+- **WHEN** the reader has scrolled, expanded a row, focused a row, selected text or moved the pointer over the list in the last five seconds, and a batch adds or moves rows
+- **THEN** statuses and counts update, row positions stay, and “Show changes” describes how many new incidents and other moves are waiting; a count-only update does not report a move
+
+#### Scenario: UI7 show changes preserves the reader's place
+- **WHEN** the reader presses “Show changes” or the same changes arrive when the reader is idle
+- **THEN** the new order appears without changing the anchored top row or expansion state where those rows remain; explicit apply focuses the first new row or the last used row, while an automatic apply does not steal focus
+- **AND** a new row has “New” before its last-change time until both the next applied change batch and 60 seconds have passed
+
+#### Scenario: UI8 an expanded row falls outside the current window
+- **WHEN** an expanded incident leaves the 500
+- **THEN** its row and already read details freeze with their last update time, do not count as a current row, and disappear when collapsed; focus moves to the next surviving row or the nearest surviving row if it was last
+- **AND** the frozen row is not a relation navigation target; references to it remain plain text
+
+### Requirement: Explain an incident without changing it
+
+An expansion SHALL explain why the opening rule grouped its alerts or, for a split-off incident, which incident's grouping it keeps. It SHALL retain the stored grouping values and markers and distinguish lifecycle, ownership and current versus peak severity. It SHALL state only verified move, link and time facts and distinguish a current edited or removed opening rule without changing how incidents are grouped.
+
+#### Scenario: UI9 ownership and severity are separate from status
+- **WHEN** open, resolved and closed incidents include owned and unowned rows and severity that has dropped, is unknown, or has no firing members
+- **THEN** acknowledgement does not change status, unowned open rows stand out, a different peak value is bold in table layouts, and unknown uses a question mark and neutral wording
+- **AND** when no member is firing, outlined bars up to the peak sit beside “None” in Severity now; phones put the peak text after “None”, and ended rows use regular weight for the rule ID
+
+#### Scenario: UI10 resolved is conditional on observed time and rule state
+- **WHEN** a resolved incident's rule is unchanged, edited or removed, and the wall clock passes the observed-time limit
+- **THEN** its status still states the observed-time cutoff; for an edit it also says the matching alert must still be grouped by the same values, and for removal it says the alert must already have been in processing when the rule was removed
+- **AND** if the incident cannot reopen because of its stored policy, split provenance or a newer ordinary incident, “It does not reopen.” takes precedence over any rule condition
+
+#### Scenario: UI11 close and merge explain different histories
+- **WHEN** one incident was manually closed with firing members, one with none, and a third was merged
+- **THEN** their rows say “Closed by hand” or “Merged into” as applicable, the close explains how many were firing at close, and the merge names the destination, verified actor and time and uses a number only when the moved count is known
+- **AND** Status links a displayed merge destination in the sentence without repeating it under Related
+
+#### Scenario: UI12 split, successor and manual relationships are distinct
+- **WHEN** an incident is split, receives a merge, reaches its age limit, or has a manual or automatic predecessor link
+- **THEN** the expansion names the recorded kind, time and other incident; it does not read a manual link as a move, and a displayed incident can be opened in place while an unavailable or below-threshold one is named without a link
+- **AND** Status links the listed origin of an open split and the listed successor of an open incident that reached its age limit, without repeating either in Related; the origin of an ended split appears in Related
+- **AND** a below-threshold reference in Status or Related preserves the normal action and time with the same wording for screen readers. It shows the unlinked number followed by “(below its rule's threshold and not listed)” instead of “(not in this list)”. For a manual link, the sentence ends “, which is below its rule's threshold and not listed.”
+- **AND** when a successor is linked or a related peer becomes listed, the link appears in place of the unlinked reference without collapsing the expansion or moving focus. The link is underlined at the sentence's size and weight.
+
+#### Scenario: UI13 reopened facts do not guess at missing history
+- **WHEN** one incident reopens for an observation earlier than its previous resolve and an older one has only evidence that it reopened
+- **THEN** the first gives both observed times in their roles even when the observation is earlier, the second says “Open. It had resolved and reopened.”, and each appends its applicable admission condition; an incident without evidence of reopening has no reopen history in the status
+
+#### Scenario: UI14 rule changes keep the opening policy and combine with status
+- **WHEN** a rule is edited or removed for an incident that is open, reopened, split, capped, resolved, closed or merged, including work pinned before the publication that opened the incident after it
+- **THEN** the introductory rule sentence does not claim publication was after opening and is independent of status; removed-ended says only “This rule was removed.”
+- **AND** an ended state wins over all open history; an open row shows split or reopen history followed by one admission condition, in the order split, refused by cap, removed, edited with the opening cap if set, unchanged with a cap, ordinary admission
+- **AND** restoring the identical rule removes the changed-rule explanation without resetting the incident's stored group, policy or history
+
+### Requirement: Read member alerts without losing the reading position
+
+An expansion SHALL page firing and departed memberships in the incident's scroll area. It SHALL show each member's available summary, source, join and departure facts and other crossed active incidents. Loaded rows SHALL keep their place through changes; new memberships wait for “Show them.” A stale page SHALL never append duplicated or skipped members.
+
+#### Scenario: UI15 one alert and a complete small membership
+- **WHEN** a reader opens an incident with one alert, then one with 2 to 50
+- **THEN** the rule sentence and count pluralize correctly, all members appear in the initial order, and the expanded incident row sticks under the headers except on phones
+
+#### Scenario: UI16 later pages add members without losing focus
+- **WHEN** a reader opens a large incident and presses “Show 200 more”
+- **THEN** 50 rows appear first and up to 200 more per press in the same scroll, the shown and total counts are accurate, focus moves to the first newly shown row, and “Collapse incident” returns focus to the parent
+
+#### Scenario: UI17 expanded memberships change in place
+- **WHEN** an expanded incident gains new members, an existing firing member clears and another returns while a later page is open or in flight
+- **THEN** existing member rows keep their position and update state, both join times are available on a return, and genuinely new memberships wait behind “Show them” with their count; activating it focuses the alert count heading
+
+#### Scenario: UI18 member loading and retry retain usable data
+- **WHEN** an initial page is pending or fails, a later page fails, or an order change invalidates a continuation during a later read
+- **THEN** the facts already available stay visible; loading uses at most 50 member skeleton lines, first failure reports that alerts did not load, and a later failure says “The next alerts did not load. The [shown count] above loaded earlier and may have changed since.” with “Try again” and “Collapse incident”
+- **AND** after a stale continuation, pressing “Try again” restarts at the first page, keeps the displayed rows and scroll anchor, and merges subsequent pages by alert ID without missing or repeating a member in the refreshed cohort
+
+#### Scenario: A failed refresh warns beside the loaded incident alerts
+- **WHEN** a refresh of loaded incident alerts fails while the incident list is current
+- **THEN** the panel keeps its alert rows, the incident facts and totals keep updating from the list, and the connection still reads “Live”
+- **AND** above the alert table, a warning says “These alerts did not update. They loaded earlier and may have changed since.” or “This alert did not update. It loaded earlier and may have changed since.” for one shown alert, with “Try again” below; this replaces any next-page warning and leaves focus where it was
+- **AND** “Try again” restarts at the first page, merges by alert ID without dropping rows or moving the reader, and retains focus on the button while the read runs and if it fails
+- **AND** a complete retry or automatic refresh clears the warning, announces the number of loaded alerts, and returns focus to the incident row if the retry button had focus
+- **AND** closing and reopening the incident retains an unresolved warning, but connection loss and denied access use the whole-console notices instead
+
+#### Scenario: UI19 missing alert details do not erase membership
+- **WHEN** the member read contains a stored membership with no underlying alert details, or an older departure has no known reason or destination
+- **THEN** the row says “Details of this alert have expired” and “Unknown” source with no source link if details are missing, retains the membership facts, and says “Left” or “Moved” without an invented destination as appropriate
+
+#### Scenario: UI20 other memberships and long text remain usable
+- **WHEN** a member belongs to several crossed incidents and its summary, source, rule, group values or owner is long
+- **THEN** loaded incident numbers link in place, omitted numbers are plain, alert summaries wrap without clipping, source IDs follow the source display rules, and abbreviated rule, group and owner text is available in full in the expansion and row's accessible name
+- **AND** a moved alert shows its destination once. “Also in” still lists its other incidents.
+
+#### Scenario: UI34 accept new members in bounded pages
+- **WHEN** more than 200 new members are waiting behind “Show them”, another joins during that action and a later page of the accepted interval fails
+- **THEN** the first batch adds up to 200, the remaining interval can resume without repeating an alert, and the extra join waits for the next acceptance; a failed page preserves every earlier accepted row and its reading position
+
+#### Scenario: UI35 rebases and late responses preserve the newer page
+- **WHEN** an ordering change makes a continuation stale during rebase, or a requested page returns after collapse, eviction, denial or a newer accepted member response
+- **THEN** an unsuccessful rebase preserves the loaded rows and scroll anchor, and the superseded response adds or replaces no member
+
+### Requirement: Show hidden groups without changing list navigation
+
+The console SHALL show separate, noninteractive lines for open and resolved groups that never crossed their thresholds. A group closed by hand or merged before reaching its threshold SHALL appear in neither count. The console SHALL place the lines in the matching sections, or below an empty list in open-then-resolved order. Counts SHALL update together and only structural changes that move the reader's position SHALL wait.
+
+#### Scenario: UI21 hidden counts have their own placement and grammar
+- **WHEN** either hidden count is zero, one or several, including no listed open rows, no listed ended rows, an empty list with or without rules, and a partial ended list
+- **THEN** zero hides the line, singular and plural read correctly, “more” appears only when that section has shown rows, the older-incidents line precedes the resolved hidden line, and neither line takes focus or responds to navigation
+
+#### Scenario: UI22 an uncrossed group becomes listed
+- **WHEN** one of several or the last open hidden groups crosses while the reader is busy
+- **THEN** displayed counts and existing line text update, a zero line says “No more groups are below their rule's threshold.” while held, and the new incident joins at its sorted position with “New” when changes are applied
+- **AND** the changed line is highlighted without taking focus
+
+#### Scenario: UI23 first appearance and last removal respect the reader
+- **WHEN** the first open hidden line would appear while busy or a displayed hidden line falls to zero without another move
+- **THEN** the debut of the open line offers “Show changes,” but a held removal alone shows no banner and waits until idle; a new resolved hidden line can appear immediately at the end
+
+#### Scenario: UI24 resolve and reopen transfer both numbers together
+- **WHEN** a hidden group resolves or reopens while the reader is busy, including a transfer from one to zero on either side
+- **THEN** both new counts appear in one update, no listed count changes, a retained zero line loses its number without moving the reader, and “Show changes” only appears if another structural change requires it
+
+### Requirement: Distinguish stale data, denied access and server failures
+
+The console SHALL distinguish a lost connection, retry, catch-up, a stalled read, held-back activity, access denial and a server error. It SHALL keep the last consistent view where access remains permitted, clear all console data on denial, and reject late results from an older request generation.
+
+#### Scenario: UI25 connection loss and recovery preserve the view
+- **WHEN** the stream drops or transport fails, then reconnects while rows and hidden counts are on screen
+- **THEN** the console shows Offline, Reconnecting and Catching up with the appropriate last update and retains readable rows
+- **AND** Incidents applies one fresh current snapshot without replaying the missed ledger pages, preserves the reader's place and refreshes the panels already open; a rejected feed cursor also triggers a snapshot
+
+#### Scenario: UI26 show held-back delay only for quiet Alerts reads
+- **WHEN** either list has an open stream and no successful read for 30 seconds
+- **THEN** that list says “Delayed” with “This list may be out of date.” and its last update time
+- **AND** successful reads report the held-back delay only on Alerts, after 30 seconds in which all reads report held-back activity but none brings a change or reloads the list; it says “Recent changes may be missing from this list. The server cannot send them yet.” once per episode
+- **AND** an alert change, snapshot reload or clear held-back flag ends the Alerts episode, and current incident rows stay Live on successful reads even while the ledger has held-back entries
+
+#### Scenario: UI27 refusal clears the whole console session
+- **WHEN** access is denied by a list, member or stream request while a previous reply is still in flight
+- **THEN** rows, expansions, counts and selections clear, focus goes to the access heading, late replies cannot restore the data, and no retry is attempted until “Try again” is pressed
+
+#### Scenario: UI28 server errors do not look like denied access
+- **WHEN** the server fails the first snapshot or a later list read, other than a busy result or access denial
+- **THEN** the first case shows the empty Error state with “Try now,” the later case marks the retained list by its last update, and retries occur every 10 seconds without repeated interrupting announcements
+
+#### Scenario: UI32 a first transport failure is offline rather than a server error
+- **WHEN** transport fails before the incident snapshot arrives
+- **THEN** the console says Offline and retries with backoff, without manufacturing an “as of” time, counts, or an authorization refusal; it takes the initial snapshot once transport returns
+
+#### Scenario: UI33 busy incident reads do not clear a list
+- **WHEN** the server temporarily returns busy on a list or member read while the tab also has another read queued
+- **THEN** the console keeps its current data and reading place, coalesces outstanding reads and retries promptly without displaying the server-error banner for busy
+
+### Requirement: Keep the approved layout accessible at every width
+
+The console SHALL use the same light and dark foundation on both tabs, no horizontal scroll, width-specific column folding, selectable text, keyboard navigation, and named accessible buttons, regions and tables. It SHALL preserve contrast, browser text enlargement, local-time labels and reduced-motion behavior.
+
+#### Scenario: The system theme changes while the console is open
+- **WHEN** the system switches between light and dark while a folded list, expanded incident, empty page or error page is visible
+- **THEN** text and its background change to the new palette in the same frame without replacing the open page or its data
+
+#### Scenario: UI29 narrow layouts and enlarged text fit without clipping
+- **GIVEN** at normal text size, window widths from 1,001 to 1,439 px use two-line incident rows with a minimum height of 56 px, and from 1,440 px they use one-line rows with a minimum height of 40 px before any extra source-label line
+- **AND** expanded facts use two columns from 1,240 px and the member table shows all columns above 1,000 px, independently of the folded rows and headers
+- **AND** enlarged text divides the width used for these breakpoints by the text scale, up to 200 percent, and increases the minimum row heights
+- **WHEN** either list is viewed at its desktop, middle or phone breakpoints, in light or dark and at up to 200 percent text size
+- **THEN** fields fold into the approved order with no horizontal scrolling or clipped content, short times have exact tooltips, and phone targets remain at least 44 pixels
+- **AND** the alert count and “Not acknowledged” are never shortened
+- **AND** status words and times stay whole. An action moves to its own line at enlarged sizes when it no longer fits beside the message. Icons scale with the text.
+- **AND** a resolve, reopen, cutoff, successor, acknowledgement, join or departure from a different local day includes its date and UTC offset
+
+#### Scenario: UI30 focus and selection operate independently
+- **WHEN** the reader uses Tab, Up, Down, Home, End, Enter, Space or Escape, selects text with the pointer, or follows a link to a listed incident
+- **THEN** the list is one tab stop, row navigation skips static text, expand and collapse keep or restore focus, selecting text does not toggle the row, and an incident link expands, scrolls to and focuses its destination
+- **AND** the focused row shows a 2-pixel outline only when the last input was a key press. Pointer actions still move focus when required.
+
+#### Scenario: UI31 announcements and motion do not compete with reading
+- **WHEN** the reader opens a row or receives rapid updates with a screen reader or reduced motion enabled
+- **THEN** the row speaks its expanded state and facts, details and alerts have their named region and table, decorative symbols are silent, changed values do not chatter, the latest polite message is delivered at most once every 10 seconds, and reduced motion removes the arrow turn but keeps the update tint
+
+### Requirement: Show source IDs without ambiguity on both lists
+
+The console SHALL show the source instance ID on both lists without adding source names or kinds. It SHALL show the full ID below the summary on narrow screens and allow readers to show or copy full IDs in the wide Source column. A shared suffix must never make two source IDs look the same.
+
+#### Scenario: UI36 source IDs are unambiguous and findable
+- **WHEN** a reader uses either list at wide and narrow widths, uses the Source header control, or loads two distinct IDs with the same last eight characters across either list
+- **THEN** at 1,000 px the full ID sits under the summary without a Source column or toggle, and at 1,001 px the Source column shows the last eight characters with a tooltip for the full ID; an ID of eight characters or fewer is already full
+- **AND** full IDs wrap only at hyphens regardless of platform, copying a wrapped all-digit ID returns it unchanged, and only a missing alert record shows “Unknown”
+- **AND** the wide header control shows “Show full” or “Show short” with the corresponding accessible name ending in “source IDs”; it stays in view, retains focus and switches both lists until reload, while row IDs are selectable text
+- **AND** receiving a collision or changing the display mode preserves the first visible row and its offset in both lists, including a member row and the hidden tab
+- **AND** colliding IDs stay in full wherever shown until reload or access refusal clears their record; at normal text size the incident Source column is 160 px in full mode or while known IDs collide, and a late reply after denial cannot restore a collision
+- **AND** the Alerts row's accessible name ends in “source ending” and the suffix, or “source” and the full ID for a collision; the source itself is named “Source ending” and the suffix when shortened, “Source” and the full ID when full, or “Source unknown” when details are missing
+- **AND** the Alerts filter matches the full source ID, including any visible suffix, without regard to case
+
+### Requirement: Distinguish incidents that have the same rule and shared values
+
+The console SHALL explain the grouping scope of an expanded incident using its existing `namespace` field. It SHALL distinguish folded rows only when the displayed rule and shared-value text match but their namespaces differ, and SHALL exclude split-off incidents from that comparison and its labels. This changes neither correlation nor the fields sent to the browser.
+
+#### Scenario: UI37 look-alike labels follow the displayed rows
+- **WHEN** displayed incidents in either section that were not split off share a rule ID and formatted shared values but have distinct namespaces, including a null namespace
+- **THEN** each of those rows shows its own “source <ID>”, “namespace <name>” or “any source” in the normal text color; a split-off incident does not join any set and never shows a label
+- **AND** if a new row, removal or move is held, the labels change only when the corresponding row change is shown, keeping the first visible row and its offset, including a member below a pinned incident
+- **AND** above 1,000 px a short ID or “any source” follows the values after a comma only if the values retain at least 80 px or their full width, whichever is less; otherwise the label gets its own line at the column's full width, without the comma
+- **AND** in the one-line layout at 1,440 px and above the rule ID keeps the width it has without a label; a full ID or configured name always has its own line, and moving a label does not change the accessible row name
+- **AND** at 1,000 px or below each label wraps on its own line, never clipped, and the row's accessible name appends the same distinction after the values
+
+#### Scenario: UI38 the explanation names the opening scope and limits ordinary admission
+- **WHEN** the reader expands an incident with a source ID, configured namespace name, or null opening namespace
+- **THEN** for several alerts the first explanation ends “, and come from source <ID>.” or “, and come from sources in namespace <name>.”; for one it ends “, and by its source <ID>.” or “, and by the namespace of its source, <name>.”
+- **AND** a null namespace adds no source or namespace phrase
+- **AND** when `splitFrom` is set, the first sentence instead reads “This incident keeps the grouping of incident <number>: rule <rule>, <values>” followed by “, source <ID>” or “, namespace <name>” for a non-null opening scope; the number is plain text, and the sentence does not change with status, member count or incoming merges
+- **AND** for an incident that was not split off and has several members, a loaded incoming merge adds “, except those merged in,” after “put these alerts together”; it does so even if the merged incident never reached its threshold
+- **AND** one member, an outgoing merge or unknown Related facts keep the ordinary wording; a Related update preserves the first visible row and its offset, including a member below a pinned incident
+- **AND** only the ordinary open admission sentences, with or without an unreached age limit, add “from this source” or “from sources in this namespace”, keeping the existing observed-time cutoff when there is one
+
+#### Scenario: UI39 namespace IDs share the source collision rules
+- **WHEN** an accepted incident snapshot or feed carries a lowercase 8-4-4-4-12 hexadecimal source ID as its namespace
+- **THEN** the folded row abbreviates it to its last eight characters at any width, with full ID on hover and “source ending <suffix>” in its accessible name; the display toggle does not change it
+- **AND** the same source ID in expanded prose follows the existing Source toggle above 1,000 px, uses the full ID at or below 1,000 px and speaks “source ending <suffix>” when short
+- **AND** a full ID in the explanation wraps only at hyphens, copying the ID or the whole sentence returns the displayed text without added characters or line breaks, and a screen reader receives the explanation as one sentence
+- **AND** a matching suffix from a different source ID in either list or an incident namespace makes all those IDs full, including in otherwise short folded rows
+- **AND** access denial clears the remembered IDs, and a late reply from the denied generation does not restore them

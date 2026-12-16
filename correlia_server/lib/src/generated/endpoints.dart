@@ -18,6 +18,7 @@ import 'package:serverpod/serverpod.dart' as _is;
 import '../endpoints/alert_console_endpoint.dart' as _izj6k6t1;
 import '../endpoints/dead_letter_endpoint.dart' as _icxsitlu;
 import '../endpoints/icinga2_stream_endpoint.dart' as _i11286m8;
+import '../endpoints/incident_console_endpoint.dart' as _idk0w6dc;
 import '../endpoints/incident_operator_endpoint.dart' as _iau5guqt;
 import '../endpoints/mapping_preview_endpoint.dart' as _idbsfgu3;
 import '../endpoints/rule_simulator_endpoint.dart' as _if0vnxqm;
@@ -42,6 +43,12 @@ class Endpoints extends _is.EndpointDispatch {
         ..initialize(
           server,
           'icinga2Stream',
+          null,
+        ),
+      'incidentConsole': _idk0w6dc.IncidentConsoleEndpoint()
+        ..initialize(
+          server,
+          'incidentConsole',
           null,
         ),
       'incidentOperator': _iau5guqt.IncidentOperatorEndpoint()
@@ -249,6 +256,135 @@ class Endpoints extends _is.EndpointDispatch {
                       .status(
                         session,
                         params['sourceId'],
+                      ),
+        ),
+      },
+    );
+    connectors['incidentConsole'] = _is.EndpointConnector(
+      name: 'incidentConsole',
+      endpoint: endpoints['incidentConsole']!,
+      methodConnectors: {
+        'snapshot': _is.MethodConnector(
+          name: 'snapshot',
+          params: {},
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['incidentConsole']
+                          as _idk0w6dc.IncidentConsoleEndpoint)
+                      .snapshot(session),
+        ),
+        'feed': _is.MethodConnector(
+          name: 'feed',
+          params: {
+            'cursor': _is.ParameterDescription(
+              name: 'cursor',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'limit': _is.ParameterDescription(
+              name: 'limit',
+              type: _is.getType<int>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['incidentConsole']
+                          as _idk0w6dc.IncidentConsoleEndpoint)
+                      .feed(
+                        session,
+                        params['cursor'],
+                        params['limit'],
+                      ),
+        ),
+        'members': _is.MethodConnector(
+          name: 'members',
+          params: {
+            'incidentId': _is.ParameterDescription(
+              name: 'incidentId',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'cursor': _is.ParameterDescription(
+              name: 'cursor',
+              type: _is.getType<String?>(),
+              nullable: true,
+            ),
+            'afterPlacement': _is.ParameterDescription(
+              name: 'afterPlacement',
+              type: _is.getType<String?>(),
+              nullable: true,
+            ),
+            'throughPlacement': _is.ParameterDescription(
+              name: 'throughPlacement',
+              type: _is.getType<String?>(),
+              nullable: true,
+            ),
+            'excludedIds': _is.ParameterDescription(
+              name: 'excludedIds',
+              type: _is.getType<List<String>?>(),
+              nullable: true,
+            ),
+            'limit': _is.ParameterDescription(
+              name: 'limit',
+              type: _is.getType<int?>(),
+              nullable: true,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['incidentConsole']
+                          as _idk0w6dc.IncidentConsoleEndpoint)
+                      .members(
+                        session,
+                        params['incidentId'],
+                        cursor: params['cursor'],
+                        afterPlacement: params['afterPlacement'],
+                        throughPlacement: params['throughPlacement'],
+                        excludedIds: params['excludedIds'],
+                        limit: params['limit'],
+                      ),
+        ),
+        'refresh': _is.MethodConnector(
+          name: 'refresh',
+          params: {
+            'incidentId': _is.ParameterDescription(
+              name: 'incidentId',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'alertIds': _is.ParameterDescription(
+              name: 'alertIds',
+              type: _is.getType<List<String>>(),
+              nullable: false,
+            ),
+            'includeRelated': _is.ParameterDescription(
+              name: 'includeRelated',
+              type: _is.getType<bool>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['incidentConsole']
+                          as _idk0w6dc.IncidentConsoleEndpoint)
+                      .refresh(
+                        session,
+                        params['incidentId'],
+                        params['alertIds'],
+                        includeRelated: params['includeRelated'],
                       ),
         ),
       },

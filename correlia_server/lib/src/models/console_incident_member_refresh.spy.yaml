@@ -1,0 +1,4 @@
+class: ConsoleIncidentMemberRefresh
+fields:
+  rows: List<ConsoleIncidentMember>
+  related: List<ConsoleIncidentRelation>?

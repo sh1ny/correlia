@@ -2,11 +2,81 @@ import 'dart:async';
 
 import 'package:correlia_client/correlia_client.dart';
 import 'package:correlia_flutter/src/alert_feed_controller.dart';
+import 'package:correlia_flutter/src/console_connection.dart';
+import 'package:correlia_flutter/src/console_foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'console_fakes.dart';
 
 void main() {
+  test('ui26_show_held_back_delay_only_for_quiet_alerts_reads', () async {
+    final api = FakeConsoleApi();
+    final timers = FakeTimers();
+    var now = testNow;
+    final controller = AlertFeedController(
+      api: api,
+      clock: () => now,
+      timerFactory: timers.create,
+    );
+    addTearDown(api.close);
+    addTearDown(controller.dispose);
+    await controller.start();
+    FeedPage quiet(String cursor) =>
+        page([], cursor: cursor).copyWith(heldBack: true);
+    for (var i = 0; i <= 3; i++) {
+      now = testNow.add(Duration(seconds: i * 10));
+      api.pages.add(quiet('v1.2.${i + 1}'));
+      await controller.pull();
+    }
+    expect(controller.heldDelay, true);
+    api.pages.add(page([alertView(1)]).copyWith(heldBack: true));
+    await controller.pull();
+    expect(controller.heldDelay, false);
+  });
+
+  test('ui26 a stalled Alerts read reports the last successful read', () async {
+    final api = FakeConsoleApi();
+    final timers = FakeTimers();
+    var now = testNow;
+    final controller = AlertFeedController(
+      api: api,
+      clock: () => now,
+      timerFactory: timers.create,
+    );
+    addTearDown(api.close);
+    addTearDown(controller.dispose);
+    await controller.start();
+    api.pages.add(page([]).copyWith(heldBack: true));
+    await controller.pull();
+
+    final pending = api.pending = Completer<FeedPage>();
+    final reading = controller.pull();
+    now = now.add(const Duration(seconds: 30));
+    expect(controller.heldDelay, isFalse);
+    timers.timers
+        .singleWhere(
+          (t) => t.isActive && t.duration == const Duration(seconds: 30),
+        )
+        .fire();
+    expect(
+      (controller.phase, controller.lastRead),
+      (ConsolePhase.delayed, testNow),
+    );
+    expect(
+      consoleConnectionText(
+        controller.phase,
+        controller.lastRead,
+        controller.retryDelay,
+        held: controller.heldDelay,
+      ),
+      'This list may be out of date. Last update ${consoleClock(testNow)}.',
+    );
+    pending.complete(page([alertView(1)]));
+    await reading;
+    expect((controller.phase, controller.lastRead), (ConsolePhase.live, now));
+    expect(controller.heldDelay, isFalse);
+  });
+
   late FakeConsoleApi api;
   late FakeTimers timers;
   late AlertFeedController controller;
@@ -202,7 +272,7 @@ void main() {
       cursor: 'v1.1.0',
     );
     await controller.start();
-    api.failure = StateError('offline');
+    api.failure = const ServerpodClientNetworkException('offline');
     await controller.pull();
     expect(controller.disconnected, isTrue);
     expect(controller.alerts.single.id, 1);
@@ -222,6 +292,50 @@ void main() {
     expect(controller.alerts, isEmpty);
     expect(api.cursors.last, 'v1.1.0');
   });
+  test(
+    'ui25 Alerts claims a reconnect only after a wake-up or reply',
+    () async {
+      api.initial = AlertSnapshot(
+        alerts: [alertView(1)],
+        omittedCount: 0,
+        cursor: 'v1.1.0',
+      );
+      await controller.start();
+      final phases = <ConsolePhase>[];
+      controller.addListener(() => phases.add(controller.phase));
+      api.streams.single.addError(StateError('socket closed'));
+      await flush();
+
+      final failed = api.pending = Completer<FeedPage>();
+      timers.timers.last.fire();
+      expect(controller.phase, ConsolePhase.reconnecting);
+      failed.completeError(const ServerpodClientNetworkException('offline'));
+      await flush();
+      expect(phases, [
+        ConsolePhase.offline,
+        ConsolePhase.reconnecting,
+        ConsolePhase.offline,
+      ]);
+
+      final recovered = api.pending = Completer<FeedPage>();
+      timers.timers.last.fire();
+      expect(controller.phase, ConsolePhase.reconnecting);
+      api.streams.last.add(FeedWakeUp());
+      await flush();
+      expect(controller.phase, ConsolePhase.catchingUp);
+      expect(controller.alerts.single.id, 1);
+      api.pending = null;
+      api.pages.add(page([alertView(2)], cursor: 'v1.3.0'));
+      recovered.complete(
+        page([alertView(1, version: 2, status: 'resolved')], cursor: 'v1.2.0'),
+      );
+      await flush();
+      expect(controller.phase, ConsolePhase.live);
+      expect(controller.alerts.single.id, 2);
+      expect(api.cursors.last, 'v1.2.0');
+    },
+  );
+
   test(
     'stream loss retries the stream and pulls from the retained cursor',
     () async {

@@ -9,6 +9,11 @@ deadLetter:
   - status:
 icinga2Stream:
   - status:
+incidentConsole:
+  - snapshot:
+  - feed:
+  - members:
+  - refresh:
 incidentOperator:
   - acknowledge:
   - unacknowledge:

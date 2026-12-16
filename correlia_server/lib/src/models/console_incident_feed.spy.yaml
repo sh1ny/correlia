@@ -1,0 +1,7 @@
+class: ConsoleIncidentFeed
+fields:
+  window: ConsoleIncidentSnapshot
+  entries: List<ConsoleIncidentChange>
+  updates: List<ConsoleIncidentView>
+  more: bool
+  heldBack: bool

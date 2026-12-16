@@ -216,6 +216,9 @@ run in every role unless they are switched off:
     records idempotent replies under a composite actor and request key. It also distinguishes event and
     operator activity origins in the outbox and crossing work. Stop all writers, relays and maintenance
     before applying step 0025 (ADR 0042).
+  - Step 0026 stores exact reopen and member history for the console without a backfill.
+    Stop every Correlia process before the upgrade and restart only upgraded binaries.
+    The pending-work processor and operator receipt checks reject old writers (ADR 0043).
   - `incidents`, `incident_alerts`, `incident_hosts`, `incident_links`: schema step 0023 creates the
     incident tables, which keep one schema owner. `incidents` and `incident_alerts` need partial unique
     indexes with a `WHERE` clause (one open, admitting incident per group; one active membership per alert
@@ -321,6 +324,7 @@ Accepted ADRs only.
 | [0040](../docs/adr/0040-incident-batch-commit.md) | Atomic raw batches, ordered group buckets, exact rechecks, retry budgets and first-crossing work | 0017 lock mapping, retry limit, batch split and crossing outbox; 0039 lock mapping |
 | [0041](../docs/adr/0041-retryable-webhook-refusals.md) | `503` for shared inbox pressure and Alertmanager source-rate refusals | Inbox HTTP status in 0016 and 0035, and Alertmanager rate-refusal status in 0029 only |
 | [0042](../docs/adr/0042-incident-operator-actions.md) | Atomic manual incident actions, deadline, retry receipts, private notes and subscriber copies | One-incident operator limit in 0039 and 0040; fulfils the deadline handoff in 0039 |
+| [0043](../docs/adr/0043-incident-console-history.md) | Exact prospective console history, activity visibility and member page ordering | none (extends 0017, 0039, 0040 and 0042) |
 
 ### Superseded ADRs
 
