@@ -89,10 +89,13 @@ extension StorageFixtureWrites on Database {
   }
 
   /// Clears a fixture table, reclaiming any metered payload in the same commit.
-  Future<void> deleteFixtureRows(String table) => unsafeSimpleExecute(
-    '$_fixtureProcessor; '
-    'DELETE FROM "$table"; SELECT correlia_storage_settle(\'reclaim\')',
-  );
+  Future<void> deleteFixtureRows(String table) => transaction((tx) async {
+    await processFixtureRow('DELETE FROM "$table"', transaction: tx);
+    await unsafeSimpleExecute(
+      "SELECT correlia_storage_settle('reclaim')",
+      transaction: tx,
+    );
+  });
 
   Future<T> _seedStorage<T>(
     Transaction? transaction,
