@@ -31,7 +31,7 @@ and group name check wrapping and truncation in the chosen font.
 | Partial and frozen | `1440-frozen`, `1440-partial-window`: webhook traffic resolved the remaining members of the expansion, then crossed 520 other groups. The expansion froze. After those 520 resolved, the status showed 500 of 534 with all 13 open incidents included. |
 | Connection and error | `1440-offline`: the list stayed in place during browser offline mode and caught up on reconnect. `1440-server-error`: an exclusive lock in the proof fixture triggered the read deadline without simulating a disconnection. Releasing the lock restored the live list. |
 
-The 190 captures are in the worker's gitignored
+The 192 captures are in the worker's gitignored
 `.dart_tool/incident-console-evidence/verified/`. `png-dimensions.tsv`
 records the decoded pixel width, height and SHA-256 for each capture.
 The `INC61-breakpoint-*` series uses the final build and replaces the
@@ -118,3 +118,7 @@ first visible member 78 px below the pinned row and gave incident 82
 browser focus without moving the viewport. The expansion stayed open.
 The browser's accessible names included the incident source ending, the
 member's full source ID and the expanded state.
+
+`refusal-focus-from-*` shows a fresh web build with the console open
+against Serverpod. When Serverpod refused the next read, the browser
+moved focus to the access heading from both a tab and an incident row.

@@ -46,3 +46,10 @@ incident rows and their headers. The two-line layout now runs from
 The expansion is unchanged. Its facts still switch at 1,240 px, and
 its member table already shows all columns above 1,000 px.
 The existing 80 px source-label rule still applies.
+
+## Pre-ship review rounds
+
+After round four, the owner approved continuing the Claude review for this
+change: “Yes, until nothing is left.” Ormy relayed the decision on 2026-12-16.
+The exception applies to this change only. It waives no findings and does
+not authorize merging.
