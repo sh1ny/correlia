@@ -93,6 +93,12 @@ void main() {
         }
       }
 
+      // Only this fixture writes this database. Once the feed reports no
+      // held-back activity, the following snapshot starts past the setup rows.
+      Future<void> waitForSetupActivity() async {
+        await readable('v1.0.0');
+      }
+
       Iterable<String> ids(ConsoleIncidentSnapshot s) =>
           s.rows.map((r) => r.id);
 
@@ -227,6 +233,7 @@ void main() {
           h.publish([incidentRule('r', count: 1)]);
           await h.fire('first', t: 1);
           final id = (await h.incidentIds()).single;
+          await waitForSetupActivity();
           final blocked = builder.build();
           addTearDown(blocked.close);
           final started = Completer<void>();
@@ -346,6 +353,7 @@ void main() {
         await h.fire('left', t: 1, labels: {'grp': 'left'});
         await h.fire('right', t: 2, labels: {'grp': 'right'});
         final [left, right] = await h.incidentIds();
+        await waitForSetupActivity();
         final initial = await snapshot();
         final backdated = h.now.subtract(const Duration(minutes: 5));
         expect(
@@ -374,10 +382,10 @@ void main() {
         );
         final page = await readable(initial.cursor);
         expect(page.entries.map((e) => e.kind), ['linked', 'linked']);
-        expect(page.entries.map((e) => e.relatedIncidentId), [
-          '$right',
-          '$left',
-        ]);
+        expect(
+          page.entries.map((e) => (e.incidentId, e.relatedIncidentId)),
+          unorderedEquals([('$left', '$right'), ('$right', '$left')]),
+        );
         expect(page.window.rows.map((r) => r.lastChange), [
           backdated,
           backdated,
