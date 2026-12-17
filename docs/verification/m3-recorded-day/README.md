@@ -2,7 +2,7 @@
 
 This folder holds the check of Milestone 3 against a whole day of alerts: the recording, the incidents it should produce, the scripts that replay and compare it, and the results.
 
-**Result of the trial on 2026-12-17.** Correlia stored the 29 incidents that `expected.json` describes, 17 in the console list and 12 below their rule's threshold. The comparison found 0 differences. The trial ran the day in 72 minutes with rule windows 20 times shorter. The replay at the real speed, 24 hours with the normal windows, has not run.
+**Result of the trial on 2026-12-17.** Correlia stored the 29 incidents that `expected.json` describes, 17 in the console list and 12 below their rule's threshold. The comparison found 0 differences. The trial ran the day in 72 minutes with rule windows 20 times shorter. The trial is the final recording. The replay at the real speed, 24 hours with the normal windows, was not run. That was the owner's choice after seeing the trial's result.
 
 The owner's checklist is [owner-checklist.md](owner-checklist.md).
 
@@ -18,7 +18,7 @@ The owner's checklist is [owner-checklist.md](owner-checklist.md).
 | `send.py`, `check_times.py` | The replay, and a check that it changes only time fields |
 | `compare.py` | Lists every difference between the database and `expected.json` |
 | `measure.py` | Samples CPU and memory |
-| `full-day` | Starts the 24-hour replay in a fresh install |
+| `full-day` | Starts a 24-hour replay in a fresh install. Not used. Tested except for the sending |
 | `results/` | The trial's comparison, sending log, resource use and a console screenshot |
 
 The scripts need Python 3.12 with PyYAML. `expected.json` has not changed since its first commit. After that commit, `rules.yaml` changed once, before any replay, because Correlia refused two fields and an anchored pattern. The rules kept their meaning.
@@ -41,11 +41,18 @@ No other byte changes. `check_times.py` confirmed this for all 192 requests with
 | Run | Stretch | Length | Reopen window |
 |---|---|---|---|
 | Trial | 1 (only an offset) | 72 minutes | 90 seconds |
-| Full day | 20 | 24 hours | 1800 seconds |
+| Full day, not run | 20 | 24 hours | 1800 seconds |
 
 Correlia decides about reopening and about age limits by the time it receives an alert, not by the times inside it. A fast replay with normal windows would reopen incidents that a real day keeps apart. `configure.py --divide 20` therefore divides the windows in `rules.yaml` by 20 and changes nothing else in the rules.
 
-**What the speed can hide.** The trial cannot show problems that need real hours: the normal 30-minute window, work that runs once a day, the change to a new database partition at midnight UTC, or slow memory growth. One second of the trial is 20 seconds of the day, so small delays weigh more than they would in real life. Alerts also arrive closer together than on a real day. The sender waits for each answer before the next request, so requests that overlapped in the lab arrive one after another.
+### What the trial cannot show
+
+- The normal 30-minute reopen window. The trial used 90 seconds.
+- Work that runs once a day, and the change to a new database partition at midnight UTC.
+- Whether memory use levels off. The `correlia` container used about 50 MiB when idle before the trial and 83 MiB after it, and 72 minutes is too short to tell whether it keeps growing.
+- Delays at their real weight. One second of the trial is 20 seconds of the day.
+- Alerts at their real distance. They arrive closer together than on a real day.
+- Requests that overlap. The sender waits for each answer before the next request, so requests that overlapped in the lab arrive one after another.
 
 ## Trial result
 
@@ -82,13 +89,15 @@ The console is at `http://127.0.0.1:18082/incidents`. The seven-day limit applie
 
 Compare again with `python3 compare.py <run folder>`. The run folder is the one given to `send.py start`, and the trial's is `~/correlia-m3-day-trial`.
 
-### The 24-hour replay
+### The 24-hour replay, not run
+
+`full-day` is kept for a later run. Its install part was tested. Its sending part was not.
 
 ```sh
 ./full-day <bundle folder> ["2026-12-18 00:00"]
 ```
 
-This deletes the trial's data and moves its folder aside, makes a fresh install with the normal windows, and starts the sender. A test of everything except the sender took 39 seconds. Without a time, the day begins at once. If it begins at midnight, the console shows the day's own times.
+This deletes the trial's data and moves its folder aside, makes a fresh install with the normal windows, and starts the sender. The tested install part took 39 seconds. Without a time, the day begins at once. If it begins at midnight, the console shows the day's own times.
 
 The sender runs in its own session, so closing the terminal does not stop it. `python3 send.py status ~/correlia-m3-day-replay` shows its progress.
 

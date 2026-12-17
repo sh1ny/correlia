@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Starts the replay at the real speed of the day, 24 hours, in a fresh install with the normal windows.
 #   ./full-day <bundle folder> ["2026-12-18 00:00"]
+# Tested except for the sending: no 24-hour replay has run.
 # REPLACES the install in ~/correlia-m3-day: its volumes are deleted and its folder is moved aside.
 # Without a time, the day begins now. Beginning at midnight makes the console show the day's own times.
 set -euo pipefail
