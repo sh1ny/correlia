@@ -1,7 +1,7 @@
 # Milestones to 1.0: detailed feature plan
 
 `openspec/roadmap.md` is the Specwright roadmap: short, and only the current milestone is split into
-changes. The current milestone is M4, and the owner has not agreed its split yet. This document is the long
+changes. The current milestone is M4. The owner agreed its split, and the split of M4b, on 2026-12-18. This document is the long
 form behind it. It lists every feature planned for each milestone up to a stable 1.0, so nothing discussed is
 lost. When a milestone becomes Now, `specwright-roadmap close`/`next`
 splits its features into changes. The split may move features between milestones, and this file is updated
@@ -23,6 +23,11 @@ commands) or **[user]** (the owner checks).
 4. M3 gets a read-only incident list in the console, so the M3 replay check is done in the UI (D34).
 
 The owner accepted the follow-up decisions D32-D36 on 2026-11-23 (`open-decisions.md`).
+
+**Owner's M4 split, 2026-12-18.** M4 keeps sign-in, teams, the incident list and page, and the grouping
+rules with the reopen-window comparison. The other console features move to a new milestone, M4b, which
+comes right after M4 and before M5. M5 keeps its number. The incident "reopen" action leaves the plan,
+because a closed incident stays closed.
 
 ---
 
@@ -193,43 +198,93 @@ show.
 
 ## M4: Console v1 and access control
 
-**Outcome:** A usable, secure web console for operators and engineers.
+**Outcome:** People sign in and work incidents in a secure console. Operators find, take over, note, link,
+merge, split and close incidents. Operators draft grouping rules and compare reopen windows; admins
+activate them. A person reads and acts only on incidents of their teams.
 
 **Features:**
 - **Auth:**
-  - Serverpod email OTP sign-in;
-  - sessions;
-  - roles viewer/operator/admin;
-  - team-scoped permissions;
-  - API keys with scopes;
+  - Serverpod email OTP sign-in for invited addresses, with its own mail setting (mail channels come in
+    M6);
+  - the first admin through a one-time token from the server log or a command;
+  - sessions that expire and end at sign-out; people see and end their own, and admins can end all
+    sessions of a person;
+  - roles viewer/operator/admin, checked on every RPC and stream;
+  - teams, through one access check (below);
   - an audit of every action with the actor (SEC-4).
+- **Team scope** (owner, 2026-12-18): to start with, a team sees and acts only on its own incidents and
+  alerts. Every read and action asks one access check that takes the caller, the action and the resource.
+  In M4 it grants access through team membership. A later change may let a team reach other teams'
+  incidents and alerts by adding grants to that check alone. The rules of the check:
+  - an incident belongs to the team named by the grouping rule version that opened it, and keeps that
+    team for life; an incident without a team is open to everyone, and a person in no team reaches only
+    those;
+  - admins reach every team;
+  - a merge needs access to both incidents and keeps the target's team; a split keeps the source's team;
+  - a link to an incident the person cannot reach shows only that a link exists; making a link needs
+    access to both incidents;
+  - an alert is reachable through any incident it belongs or belonged to; an alert in no incident
+    follows its `team` label from enrichment, and is open to everyone without one;
+  - the counts of groups below their threshold cover only rules the person reaches;
+  - everyone reads every rule; operators draft only rules of their teams or without a team;
+  - a refused read answers as if the incident did not exist (SEC-7);
+  - teams limit people only: outputs get every incident, and the opt-in machine credential files reach
+    every team until M4b replaces them with API keys;
+  - scale: hundreds or thousands of teams and a person in several. The check is a condition on indexed
+    team IDs inside the database query; live updates and the change feed are scoped without one
+    subscription per team; team pickers search by name and never list all teams.
 - **Incident views** (extending M3's read-only incident list):
-  - a dense, live incident list (filters, saved views, grouping, sorting, keyboard navigation);
-  - incident detail (timeline from the activity ledger, member alerts, current vs peak severity, links,
-    raw payload viewer, related incidents);
-  - actions (ack, unack, transfer ownership, close, reopen, merge, split, note).
-- **Alert views:** all alerts, by source, by fingerprint history.
+  - a new frame with left navigation in three groups (Watch, Set up, Run);
+  - a live incident list with filters, saved views, grouping, sorting and keyboard navigation; ended
+    incidents below the open ones; sources by name;
+  - incident detail: severity now and peak, why the alerts are together, alerts as bars on one time axis,
+    the history from the activity ledger, related incidents, notes for operators and admins, deliveries;
+  - actions: acknowledge, take over, note, link, merge, split, close. Nobody hands an incident to someone
+    else. There is no reopen: a new alert after a close opens a new linked incident.
 - **Change feed:** a monotonic record version per entity and stream invalidation (UI-1); optimistic
   concurrency on actions (UI-2).
-- **Rule editors:**
-  - enrichment and correlation rules with versioning, diff, rollback and a draft → simulate → activate
-    flow;
-  - provisioned rules shown read-only (RUL-5).
-- **Source setup:** a wizard per source type (credentials, URL, copy-paste config snippet for the sender,
-  test event).
-- **Plugins page:** status, health, version, restarts, stats; configure secrets.
-- **System page:** pipeline lag, outbox depth, dead letters with replay, retention status.
-- **REST `/api/v1/`:** incidents, alerts, actions, rule import/export; OpenAPI document.
+- **Grouping rules:** drafts on the server, draft → simulate → activate with only admins activating,
+  diff, versions and restore; provisioned rules shown read-only (RUL-5); a new install starts with one
+  grouping rule (three alerts on the same host).
+- **Reopen-window comparison:** one rule's incidents of the last 14 days replayed with other reopen
+  windows, changing nothing.
 - **UX:**
   - responsive layout;
   - light and dark themes;
   - English only, with localization scaffolding (D19);
   - accessibility basics (focus order, contrast, screen reader labels).
-- **Scenarios:** ID-5, COR-8, UI-1, UI-2, UI-4, RUL-5, SEC-4, SEC-6.
+- **Scenarios:** ID-5, COR-8, UI-1, UI-2, RUL-5, SEC-4, SEC-6, SEC-7.
+
+**Exit criteria:** in [the roadmap](../../openspec/roadmap.md). Every listener stays unreachable from other
+machines through M4 and M4b; access from other machines comes with encryption in M10 (owner,
+2026-12-18).
+
+---
+
+## M4b: Console v1, setup and operations
+
+**Outcome:** The rest of the console: API keys, alert pages, the system, sources and plugins pages,
+enrichment rules, source setup and the REST API.
+
+**Features:**
+- **API keys:** scopes and teams, checked by the same access check; they replace the machine credential
+  files. People, invitations, roles, teams, keys, the audit log and your own sessions as screens.
+- **Alert views:** all alerts, the reason an alert is in no incident, the history of one fingerprint, the
+  raw payload with `raw:read`.
+- **System page:** pipeline lag, outbox depth with a 24-hour growth chart, dead letters with replay by
+  admins, retention status (read-only).
+- **Plugins and sources pages:** status, health, version, restarts, last problem; replacing a plugin
+  secret.
+- **Enrichment rule editor:** versioning, diff, rollback, a test on one stored alert.
+- **Source setup:** a wizard per source type (credentials, URL, copy-paste config snippet for the sender,
+  test event); the field mapping of a generic webhook, changed by admins.
+- **REST `/api/v1/`:** incidents, alerts, actions, rule import/export; OpenAPI document.
+- **Scenarios:** UI-4.
 
 **Exit criteria:**
 - [agent] Widget and integration tests for the main flows; scenarios pass.
-- [user] The owner runs a simulated outage end to end in the console.
+- [user] The owner adds a source with the wizard, maps a generic webhook sample and changes an enrichment
+  rule, against real senders that a worker runs in Docker.
 
 ---
 
