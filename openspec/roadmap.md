@@ -105,6 +105,10 @@ every request, and a person reads and acts only on incidents of their teams.
 
 ## Next: M4b - Console v1, setup and operations
 
+The rest of the console: API keys, alert pages, the system, sources and plugins pages, enrichment rules,
+source setup and the REST API. API keys replace the machine credential files, the last way to read
+incidents without the team check.
+
 **Split agreed:** 2026-12-18
 
 **Changes** (in order; each about one PR):

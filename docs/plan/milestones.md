@@ -1,8 +1,9 @@
 # Milestones to 1.0: detailed feature plan
 
-`openspec/roadmap.md` is the Specwright roadmap: short, and only the current milestone is split into
-changes. The current milestone is M4. The owner agreed its split, and the split of M4b, on 2026-12-18. This document is the long
-form behind it. It lists every feature planned for each milestone up to a stable 1.0, so nothing discussed is
+`openspec/roadmap.md` is the Specwright roadmap: short, and it splits into changes only the current
+milestone and a Next milestone whose split the owner agreed. The current milestone is M4, and Next is
+M4b. The owner agreed the splits of both on 2026-12-18. This document is the long form behind it.
+It lists every feature planned for each milestone up to a stable 1.0, so nothing discussed is
 lost. When a milestone becomes Now, `specwright-roadmap close`/`next`
 splits its features into changes. The split may move features between milestones, and this file is updated
 when it does.
