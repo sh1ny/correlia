@@ -179,25 +179,21 @@ tar -tf "$2" >/dev/null
 Future<ProcessResult> _restore(
   EvaluationInstall install,
   String image,
-  String pg,
-  String nats,
 ) => install.execute('bash', [
   '-ec',
   r'''
-tar -tf "$1" >/dev/null
-tar -tf "$2" >/dev/null
+sha256sum --check volumes.sha256
+tar -tf postgres-before.tar >/dev/null
+tar -tf nats-before.tar >/dev/null
 docker volume rm "${COMPOSE_PROJECT_NAME}_postgres-data" "${COMPOSE_PROJECT_NAME}_nats-data"
 docker compose create --no-build --pull never postgres nats
 for kind in postgres nats; do
-  if [[ $kind == postgres ]]; then archive=$1; else archive=$2; fi
   docker run --rm -i --name "${COMPOSE_PROJECT_NAME}-$kind-restore" --pull never --network none --user 0:0 --entrypoint tar \
     --mount "type=volume,source=${COMPOSE_PROJECT_NAME}_${kind}-data,target=/state" \
-    "$3" --numeric-owner --same-owner -xpf - -C /state < "$archive"
+    "$1" --numeric-owner --same-owner -xpf - -C /state < "$kind-before.tar"
 done
 ''',
   'restore',
-  pg,
-  nats,
   image,
 ]);
 
@@ -256,6 +252,12 @@ void main() {
     await install.checked(['stop', 'nats', 'postgres']);
     await _archive(install, 'postgres-data', 'postgres-before.tar', old);
     await _archive(install, 'nats-data', 'nats-before.tar', old);
+    final manifest = await install.execute('sha256sum', [
+      'postgres-before.tar',
+      'nats-before.tar',
+    ]);
+    expect(manifest.exitCode, 0, reason: '${manifest.stderr}');
+    await install.file('volumes.sha256').writeAsString('${manifest.stdout}');
     final files = install.privateFiles();
     await install.checked(['down']);
     await install.copyBundle(_currentBundle);
@@ -399,23 +401,37 @@ void main() {
     }
 
     await checkVolumes(mark: true);
-    await install.file('corrupt.tar').writeAsString('not a tar archive');
-    for (final (postgres, jetstream) in [
-      ('missing.tar', 'nats-before.tar'),
-      ('corrupt.tar', 'nats-before.tar'),
-      ('postgres-before.tar', 'missing.tar'),
-      ('postgres-before.tar', 'corrupt.tar'),
-    ]) {
-      final refusal = await _restore(install, old, postgres, jetstream);
-      expect(refusal.exitCode, isNot(0), reason: '$postgres, $jetstream');
-      await checkVolumes(mark: false);
+    const changed = 'unexpected-archive-member';
+    await install.file(changed).writeAsString('unexpected archive contents');
+    Future<void> flipArchiveData(String name) async {
+      final appended = await install.execute('tar', ['-rf', name, changed]);
+      expect(appended.exitCode, 0, reason: '${appended.stderr}');
+      final listing = await install.execute('tar', ['-tf', name, changed]);
+      expect(listing.exitCode, 0, reason: '${listing.stderr}');
     }
-    final restored = await _restore(
-      install,
-      old,
-      'postgres-before.tar',
-      'nats-before.tar',
-    );
+
+    for (final name in ['postgres-before.tar', 'nats-before.tar']) {
+      final archive = install.file(name);
+      final saved = await archive.rename('${archive.path}.saved');
+      try {
+        Future<void> checkRefusal() async {
+          final refusal = await _restore(install, old);
+          expect(refusal.exitCode, isNot(0), reason: name);
+          expect('${refusal.stdout}', contains('$name: FAILED'));
+          await checkVolumes(mark: false);
+        }
+
+        await checkRefusal();
+        await archive.writeAsString('not a tar archive');
+        await checkRefusal();
+        await saved.copy(archive.path);
+        await flipArchiveData(name);
+        await checkRefusal();
+      } finally {
+        await saved.rename(archive.path);
+      }
+    }
+    final restored = await _restore(install, old);
     expect(restored.exitCode, 0, reason: '${restored.stderr}');
     await install.checked(['up', '--wait']);
     expect(
@@ -473,6 +489,78 @@ void main() {
       200,
     );
   }, timeout: const Timeout(Duration(minutes: 14)));
+  test('failed_migration_keeps_legacy_data_and_relays_closed', () async {
+    final install = await EvaluationInstall.create();
+    await install.copyBundle(_oldBundle('same-plugin'));
+    await install.start();
+    const name = 'BeforeFailed0026';
+    await _fixture(install, name);
+    final incident = await _incidence(install, name);
+    await _waitForOutput(install, name);
+    final output = await _message(install, name);
+    final active = await install.sql(
+      'SELECT "snapshotId" FROM ingest_active_config',
+    );
+    final credentials = install.privateFiles();
+
+    await install.checked(['stop', 'host-relay', 'inside-relay', 'correlia']);
+    await install.sql(
+      'CREATE INDEX activity_incident_console_visible_idx ON activity(id)',
+    );
+    await install.checked(['down']);
+    await install.copyBundle(_currentBundle);
+    final failed = await install.compose(['up', '--wait']);
+    expect(failed.exitCode, isNot(0));
+    final logs = await install.checked(['logs', 'correlia']);
+    expect(logs, contains('upgrade check passed'));
+    expect(logs, contains('Schema step 26 failed:'));
+    expect(logs.contains('activity_incident_console_visible_idx'), isFalse);
+    for (final file in [
+      'postgres.password',
+      'alertmanager.bearer',
+      'storage.key',
+    ]) {
+      expect(
+        logs.contains(install.file('.private/$file').readAsStringSync().trim()),
+        isFalse,
+        reason: 'startup leaked $file',
+      );
+    }
+    expect(
+      await install.checked(['ps', '-q', 'host-relay', 'inside-relay']),
+      isEmpty,
+    );
+    expect(
+      await install.sql('SELECT max(version) FROM correlia_schema_versions'),
+      '25',
+    );
+    expect(
+      await install.sql(
+        "SELECT to_regprocedure('correlia_console_visible(text)') IS NULL",
+      ),
+      't',
+    );
+    expect(
+      await install.sql('SELECT "snapshotId" FROM ingest_active_config'),
+      active,
+    );
+    expect(await _incidence(install, name), incident);
+    expect(await _message(install, name), output);
+
+    await install.sql('DROP INDEX activity_incident_console_visible_idx');
+    await install.checked(['up', '--wait']);
+    expect(
+      await install.sql('SELECT max(version) FROM correlia_schema_versions'),
+      '26',
+    );
+    expect(await _incidence(install, name), incident);
+    expect(await _message(install, name), output);
+    final after = install.privateFiles();
+    for (final entry in credentials.entries) {
+      expect(after[entry.key] == entry.value, isTrue, reason: entry.key);
+    }
+  }, timeout: _guard);
+
   test('old_plugin_replay_then_new_plugin_publishes', () async {
     final install = await EvaluationInstall.create();
     final candidate = _image(install);

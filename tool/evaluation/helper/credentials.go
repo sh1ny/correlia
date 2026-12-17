@@ -86,6 +86,14 @@ func inputUID(root string) (uint32, error) {
 	return info.Sys().(*syscall.Stat_t).Uid, nil
 }
 
+func setupOwner(root string) (uint32, error) {
+	uid, err := inputUID(root)
+	if err == nil && uid != uint32(os.Geteuid()) {
+		return 0, errors.New("setup must run as the owner of the install folder; do not run it with sudo in another user's folder")
+	}
+	return uid, err
+}
+
 func boundedRead(path string, limit int64) ([]byte, error) {
 	file, err := os.Open(path)
 	if err != nil {
@@ -207,6 +215,10 @@ func validImport(imported map[string]any) bool {
 }
 
 func setupQueueOps(root string) error {
+	uid, err := setupOwner(root)
+	if err != nil {
+		return err
+	}
 	if err := validateCredentials(root); err != nil {
 		return err
 	}
@@ -222,10 +234,6 @@ func setupQueueOps(root string) error {
 	_, digestErr := os.Lstat(filepath.Join(dir, queueDigest))
 	_, headerErr := os.Lstat(filepath.Join(dir, queueHeader))
 	if !errors.Is(digestErr, os.ErrNotExist) || !errors.Is(headerErr, os.ErrNotExist) {
-		uid, err := inputUID(root)
-		if err != nil {
-			return err
-		}
 		digest, digestRead := readPrivate(dir, queueDigest, uid, 128)
 		header, headerRead := readPrivate(dir, queueHeader, uid, int64(len(queueBearer)+44))
 		token, hasBearer := strings.CutPrefix(strings.TrimSuffix(string(header), "\n"), queueBearer)
@@ -264,6 +272,9 @@ func setupQueueOps(root string) error {
 }
 
 func writeInstall(root string, config []byte, dataExists bool) error {
+	if _, err := setupOwner(root); err != nil {
+		return err
+	}
 	lock, err := os.Open(root)
 	if err != nil {
 		return errors.New("installation folder is not available")

@@ -43,6 +43,60 @@ void main() {
     }
   }, timeout: const Timeout(Duration(minutes: 8)));
 
+  test('setup_by_a_different_uid_never_writes_private_files', () async {
+    final install = await EvaluationInstall.create();
+    final uid = await install.execute('id', ['-u']);
+    expect(uid.exitCode, 0);
+    final otherUser = '${uid.stdout}'.trim() == '65534' ? '65533' : '65534';
+    expect((await install.execute('chmod', ['0777', '.'])).exitCode, 0);
+    final image = install.file('image-reference').readAsStringSync().trim();
+    final args = [
+      'run',
+      '--rm',
+      '--name',
+      '${install.project}-wrong-owner',
+      '--network',
+      'none',
+      '--pull',
+      'never',
+      '--user',
+      '$otherUser:$otherUser',
+      '--mount',
+      'type=bind,source=${install.directory.path},target=/install',
+    ];
+    final private = Directory('${install.directory.path}/.private');
+    try {
+      final result = await install.execute('docker', [
+        ...args,
+        '--entrypoint',
+        '/opt/correlia/evaluation',
+        image,
+        'setup',
+        '/install',
+        'new-install',
+      ]);
+      expect(result.exitCode, isNot(0));
+      expect(
+        '${result.stderr}',
+        contains('setup must run as the owner of the install folder'),
+      );
+      expect(install.file('ingest.yaml').existsSync(), isFalse);
+      expect(private.existsSync(), isFalse);
+    } finally {
+      if (private.existsSync()) {
+        final cleanup = await install.execute('docker', [
+          ...args,
+          '--entrypoint',
+          '/bin/rm',
+          image,
+          '-rf',
+          '/install/.private',
+        ]);
+        expect(cleanup.exitCode, 0, reason: '${cleanup.stderr}');
+      }
+    }
+  }, timeout: const Timeout(Duration(minutes: 4)));
+
   test('missing_invalid_sample_or_mismatched_files_stop_before_init', () async {
     final install = await EvaluationInstall.create();
     final generated = await install.setup();
