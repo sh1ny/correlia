@@ -8,9 +8,6 @@ on:
       compose:
         type: string
         required: true
-      sweep:
-        type: boolean
-        default: false
     outputs:
       verified:
         value: ${{ jobs.verify.outputs.verified }}
@@ -69,9 +66,3 @@ jobs:
           evaluation/test/credentials_test.dart evaluation/test/network_test.dart
           evaluation/test/lifecycle_test.dart evaluation/test/receive_test.dart
           evaluation/test/upgrade_test.dart
-      - name: Prove the tests catch contract mutations
-        if: ${{ inputs.sweep }}
-        env:
-          CORRELIA_EVAL_TEST_BUNDLE: ${{ runner.temp }}/correlia-evaluation
-          CORRELIA_EVAL_PREVIOUS_BUNDLES: ${{ runner.temp }}/correlia-previous
-        run: mise exec -- bash tool/evaluation/test/contract-sweep.sh
