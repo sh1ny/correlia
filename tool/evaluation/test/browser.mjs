@@ -91,29 +91,23 @@ try {
         break;
       }
       if (!activated) {
-        const { result, exceptionDetails } = await send('Runtime.evaluate', {
-          expression: `(() => {
-            function find(root) {
-              const button = root.querySelector('flt-semantics-placeholder');
-              if (button) return button;
-              for (const element of root.querySelectorAll('*')) {
-                const child = element.shadowRoot && find(element.shadowRoot);
-                if (child) return child;
-              }
-            }
-            const bounds = find(document)?.getBoundingClientRect();
-            if (bounds?.width && bounds.height) return {
-              x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2
-            };
-            return null;
-          })()`,
-          returnByValue: true,
-        });
-        if (exceptionDetails) throw Error('Could not locate the accessibility control');
-        if (result.value) {
-          const point = { ...result.value, button: 'left', clickCount: 1 };
-          await send('Input.dispatchMouseEvent', { ...point, type: 'mousePressed' });
-          await send('Input.dispatchMouseEvent', { ...point, type: 'mouseReleased' });
+        const { root } = await send('DOM.getDocument', { depth: -1, pierce: true });
+        function placeholder(node) {
+          if (node.localName === 'flt-semantics-placeholder') return node;
+          for (const child of [...(node.children || []), ...(node.shadowRoots || [])]) {
+            const found = placeholder(child);
+            if (found) return found;
+          }
+        }
+        const target = placeholder(root);
+        if (target) {
+          // Flutter puts its opt-in button offscreen for assistive technology.
+          const { object } = await send('DOM.resolveNode', { backendNodeId: target.backendNodeId });
+          const { exceptionDetails } = await send('Runtime.callFunctionOn', {
+            objectId: object.objectId,
+            functionDeclaration: 'function activate() { this.click(); }',
+          });
+          if (exceptionDetails) throw Error('The Flutter accessibility control could not be activated');
           activated = true;
         }
       }
