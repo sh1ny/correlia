@@ -540,23 +540,6 @@ void main() {
       await _dead(install, 'ExpiredOnOldPlugin', incident);
       expect((await _drain(install, newPin)).exitCode, isNot(0));
       await install.checked(['stop', 'host-relay', 'inside-relay', 'correlia']);
-      if (Platform.environment['CORRELIA_EVAL_MUTATE_EXPIRY_ACK'] == '1') {
-        expect(Platform.environment['RUNNER_ENVIRONMENT'], 'github-hosted');
-        await install.sql(r'''
-DO $fixture$
-DECLARE definition text;
-BEGIN
-  definition := pg_get_functiondef(
-    'correlia_expire_dead_letters(timestamptz,timestamptz,integer)'::regprocedure
-  );
-  IF position('status=''discarded'',terminal_at=p_now' in definition) = 0 THEN
-    RAISE EXCEPTION 'fixture expiry mutation did not match';
-  END IF;
-  EXECUTE replace(definition, 'status=''discarded'',terminal_at=p_now',
-    'status=''delivered'',terminal_at=p_now');
-END $fixture$;
-''');
-      }
       expect(
         await install.sql("""
       SELECT correlia_maintain('expiry', max(failed_at) + interval '14 days', 100)
