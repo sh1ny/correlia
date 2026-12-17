@@ -77,6 +77,6 @@
 
 ## Workflow follow-up
 
-- The owner must approve this plan and authorize the build before apply. Code, archive and pull request work are outside planning. The owner judges the recorded-day replay at M3 close.
+- The owner approved this plan and authorized the build on 2026-12-17, including backup and restore. The owner judges the recorded-day replay at M3 close.
 - Use the pinned Specwright workflow with `--route claude` for design and pre-ship review. Each round covers listener reach, credentials, data safety at startup, shutdown and upgrade, the documented instructions and their specs. Keep D32's M10 work out of scope. Use the four-round pre-ship cap and route any required owner decision through Ormy.
 - After build approval, follow the branch's check and PR review requirements, report the PR link to Ormy when opened, and archive on that branch after code review and CI. The owner merges through Ormy; the agent does not merge.

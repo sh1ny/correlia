@@ -27,6 +27,10 @@ M3 needs a way to run Correlia outside a development checkout. This change cover
 
 The build adds Linux image and bundle tasks and a Compose verification job. Packaging uses the existing HTTP webhook, Serverpod API, Flutter console, SQL migrations and Go plugin. It adds no product API, console feature or database format. The existing native development and test paths keep their settings and embedded PostgreSQL.
 
+## Build approval
+
+On 2026-12-17, the owner approved the reviewed plan, including backup and restore, and authorized implementation, review, branch pushes and opening the pull request: "Yes, build it." Merge still requires a separate owner decision through Ormy.
+
 ## Decision Making
 
 DECISION_MAKING: important
