@@ -1,4 +1,5 @@
-name: correlia-eval
+x-evaluation-project: &evaluation-project correlia-eval
+name: *evaluation-project
 
 x-app-image: &app-image
   image: '@CORRELIA_IMAGE@'
@@ -24,6 +25,9 @@ services:
     <<: [*app-image, *service]
     network_mode: none
     entrypoint: [/opt/correlia/evaluation, preflight, /install]
+    environment:
+      CORRELIA_EVAL_EXPECTED_PROJECT: *evaluation-project
+      CORRELIA_EVAL_PROJECT: '${COMPOSE_PROJECT_NAME}'
     volumes: [*install]
 
   postgres:

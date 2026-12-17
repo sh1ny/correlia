@@ -53,7 +53,9 @@ jobs:
           compression-level: 0
           retention-days: 7
       - name: Build pre-0026 test fixtures
-        run: mise exec -- bash tool/evaluation/test/build-previous.sh "$RUNNER_TEMP/correlia-previous"
+        run: >-
+          mise exec -- bash tool/evaluation/test/build-previous.sh
+          "$RUNNER_TEMP/correlia-previous" "$RUNNER_TEMP/correlia-evaluation"
       - name: Upload the isolated upgrade fixtures
         id: verified
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

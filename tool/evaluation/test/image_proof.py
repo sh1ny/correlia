@@ -24,8 +24,9 @@ def require_absent(stream, canaries, location):
 
 
 def main():
-    canaries = [uuid.uuid4().hex.encode() for _ in range(3)]
-    files = ('correlia_server/config/passwords.yaml', '.private/secret', 'build/evaluation/old')
+    files = ('correlia_server/config/passwords.yaml', '.private/secret', 'build/evaluation/old',
+             'tool/evaluation/bundle/.private/local-test')
+    canaries = [uuid.uuid4().hex.encode() for _ in files]
     real_docker = shutil.which('docker')
     assert real_docker, 'Docker must be available to the image proof'
     with tempfile.TemporaryDirectory(prefix='correlia-m3c6-image-') as name:
@@ -66,15 +67,19 @@ exec "$CORRELIA_TEST_DOCKER" "$@"
         require_absent(io.BytesIO(result.stdout + result.stderr), canaries, 'build output')
         if result.returncode:
             raise SystemExit(result.stderr.decode(errors='replace'))
-        assert context.is_dir(), 'did not observe the staged Docker context'
-        for path in context.rglob('*'):
-            if path.is_file():
-                with path.open('rb') as stream:
-                    require_absent(stream, canaries, 'staged context')
         bundle = scratch / 'bundle'
         archive = bundle / 'correlia-image.tar'
         image = (bundle / 'image-reference').read_text().strip()
         try:
+            assert context.is_dir(), 'did not observe the staged Docker context'
+            for path in context.rglob('*'):
+                if path.is_file():
+                    with path.open('rb') as stream:
+                        require_absent(stream, canaries, 'staged context')
+            for path in bundle.rglob('*'):
+                if path.is_file() and path.suffix != '.md' and path != archive:
+                    with path.open('rb') as stream:
+                        require_absent(stream, canaries, 'standalone bundle')
             with tarfile.open(archive, 'r:') as saved:
                 manifest = json.load(saved.extractfile('manifest.json'))
                 assert len(manifest) == 1 and manifest[0]['RepoTags'] == [image], manifest

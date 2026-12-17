@@ -74,6 +74,9 @@ func command(args []string) error {
 	case len(args) == 1 && args[0] == "healthy-sockets":
 		return healthy(true)
 	case len(args) == 2 && args[0] == "preflight":
+		if err := matchProject(os.Getenv("CORRELIA_EVAL_EXPECTED_PROJECT"), os.Getenv("CORRELIA_EVAL_PROJECT")); err != nil {
+			return err
+		}
 		return preflight(args[1])
 	case len(args) == 3 && args[0] == "stage":
 		if err := preflight(args[1]); err != nil {
@@ -87,11 +90,15 @@ func command(args []string) error {
 
 func volumeNames(input io.Reader) error {
 	var config struct {
-		Name    string
-		Volumes map[string]struct{ Name string }
+		Name     string
+		Services map[string]struct{ Environment map[string]string }
+		Volumes  map[string]struct{ Name string }
 	}
 	if err := json.NewDecoder(input).Decode(&config); err != nil || config.Name == "" {
 		return errors.New("could not read the evaluation Compose project")
+	}
+	if err := matchProject(config.Services["preflight"].Environment["CORRELIA_EVAL_EXPECTED_PROJECT"], config.Name); err != nil {
+		return err
 	}
 	for _, volume := range []string{"postgres-data", "nats-data"} {
 		name := config.Name + "_" + volume
@@ -99,6 +106,13 @@ func volumeNames(input io.Reader) error {
 			return fmt.Errorf("Compose volume %s does not match the project", volume)
 		}
 		fmt.Println(name)
+	}
+	return nil
+}
+
+func matchProject(expected, actual string) error {
+	if expected == "" || expected != actual {
+		return errors.New("use the bundle project without COMPOSE_PROJECT_NAME or -p overrides")
 	}
 	return nil
 }

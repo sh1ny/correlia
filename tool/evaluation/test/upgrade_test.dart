@@ -64,20 +64,24 @@ Future<void> _releaseOutput(EvaluationInstall install) async {
   await install.broker(['--max-message-size', '-1']);
 }
 
-Future<List<int>> _dead(EvaluationInstall install, String name) =>
-    install.observe(() async {
-      final result = await install.sql("""
+Future<List<int>> _dead(
+  EvaluationInstall install,
+  String name,
+  String incident,
+) => install.observe(() async {
+  final result = await install.sql("""
         SELECT l.occurrence_id FROM pipeline_dead_letter l JOIN outbox o
           ON (l.work_at,l.work_id)=(o.created_at,o.delivery_id)
-        WHERE l.kind='delivery' AND convert_from(o.payload, 'UTF8') LIKE '%$name%'
+        WHERE l.kind='delivery' AND (convert_from(o.payload, 'UTF8') LIKE '%$name%'
+          OR convert_from(o.payload, 'UTF8')::jsonb->'data'->>'incident_id' = '$incident')
         ORDER BY l.occurrence_id;
       """);
-      final ids = result.isEmpty
-          ? <int>[]
-          : result.split('\n').map(int.parse).toList();
-      // The fixture routes one event and one first-crossing incident.
-      return ids.length == 2 ? ids : null;
-    });
+  final ids = result.isEmpty
+      ? <int>[]
+      : result.split('\n').map(int.parse).toList();
+  // The fixture routes one event and one first-crossing incident.
+  return ids.length == 2 ? ids : null;
+});
 
 Future<void> _waitForOutput(EvaluationInstall install, String name) async {
   await _incidence(install, name);
@@ -399,7 +403,8 @@ void main() {
     ]);
     await _holdOutput(install);
     await _fixture(install, 'ReplayOnOldPlugin');
-    final occurrences = await _dead(install, 'ReplayOnOldPlugin');
+    final incident = await _incidence(install, 'ReplayOnOldPlugin');
+    final occurrences = await _dead(install, 'ReplayOnOldPlugin', incident);
     final blocked = await _drain(install, newPin);
     expect(blocked.exitCode, isNot(0));
     expect('${blocked.stderr}', contains('replayable output'));
@@ -513,7 +518,7 @@ void main() {
       await _holdOutput(install);
       await _fixture(install, 'ExpiredOnOldPlugin');
       final incident = await _incidence(install, 'ExpiredOnOldPlugin');
-      await _dead(install, 'ExpiredOnOldPlugin');
+      await _dead(install, 'ExpiredOnOldPlugin', incident);
       expect((await _drain(install, newPin)).exitCode, isNot(0));
       await install.checked(['stop', 'host-relay', 'inside-relay', 'correlia']);
       if (Platform.environment['CORRELIA_EVAL_MUTATE_EXPIRY_ACK'] == '1') {

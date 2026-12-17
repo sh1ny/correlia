@@ -17,7 +17,7 @@ docker compose up --wait
 
 Open `http://127.0.0.1:18082/incidents`. If the first Windows request fails, check that the Linux stack is ready and retry: WSL may not have registered the IPv4 port yet. Do not forward the ports to another machine.
 
-Keep `.private/` and `ingest.yaml` in this folder. Setup will not rotate the credentials or recreate missing credentials for an existing data volume. Recover the matching private files and configuration from backup if they are missing.
+Use the bundle's `correlia-eval` project. Leave `COMPOSE_PROJECT_NAME` unset and do not pass `-p` to Compose. Keep `.private/` and `ingest.yaml` in this folder. Setup will not rotate credentials or recreate missing credentials for an existing data volume. Recover the matching private files and configuration from backup if they are missing.
 
 Stop the stack and inspect its exit status:
 

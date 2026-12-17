@@ -28,12 +28,15 @@ Future<void> _revise(
 void main() {
   test('fixed_project_selects_the_same_volumes_outside_the_checkout', () async {
     final install = await EvaluationInstall.create();
+    await install.copyShippedLayout('compose.published.yaml');
     final config = await Process.run(
       'docker',
       [
         'compose',
         '--env-file',
         '/dev/null',
+        '-f',
+        'compose.published.yaml',
         'config',
         '--format',
         'json',
@@ -55,6 +58,37 @@ void main() {
       containsPair('name', 'correlia-eval_nats-data'),
     );
   });
+
+  test(
+    'unexpected_project_override_cannot_create_new_credentials_or_start',
+    () async {
+      final install = await EvaluationInstall.create();
+      final refused = await Process.run(
+        './setup',
+        [],
+        workingDirectory: install.directory.path,
+        environment: {'COMPOSE_PROJECT_NAME': '${install.project}-wrong'},
+      );
+      expect(refused.exitCode, isNot(0));
+      expect('${refused.stderr}', contains('use the bundle project'));
+      expect(install.file('.private/storage.key').existsSync(), isFalse);
+
+      expect((await install.setup()).exitCode, 0);
+      final override = ['-p', '${install.project}-wrong'];
+      addTearDown(() => install.checked([...override, 'down', '-v']));
+      final start = await install.compose([...override, 'up', '--wait']);
+      expect(start.exitCode, isNot(0));
+      expect(
+        await install.checked([...override, 'logs', 'preflight']),
+        contains('use the bundle project'),
+      );
+      expect(
+        await install.checked([...override, 'ps', '-q', 'postgres']),
+        isEmpty,
+      );
+    },
+    timeout: _hangGuard,
+  );
 
   test(
     'clean_folder_starts_loaded_image_and_reads_initialized_schema',

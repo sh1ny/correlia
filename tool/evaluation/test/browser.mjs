@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import readline from 'node:readline';
+import { setTimeout as delay } from 'node:timers/promises';
 
 const [profile, expected] = process.argv.slice(2);
 const chrome = spawn(process.env.CHROME_EXECUTABLE || 'google-chrome', [
@@ -26,6 +27,7 @@ try {
     }
   }
   if (!debuggerUrl) throw Error('Chrome failed to start its debugger');
+  chrome.stderr.resume();
   const pages = await (await fetch(`http://${debuggerUrl.host}/json/list`)).json();
   const page = pages.find(({ type }) => type === 'page');
   if (!page) throw Error('Chrome debugger returned no page');
@@ -69,37 +71,53 @@ try {
     if (method === 'Network.responseReceived' && params.response.url === 'http://127.0.0.1:18080/incidentConsole/snapshot' && params.response.status === 200) {
       snapshots.add(params.requestId);
     }
-    if (method === 'Network.loadingFinished' && snapshots.delete(params.requestId)) snapshot.resolve();
+    if (method === 'Network.loadingFinished' && snapshots.delete(params.requestId)) snapshot.resolve(params.requestId);
     if (method === 'Page.loadEventFired') loading.resolve();
   });
   await send('Network.enable');
   await send('Page.enable');
   await send('Accessibility.enable');
   await send('Page.navigate', { url: 'http://127.0.0.1:18082/incidents' });
-  await connected;
+  const [snapshotRequest] = await connected;
   if (expected) {
-    // Use Flutter's real semantics control and wait for its accessibility tree.
-    const control = await send('Runtime.evaluate', {
-      expression: `new Promise(resolve => {
-        function find(root) {
-          const button = root.querySelector('flt-semantics-placeholder');
-          return button || [...root.querySelectorAll('*')].map(e => e.shadowRoot && find(e.shadowRoot)).find(Boolean);
-        }
-        function enable() {
-          const button = find(document);
-          if (button) button.click();
-          if (button || document.querySelector('flt-glass-pane')?.shadowRoot?.querySelector('flt-semantics-host')) resolve();
-          else requestAnimationFrame(enable);
-        }
-        enable();
-      })`,
-      awaitPromise: true,
-    });
-    if (control.exceptionDetails) throw Error('Flutter semantics activation failed');
+    const { body, base64Encoded } = await send('Network.getResponseBody', { requestId: snapshotRequest });
+    const data = base64Encoded ? Buffer.from(body, 'base64').toString() : body;
+    if (!data.includes(expected)) throw Error('Chrome received a snapshot without the fixture incident');
+    let activated = false;
     for (;;) {
       const { nodes } = await send('Accessibility.getFullAXTree');
-      if (nodes.some(node => !node.ignored && node.name?.value.includes(expected))) break;
-      await send('Runtime.evaluate', { expression: 'new Promise(requestAnimationFrame)', awaitPromise: true });
+      if (nodes.some(node => !node.ignored && [node.name, node.description].some(label => label?.value?.includes(expected)))) {
+        console.log('Chrome rendered the fixture incident');
+        break;
+      }
+      if (!activated) {
+        const { result, exceptionDetails } = await send('Runtime.evaluate', {
+          expression: `(() => {
+            function find(root) {
+              const button = root.querySelector('flt-semantics-placeholder');
+              if (button) return button;
+              for (const element of root.querySelectorAll('*')) {
+                const child = element.shadowRoot && find(element.shadowRoot);
+                if (child) return child;
+              }
+            }
+            const bounds = find(document)?.getBoundingClientRect();
+            if (bounds?.width && bounds.height) return {
+              x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2
+            };
+            return null;
+          })()`,
+          returnByValue: true,
+        });
+        if (exceptionDetails) throw Error('Could not locate the accessibility control');
+        if (result.value) {
+          const point = { ...result.value, button: 'left', clickCount: 1 };
+          await send('Input.dispatchMouseEvent', { ...point, type: 'mousePressed' });
+          await send('Input.dispatchMouseEvent', { ...point, type: 'mouseReleased' });
+          activated = true;
+        }
+      }
+      await delay(100);
     }
   }
   console.log('Chrome completed the incident snapshot and upgraded the local wake-up WebSocket');

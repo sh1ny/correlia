@@ -85,7 +85,7 @@ red pinned-work evaluation/test/upgrade_test.dart '^unfinished_old_pin_or_incorr
 
 # Change the installed Compose project name, not the temporary CI namespace.
 copy_bundle install-identity
-sed -i -- 's/^name: correlia-eval$/name: correlia-unrelated/' "$scratch/install-identity/compose.yaml"
+sed -i -- 's/^\(x-evaluation-project: \&evaluation-project\) correlia-eval$/\1 correlia-unrelated/' "$scratch/install-identity/compose.yaml"
 red install-identity evaluation/test/lifecycle_test.dart '^fixed_project_selects_the_same_volumes_outside_the_checkout$' \
   'Expected: .correlia-eval' "$scratch/install-identity"
 
@@ -130,6 +130,12 @@ sed -i -- "/^cp -- tool\\/evaluation\\/Dockerfile/a\\cp correlia_server/config/p
   "$source_copy/tool/evaluation/build.sh"
 red staged-context evaluation/test/bundle_test.dart '^canaries_absent_from_context_image_history_args_and_logs$' \
   'private build input leaked to staged context' "$base" "$source_copy"
+cp "$scratch/build-original" "$source_copy/tool/evaluation/build.sh"
+
+sed -i -- '/^done$/a\[[ ! -d tool/evaluation/bundle/.private ]] || cp -a tool/evaluation/bundle/.private "$bundle/"' \
+  "$source_copy/tool/evaluation/build.sh"
+red standalone-bundle evaluation/test/bundle_test.dart '^canaries_absent_from_context_image_history_args_and_logs$' \
+  'private build input leaked to standalone bundle' "$base" "$source_copy"
 cp "$scratch/build-original" "$source_copy/tool/evaluation/build.sh"
 
 sed -i -- "/'correlia_server\\/migrations\\/\\*.json'/d" "$source_copy/tool/evaluation/build.sh"

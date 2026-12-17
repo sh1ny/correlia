@@ -73,11 +73,24 @@ final class EvaluationInstall {
     return install;
   }
 
+  /// Copies the unmodified Compose file for configuration-only checks.
+  Future<void> copyShippedLayout(String path) =>
+      File('$_bundlePath/compose.yaml').copy(file(path).path);
+
   /// Replaces shipped files, leaving the operator's files and project intact.
   Future<void> copyBundle(String bundle) async {
     for (final entity in Directory(bundle).listSync().whereType<File>()) {
       final name = entity.uri.pathSegments.last;
-      if (name != 'correlia-image.tar' && !name.endsWith('.md')) {
+      if (name == 'compose.yaml') {
+        final layout = (await entity.readAsString()).replaceFirst(
+          RegExp(
+            r'^x-evaluation-project: &evaluation-project [a-z0-9-]+$',
+            multiLine: true,
+          ),
+          'x-evaluation-project: &evaluation-project $project',
+        );
+        await file(name).writeAsString(layout);
+      } else if (name != 'correlia-image.tar' && !name.endsWith('.md')) {
         await entity.copy('${directory.path}/$name');
       }
     }
