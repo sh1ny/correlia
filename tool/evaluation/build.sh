@@ -44,6 +44,7 @@ if [[ -d $scratch/dart/bundle/lib ]]; then cp -a -- "$scratch/dart/bundle/lib" "
 CGO_ENABLED=0 go -C plugins build -mod=readonly -trimpath -o "$runtime/plugins/output-nats" ./output-nats
 CGO_ENABLED=0 go -C tool/evaluation/helper build -mod=readonly -trimpath -o "$runtime/evaluation" .
 chmod 0700 -- "$runtime/plugins" "$runtime/plugins/output-nats"
+sha256sum < "$runtime/plugins/output-nats" | cut -d ' ' -f 1 > "$runtime/evaluation-inputs/output-nats.sha256"
 
 cp -a -- tool/evaluation/bundle/. "$bundle/"
 sed -i -- "s|@CORRELIA_IMAGE@|$image|g" "$bundle/compose.yaml"

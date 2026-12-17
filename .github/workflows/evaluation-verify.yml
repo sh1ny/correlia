@@ -46,9 +46,9 @@ jobs:
           path: ${{ runner.temp }}/correlia-evaluation
       - name: Load the checked bundle without rebuilding
         run: docker load -i "$RUNNER_TEMP/correlia-evaluation/correlia-image.tar"
-      - name: Exercise local startup and credential preflight
+      - name: Exercise local startup, credential preflight and network isolation
         id: verified
         working-directory: tool
         env:
           CORRELIA_EVAL_TEST_BUNDLE: ${{ runner.temp }}/correlia-evaluation
-        run: mise exec -- dart test --concurrency=1 evaluation/test/credentials_test.dart
+        run: mise exec -- dart test --concurrency=1 evaluation/test/credentials_test.dart evaluation/test/network_test.dart

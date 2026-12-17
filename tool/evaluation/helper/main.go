@@ -46,10 +46,11 @@ func command(args []string) error {
 		if args[2] != "existing-data" && args[2] != "new-install" {
 			return errors.New("setup requires the installation data status")
 		}
-		digest, err := pluginDigest()
+		receipt, err := boundedRead("/opt/correlia/evaluation-inputs/output-nats.sha256", 65)
 		if err != nil {
-			return errors.New("could not read the bundled output-nats executable")
+			return err
 		}
+		digest := strings.TrimSpace(string(receipt))
 		template, err := boundedRead("/opt/correlia/evaluation-inputs/ingest.yaml", 128*1024)
 		if err != nil {
 			return err

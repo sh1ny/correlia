@@ -73,6 +73,76 @@ final class EvaluationInstall {
   /// Runs setup without exposing its contents in the arguments.
   Future<ProcessResult> setup() => execute('./setup', const []);
 
+  /// Sets up and starts a clean evaluation project.
+  Future<void> start() async {
+    final generated = await setup();
+    expect(generated.exitCode, 0, reason: '${generated.stderr}');
+    await checked(['up', '--wait']);
+  }
+
+  /// Runs read-only inspection SQL in the project-owned PostgreSQL container.
+  Future<String> sql(String statement) => checked([
+    'exec',
+    '-T',
+    'postgres',
+    'psql',
+    '-X',
+    '-v',
+    'ON_ERROR_STOP=1',
+    '-At',
+    '-U',
+    'postgres',
+    '-d',
+    'correlia',
+    '-c',
+    statement,
+  ]).then((output) => output.trim());
+
+  /// Sends one local HTTP request and reads its status and body.
+  Future<({int status, String body})> http(
+    int port,
+    String path, {
+    Object? payload,
+    String? host,
+    String? origin,
+    String? bearer,
+  }) async {
+    final client = HttpClient()..findProxy = (_) => 'DIRECT';
+    try {
+      final uri = Uri.http('127.0.0.1:$port', path);
+      final request = payload == null
+          ? await client.getUrl(uri)
+          : await client.postUrl(uri);
+      if (host != null) request.headers.host = host;
+      if (origin != null) request.headers.set('Origin', origin);
+      if (bearer != null) {
+        request.headers.set('Authorization', 'Bearer $bearer');
+      }
+      if (payload != null) {
+        request.headers.contentType = ContentType.json;
+        request.write(jsonEncode(payload));
+      }
+      final response = await request.close();
+      return (
+        status: response.statusCode,
+        body: await response.transform(utf8.decoder).join(),
+      );
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  /// Waits for a committed observation, bounded by the test's hang guard.
+  Future<T> observe<T>(Future<T?> Function() probe) async {
+    final guard = Stopwatch()..start();
+    while (guard.elapsed < const Duration(minutes: 2)) {
+      if (await probe() case final T value) return value;
+      // These probes read separate processes. Yield until their next observation.
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    throw StateError('The fixture did not produce the expected observation');
+  }
+
   /// Reads the stable names of the files created by setup.
   Map<String, String> privateFiles() => {
     for (final file in Directory(
