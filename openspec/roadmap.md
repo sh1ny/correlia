@@ -12,47 +12,23 @@ backlog is in `docs/plan/integrations.md`, the named acceptance scenarios in
 round 4, the owner decides whether to continue, ship or rework. The cap is `review.preship_max_rounds` in
 `openspec/specwright.yaml`.
 
-## Now: M3 - Correlation and incidents
-
-**Outcome:** Related alerts become incidents with a correct lifecycle, even under a storm on one
-correlation group. Operators can inspect those incidents in a read-only console.
-
-**Exit criteria:**
-- ID-1, COR-1 through COR-7, and COR-9 pass, including the 10,000-alert, 60-second run on one hot
-  group. (agent)
-- The minimal image and Compose file run Correlia against PostgreSQL. An Alertmanager webhook
-  appears as an incident in the console. On supported Docker versions, a separate network peer
-  cannot reach any enabled Correlia listener through host-published ports or at the container's own
-  addresses. (agent)
-- The owner replays a recorded day of traffic and checks that the incident list groups the right
-  alerts. (user)
-
-**Changes** (in order; each about one PR):
-1. `correlation-rules-and-group-keys`: rule selection and priority, structured group keys, topology-free
-   grouping helpers, per-rule thresholds (D4), an optional age cap on admitting new members, and a rule simulator.
-2. `incident-state-and-lifecycle`: open, resolved and closed states; acknowledgement separate from
-   status; manual close (D6), the cap transition and reopen-or-link policy; relational membership, one
-   incident admitting new members per group, the activity ledger, and current and peak severity.
-3. `incident-correlation-pipeline`: apply each event batch in one transaction, including membership,
-   incident state, and delivery intents for NATS and webhook outputs. Cover concurrent mutations,
-   serialization retries and hot groups.
-4. `incident-operator-api`: manual merge, split, link, ownership and notes. Prove these operations
-   preserve membership when they race with automatic correlation.
-5. `read-only-incident-console`: live list and member details (D34), for the owner's replay check.
-6. `minimal-container-packaging`: the evaluation image and Compose file (D32), moved forward from M10
-   so the owner can run Correlia outside a dev checkout. Keep every enabled Correlia listener out of
-   reach of other machines until M4 adds sign-in.
-
-## Next: M4 - Console v1 and access control
+## Now: M4 - Console v1 and access control
 
 Add invite-only email OTP, roles, teams and API keys. Extend M3's read-only list into live incident and
 alert views with operator actions. Add rule editors and the simulator UI, source setup wizards, plugin
 and system pages, and the REST API under `/api/v1/`.
 
+M4 has no agreed changes or exit criteria here yet. The owner agrees the split separately, and no M4 change
+starts before that. The planned features and draft exit criteria are in
+[the milestone plan](../docs/plan/milestones.md#m4-console-v1-and-access-control).
+
+## Next: M5 - Noise control
+
+Add silences, maintenance windows (including Icinga2 downtime sync), flapping detection, inhibition and
+noise-ratio insight.
+
 ## Later
 
-- M5 - Noise control: silences, maintenance windows (including Icinga2 downtime sync), flapping, inhibition
-  and noise-ratio insight.
 - M6 - Notifications and routing:
   - a routing tree and policies, templates, reminders and escalation;
   - email, Slack, Teams, Mattermost, Telegram, PagerDuty and webhook-out.
@@ -93,3 +69,12 @@ and system pages, and the REST API under `/api/v1/`.
   [Docker real-feeds run](https://github.com/sh1ny/correlia/pull/99) as meeting the live exit criterion
   on 2026-12-02. The run showed that Event Streams state sync recovered a missed Icinga transition
   that the webhook could not repair, and that Correlia kept the alert event when Thanos was down.
+- M3 - Correlation and incidents (2026-12-17): All six changes are archived. ID-1, COR-1 through COR-5,
+  COR-7, COR-9 and the image and Compose checks passed in CI. COR-6 passed in a local load run with 10,000
+  alerts in 59.8 seconds. The owner checked the incident list after a replay of a recorded day and answered
+  "Yes, the grouping is right". The day came from a simulated company, not from the owner's own monitoring,
+  and the replay ran 20 times faster with rule windows 20 times shorter. It therefore does not show the
+  normal 30-minute reopen window, once-a-day work, the midnight partition change or long-term memory use.
+  The [recorded-day report](../docs/verification/m3-recorded-day/README.md) holds the evidence and all limits.
+  Learned: Correlia decides reopening by the time it receives an alert, so a faster replay needs shorter
+  rule windows.

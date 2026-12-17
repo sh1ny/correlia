@@ -1,0 +1,5 @@
+#!/bin/sh
+# Icinga 2 check plugin: reports what the simulated machine or service answers.
+{ read -r status; read -r output; } < "/state/$1!$2" || { echo 'UNKNOWN - no answer'; exit 3; }
+echo "$output"
+exit "$status"

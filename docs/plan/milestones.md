@@ -1,8 +1,9 @@
 # Milestones to 1.0: detailed feature plan
 
 `openspec/roadmap.md` is the Specwright roadmap: short, and only the current milestone is split into
-changes. This document is the long form behind it. It lists every feature planned for each milestone up to a
-stable 1.0, so nothing discussed is lost. When a milestone becomes Now, `specwright-roadmap close`/`next`
+changes. The current milestone is M4, and the owner has not agreed its split yet. This document is the long
+form behind it. It lists every feature planned for each milestone up to a stable 1.0, so nothing discussed is
+lost. When a milestone becomes Now, `specwright-roadmap close`/`next`
 splits its features into changes. The split may move features between milestones, and this file is updated
 when it does.
 
@@ -182,6 +183,11 @@ proven fixed.
   ports nor at the container's own addresses, on the supported Docker versions.
 - [user] Replaying a recorded day of the owner's traffic gives incidents the owner agrees with, checked in
   the console's incident list.
+
+**Closed on 2026-12-17.** The owner agreed with the incidents from a recorded day. The day came from a
+simulated company, not from the owner's own traffic, and was replayed 20 times faster. The
+[recorded-day report](../verification/m3-recorded-day/README.md) has the results and what that replay cannot
+show.
 
 ---
 

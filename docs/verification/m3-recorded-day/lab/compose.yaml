@@ -1,0 +1,47 @@
+# The recording lab. Every service shares the recorder's network namespace, so no port reaches the host.
+name: correlia-m3day
+
+services:
+  recorder:
+    image: python:3.13-alpine@sha256:8451adc2cf05f2fb0c76ef80e3a9f9b6866b1d20137f6d39e9dc955c41cb7f56
+    command: [python, /lab/record.py, '${FROM:-00:00}', '${TO:-24:00}']
+    user: '${LAB_USER:?Set LAB_USER to uid:gid}'
+    environment: {PYTHONDONTWRITEBYTECODE: '1'}
+    volumes:
+      - .:/lab:ro
+      - ${LAB:?Set LAB}/out:/out
+      - ${LAB}/state:/state
+      - ${LAB}/private:/run/lab:ro
+    stop_signal: SIGKILL
+
+  prometheus:
+    image: prom/prometheus:v3.9.1@sha256:1f0f50f06acaceb0f5670d2c8a658a599affe7b0d8e78b898c1035653849a702
+    network_mode: service:recorder
+    command: [--config.file=/etc/prometheus/prometheus.yml, '--web.external-url=http://prometheus.example', --web.route-prefix=/]
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./alert-rules.yml:/etc/prometheus/alert-rules.yml:ro
+    tmpfs: ['/prometheus:mode=1777']
+
+  alertmanager:
+    image: prom/alertmanager:v0.35.0@sha256:e638797febd034838eca8b98cdbd46f951e9bf7f178777aa8669167406a9946c
+    user: '${LAB_USER}'
+    network_mode: service:recorder
+    command: [--config.file=/etc/alertmanager/alertmanager.yml, --storage.path=/alertmanager,
+      '--web.external-url=http://alertmanager.example', --web.route-prefix=/, --cluster.listen-address=]
+    volumes:
+      - ./alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - ${LAB}/private:/run/lab:ro
+    tmpfs: ['/alertmanager:mode=1777']
+
+  icinga:
+    image: icinga/icinga2:2.16.6@sha256:2748b8d8166435f3419de68b704d5eac7671e74d97f7dea6ffa1f04738c74902
+    network_mode: service:recorder
+    user: '0:0'
+    environment: {ICINGA_MASTER: '1', ICINGA_CN: lab}
+    entrypoint: [/bin/bash, /lab/start-icinga]
+    volumes:
+      - .:/lab/:ro
+      - ${LAB}/icinga2:/lab-release:ro
+      - ${LAB}/state:/state:ro
+      - ${LAB}/private:/run/lab:ro

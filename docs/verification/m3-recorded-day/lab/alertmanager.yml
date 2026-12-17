@@ -1,0 +1,16 @@
+# In day time: wait 30 seconds, then at most one update per group every 5 minutes, repeat after 4 hours.
+route:
+  receiver: correlia
+  group_by: [alertname, host, application, supplier]
+  group_wait: 1500ms
+  group_interval: 15s
+  repeat_interval: 12m
+receivers:
+  - name: correlia
+    webhook_configs:
+      - url: http://127.0.0.1:18082/hooks/alertmanager/a63282a7-6aa6-4d61-97c3-66ff84362db1
+        send_resolved: true
+        http_config:
+          authorization:
+            type: Bearer
+            credentials_file: /run/lab/alertmanager-token
