@@ -45,8 +45,8 @@
 
 ## 1. Decision record
 
-- [ ] 1.1 Write ADR 0044 and update the in-force index and evaluation subsection in `openspec/architecture.md` (C1, C4, C6). Verify that the isolated container exception does not alter ordinary development or existing test tiers. Carry local access, no egress, the fixed project, offline drain, normal replay or expiry and the stopped-volume backup rule.
-- [ ] 1.2 Verify A2: run the minimal socket and Compose fixture on an isolated fresh runner with Engine 29.10.2 and Compose 5.8.1 before implementing the relays. Repeat on the owner pair for comparison. Record the observed versions, dependency order, live loopback peer and separate-peer refusal. Do not change the owner's Docker daemon.
+- [x] 1.1 Write ADR 0044 and update the in-force index and evaluation subsection in `openspec/architecture.md` (C1, C4, C6). Verify that the isolated container exception does not alter ordinary development or existing test tiers. Carry local access, no egress, the fixed project, offline drain, normal replay or expiry and the stopped-volume backup rule.
+- [x] 1.2 Verify A2: run the minimal socket and Compose fixture on an isolated fresh runner with Engine 29.10.2 and Compose 5.8.1 before implementing the relays. Repeat on the owner pair for comparison. Record the observed versions, dependency order, live loopback peer and separate-peer refusal. Do not change the owner's Docker daemon. See [both run results](evidence/docker-pair-network-probe.md).
 
 ## 2. Image and clean-folder bundle
 

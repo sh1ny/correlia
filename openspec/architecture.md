@@ -89,6 +89,15 @@ run in every role unless they are switched off:
 - the generated RPC endpoints are served on the API port in the worker role too, beside the health
   endpoints.
 
+### Local evaluation containers
+
+The evaluation image runs the `all` role with PostgreSQL 16 and NATS JetStream in a shared private
+loopback namespace. Two fixed host IPv4 loopback ports forward through private Unix sockets. The
+console's access policy stays unchanged, Insights is off, and there is no outbound route. This is the
+evaluation-only exception to the embedded development and test services. One fixed Compose project
+keeps both data volumes. Stop all old processes, drain work pinned to a replaced plugin and take a
+stopped-volume backup before upgrade. See [ADR 0044](../docs/adr/0044-local-container-evaluation.md).
+
 ## State ownership
 
 | State | Sole writer | Lifetime | Invalidation / rebuild | Authoritative copy |
@@ -325,6 +334,7 @@ Accepted ADRs only.
 | [0041](../docs/adr/0041-retryable-webhook-refusals.md) | `503` for shared inbox pressure and Alertmanager source-rate refusals | Inbox HTTP status in 0016 and 0035, and Alertmanager rate-refusal status in 0029 only |
 | [0042](../docs/adr/0042-incident-operator-actions.md) | Atomic manual incident actions, deadline, retry receipts, private notes and subscriber copies | One-incident operator limit in 0039 and 0040; fulfils the deadline handoff in 0039 |
 | [0043](../docs/adr/0043-incident-console-history.md) | Exact prospective console history, activity visibility and member page ordering | none (extends 0017, 0039, 0040 and 0042) |
+| [0044](../docs/adr/0044-local-container-evaluation.md) | Local-only evaluation containers, stable volumes and offline upgrades with physical backup and restore | none (evaluation-only exception to 0014; extends 0035 and 0043) |
 
 ### Superseded ADRs
 
