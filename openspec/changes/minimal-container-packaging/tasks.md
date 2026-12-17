@@ -5,7 +5,7 @@
 | Requirement | Scenario | Test file or CI job | Test name | State |
 |---|---|---|---|---|
 | evaluation-packaging → Standalone evaluation bundle | PK1 Start the shipped bundle in an empty folder | `tool/evaluation/test/bundle_test.dart` | `clean_folder_starts_loaded_image` | red |
-| evaluation-packaging → Standalone evaluation bundle | PK2 Start without loading the local image | `tool/evaluation/test/bundle_test.dart` | `missing_local_image_cannot_pull_or_build` | red |
+| evaluation-packaging → Standalone evaluation bundle | PK2 Start without loading the local image | `tool/evaluation/test/bundle_test.dart` | `missing_local_image_cannot_pull_or_build` | green |
 | evaluation-packaging → Keep network access local | PK3 Console reads and streams work from the host | `tool/evaluation/test/receive_test.dart` | `chrome_reads_and_opens_local_stream` | red |
 | evaluation-packaging → Keep network access local | PK4 A separate peer cannot dial the stack | `tool/evaluation/test/network_test.dart` | `separate_peer_cannot_dial_any_listener` | red |
 | evaluation-packaging → Keep network access local | PK5 Native and container console policy stays strict | `tool/evaluation/test/network_test.dart`; `correlia_server/test/unit/console/console_access_policy_test.dart` | `forwarding_never_bypasses_console_guard`; existing native policy tests | red |
@@ -50,8 +50,8 @@
 
 ## 2. Image and clean-folder bundle
 
-- [ ] 2.1 Write failing PK2 and image-build checks for PK1/PK10. Assert that an absent local image never contacts a Correlia registry or starts a build. Build from a disposable checkout with secret canaries in ignored files, inspect the actual staging context, and unpack the saved image to inspect all layers, image config and history.
-- [ ] 2.2 Implement `mise run package:build`, the staged image and source-free bundle with C2. Pin dependency image references, use a unique local tag per image build so loading a candidate does not change the old tag, and ship load and setup instructions. Pass the clean-build, missing-image and image-side canary tests, including a real bundled plugin start later in PK6.
+- [x] 2.1 Write failing PK2 and image-build checks for PK1/PK10. Assert that an absent local image never contacts a Correlia registry or starts a build. Build from a disposable checkout with secret canaries in ignored files, inspect the actual staging context, and unpack the saved image to inspect all layers, image config and history.
+- [x] 2.2 Implement `mise run package:build`, the staged image and source-free bundle with C2. Pin dependency image references, use a unique local tag per image build so loading a candidate does not change the old tag, and ship load and setup instructions. Pass the clean-build, missing-image and image-side canary tests, including a real bundled plugin start later in PK6. [Build and image checks](https://github.com/sh1ny/correlia/actions/runs/50032435929)
 
 ## 3. Local stack and lifecycle
 
