@@ -43,6 +43,8 @@ Future<String> _digest(EvaluationInstall install, String image) async {
   final probe = await install.execute('docker', [
     'run',
     '--rm',
+    '--name',
+    '${install.project}-plugin-digest',
     '--network',
     'none',
     '--pull',
@@ -161,7 +163,7 @@ Future<void> _archive(
 set -o noclobber
 umask 077
 docker volume inspect "$1" > /dev/null
-docker run --rm --pull never --network none --user 0:0 --entrypoint tar \
+docker run --rm --name "${COMPOSE_PROJECT_NAME}-archive" --pull never --network none --user 0:0 --entrypoint tar \
   --mount "type=volume,source=$1,target=/state,readonly" "$3" \
   --numeric-owner -cpf - -C /state . > "$2"
 tar -tf "$2" >/dev/null
@@ -188,7 +190,7 @@ docker volume rm "${COMPOSE_PROJECT_NAME}_postgres-data" "${COMPOSE_PROJECT_NAME
 docker compose create --no-build --pull never postgres nats
 for kind in postgres nats; do
   if [[ $kind == postgres ]]; then archive=$1; else archive=$2; fi
-  docker run --rm -i --pull never --network none --user 0:0 --entrypoint tar \
+  docker run --rm -i --name "${COMPOSE_PROJECT_NAME}-$kind-restore" --pull never --network none --user 0:0 --entrypoint tar \
     --mount "type=volume,source=${COMPOSE_PROJECT_NAME}_${kind}-data,target=/state" \
     "$3" --numeric-owner --same-owner -xpf - -C /state < "$archive"
 done
@@ -368,36 +370,46 @@ void main() {
     );
     await _archive(install, 'nats-data', 'nats-upgraded.tar', candidate);
     await install.copyBundle(_oldBundle('same-plugin'));
-    final broken = await _restore(
-      install,
-      old,
-      'postgres-before.tar',
-      'missing-nats.tar',
-    );
-    expect(broken.exitCode, isNot(0));
-    final stillThere = await install.execute('docker', [
-      'volume',
-      'inspect',
-      '${install.project}_postgres-data',
-      '${install.project}_nats-data',
-    ]);
-    expect(stillThere.exitCode, 0, reason: '${stillThere.stderr}');
-    await install.file('corrupt-nats.tar').writeAsString('not a tar archive');
-    final corrupt = await _restore(
-      install,
-      old,
-      'postgres-before.tar',
-      'corrupt-nats.tar',
-    );
-    expect(corrupt.exitCode, isNot(0));
-    final unchanged = await install.execute('docker', [
-      'volume',
-      'inspect',
-      '${install.project}_postgres-data',
-      '${install.project}_nats-data',
-    ]);
-    expect(unchanged.exitCode, 0, reason: '${unchanged.stderr}');
-    expect(unchanged.stdout, stillThere.stdout);
+    Future<void> checkVolumes({required bool mark}) async {
+      for (final volume in ['postgres-data', 'nats-data']) {
+        final named = '${install.project}_$volume';
+        final result = await install.execute('docker', [
+          'run',
+          '--rm',
+          '--name',
+          '$named-restore-witness',
+          '--pull',
+          'never',
+          '--network',
+          'none',
+          '--user',
+          '0:0',
+          '--entrypoint',
+          '/bin/sh',
+          '--mount',
+          'type=volume,source=$named,target=/state${mark ? '' : ',readonly'}',
+          old,
+          '-ec',
+          mark
+              ? 'printf current-volume > /state/.restore-witness'
+              : 'test "\$(cat /state/.restore-witness)" = current-volume',
+        ]);
+        expect(result.exitCode, 0, reason: '$named: ${result.stderr}');
+      }
+    }
+
+    await checkVolumes(mark: true);
+    await install.file('corrupt.tar').writeAsString('not a tar archive');
+    for (final (postgres, jetstream) in [
+      ('missing.tar', 'nats-before.tar'),
+      ('corrupt.tar', 'nats-before.tar'),
+      ('postgres-before.tar', 'missing.tar'),
+      ('postgres-before.tar', 'corrupt.tar'),
+    ]) {
+      final refusal = await _restore(install, old, postgres, jetstream);
+      expect(refusal.exitCode, isNot(0), reason: '$postgres, $jetstream');
+      await checkVolumes(mark: false);
+    }
     final restored = await _restore(
       install,
       old,
@@ -629,6 +641,56 @@ void main() {
       expect(await _incidence(install, 'ExpiredOnOldPlugin'), incident);
       final clear = await _drain(install, newPin);
       expect(clear.exitCode, 0, reason: '${clear.stderr}');
+    },
+    timeout: _guard,
+  );
+
+  test(
+    'queued_and_delivering_plugin_intents_refuse_binary_replacement',
+    () async {
+      final install = await EvaluationInstall.create();
+      final candidate = await _digest(install, _image(install));
+      await install.copyBundle(_oldBundle('different-plugin'));
+      final old = await _digest(install, _image(install));
+      expect(candidate, isNot(old));
+      await install.start();
+      await _fixture(install, 'PinnedOutput');
+      await _waitForOutput(install, 'PinnedOutput');
+      await install.checked(['stop', 'host-relay', 'inside-relay', 'correlia']);
+      for (final state in ['queued', 'delivering']) {
+        final lease = state == 'queued'
+            ? 'NULL'
+            : "correlia_now() + interval '30 seconds'";
+        final claim = state == 'queued'
+            ? 'NULL'
+            : "'a7ef0896-4ff9-471d-a922-7ba386af1de2'";
+        // Use the real intents from the old plugin, but set their state offline
+        // so no running relay can change it before the candidate's check.
+        await install.sql("""
+        UPDATE outbox SET status='$state', terminal_at=NULL, next_attempt_at=NULL,
+          dead_reason=NULL, lease_until=$lease, claim_id=$claim
+        WHERE output_kind='plugin';
+      """);
+        final identities = await install.sql("""
+        SELECT delivery_id FROM outbox WHERE status='$state' ORDER BY delivery_id;
+      """);
+        expect(identities.split('\n'), hasLength(_initialOutputs.length));
+        final same = await _drain(install, old);
+        expect(same.exitCode, 0, reason: '${same.stderr}');
+        final replaced = await _drain(install, candidate);
+        expect(replaced.exitCode, isNot(0), reason: state);
+        expect('${replaced.stderr}', contains('replayable output'));
+        expect(
+          await install.sql("""
+        SELECT delivery_id FROM outbox WHERE status='$state' ORDER BY delivery_id;
+      """),
+          identities,
+        );
+      }
+      expect(
+        await install.sql('SELECT max(version) FROM correlia_schema_versions'),
+        '25',
+      );
     },
     timeout: _guard,
   );

@@ -37,3 +37,7 @@ No mutated file or image was used for the successful runtime checks. The tempora
 ## First review follow-up
 
 Three targeted tests passed on Engine 29.6.0 with Compose 5.1.4 after the first Claude review. The hold test waited for Docker to send SIGTERM to Correlia before releasing the delivery lock; after restart, JetStream held all three original message IDs. The pressure test read a stored incident and its member while the webhook returned `503` with `Retry-After`. The upgrade test reopened a real pre-0026 incident before migrating: afterwards the console returned its original member and reported that it had reopened, without supplying timestamps the old version did not record.
+
+## Second review follow-up
+
+Three targeted upgrade tests passed on Engine 29.6.0 with Compose 5.1.4. The gate refused a different plugin for both queued and delivering intents produced by the old stack. A gate that inspected only dead rows failed the queued assertion; the unmodified gate passed. Missing and corrupt copies of either backup left both volume witness files intact. The Go helper tests also verified that repeating `./setup queue-ops` preserves a valid pair, and that setup refuses incomplete or mismatched credentials. The real replay exercise passed with the updated helper.
