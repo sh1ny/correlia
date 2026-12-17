@@ -47,8 +47,12 @@ void main() {
     final install = await EvaluationInstall.create();
     final uid = await install.execute('id', ['-u']);
     expect(uid.exitCode, 0);
-    final otherUser = '${uid.stdout}'.trim() == '65534' ? '65533' : '65534';
-    expect((await install.execute('chmod', ['0777', '.'])).exitCode, 0);
+    // Normally run as root to exercise the sudo case, including write access
+    // to the private folder. On a root runner use a different unprivileged UID.
+    final otherUser = '${uid.stdout}'.trim() == '0' ? '65534' : '0';
+    if (otherUser != '0') {
+      expect((await install.execute('chmod', ['0777', '.'])).exitCode, 0);
+    }
     final image = install.file('image-reference').readAsStringSync().trim();
     final args = [
       'run',
@@ -64,17 +68,17 @@ void main() {
       '--mount',
       'type=bind,source=${install.directory.path},target=/install',
     ];
+    Future<ProcessResult> asWrongOwner(List<String> command) =>
+        install.execute('docker', [
+          ...args,
+          '--entrypoint',
+          '/opt/correlia/evaluation',
+          image,
+          ...command,
+        ]);
     final private = Directory('${install.directory.path}/.private');
     try {
-      final result = await install.execute('docker', [
-        ...args,
-        '--entrypoint',
-        '/opt/correlia/evaluation',
-        image,
-        'setup',
-        '/install',
-        'new-install',
-      ]);
+      final result = await asWrongOwner(['setup', '/install', 'new-install']);
       expect(result.exitCode, isNot(0));
       expect(
         '${result.stderr}',
@@ -94,6 +98,22 @@ void main() {
         ]);
         expect(cleanup.exitCode, 0, reason: '${cleanup.stderr}');
       }
+    }
+
+    final setup = await install.setup();
+    expect(setup.exitCode, 0, reason: '${setup.stderr}');
+    final queueSetup = await asWrongOwner(['queue-ops', '/install']);
+    expect(queueSetup.exitCode, isNot(0));
+    expect(
+      '${queueSetup.stderr}',
+      contains('setup must run as the owner of the install folder'),
+    );
+    for (final name in ['queue-auth.json', 'queue-authorization.header']) {
+      expect(
+        install.file('.private/$name').existsSync(),
+        isFalse,
+        reason: name,
+      );
     }
   }, timeout: const Timeout(Duration(minutes: 4)));
 
