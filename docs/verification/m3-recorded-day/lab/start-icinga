@@ -1,0 +1,10 @@
+#!/bin/bash
+# The sender accepts its token only from a private file owned by the Icinga 2 user.
+set -euo pipefail
+install -d -o 5665 -g 5665 -m 700 /data/lab
+install -o 5665 -g 5665 -m 600 /run/lab/icinga-token /data/lab/token
+printf 'const LabApiPassword = "%s"\n' "$(cat /run/lab/api-password)" > /data/lab/private.conf
+chown 5665:5665 /data/lab/private.conf
+chmod 600 /data/lab/private.conf
+exec setpriv --reuid 5665 --regid 5665 --clear-groups \
+  /usr/bin/dumb-init -c -- /usr/local/bin/entrypoint.sh icinga2 daemon -c /lab/icinga2.conf

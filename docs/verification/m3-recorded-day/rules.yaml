@@ -1,0 +1,49 @@
+# The rules an operator of this company would write. configure.py adds them to the install's ingest.yaml.
+
+# Both monitoring systems watch the same machines, so "dc-app-2" is one host to Correlia.
+namespaces: [m3-day]
+
+matcher:
+  language: matcher
+  version: 1
+  rules:
+    # The part of a host name before the first dash is the site, such as "dc" or "office".
+    - id: site-from-host-name
+      when: {field: identity_fields.host, op: exists}
+      actions:
+        - {type: extract, field: identity_fields.host, pattern: "^([a-z]+)-", group: 1, key: site}
+
+correlation:
+  language: matcher
+  version: 1
+  rules:
+    # Two or more alerts on the same host are one incident. A single alert on a host is not.
+    - id: host
+      when: {field: kind, op: equals, value: alert}
+      group_by: {kind: same_host}
+      threshold: {count: 2}
+      reopen_seconds: 1800
+
+    # Every alert about the same business application belongs to one incident, from the first alert on.
+    - id: application
+      when:
+        all:
+          - {field: kind, op: equals, value: alert}
+          - {field: labels.application, op: exists}
+      group_by: {kind: same_labels, keys: [application]}
+      threshold: {count: 1}
+      reopen_seconds: 1800
+
+    # Three or more unreachable hosts at one site are one site incident.
+    - id: site
+      when:
+        all:
+          - {field: kind, op: equals, value: alert}
+          - any:
+              - {field: labels.alertname, op: equals, value: HostUnreachable}
+              - all:
+                  - {field: observer.source_kind, op: equals, value: icinga2}
+                  - not: {field: identity_fields.service, op: exists}
+      group_by: {kind: same_labels, keys: [site]}
+      threshold: {count: 3, unit: distinct_hosts}
+      reopen_seconds: 1800

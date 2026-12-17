@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Records the day, or only part of it: ./run <new empty folder> [from] [to]
+set -euo pipefail
+cd -- "$(dirname -- "$0")"
+umask 077
+LAB=$(realpath -- "$1")
+export LAB FROM=${2:-00:00} TO=${3:-24:00} LAB_USER="$(id -u):$(id -g)"
+release=$(git rev-parse --show-toplevel)/build/icinga2-notify/release
+mkdir "$LAB"/{out,private,state,icinga2}
+chmod 755 "$LAB" "$LAB"/{state,icinga2}
+install -m 644 "$release"/icinga2/*.conf "$LAB/icinga2/"
+install -m 755 "$release"/linux-x64/correlia-icinga2-notify "$LAB/icinga2/"
+for name in icinga-token alertmanager-token api-password; do
+  head -c 32 /dev/urandom | basenc --base64url | tr -d '=\n' > "$LAB/private/$name"
+done
+trap 'docker compose logs --no-color icinga > "$LAB/icinga.log" 2>&1; docker compose down --volumes --timeout 10' EXIT
+docker compose up --detach
+docker compose logs --follow --no-log-prefix recorder
+[[ $(docker compose ps --all --format '{{.ExitCode}}' recorder) == 0 ]]
