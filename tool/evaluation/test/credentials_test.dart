@@ -130,6 +130,69 @@ void main() {
     );
   }, timeout: const Timeout(Duration(minutes: 4)));
 
+  test('runtime_canaries_stay_out_of_container_metadata_and_logs', () async {
+    final install = await EvaluationInstall.create();
+    expect((await install.setup()).exitCode, 0);
+    List<String> generatedCanaries(int offset) => [
+      for (var i = 0; i < 4; i++)
+        base64UrlEncode(
+          List.generate(32, (n) => offset + i * 32 + n),
+        ).replaceAll('=', ''),
+    ];
+    final [database, service, webhook, key] = generatedCanaries(1);
+    await install
+        .file('.private/passwords.yaml')
+        .writeAsString(
+          'development:\n  database: "$database"\n  serviceSecret: "$service"\n',
+        );
+    await install
+        .file('.private/postgres.password')
+        .writeAsString('$database\n');
+    await install
+        .file('.private/alertmanager.bearer')
+        .writeAsString('$webhook\n');
+    await install
+        .file('.private/secrets.json')
+        .writeAsString(
+          jsonEncode({'evaluation-alertmanager': webhook}),
+        );
+    await install.file('.private/storage.key').writeAsString('$key\n');
+    final tokens = [database, service, webhook, key];
+    void assertNoCanaries(String captured) {
+      expect(
+        tokens.any(captured.contains),
+        isFalse,
+        reason: 'A runtime credential leaked outside its input file',
+      );
+    }
+
+    Future<void> checkStart(bool success) async {
+      final result = await install.compose(['up', '--wait']);
+      assertNoCanaries('${result.stdout}\n${result.stderr}');
+      expect(
+        result.exitCode == 0,
+        success,
+        reason: 'Unexpected startup result',
+      );
+      assertNoCanaries(await install.checked(['logs', '--no-log-prefix']));
+      final ids = (await install.checked([
+        'ps',
+        '-a',
+        '-q',
+      ])).trim().split('\n');
+      final inspected = await install.execute('docker', ['inspect', ...ids]);
+      expect(inspected.exitCode, 0);
+      assertNoCanaries('${inspected.stdout}\n${inspected.stderr}');
+    }
+
+    await checkStart(true);
+    await install.checked(['down']);
+    await install
+        .file('.private/postgres.password')
+        .writeAsString('$webhook\n');
+    await checkStart(false);
+  }, timeout: const Timeout(Duration(minutes: 8)));
+
   for (final data in ['postgres-data', 'nats-data']) {
     test('existing_project_volume_blocks_new_credentials ($data)', () async {
       final install = await EvaluationInstall.create();

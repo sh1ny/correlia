@@ -46,9 +46,15 @@ jobs:
           path: ${{ runner.temp }}/correlia-evaluation
       - name: Load the checked bundle without rebuilding
         run: docker load -i "$RUNNER_TEMP/correlia-evaluation/correlia-image.tar"
-      - name: Exercise local startup, credential preflight and network isolation
+      - name: Allow Chrome to create its sandbox namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Verify the shipped bundle
         id: verified
         working-directory: tool
         env:
           CORRELIA_EVAL_TEST_BUNDLE: ${{ runner.temp }}/correlia-evaluation
-        run: mise exec -- dart test --concurrency=1 evaluation/test/credentials_test.dart evaluation/test/network_test.dart
+        run: >-
+          mise exec -- dart test --concurrency=1 --fail-fast
+          evaluation/test/credentials_test.dart evaluation/test/network_test.dart
+          evaluation/test/lifecycle_test.dart evaluation/test/receive_test.dart
+          evaluation/test/upgrade_test.dart

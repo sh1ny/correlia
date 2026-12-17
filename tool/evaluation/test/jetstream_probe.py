@@ -1,0 +1,42 @@
+"""Read the test-owned JetStream stream through its private loopback namespace."""
+
+import base64
+import json
+import socket
+import sys
+
+STREAM = 'CORRELIA_EVENTS'
+
+
+def main():
+    with socket.create_connection(('127.0.0.1', 4222), timeout=30) as conn, conn.makefile('rb') as lines:
+        assert lines.readline().startswith(b'INFO ')
+        conn.sendall(b'CONNECT {"verbose":false,"pedantic":false,"headers":false}\r\nSUB _INBOX.fixture 1\r\n')
+
+        def request(subject, data):
+            value = json.dumps(data).encode()
+            conn.sendall(f'PUB {subject} _INBOX.fixture {len(value)}\r\n'.encode() + value + b'\r\n')
+            while line := lines.readline():
+                if line == b'PING\r\n':
+                    conn.sendall(b'PONG\r\n')
+                elif line.startswith(b'MSG _INBOX.fixture 1 '):
+                    count = int(line.rsplit(maxsplit=1)[-1])
+                    result = json.loads(lines.read(count))
+                    assert lines.read(2) == b'\r\n'
+                    assert 'error' not in result, result.get('error')
+                    return result
+                elif line.startswith(b'-ERR'):
+                    raise RuntimeError('Test-owned broker rejected its fixture request')
+            raise RuntimeError('Test-owned broker closed its fixture connection')
+
+        state = request(f'$JS.API.STREAM.INFO.{STREAM}', {})['state']
+        for seq in range(state['first_seq'], state['last_seq'] + 1):
+            message = request(f'$JS.API.STREAM.MSG.GET.{STREAM}', {'seq': seq})['message']
+            if sys.argv[1].encode() in base64.b64decode(message['data']):
+                print(f'{message["seq"]} {message["subject"]}')
+                return
+        raise AssertionError('No retained message contained the fixture alert or incident')
+
+
+if __name__ == '__main__':
+    main()

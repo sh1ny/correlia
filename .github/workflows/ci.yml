@@ -172,9 +172,26 @@ jobs:
         run: mise exec -- dart test tool/demo/test/browser_enrichment_demo_test.dart --file-reporter "json:$RUNNER_TEMP/ci-tests.json"
       - *verify-test
 
+  evaluation-build:
+    uses: ./.github/workflows/evaluation-build.yml
+
+  evaluation-engine-29-6:
+    needs: evaluation-build
+    uses: ./.github/workflows/evaluation-verify.yml
+    with:
+      engine: '29.6.0'
+      compose: '5.1.4'
+
+  evaluation-engine-29-10:
+    needs: evaluation-build
+    uses: ./.github/workflows/evaluation-verify.yml
+    with:
+      engine: '29.10.2'
+      compose: '5.8.1'
+
   linux-verification:
     name: Linux verification
-    needs: [check, fast, db, e2e, plugin, icinga2-sender, chrome]
+    needs: [check, fast, db, e2e, plugin, icinga2-sender, chrome, evaluation-build, evaluation-engine-29-6, evaluation-engine-29-10]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -196,6 +213,12 @@ jobs:
           ICINGA2_SENDER_VERIFIED: ${{ needs.icinga2-sender.outputs.verified }}
           CHROME_RESULT: ${{ needs.chrome.result }}
           CHROME_VERIFIED: ${{ needs.chrome.outputs.verified }}
+          EVALUATION_BUILD_RESULT: ${{ needs.evaluation-build.result }}
+          EVALUATION_BUILD_VERIFIED: ${{ needs.evaluation-build.outputs.verified }}
+          EVALUATION_ENGINE_29_6_RESULT: ${{ needs.evaluation-engine-29-6.result }}
+          EVALUATION_ENGINE_29_6_VERIFIED: ${{ needs.evaluation-engine-29-6.outputs.verified }}
+          EVALUATION_ENGINE_29_10_RESULT: ${{ needs.evaluation-engine-29-10.result }}
+          EVALUATION_ENGINE_29_10_VERIFIED: ${{ needs.evaluation-engine-29-10.outputs.verified }}
         run: |
           failed=0
           require_job() {
@@ -211,4 +234,7 @@ jobs:
           require_job plugin "$PLUGIN_RESULT" "$PLUGIN_VERIFIED"
           require_job icinga2-sender "$ICINGA2_SENDER_RESULT" "$ICINGA2_SENDER_VERIFIED"
           require_job chrome "$CHROME_RESULT" "$CHROME_VERIFIED"
+          require_job evaluation-build "$EVALUATION_BUILD_RESULT" "$EVALUATION_BUILD_VERIFIED"
+          require_job evaluation-engine-29-6 "$EVALUATION_ENGINE_29_6_RESULT" "$EVALUATION_ENGINE_29_6_VERIFIED"
+          require_job evaluation-engine-29-10 "$EVALUATION_ENGINE_29_10_RESULT" "$EVALUATION_ENGINE_29_10_VERIFIED"
           exit "$failed"

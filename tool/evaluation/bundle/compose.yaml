@@ -72,7 +72,7 @@ services:
         bind: {create_host_path: false}
     healthcheck:
       <<: *healthcheck
-      test: [CMD-SHELL, "nc -w 4 127.0.0.1 4222 </dev/null | grep -q '^INFO '"]
+      test: [CMD-SHELL, "printf 'PING\\r\\n' | nc -w 2 127.0.0.1 4222 | grep -q '^PONG'"]
     stop_grace_period: 120s
 
   stream-init:

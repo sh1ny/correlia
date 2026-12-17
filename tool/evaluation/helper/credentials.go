@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -23,11 +24,11 @@ const (
 	bearerName    = "alertmanager.bearer"
 	secretsName   = "secrets.json"
 	keyName       = "storage.key"
+	queueDigest   = "queue-auth.json"
+	queueHeader   = "queue-authorization.header"
 	secretRef     = "evaluation-alertmanager"
 	maxImport     = 512 * 1024
 )
-
-var runtimePrivate = []string{passwordsName, dbPassword, bearerName, secretsName, keyName}
 
 type passwords struct {
 	Development struct {
@@ -162,6 +163,52 @@ func validateCredentials(root string) error {
 	var imported map[string]any
 	if !json.Valid(data) || !parseYAML(data, &imported, false) || imported[secretRef] != token {
 		return errors.New("secrets.json: invalid import or does not match alertmanager.bearer")
+	}
+	return nil
+}
+
+func setupQueueOps(root string) error {
+	if err := validateCredentials(root); err != nil {
+		return err
+	}
+	dir := filepath.Join(root, ".private")
+	lock, err := os.Open(dir)
+	if err != nil {
+		return errors.New("could not open the private folder")
+	}
+	defer lock.Close()
+	if err := unix.Flock(int(lock.Fd()), unix.LOCK_EX); err != nil {
+		return errors.New("could not lock the private folder")
+	}
+	digest, header := filepath.Join(dir, queueDigest), filepath.Join(dir, queueHeader)
+	_, digestErr := os.Lstat(digest)
+	_, headerErr := os.Lstat(header)
+	if !errors.Is(digestErr, os.ErrNotExist) || !errors.Is(headerErr, os.ErrNotExist) {
+		uid, err := inputUID(root)
+		if err != nil {
+			return err
+		}
+		if err := safePath(digest, false, 0600, uid); err != nil {
+			return err
+		}
+		return safePath(header, false, 0600, uid)
+	}
+	var raw [32]byte
+	_, _ = rand.Read(raw[:])
+	token := base64.RawURLEncoding.EncodeToString(raw[:])
+	for path, content := range map[string]string{
+		digest: fmt.Sprintf("{\"evaluation-operator\":\"%x\"}\n", sha256.Sum256(raw[:])),
+		header: "Authorization: Bearer " + token + "\n",
+	} {
+		file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if err != nil {
+			return fmt.Errorf("could not create %s without replacing an existing file", filepath.Base(path))
+		}
+		_, writeErr := file.WriteString(content)
+		closeErr := file.Close()
+		if writeErr != nil || closeErr != nil {
+			return fmt.Errorf("could not finish writing %s", filepath.Base(path))
+		}
 	}
 	return nil
 }

@@ -57,6 +57,10 @@ func command(args []string) error {
 		}
 		config := strings.ReplaceAll(string(template), "@PLUGIN_SHA256@", digest)
 		return writeInstall(args[1], []byte(config), args[2] == "existing-data")
+	case len(args) == 2 && args[0] == "queue-ops":
+		return setupQueueOps(args[1])
+	case len(args) == 2 && args[0] == "upgrade-inputs":
+		return upgradeInputs(args[1])
 	case len(args) == 1 && args[0] == "volume-names":
 		return volumeNames(os.Stdin)
 	case len(args) == 1 && args[0] == "stream-init":
@@ -129,8 +133,42 @@ func preflight(root string) error {
 	return nil
 }
 
+func upgradeInputs(root string) error {
+	data, err := boundedRead(filepath.Join(root, "ingest.yaml"), 1024*1024)
+	if err != nil {
+		return err
+	}
+	var info struct {
+		Revision int64  `yaml:"revision"`
+		Expected string `yaml:"expected_active_snapshot"`
+	}
+	if !parseYAML(data, &info, false) || info.Revision <= 0 ||
+		(info.Expected != "" && (len(info.Expected) != 64 || strings.IndexFunc(info.Expected, func(r rune) bool {
+			return !strings.ContainsRune("0123456789abcdef", r)
+		}) >= 0)) {
+		return errors.New("ingest.yaml: invalid revision or expected active snapshot")
+	}
+	digest, err := pluginDigest()
+	if err != nil {
+		return errors.New("could not read the bundled output-nats executable")
+	}
+	fmt.Printf("%s %d %s\n", digest, info.Revision, info.Expected)
+	return nil
+}
+
 func stageInputs(root, dest string) error {
-	for _, name := range []string{passwordsName, secretsName, keyName} {
+	names := []string{passwordsName, secretsName, keyName}
+	if os.Getenv("CORRELIA_DEAD_LETTER_CREDENTIALS_FILE") == filepath.Join(dest, queueDigest) {
+		uid, err := inputUID(root)
+		if err != nil {
+			return err
+		}
+		if err := safePath(filepath.Join(root, ".private", queueDigest), false, 0600, uid); err != nil {
+			return err
+		}
+		names = append(names, queueDigest)
+	}
+	for _, name := range names {
 		data, err := boundedRead(filepath.Join(root, ".private", name), maxImport)
 		if err != nil {
 			return err

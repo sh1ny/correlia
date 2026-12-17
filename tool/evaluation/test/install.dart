@@ -5,6 +5,37 @@ import 'package:test/test.dart';
 
 final _bundlePath = Platform.environment['CORRELIA_EVAL_TEST_BUNDLE'];
 
+/// Builds a synthetic Alertmanager delivery using the test's current timestamp.
+Map<String, Object?> fixturePayload(String name) {
+  final now = DateTime.now().toUtc().toIso8601String();
+  final labels = {
+    'alertname': name,
+    'instance': 'fixture.invalid',
+    'severity': 'critical',
+  };
+  return {
+    'version': '4',
+    'groupKey': 'fixture-$name',
+    'status': 'firing',
+    'receiver': 'correlia',
+    'groupLabels': {'alertname': name},
+    'commonLabels': labels,
+    'commonAnnotations': <String, String>{},
+    'externalURL': 'http://127.0.0.1:19093',
+    'alerts': [
+      {
+        'status': 'firing',
+        'labels': labels,
+        'annotations': <String, String>{},
+        'startsAt': now,
+        'endsAt': '0001-01-01T00:00:00Z',
+        'generatorURL': '',
+        'fingerprint': '1234567890abcdef',
+      },
+    ],
+  };
+}
+
 /// One test-owned Compose installation and its independent private inputs.
 final class EvaluationInstall {
   EvaluationInstall._(this.directory);

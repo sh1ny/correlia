@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd -- "$(dirname -- "$0")"
+docker compose -f compose.yaml -f compose.alertmanager.yaml up --wait alertmanager
+started=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
+printf '[{"labels":{"alertname":"CorreliaEvaluation","instance":"example.invalid","severity":"critical"},"startsAt":"%s"}]\n' "$started" \
+  | curl --fail --silent --show-error --header 'Content-Type: application/json' --data-binary @- http://127.0.0.1:19093/api/v2/alerts

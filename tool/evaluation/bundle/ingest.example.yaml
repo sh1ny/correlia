@@ -15,8 +15,8 @@ outputs:
     config:
       server: nats://127.0.0.1:4222
       stream: CORRELIA_EVENTS
-      incident_subjects: true
     secret_refs: {}
+incident_output_ids: [549a5ad6-845e-4dfd-873d-9074af7e261b]
 correlation:
   language: matcher
   version: 1

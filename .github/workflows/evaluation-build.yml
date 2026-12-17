@@ -57,3 +57,10 @@ jobs:
     with:
       engine: '29.10.2'
       compose: '5.8.1'
+  preview-owner-pair:
+    if: ${{ github.event_name == 'push' }}
+    needs: build
+    uses: ./.github/workflows/evaluation-verify.yml
+    with:
+      engine: '29.6.0'
+      compose: '5.1.4'

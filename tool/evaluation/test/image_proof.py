@@ -98,6 +98,14 @@ exec "$CORRELIA_TEST_DOCKER" "$@"
                           'opt/correlia/web/app/index.html', 'opt/correlia/schema/0026_incident_console_history.sql',
                           'opt/correlia/migrations/migration_registry.txt'}
                 assert needed <= artifacts, needed - artifacts
+                migration_dirs = {
+                    path.rsplit('/', 1)[0] for path in artifacts
+                    if path.startswith('opt/correlia/migrations/') and path.endswith('/definition.sql')
+                }
+                assert migration_dirs, 'no Serverpod definitions shipped'
+                for directory in migration_dirs:
+                    assert f'{directory}/definition.json' in artifacts, directory
+                    assert f'{directory}/migration.json' in artifacts, directory
             for name in ('compose.yaml', 'image-reference'):
                 assert (bundle / name).is_file(), name
             assert not (bundle / 'pubspec.yaml').exists() and not (bundle / '.git').exists()
