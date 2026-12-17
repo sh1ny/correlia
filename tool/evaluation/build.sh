@@ -28,6 +28,7 @@ runtime=$context/runtime
 mkdir -p -- "$runtime"/{config,plugins,web} "$bundle"
 cp -- tool/evaluation/Dockerfile "$context/Dockerfile"
 install -m 0644 -- tool/evaluation/development.yaml "$runtime/config/development.yaml"
+install -D -m 0644 -- tool/evaluation/bundle/ingest.example.yaml "$runtime/evaluation-inputs/ingest.yaml"
 while IFS= read -r -d '' path; do
   install -D -m 0644 -- "$path" "$runtime/${path#correlia_server/}"
 done < <(git ls-files -z -- 'correlia_server/migrations/*.sql' \

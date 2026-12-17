@@ -8,6 +8,7 @@ on:
     branches: [feat/minimal-container-packaging]
     paths:
       - '.github/workflows/evaluation-build.yml'
+      - '.github/workflows/evaluation-verify.yml'
       - 'tool/evaluation/**'
       - 'mise.toml'
 permissions:
@@ -49,3 +50,10 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
+  preview:
+    if: ${{ github.event_name == 'push' }}
+    needs: build
+    uses: ./.github/workflows/evaluation-verify.yml
+    with:
+      engine: '29.10.2'
+      compose: '5.8.1'

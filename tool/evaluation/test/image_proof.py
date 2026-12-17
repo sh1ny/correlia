@@ -38,7 +38,8 @@ def main():
         for path in ('tool/evaluation', 'mise.toml'):
             source = ROOT / path
             if source.is_dir():
-                shutil.copytree(source, checkout / path, dirs_exist_ok=True)
+                shutil.copytree(source, checkout / path, dirs_exist_ok=True,
+                                ignore=shutil.ignore_patterns('*.md', '__pycache__'))
             else:
                 shutil.copy2(source, checkout / path)
         for name, value in zip(files, canaries, strict=True):

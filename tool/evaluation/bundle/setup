@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd -- "$(dirname -- "$0")"
+image=$(<image-reference)
+if (( $# )); then
+  echo 'Usage: ./setup' >&2
+  exit 2
+fi
+
+helper=(docker run --rm --network none --pull never --entrypoint /opt/correlia/evaluation)
+expected=$(docker compose config --format json | "${helper[@]}" -i "$image" volume-names)
+existing=$(docker volume ls --format '{{.Name}}')
+while IFS= read -r volume; do
+  if grep -Fqx -- "$volume" <<< "$existing"; then
+    if [[ ! -d .private || ! -f ingest.yaml ]]; then
+      echo "Recover the matching .private files and ingest.yaml for existing volume $volume; setup left it untouched." >&2
+      exit 1
+    fi
+    data_exists=existing-data
+  fi
+done <<< "$expected"
+
+# Docker parses --mount as CSV. Quote the full source field for paths with commas.
+source=${PWD//\"/\"\"}
+"${helper[@]}" --user "$(id -u):$(id -g)" \
+  --mount "type=bind,\"source=$source\",target=/install" \
+  "$image" setup /install "${data_exists:-new-install}"
+printf '%s\n' 'Start with: docker compose up --wait' 'Console: http://127.0.0.1:18082'

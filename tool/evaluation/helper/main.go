@@ -2,9 +2,13 @@ package main
 
 import (
 	"crypto/sha256"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"strings"
 )
 
 const pluginPath = "/opt/correlia/plugins/output-nats"
@@ -23,14 +27,116 @@ func pluginDigest() (string, error) {
 }
 
 func main() {
-	if len(os.Args) != 2 || os.Args[1] != "plugin-digest" {
-		fmt.Fprintln(os.Stderr, "expected an evaluation command")
-		os.Exit(2)
+	if err := command(os.Args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func command(args []string) error {
+	switch {
+	case len(args) == 1 && args[0] == "plugin-digest":
+		digest, err := pluginDigest()
+		if err != nil {
+			return errors.New("could not read the bundled output-nats executable")
+		}
+		fmt.Println(digest)
+		return nil
+	case len(args) == 3 && args[0] == "setup":
+		if args[2] != "existing-data" && args[2] != "new-install" {
+			return errors.New("setup requires the installation data status")
+		}
+		digest, err := pluginDigest()
+		if err != nil {
+			return errors.New("could not read the bundled output-nats executable")
+		}
+		template, err := boundedRead("/opt/correlia/evaluation-inputs/ingest.yaml", 128*1024)
+		if err != nil {
+			return err
+		}
+		config := strings.ReplaceAll(string(template), "@PLUGIN_SHA256@", digest)
+		return writeInstall(args[1], []byte(config), args[2] == "existing-data")
+	case len(args) == 1 && args[0] == "volume-names":
+		return volumeNames(os.Stdin)
+	case len(args) == 1 && args[0] == "stream-init":
+		return setupStream()
+	case len(args) == 1 && args[0] == "inside-relay":
+		return relay(true)
+	case len(args) == 1 && args[0] == "host-relay":
+		return relay(false)
+	case len(args) == 1 && args[0] == "healthy":
+		return healthy(false)
+	case len(args) == 1 && args[0] == "healthy-sockets":
+		return healthy(true)
+	case len(args) == 2 && args[0] == "preflight":
+		return preflight(args[1])
+	case len(args) == 3 && args[0] == "stage":
+		if err := preflight(args[1]); err != nil {
+			return err
+		}
+		return stageInputs(args[1], args[2])
+	default:
+		return errors.New("unknown evaluation command")
+	}
+}
+
+func volumeNames(input io.Reader) error {
+	var config struct {
+		Name    string
+		Volumes map[string]struct{ Name string }
+	}
+	if err := json.NewDecoder(input).Decode(&config); err != nil || config.Name == "" {
+		return errors.New("could not read the evaluation Compose project")
+	}
+	for _, volume := range []string{"postgres-data", "nats-data"} {
+		name := config.Name + "_" + volume
+		if config.Volumes[volume].Name != name {
+			return fmt.Errorf("Compose volume %s does not match the project", volume)
+		}
+		fmt.Println(name)
+	}
+	return nil
+}
+
+func preflight(root string) error {
+	if err := validateCredentials(root); err != nil {
+		return err
+	}
+	cfg, err := boundedRead(filepath.Join(root, "ingest.yaml"), 1024*1024)
+	if err != nil {
+		return err
+	}
+	var input struct {
+		Outputs []struct {
+			Kind   string `yaml:"kind"`
+			Plugin string `yaml:"plugin"`
+			SHA256 string `yaml:"sha256"`
+		} `yaml:"outputs"`
+	}
+	if !parseYAML(cfg, &input, false) {
+		return errors.New("ingest.yaml: invalid evaluation config")
 	}
 	digest, err := pluginDigest()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "could not read the bundled output-nats executable")
-		os.Exit(1)
+		return errors.New("could not read the bundled output-nats executable")
 	}
-	fmt.Println(digest)
+	for _, output := range input.Outputs {
+		if output.Kind == "plugin" && (output.Plugin != "output-nats" || output.SHA256 != digest) {
+			return errors.New("ingest.yaml: plugin pin does not match the bundled output-nats executable")
+		}
+	}
+	return nil
+}
+
+func stageInputs(root, dest string) error {
+	for _, name := range []string{passwordsName, secretsName, keyName} {
+		data, err := boundedRead(filepath.Join(root, ".private", name), maxImport)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(dest, name), data, 0600); err != nil {
+			return fmt.Errorf("could not stage %s", name)
+		}
+	}
+	return nil
 }

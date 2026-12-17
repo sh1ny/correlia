@@ -4,4 +4,5 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /opt/correlia
 COPY runtime/ /opt/correlia/
+RUN ln -s /run/evaluation/passwords.yaml /opt/correlia/config/passwords.yaml
 ENTRYPOINT ["/opt/correlia/bin/main", "--mode", "development", "--apply-migrations", "--process-role=all"]

@@ -1,0 +1,165 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:test/test.dart';
+
+import 'install.dart';
+
+void main() {
+  test('setup_and_restart_keep_private_files_and_working_key', () async {
+    final install = await EvaluationInstall.create();
+    final first = await install.setup();
+    expect(first.exitCode, 0, reason: '${first.stderr}');
+    expect('${first.stdout}', contains('http://127.0.0.1:18082'));
+    final initial = install.privateFiles();
+    expect(
+      initial.keys,
+      unorderedEquals([
+        'passwords.yaml',
+        'postgres.password',
+        'secrets.json',
+        'alertmanager.bearer',
+        'storage.key',
+      ]),
+    );
+    for (final name in initial.keys) {
+      final mode = (await install.file('.private/$name').stat()).mode;
+      expect(mode & 0x1ff, 0x180, reason: name);
+    }
+    expect(
+      (await Directory('${install.directory.path}/.private').stat()).mode &
+          0x1ff,
+      0x1c0,
+    );
+    await install.checked(['up', '--wait']);
+    await install.checked(['stop']);
+    final repeated = await install.setup();
+    expect(repeated.exitCode, 0, reason: '${repeated.stderr}');
+    await install.checked(['down']);
+    await install.checked(['up', '--wait']);
+    final finalFiles = install.privateFiles();
+    for (final name in initial.keys) {
+      expect(finalFiles[name] == initial[name], isTrue, reason: name);
+    }
+  }, timeout: const Timeout(Duration(minutes: 8)));
+
+  test('missing_invalid_sample_or_mismatched_files_stop_before_init', () async {
+    final install = await EvaluationInstall.create();
+    final generated = await install.setup();
+    expect(generated.exitCode, 0, reason: '${generated.stderr}');
+    final image = install.file('image-reference').readAsStringSync().trim();
+    final password = install.file('.private/postgres.password');
+    final backup = password.readAsBytesSync();
+    final path = password.path;
+    final sample = base64UrlEncode(List.filled(32, 0)).replaceAll('=', '');
+    final other = base64UrlEncode(
+      List.generate(32, (i) => i + 1),
+    ).replaceAll('=', '');
+    final edits = <Future<void> Function()>[
+      () => password.delete(),
+      () => password.writeAsString('not a complete credential'),
+      () => password.writeAsString(sample),
+      () => password.writeAsString(other),
+      () async {
+        await install.execute('chmod', ['644', path]);
+      },
+      () async {
+        final moved = await password.rename('$path.original');
+        await Link(path).create(moved.path);
+      },
+    ];
+    for (final edit in edits) {
+      await edit();
+      final up = await install.compose(['up', '--wait']);
+      expect(up.exitCode, isNot(0));
+      final logs = await install.checked([
+        'logs',
+        '--no-log-prefix',
+        'preflight',
+      ]);
+      expect(logs, contains('postgres.password'));
+      expect(logs, isNot(contains(other)));
+      final volume = '${install.project}_postgres-data';
+      final volumes = await install.execute('docker', [
+        'volume',
+        'ls',
+        '-q',
+        '--filter',
+        'name=^$volume\$',
+      ]);
+      expect(volumes.exitCode, 0);
+      if ('${volumes.stdout}'.trim() == volume) {
+        final initialized = await install.execute('docker', [
+          'run',
+          '--rm',
+          '--pull',
+          'never',
+          '--network',
+          'none',
+          '--mount',
+          'type=volume,source=$volume,target=/state,readonly',
+          '--entrypoint',
+          '/usr/bin/test',
+          image,
+          '-f',
+          '/state/PG_VERSION',
+        ]);
+        expect(initialized.exitCode, 1, reason: '${initialized.stderr}');
+      }
+      if (FileSystemEntity.isLinkSync(path)) await Link(path).delete();
+      await password.writeAsBytes(backup);
+      expect((await install.execute('chmod', ['600', path])).exitCode, 0);
+      await install.checked(['down', '-v']);
+    }
+  }, timeout: const Timeout(Duration(minutes: 10)));
+
+  test('interrupted_setup_does_not_replace_credentials', () async {
+    final install = await EvaluationInstall.create();
+    await Directory('${install.directory.path}/.private').create();
+    await install.execute('chmod', ['700', '.private']);
+    final file = install.file('.private/postgres.password');
+    await file.writeAsString('synthetic interrupted input');
+    await install.execute('chmod', ['600', file.path]);
+    final setup = await install.setup();
+    expect(setup.exitCode, isNot(0));
+    expect('${setup.stderr}', contains('ingest.yaml'));
+    expect(await file.readAsString(), 'synthetic interrupted input');
+    expect(
+      await install.compose(['up', '--wait']).then((r) => r.exitCode),
+      isNot(0),
+    );
+  }, timeout: const Timeout(Duration(minutes: 4)));
+
+  for (final data in ['postgres-data', 'nats-data']) {
+    test('existing_project_volume_blocks_new_credentials ($data)', () async {
+      final install = await EvaluationInstall.create();
+      final name = '${install.project}_$data';
+      expect(
+        (await install.execute('docker', ['volume', 'create', name])).exitCode,
+        0,
+      );
+      try {
+        final result = await install.setup();
+        expect(result.exitCode, isNot(0));
+        expect('${result.stderr}', contains(name));
+        expect(
+          Directory('${install.directory.path}/.private').existsSync(),
+          isFalse,
+        );
+        expect(
+          (await install.execute('docker', [
+            'volume',
+            'inspect',
+            name,
+          ])).exitCode,
+          0,
+        );
+      } finally {
+        expect(
+          (await install.execute('docker', ['volume', 'rm', name])).exitCode,
+          0,
+        );
+      }
+    });
+  }
+}

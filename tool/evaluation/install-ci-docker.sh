@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ ${GITHUB_ACTIONS:-} != true || ${RUNNER_ENVIRONMENT:-} != github-hosted ]]; then
+  echo 'Install the evaluation Docker pair only on a disposable GitHub-hosted runner.' >&2
+  exit 2
+fi
+case "${1:-}:${2:-}" in
+  29.6.0:5.1.4|29.10.2:5.8.1) ;;
+  *) echo 'Expected an exact supported Docker Engine and Compose pair.' >&2; exit 2 ;;
+esac
+
+sudo install -d -m 0755 /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/correlia-docker.asc
+sudo chmod a+r /etc/apt/keyrings/correlia-docker.asc
+printf '%s\n' 'deb [arch=amd64 signed-by=/etc/apt/keyrings/correlia-docker.asc] https://download.docker.com/linux/ubuntu noble stable' \
+  | sudo tee /etc/apt/sources.list.d/correlia-docker.list >/dev/null
+sudo apt-get update
+sudo systemctl stop docker.service docker.socket
+sudo apt-get install -y --allow-downgrades \
+  "docker-ce=5:$1-1~ubuntu.24.04~noble" "docker-ce-cli=5:$1-1~ubuntu.24.04~noble" \
+  "docker-compose-plugin=$2-1~ubuntu.24.04~noble" containerd.io
+sudo systemctl start docker.service
+engine=$(docker version --format '{{.Server.Version}}')
+compose=$(docker compose version --short)
+compose=${compose#v}
+printf 'Engine %s, Compose %s\n' "$engine" "$compose"
+[[ $engine == "$1" && $compose == "$2" ]]

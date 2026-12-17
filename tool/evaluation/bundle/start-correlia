@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+/opt/correlia/evaluation stage /install /run/evaluation
+exec /opt/correlia/bin/main --mode development --apply-migrations --process-role=all

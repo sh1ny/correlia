@@ -29,7 +29,7 @@ void main() {
         await File(
           '${directory.path}/compose.yaml',
         ).writeAsString(source.replaceAll('@CORRELIA_IMAGE@', tag));
-      } else {
+      } else if (!name.endsWith('.md')) {
         await entity.copy('${directory.path}/$name');
       }
     }
