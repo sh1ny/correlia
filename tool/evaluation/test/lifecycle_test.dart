@@ -26,6 +26,36 @@ Future<void> _revise(
 }
 
 void main() {
+  test('fixed_project_selects_the_same_volumes_outside_the_checkout', () async {
+    final install = await EvaluationInstall.create();
+    final config = await Process.run(
+      'docker',
+      [
+        'compose',
+        '--env-file',
+        '/dev/null',
+        'config',
+        '--format',
+        'json',
+      ],
+      workingDirectory: install.directory.path,
+      includeParentEnvironment: false,
+      environment: {...Platform.environment}..remove('COMPOSE_PROJECT_NAME'),
+    );
+    expect(config.exitCode, 0, reason: '${config.stderr}');
+    final layout = jsonDecode('${config.stdout}') as Map<String, Object?>;
+    expect(layout['name'], 'correlia-eval');
+    final volumes = layout['volumes']! as Map<String, Object?>;
+    expect(
+      volumes['postgres-data'],
+      containsPair('name', 'correlia-eval_postgres-data'),
+    );
+    expect(
+      volumes['nats-data'],
+      containsPair('name', 'correlia-eval_nats-data'),
+    );
+  });
+
   test(
     'clean_folder_starts_loaded_image_and_reads_initialized_schema',
     () async {
@@ -47,6 +77,148 @@ void main() {
       );
       expect(snapshot.status, 200);
       expect(jsonDecode(snapshot.body), containsPair('openTotal', 0));
+    },
+    timeout: _hangGuard,
+  );
+
+  test('dependency_and_schema_barriers_precede_readiness', () async {
+    final install = await EvaluationInstall.create();
+    expect((await install.setup()).exitCode, 0);
+    final fifo = install.file('stream-release').path;
+    expect((await install.execute('mkfifo', [fifo])).exitCode, 0);
+    await install.file('compose.fixture.yaml').writeAsString(r'''
+services:
+  postgres:
+    volumes:
+      - type: bind
+        source: .
+        target: /fixture
+        read_only: true
+    healthcheck:
+      test: [CMD-SHELL, 'test -f /fixture/pg-release && /bin/sh /run/input/pg-ready']
+  stream-init:
+    volumes:
+      - type: bind
+        source: .
+        target: /fixture
+        read_only: true
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - 'read -r _ < /fixture/stream-release; exec /opt/correlia/evaluation stream-init'
+''');
+    final startup = install.checked([
+      '-f',
+      'compose.yaml',
+      '-f',
+      'compose.fixture.yaml',
+      'up',
+      '--wait',
+    ]);
+    Future<Set<String>> running() async => (await install.checked([
+      'ps',
+      '--status',
+      'running',
+      '--services',
+    ])).trim().split('\n').toSet();
+    await install.observe(
+      () async => (await running()).contains('postgres') ? true : null,
+    );
+    expect(
+      (await running()).intersection({'correlia', 'stream-init', 'host-relay'}),
+      isEmpty,
+    );
+    await install.file('pg-release').writeAsString('continue\n');
+    await install.observe(
+      () async => (await running()).contains('stream-init') ? true : null,
+    );
+    expect((await running()).intersection({'correlia', 'host-relay'}), isEmpty);
+    expect(
+      (await install.execute('sh', [
+        '-ec',
+        'printf "ready\\n" > "\$1"',
+        'release',
+        fifo,
+      ])).exitCode,
+      0,
+    );
+    await startup;
+    expect(
+      await install.sql('SELECT max(version) FROM correlia_schema_versions'),
+      '26',
+    );
+    expect(
+      (await install.http(
+        18080,
+        '/incidentConsole/snapshot',
+        payload: {},
+      )).status,
+      200,
+    );
+    final token =
+        (await install.file('.private/alertmanager.bearer').readAsString())
+            .trim();
+    final admitted = await install.http(
+      18082,
+      '/hooks/alertmanager/a63282a7-6aa6-4d61-97c3-66ff84362db1',
+      payload: fixturePayload('AfterStartupGates'),
+      bearer: token,
+    );
+    expect(admitted.status, 202, reason: admitted.body);
+  }, timeout: _hangGuard);
+
+  test('incompatible_stream_leaves_data_intact_and_relays_closed', () async {
+    final install = await EvaluationInstall.create();
+    await install.start();
+    final active = await install.sql(
+      'SELECT "snapshotId" FROM ingest_active_config',
+    );
+    await install.broker(['--replace-subject', 'unrelated.fixture.>']);
+    final changed = await install.broker(['--inspect']);
+    await install.checked(['down']);
+    final denied = await install.compose(['up', '--wait']);
+    expect(denied.exitCode, isNot(0));
+    expect(
+      await install.checked(['logs', 'stream-init']),
+      contains('stream is incompatible'),
+    );
+    expect(
+      await install.checked(['ps', '-q', 'correlia', 'host-relay']),
+      isEmpty,
+    );
+    expect(await install.broker(['--inspect']), changed);
+    expect(
+      await install.sql('SELECT "snapshotId" FROM ingest_active_config'),
+      active,
+    );
+  }, timeout: _hangGuard);
+
+  test(
+    'migration_refusal_leaves_the_active_snapshot_and_relays_unchanged',
+    () async {
+      final install = await EvaluationInstall.create();
+      await install.start();
+      final active = await install.sql(
+        'SELECT "snapshotId" FROM ingest_active_config',
+      );
+      await install.checked(['stop', 'host-relay', 'inside-relay', 'correlia']);
+      await install.sql('INSERT INTO correlia_schema_versions VALUES (999)');
+      await install.checked(['down']);
+      final failed = await install.compose(['up', '--wait']);
+      expect(failed.exitCode, isNot(0));
+      expect(
+        await install.checked(['logs', 'correlia']),
+        contains('unexpected Correlia schema version'),
+      );
+      expect(await install.checked(['ps', '-q', 'host-relay']), isEmpty);
+      expect(
+        await install.sql('SELECT "snapshotId" FROM ingest_active_config'),
+        active,
+      );
+      expect(
+        await install.sql('SELECT max(version) FROM correlia_schema_versions'),
+        '999',
+      );
     },
     timeout: _hangGuard,
   );

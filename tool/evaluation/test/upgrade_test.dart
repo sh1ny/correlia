@@ -9,9 +9,6 @@ const _source = 'a63282a7-6aa6-4d61-97c3-66ff84362db1';
 const _guard = Timeout(Duration(minutes: 8));
 final _currentBundle = Platform.environment['CORRELIA_EVAL_TEST_BUNDLE']!;
 final _oldBundles = Platform.environment['CORRELIA_EVAL_PREVIOUS_BUNDLES'];
-final _natsProbe = File('evaluation/test/jetstream_probe.py').absolute.path;
-const _python =
-    'python:3.13-alpine@sha256:8451adc2cf05f2fb0c76ef80e3a9f9b6866b1d20137f6d39e9dc955c41cb7f56';
 
 Future<void> _fixture(EvaluationInstall install, String name) async {
   final bearer =
@@ -56,36 +53,15 @@ Future<String> _digest(EvaluationInstall install, String image) async {
   return result;
 }
 
-Future<String> _broker(EvaluationInstall install, List<String> args) async {
-  final id = (await install.checked(['ps', '-q', 'postgres'])).trim();
-  expect(id, matches(RegExp(r'^[a-f0-9]{12,64}$')));
-  final result = await install.execute('docker', [
-    'run',
-    '--rm',
-    '--name',
-    '${install.project}-jetstream-probe',
-    '--network',
-    'container:$id',
-    '--mount',
-    'type=bind,source=$_natsProbe,target=/probe.py,readonly',
-    _python,
-    'python',
-    '/probe.py',
-    ...args,
-  ]);
-  expect(result.exitCode, 0, reason: '${result.stderr}');
-  return '${result.stdout}'.trim();
-}
-
 Future<String> _message(EvaluationInstall install, String name) =>
-    _broker(install, [name]);
+    install.broker([name]);
 
 Future<void> _holdOutput(EvaluationInstall install) async {
-  await _broker(install, ['--max-message-size', '64']);
+  await install.broker(['--max-message-size', '64']);
 }
 
 Future<void> _releaseOutput(EvaluationInstall install) async {
-  await _broker(install, ['--max-message-size', '-1']);
+  await install.broker(['--max-message-size', '-1']);
 }
 
 Future<List<int>> _dead(EvaluationInstall install, String name) =>
@@ -472,6 +448,23 @@ void main() {
       await _dead(install, 'ExpiredOnOldPlugin');
       expect((await _drain(install, newPin)).exitCode, isNot(0));
       await install.checked(['stop', 'host-relay', 'inside-relay', 'correlia']);
+      if (Platform.environment['CORRELIA_EVAL_MUTATE_EXPIRY_ACK'] == '1') {
+        expect(Platform.environment['RUNNER_ENVIRONMENT'], 'github-hosted');
+        await install.sql(r'''
+DO $fixture$
+DECLARE definition text;
+BEGIN
+  definition := pg_get_functiondef(
+    'correlia_expire_dead_letters(timestamptz,timestamptz,integer)'::regprocedure
+  );
+  IF position('status=''discarded'',terminal_at=p_now' in definition) = 0 THEN
+    RAISE EXCEPTION 'fixture expiry mutation did not match';
+  END IF;
+  EXECUTE replace(definition, 'status=''discarded'',terminal_at=p_now',
+    'status=''delivered'',terminal_at=p_now');
+END $fixture$;
+''');
+      }
       expect(
         await install.sql("""
       SELECT correlia_maintain('expiry', max(failed_at) + interval '14 days', 100)

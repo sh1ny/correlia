@@ -31,6 +31,10 @@ The build adds Linux image and bundle tasks and a Compose verification job. Pack
 
 On 2026-12-17, the owner approved the reviewed plan, including backup and restore, and authorized implementation, review, branch pushes and opening the pull request: "Yes, build it." Merge still requires a separate owner decision through Ormy.
 
+## Review scope
+
+Check who can reach each listener, where credentials can appear, and what happens to data at startup, shutdown, upgrade and restore. Check that the runbook commands work as written and that the specs describe the same behavior. The evaluation does not include M10 production hardening.
+
 ## Decision Making
 
 DECISION_MAKING: important

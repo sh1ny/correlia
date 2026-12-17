@@ -77,8 +77,10 @@ void main() {
         '--no-log-prefix',
         'preflight',
       ]);
-      expect(logs, contains('postgres.password'));
-      expect(logs, isNot(contains(other)));
+      // An absent bind source can be rejected by Docker before preflight runs.
+      final diagnosis = '${up.stderr}\n$logs';
+      expect(diagnosis, contains('postgres.password'));
+      expect(diagnosis.contains(other), isFalse);
       final volume = '${install.project}_postgres-data';
       final volumes = await install.execute('docker', [
         'volume',

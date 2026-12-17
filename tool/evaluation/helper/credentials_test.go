@@ -45,6 +45,25 @@ func TestPrivateFilesRejectUnsafeInputsAndKeepInstalledBytes(t *testing.T) {
 	}
 }
 
+func TestPreflightRefusesMalformedAdditionalSecret(t *testing.T) {
+	dir := t.TempDir()
+	if err := writeInstall(dir, []byte("revision: 1\n"), false); err != nil {
+		t.Fatal(err)
+	}
+	private := filepath.Join(dir, ".private")
+	bearer, err := os.ReadFile(filepath.Join(private, bearerName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := `{"` + secretRef + `":"` + strings.TrimSpace(string(bearer)) + `","extra":{"bytes":"not standard base64!"}}`
+	if err := os.WriteFile(filepath.Join(private, secretsName), []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateCredentials(dir); err == nil || !strings.Contains(err.Error(), secretsName) {
+		t.Fatal("preflight admitted malformed imported bytes")
+	}
+}
+
 func TestExistingVolumeOrInterruptedInstallNeverCreatesNewCredentials(t *testing.T) {
 	dir := t.TempDir()
 	if err := writeInstall(dir, []byte("revision: 1\n"), true); err == nil {

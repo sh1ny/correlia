@@ -8,11 +8,6 @@ import 'install.dart';
 
 const _browserGuard = Timeout(Duration(minutes: 8));
 final _chromeProbe = File('evaluation/test/browser.mjs').absolute.path;
-final _jetStreamProbe = File(
-  'evaluation/test/jetstream_probe.py',
-).absolute.path;
-const _python =
-    'python:3.13-alpine@sha256:8451adc2cf05f2fb0c76ef80e3a9f9b6866b1d20137f6d39e9dc955c41cb7f56';
 const _demo = 'CorreliaEvaluation';
 const _source = 'a63282a7-6aa6-4d61-97c3-66ff84362db1';
 
@@ -26,26 +21,8 @@ Future<void> _chrome(EvaluationInstall install, [String? expected]) async {
   expect('${chrome.stdout}', contains('upgraded the local wake-up WebSocket'));
 }
 
-Future<String> _retainedOutput(EvaluationInstall install) async {
-  final namespace = (await install.checked(['ps', '-q', 'postgres'])).trim();
-  expect(namespace, matches(RegExp(r'^[0-9a-f]{12,64}$')));
-  final output = await install.execute('docker', [
-    'run',
-    '--rm',
-    '--name',
-    '${install.project}-jetstream-probe',
-    '--network',
-    'container:$namespace',
-    '--mount',
-    'type=bind,source=$_jetStreamProbe,target=/probe.py,readonly',
-    _python,
-    'python',
-    '/probe.py',
-    _demo,
-  ]);
-  expect(output.exitCode, 0, reason: '${output.stderr}');
-  return '${output.stdout}'.trim();
-}
+Future<String> _retainedOutput(EvaluationInstall install) =>
+    install.broker([_demo]);
 
 void main() {
   test('chrome_reads_and_opens_local_stream', () async {
@@ -75,14 +52,9 @@ void main() {
       );
       final sent = await install.execute('./send-example', []);
       expect(sent.exitCode, 0, reason: '${sent.stderr}');
-      await install.checked([
-        '-f',
-        'compose.yaml',
-        '-f',
-        'compose.alertmanager.yaml',
-        'stop',
-        'alertmanager',
-      ]);
+      final acknowledged = await install.http(19093, '/api/v2/alerts');
+      expect(acknowledged.status, 200);
+      expect(acknowledged.body, contains(_demo));
       final id = await install.observe(() async {
         final result = await install.sql('''
         SELECT id FROM incidents
@@ -109,6 +81,14 @@ void main() {
             : true,
       );
       final retained = await _retainedOutput(install);
+      await install.checked([
+        '-f',
+        'compose.yaml',
+        '-f',
+        'compose.alertmanager.yaml',
+        'stop',
+        'alertmanager',
+      ]);
       await install.checked(['stop']);
       final stopped = (await install.checked([
         'ps',

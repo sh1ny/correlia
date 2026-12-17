@@ -36,6 +36,15 @@ def main():
             updated = request(f'$JS.API.STREAM.UPDATE.{STREAM}', configuration)
             assert updated['config']['max_msg_size'] == int(sys.argv[2])
             return
+        if sys.argv[1] == '--replace-subject':
+            configuration = info['config']
+            configuration['subjects'] = [sys.argv[2]]
+            updated = request(f'$JS.API.STREAM.UPDATE.{STREAM}', configuration)
+            assert updated['config']['subjects'] == [sys.argv[2]]
+            return
+        if sys.argv[1] == '--inspect':
+            print(json.dumps(info['config']))
+            return
         state = info['state']
         for seq in range(state['first_seq'], state['last_seq'] + 1):
             message = request(f'$JS.API.STREAM.MSG.GET.{STREAM}', {'seq': seq})['message']

@@ -4,6 +4,11 @@ import 'dart:io';
 import 'package:test/test.dart';
 
 final _bundlePath = Platform.environment['CORRELIA_EVAL_TEST_BUNDLE'];
+final _jetStreamProbe = File(
+  'evaluation/test/jetstream_probe.py',
+).absolute.path;
+const _python =
+    'python:3.13-alpine@sha256:8451adc2cf05f2fb0c76ef80e3a9f9b6866b1d20137f6d39e9dc955c41cb7f56';
 
 /// Builds a synthetic Alertmanager delivery using the test's current timestamp.
 Map<String, Object?> fixturePayload(String name) {
@@ -116,7 +121,29 @@ final class EvaluationInstall {
     await checked(['up', '--wait']);
   }
 
-  /// Runs read-only inspection SQL in the project-owned PostgreSQL container.
+  /// Runs the fixture against only the owned broker inside its private namespace.
+  Future<String> broker(List<String> args) async {
+    final id = (await checked(['ps', '-q', 'postgres'])).trim();
+    expect(id, matches(RegExp(r'^[0-9a-f]{12,64}$')));
+    final result = await execute('docker', [
+      'run',
+      '--rm',
+      '--name',
+      '$project-jetstream-probe',
+      '--network',
+      'container:$id',
+      '--mount',
+      'type=bind,source=$_jetStreamProbe,target=/probe.py,readonly',
+      _python,
+      'python',
+      '/probe.py',
+      ...args,
+    ]);
+    expect(result.exitCode, 0, reason: '${result.stderr}');
+    return '${result.stdout}'.trim();
+  }
+
+  /// Runs fixture SQL in the project-owned PostgreSQL container.
   Future<String> sql(String statement) => checked([
     'exec',
     '-T',

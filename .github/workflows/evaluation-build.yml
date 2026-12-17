@@ -68,6 +68,7 @@ jobs:
     with:
       engine: '29.10.2'
       compose: '5.8.1'
+      sweep: true
   preview-owner-pair:
     if: ${{ github.event_name == 'push' }}
     needs: build

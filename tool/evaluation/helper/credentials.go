@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 
@@ -161,10 +162,46 @@ func validateCredentials(root string) error {
 		return err
 	}
 	var imported map[string]any
-	if !json.Valid(data) || !parseYAML(data, &imported, false) || imported[secretRef] != token {
+	if !json.Valid(data) || !parseYAML(data, &imported, false) || imported[secretRef] != token ||
+		!validImport(imported) {
 		return errors.New("secrets.json: invalid import or does not match alertmanager.bearer")
 	}
 	return nil
+}
+
+var secretReference = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
+
+func validImport(imported map[string]any) bool {
+	if len(imported) > 128 {
+		return false
+	}
+	total := 0
+	for ref, value := range imported {
+		if !secretReference.MatchString(ref) {
+			return false
+		}
+		switch credential := value.(type) {
+		case string:
+			if !validSecret(credential) {
+				return false
+			}
+			total += 32
+		case map[string]any:
+			encoded, ok := credential["bytes"].(string)
+			if !ok || len(credential) != 1 || len(encoded) > 21846 {
+				return false
+			}
+			data, err := base64.RawURLEncoding.Strict().DecodeString(encoded)
+			if err != nil || len(data) == 0 || len(data) > 16384 ||
+				base64.RawURLEncoding.EncodeToString(data) != encoded {
+				return false
+			}
+			total += len(data)
+		default:
+			return false
+		}
+	}
+	return total <= 256*1024
 }
 
 func setupQueueOps(root string) error {
