@@ -1,0 +1,8 @@
+name: correlia-eval
+services:
+  preflight:
+    image: '@CORRELIA_IMAGE@'
+    pull_policy: never
+    network_mode: none
+    restart: 'no'
+    entrypoint: [/opt/correlia/evaluation, plugin-digest]
