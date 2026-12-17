@@ -95,10 +95,10 @@ Compare again with `python3 compare.py <run folder>`. The run folder is the one 
 `full-day` is kept for a later run. Its install part was tested. Its sending part was not.
 
 ```sh
-./full-day <bundle folder> ["2026-12-18 00:00"]
+./full-day <bundle folder> ["YYYY-MM-DD 00:00"]
 ```
 
-This deletes the trial's data and moves its folder aside, makes a fresh install with the normal windows, and starts the sender. The tested install part took 39 seconds. Without a time, the day begins at once. If it begins at midnight, the console shows the day's own times.
+This deletes the trial's data and moves its folder aside, makes a fresh install with the normal windows, and starts the sender. The tested install part took 39 seconds. A start time must be at least 10 minutes away, and the script checks it before it deletes anything. Without a time, the day begins at once. If it begins at midnight, the console shows the day's own times.
 
 The sender runs in its own session, so closing the terminal does not stop it. `python3 send.py status ~/correlia-m3-day-replay` shows its progress.
 

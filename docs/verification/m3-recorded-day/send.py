@@ -171,7 +171,7 @@ def main():
     parser.add_argument('folder', type=Path)
     parser.add_argument('--install', type=Path)
     parser.add_argument('--stretch', type=int, default=1)
-    parser.add_argument('--at', help='local time of 00:00 of the day, such as "2026-12-18 00:00"')
+    parser.add_argument('--at', help='local time of 00:00 of the day, such as "YYYY-MM-DD 00:00"')
     parser.add_argument('--address', default='127.0.0.1:18082')
     options = parser.parse_args()
     folder = options.folder.resolve()
