@@ -64,14 +64,19 @@ final class EvaluationInstall {
     if (bundle == null) {
       throw StateError('Set CORRELIA_EVAL_TEST_BUNDLE to the checked bundle');
     }
+    await install.copyBundle(bundle);
+    return install;
+  }
+
+  /// Replaces shipped files, leaving the operator's files and project intact.
+  Future<void> copyBundle(String bundle) async {
     for (final entity in Directory(bundle).listSync().whereType<File>()) {
       final name = entity.uri.pathSegments.last;
       if (name != 'correlia-image.tar' && !name.endsWith('.md')) {
         await entity.copy('${directory.path}/$name');
       }
     }
-    await install.execute('chmod', ['700', 'setup']);
-    return install;
+    expect((await execute('chmod', ['700', 'setup'])).exitCode, 0);
   }
 
   /// Returns an installation-relative file.

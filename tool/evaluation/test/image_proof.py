@@ -105,6 +105,7 @@ exec "$CORRELIA_TEST_DOCKER" "$@"
                 assert migration_dirs, 'no Serverpod definitions shipped'
                 for directory in migration_dirs:
                     assert f'{directory}/definition.json' in artifacts, directory
+                    assert f'{directory}/definition_project.json' in artifacts, directory
                     assert f'{directory}/migration.json' in artifacts, directory
             for name in ('compose.yaml', 'image-reference'):
                 assert (bundle / name).is_file(), name

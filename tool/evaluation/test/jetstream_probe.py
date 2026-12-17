@@ -29,7 +29,14 @@ def main():
                     raise RuntimeError('Test-owned broker rejected its fixture request')
             raise RuntimeError('Test-owned broker closed its fixture connection')
 
-        state = request(f'$JS.API.STREAM.INFO.{STREAM}', {})['state']
+        info = request(f'$JS.API.STREAM.INFO.{STREAM}', {})
+        if sys.argv[1] == '--max-message-size':
+            configuration = info['config']
+            configuration['max_msg_size'] = int(sys.argv[2])
+            updated = request(f'$JS.API.STREAM.UPDATE.{STREAM}', configuration)
+            assert updated['config']['max_msg_size'] == int(sys.argv[2])
+            return
+        state = info['state']
         for seq in range(state['first_seq'], state['last_seq'] + 1):
             message = request(f'$JS.API.STREAM.MSG.GET.{STREAM}', {'seq': seq})['message']
             if sys.argv[1].encode() in base64.b64decode(message['data']):

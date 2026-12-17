@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -110,6 +111,132 @@ void main() {
     } finally {
       client.close(force: true);
     }
+  }, timeout: _hangGuard);
+
+  test('stop_with_held_delivery_waits_preserves_work', () async {
+    final install = await EvaluationInstall.create();
+    await install.start();
+    await install.sql(r'''
+      CREATE FUNCTION fixture_hold_ack() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        PERFORM pg_advisory_xact_lock(1129279931);
+        RETURN NEW;
+      END $$;
+      CREATE TRIGGER fixture_hold_ack BEFORE UPDATE OF status ON outbox
+      FOR EACH ROW WHEN (NEW.status='delivered') EXECUTE FUNCTION fixture_hold_ack();
+    ''');
+    final locked = await Process.start('docker', [
+      'compose',
+      '-p',
+      install.project,
+      'exec',
+      '-T',
+      'postgres',
+      'psql',
+      '-X',
+      '-qAt',
+      '-v',
+      'ON_ERROR_STOP=1',
+      '-U',
+      'postgres',
+      '-d',
+      'correlia',
+    ], workingDirectory: install.directory.path);
+    final confirmation = Completer<void>();
+    final output = locked.stdout
+        .transform(utf8.decoder)
+        .transform(const LineSplitter());
+    final subscription = output.listen(
+      (line) {
+        if (line == 'held') confirmation.complete();
+      },
+      onDone: () {
+        if (!confirmation.isCompleted) {
+          confirmation.completeError(
+            StateError('PostgreSQL closed before acquiring the fixture lock'),
+          );
+        }
+      },
+    );
+    final diagnostics = locked.stderr.drain<void>();
+    addTearDown(() async {
+      await locked.stdin.close();
+      await locked.exitCode;
+      await subscription.cancel();
+      await diagnostics;
+    });
+    locked.stdin.writeln("SELECT pg_advisory_lock(1129279931); SELECT 'held';");
+    await locked.stdin.flush();
+    await confirmation.future;
+    final bearer =
+        (await install.file('.private/alertmanager.bearer').readAsString())
+            .trim();
+    final accepted = await install.http(
+      18082,
+      '/hooks/alertmanager/a63282a7-6aa6-4d61-97c3-66ff84362db1',
+      payload: fixturePayload('HeldDuringStop'),
+      bearer: bearer,
+    );
+    expect(accepted.status, 202, reason: accepted.body);
+    await install.observe(() async {
+      final result = await install.sql(
+        'SELECT EXISTS (SELECT FROM pg_locks WHERE locktype=\'advisory\' AND objid=1129279931 AND NOT granted)',
+      );
+      return result == 't' ? true : null;
+    });
+    final stopping = install.checked(['stop']);
+    await install.observe(() async {
+      final result = await install.checked([
+        'ps',
+        '-a',
+        '--format',
+        'json',
+        'host-relay',
+      ]);
+      final state = jsonDecode(result) as Map<String, Object?>;
+      return state['State'] == 'exited' ? true : null;
+    });
+    locked.stdin.writeln('SELECT pg_advisory_unlock(1129279931);');
+    await locked.stdin.close();
+    expect(await locked.exitCode, 0);
+    await stopping;
+    final rows = (await install.checked([
+      'ps',
+      '-a',
+      '--format',
+      'json',
+    ])).trim().split('\n');
+    final stopped = {
+      for (final row in rows)
+        (jsonDecode(row) as Map<String, Object?>)['Service']:
+            jsonDecode(row) as Map<String, Object?>,
+    };
+    expect(stopped['correlia'], containsPair('ExitCode', 0));
+    Future<DateTime> finished(String service) async {
+      final result = await install.execute('docker', [
+        'inspect',
+        '--format',
+        '{{.State.FinishedAt}}',
+        stopped[service]!['ID']! as String,
+      ]);
+      expect(result.exitCode, 0);
+      return DateTime.parse('${result.stdout}'.trim());
+    }
+
+    final exited = await finished('correlia');
+    for (final dependency in ['nats', 'postgres']) {
+      expect(
+        exited.isAfter(await finished(dependency)),
+        isFalse,
+        reason: dependency,
+      );
+    }
+    await install.checked(['down']);
+    await install.checked(['up', '--wait']);
+    final state = await install.sql(
+      "SELECT count(*) FROM outbox WHERE status IN ('queued','delivering','delivered')",
+    );
+    expect(int.parse(state), greaterThanOrEqualTo(1));
   }, timeout: _hangGuard);
 
   test('no_automatic_start_after_crash_or_daemon_restart', () async {

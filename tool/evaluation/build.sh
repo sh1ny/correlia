@@ -32,7 +32,7 @@ install -D -m 0644 -- tool/evaluation/bundle/ingest.example.yaml "$runtime/evalu
 while IFS= read -r -d '' path; do
   install -D -m 0644 -- "$path" "$runtime/${path#correlia_server/}"
 done < <(git ls-files -z -- 'correlia_server/migrations/*.sql' \
-  'correlia_server/migrations/*/definition.json' 'correlia_server/migrations/*/migration.json' \
+  'correlia_server/migrations/*.json' \
   'correlia_server/migrations/migration_registry.txt' 'correlia_server/schema/*.sql')
 test -s "$runtime/migrations/migration_registry.txt"
 

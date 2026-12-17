@@ -56,7 +56,7 @@ SELECT to_regclass('public.ingest_active_config') IS NOT NULL AS has_active_tabl
     SELECT FROM raw_inbox r
     LEFT JOIN ingest_config_snapshot c ON c."snapshotId" = r.config_snapshot_id
     WHERE r.status = 'pending'
-      AND ((:replacing AND c."snapshotId" IS NULL) OR EXISTS (
+      AND ((:'replacing'::boolean AND c."snapshotId" IS NULL) OR EXISTS (
         SELECT FROM jsonb_array_elements(c."publicJson"::jsonb->'outputs') o
         WHERE o->>'plugin' = 'output-nats' AND o->>'sha256' IS DISTINCT FROM :'candidate_sha256'
       ))
