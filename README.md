@@ -22,6 +22,10 @@ The canonical event payload contract is generated and checked with
 `docs/event-contract-tooling.md` for the generation, compatibility and offline
 cache behavior.
 
+## Container evaluation
+
+Run `mise run package:build` on Linux x86-64 to create a local image archive and a Compose bundle. Copy the bundle to a folder outside the development checkout and follow its [setup and upgrade instructions](tool/evaluation/bundle/README.md). The console and webhooks are accessible only from the same computer. The evaluation can send output to its own JetStream but cannot connect to external systems.
+
 ## Local ingest setup
 
 Use the pinned Linux toolchain through mise. `mise run setup` creates missing local Serverpod passwords;

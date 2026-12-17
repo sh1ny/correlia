@@ -1,0 +1,4 @@
+services:
+  correlia:
+    environment:
+      CORRELIA_DEAD_LETTER_CREDENTIALS_FILE: /run/evaluation/queue-auth.json

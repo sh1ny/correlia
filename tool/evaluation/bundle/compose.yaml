@@ -1,0 +1,142 @@
+x-evaluation-project: &evaluation-project correlia-eval
+name: *evaluation-project
+
+x-app-image: &app-image
+  image: '@CORRELIA_IMAGE@'
+  pull_policy: never
+x-service: &service
+  restart: 'no'
+  logging:
+    driver: json-file
+    options: {max-size: '5m', max-file: '2'}
+x-healthcheck: &healthcheck
+  interval: 2s
+  timeout: 10s
+  retries: 90
+x-install: &install
+  type: bind
+  source: .
+  target: /install
+  read_only: true
+  bind: {create_host_path: false}
+
+services:
+  preflight:
+    <<: [*app-image, *service]
+    network_mode: none
+    entrypoint: [/opt/correlia/evaluation, preflight, /install]
+    environment:
+      CORRELIA_EVAL_EXPECTED_PROJECT: *evaluation-project
+      CORRELIA_EVAL_PROJECT: '${COMPOSE_PROJECT_NAME}'
+    volumes: [*install]
+
+  postgres:
+    <<: *service
+    image: postgres:16-bookworm@sha256:3f9514d13b464ba211d65cc5b5da2d934fd76504ed9f798f84690fc43ad6c65e
+    network_mode: none
+    depends_on:
+      preflight: {condition: service_completed_successfully}
+    environment:
+      POSTGRES_DB: correlia
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/input/postgres.password
+      POSTGRES_INITDB_ARGS: --auth-local=peer --auth-host=scram-sha-256
+    command: [postgres, -c, 'listen_addresses=127.0.0.1', -c, 'hba_file=/run/input/pg-hba.conf']
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - type: bind
+        source: ./.private/postgres.password
+        target: /run/input/postgres.password
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ./pg-hba.conf
+        target: /run/input/pg-hba.conf
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ./pg-ready
+        target: /run/input/pg-ready
+        read_only: true
+        bind: {create_host_path: false}
+    tmpfs: [/run/db-health:mode=0700]
+    healthcheck:
+      <<: *healthcheck
+      test: [CMD, /bin/sh, /run/input/pg-ready]
+    stop_grace_period: 60s
+
+  nats:
+    <<: *service
+    image: nats:2.15.3-alpine@sha256:4d116f873a8aa17a0903b01a73b670c1d48d8164dbd18b92641b6b2bea3ca576
+    network_mode: service:postgres
+    depends_on:
+      postgres: {condition: service_healthy}
+    command: [--config, /run/input/nats.conf]
+    volumes:
+      - nats-data:/data
+      - type: bind
+        source: ./nats.conf
+        target: /run/input/nats.conf
+        read_only: true
+        bind: {create_host_path: false}
+    healthcheck:
+      <<: *healthcheck
+      test: [CMD-SHELL, "printf 'PING\\r\\n' | nc -w 2 127.0.0.1 4222 | grep -q '^PONG'"]
+    stop_grace_period: 120s
+
+  stream-init:
+    <<: [*app-image, *service]
+    network_mode: service:postgres
+    depends_on:
+      nats: {condition: service_healthy}
+    entrypoint: [/opt/correlia/evaluation, stream-init]
+
+  correlia:
+    <<: [*app-image, *service]
+    network_mode: service:postgres
+    depends_on:
+      postgres: {condition: service_healthy}
+      nats: {condition: service_healthy}
+      stream-init: {condition: service_completed_successfully}
+    init: true
+    entrypoint: [/bin/sh, /install/start-correlia]
+    environment:
+      CORRELIA_INGEST_CONFIG: /install/ingest.yaml
+      CORRELIA_INGEST_SECRETS: /run/evaluation/secrets.json
+      CORRELIA_SECRET_KEY_FILE: /run/evaluation/storage.key
+      CORRELIA_PLUGIN_DIR: /opt/correlia/plugins
+    volumes: [*install]
+    tmpfs: [/run/evaluation:mode=0700]
+    healthcheck:
+      <<: *healthcheck
+      test: [CMD, /opt/correlia/evaluation, healthy]
+    stop_grace_period: 120s
+
+  inside-relay:
+    <<: [*app-image, *service]
+    network_mode: service:postgres
+    depends_on:
+      correlia: {condition: service_healthy}
+    entrypoint: [/opt/correlia/evaluation, inside-relay]
+    volumes: [relay-sockets:/run/correlia-relay]
+    healthcheck:
+      <<: *healthcheck
+      test: [CMD, /opt/correlia/evaluation, healthy-sockets]
+    stop_grace_period: 30s
+
+  host-relay:
+    <<: [*app-image, *service]
+    network_mode: host
+    depends_on:
+      inside-relay: {condition: service_healthy}
+    entrypoint: [/opt/correlia/evaluation, host-relay]
+    volumes: [relay-sockets:/run/correlia-relay:ro]
+    healthcheck:
+      <<: *healthcheck
+      test: [CMD, /opt/correlia/evaluation, healthy]
+    stop_grace_period: 30s
+
+volumes:
+  postgres-data:
+  nats-data:
+  relay-sockets:

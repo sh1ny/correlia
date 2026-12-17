@@ -80,8 +80,9 @@ run only the fast tests. `load` tests SHALL run only when asked for by name.
 
 ### Requirement: Tests use only their own PostgreSQL
 Database tests SHALL use an embedded PostgreSQL whose data directory and socket directory both lie inside a
-cluster root that the test package owns, one root per cluster. No test or task SHALL connect to, stop, signal
-or reuse any other PostgreSQL server on the machine.
+cluster root that the test package owns, one root per cluster. The evaluation packaging check instead
+SHALL start and use its own isolated PostgreSQL 16 container and private data volume. No test or task
+SHALL connect to, stop, signal or reuse any PostgreSQL server it does not own.
 
 #### Scenario: Another PostgreSQL-like listener is present
 - **WHEN** a decoy that is not the tests' own cluster listens on a loopback TCP port and on a
@@ -234,7 +235,10 @@ The first-party Go plugins and the NATS dev/test tool SHALL build through mise f
 - **THEN** the build fails naming the module, and no test of that tier runs
 
 ### Requirement: Tests use only their own NATS server
-NATS-backed tests SHALL start their own embedded JetStream server on a free loopback port with private scratch storage. They SHALL stop it and remove that storage afterwards, and SHALL never connect to another NATS server.
+NATS-backed tests SHALL start their own embedded JetStream server on a free loopback port with private
+scratch storage. The evaluation packaging check instead SHALL start and use its own isolated NATS
+JetStream container on its private namespace's loopback and private volume. Both paths SHALL stop their
+own server and remove their own test storage, and SHALL NOT connect to another NATS server.
 
 #### Scenario: Test-owned server
 - **WHEN** a NATS-backed test runs
@@ -644,3 +648,15 @@ The demo SHALL admit at most two active runs and retain at most eight run folder
 - **WHEN** a run's lock or writer state cannot be proved
 - **THEN** the demo keeps the folder and counts it toward the active limit
 - **AND** a verified retired folder awaiting deletion counts only toward the retained limit
+
+### Requirement: Gate the evaluation image on Linux
+
+`Linux verification` SHALL require the evaluation bundle to build on Linux without registry publication. CI SHALL run the shipped bundle on every supported Docker Engine and Compose version pair and verify standalone startup, webhook-to-console delivery, network isolation, credentials, restart and upgrade. No Docker container, network or volume from another stack SHALL be used or removed by these checks.
+
+#### Scenario: PK16 Every supported pair verifies the built bundle
+- **WHEN** a pull request or a push to `main` runs Linux verification
+- **THEN** each supported pair records its actual versions and passes the shipped-bundle checks, including a real Alertmanager, a real browser, a separate network peer and an isolated PostgreSQL 16 container
+
+#### Scenario: PK17 A missing or failed evaluation check blocks Linux verification
+- **WHEN** a required bundle build or check fails, is cancelled or skipped, or records no passing check on a supported version pair
+- **THEN** `Linux verification` fails and names the failed or missing prerequisite

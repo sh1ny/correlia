@@ -1,0 +1,18 @@
+#!/bin/sh
+set -eu
+umask 077
+/opt/correlia/evaluation stage /install /run/evaluation
+/opt/correlia/evaluation upgrade-inputs /install > /run/evaluation/upgrade-inputs
+read -r digest revision expected < /run/evaluation/upgrade-inputs
+passfile=$(mktemp /run/evaluation/pgpass.XXXXXXXX)
+trap 'rm -f -- "$passfile"' EXIT
+password=$(cat /install/.private/postgres.password)
+printf '127.0.0.1:5432:correlia:postgres:%s\n' "$password" > "$passfile"
+unset password
+PGPASSFILE="$passfile" PGCONNECT_TIMEOUT=4 psql -q -X -w -v ON_ERROR_STOP=1 -At \
+  -h 127.0.0.1 -p 5432 -U postgres -d correlia \
+  -v candidate_sha256="$digest" -v candidate_revision="$revision" -v candidate_expected_active="$expected" \
+  -f /install/upgrade-check.sql
+rm -f -- "$passfile" /run/evaluation/upgrade-inputs
+trap - EXIT
+exec /opt/correlia/bin/main --mode development --apply-migrations --process-role=all

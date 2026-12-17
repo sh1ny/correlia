@@ -1,0 +1,236 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:test/test.dart';
+
+final _bundlePath = Platform.environment['CORRELIA_EVAL_TEST_BUNDLE'];
+final _jetStreamProbe = File(
+  'evaluation/test/jetstream_probe.py',
+).absolute.path;
+const _python =
+    'python:3.13-alpine@sha256:8451adc2cf05f2fb0c76ef80e3a9f9b6866b1d20137f6d39e9dc955c41cb7f56';
+
+/// Builds a synthetic Alertmanager firing or resolution.
+Map<String, Object?> fixturePayload(
+  String name, {
+  DateTime? startsAt,
+  DateTime? endsAt,
+}) {
+  final started = (startsAt ?? DateTime.now()).toUtc().toIso8601String();
+  final status = endsAt == null ? 'firing' : 'resolved';
+  final labels = {
+    'alertname': name,
+    'instance': 'fixture.invalid',
+    'severity': 'critical',
+  };
+  return {
+    'version': '4',
+    'groupKey': 'fixture-$name',
+    'status': status,
+    'receiver': 'correlia',
+    'groupLabels': {'alertname': name},
+    'commonLabels': labels,
+    'commonAnnotations': <String, String>{},
+    'externalURL': 'http://127.0.0.1:19093',
+    'alerts': [
+      {
+        'status': status,
+        'labels': labels,
+        'annotations': <String, String>{},
+        'startsAt': started,
+        'endsAt': endsAt?.toUtc().toIso8601String() ?? '0001-01-01T00:00:00Z',
+        'generatorURL': '',
+        'fingerprint': '1234567890abcdef',
+      },
+    ],
+  };
+}
+
+/// One test-owned Compose installation and its independent private inputs.
+final class EvaluationInstall {
+  EvaluationInstall._(this.directory);
+
+  /// The isolated installation directory, without a development checkout.
+  final Directory directory;
+
+  /// The Compose name, also used to identify test-owned Docker resources.
+  String get project =>
+      directory.uri.pathSegments.reversed.skip(1).first.toLowerCase();
+
+  /// Prepares an installation from the job's already built bundle.
+  static Future<EvaluationInstall> create() async {
+    final directory = await Directory.systemTemp.createTemp('correlia-m3c6-');
+    final install = EvaluationInstall._(directory);
+    addTearDown(() async {
+      try {
+        if (File('${directory.path}/compose.yaml').existsSync()) {
+          await install.checked(['down', '-v', '--remove-orphans']);
+        }
+      } finally {
+        await directory.delete(recursive: true);
+      }
+    });
+    final bundle = _bundlePath;
+    if (bundle == null) {
+      throw StateError('Set CORRELIA_EVAL_TEST_BUNDLE to the checked bundle');
+    }
+    await install.copyBundle(bundle);
+    return install;
+  }
+
+  /// Copies the unmodified Compose file for configuration-only checks.
+  Future<void> copyShippedLayout(String path) =>
+      File('$_bundlePath/compose.yaml').copy(file(path).path);
+
+  /// Replaces shipped files, leaving the operator's files and project intact.
+  Future<void> copyBundle(String bundle) async {
+    for (final entity in Directory(bundle).listSync().whereType<File>()) {
+      final name = entity.uri.pathSegments.last;
+      if (name == 'compose.yaml') {
+        final layout = (await entity.readAsString()).replaceFirst(
+          RegExp(
+            r'^x-evaluation-project: &evaluation-project [a-z0-9-]+$',
+            multiLine: true,
+          ),
+          'x-evaluation-project: &evaluation-project $project',
+        );
+        await file(name).writeAsString(layout);
+      } else if (name != 'correlia-image.tar' && !name.endsWith('.md')) {
+        await entity.copy('${directory.path}/$name');
+      }
+    }
+    expect((await execute('chmod', ['700', 'setup'])).exitCode, 0);
+  }
+
+  /// Returns an installation-relative file.
+  File file(String name) => File('${directory.path}/$name');
+
+  /// Runs [program] in the installation with the same project identity as Compose.
+  Future<ProcessResult> execute(String program, List<String> args) =>
+      Process.run(
+        program,
+        args,
+        workingDirectory: directory.path,
+        environment: {'COMPOSE_PROJECT_NAME': project},
+      );
+
+  /// Runs a Compose command against the owned stack.
+  Future<ProcessResult> compose(List<String> args) =>
+      execute('docker', ['compose', ...args]);
+
+  /// Runs a Compose command and returns its successful output.
+  Future<String> checked(List<String> args) async {
+    final result = await compose(args);
+    expect(
+      result.exitCode,
+      0,
+      reason: 'docker compose $args: ${result.stderr}',
+    );
+    return '${result.stdout}';
+  }
+
+  /// Runs setup without exposing its contents in the arguments.
+  Future<ProcessResult> setup() => execute('./setup', const []);
+
+  /// Sets up and starts a clean evaluation project.
+  Future<void> start() async {
+    final generated = await setup();
+    expect(generated.exitCode, 0, reason: '${generated.stderr}');
+    await checked(['up', '--wait']);
+  }
+
+  /// Runs the fixture against only the owned broker inside its private namespace.
+  Future<String> broker(List<String> args) async {
+    final id = (await checked(['ps', '-q', 'postgres'])).trim();
+    expect(id, matches(RegExp(r'^[0-9a-f]{12,64}$')));
+    final result = await execute('docker', [
+      'run',
+      '--rm',
+      '--name',
+      '$project-jetstream-probe',
+      '--network',
+      'container:$id',
+      '--mount',
+      'type=bind,source=$_jetStreamProbe,target=/probe.py,readonly',
+      _python,
+      'python',
+      '/probe.py',
+      ...args,
+    ]);
+    expect(result.exitCode, 0, reason: '${result.stderr}');
+    return '${result.stdout}'.trim();
+  }
+
+  /// Runs fixture SQL in the project-owned PostgreSQL container.
+  Future<String> sql(String statement) => checked([
+    'exec',
+    '-T',
+    '--user',
+    'postgres',
+    'postgres',
+    'psql',
+    '-X',
+    '-v',
+    'ON_ERROR_STOP=1',
+    '-At',
+    '-U',
+    'postgres',
+    '-d',
+    'correlia',
+    '-c',
+    statement,
+  ]).then((output) => output.trim());
+
+  /// Sends one local HTTP request and reads its status and body.
+  Future<({int status, String body})> http(
+    int port,
+    String path, {
+    Object? payload,
+    String? host,
+    String? origin,
+    String? bearer,
+  }) async {
+    final client = HttpClient()..findProxy = (_) => 'DIRECT';
+    try {
+      final uri = Uri.http('127.0.0.1:$port', path);
+      final request = payload == null
+          ? await client.getUrl(uri)
+          : await client.postUrl(uri);
+      if (host != null) request.headers.host = host;
+      if (origin != null) request.headers.set('Origin', origin);
+      if (bearer != null) {
+        request.headers.set('Authorization', 'Bearer $bearer');
+      }
+      if (payload != null) {
+        request.headers.contentType = ContentType.json;
+        request.write(jsonEncode(payload));
+      }
+      final response = await request.close();
+      return (
+        status: response.statusCode,
+        body: await response.transform(utf8.decoder).join(),
+      );
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  /// Waits for a committed observation, bounded by the test's hang guard.
+  Future<T> observe<T>(Future<T?> Function() probe) async {
+    final guard = Stopwatch()..start();
+    while (guard.elapsed < const Duration(minutes: 2)) {
+      if (await probe() case final T value) return value;
+      // These probes read separate processes. Yield until their next observation.
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    throw StateError('The fixture did not produce the expected observation');
+  }
+
+  /// Reads the stable names of the files created by setup.
+  Map<String, String> privateFiles() => {
+    for (final file in Directory(
+      '${directory.path}/.private',
+    ).listSync().whereType<File>())
+      file.uri.pathSegments.last: base64Encode(file.readAsBytesSync()),
+  };
+}

@@ -1,0 +1,68 @@
+name: Evaluation stack verification
+on:
+  workflow_call:
+    inputs:
+      engine:
+        type: string
+        required: true
+      compose:
+        type: string
+        required: true
+    outputs:
+      verified:
+        value: ${{ jobs.verify.outputs.verified }}
+permissions:
+  contents: read
+env:
+  MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+jobs:
+  verify:
+    name: Verify the shipped bundle on Engine ${{ inputs.engine }} and Compose ${{ inputs.compose }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      verified: ${{ steps.verified.outcome }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+        with:
+          version: 2026.11.8
+          install: true
+          cache: true
+      - name: Prepare the locked toolchain
+        run: |
+          mise exec -- flutter --version
+          mise exec -- flutter pub get --enforce-lockfile
+      - name: Install and verify the exact Docker pair
+        env:
+          ENGINE: ${{ inputs.engine }}
+          COMPOSE: ${{ inputs.compose }}
+        run: mise exec -- bash tool/evaluation/install-ci-docker.sh "$ENGINE" "$COMPOSE"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: correlia-evaluation
+          path: ${{ runner.temp }}/correlia-evaluation
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: correlia-previous
+          path: ${{ runner.temp }}/correlia-previous
+      - name: Load the checked bundle and upgrade fixtures without rebuilding
+        run: |
+          docker load -i "$RUNNER_TEMP/correlia-evaluation/correlia-image.tar"
+          docker load -i "$RUNNER_TEMP/correlia-previous/same-plugin/correlia-image.tar"
+          docker load -i "$RUNNER_TEMP/correlia-previous/different-plugin/correlia-image.tar"
+      - name: Allow Chrome to create its sandbox namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Verify the shipped bundle
+        id: verified
+        working-directory: tool
+        env:
+          CORRELIA_EVAL_TEST_BUNDLE: ${{ runner.temp }}/correlia-evaluation
+          CORRELIA_EVAL_PREVIOUS_BUNDLES: ${{ runner.temp }}/correlia-previous
+        run: >-
+          mise exec -- dart test --concurrency=1
+          evaluation/test/credentials_test.dart evaluation/test/network_test.dart
+          evaluation/test/lifecycle_test.dart evaluation/test/receive_test.dart
+          evaluation/test/upgrade_test.dart

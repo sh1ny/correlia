@@ -1,0 +1,34 @@
+services:
+  alertmanager:
+    image: prom/alertmanager:v0.35.0@sha256:0f6727a39ff00b6cf95e8a5ebaf7442c55af855b79c689fb9a060e2bada1ecbf
+    user: '0:0'
+    network_mode: host
+    restart: 'no'
+    depends_on:
+      host-relay: {condition: service_healthy}
+    command:
+      - --config.file=/run/input/alertmanager.yaml
+      - --storage.path=/alertmanager
+      - --web.listen-address=127.0.0.1:19093
+      - --web.external-url=http://127.0.0.1:19093
+      - --cluster.listen-address=
+    volumes:
+      - type: bind
+        source: ./alertmanager.yaml
+        target: /run/input/alertmanager.yaml
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ./.private/alertmanager.bearer
+        target: /run/input/alertmanager.bearer
+        read_only: true
+        bind: {create_host_path: false}
+    tmpfs: [/alertmanager:mode=0700]
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, 'http://127.0.0.1:19093/-/ready']
+      interval: 2s
+      timeout: 10s
+      retries: 90
+    logging:
+      driver: json-file
+      options: {max-size: '5m', max-file: '2'}

@@ -75,8 +75,14 @@ int _indexOfRun(List<Map<String, Object?>> steps, String command) {
 
 String _envPrefix(String job) => job.replaceAll('-', '_').toUpperCase();
 
+const _evaluationJobs = [
+  'evaluation-build',
+  'evaluation-engine-29-6',
+  'evaluation-engine-29-10',
+];
+
 Map<String, String> _successfulJobs() => {
-  for (final job in _commands.keys) ...{
+  for (final job in [..._commands.keys, ..._evaluationJobs]) ...{
     '${_envPrefix(job)}_RESULT': 'success',
     '${_envPrefix(job)}_VERIFIED': 'success',
   },
@@ -118,10 +124,13 @@ void main() {
     expect(on, isNot(contains('pull_request_target')));
   });
 
-  test('the seven verification jobs are independent and required', () {
+  test('the independent test jobs and evaluation checks are required', () {
     final gate = _job(_gateId);
     expect(gate['name'], 'Linux verification');
-    expect(gate['needs'], unorderedEquals(_commands.keys));
+    expect(
+      gate['needs'],
+      unorderedEquals([..._commands.keys, ..._evaluationJobs]),
+    );
     expect(
       gate['needs'],
       unorderedEquals(_jobs().keys.where((id) => id != _gateId)),
@@ -173,7 +182,7 @@ void main() {
     );
   });
 
-  test('all seven successful jobs pass Linux verification', () async {
+  test('all successful jobs pass Linux verification', () async {
     final result = await _gate(_successfulJobs());
     expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
   });
@@ -211,6 +220,43 @@ void main() {
       }
     },
   );
+
+  test(
+    'evaluation checks run on both supported pairs after the same build',
+    () {
+      expect(
+        _job('evaluation-build')['uses'],
+        './.github/workflows/evaluation-build.yml',
+      );
+      for (final (job, engine, compose) in [
+        ('evaluation-engine-29-6', '29.6.0', '5.1.4'),
+        ('evaluation-engine-29-10', '29.10.2', '5.8.1'),
+      ]) {
+        final config = _job(job);
+        expect(config['needs'], 'evaluation-build');
+        expect(config['uses'], './.github/workflows/evaluation-verify.yml');
+        expect(config['with'], {'engine': engine, 'compose': compose});
+        expect(config, isNot(contains('if')));
+        expect(config, isNot(contains('continue-on-error')));
+      }
+    },
+  );
+
+  test('evaluation receipts are required for Linux verification', () async {
+    for (final (job, suffix, value) in [
+      ('evaluation-build', 'RESULT', 'failure'),
+      ('evaluation-engine-29-6', 'RESULT', 'cancelled'),
+      ('evaluation-engine-29-10', 'RESULT', 'skipped'),
+      for (final job in _evaluationJobs) (job, 'VERIFIED', ''),
+    ]) {
+      final env = _successfulJobs()..['${_envPrefix(job)}_$suffix'] = value;
+      final result = await _gate(env);
+      expect(result.exitCode, isNot(0), reason: '$job $suffix=$value');
+      expect('${result.stdout}${result.stderr}', contains('$job:'));
+    }
+    final result = await _gate(_successfulJobs());
+    expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
+  });
 
   test('test receipts require a real pass', () async {
     final scratch = Directory.systemTemp.createTempSync('correlia-ci-receipt-');
