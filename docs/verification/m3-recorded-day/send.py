@@ -86,9 +86,9 @@ def post(address, request, body, token):
 
 
 def wait_until(due_ns):
-    # Short steps, so a computer that slept through the moment notices it on waking.
+    # Short steps, so a clock that jumps or a computer that slept is noticed at once.
     while (left := due_ns - time.time_ns()) > 0:
-        time.sleep(min(left / SECOND, 5))
+        time.sleep(min(left / SECOND, 0.5))
 
 
 def run(folder):
@@ -171,14 +171,19 @@ def main():
     parser.add_argument('folder', type=Path)
     parser.add_argument('--install', type=Path)
     parser.add_argument('--stretch', type=int, default=1)
+    parser.add_argument('--at', help='local time of 00:00 of the day, such as "2026-12-18 00:00"')
     parser.add_argument('--address', default='127.0.0.1:18082')
     options = parser.parse_args()
     folder = options.folder.resolve()
     if options.command == 'start':
+        begin = int(datetime.datetime.fromisoformat(options.at).timestamp()) if options.at \
+            else time.time_ns() // SECOND + 5
+        if begin * SECOND < time.time_ns():
+            parser.error('--at is in the past')
         folder.mkdir(parents=True)  # Fails if this run exists: use resume.
         host, port = options.address.rsplit(':', 1)
         (folder / 'run.json').write_text(json.dumps({
-            'start_ns': (time.time_ns() // SECOND + 5) * SECOND, 'stretch': options.stretch,
+            'start_ns': begin * SECOND, 'stretch': options.stretch,
             'install': str(options.install.resolve()), 'address': [host, int(port)],
             'recording_sha256': load()[2]}, indent=2) + '\n')
     if options.command in ('start', 'resume'):

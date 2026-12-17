@@ -1,0 +1,649 @@
+{
+ "stretch": 1,
+ "differences": [],
+ "incidents": [
+  {
+   "id": 1,
+   "name": "backup-disk",
+   "rule": "host",
+   "group": "dc-backup-1",
+   "opens": "00:43",
+   "resolves": "01:24",
+   "shown": true,
+   "status": "resolved",
+   "reopens": 0,
+   "peak_severity": "critical",
+   "current_severity": null,
+   "members": [
+    "DiskAlmostFull dc-backup-1",
+    "Icinga dc-backup-1/disk"
+   ],
+   "firing_at_end": [],
+   "follows": []
+  },
+  {
+   "id": 3,
+   "name": "catalog-imports",
+   "rule": "application",
+   "group": "catalog",
+   "opens": "02:33",
+   "resolves": "03:08",
+   "shown": true,
+   "status": "resolved",
+   "reopens": 0,
+   "peak_severity": "warning",
+   "current_severity": null,
+   "members": [
+    "SupplierImportFailed catalog supplier-01",
+    "SupplierImportFailed catalog supplier-02",
+    "SupplierImportFailed catalog supplier-03",
+    "SupplierImportFailed catalog supplier-04",
+    "SupplierImportFailed catalog supplier-05",
+    "SupplierImportFailed catalog supplier-06",
+    "SupplierImportFailed catalog supplier-07",
+    "SupplierImportFailed catalog supplier-08",
+    "SupplierImportFailed catalog supplier-09",
+    "SupplierImportFailed catalog supplier-10",
+    "SupplierImportFailed catalog supplier-11",
+    "SupplierImportFailed catalog supplier-12",
+    "SupplierImportFailed catalog supplier-13",
+    "SupplierImportFailed catalog supplier-14",
+    "SupplierImportFailed catalog supplier-15",
+    "SupplierImportFailed catalog supplier-16",
+    "SupplierImportFailed catalog supplier-17",
+    "SupplierImportFailed catalog supplier-18",
+    "SupplierImportFailed catalog supplier-19",
+    "SupplierImportFailed catalog supplier-20",
+    "SupplierImportFailed catalog supplier-21",
+    "SupplierImportFailed catalog supplier-22",
+    "SupplierImportFailed catalog supplier-23",
+    "SupplierImportFailed catalog supplier-24",
+    "SupplierImportFailed catalog supplier-25",
+    "SupplierImportFailed catalog supplier-26",
+    "SupplierImportFailed catalog supplier-27",
+    "SupplierImportFailed catalog supplier-28",
+    "SupplierImportFailed catalog supplier-29",
+    "SupplierImportFailed catalog supplier-30",
+    "SupplierImportFailed catalog supplier-31",
+    "SupplierImportFailed catalog supplier-32",
+    "SupplierImportFailed catalog supplier-33",
+    "SupplierImportFailed catalog supplier-34",
+    "SupplierImportFailed catalog supplier-35",
+    "SupplierImportFailed catalog supplier-36",
+    "SupplierImportFailed catalog supplier-37",
+    "SupplierImportFailed catalog supplier-38",
+    "SupplierImportFailed catalog supplier-39",
+    "SupplierImportFailed catalog supplier-40"
+   ],
+   "firing_at_end": [],
+   "follows": []
+  },
+  {
+   "id": 43,
+   "name": "app2-first",
+   "rule": "host",
+   "group": "dc-app-2",
+   "opens": "04:11",
+   "resolves": "04:47",
+   "shown": true,
+   "status": "resolved",
+   "reopens": 0,
+   "peak_severity": "critical",
+   "current_severity": null,
+   "members": [
+    "HostUnreachable dc-app-2",
+    "Icinga dc-app-2",
+    "Icinga dc-app-2/http",
+    "Icinga dc-app-2/worker"
+   ],
+   "firing_at_end": [],
+   "follows": []
+  },
+  {
+   "id": 45,
+   "name": "hidden-site-dc-first",
+   "rule": "site",
+   "group": "dc",
+   "opens": "04:18",
+   "resolves": "04:45",
+   "shown": false,
+   "status": "resolved",
+   "reopens": 0,
+   "peak_severity": "critical",
+   "current_severity": null,
+   "members": [
+    "HostUnreachable dc-app-2",
+    "Icinga dc-app-2"
+   ],
+   "firing_at_end": [],
+   "follows": []
+  },
+  {
+   "id": 49,
+   "name": "hidden-web2-load",
+   "rule": "host",
+   "group": "dc-web-2",
+   "opens": "05:32",
+   "resolves": "06:11",
+   "shown": false,
+   "status": "resolved",
+   "reopens": 0,
+   "peak_severity": "warning",
+   "current_severity": null,
+   "members": [
+    "Icinga dc-web-2/load"
+   ],
+   "firing_at_end": [],
+   "follows": []
+  },
+  {
+   "id": 50,
+   "name": "newsletter",
+   "rule": "application",
+   "group": "newsletter",
+   "opens": "06:23",
+   "resolves": "07:09",
+   "shown": true,
+   "status": "resolved",
+   "reopens": 0,
+   "peak_severity": "warning",
+   "current_severity": null,
+   "members": [
+    "NewsletterQueueStuck newsletter"
+   ],
+   "firing_at_end": [],
+   "follows": []
+  },
+  {
+   "id": 51,
+   "name": "helpdesk-morning",
+   "rule": "application",
+   "group": "helpdesk",
+   "opens": "07:33",
+   "resolves": "08:22",
+   "shown": true,
+   "status": "resolved",
+   "reopens": 1,
+   "peak_severity": "critical",
+   "current_severity": null,
+   "members": [
+    "HelpdeskDown helpdesk"
+   ],
+   "firing_at_end": [],
+   "follows": []
+  },
+  {
+   "id": 53,
+   "name": "hidden-db1",
+   "rule": "host",
+   "group": "dc-db-1",
+   "opens": "08:53",
+   "resolves": "09:24",
+   "shown": false,
+   "status": "resolved",
+   "reopens": 0,
+   "peak_severity": "critical",
+   "current_severity": null,
+   "members": [
+    "DatabaseDown dc-db-1 shop"
+   ],
+   "firing_at_end": [],
+   "follows": []
+  },
+  {
+   "id": 54,
+   "name": "shop-database",
+   "rule": "application",
+   "group": "shop",
+   "opens": "08:53",
+   "resolves": "09:41",
+   "shown": true,
+   "status": "resolved",
+   "reopens": 0,
+   "peak_severity": "critical",
+   "current_severity": null,
+   "members": [
+    "CartErrors shop",
+    "CheckoutErrors shop",
+    "DatabaseDown dc-db-1 shop",
+    "LoginErrors shop",
+    "SearchErrors shop",
+    "SlowPages shop",
+    "StockSyncLate shop"
+   ],
+   "firing_at_end": [],
+   "follows": []
+  },
+  {
+   "id": 61,
+   "name": "mail",
+   "rule": "host",
+   "group": "dc-mail-1",
+   "opens": "10:32",
+   "resolves": "11:40",
+   "shown": true,
+   "status": "resolved",
+   "reopens": 0,
+   "peak_severity": "critical",
+   "current_severity": null,
+   "members": [
+    "Icinga dc-mail-1/queue",
+    "Icinga dc-mail-1/smtp",
+    "MailQueueGrowing dc-mail-1"
+   ],
+   "firing_at_end": [],
+   "follows": []
+  },
+  {
+   "id": 62,
+   "name": "payments-morning",
+   "rule": "application",
+   "group": "payments",
+   "opens": "10:32",
+   "resolves": "11:11",
+   "shown": true,
+   "status": "resolved",
+   "reopens": 0,
+   "peak_severity": "critical",
+   "current_severity": null,
+   "members": [
+    "CardPaymentsFailing payments",
+    "RefundsFailing payments"
+   ],
+   "firing_at_end": [],
+   "follows": []
+  },
+  {
+   "id": 66,
+   "name": "hidden-office-sw-1",
+   "rule": "host",
+   "group": "office-sw-1",
+   "opens": "12:05",
+   "resolves": "12:50",
+   "shown": false,
+   "status": "resolved",
+   "reopens": 0,
+   "peak_severity": "critical",
+   "current_severity": null,
+   "members": [
+    "Icinga office-sw-1"
+   ],
+   "firing_at_end": [],
+   "follows": []
+  },
+  {
+   "id": 67,
+   "name": "office-switch",
+   "rule": "site",
+   "group": "office",
+   "opens": "12:05",
+   "resolves": "12:55",
+   "shown": true,
+   "status": "resolved",
+   "reopens": 0,
+   "peak_severity": "critical",
+   "current_severity": null,
+   "members": [
+    "HostUnreachable office-cam-1",
+    "HostUnreachable office-door-1",
+    "HostUnreachable office-files-1",
+    "HostUnreachable office-print-1",
+    "HostUnreachable office-wifi-1",
+    "HostUnreachable office-wifi-2",
+    "Icinga office-sw-1"
+   ],
+   "firing_at_end": [],
+   "follows": []
+  },
+  {
+   "id": 68,
+   "name": "hidden-office-files-1",
+   "rule": "host",
+   "group": "office-files-1",
+   "opens": "12:07",
+   "resolves": "12:55",
+   "shown": false,
+   "status": "resolved",
+   "reopens": 0,
+   "peak_severity": "critical",
+   "current_severity": null,
+   "members": [
+    "HostUnreachable office-files-1"
+   ],
+   "firing_at_end": [],
+   "follows": []
+  },
+  {
+   "id": 70,
+   "name": "hidden-office-cam-1",
+   "rule": "host",
+   "group": "office-cam-1",
+   "opens": "12:07",
+   "resolves": "12:55",
+   "shown": false,
+   "status": "resolved",
+   "reopens": 0,
+   "peak_severity": "critical",
+   "current_severity": null,
+   "members": [
+    "HostUnreachable office-cam-1"
+   ],
+   "firing_at_end": [],
+   "follows": []
+  },
+  {
+   "id": 72,
+   "name": "hidden-office-door-1",
+   "rule": "host",
+   "group": "office-door-1",
+   "opens": "12:07",
+   "resolves": "12:55",
+   "shown": false,
+   "status": "resolved",
+   "reopens": 0,
+   "peak_severity": "critical",
+   "current_severity": null,
+   "members": [
+    "HostUnreachable office-door-1"
+   ],
+   "firing_at_end": [],
+   "follows": []
+  },
+  {
+   "id": 74,
+   "name": "hidden-office-wifi-2",
+   "rule": "host",
+   "group": "office-wifi-2",
+   "opens": "12:08",
+   "resolves": "12:55",
+   "shown": false,
+   "status": "resolved",
+   "reopens": 0,
+   "peak_severity": "critical",
+   "current_severity": null,
+   "members": [
+    "HostUnreachable office-wifi-2"
+   ],
+   "firing_at_end": [],
+   "follows": []
+  },
+  {
+   "id": 76,
+   "name": "hidden-office-print-1",
+   "rule": "host",
+   "group": "office-print-1",
+   "opens": "12:08",
+   "resolves": "12:55",
+   "shown": false,
+   "status": "resolved",
+   "reopens": 0,
+   "peak_severity": "critical",
+   "current_severity": null,
+   "members": [
+    "HostUnreachable office-print-1"
+   ],
+   "firing_at_end": [],
+   "follows": []
+  },
+  {
+   "id": 78,
+   "name": "hidden-office-wifi-1",
+   "rule": "host",
+   "group": "office-wifi-1",
+   "opens": "12:08",
+   "resolves": "12:55",
+   "shown": false,
+   "status": "resolved",
+   "reopens": 0,
+   "peak_severity": "critical",
+   "current_severity": null,
+   "members": [
+    "HostUnreachable office-wifi-1"
+   ],
+   "firing_at_end": [],
+   "follows": []
+  },
+  {
+   "id": 80,
+   "name": "helpdesk-afternoon",
+   "rule": "application",
+   "group": "helpdesk",
+   "opens": "13:43",
+   "resolves": "14:19",
+   "shown": true,
+   "status": "resolved",
+   "reopens": 0,
+   "peak_severity": "critical",
+   "current_severity": null,
+   "members": [
+    "HelpdeskDown helpdesk"
+   ],
+   "firing_at_end": [],
+   "follows": [
+    [
+     "helpdesk-morning",
+     "resolved"
+    ]
+   ]
+  },
+  {
+   "id": 81,
+   "name": "cache",
+   "rule": "host",
+   "group": "dc-cache-1",
+   "opens": "14:21",
+   "resolves": "15:10",
+   "shown": true,
+   "status": "resolved",
+   "reopens": 0,
+   "peak_severity": "critical",
+   "current_severity": null,
+   "members": [
+    "CacheEvictions dc-cache-1",
+    "Icinga dc-cache-1/memory"
+   ],
+   "firing_at_end": [],
+   "follows": []
+  },
+  {
+   "id": 84,
+   "name": "billing",
+   "rule": "application",
+   "group": "billing",
+   "opens": "15:33",
+   "resolves": "16:24",
+   "shown": true,
+   "status": "resolved",
+   "reopens": 0,
+   "peak_severity": "critical",
+   "current_severity": null,
+   "members": [
+    "InvoiceJobsFailing billing",
+    "InvoiceQueueOld billing"
+   ],
+   "firing_at_end": [],
+   "follows": []
+  },
+  {
+   "id": 86,
+   "name": "warehouse",
+   "rule": "application",
+   "group": "warehouse",
+   "opens": "16:03",
+   "resolves": "17:16",
+   "shown": true,
+   "status": "resolved",
+   "reopens": 0,
+   "peak_severity": "critical",
+   "current_severity": null,
+   "members": [
+    "PickListsLate warehouse",
+    "ScannerSyncFailing warehouse"
+   ],
+   "firing_at_end": [],
+   "follows": []
+  },
+  {
+   "id": 88,
+   "name": "hidden-print-toner",
+   "rule": "host",
+   "group": "office-print-1",
+   "opens": "16:31",
+   "resolves": "18:30",
+   "shown": false,
+   "status": "resolved",
+   "reopens": 0,
+   "peak_severity": "warning",
+   "current_severity": null,
+   "members": [
+    "Icinga office-print-1/toner"
+   ],
+   "firing_at_end": [],
+   "follows": [
+    [
+     "hidden-office-print-1",
+     "resolved"
+    ]
+   ]
+  },
+  {
+   "id": 89,
+   "name": "web1",
+   "rule": "host",
+   "group": "dc-web-1",
+   "opens": "17:46",
+   "resolves": "18:17",
+   "shown": true,
+   "status": "resolved",
+   "reopens": 0,
+   "peak_severity": "critical",
+   "current_severity": null,
+   "members": [
+    "HighLoad dc-web-1",
+    "Icinga dc-web-1/http"
+   ],
+   "firing_at_end": [],
+   "follows": []
+  },
+  {
+   "id": 91,
+   "name": "app2-second",
+   "rule": "host",
+   "group": "dc-app-2",
+   "opens": "18:42",
+   "resolves": "18:58",
+   "shown": true,
+   "status": "resolved",
+   "reopens": 0,
+   "peak_severity": "critical",
+   "current_severity": null,
+   "members": [
+    "HostUnreachable dc-app-2",
+    "Icinga dc-app-2",
+    "Icinga dc-app-2/http",
+    "Icinga dc-app-2/worker"
+   ],
+   "firing_at_end": [],
+   "follows": [
+    [
+     "app2-first",
+     "resolved"
+    ]
+   ]
+  },
+  {
+   "id": 93,
+   "name": "hidden-site-dc-second",
+   "rule": "site",
+   "group": "dc",
+   "opens": "18:42",
+   "resolves": "18:58",
+   "shown": false,
+   "status": "resolved",
+   "reopens": 0,
+   "peak_severity": "critical",
+   "current_severity": null,
+   "members": [
+    "HostUnreachable dc-app-2",
+    "Icinga dc-app-2"
+   ],
+   "firing_at_end": [],
+   "follows": [
+    [
+     "hidden-site-dc-first",
+     "resolved"
+    ]
+   ]
+  },
+  {
+   "id": 97,
+   "name": "office-files-disk",
+   "rule": "host",
+   "group": "office-files-1",
+   "opens": "19:32",
+   "shown": true,
+   "status": "open",
+   "reopens": 0,
+   "peak_severity": "critical",
+   "current_severity": "critical",
+   "members": [
+    "DiskAlmostFull office-files-1",
+    "Icinga office-files-1/disk"
+   ],
+   "firing_at_end": [
+    "DiskAlmostFull office-files-1",
+    "Icinga office-files-1/disk"
+   ],
+   "follows": [
+    [
+     "hidden-office-files-1",
+     "resolved"
+    ]
+   ]
+  },
+  {
+   "id": 100,
+   "name": "payments-evening",
+   "rule": "application",
+   "group": "payments",
+   "opens": "20:48",
+   "shown": true,
+   "status": "open",
+   "reopens": 0,
+   "peak_severity": "critical",
+   "current_severity": "critical",
+   "members": [
+    "CardPaymentsSlow payments",
+    "SettlementFileMissing payments"
+   ],
+   "firing_at_end": [
+    "SettlementFileMissing payments"
+   ],
+   "follows": [
+    [
+     "payments-morning",
+     "resolved"
+    ]
+   ]
+  }
+ ],
+ "ungrouped": [
+  "CertificateExpiresSoon",
+  "ExchangeRateFeedLate",
+  "Watchdog"
+ ],
+ "pipeline": {
+  "raw": {
+   "done": 192
+  },
+  "raw_retries": 0,
+  "events": {
+   "ready/no state": 3,
+   "ready/applied": 177
+  },
+  "deliveries": {
+   "delivered": 394
+  },
+  "pipeline_failures": 0
+ }
+}

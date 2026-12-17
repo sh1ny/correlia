@@ -35,7 +35,7 @@ SELECT coalesce(json_agg(row_to_json(x)),'[]') FROM (
     convert_from(e.payload,'UTF8')::jsonb->'data'->'labels' AS labels,
     convert_from(e.payload,'UTF8')::jsonb->'data'->'identity_fields' AS identity
   FROM alerts a JOIN events e ON correlia_event_subject(e.payload)=a.fingerprint
-  WHERE convert_from(e.payload,'UTF8')::jsonb->'data'->>'kind'='alert'
+  WHERE convert_from(e.payload,'UTF8')::jsonb->'data'->>'kind'='EVENT_KIND_ALERT'
   ORDER BY a.id, e.observed_at DESC) x'''
 
 HEALTH = '''

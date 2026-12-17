@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Starts the replay at the real speed of the day, 24 hours, in a fresh install with the normal windows.
+#   ./full-day <bundle folder> ["2026-12-18 00:00"]
+# REPLACES the install in ~/correlia-m3-day: its volumes are deleted and its folder is moved aside.
+# Without a time, the day begins now. Beginning at midnight makes the console show the day's own times.
+set -euo pipefail
+here=$(realpath -- "$(dirname -- "$0")")
+bundle=$(realpath -- "$1")
+install=${INSTALL:-$HOME/correlia-m3-day}
+run=${RUN:-$HOME/correlia-m3-day-replay}
+[[ -f $bundle/correlia-image.tar && ! -e $bundle/.private ]]
+if [[ -e $run ]]; then echo "$run exists: a replay was already started" >&2; exit 1; fi
+
+if [[ -d $install ]]; then
+  (cd "$install" && docker compose down --volumes)
+  mv -- "$install" "$install-before-$(date +%Y%m%d-%H%M%S)"
+fi
+if [[ -n $(docker ps -aq --filter label=com.docker.compose.project=correlia-eval) ||
+      -n $(docker volume ls -q --filter label=com.docker.compose.project=correlia-eval) ]]; then
+  echo 'Another correlia-eval installation exists' >&2
+  exit 1
+fi
+
+cp -a -- "$bundle" "$install"
+cd -- "$install"
+docker load -i correlia-image.tar
+./setup
+docker compose up --wait
+python3 "$here/configure.py" "$install"
+docker compose up --wait
+[[ ${DRY_RUN:-} ]] || python3 "$here/send.py" start "$run" --install "$install" --stretch 20 ${2:+--at "$2"}
