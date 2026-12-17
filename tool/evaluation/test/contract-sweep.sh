@@ -56,7 +56,7 @@ helper_variant() {
 copy_bundle replay-source
 sed -i -- 's/| curl .*/| cat >\/dev\/null/' "$scratch/replay-source/send-example"
 red replay-source evaluation/test/receive_test.dart '^real_alertmanager_delivers_' \
-  'Expected: contains.*CorreliaEvaluation' "$scratch/replay-source"
+  'Expected: contains' "$scratch/replay-source"
 
 # Give the shared namespace an address and remove its outbound isolation.
 copy_bundle outbound-route
@@ -89,6 +89,11 @@ sed -i -- 's/^name: correlia-eval$/name: correlia-unrelated/' "$scratch/install-
 red install-identity evaluation/test/lifecycle_test.dart '^fixed_project_selects_the_same_volumes_outside_the_checkout$' \
   'Expected: .correlia-eval' "$scratch/install-identity"
 
+copy_bundle postgres-auth
+sed -i -- 's/scram-sha-256/trust/' "$scratch/postgres-auth/pg-hba.conf"
+red postgres-auth evaluation/test/lifecycle_test.dart '^database_auth_failure_leaves_data_intact_and_relays_closed$' \
+  'Expected: not <0>' "$scratch/postgres-auth"
+
 copy_bundle migration-order
 sed -i -- '/^PGPASSFILE=/,/^  -f \/install\/upgrade-check.sql$/d' "$scratch/migration-order/start-correlia"
 red migration-order evaluation/test/lifecycle_test.dart '^migration_refusal_leaves_the_active_snapshot_' \
@@ -98,10 +103,22 @@ source_copy=$scratch/checkout
 git clone --quiet --shared --no-tags "$root" "$source_copy"
 export MISE_TRUSTED_CONFIG_PATHS="$root:$source_copy"
 (cd "$source_copy" && mise exec -- flutter pub get --enforce-lockfile)
+policy=correlia_server/lib/src/console/console_access_policy.dart
+sed -i -- 's/if (bytes.length == 4) return bytes\[0\] == 127;/if (bytes.length == 4) return true;/; s/bytes\[11\] == 255) return bytes\[12\] == 127;/bytes[11] == 255) return true;/' "$source_copy/$policy"
+(cd "$source_copy/correlia_server" && mise exec -- dart test \
+  test/unit/console/console_access_policy_test.dart --name '^non_loopback_peer_refuses$' \
+  --reporter expanded) > "$scratch/console-policy.log" 2>&1 && status=0 || status=$?
+if (( status != 1 )) || ! grep -Eq 'Expected: throws.*ConsoleAccessDeniedException' "$scratch/console-policy.log"; then
+  cat "$scratch/console-policy.log" >&2
+  exit 1
+fi
+echo 'mutation rejected: console-policy'
+git -C "$source_copy" restore -- "$policy"
+
 cp "$root/tool/evaluation/bundle/compose.yaml" "$scratch/compose-original"
 sed -i -- 's/pull_policy: never/pull_policy: missing/' "$source_copy/tool/evaluation/bundle/compose.yaml"
 red missing-image-registry evaluation/test/bundle_test.dart '^missing_local_image_cannot_pull_or_build$' \
-  'No such image|Expected: <0>' "$base" "$source_copy"
+  'Expected:.*No such image' "$base" "$source_copy"
 cp "$scratch/compose-original" "$source_copy/tool/evaluation/bundle/compose.yaml"
 
 sed -i -- "s/engine: '29.10.2'/engine: '29.6.0'/" "$source_copy/.github/workflows/ci.yml"

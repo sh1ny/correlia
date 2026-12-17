@@ -36,13 +36,18 @@ services:
       POSTGRES_DB: correlia
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD_FILE: /run/input/postgres.password
-      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
-    command: [postgres, -c, 'listen_addresses=127.0.0.1']
+      POSTGRES_INITDB_ARGS: --auth-local=peer --auth-host=scram-sha-256
+    command: [postgres, -c, 'listen_addresses=127.0.0.1', -c, 'hba_file=/run/input/pg-hba.conf']
     volumes:
       - postgres-data:/var/lib/postgresql/data
       - type: bind
         source: ./.private/postgres.password
         target: /run/input/postgres.password
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ./pg-hba.conf
+        target: /run/input/pg-hba.conf
         read_only: true
         bind: {create_host_path: false}
       - type: bind

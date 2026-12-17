@@ -37,6 +37,8 @@ jobs:
           mise exec -- flutter --version
           mise exec -- flutter pub get --enforce-lockfile
           mise run doctor
+      - name: Verify the setup and relay helper
+        run: mise exec -- go -C tool/evaluation/helper test -count=1 -timeout 2m .
       - name: Build with synthetic canaries and inspect the saved image
         working-directory: tool
         env:

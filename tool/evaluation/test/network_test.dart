@@ -22,6 +22,52 @@ void main() {
     stdout.write(probe.stdout);
   }, timeout: _hangGuard);
 
+  test('private_dependencies_leave_host_decoys_untouched', () async {
+    expect(
+      Platform.environment['RUNNER_ENVIRONMENT'],
+      'github-hosted',
+      reason:
+          'Host database and broker ports must only be claimed on a disposable runner',
+    );
+    final install = await EvaluationInstall.create();
+    final decoys = <ServerSocket>[];
+    final connections = <int, int>{};
+    for (final port in [5432, 4222]) {
+      final decoy = await ServerSocket.bind(InternetAddress.loopbackIPv4, port);
+      decoys.add(decoy);
+      addTearDown(decoy.close);
+      decoy.listen((client) async {
+        connections.update(port, (count) => count + 1, ifAbsent: () => 1);
+        client.add([1]);
+        await client.close();
+        client.destroy();
+      });
+    }
+    await install.start();
+    expect(
+      (await install.http(
+        18080,
+        '/incidentConsole/snapshot',
+        payload: {},
+      )).status,
+      200,
+    );
+    await install.checked(['down']);
+    expect(connections, isEmpty);
+    for (final decoy in decoys) {
+      final socket = await Socket.connect(
+        InternetAddress.loopbackIPv4,
+        decoy.port,
+      );
+      try {
+        expect(await socket.first, [1]);
+      } finally {
+        socket.destroy();
+      }
+    }
+    expect(connections, {5432: 1, 4222: 1});
+  }, timeout: _hangGuard);
+
   test('forwarding_never_bypasses_console_guard', () async {
     final install = await EvaluationInstall.create();
     await install.start();

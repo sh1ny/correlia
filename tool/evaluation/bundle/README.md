@@ -15,7 +15,7 @@ Prepare the private files and start the stack:
 docker compose up --wait
 ```
 
-Open `http://127.0.0.1:18082/incidents`. The first request from Windows may fail until WSL registers the IPv4 forwarding port. Check that the Linux stack is ready before trying again. Do not forward the ports to another machine.
+Open `http://127.0.0.1:18082/incidents`. If the first Windows request fails, check that the Linux stack is ready and retry: WSL may not have registered the IPv4 port yet. Do not forward the ports to another machine.
 
 Keep `.private/` and `ingest.yaml` in this folder. Setup will not rotate the credentials or recreate missing credentials for an existing data volume. Recover the matching private files and configuration from backup if they are missing.
 
@@ -43,12 +43,14 @@ Run `./send-example`. This starts a real Alertmanager on `127.0.0.1:19093`, subm
 docker compose -f compose.yaml -f compose.alertmanager.yaml stop alertmanager
 ```
 
-A sender or replay process running on the same computer can post to `http://127.0.0.1:18082/hooks/alertmanager/<source-id>`. Send the source's bearer from a private file. The bundled Alertmanager reads `.private/alertmanager.bearer`; do not put that value in a URL, command argument or log. Remote senders cannot connect. The evaluation has no outbound network access, so it cannot pull from a real Icinga2, query an external enrichment service or publish to an outside NATS broker. It can publish to its own JetStream.
+A sender or replay process on the same computer can post to `http://127.0.0.1:18082/hooks/alertmanager/<source-id>`. Read the source's bearer from a private file. The bundled Alertmanager reads `.private/alertmanager.bearer`; do not put that value in a URL, command argument or log.
+
+Remote senders cannot connect. Correlia can publish to its own JetStream, but it has no outbound network access. It cannot pull from a real Icinga2, query a remote enrichment service or publish to an outside NATS broker.
 
 To edit sources or rules, read the current revision and snapshot ID:
 
 ```sh
-docker compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -At -U postgres -d correlia \
+docker compose exec -T --user postgres postgres psql -X -v ON_ERROR_STOP=1 -At -U postgres -d correlia \
   -c 'SELECT c.revision, c."snapshotId" FROM ingest_active_config a JOIN ingest_config_snapshot c ON c."snapshotId"=a."snapshotId" WHERE a.singleton=1;'
 ```
 
@@ -65,7 +67,7 @@ Use the existing installation folder and the fixed `correlia-eval` project. Stag
    candidate=$(cat "$staged/image-reference")
    digest=$(docker run --rm --pull never --network none --entrypoint sha256sum \
      "$candidate" /opt/correlia/plugins/output-nats | cut -d ' ' -f 1)
-   docker compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -At \
+   docker compose exec -T --user postgres postgres psql -X -v ON_ERROR_STOP=1 -At \
      -v candidate_sha256="$digest" -U postgres -d correlia < "$staged/upgrade-check.sql"
    ```
    Do not replace the old executable while the check reports pending work or a replayable delivery that still needs it. A full JetStream volume can leave work queued. Restore space or repair the original destination without deleting pending work, then rerun the check.
@@ -78,7 +80,13 @@ Use the existing installation folder and the fixed `correlia-eval` project. Stag
      --header 'Content-Type: application/json' --data '{"filter":{"kind":"delivery"},"limit":10}' \
      http://127.0.0.1:18080/deadLetter/list
    ```
-   Use the numeric `occurrence` from that reply. POST `{"kind":"delivery","occurrence":NUMBER}` to `http://127.0.0.1:18080/deadLetter/replay` with the same headers. Follow continuation tokens when listing more results. Wait for the delivery to reach JetStream and rerun the check. If the destination cannot be repaired, wait for normal dead-letter expiry. The default is 14 days. Expiry records an undelivered output and does not remove its incident. Do not delete queue rows or reduce the retention period.
+   Use the numeric `occurrence` from that reply. Replace `NUMBER` below with the occurrence you intend to replay:
+   ```sh
+   curl --fail-with-body --header @.private/queue-authorization.header \
+     --header 'Content-Type: application/json' --data '{"kind":"delivery","occurrence":NUMBER}' \
+     http://127.0.0.1:18080/deadLetter/replay
+   ```
+   To list more results, pass the returned `continuation` string in the next list request. Wait for the delivery to reach JetStream and rerun the check. If the destination cannot be repaired, wait for normal dead-letter expiry. The default is 14 days. Expiry records an undelivered output and does not remove its incident. Do not delete queue rows or reduce the retention period.
 3. Stop and verify the exit of **every** old Correlia process sharing this database. For this stack, run `docker compose stop host-relay inside-relay correlia` and inspect `docker compose ps -a`. Rerun the same drain check while PostgreSQL is still running. Record the current revision and snapshot ID. Keep old writers stopped. The new image checks again before migration, but it does not support a mixed-version upgrade.
 4. Save the two stopped data volumes as described below. Then run `docker compose down` without `-v`. Replace only shipped bundle files in the original installation. If the plugin checksum changed, set the output definition's `sha256` in the retained `ingest.yaml` to `digest`, set the next revision, and use the recorded snapshot ID as its guard. Run `docker compose up --wait` without the queue-tools override. The new image applies migrations before opening the two local ports. Step 0026 rejects the old writer markers. It does not prevent an old process from starting, so never start an old binary against migrated volumes.
 

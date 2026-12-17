@@ -45,8 +45,8 @@ func bindMappings(mappings []mapping) ([]net.Listener, error) {
 	return listeners, nil
 }
 
-func lockSockets() (*os.File, error) {
-	file, err := os.Open(socketRoot)
+func lockSockets(root string) (*os.File, error) {
+	file, err := os.Open(root)
 	if err != nil {
 		return nil, err
 	}
@@ -55,14 +55,15 @@ func lockSockets() (*os.File, error) {
 		return nil, errors.New("another inside relay owns the socket volume")
 	}
 	for _, route := range routes {
-		info, err := os.Lstat(route.socket)
+		path := filepath.Join(root, filepath.Base(route.socket))
+		info, err := os.Lstat(path)
 		switch {
 		case errors.Is(err, os.ErrNotExist):
 		case err != nil || info.Mode()&os.ModeSocket == 0:
 			file.Close()
-			return nil, fmt.Errorf("refusing to replace non-socket path %s", route.socket)
+			return nil, fmt.Errorf("refusing to replace non-socket path %s", path)
 		default:
-			if err := os.Remove(route.socket); err != nil {
+			if err := os.Remove(path); err != nil {
 				file.Close()
 				return nil, err
 			}
@@ -76,7 +77,7 @@ func relay(inside bool) error {
 	defer cancel()
 	mappings := make([]mapping, 0, len(routes))
 	if inside {
-		lock, err := lockSockets()
+		lock, err := lockSockets(socketRoot)
 		if err != nil {
 			return err
 		}

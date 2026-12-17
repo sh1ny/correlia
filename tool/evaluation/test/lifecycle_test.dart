@@ -167,6 +167,55 @@ services:
     expect(admitted.status, 202, reason: admitted.body);
   }, timeout: _hangGuard);
 
+  test('database_auth_failure_leaves_data_intact_and_relays_closed', () async {
+    final install = await EvaluationInstall.create();
+    await install.start();
+    final active = await install.sql(
+      'SELECT "snapshotId" FROM ingest_active_config',
+    );
+    await install.checked(['down']);
+    final password = install.file('.private/postgres.password');
+    final settings = install.file('.private/passwords.yaml');
+    final savedPassword = await password.readAsString();
+    final savedSettings = await settings.readAsString();
+    final wrong = base64UrlEncode(
+      List.generate(32, (i) => i + 1),
+    ).replaceAll('=', '');
+    await password.writeAsString('$wrong\n');
+    await settings.writeAsString(
+      savedSettings.replaceFirst(savedPassword.trim(), wrong),
+    );
+    await install.file('compose.fixture.yaml').writeAsString('''
+services:
+  postgres:
+    healthcheck:
+      retries: 2
+''');
+    final refused = await install.compose([
+      '-f',
+      'compose.yaml',
+      '-f',
+      'compose.fixture.yaml',
+      'up',
+      '--wait',
+    ]);
+    expect(refused.exitCode, isNot(0));
+    expect('${refused.stderr}', contains('unhealthy'));
+    expect(
+      await install.checked(['logs', 'postgres']),
+      contains('password authentication failed'),
+    );
+    expect(await install.checked(['ps', '-q', 'host-relay']), isEmpty);
+    await install.checked(['down']);
+    await password.writeAsString(savedPassword);
+    await settings.writeAsString(savedSettings);
+    await install.checked(['up', '--wait']);
+    expect(
+      await install.sql('SELECT "snapshotId" FROM ingest_active_config'),
+      active,
+    );
+  }, timeout: _hangGuard);
+
   test('incompatible_stream_leaves_data_intact_and_relays_closed', () async {
     final install = await EvaluationInstall.create();
     await install.start();
@@ -303,6 +352,8 @@ services:
       install.project,
       'exec',
       '-T',
+      '--user',
+      'postgres',
       'postgres',
       'psql',
       '-X',

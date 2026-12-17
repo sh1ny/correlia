@@ -4,6 +4,8 @@ import (
 	"context"
 	"io"
 	"net"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -60,6 +62,46 @@ func TestRelayPreservesHalfClose(t *testing.T) {
 	}
 	if err := <-server; err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestInsideRelayTakesOnlyUnownedStaleSockets(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, filepath.Base(routes[0].socket))
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener.SetUnlinkOnClose(false)
+	if err := listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+	owner, err := lockSockets(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { owner.Close() })
+	if _, err := os.Lstat(path); !os.IsNotExist(err) {
+		t.Fatalf("stale socket was not removed: %v", err)
+	}
+	if err := os.WriteFile(path, []byte("keep me"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if second, err := lockSockets(root); err == nil {
+		second.Close()
+		t.Fatal("second owner acquired the active volume")
+	}
+	if err := owner.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if another, err := lockSockets(root); err == nil || !strings.Contains(err.Error(), "non-socket path") {
+		if another != nil {
+			another.Close()
+		}
+		t.Fatalf("unexpected result for a regular file: %v", err)
+	}
+	if bytes, err := os.ReadFile(path); err != nil || string(bytes) != "keep me" {
+		t.Fatalf("stock relay path was modified: %q, %v", bytes, err)
 	}
 }
 

@@ -99,7 +99,7 @@ Future<ProcessResult> _drain(
   String candidate,
 ) => install.execute('bash', [
   '-ec',
-  'docker compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -At '
+  'docker compose exec -T --user postgres postgres psql -X -v ON_ERROR_STOP=1 -At '
       '-v candidate_sha256="\$1" -U postgres -d correlia < upgrade-check.sql',
   'check',
   candidate,
@@ -214,6 +214,8 @@ void main() {
     final oldProcessor = await install.compose([
       'exec',
       '-T',
+      '--user',
+      'postgres',
       'postgres',
       'psql',
       '-X',
@@ -233,6 +235,8 @@ void main() {
     final oldOperator = await install.compose([
       'exec',
       '-T',
+      '--user',
+      'postgres',
       'postgres',
       'psql',
       '-X',
@@ -295,6 +299,22 @@ void main() {
       '${install.project}_nats-data',
     ]);
     expect(stillThere.exitCode, 0, reason: '${stillThere.stderr}');
+    await install.file('corrupt-nats.tar').writeAsString('not a tar archive');
+    final corrupt = await _restore(
+      install,
+      old,
+      'postgres-before.tar',
+      'corrupt-nats.tar',
+    );
+    expect(corrupt.exitCode, isNot(0));
+    final unchanged = await install.execute('docker', [
+      'volume',
+      'inspect',
+      '${install.project}_postgres-data',
+      '${install.project}_nats-data',
+    ]);
+    expect(unchanged.exitCode, 0, reason: '${unchanged.stderr}');
+    expect(unchanged.stdout, stillThere.stdout);
     final restored = await _restore(
       install,
       old,
@@ -383,6 +403,46 @@ void main() {
     final blocked = await _drain(install, newPin);
     expect(blocked.exitCode, isNot(0));
     expect('${blocked.stderr}', contains('replayable output'));
+    final active = await install.sql(
+      'SELECT "snapshotId" FROM ingest_active_config',
+    );
+    final config = install.file('ingest.yaml');
+    final original = await config.readAsString();
+    final updated = original
+        .replaceFirst('revision: 1', 'revision: 2')
+        .replaceFirst(
+          'expected_active_snapshot: null',
+          'expected_active_snapshot: $active',
+        )
+        .replaceFirst(oldPin, newPin);
+    await install.checked(['down']);
+    await install.copyBundle(_currentBundle);
+    await config.writeAsString(updated);
+    final refused = await install.compose(['up', '--wait']);
+    expect(refused.exitCode, isNot(0));
+    expect(
+      await install.checked(['logs', 'correlia']),
+      contains('replayable output'),
+    );
+    expect(
+      await install.sql('SELECT max(version) FROM correlia_schema_versions'),
+      '25',
+    );
+    expect(
+      await install.sql('SELECT "snapshotId" FROM ingest_active_config'),
+      active,
+    );
+    await install.checked(['down']);
+    await install.copyBundle(_oldBundle('different-plugin'));
+    await config.writeAsString(original);
+    await install.checked([
+      '-f',
+      'compose.yaml',
+      '-f',
+      'compose.queue-ops.yaml',
+      'up',
+      '--wait',
+    ]);
     await _releaseOutput(install);
     final header =
         (await install
@@ -390,7 +450,25 @@ void main() {
                 .readAsString())
             .trim();
     final bearer = header.substring('Authorization: Bearer '.length);
-    for (final id in occurrences) {
+    final listed = await install.http(
+      18080,
+      '/deadLetter/list',
+      payload: {
+        'filter': {'kind': 'delivery'},
+        'limit': 10,
+      },
+      bearer: bearer,
+    );
+    expect(listed.status, 200);
+    final page = jsonDecode(listed.body) as Map<String, Object?>;
+    final failures = (page['failures']! as List<Object?>)
+        .cast<Map<String, Object?>>();
+    expect(
+      failures.map((failure) => failure['occurrence']),
+      unorderedEquals(occurrences),
+    );
+    for (final failure in failures) {
+      final id = failure['occurrence'];
       final replayed = await install.http(
         18080,
         '/deadLetter/replay',
@@ -405,16 +483,6 @@ void main() {
       final result = await _drain(install, newPin);
       return result.exitCode == 0 ? true : null;
     });
-    final snapshot = await install.sql(
-      'SELECT "snapshotId" FROM ingest_active_config',
-    );
-    final updated = (await install.file('ingest.yaml').readAsString())
-        .replaceFirst('revision: 1', 'revision: 2')
-        .replaceFirst(
-          'expected_active_snapshot: null',
-          'expected_active_snapshot: $snapshot',
-        )
-        .replaceFirst(oldPin, newPin);
     await install.checked(['down']);
     await _archive(install, 'postgres-data', 'postgres-before.tar', old);
     await _archive(install, 'nats-data', 'nats-before.tar', old);

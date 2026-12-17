@@ -147,6 +147,8 @@ final class EvaluationInstall {
   Future<String> sql(String statement) => checked([
     'exec',
     '-T',
+    '--user',
+    'postgres',
     'postgres',
     'psql',
     '-X',
