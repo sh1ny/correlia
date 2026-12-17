@@ -8,10 +8,15 @@ matcher:
   version: 1
   rules:
     # The part of a host name before the first dash is the site, such as "dc" or "office".
-    - id: site-from-host-name
-      when: {field: identity_fields.host, op: exists}
+    # Alertmanager has the host in a label. Icinga has it at the start of the summary.
+    - id: site-from-alertmanager
+      when: {field: labels.host, op: exists}
       actions:
-        - {type: extract, field: identity_fields.host, pattern: "^([a-z]+)-", group: 1, key: site}
+        - {type: extract, field: labels.host, pattern: "([a-z]+)-", group: 1, key: site}
+    - id: site-from-icinga
+      when: {field: observer.source_kind, op: equals, value: icinga2}
+      actions:
+        - {type: extract, field: summary, pattern: "([a-z]+)-", group: 1, key: site}
 
 correlation:
   language: matcher
@@ -41,9 +46,10 @@ correlation:
           - {field: kind, op: equals, value: alert}
           - any:
               - {field: labels.alertname, op: equals, value: HostUnreachable}
+              # Icinga writes "dc-app-2 DOWN" for a host and "dc-app-2!http CRITICAL" for a service.
               - all:
                   - {field: observer.source_kind, op: equals, value: icinga2}
-                  - not: {field: identity_fields.service, op: exists}
+                  - {field: summary, op: glob, value: "* DOWN"}
       group_by: {kind: same_labels, keys: [site]}
       threshold: {count: 3, unit: distinct_hosts}
       reopen_seconds: 1800

@@ -67,7 +67,7 @@ def main():
         config['sources'].append({
             'id': ICINGA, 'kind': 'icinga2', 'enabled': True, 'namespace': NAMESPACE,
             'credentials': [{'type': 'bearer', 'ref': reference}],
-            'output_ids': shipped['output_ids']})
+            'output_ids': list(shipped['output_ids'])})
         store = install / '.private' / 'secrets.json'
         private(store, json.dumps(json.loads(store.read_text()) | {reference: token}))
         private(install / '.private' / 'icinga2.bearer', token)
