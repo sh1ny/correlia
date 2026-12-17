@@ -47,14 +47,9 @@ CGO_ENABLED=0 go -C tool/evaluation/helper build -mod=readonly -trimpath -o "$ru
 chmod 0700 -- "$runtime/plugins" "$runtime/plugins/output-nats"
 sha256sum < "$runtime/plugins/output-nats" | cut -d ' ' -f 1 > "$runtime/evaluation-inputs/output-nats.sha256"
 
-bundle_files=(
-  README.md alertmanager.yaml compose.alertmanager.yaml compose.queue-ops.yaml
-  compose.yaml ingest.example.yaml nats.conf pg-hba.conf pg-ready send-example
-  setup start-correlia upgrade-check.sql
-)
-for file in "${bundle_files[@]}"; do
-  cp -p -- "tool/evaluation/bundle/$file" "$bundle/"
-done
+bundle_dir=tool/evaluation/bundle
+install -m 0644 -- "$bundle_dir"/{README.md,alertmanager.yaml,compose.alertmanager.yaml,compose.queue-ops.yaml,compose.yaml,ingest.example.yaml,nats.conf,pg-hba.conf,upgrade-check.sql} "$bundle/"
+install -m 0755 -- "$bundle_dir"/{pg-ready,send-example,setup,start-correlia} "$bundle/"
 sed -i -- "s|@CORRELIA_IMAGE@|$image|g" "$bundle/compose.yaml"
 printf '%s\n' "$image" > "$bundle/image-reference"
 docker build --platform linux/amd64 --tag "$image" "$context"

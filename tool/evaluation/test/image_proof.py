@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import tarfile
 import tempfile
@@ -43,6 +44,9 @@ def main():
                                 ignore=shutil.ignore_patterns('*.md', '__pycache__'))
             else:
                 shutil.copy2(source, checkout / path)
+        modes = {'pg-hba.conf': 0o644, 'pg-ready': 0o755, 'setup': 0o755, 'send-example': 0o755}
+        for name, mode in modes.items():
+            (checkout / 'tool/evaluation/bundle' / name).chmod(mode & 0o700)
         for name, value in zip(files, canaries, strict=True):
             path = checkout / name
             path.parent.mkdir(exist_ok=True, parents=True)
@@ -71,6 +75,9 @@ exec "$CORRELIA_TEST_DOCKER" "$@"
         archive = bundle / 'correlia-image.tar'
         image = (bundle / 'image-reference').read_text().strip()
         try:
+            for name, mode in modes.items():
+                assert stat.S_IMODE((bundle / name).stat().st_mode) == mode, \
+                    f'{name} has the wrong mode after a private checkout'
             assert context.is_dir(), 'did not observe the staged Docker context'
             for path in context.rglob('*'):
                 if path.is_file():

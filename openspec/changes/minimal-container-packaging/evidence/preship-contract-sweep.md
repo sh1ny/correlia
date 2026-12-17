@@ -41,3 +41,7 @@ Three targeted tests passed on Engine 29.6.0 with Compose 5.1.4 after the first 
 ## Second review follow-up
 
 Three targeted upgrade tests passed on Engine 29.6.0 with Compose 5.1.4. The gate refused a different plugin for both queued and delivering intents produced by the old stack. A gate that inspected only dead rows failed the queued assertion; the unmodified gate passed. Missing and corrupt copies of either backup left both volume witness files intact. The Go helper tests also verified that repeating `./setup queue-ops` preserves a valid pair, and that setup refuses incomplete or mismatched credentials. The real replay exercise passed with the updated helper.
+
+## Third review follow-up
+
+The image proof built from a disposable checkout with owner-only permissions on the PostgreSQL access file and public scripts. It verified that the shipped access file had mode `0644` and that the shipped scripts had mode `0755`. The setup test verified that an interrupted first install without data volumes reports a different recovery instruction from an install that has lost its credentials.

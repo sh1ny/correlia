@@ -1,6 +1,6 @@
 # Correlia evaluation
 
-Use Linux x86-64 with rootful Docker Engine 29.6.0 and Compose 5.1.4, or Engine 29.10.2 and Compose 5.8.1. Keep the bundle together in one install folder outside the development checkout. Load its local image before starting:
+Use Linux x86-64 with rootful Docker Engine 29.6.0 and Compose 5.1.4, or Engine 29.10.2 and Compose 5.8.1. Keep the bundle together in one install folder outside the development checkout. Preserve the shipped permissions when copying bundle files, including on upgrade and restore (`cp -p` for files or `cp -a` for the directory). Load its local image before starting:
 
 ```sh
 docker load -i correlia-image.tar
@@ -18,6 +18,8 @@ docker compose up --wait
 Open `http://127.0.0.1:18082/incidents`. If the first Windows request fails, check that the Linux stack is ready and retry: WSL may not have registered the IPv4 port yet. Do not forward the ports to another machine.
 
 Use the bundle's `correlia-eval` project. Leave `COMPOSE_PROJECT_NAME` unset and do not pass `-p` to Compose. Keep `.private/` and `ingest.yaml` in this folder. Setup will not rotate credentials or recreate missing credentials for an existing data volume. Recover the matching private files and configuration from backup if they are missing.
+
+If a first setup was interrupted and setup reports `ingest.yaml` without `.private/` or any data volumes, move `ingest.yaml` aside and remove any `.setup-*` scratch directories from this install folder. They may contain unused credentials. Then rerun `./setup`.
 
 Stop the stack and inspect its exit status:
 

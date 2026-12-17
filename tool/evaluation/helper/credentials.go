@@ -276,6 +276,9 @@ func writeInstall(root string, config []byte, dataExists bool) error {
 	public := filepath.Join(root, "ingest.yaml")
 	_, privateErr := os.Lstat(private)
 	_, publicErr := os.Lstat(public)
+	if !dataExists && errors.Is(privateErr, os.ErrNotExist) && publicErr == nil {
+		return errors.New("found ingest.yaml without .private and no data volumes; move ingest.yaml aside, remove any .setup- scratch directories from this installation, and rerun ./setup")
+	}
 	if !errors.Is(privateErr, os.ErrNotExist) || !errors.Is(publicErr, os.ErrNotExist) {
 		return validateCredentials(root)
 	}

@@ -128,8 +128,9 @@ func TestExistingVolumeOrInterruptedInstallNeverCreatesNewCredentials(t *testing
 	if err := os.WriteFile(path, []byte("interrupted install"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeInstall(dir, []byte("revision: 1\n"), false); err == nil {
-		t.Fatal("setup accepted a partial installation")
+	if err := writeInstall(dir, []byte("revision: 1\n"), false); err == nil ||
+		!strings.Contains(err.Error(), "no data volumes") || !strings.Contains(err.Error(), ".setup-") {
+		t.Fatal("setup did not distinguish an interrupted first run from lost credentials")
 	}
 	if content, _ := os.ReadFile(path); string(content) != "interrupted install" {
 		t.Fatal("setup changed the interrupted inputs")
