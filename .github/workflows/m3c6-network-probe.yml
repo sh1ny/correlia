@@ -1,0 +1,32 @@
+name: M3C6 network qualification (temporary)
+on:
+  push:
+    branches: [feat/minimal-container-packaging]
+    paths:
+      - '.github/workflows/m3c6-network-probe.yml'
+      - '.github/m3c6-network-probe/**'
+permissions:
+  contents: read
+jobs:
+  exact-pair:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Docker pair on the disposable runner
+        run: |
+          sudo install -d -m 0755 /etc/apt/keyrings
+          sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/correlia-probe-docker.asc
+          sudo chmod a+r /etc/apt/keyrings/correlia-probe-docker.asc
+          echo 'deb [arch=amd64 signed-by=/etc/apt/keyrings/correlia-probe-docker.asc] https://download.docker.com/linux/ubuntu noble stable' | sudo tee /etc/apt/sources.list.d/correlia-probe-docker.list
+          sudo apt-get update
+          sudo systemctl stop docker.service docker.socket
+          sudo apt-get install -y --allow-downgrades \
+            'docker-ce=5:29.10.2-1~ubuntu.24.04~noble' \
+            'docker-ce-cli=5:29.10.2-1~ubuntu.24.04~noble' \
+            'docker-compose-plugin=5.8.1-1~ubuntu.24.04~noble' containerd.io
+          sudo systemctl start docker.service
+      - name: Probe the isolated namespace and the two local listeners
+        run: timeout 360s sudo -H python3 .github/m3c6-network-probe/probe.py check 29.10.2 5.8.1
