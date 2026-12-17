@@ -46,11 +46,21 @@ def main():
             print(json.dumps(info['config']))
             return
         state = info['state']
+        wanted = set(sys.argv[2:]) if sys.argv[1] == '--message-ids' else None
+        found = []
         for seq in range(state['first_seq'], state['last_seq'] + 1):
             message = request(f'$JS.API.STREAM.MSG.GET.{STREAM}', {'seq': seq})['message']
-            if sys.argv[1].encode() in base64.b64decode(message['data']):
+            data = base64.b64decode(message['data'])
+            if wanted is not None:
+                identity = json.loads(data)['id']
+                if identity in wanted:
+                    found.append(identity)
+            elif sys.argv[1].encode() in data:
                 print(f'{message["seq"]} {message["subject"]}')
                 return
+        if wanted is not None:
+            print(json.dumps(found))
+            return
         raise AssertionError('No retained message contained the fixture alert or incident')
 
 

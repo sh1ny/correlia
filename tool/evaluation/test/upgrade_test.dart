@@ -10,14 +10,19 @@ const _guard = Timeout(Duration(minutes: 8));
 final _currentBundle = Platform.environment['CORRELIA_EVAL_TEST_BUNDLE']!;
 final _oldBundles = Platform.environment['CORRELIA_EVAL_PREVIOUS_BUNDLES'];
 
-Future<void> _fixture(EvaluationInstall install, String name) async {
+Future<void> _fixture(
+  EvaluationInstall install,
+  String name, {
+  DateTime? startsAt,
+  DateTime? endsAt,
+}) async {
   final bearer =
       (await install.file('.private/alertmanager.bearer').readAsString())
           .trim();
   final result = await install.http(
     18082,
     '/hooks/alertmanager/$_source',
-    payload: fixturePayload(name),
+    payload: fixturePayload(name, startsAt: startsAt, endsAt: endsAt),
     bearer: bearer,
   );
   expect(result.status, 202, reason: result.body);
@@ -207,10 +212,40 @@ void main() {
       await install.sql('SELECT max(version) FROM correlia_schema_versions'),
       '25',
     );
-    await _fixture(install, 'BeforeOfflineUpgrade');
-    final before = await _incidence(install, 'BeforeOfflineUpgrade');
-    await _waitForOutput(install, 'BeforeOfflineUpgrade');
-    final output = await _message(install, 'BeforeOfflineUpgrade');
+    const name = 'BeforeOfflineUpgrade';
+    final started = DateTime.now().toUtc().subtract(const Duration(seconds: 5));
+    await _fixture(install, name, startsAt: started);
+    final before = await _incidence(install, name);
+    final alert = await install.sql(
+      'SELECT alert_id FROM incident_alerts WHERE incident_id=$before',
+    );
+    expect(alert, matches(RegExp(r'^[1-9][0-9]*$')));
+    await _waitForOutput(install, name);
+    final output = await _message(install, name);
+    await _fixture(
+      install,
+      name,
+      startsAt: started,
+      endsAt: started.add(const Duration(seconds: 1)),
+    );
+    await install.observe(() async {
+      final status = await install.sql(
+        'SELECT status FROM incidents WHERE id=$before',
+      );
+      return status == 'resolved' ? true : null;
+    });
+    await _fixture(
+      install,
+      name,
+      startsAt: started.add(const Duration(seconds: 2)),
+    );
+    await install.observe(() async {
+      final reopened = await install.sql("""
+        SELECT EXISTS (SELECT FROM activity
+          WHERE entity_kind='incident' AND entity_id=$before AND change_kind='reopened');
+      """);
+      return reopened == 't' ? true : null;
+    });
     final identity = await install.sql("SELECT 'raw_inbox'::regclass::oid");
     await install.checked(['stop', 'host-relay', 'inside-relay', 'correlia']);
     await _writePending(install, 'PendingAtBackup');
@@ -229,8 +264,33 @@ void main() {
       ),
       '1',
     );
-    expect(await _incidence(install, 'BeforeOfflineUpgrade'), before);
-    expect(await _message(install, 'BeforeOfflineUpgrade'), output);
+    final snapshot = await install.http(
+      18080,
+      '/incidentConsole/snapshot',
+      payload: {},
+    );
+    expect(snapshot.status, 200);
+    final window = jsonDecode(snapshot.body) as Map<String, Object?>;
+    final rows = (window['rows']! as List<Object?>)
+        .cast<Map<String, Object?>>();
+    final oldIncident = rows.singleWhere((row) => row['id'] == before);
+    expect(oldIncident, containsPair('status', 'open'));
+    expect(oldIncident, containsPair('wasReopened', true));
+    expect(oldIncident['reopenedAt'], isNull);
+    expect(oldIncident['previousResolveAt'], isNull);
+    final members = await install.http(
+      18080,
+      '/incidentConsole/members',
+      payload: {'incidentId': before},
+    );
+    expect(members.status, 200);
+    final page = jsonDecode(members.body) as Map<String, Object?>;
+    final member =
+        (page['rows']! as List<Object?>).single as Map<String, Object?>;
+    expect(member, containsPair('alertId', alert));
+    expect(member, containsPair('active', true));
+    expect(member['summary'], contains(name));
+    expect(await _message(install, name), output);
     await _waitForOutput(install, 'PendingAtBackup');
     await install.checked(['stop', 'host-relay', 'inside-relay', 'correlia']);
     await _writePending(install, 'OldWriterMustNotFinish');

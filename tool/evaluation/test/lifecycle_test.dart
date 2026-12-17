@@ -328,6 +328,24 @@ services:
   test('under_pressure_console_reads_and_webhook_reports_retry', () async {
     final install = await EvaluationInstall.create();
     await install.start();
+    const webhook = '/hooks/alertmanager/a63282a7-6aa6-4d61-97c3-66ff84362db1';
+    const name = 'StoredBeforePressure';
+    final bearer =
+        (await install.file('.private/alertmanager.bearer').readAsString())
+            .trim();
+    final accepted = await install.http(
+      18082,
+      webhook,
+      payload: fixturePayload(name),
+      bearer: bearer,
+    );
+    expect(accepted.status, 202, reason: accepted.body);
+    final incident = await install.observe(() async {
+      final id = await install.sql(
+        "SELECT id FROM incidents WHERE display_parts::text LIKE '%$name%'",
+      );
+      return id.isEmpty ? null : id;
+    });
     await _revise(
       install,
       (config) => config['pipeline_operations'] = {'disk_budget_bytes': 1},
@@ -337,23 +355,24 @@ services:
       final readiness = await install.http(18080, '/readyz');
       return readiness.status == 503 ? readiness.status : null;
     });
-    expect(
-      (await install.http(
-        18080,
-        '/incidentConsole/snapshot',
-        payload: {},
-      )).status,
-      200,
+    final snapshot = await install.http(
+      18080,
+      '/incidentConsole/snapshot',
+      payload: {},
     );
-    final bearer =
-        (await install.file('.private/alertmanager.bearer').readAsString())
-            .trim();
+    expect(snapshot.status, 200);
+    expect(snapshot.body, contains(name));
+    final members = await install.http(
+      18080,
+      '/incidentConsole/members',
+      payload: {'incidentId': incident},
+    );
+    expect(members.status, 200);
+    expect(members.body, contains(name));
     final client = HttpClient()..findProxy = (_) => 'DIRECT';
     try {
       final request = await client.postUrl(
-        Uri.parse(
-          'http://127.0.0.1:18082/hooks/alertmanager/a63282a7-6aa6-4d61-97c3-66ff84362db1',
-        ),
+        Uri.parse('http://127.0.0.1:18082$webhook'),
       );
       request.headers
         ..contentType = ContentType.json
@@ -441,21 +460,45 @@ services:
       );
       return result == 't' ? true : null;
     });
-    final stopping = install.checked(['stop']);
-    await install.observe(() async {
-      final result = await install.checked([
-        'ps',
-        '-a',
-        '--format',
-        'json',
-        'host-relay',
-      ]);
-      final state = jsonDecode(result) as Map<String, Object?>;
-      return state['State'] == 'exited' ? true : null;
+    const outputIds = 'SELECT coalesce(message_id,event_id)::text FROM outbox';
+    final expected = (await install.sql(outputIds)).split('\n');
+    expect(expected, hasLength(3));
+    final container = (await install.checked(['ps', '-q', 'correlia'])).trim();
+    final started = await install.execute('docker', [
+      'inspect',
+      '--format',
+      '{{.State.StartedAt}}',
+      container,
+    ]);
+    expect(started.exitCode, 0, reason: '${started.stderr}');
+    final events = await Process.start('docker', [
+      'events',
+      '--since',
+      '${started.stdout}'.trim(),
+      '--filter',
+      'container=$container',
+      '--filter',
+      'event=kill',
+      '--format',
+      '{{json .}}',
+    ]);
+    final eventErrors = events.stderr.drain<void>();
+    addTearDown(() async {
+      events.kill();
+      await events.exitCode;
+      await eventErrors;
     });
-    locked.stdin.writeln('SELECT pg_advisory_unlock(1129279931);');
+    final firstSignal = events.stdout
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())
+        .first;
+    final stopping = install.checked(['stop']);
+    final signal = jsonDecode(await firstSignal) as Map<String, Object?>;
+    final actor = signal['Actor']! as Map<String, Object?>;
+    expect(actor['Attributes'], containsPair('signal', '15'));
+    // Keep the advisory lock until Docker has signalled Correlia itself.
+    // EOF releases the lock even if shutdown already cancelled the delivery.
     await locked.stdin.close();
-    expect(await locked.exitCode, 0);
     await stopping;
     final rows = (await install.checked([
       'ps',
@@ -490,10 +533,16 @@ services:
     }
     await install.checked(['down']);
     await install.checked(['up', '--wait']);
-    final state = await install.sql(
-      "SELECT count(*) FROM outbox WHERE status IN ('queued','delivering','delivered')",
+    final delivered = await install.observe(() async {
+      final rows = await install.sql("$outputIds WHERE status='delivered'");
+      final ids = rows.isEmpty ? <String>[] : rows.split('\n');
+      return ids.length == expected.length ? ids : null;
+    });
+    expect(delivered, unorderedEquals(expected));
+    final retained = jsonDecode(
+      await install.broker(['--message-ids', ...expected]),
     );
-    expect(int.parse(state), greaterThanOrEqualTo(1));
+    expect(retained, unorderedEquals(expected));
   }, timeout: _hangGuard);
 
   test('no_automatic_start_after_crash_or_daemon_restart', () async {

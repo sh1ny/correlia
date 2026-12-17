@@ -10,9 +10,14 @@ final _jetStreamProbe = File(
 const _python =
     'python:3.13-alpine@sha256:8451adc2cf05f2fb0c76ef80e3a9f9b6866b1d20137f6d39e9dc955c41cb7f56';
 
-/// Builds a synthetic Alertmanager delivery using the test's current timestamp.
-Map<String, Object?> fixturePayload(String name) {
-  final now = DateTime.now().toUtc().toIso8601String();
+/// Builds a synthetic Alertmanager firing or resolution.
+Map<String, Object?> fixturePayload(
+  String name, {
+  DateTime? startsAt,
+  DateTime? endsAt,
+}) {
+  final started = (startsAt ?? DateTime.now()).toUtc().toIso8601String();
+  final status = endsAt == null ? 'firing' : 'resolved';
   final labels = {
     'alertname': name,
     'instance': 'fixture.invalid',
@@ -21,7 +26,7 @@ Map<String, Object?> fixturePayload(String name) {
   return {
     'version': '4',
     'groupKey': 'fixture-$name',
-    'status': 'firing',
+    'status': status,
     'receiver': 'correlia',
     'groupLabels': {'alertname': name},
     'commonLabels': labels,
@@ -29,11 +34,11 @@ Map<String, Object?> fixturePayload(String name) {
     'externalURL': 'http://127.0.0.1:19093',
     'alerts': [
       {
-        'status': 'firing',
+        'status': status,
         'labels': labels,
         'annotations': <String, String>{},
-        'startsAt': now,
-        'endsAt': '0001-01-01T00:00:00Z',
+        'startsAt': started,
+        'endsAt': endsAt?.toUtc().toIso8601String() ?? '0001-01-01T00:00:00Z',
         'generatorURL': '',
         'fingerprint': '1234567890abcdef',
       },
