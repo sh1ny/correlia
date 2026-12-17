@@ -15,6 +15,7 @@ cleanup() {
 }
 trap cleanup EXIT
 image=$(<"$base/image-reference")
+unexpected=0
 
 red() {
   local name=$1 file=$2 selector=$3 pattern=$4 bundle=$5 status=0
@@ -24,9 +25,10 @@ red() {
   if (( status != 1 )) || ! grep -Eq "$pattern" "$scratch/$name.log"; then
     cat "$scratch/$name.log" >&2
     echo "mutation $name did not fail its specified assertion" >&2
-    exit 1
+    unexpected=$((unexpected + 1))
+  else
+    echo "mutation rejected: $name"
   fi
-  echo "mutation rejected: $name"
 }
 
 copy_bundle() {
@@ -110,9 +112,11 @@ sed -i -- 's/if (bytes.length == 4) return bytes\[0\] == 127;/if (bytes.length =
   --reporter expanded) > "$scratch/console-policy.log" 2>&1 && status=0 || status=$?
 if (( status != 1 )) || ! grep -Eq 'Expected: throws.*ConsoleAccessDeniedException' "$scratch/console-policy.log"; then
   cat "$scratch/console-policy.log" >&2
-  exit 1
+  echo 'mutation console-policy did not fail its specified assertion' >&2
+  unexpected=$((unexpected + 1))
+else
+  echo 'mutation rejected: console-policy'
 fi
-echo 'mutation rejected: console-policy'
 git -C "$source_copy" restore -- "$policy"
 
 cp "$root/tool/evaluation/bundle/compose.yaml" "$scratch/compose-original"
@@ -144,4 +148,5 @@ red package-contents evaluation/test/bundle_test.dart '^canaries_absent_from_con
 
 CORRELIA_EVAL_MUTATE_EXPIRY_ACK=1 red expiry-acknowledgement \
   evaluation/test/upgrade_test.dart '^normal_dead_letter_expiry_unblocks_upgrade_without_acknowledgement$' \
-  "Expected: '2'" "$base"
+  "Expected: '3'" "$base"
+(( unexpected == 0 ))

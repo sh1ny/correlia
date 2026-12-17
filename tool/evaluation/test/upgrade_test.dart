@@ -64,33 +64,52 @@ Future<void> _releaseOutput(EvaluationInstall install) async {
   await install.broker(['--max-message-size', '-1']);
 }
 
+String _outputOf(String name, String incident) =>
+    """(
+  convert_from(o.payload, 'UTF8') LIKE '%$name%'
+  OR convert_from(o.payload, 'UTF8')::jsonb->'data'->>'incident_id' = '$incident'
+)""";
+
+const _initialOutputs = ['event', 'opened', 'threshold_crossed'];
+
 Future<List<int>> _dead(
   EvaluationInstall install,
   String name,
   String incident,
 ) => install.observe(() async {
   final result = await install.sql("""
-        SELECT l.occurrence_id FROM pipeline_dead_letter l JOIN outbox o
-          ON (l.work_at,l.work_id)=(o.created_at,o.delivery_id)
-        WHERE l.kind='delivery' AND (convert_from(o.payload, 'UTF8') LIKE '%$name%'
-          OR convert_from(o.payload, 'UTF8')::jsonb->'data'->>'incident_id' = '$incident')
-        ORDER BY l.occurrence_id;
-      """);
-  final ids = result.isEmpty
-      ? <int>[]
-      : result.split('\n').map(int.parse).toList();
-  // The fixture routes one event and one first-crossing incident.
-  return ids.length == 2 ? ids : null;
+    SELECT jsonb_agg(jsonb_build_object(
+      'status', o.status, 'reason', o.dead_reason, 'occurrence', l.occurrence_id,
+      'kind', coalesce(convert_from(o.payload, 'UTF8')::jsonb->'data'->>'change_kind', 'event')
+    ))
+    FROM outbox o LEFT JOIN pipeline_dead_letter l
+      ON l.kind='delivery' AND (l.work_at,l.work_id)=(o.created_at,o.delivery_id)
+    WHERE ${_outputOf(name, incident)};
+  """);
+  if (result.isEmpty) return null;
+  final rows = (jsonDecode(result) as List<Object?>)
+      .cast<Map<String, Object?>>();
+  expect(
+    rows.map((row) => row['status']),
+    isNot(contains('delivered')),
+    reason: 'The test-owned JetStream accepted oversized output',
+  );
+  if (rows.any((row) => row['status'] != 'dead')) return null;
+  expect(rows.map((row) => row['kind']), unorderedEquals(_initialOutputs));
+  expect(rows.map((row) => row['reason']), everyElement('payload_too_large'));
+  return rows.map((row) => row['occurrence']! as int).toList();
 });
 
 Future<void> _waitForOutput(EvaluationInstall install, String name) async {
-  await _incidence(install, name);
+  final incident = await _incidence(install, name);
   await install.observe(() async {
-    final count = await install.sql("""
-      SELECT count(*) FROM outbox WHERE status='delivered' AND output_kind='plugin'
-        AND convert_from(payload, 'UTF8') LIKE '%$name%';
+    final result = await install.sql("""
+      SELECT coalesce(convert_from(o.payload, 'UTF8')::jsonb->'data'->>'change_kind', 'event')
+      FROM outbox o WHERE o.status='delivered' AND o.output_kind='plugin'
+        AND ${_outputOf(name, incident)};
     """);
-    return count == '0' ? null : count;
+    final kinds = result.split('\n').toSet();
+    return kinds.containsAll(_initialOutputs) ? true : null;
   });
 }
 
@@ -544,13 +563,13 @@ END $fixture$;
       FROM pipeline_dead_letter
       WHERE kind='delivery';
     """),
-        '2',
+        '${_initialOutputs.length}',
       );
       expect(
         await install.sql(
           "SELECT count(*) FROM outbox WHERE status='discarded'",
         ),
-        '2',
+        '${_initialOutputs.length}',
       );
       expect(
         await install.sql(
