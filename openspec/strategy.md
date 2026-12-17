@@ -87,6 +87,7 @@ is a candidate question.
 - close M1 2026-11-18: autonomous (source: setting)
 - roadmap cuts 2026-11-23: autonomous (source: setting); the owner's four cuts of 2026-11-22, relayed by the coordinator
 - close M2 2026-12-02: important (source: setting)
+- close M3 2026-12-17: important (source: setting)
 
 | # | Run | Decision | Choice | Rejected | Reason | Important | Chosen by |
 |---|---|---|---|---|---|---|---|
@@ -104,3 +105,5 @@ is a candidate question.
 | R12 | roadmap cuts | Questions the cuts force | D32 (what the minimal image includes), D33 (which M8 plugin items stay in M10), D34 (what the incident list shows), D35 (what a review round counts), D36 (the plugin protocol surface frozen at 1.0): each as its recorded default | Deciding them in the plan without the owner | The owner accepted every default on 2026-11-23 | yes | user |
 | R13 | close M2 | M2 user criterion evidence | The owner accepted the [Docker real-feeds run](https://github.com/sh1ny/correlia/pull/99) on 2026-12-02 | A 24-hour run against the owner's monitoring feeds | The owner had no working feeds. The lab used released Icinga 2, Prometheus, Alertmanager and Thanos to cover the requested scenarios. | yes | user |
 | R14 | close M2 | M3 change order | Rules and group keys, incident state, correlation pipeline, manual operations, read-only console, then minimal packaging | A single PR for incident correlation, operations and the console | Group the existing M3 scope by what each change needs. D32 keeps packaging last. | no | agent |
+| R15 | close M3 | M3 user criterion evidence | The owner checked the incident list of the [72-minute trial](../docs/verification/m3-recorded-day/README.md) on 2026-12-17 and answered "Yes, the grouping is right" | A 24-hour replay at real speed with the normal rule windows | The owner chose not to run the 24-hour replay after the trial matched all 29 expected incidents. The report lists what the trial cannot show. | yes | user |
+| R16 | close M3 | Split of M4 | M4 becomes Now without changes or exit criteria. The owner agrees the split separately, and no M4 change starts before that | Splitting M4 during the close | Relayed by the coordinator on 2026-12-17 | yes | user |

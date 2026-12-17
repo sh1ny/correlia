@@ -4,7 +4,8 @@ Event/alert aggregator and correlator: ingest alerts from monitoring systems, no
 into one canonical versioned event, publish them to outputs such as NATS, and correlate them into incidents
 worked in a Flutter web console. Built on Dart, Serverpod and PostgreSQL.
 
-**Status:** M3 (Correlation and incidents) is in progress. The worker applies alert and incident
+**Status:** M3 (Correlation and incidents) closed on 2026-12-17. M4 (Console v1 and access control)
+is the current milestone, and its work has not started. The worker applies alert and incident
 changes together. See [correlation rules](docs/ingest-pipeline.md#define-correlation-rules) and
 [incident subscriptions](docs/ingest-pipeline.md#bootstrap-and-rotation) for configuration.
 The local development console has a [read-only incident list](docs/console-feed.md)

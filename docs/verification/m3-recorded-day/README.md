@@ -4,7 +4,7 @@ This folder holds the check of Milestone 3 against a whole day of alerts: the re
 
 **Result of the trial on 2026-12-17.** Correlia stored the 29 incidents that `expected.json` describes, 17 in the console list and 12 below their rule's threshold. The comparison found 0 differences. The trial ran the day in 72 minutes with rule windows 20 times shorter. The trial is the final recording. The replay at the real speed, 24 hours with the normal windows, was not run. That was the owner's choice after seeing the trial's result.
 
-The owner's checklist is [owner-checklist.md](owner-checklist.md).
+**The owner's verdict on 2026-12-17.** The owner checked the console against [the checklist](owner-checklist.md) and answered: "Yes, the grouping is right". They judged the 72-minute trial, not a replay at real speed. They gave one answer for the whole list, so the checklist's entries are not ticked. This verdict meets the last exit criterion of M3.
 
 ## What is here
 
@@ -47,6 +47,7 @@ Correlia decides about reopening and about age limits by the time it receives an
 
 ### What the trial cannot show
 
+- The owner's own traffic. The alerts come from a simulated company.
 - The normal 30-minute reopen window. The trial used 90 seconds.
 - Work that runs once a day, and the change to a new database partition at midnight UTC.
 - Whether memory use levels off. The `correlia` container used about 50 MiB when idle before the trial and 83 MiB after it, and 72 minutes is too short to tell whether it keeps growing.
