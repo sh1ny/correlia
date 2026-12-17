@@ -25,7 +25,7 @@ The Engine 29.10.2 runner changed one contract at a time in throwaway inputs. It
 | Omit the tracked Serverpod migration JSON | `canaries_absent_from_context_image_history_args_and_logs`: the saved image lacks the required migration definitions. |
 | Mark expired JetStream deliveries as delivered | `normal_dead_letter_expiry_unblocks_upgrade_without_acknowledgement`: the expected three discarded rows are absent. |
 
-No mutated file or image was used for the successful runtime checks. The disposable runner removed the mutations; the branch removes the temporary push trigger and mutation harness.
+No mutated file or image was used for the successful runtime checks. The temporary push trigger and mutation harness were removed before review. The branch also ran the [normal Linux verification workflow](https://github.com/sh1ny/correlia/actions/runs/50052883153) with the temporary trigger removed.
 
 ## Cross-check
 
