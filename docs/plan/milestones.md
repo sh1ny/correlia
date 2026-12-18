@@ -29,7 +29,7 @@ The owner accepted the follow-up decisions D32-D36 on 2026-11-23 (`open-decision
 **Owner's M4 split, 2026-12-18.** M4 keeps sign-in, teams, the incident list and page, and the grouping
 rules with the reopen-window comparison. The other console features move to a new milestone, M4b, which
 comes right after M4 and before M5. M5 keeps its number. The incident "reopen" action leaves the plan,
-because a closed incident stays closed.
+because a closed incident stays closed. (Since the push to 1.0 below, M9 follows M4b and M5 is in 1.x.)
 
 **Owner's push to 1.0, 2026-12-18.** Until the new year Correlia goes as close to a production-ready 1.0
 as it can. Four decisions changed this plan:
@@ -377,7 +377,8 @@ lane change starts by hand.
   - An identity mapping layer: an outside identity becomes a Correlia account on first sign-in, the
     outside groups map to teams (D38), and the layer owns sessions and sign-out. Who may sign in this way
     follows the invite-only admission of D21 unless the owner decides otherwise when the change is
-    designed.
+    designed. The change also decides how an OIDC identity links to an account that already exists from
+    the emailed code (for example a verified email claim that matches the invited address) and tests it.
   - Generic OIDC provider on top, with automated tests against Keycloak and Authentik containers (Entra ID
     best-effort); session hardening.
   - The owner's company has its own sign-in, to be connected after 1.0, and what it speaks is not known
@@ -410,9 +411,9 @@ lane change starts by hand.
   - security review;
   - dependency audit;
   - least-privilege DB roles;
-  - TLS everywhere, with access from other machines. *Why last:* M4b's API keys must first replace the
-    machine credential files (owner, 2026-12-18: access from other machines comes with encryption in
-    M10);
+  - TLS everywhere: on every connection, including the database and NATS, and with access from other
+    machines. *Why last:* M4b's API keys must first replace the machine credential files (owner,
+    2026-12-18: access from other machines comes with encryption in M10);
   - CSP for the console;
   - rate limits on auth.
 - **Docs:** operator guide, integration guides, plugin author guide, API reference, upgrade notes,
@@ -446,8 +447,9 @@ The P1 integrations and the plugin SDKs are not 1.0 blockers, except M9's static
 part of 1.0 (owner, 2026-12-18). The other P1 integrations ship in 1.x point releases, apart from M2's
 basic Prometheus/Thanos query enricher, already shipped. "Every P0 integration" means their capabilities
 that 1.0 milestones deliver; the Icinga2 sync and action capabilities and the notify and action
-capabilities of webhook out come with M5, M6 and M7, in 1.x (`integrations.md`). The former M8 wave and the SDKs ship in 1.x (owner, 2026-11-22). Each
-ships when it meets the definition of done in `integrations.md`.
+capabilities of webhook out come with M5, M6 and M7, in 1.x (`integrations.md`). The former M8 wave and
+the SDKs ship in 1.x (owner, 2026-11-22). Each ships when it meets the definition of done in
+`integrations.md`.
 
 From 1.0 on, breaking changes to `correlia.event.v1`, `correlia.plugin.v1` or `/api/v1/` need a new major
 version.

@@ -136,7 +136,9 @@ change. Work that those features would change waits for the M10 final pass.
 - The protocol conformance suite passes for `output-nats`, and an install with a tampered plugin binary
   is refused by its lockfile checksum. (agent)
 - An e2e test signs a person in through OIDC against Keycloak and Authentik containers. The person gets
-  the account and the teams the identity mapping gives them, and their session ends at sign-out. (agent)
+  the account and the teams the identity mapping gives them, and their session ends at sign-out. A
+  person who already has an account from the emailed code signs in through OIDC to that same account,
+  and an identity that matches no admitted account gets none. (agent)
 - The Prometheus metrics endpoint answers in the production image, and a pipeline batch has a trace from
   ingest to output. (agent)
 - Under an injected clock across midnight, partition maintenance creates the next partition of every
@@ -182,11 +184,14 @@ change. Work that those features would change waits for the M10 final pass.
 6. `oidc-and-identity-mapping` - sign-in in two layers (D13, owner, 2026-12-18). The identity mapping
    layer turns an outside identity into a Correlia account on first sign-in, maps the outside groups to
    teams, and owns sessions and sign-out. Who may sign in this way follows the invite-only admission of
-   D21 and ADR 0009 unless the owner decides otherwise when this change is designed. Generic OIDC sits
-   on top, tested against Keycloak and Authentik containers (Entra ID best-effort). A custom adapter for the owner's company sign-in, after 1.0, is then
-   a small change on the same mapping layer. Session hardening comes with it. ADR 0009 (accepted) says
-   OIDC is a custom identity provider; this change records the two layers in a new ADR that supersedes
-   it. In this lane because it builds on M4's accounts and teams and M4b and M9 do not change sign-in.
+   D21 and ADR 0009 unless the owner decides otherwise when this change is designed. The change also
+   decides how an OIDC identity links to an account that already exists from the emailed code (for
+   example a verified email claim that matches the invited address) and tests it. Generic OIDC sits
+   on top, tested against Keycloak and Authentik containers (Entra ID best-effort). A custom adapter for
+   the owner's company sign-in, after 1.0, is then a small change on the same mapping layer. Session
+   hardening comes with it. ADR 0009 (accepted) says OIDC is a custom identity provider; this change
+   records the two layers in a new ADR that supersedes it. In this lane because it builds on M4's
+   accounts and teams and M4b and M9 do not change sign-in.
    Prerequisites: M4 changes 1 (`accounts-and-sign-in`) and 2 (`teams-and-team-scope`).
 
 The lane is done when every lane change is done and every exit criterion above passes; the owner checks
@@ -239,8 +244,9 @@ incidents without the team check.
   - migration tests on a populated database (UPG-1), on the final 1.0 schema, and a check that every
     growing table is registered for partition maintenance;
   - load and soak qualification: the 10,000 alerts in 60 seconds target with p95 under 5 seconds (COR-6);
-  - security: a security review, a dependency audit, least-privilege database roles, CSP for the console,
-    rate limits on every sign-in and API key path, API key rotation;
+  - security: a security review, a dependency audit, least-privilege database roles, TLS on every
+    connection (including the database and NATS), CSP for the console, rate limits on every sign-in and
+    API key path, API key rotation;
   - docs: operator guide, integration guides, plugin author guide, API reference, upgrade notes and
     architecture overview;
   - the licence (D10); a release candidate on real traffic for two weeks; the 1.0 declaration.
