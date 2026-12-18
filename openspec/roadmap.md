@@ -140,9 +140,9 @@ change. Work that those features would change waits for the M10 final pass.
 - The Prometheus metrics endpoint answers in the production image, and a pipeline batch has a trace from
   ingest to output. (agent)
 - Under an injected clock across midnight, partition maintenance creates the next partition of every
-  table registered with it, drops a partition only when its table's retention allows it, and keeps
-  partitions of tables kept indefinitely (such as the activity ledger, D11) and partitions that still
-  hold unfinished work. (agent)
+  table registered with it, drops a partition that is past its table's retention and holds only finished
+  work, and keeps partitions of tables kept indefinitely (such as the activity ledger, D11) and
+  partitions that still hold unfinished work. (agent)
 - Operator writes that fill their storage share leave room for alert intake: alerts are still accepted
   (issue #120). (agent)
 - The owner installs the production image with the compose file and with the systemd unit, then runs a
@@ -182,8 +182,8 @@ change. Work that those features would change waits for the M10 final pass.
 6. `oidc-and-identity-mapping` - sign-in in two layers (D13, owner, 2026-12-18). The identity mapping
    layer turns an outside identity into a Correlia account on first sign-in, maps the outside groups to
    teams, and owns sessions and sign-out. Who may sign in this way follows the invite-only admission of
-   D21 and ADR 0009 unless the owner decides otherwise when this change is designed. Generic OIDC sits on top, tested against Keycloak and Authentik
-   containers (Entra ID best-effort). A custom adapter for the owner's company sign-in, after 1.0, is then
+   D21 and ADR 0009 unless the owner decides otherwise when this change is designed. Generic OIDC sits
+   on top, tested against Keycloak and Authentik containers (Entra ID best-effort). A custom adapter for the owner's company sign-in, after 1.0, is then
    a small change on the same mapping layer. Session hardening comes with it. ADR 0009 (accepted) says
    OIDC is a custom identity provider; this change records the two layers in a new ADR that supersedes
    it. In this lane because it builds on M4's accounts and teams and M4b and M9 do not change sign-in.
