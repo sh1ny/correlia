@@ -57,6 +57,8 @@ install layout, a lockfile with checksums, and a conformance suite run against `
   plugin and version, and resolves its checksums from the lockfile at publication.
 - `plugin-supervision`: `Verified plugin launch` resolves a versioned output's executable through the
   install layout and checks it against the checksum for this machine's platform in the pinned definition.
+- `workspace-tooling`: the enrichment demo keeps the plugins it builds inside its run directory and
+  refuses an unsafe checkout or catalog directory before it reserves a run.
 
 ## Impact
 
@@ -68,9 +70,9 @@ install layout, a lockfile with checksums, and a conformance suite run against `
 - Go: `output-nats` reads its version from one file that the build also reads, and bounds its
   configure-time connect and stream lookup by the `Configure` call's own deadline. Its protocol
   behaviour does not change. The Go test fixture gains modes for the conformance suite's negative tests.
-- Tooling: `mise run plugins:build` also installs `output-nats` into a disposable layout,
-  `build/plugin-layout/`, recreated on every build, and a new `mise run plugin:conformance` task runs the
-  suite against that layout by default. The flat `build/plugins/output-nats` stays for format 2 tests.
+- Tooling: each conformance run installs the built `output-nats` into a private layout of its own,
+  removed after the run, and a new `mise run plugin:conformance` task runs the suite against such a
+  layout by default. The flat `build/plugins/output-nats` stays for format 2 tests.
 - Docs: a new ADR for the layout, the lockfile and config format 3, and an operator guide section on
   installing plugins.
 - Not changed: the evaluation image and bundle (change 2 moves them to the layout), the plugin protocol,

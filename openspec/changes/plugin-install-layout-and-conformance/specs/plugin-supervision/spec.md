@@ -7,17 +7,25 @@ Before every launch the supervisor SHALL verify:
 - the executable resolves inside the configured plugin directory: for a versioned definition, at its
   install layout path for this machine's platform, with no symbolic link at or below `_installed`; for a
   definition pinned by its own `sha256`, at its flat file name, whose links may resolve only inside the
-  plugin directory as before;
+  plugin directory as before, never into an install staging directory, and never to the plugin
+  directory's lockfile `_correlia-plugins.lock.json` or its install lock file `.correlia-plugins.lock`,
+  by name or by device and inode;
+- for either kind, every directory from the plugin directory down to the executable, and the executable,
+  is on the plugin directory's mount;
+- every directory from `/` down to the plugin directory is owned by root or the server's user and not
+  writable by group or others;
 - it is a regular file owned by the server's user, executable by its owner and not writable by group
   or others, and for a versioned definition every directory from the plugin directory down to it is
-  owned by the server's user and not writable by group or others, and the file is at most 256 MiB;
+  owned by the server's user and not writable by group or others, and the file is at most 256 MiB; for a
+  flat file, every directory from the plugin directory down to its resolved target is owned by the
+  server's user and not writable by group or others;
 - its SHA-256 equals the pinned digest: for a versioned definition, the checksum for this machine's
   platform that publication copied into the definition.
 
 A failed check SHALL prevent the launch and record its error class. Between a passed check and the
-process start, `correlia-plugins install` SHALL NOT change the bytes at the checked path. The instance's status and the
-rejection log line SHALL name the plugin and, for a versioned definition, the version from the pinned
-definition.
+process start, `correlia-plugins install` SHALL NOT change the bytes at the checked path. While no plugin connection exists, the
+instance's status and the rejection log line SHALL name the plugin and, for a versioned definition, the
+version from the pinned definition; a connected instance's status shows the reported name and version.
 
 #### Scenario: Pinned executable launches
 - **WHEN** a plugin output names an owner-only executable in the plugin directory whose SHA-256 matches its pin
@@ -34,6 +42,54 @@ definition.
 #### Scenario: Lockfile and binary both replaced
 - **WHEN** after publication both the installed executable and its lockfile checksum are changed to new bytes for the same version
 - **THEN** no process is started and the instance records `plugin_executable_rejected`, because the launch checks the checksum stored in the pinned definition
+
+#### Scenario: Plugin directory parent made writable after startup
+- **WHEN** after startup a parent directory of the plugin directory is made writable by others, and a pinned output launches
+- **THEN** no process is started, the instance records `plugin_executable_rejected`, and the rejection log line names the output, plugin, version, the rule and that directory, with no checksum
+
+#### Scenario: Flat link into a leftover staging directory
+- **WHEN** a flat `output-nats` is a link to a file inside a leftover `._correlia-plugins.install-<16 characters>` directory
+- **THEN** no process is started, the instance records `plugin_executable_rejected`, and the rejection log line names the staging rule and that directory, with no checksum
+
+#### Scenario: Flat link through a bind mount of a staging directory
+- **WHEN** a plain-named subdirectory of the plugin directory is a bind mount of a leftover staging directory, and a flat `output-nats` links to a file inside it
+- **THEN** no process is started, the instance records `plugin_executable_rejected`, and the rejection log line names the mount rule and that subdirectory, with no checksum
+
+#### Scenario: Versioned platform directory bind-mounted from a staging directory
+- **WHEN** a versioned entry's platform directory is a bind mount of a leftover staging directory holding a matching executable
+- **THEN** no process is started, the instance records `plugin_executable_rejected`, and the rejection log line names the mount rule and that directory, with no checksum
+
+#### Scenario: Flat link to an executable-mode lockfile
+- **WHEN** a canonical lockfile has mode 0700, and a flat `output-nats` links to it with a definition pinned to its digest
+- **THEN** no process is started, the instance records `plugin_executable_rejected`, and the rejection log line names the lockfile rule, with no checksum
+
+#### Scenario: Flat link to an executable-mode install lock file
+- **WHEN** the install lock file `.correlia-plugins.lock` has mode 0700, and a flat `output-nats` links to it with a definition pinned to its digest
+- **THEN** no process is started, the instance records `plugin_executable_rejected`, and the rejection log line names the lock file rule, with no checksum
+
+#### Scenario: Flat link into a writable subdirectory
+- **WHEN** a flat `output-nats` is a link to `subdir/output-nats` inside the plugin directory, and `subdir` is group-writable
+- **THEN** no process is started, the instance records `plugin_executable_rejected`, and the rejection log line names the rule and `subdir`, with no checksum
+
+#### Scenario: Reported version differs from the pin
+- **WHEN** a versioned definition pins `output-nats` `1.0.0`, a first launch is rejected because its executable is group-writable, and after the operator reinstalls it a launch connects to that executable, which reports version `1.0.1`
+- **THEN** the rejected instance's status row names version `1.0.0`, and the connected instance's row names `1.0.1`
+
+#### Scenario: Status identity through an instance's life
+- **WHEN** a versioned definition pins `output-nats` `1.0.0`, its executable reports `1.0.1`, and the instance goes through `starting`, `ready`, a failure with backoff, a new launch and `stopped`
+- **THEN** the `starting`, backoff and `stopped` rows name `1.0.0`, including the first `starting` row, and the `ready` rows name `1.0.1`
+
+#### Scenario: Stopped after a failed removal
+- **WHEN** a ready plugin pinned at `1.0.0` reports `1.0.1`, and its final removal write fails during worker shutdown
+- **THEN** the stopped row written by the shutdown fence names `1.0.0`, has no process id, and keeps `plugin_forced_stop` when the child was forced
+
+#### Scenario: Queued work finished right after admission
+- **WHEN** a worker admits an instance and is held before its launch reads the pinned snapshot, and another worker delivers the last queued intent for that output and digest
+- **THEN** the held worker starts no process, and its `stopped` status row names the pinned plugin and version
+
+#### Scenario: NUL in opaque plugin config
+- **WHEN** a published plugin output's config holds a NUL character, and another healthy plugin definition is due behind it
+- **THEN** admission selects both with their pinned plugin names and versions, and both launch
 
 #### Scenario: Symbolic link inside the layout
 - **WHEN** the version directory `_installed/output-nats/1.0.0` is a symbolic link to another directory owned by the server's user that holds a matching executable
