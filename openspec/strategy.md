@@ -49,7 +49,9 @@ storms rather than for breadth of shallow integrations.
   M5): the console shows the deduplication and correlation ratio per source. On the owner's real Icinga2 +
   Alertmanager traffic, operators work incidents, not alerts.
 - **Integration reach at 1.0:** the P0 integrations (docs/plan/integrations.md) work end to end, each with a
-  mapping table, fixtures from real payloads and a setup guide. P1 integrations meet the same definition of
+  mapping table, fixtures from real payloads and a setup guide. This covers the P0 capabilities that 1.0
+  milestones deliver; the Icinga2 sync and action capabilities and the notify and action capabilities of
+  webhook out come in 1.x. P1 integrations meet the same definition of
   done, but ship in milestones or 1.x point releases and do not hold back 1.0 (owner, 2026-11-03, D27).
   The one exception is the static CMDB import, which is part of 1.0 (owner, 2026-12-18).
 
@@ -129,7 +131,7 @@ is a candidate question.
 | R25 | split M4 | The remaining open picks of the console design | Admins change field mappings; people see and end their own sessions and admins can end all of a person's; the first-admin token stops working once the mailed code is entered; the lines about hidden groups disappear while a filter is set | Operators changing mappings; a token that expires when the mail is sent | Mappings are source configuration (ADR 0009); a lost mail must not use up the token | no | agent |
 | R26 | split M4 | Open issues | #108 goes into the reopen-window comparison; #124 gets a docs pull request before the M4 outage check; the others stay outside M4 | Folding #124 into sign-in | The outage check follows the evaluation README | no | agent |
 | R27 | split M4 | Teams from a company directory and nested teams | Not in M4 or M4b; open decision D38 | Building them in M4 | Relayed by the coordinator on 2026-12-18 | yes | user |
-| R28 | push to 1.0 | The 1.0 bar | The console (M4 and M4b), the static CMDB import (M9) and the hardening (M10). M5, M6, M7 and the rest of M9 (the NetBox enricher, the service model, topology-aware correlation, context panels) move to 1.x | The earlier 1.0 with M5 to M9 | The owner's push to 1.0 until the new year | yes | user |
+| R28 | push to 1.0 | The 1.0 bar | The console (M4 and M4b), the static CMDB import (M9) and the hardening (M10). M5, M6, M7 and the rest of M9 (the NetBox enricher, the service model, topology-aware correlation, context panels) move to 1.x | The earlier 1.0 with M5, M6, M7 and all of M9 | The owner's push to 1.0 until the new year | yes | user |
 | R29 | push to 1.0 | M10 | Split into foundations, a parallel lane next to M4 with six changes, and a final pass after every 1.0 feature | All of M10 after M9 | Work that the 1.0 features would change is done once, in the final pass | yes | user |
 | R30 | push to 1.0 | How the parallel lane is written | A labelled section after Now whose changes start by hand until sh1ny/specwright#381 is fixed | Appending the lane to M4's changes; a sequential milestone | Specwright 0.39.1 starts only changes of the Now milestone | yes | user |
 | R31 | push to 1.0 | Where the static CMDB import lives | M9 keeps its number and narrows to the import, as a small milestone after M4b | A change in M4b or in M10 | It is a feature with its own owner check, M4b's split is agreed, and the final pass must follow it | no | agent |
