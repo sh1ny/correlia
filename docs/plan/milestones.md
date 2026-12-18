@@ -366,7 +366,8 @@ lane change starts by hand.
   pipeline, relays and plugin host are done, and later features add their metrics through the same setup.
 - **Data:**
   - backup and restore guide with a tested drill (UPG-2). *Why here:* it covers the whole database, so
-    tables that M4, M4b and M9 add are covered without new work. It needs D31 answered first;
+    tables that M4, M4b and M9 add are covered without new work. It follows D31 (owner, 2026-12-18):
+    the key stays outside the database and the drill checks that a restore needs it;
   - partition maintenance for every growing table, through one registry that a later table joins by
     declaring itself. *Why here:* the mechanism does not change when a table is added;
   - [incident operator storage limits](https://github.com/sh1ny/correlia/issues/120) to protect alert
