@@ -308,8 +308,8 @@ Accepted ADRs only.
 | [0004](../docs/adr/0004-canonical-event-format.md) | Canonical event: CloudEvents envelope + `correlia.event.v1` protobuf; one bounds contract | none |
 | [0016](../docs/adr/0016-durable-staged-pipeline.md) | Durable staged pipeline, transactional outboxes, retention by state, storage budgets, replay vs reprocess; no processing order; replay uses current config; short batch transactions | [0005](../docs/adr/0005-durable-staged-pipeline.md) |
 | [0020](../docs/adr/0020-plugin-architecture.md) | Hybrid plugins: built-ins in process, external over go-plugin-compatible gRPC; spike gate on Linux with stdin-EOF exit and Unix-socket fallback | [0015](../docs/adr/0015-plugin-architecture-linux.md) |
-| [0017](../docs/adr/0017-alert-and-incident-state-model.md) | Authoritative alert state with ordering fences and `last_observed_at`; one StateMutationService lock protocol; `(txid, id)` change feed | [0007](../docs/adr/0007-alert-and-incident-state-model.md) |
-| [0009](../docs/adr/0009-identity-and-access.md) | Serverpod auth (invite-only) for people, scoped tokens for machines; redaction | none |
+| [0017](../docs/adr/0017-alert-and-incident-state-model.md) | Authoritative alert state with ordering fences and `last_observed_at`; one StateMutationService lock protocol; `(txid, id)` change feed | [0007](../docs/adr/0007-alert-and-incident-state-model.md); qualified in part by [0046](../docs/adr/0046-method-access.md) on wake-up delivery and watermark release |
+| [0009](../docs/adr/0009-identity-and-access.md) | Scoped tokens for machines; redaction (people's sign-in superseded in part by 0045) | none |
 | [0018](../docs/adr/0018-nats-output-as-go-plugin.md) | NATS output as the first external plugin, in Go; exits on stdin close; no delivery order per alert | [0011](../docs/adr/0011-nats-output-as-go-plugin.md) |
 | [0024](../docs/adr/0024-identities-and-upstream-evidence.md) | Four identities and durable observation dedup; upstream fingerprint is extension evidence | [0019](../docs/adr/0019-identities.md) |
 | [0014](../docs/adr/0014-linux-first-platform.md) | Linux-first platform (owner, 2026-11-03): develop and test in WSL, CI on Linux, Windows not a target; embedded Postgres in tiers; never touch another Postgres | [0013](../docs/adr/0013-develop-and-test-in-wsl.md) |
@@ -335,6 +335,8 @@ Accepted ADRs only.
 | [0042](../docs/adr/0042-incident-operator-actions.md) | Atomic manual incident actions, deadline, retry receipts, private notes and subscriber copies | One-incident operator limit in 0039 and 0040; fulfils the deadline handoff in 0039 |
 | [0043](../docs/adr/0043-incident-console-history.md) | Exact prospective console history, activity visibility and member page ordering | none (extends 0017, 0039, 0040 and 0042) |
 | [0044](../docs/adr/0044-local-container-evaluation.md) | Local-only evaluation containers, stable volumes and offline upgrades with physical backup and restore | none (evaluation-only exception to 0014; extends 0035 and 0043) |
+| [0045](../docs/adr/0045-people-accounts-and-sessions.md) | Correlia's own accounts, codes and sessions; `person:<id>` per invitation; role read per call; private access log; unknown-commit reporting | 0009 people's sign-in and where account changes are recorded |
+| [0046](../docs/adr/0046-method-access.md) | Every method wrapped at dispatch with one `(caller, action, resource)` check; loopback listeners until M10; single-user host; partial scopes for change 2 | 0044 console access policy, published ports, the credential rule for existing volumes and restore; qualifies 0017 and 0042 |
 
 ### Superseded ADRs
 

@@ -441,8 +441,8 @@ The test name is the scenario name unless the row says otherwise. Browser tests 
 
 ## 1. Decision records
 
-- [ ] 1.1 Write ADR 0045 (people's accounts and sessions; supersedes 0009 in part) and carry C4, C5, C6, C10 and C31 in it. Verify: the file exists, the ADR index in `openspec/architecture.md` lists it as in force, and each of the five facts is stated in the ADR's own words.
-- [ ] 1.2 Write ADR 0046 (method access; supersedes 0044 in part) and carry C1, C12, C13, C24, C30 and C33 to C37 in it. C12's table of what a local program can do with each thing it holds goes into the ADR and the sign-in and bundle docs. Verify: the file exists, the index lists it, each fact is stated, and `mise exec -- openspec validate --strict` passes.
+- [x] 1.1 Write ADR 0045 (people's accounts and sessions; supersedes 0009 in part) and carry C4, C5, C6, C10 and C31 in it. Verify: the file exists, the ADR index in `openspec/architecture.md` lists it as in force, and each of the five facts is stated in the ADR's own words.
+- [x] 1.2 Write ADR 0046 (method access; supersedes 0044 in part) and carry C1, C12, C13, C24, C30 and C33 to C37 in it. C12's table of what a local program can do with each thing it holds goes into the ADR and the sign-in and bundle docs. Verify: the file exists, the index lists it, each fact is stated, and `mise exec -- openspec validate --strict` passes.
 
 ## 2. Assumption checks
 
