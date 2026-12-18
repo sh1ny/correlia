@@ -116,7 +116,7 @@ A well-formed entry that fails after its key check passes, with budget left, SHA
 
 ### Requirement: Codes and tokens come only in a POST body
 
-A code or token SHALL be accepted only in a POST body and refused before the body is decoded when it arrives any other way. On every RPC path, after the Host and Origin filter, a CORS preflight SHALL get the filter's answer; any other method than POST SHALL get HTTP 405; and a sign-in, first-admin or people call with a query parameter other than `method` SHALL get HTTP 400, empty.
+A code or token SHALL be accepted only in a POST body and refused before the body is decoded when it arrives any other way. On every RPC path, a CORS preflight SHALL get Serverpod's own HTTP 200 answer, which names `Access-Control-Allow-Origin` only for the listed origin; after the Host and Origin filter, any other method than POST SHALL get HTTP 405; and a sign-in, first-admin or people call with a query parameter other than `method` SHALL get HTTP 400, empty.
 
 #### Scenario: SI8d secrets only in a POST body
 - **WHEN** a code or token is sent in the query string, with another HTTP method, or in both the query string and a POST body

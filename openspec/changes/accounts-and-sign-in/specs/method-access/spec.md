@@ -52,7 +52,7 @@ The console reads `alertConsole.snapshot`, `feed` and `wakeUps`, `incidentConsol
 
 ### Requirement: Calls are judged in one order
 
-Every call SHALL be judged in this order, the first refusing step answering: the Host and Origin rules; the preflight, method and query checks; on `incidentOperator` paths, the incident header check; body decoding, where the framework's HTTP 400 refuses malformed or wrongly typed arguments; the process role; startup; the credential; the rule; the method's input checks. A refusal SHALL hold no data and SHALL NOT say whether a named object exists.
+Every call SHALL be judged in this order, the first refusing step answering: a CORS preflight gets Serverpod's HTTP 200 first; then the Host and Origin rules; the method and query checks; on `incidentOperator` paths, the incident header check; body decoding, where the framework's HTTP 400 refuses malformed or wrongly typed arguments; the process role; startup; the credential; the rule; the method's input checks. A refusal SHALL hold no data and SHALL NOT say whether a named object exists.
 
 #### Scenario: MA3b requests that fail two stages
 - **WHEN** an api process receives a request with a foreign Host and malformed JSON, one with an unlisted Origin and a malformed bearer credential, a GET with a code on a sign-in path from an allowed Host and Origin, an allowed POST to a sign-in path with a forbidden query parameter and a malformed body, and an allowed request whose argument has the wrong JSON type
@@ -260,7 +260,7 @@ Every API or web request SHALL carry exactly one `Host` naming `localhost`, `127
 
 #### Scenario: MA10d another origin cannot set or clear the session
 - **WHEN** a page on another origin, in a real browser holding a signed-in session, calls the code entry with a valid code for another person, and calls sign-out with the browser's session handle
-- **THEN** the server's request record shows each preflight refused with HTTP 403 and no POST for either call, no session starts or ends, and the browser's cookie is unchanged
+- **THEN** each preflight gets HTTP 200 with no `Access-Control-Allow-Origin`, the browser sends no POST for either call, the server reads no session, no session starts or ends, and the browser's cookie is unchanged
 
 #### Scenario: MA10b reloading a console page
 - **WHEN** a signed-in browser reloads `/incidents` and `/sign-in` with no `Origin` header, and the generated Dart client calls a method with no `Origin` and no cookie
@@ -272,7 +272,7 @@ Every API or web request SHALL carry exactly one `Host` naming `localhost`, `127
 
 #### Scenario: MA10e a preflight
 - **WHEN** a browser on the console origin sends a CORS preflight for a code entry, and a page on another origin sends one
-- **THEN** the first is answered without reading a session or the database, allowing `POST`, credentials and the `Content-Type` and `Correlia-Session` headers, and the second gets HTTP 403
+- **THEN** both get HTTP 200 without reading a session or the database; the first names the console origin in `Access-Control-Allow-Origin` and allows `POST`, credentials and the `Content-Type` and `Correlia-Session` headers, and the second has no `Access-Control-Allow-Origin`, so the browser sends no request after it
 
 ### Requirement: Console origins are configured and checked at start
 

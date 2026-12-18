@@ -191,7 +191,7 @@ Until M4 change 3, the top bar SHALL show the person's name or address, role and
 
 #### Scenario: CS9n a second console port on the same host
 - **WHEN** in a real browser with session S live, the console is served from its configured origin `http://localhost:8082` and a copy of the console is served from `http://localhost:9082` on the same host, whose page calls the API with that `Origin`; and an api process is started with both origins listed
-- **THEN** the browser's network instrumentation and the server's request record show each of the second port's preflights refused with HTTP 403 and no POST sent; the server reads no session and the browser's cookie is unchanged; the page's script sees only failed requests, so no tab there can use S; and the api process with both origins exits with status 1 naming `allowedOrigins` before it reports ready
+- **THEN** the browser's network instrumentation and the server's request record show each of the second port's preflights answered with HTTP 200 and no `Access-Control-Allow-Origin`, and no POST sent; the server reads no session and the browser's cookie is unchanged; the page's script sees only failed requests, so no tab there can use S; and the api process with both origins exits with status 1 naming `allowedOrigins` before it reports ready
 
 #### Scenario: CS9o browser storage cannot be read
 - **WHEN** in a real browser a tab shows lists for live session S with a stream open, and the test then makes every read of browser storage throw; in a second run storage reads throw from the page load
