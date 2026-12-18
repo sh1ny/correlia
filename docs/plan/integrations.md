@@ -41,9 +41,13 @@ in its manifest, and each capability has its own config schema, required secrets
 
 ## Tiers
 
-- **P0:** needed for the owner's real traffic. Delivered in M1-M3.
+- **P0:** needed for the owner's real traffic. Delivered in M1-M3. 1.0 needs the capabilities that 1.0
+  milestones deliver. Since the owner moved M5, M6 and M7 after 1.0 (2026-12-18), the Icinga2 sync (ack,
+  downtime) and action capabilities and the notify and action capabilities of webhook out come in 1.x;
+  the table's notes say which.
 - **P1:** planned for M2 (the basic Prometheus/Thanos query enricher), M6, M7 and M9, and for the 1.x
-  integration wave that the owner moved out of M8 on 2026-11-22. Not a 1.0 blocker: each ships when it
+  integration wave that the owner moved out of M8 on 2026-11-22. Not a 1.0 blocker, except the static
+  CMDB import below: each ships when it
   meets the definition of done, in its milestone or in a 1.x point release (owner, 2026-11-03, D27). Since
   the owner moved M6, M7 and the rest of M9 after 1.0 (2026-12-18), only two P1 integrations are in 1.0:
   M2's query enricher, already shipped, and M9's static CMDB import.
@@ -56,12 +60,12 @@ in its manifest, and each capability has its own config schema, required secrets
 |---|---|---|---|---|
 | Prometheus Alertmanager | source.push, decoder | built in | M1 | Webhook v4. One canonical event per alert in the notification group. Original selected labels determine identity; the upstream fingerprint is evidence only (ADR 0024). Supports `send_resolved` and the `truncatedAlerts` count. |
 | NATS / JetStream | output | external Go | M1 | The reference external plugin (ADR 0018). Its consume side is P1, in the event bus table below. |
-| Icinga2 | source.push, source.consume (event streams API), source.pull (state sync), decoder, sync (ack, downtime), action | built in | M2 | Host and service state changes, check output, acknowledgement/downtime/flapping flags, soft vs hard state. Pull is used for state reconciliation after downtime of Correlia itself. |
+| Icinga2 | source.push, source.consume (event streams API), source.pull (state sync), decoder, sync (ack, downtime), action | built in | M2 | Host and service state changes, check output, acknowledgement/downtime/flapping flags, soft vs hard state. Pull is used for state reconciliation after downtime of Correlia itself. Sync (ack, downtime) and action come with M5 and M7, in 1.x. |
 | Thanos (Ruler, Query) | source.push via the Alertmanager decoder; query via Prometheus query | built in | M2 | A tested configuration plus tenant headers and auth, not a separate decoder. |
 | Generic inbound webhook | source.push, decoder (declarative mapping) | built in | M2 | Any JSON mapped by a versioned mapping document (JSON pointer/path + matcher functions), with a preview against a pasted sample. |
-| Generic webhook out | output, notify, action | built in | M1 (output), M6 (notify) | Signed (HMAC) JSON, CloudEvents structured mode, retry with backoff. |
+| Generic webhook out | output, notify, action | built in | M1 (output), M6 (notify) | Signed (HMAC) JSON, CloudEvents structured mode, retry with backoff. Notify and action come with M6 and M7, in 1.x. |
 
-## P1: planned for M6, M7, M9 and 1.x, not a 1.0 blocker
+## P1: planned for M6, M7, M9 and 1.x, not a 1.0 blocker except the static CMDB import
 
 ### Monitoring sources (1.x unless noted)
 

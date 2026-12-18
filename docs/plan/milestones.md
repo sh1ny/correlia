@@ -43,7 +43,9 @@ as it can. Four decisions changed this plan:
 4. Sign-in is built in two layers: an identity mapping layer and generic OIDC on top, so the owner's
    company sign-in can be added after 1.0 as a small adapter (D13).
 
-1.0 order: M4 (Now) beside the M10 foundations lane, then M4b, then M9, then the M10 final pass.
+1.0 order: M4 (Now), then M4b, then M9, then the M10 final pass. The M10 foundations lane runs beside
+them from now on; it does not hold back M4b or M9, and it must be done, with its exit criteria passing,
+before the final pass starts.
 
 ---
 
@@ -373,7 +375,9 @@ lane change starts by hand.
     is what partitioning carries out for those tables, so it is one change with partition maintenance.
 - **Identity** (D13, owner, 2026-12-18): sign-in in two layers.
   - An identity mapping layer: an outside identity becomes a Correlia account on first sign-in, the
-    outside groups map to teams (D38), and the layer owns sessions and sign-out.
+    outside groups map to teams (D38), and the layer owns sessions and sign-out. Who may sign in this way
+    follows the invite-only admission of D21 unless the owner decides otherwise when the change is
+    designed.
   - Generic OIDC provider on top, with automated tests against Keycloak and Authentik containers (Entra ID
     best-effort); session hardening.
   - The owner's company has its own sign-in, to be connected after 1.0, and what it speaks is not known
@@ -438,9 +442,11 @@ lane change starts by hand.
 - every acceptance scenario of a 1.0 milestone green;
 - documented upgrade and restore.
 
-P1 integrations and the plugin SDKs are not 1.0 blockers. The P1 integrations ship in 1.x point releases,
-apart from M2's basic Prometheus/Thanos query enricher, already shipped, and M9's static CMDB import, which
-is part of 1.0 (owner, 2026-12-18). The former M8 wave and the SDKs ship in 1.x (owner, 2026-11-22). Each
+The P1 integrations and the plugin SDKs are not 1.0 blockers, except M9's static CMDB import, which is
+part of 1.0 (owner, 2026-12-18). The other P1 integrations ship in 1.x point releases, apart from M2's
+basic Prometheus/Thanos query enricher, already shipped. "Every P0 integration" means their capabilities
+that 1.0 milestones deliver; the Icinga2 sync and action capabilities and the notify and action
+capabilities of webhook out come with M5, M6 and M7, in 1.x (`integrations.md`). The former M8 wave and the SDKs ship in 1.x (owner, 2026-11-22). Each
 ships when it meets the definition of done in `integrations.md`.
 
 From 1.0 on, breaking changes to `correlia.event.v1`, `correlia.plugin.v1` or `/api/v1/` need a new major
