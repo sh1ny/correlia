@@ -448,23 +448,23 @@ The test name is the scenario name unless the row says otherwise. Browser tests 
 
 Each task settles one assumption before the first task that relies on it. A disproved assumption stops the dependent work and goes to the owner as design drift.
 
-- [ ] 2.1 Verify A1: in a throwaway test against Serverpod 4.1.0, throw the refusal exception from a wrapped connector's `call` and read the RPC status and the stream open's message type. Record the result in the task's commit message.
-- [ ] 2.2 Verify A2 and A4: run a request with and without an `Authorization` header and with a cookie, check which credential Serverpod reads and how it refuses an `Origin` outside the list; set and clear a cookie with `session.setResponseCookie` (HttpOnly, SameSite=Strict, no Secure) and read the response headers.
-- [ ] 2.3 Verify A3: add the `mailer` package in a scratch package on the pinned SDK and send through STARTTLS, TLS and plain SMTP to a local test server with a short timeout and a self-signed certificate that must be refused.
-- [ ] 2.4 Verify A6: add a Relic middleware to the API and web servers and show it runs before authentication, dispatch and the WebSocket upgrade, and can answer a CORS preflight.
-- [ ] 2.5 Verify A7: build Serverpod through the base constructor with a subclass of the generated `Endpoints` and show an RPC and a stream dispatch through the wrapped connector map.
-- [ ] 2.6 Verify A8: read the embedded cluster's `postmaster.pid` from a started test cluster and confirm it names the data directory, port and socket directory.
-- [ ] 2.7 Verify A9: call an endpoint with `logSessions => false` and a secret-shaped argument, then search the stored session log and the query log for that value.
-- [ ] 2.8 Verify A10: with an `IOOverrides` bind hook installed, start the API, web and Insights servers and record every bind address the hook sees.
-- [ ] 2.9 Verify A11: start the pinned Mailpit with a password file, a shared network namespace and no volume, and check that the inbox needs the password and that its log holds no message body.
-- [ ] 2.10 Verify A12: declare the planned unique, non-unique, composite and nullable-unique indexes and a `ByteData` column in a scratch model, then compare the indexes of a fresh database and a migrated one.
-- [ ] 2.11 Verify A19: declare an RPC with two nullable `String?` parameters, call it with one argument missing from the body, and confirm the method receives `null` rather than the decoder refusing the call. If it fails, plan the request adapter that design A19 names.
-- [ ] 2.12 Verify A13: log the endpoint and method names that the authentication handler sees for an RPC and a stream, and count how often it runs per session.
-- [ ] 2.13 Verify A14: open a second pool to the embedded database with its own size, statement timeout and connection wait, using the credentials Serverpod uses.
-- [ ] 2.14 Verify A15: load the config and passwords through Serverpod's loader with the passwords file, `SERVERPOD_SERVICE_SECRET` and `SERVERPOD_PASSWORD_serviceSecret` set in turn, and record the precedence.
-- [ ] 2.15 Verify A16: call a stream method with a plain `String` argument from the generated Flutter web client, close it, and open the next one on a fresh connection.
-- [ ] 2.16 Verify A17: hold `/startupz` and `/readyz` at 503 with a custom health indicator and read its name in both responses.
-- [ ] 2.17 Measure A18 (does not block other work): on the access pool and the main pool, with `client_connection_check_interval` set, drop a client while its backend waits on a lock and while it runs a statement, and record when the backend ends. The numbers feed MA20e and MA20f.
+- [x] 2.1 Verify A1: in a throwaway test against Serverpod 4.1.0, throw the refusal exception from a wrapped connector's `call` and read the RPC status and the stream open's message type. Record the result in the task's commit message.
+- [x] 2.2 Verify A2 and A4: run a request with and without an `Authorization` header and with a cookie, check which credential Serverpod reads and how it refuses an `Origin` outside the list; set and clear a cookie with `session.setResponseCookie` (HttpOnly, SameSite=Strict, no Secure) and read the response headers.
+- [x] 2.3 Verify A3: add the `mailer` package in a scratch package on the pinned SDK and send through STARTTLS, TLS and plain SMTP to a local test server with a short timeout and a self-signed certificate that must be refused.
+- [x] 2.4 Verify A6: add a Relic middleware to the API and web servers and show it runs before authentication, dispatch and the WebSocket upgrade, and can answer a CORS preflight.
+- [x] 2.5 Verify A7: build Serverpod through the base constructor with a subclass of the generated `Endpoints` and show an RPC and a stream dispatch through the wrapped connector map.
+- [x] 2.6 Verify A8: read the embedded cluster's `postmaster.pid` from a started test cluster and confirm it names the data directory, port and socket directory.
+- [x] 2.7 Verify A9: call an endpoint with `logSessions => false` and a secret-shaped argument, then search the stored session log and the query log for that value.
+- [x] 2.8 Verify A10: with an `IOOverrides` bind hook installed, start the API, web and Insights servers and record every bind address the hook sees.
+- [x] 2.9 Verify A11: start the pinned Mailpit with a password file, a shared network namespace and no volume, and check that the inbox needs the password and that its log holds no message body.
+- [x] 2.10 Verify A12: declare the planned unique, non-unique, composite and nullable-unique indexes and a `ByteData` column in a scratch model, then compare the indexes of a fresh database and a migrated one.
+- [x] 2.11 Verify A19: declare an RPC with two nullable `String?` parameters, call it with one argument missing from the body, and confirm the method receives `null` rather than the decoder refusing the call. If it fails, plan the request adapter that design A19 names.
+- [x] 2.12 Verify A13: log the endpoint and method names that the authentication handler sees for an RPC and a stream, and count how often it runs per session.
+- [x] 2.13 Verify A14: open a second pool to the embedded database with its own size, statement timeout and connection wait, using the credentials Serverpod uses.
+- [x] 2.14 Verify A15: load the config and passwords through Serverpod's loader with the passwords file, `SERVERPOD_SERVICE_SECRET` and `SERVERPOD_PASSWORD_serviceSecret` set in turn, and record the precedence.
+- [x] 2.15 Verify A16: call a stream method with a plain `String` argument from the generated Flutter web client, close it, and open the next one on a fresh connection.
+- [x] 2.16 Verify A17: hold `/startupz` and `/readyz` at 503 with a custom health indicator and read its name in both responses.
+- [x] 2.17 Measure A18 (does not block other work): on the access pool and the main pool, with `client_connection_check_interval` set, drop a client while its backend waits on a lock and while it runs a statement, and record when the backend ends. The numbers feed MA20e and MA20f.
 
 ## 3. Data model
 
