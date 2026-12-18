@@ -1,0 +1,15 @@
+class: SignInCode
+serverOnly: true
+table: sign_in_code
+fields:
+  personId: int, relation(parent=person, onDelete=Restrict)
+  challenge: int
+  codeHmac: ByteData
+  expiresAt: DateTime
+  wrongTries: int
+indexes:
+  sign_in_code_person_idx:
+    fields: personId
+    unique: true
+  sign_in_code_expiry_idx:
+    fields: expiresAt

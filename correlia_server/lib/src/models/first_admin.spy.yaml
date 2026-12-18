@@ -1,0 +1,22 @@
+class: FirstAdmin
+serverOnly: true
+table: first_admin
+fields:
+  slot: int
+  tokenDigest: ByteData?
+  generation: int
+  tokenRotation: int
+  tokenWriterId: ByteData?
+  claimId: int?
+  claimChallenge: int
+  claimEmail: String?
+  claimHmac: ByteData?
+  claimExpiresAt: DateTime?
+  claimWrongTries: int
+  claimLastAt: DateTime?
+  claimHourCount: int
+  claimHourStart: DateTime?
+indexes:
+  first_admin_slot_idx:
+    fields: slot
+    unique: true

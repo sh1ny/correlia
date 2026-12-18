@@ -1,0 +1,13 @@
+class: AccessKeyCheck
+serverOnly: true
+table: access_key_check
+fields:
+  slot: int
+  checkHmac: ByteData
+  rotation: int
+  consoleOrigin: String
+  installationId: String
+indexes:
+  access_key_check_slot_idx:
+    fields: slot
+    unique: true

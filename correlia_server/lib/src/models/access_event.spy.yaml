@@ -1,0 +1,14 @@
+class: AccessEvent
+serverOnly: true
+table: access_event
+fields:
+  occurredAt: DateTime
+  kind: String
+  actorRef: String
+  subjectPersonId: int?
+  subjectSessionId: int?
+  eventCount: int
+  detail: String?
+indexes:
+  access_event_subject_idx:
+    fields: subjectPersonId, occurredAt

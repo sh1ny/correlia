@@ -468,8 +468,8 @@ Each task settles one assumption before the first task that relies on it. A disp
 
 ## 3. Data model
 
-- [ ] 3.1 Write failing db tests for the new tables in `correlia_server/test/db/people_test.dart` and `key_check_test.dart`: a fresh and a migrated database have the same tables and indexes, including the person, code, session, claim and `access_event` tables and the one-row key-check table with its rotation counter, writer id, `console_origin` and `installation_id` (32 lowercase hex, written once with the row). Sessions carry their handle and `subject_session_id` where the design names it. The indexes serve lookups by address, by session secret digest, by handle, by person and by expiry, and stay index-only at 1,000 teams, 20,000 people and 50 teams per person, which an `EXPLAIN` check in the test shows.
-- [ ] 3.2 Add the Serverpod models and the migration with `serverpod create-migration`; verify 3.1 passes and `mise run check` reports the generated code current.
+- [x] 3.1 Write failing db tests for the new tables in `correlia_server/test/db/people_test.dart` and `key_check_test.dart`: a fresh and a migrated database have the same tables and indexes, including the person, code, session, claim and `access_event` tables and the one-row key-check table with its rotation counter, writer id, `console_origin` and `installation_id` (32 lowercase hex, written once with the row). Sessions carry their handle and `subject_session_id` where the design names it. The indexes serve lookups by address, by session secret digest, by handle, by person and by expiry, and stay index-only at 1,000 teams, 20,000 people and 50 teams per person, which an `EXPLAIN` check in the test shows.
+- [x] 3.2 Add the Serverpod models and the migration with `serverpod create-migration`; verify 3.1 passes and `mise run check` reports the generated code current.
 
 ## 4. Method access and the request path
 

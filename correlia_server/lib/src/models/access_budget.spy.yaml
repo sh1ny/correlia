@@ -1,0 +1,11 @@
+class: AccessBudget
+serverOnly: true
+table: access_budget
+fields:
+  name: String
+  windowStart: DateTime
+  used: int
+indexes:
+  access_budget_name_idx:
+    fields: name
+    unique: true

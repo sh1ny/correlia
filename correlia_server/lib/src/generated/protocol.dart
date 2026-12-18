@@ -13,6 +13,9 @@
 // ignore_for_file: no_leading_underscores_for_library_prefixes
 import 'package:serverpod/protocol.dart' as _isp;
 import 'package:serverpod/serverpod.dart' as _is;
+import 'access_budget.dart' as _in0c00mk;
+import 'access_event.dart' as _icz1f65n;
+import 'access_key_check.dart' as _i9hmqrku;
 import 'action_trace.dart' as _ikn0wxo5;
 import 'alert.dart' as _iqmz6gj4;
 import 'alert_snapshot.dart' as _iz3t21fy;
@@ -35,6 +38,7 @@ import 'delivery_attempt.dart' as _ihd6gt0n;
 import 'feed_entry.dart' as _iywqxrq6;
 import 'feed_page.dart' as _ijrqdfur;
 import 'feed_wake_up.dart' as _ivrec9rl;
+import 'first_admin.dart' as _iwt9lq6v;
 import 'icinga2_admitted_batch.dart' as _iyvfq7h8;
 import 'icinga2_consumer_status.dart' as _i0zg1hdn;
 import 'icinga2_consumer_sync.dart' as _id40rhfu;
@@ -58,6 +62,8 @@ import 'mapping_preview_result.dart' as _ines6tzx;
 import 'mapping_preview_validation_error.dart' as _i2ozkwub;
 import 'matcher_failure_view.dart' as _ik186lp1;
 import 'observation_key.dart' as _ii70ink4;
+import 'person.dart' as _iensfz4m;
+import 'person_session.dart' as _iz9nwj2j;
 import 'pipeline_failure.dart' as _ir1rifdz;
 import 'plugin_definition_health.dart' as _iqfe2rop;
 import 'plugin_instance_status.dart' as _i5barlkw;
@@ -74,11 +80,15 @@ import 'queue/queue_status.dart' as _iylzdl71;
 import 'rule_simulation_result.dart' as _i2oitrdy;
 import 'rule_trace.dart' as _ingcfw9t;
 import 'secret_record.dart' as _ibz1p89x;
+import 'sign_in_code.dart' as _iy6eg0ya;
 import 'simulated_label.dart' as _i3ntsck3;
 import 'simulated_link.dart' as _ieclo1rh;
 import 'simulation_error.dart' as _izi5l5xj;
 import 'stored_enrichment_error.dart' as _iy99nx4o;
 import 'transport_key.dart' as _ix76ovok;
+export 'access_budget.dart';
+export 'access_event.dart';
+export 'access_key_check.dart';
 export 'action_trace.dart';
 export 'alert.dart';
 export 'alert_snapshot.dart';
@@ -101,6 +111,7 @@ export 'delivery_attempt.dart';
 export 'feed_entry.dart';
 export 'feed_page.dart';
 export 'feed_wake_up.dart';
+export 'first_admin.dart';
 export 'icinga2_admitted_batch.dart';
 export 'icinga2_consumer_status.dart';
 export 'icinga2_consumer_sync.dart';
@@ -124,6 +135,8 @@ export 'mapping_preview_result.dart';
 export 'mapping_preview_validation_error.dart';
 export 'matcher_failure_view.dart';
 export 'observation_key.dart';
+export 'person.dart';
+export 'person_session.dart';
 export 'pipeline_failure.dart';
 export 'plugin_definition_health.dart';
 export 'plugin_instance_status.dart';
@@ -140,6 +153,7 @@ export 'queue/queue_status.dart';
 export 'rule_simulation_result.dart';
 export 'rule_trace.dart';
 export 'secret_record.dart';
+export 'sign_in_code.dart';
 export 'simulated_label.dart';
 export 'simulated_link.dart';
 export 'simulation_error.dart';
@@ -159,6 +173,9 @@ class Protocol extends _is.DatabaseSerializationManager
       _is.ProtocolDeserialization.cached(
         this,
         types: const [
+          _is.getType<_in0c00mk.AccessBudget>,
+          _is.getType<_icz1f65n.AccessEvent>,
+          _is.getType<_i9hmqrku.AccessKeyCheck>,
           _is.getType<_ikn0wxo5.ActionTrace>,
           _is.getType<_iqmz6gj4.AlertRow>,
           _is.getType<_iz3t21fy.AlertSnapshot>,
@@ -181,6 +198,7 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_iywqxrq6.FeedEntry>,
           _is.getType<_ijrqdfur.FeedPage>,
           _is.getType<_ivrec9rl.FeedWakeUp>,
+          _is.getType<_iwt9lq6v.FirstAdmin>,
           _is.getType<_iyvfq7h8.Icinga2AdmittedBatch>,
           _is.getType<_i0zg1hdn.Icinga2ConsumerStatus>,
           _is.getType<_id40rhfu.Icinga2ConsumerSync>,
@@ -204,6 +222,8 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_i2ozkwub.MappingPreviewValidationError>,
           _is.getType<_ik186lp1.MatcherFailureView>,
           _is.getType<_ii70ink4.ObservationKeyRow>,
+          _is.getType<_iensfz4m.Person>,
+          _is.getType<_iz9nwj2j.PersonSession>,
           _is.getType<_ir1rifdz.PipelineFailure>,
           _is.getType<_iqfe2rop.PluginDefinitionHealth>,
           _is.getType<_i5barlkw.PluginInstanceStatus>,
@@ -220,11 +240,15 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_i2oitrdy.RuleSimulationResult>,
           _is.getType<_ingcfw9t.RuleTrace>,
           _is.getType<_ibz1p89x.SecretRecord>,
+          _is.getType<_iy6eg0ya.SignInCode>,
           _is.getType<_i3ntsck3.SimulatedLabel>,
           _is.getType<_ieclo1rh.SimulatedLink>,
           _is.getType<_izi5l5xj.SimulationError>,
           _is.getType<_iy99nx4o.StoredEnrichmentError>,
           _is.getType<_ix76ovok.TransportKey>,
+          _is.getType<_in0c00mk.AccessBudget?>,
+          _is.getType<_icz1f65n.AccessEvent?>,
+          _is.getType<_i9hmqrku.AccessKeyCheck?>,
           _is.getType<_ikn0wxo5.ActionTrace?>,
           _is.getType<_iqmz6gj4.AlertRow?>,
           _is.getType<_iz3t21fy.AlertSnapshot?>,
@@ -247,6 +271,7 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_iywqxrq6.FeedEntry?>,
           _is.getType<_ijrqdfur.FeedPage?>,
           _is.getType<_ivrec9rl.FeedWakeUp?>,
+          _is.getType<_iwt9lq6v.FirstAdmin?>,
           _is.getType<_iyvfq7h8.Icinga2AdmittedBatch?>,
           _is.getType<_i0zg1hdn.Icinga2ConsumerStatus?>,
           _is.getType<_id40rhfu.Icinga2ConsumerSync?>,
@@ -270,6 +295,8 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_i2ozkwub.MappingPreviewValidationError?>,
           _is.getType<_ik186lp1.MatcherFailureView?>,
           _is.getType<_ii70ink4.ObservationKeyRow?>,
+          _is.getType<_iensfz4m.Person?>,
+          _is.getType<_iz9nwj2j.PersonSession?>,
           _is.getType<_ir1rifdz.PipelineFailure?>,
           _is.getType<_iqfe2rop.PluginDefinitionHealth?>,
           _is.getType<_i5barlkw.PluginInstanceStatus?>,
@@ -286,6 +313,7 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_i2oitrdy.RuleSimulationResult?>,
           _is.getType<_ingcfw9t.RuleTrace?>,
           _is.getType<_ibz1p89x.SecretRecord?>,
+          _is.getType<_iy6eg0ya.SignInCode?>,
           _is.getType<_i3ntsck3.SimulatedLabel?>,
           _is.getType<_ieclo1rh.SimulatedLink?>,
           _is.getType<_izi5l5xj.SimulationError?>,
@@ -323,6 +351,9 @@ class Protocol extends _is.DatabaseSerializationManager
         ],
         modules: const [_isp.Protocol.new],
         classNames: const [
+          'AccessBudget',
+          'AccessEvent',
+          'AccessKeyCheck',
           'ActionTrace',
           'AlertRow',
           'AlertSnapshot',
@@ -345,6 +376,7 @@ class Protocol extends _is.DatabaseSerializationManager
           'FeedEntry',
           'FeedPage',
           'FeedWakeUp',
+          'FirstAdmin',
           'Icinga2AdmittedBatch',
           'Icinga2ConsumerStatus',
           'Icinga2ConsumerSync',
@@ -368,6 +400,8 @@ class Protocol extends _is.DatabaseSerializationManager
           'MappingPreviewValidationError',
           'MatcherFailureView',
           'ObservationKeyRow',
+          'Person',
+          'PersonSession',
           'PipelineFailure',
           'PluginDefinitionHealth',
           'PluginInstanceStatus',
@@ -384,6 +418,7 @@ class Protocol extends _is.DatabaseSerializationManager
           'RuleSimulationResult',
           'RuleTrace',
           'SecretRecord',
+          'SignInCode',
           'SimulatedLabel',
           'SimulatedLink',
           'SimulationError',
@@ -393,6 +428,196 @@ class Protocol extends _is.DatabaseSerializationManager
       );
 
   static List<_isp.TableDefinition> get targetTableDefinitions => [
+    _isp.TableDefinition(
+      name: 'access_budget',
+      dartName: 'AccessBudget',
+      schema: 'public',
+      module: 'correlia',
+      columns: [
+        _isp.ColumnDefinition(
+          name: 'id',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int?',
+          columnDefault: 'serial',
+        ),
+        _isp.ColumnDefinition(
+          name: 'name',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'windowStart',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+        ),
+        _isp.ColumnDefinition(
+          name: 'used',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+        ),
+      ],
+      foreignKeys: [],
+      indexes: [
+        _isp.IndexDefinition(
+          indexName: 'access_budget_name_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'name',
+            ),
+          ],
+          type: 'btree',
+          isUnique: true,
+          isPrimary: false,
+        ),
+      ],
+      managed: true,
+    ),
+    _isp.TableDefinition(
+      name: 'access_event',
+      dartName: 'AccessEvent',
+      schema: 'public',
+      module: 'correlia',
+      columns: [
+        _isp.ColumnDefinition(
+          name: 'id',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int?',
+          columnDefault: 'serial',
+        ),
+        _isp.ColumnDefinition(
+          name: 'occurredAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+        ),
+        _isp.ColumnDefinition(
+          name: 'kind',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'actorRef',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'subjectPersonId',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: true,
+          dartType: 'int?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'subjectSessionId',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: true,
+          dartType: 'int?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'eventCount',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+        ),
+        _isp.ColumnDefinition(
+          name: 'detail',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+      ],
+      foreignKeys: [],
+      indexes: [
+        _isp.IndexDefinition(
+          indexName: 'access_event_subject_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'subjectPersonId',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'occurredAt',
+            ),
+          ],
+          type: 'btree',
+          isUnique: false,
+          isPrimary: false,
+        ),
+      ],
+      managed: true,
+    ),
+    _isp.TableDefinition(
+      name: 'access_key_check',
+      dartName: 'AccessKeyCheck',
+      schema: 'public',
+      module: 'correlia',
+      columns: [
+        _isp.ColumnDefinition(
+          name: 'id',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int?',
+          columnDefault: 'serial',
+        ),
+        _isp.ColumnDefinition(
+          name: 'slot',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+        ),
+        _isp.ColumnDefinition(
+          name: 'checkHmac',
+          columnType: _isp.ColumnType.bytea,
+          isNullable: false,
+          dartType: 'dart:typed_data:ByteData',
+        ),
+        _isp.ColumnDefinition(
+          name: 'rotation',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+        ),
+        _isp.ColumnDefinition(
+          name: 'consoleOrigin',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'installationId',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+      ],
+      foreignKeys: [],
+      indexes: [
+        _isp.IndexDefinition(
+          indexName: 'access_key_check_slot_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'slot',
+            ),
+          ],
+          type: 'btree',
+          isUnique: true,
+          isPrimary: false,
+        ),
+      ],
+      managed: true,
+    ),
     _isp.TableDefinition(
       name: 'alerts',
       dartName: 'AlertRow',
@@ -610,6 +835,122 @@ class Protocol extends _is.DatabaseSerializationManager
             _isp.IndexElementDefinition(
               type: _isp.IndexElementDefinitionType.column,
               definition: 'attemptNumber',
+            ),
+          ],
+          type: 'btree',
+          isUnique: true,
+          isPrimary: false,
+        ),
+      ],
+      managed: true,
+    ),
+    _isp.TableDefinition(
+      name: 'first_admin',
+      dartName: 'FirstAdmin',
+      schema: 'public',
+      module: 'correlia',
+      columns: [
+        _isp.ColumnDefinition(
+          name: 'id',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int?',
+          columnDefault: 'serial',
+        ),
+        _isp.ColumnDefinition(
+          name: 'slot',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+        ),
+        _isp.ColumnDefinition(
+          name: 'tokenDigest',
+          columnType: _isp.ColumnType.bytea,
+          isNullable: true,
+          dartType: 'dart:typed_data:ByteData?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'generation',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+        ),
+        _isp.ColumnDefinition(
+          name: 'tokenRotation',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+        ),
+        _isp.ColumnDefinition(
+          name: 'tokenWriterId',
+          columnType: _isp.ColumnType.bytea,
+          isNullable: true,
+          dartType: 'dart:typed_data:ByteData?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'claimId',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: true,
+          dartType: 'int?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'claimChallenge',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+        ),
+        _isp.ColumnDefinition(
+          name: 'claimEmail',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'claimHmac',
+          columnType: _isp.ColumnType.bytea,
+          isNullable: true,
+          dartType: 'dart:typed_data:ByteData?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'claimExpiresAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: true,
+          dartType: 'DateTime?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'claimWrongTries',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+        ),
+        _isp.ColumnDefinition(
+          name: 'claimLastAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: true,
+          dartType: 'DateTime?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'claimHourCount',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+        ),
+        _isp.ColumnDefinition(
+          name: 'claimHourStart',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: true,
+          dartType: 'DateTime?',
+        ),
+      ],
+      foreignKeys: [],
+      indexes: [
+        _isp.IndexDefinition(
+          indexName: 'first_admin_slot_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'slot',
             ),
           ],
           type: 'btree',
@@ -1271,6 +1612,352 @@ class Protocol extends _is.DatabaseSerializationManager
       managed: true,
     ),
     _isp.TableDefinition(
+      name: 'person',
+      dartName: 'Person',
+      schema: 'public',
+      module: 'correlia',
+      columns: [
+        _isp.ColumnDefinition(
+          name: 'id',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int?',
+          columnDefault: 'serial',
+        ),
+        _isp.ColumnDefinition(
+          name: 'email',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'emailKey',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'emailSort',
+          columnType: _isp.ColumnType.bytea,
+          isNullable: false,
+          dartType: 'dart:typed_data:ByteData',
+        ),
+        _isp.ColumnDefinition(
+          name: 'displayName',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'nameSort',
+          columnType: _isp.ColumnType.bytea,
+          isNullable: false,
+          dartType: 'dart:typed_data:ByteData',
+        ),
+        _isp.ColumnDefinition(
+          name: 'role',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'state',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'invitedAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+        ),
+        _isp.ColumnDefinition(
+          name: 'lastSignInAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: true,
+          dartType: 'DateTime?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'codeChallenge',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+        ),
+        _isp.ColumnDefinition(
+          name: 'codeLastAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: true,
+          dartType: 'DateTime?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'codeHourCount',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+        ),
+        _isp.ColumnDefinition(
+          name: 'codeHourStart',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: true,
+          dartType: 'DateTime?',
+        ),
+      ],
+      foreignKeys: [],
+      indexes: [
+        _isp.IndexDefinition(
+          indexName: 'person_email_key_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'emailKey',
+            ),
+          ],
+          type: 'btree',
+          isUnique: true,
+          isPrimary: false,
+        ),
+        _isp.IndexDefinition(
+          indexName: 'person_email_sort_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'emailSort',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'id',
+            ),
+          ],
+          type: 'btree',
+          isUnique: false,
+          isPrimary: false,
+        ),
+        _isp.IndexDefinition(
+          indexName: 'person_name_sort_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'nameSort',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'id',
+            ),
+          ],
+          type: 'btree',
+          isUnique: false,
+          isPrimary: false,
+        ),
+        _isp.IndexDefinition(
+          indexName: 'person_state_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'state',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'id',
+            ),
+          ],
+          type: 'btree',
+          isUnique: false,
+          isPrimary: false,
+        ),
+        _isp.IndexDefinition(
+          indexName: 'person_role_state_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'role',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'state',
+            ),
+          ],
+          type: 'btree',
+          isUnique: false,
+          isPrimary: false,
+        ),
+      ],
+      managed: true,
+    ),
+    _isp.TableDefinition(
+      name: 'person_session',
+      dartName: 'PersonSession',
+      schema: 'public',
+      module: 'correlia',
+      columns: [
+        _isp.ColumnDefinition(
+          name: 'id',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int?',
+          columnDefault: 'serial',
+        ),
+        _isp.ColumnDefinition(
+          name: 'personId',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+        ),
+        _isp.ColumnDefinition(
+          name: 'tokenDigest',
+          columnType: _isp.ColumnType.bytea,
+          isNullable: false,
+          dartType: 'dart:typed_data:ByteData',
+        ),
+        _isp.ColumnDefinition(
+          name: 'handle',
+          columnType: _isp.ColumnType.bytea,
+          isNullable: false,
+          dartType: 'dart:typed_data:ByteData',
+        ),
+        _isp.ColumnDefinition(
+          name: 'createdAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+        ),
+        _isp.ColumnDefinition(
+          name: 'lastUsedAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+        ),
+        _isp.ColumnDefinition(
+          name: 'endedAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: true,
+          dartType: 'DateTime?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'endReason',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'browser',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+      ],
+      foreignKeys: [
+        _isp.ForeignKeyDefinition(
+          constraintName: 'person_session_fk_0',
+          columns: ['personId'],
+          referenceTable: 'person',
+          referenceTableSchema: 'public',
+          referenceColumns: ['id'],
+          onUpdate: _isp.ForeignKeyAction.noAction,
+          onDelete: _isp.ForeignKeyAction.restrict,
+          matchType: null,
+        ),
+      ],
+      indexes: [
+        _isp.IndexDefinition(
+          indexName: 'person_session_token_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'tokenDigest',
+            ),
+          ],
+          type: 'btree',
+          isUnique: true,
+          isPrimary: false,
+        ),
+        _isp.IndexDefinition(
+          indexName: 'person_session_handle_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'handle',
+            ),
+          ],
+          type: 'btree',
+          isUnique: true,
+          isPrimary: false,
+        ),
+        _isp.IndexDefinition(
+          indexName: 'person_session_person_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'personId',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'endedAt',
+            ),
+          ],
+          type: 'btree',
+          isUnique: false,
+          isPrimary: false,
+        ),
+        _isp.IndexDefinition(
+          indexName: 'person_session_idle_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'endedAt',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'lastUsedAt',
+            ),
+          ],
+          type: 'btree',
+          isUnique: false,
+          isPrimary: false,
+        ),
+        _isp.IndexDefinition(
+          indexName: 'person_session_absolute_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'endedAt',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'createdAt',
+            ),
+          ],
+          type: 'btree',
+          isUnique: false,
+          isPrimary: false,
+        ),
+        _isp.IndexDefinition(
+          indexName: 'person_session_ended_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'endedAt',
+            ),
+          ],
+          type: 'btree',
+          isUnique: false,
+          isPrimary: false,
+        ),
+      ],
+      managed: true,
+    ),
+    _isp.TableDefinition(
       name: 'pipeline_failures',
       dartName: 'PipelineFailure',
       schema: 'public',
@@ -1611,6 +2298,92 @@ class Protocol extends _is.DatabaseSerializationManager
       managed: true,
     ),
     _isp.TableDefinition(
+      name: 'sign_in_code',
+      dartName: 'SignInCode',
+      schema: 'public',
+      module: 'correlia',
+      columns: [
+        _isp.ColumnDefinition(
+          name: 'id',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int?',
+          columnDefault: 'serial',
+        ),
+        _isp.ColumnDefinition(
+          name: 'personId',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+        ),
+        _isp.ColumnDefinition(
+          name: 'challenge',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+        ),
+        _isp.ColumnDefinition(
+          name: 'codeHmac',
+          columnType: _isp.ColumnType.bytea,
+          isNullable: false,
+          dartType: 'dart:typed_data:ByteData',
+        ),
+        _isp.ColumnDefinition(
+          name: 'expiresAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+        ),
+        _isp.ColumnDefinition(
+          name: 'wrongTries',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+        ),
+      ],
+      foreignKeys: [
+        _isp.ForeignKeyDefinition(
+          constraintName: 'sign_in_code_fk_0',
+          columns: ['personId'],
+          referenceTable: 'person',
+          referenceTableSchema: 'public',
+          referenceColumns: ['id'],
+          onUpdate: _isp.ForeignKeyAction.noAction,
+          onDelete: _isp.ForeignKeyAction.restrict,
+          matchType: null,
+        ),
+      ],
+      indexes: [
+        _isp.IndexDefinition(
+          indexName: 'sign_in_code_person_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'personId',
+            ),
+          ],
+          type: 'btree',
+          isUnique: true,
+          isPrimary: false,
+        ),
+        _isp.IndexDefinition(
+          indexName: 'sign_in_code_expiry_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'expiresAt',
+            ),
+          ],
+          type: 'btree',
+          isUnique: false,
+          isPrimary: false,
+        ),
+      ],
+      managed: true,
+    ),
+    _isp.TableDefinition(
       name: 'transport_keys',
       dartName: 'TransportKey',
       schema: 'public',
@@ -1715,6 +2488,15 @@ class Protocol extends _is.DatabaseSerializationManager
       }
     }
 
+    if (t == _in0c00mk.AccessBudget) {
+      return _in0c00mk.AccessBudget.fromJson(data) as T;
+    }
+    if (t == _icz1f65n.AccessEvent) {
+      return _icz1f65n.AccessEvent.fromJson(data) as T;
+    }
+    if (t == _i9hmqrku.AccessKeyCheck) {
+      return _i9hmqrku.AccessKeyCheck.fromJson(data) as T;
+    }
     if (t == _ikn0wxo5.ActionTrace) {
       return _ikn0wxo5.ActionTrace.fromJson(data) as T;
     }
@@ -1780,6 +2562,9 @@ class Protocol extends _is.DatabaseSerializationManager
     }
     if (t == _ivrec9rl.FeedWakeUp) {
       return _ivrec9rl.FeedWakeUp.fromJson(data) as T;
+    }
+    if (t == _iwt9lq6v.FirstAdmin) {
+      return _iwt9lq6v.FirstAdmin.fromJson(data) as T;
     }
     if (t == _iyvfq7h8.Icinga2AdmittedBatch) {
       return _iyvfq7h8.Icinga2AdmittedBatch.fromJson(data) as T;
@@ -1850,6 +2635,12 @@ class Protocol extends _is.DatabaseSerializationManager
     if (t == _ii70ink4.ObservationKeyRow) {
       return _ii70ink4.ObservationKeyRow.fromJson(data) as T;
     }
+    if (t == _iensfz4m.Person) {
+      return _iensfz4m.Person.fromJson(data) as T;
+    }
+    if (t == _iz9nwj2j.PersonSession) {
+      return _iz9nwj2j.PersonSession.fromJson(data) as T;
+    }
     if (t == _ir1rifdz.PipelineFailure) {
       return _ir1rifdz.PipelineFailure.fromJson(data) as T;
     }
@@ -1898,6 +2689,9 @@ class Protocol extends _is.DatabaseSerializationManager
     if (t == _ibz1p89x.SecretRecord) {
       return _ibz1p89x.SecretRecord.fromJson(data) as T;
     }
+    if (t == _iy6eg0ya.SignInCode) {
+      return _iy6eg0ya.SignInCode.fromJson(data) as T;
+    }
     if (t == _i3ntsck3.SimulatedLabel) {
       return _i3ntsck3.SimulatedLabel.fromJson(data) as T;
     }
@@ -1912,6 +2706,16 @@ class Protocol extends _is.DatabaseSerializationManager
     }
     if (t == _ix76ovok.TransportKey) {
       return _ix76ovok.TransportKey.fromJson(data) as T;
+    }
+    if (t == _is.getType<_in0c00mk.AccessBudget?>()) {
+      return (data != null ? _in0c00mk.AccessBudget.fromJson(data) : null) as T;
+    }
+    if (t == _is.getType<_icz1f65n.AccessEvent?>()) {
+      return (data != null ? _icz1f65n.AccessEvent.fromJson(data) : null) as T;
+    }
+    if (t == _is.getType<_i9hmqrku.AccessKeyCheck?>()) {
+      return (data != null ? _i9hmqrku.AccessKeyCheck.fromJson(data) : null)
+          as T;
     }
     if (t == _is.getType<_ikn0wxo5.ActionTrace?>()) {
       return (data != null ? _ikn0wxo5.ActionTrace.fromJson(data) : null) as T;
@@ -2018,6 +2822,9 @@ class Protocol extends _is.DatabaseSerializationManager
     }
     if (t == _is.getType<_ivrec9rl.FeedWakeUp?>()) {
       return (data != null ? _ivrec9rl.FeedWakeUp.fromJson(data) : null) as T;
+    }
+    if (t == _is.getType<_iwt9lq6v.FirstAdmin?>()) {
+      return (data != null ? _iwt9lq6v.FirstAdmin.fromJson(data) : null) as T;
     }
     if (t == _is.getType<_iyvfq7h8.Icinga2AdmittedBatch?>()) {
       return (data != null
@@ -2149,6 +2956,13 @@ class Protocol extends _is.DatabaseSerializationManager
       return (data != null ? _ii70ink4.ObservationKeyRow.fromJson(data) : null)
           as T;
     }
+    if (t == _is.getType<_iensfz4m.Person?>()) {
+      return (data != null ? _iensfz4m.Person.fromJson(data) : null) as T;
+    }
+    if (t == _is.getType<_iz9nwj2j.PersonSession?>()) {
+      return (data != null ? _iz9nwj2j.PersonSession.fromJson(data) : null)
+          as T;
+    }
     if (t == _is.getType<_ir1rifdz.PipelineFailure?>()) {
       return (data != null ? _ir1rifdz.PipelineFailure.fromJson(data) : null)
           as T;
@@ -2218,6 +3032,9 @@ class Protocol extends _is.DatabaseSerializationManager
     }
     if (t == _is.getType<_ibz1p89x.SecretRecord?>()) {
       return (data != null ? _ibz1p89x.SecretRecord.fromJson(data) : null) as T;
+    }
+    if (t == _is.getType<_iy6eg0ya.SignInCode?>()) {
+      return (data != null ? _iy6eg0ya.SignInCode.fromJson(data) : null) as T;
     }
     if (t == _is.getType<_i3ntsck3.SimulatedLabel?>()) {
       return (data != null ? _i3ntsck3.SimulatedLabel.fromJson(data) : null)
@@ -2431,6 +3248,9 @@ class Protocol extends _is.DatabaseSerializationManager
 
   static String? getClassNameForType(Type type) {
     return switch (type) {
+      _in0c00mk.AccessBudget => 'AccessBudget',
+      _icz1f65n.AccessEvent => 'AccessEvent',
+      _i9hmqrku.AccessKeyCheck => 'AccessKeyCheck',
       _ikn0wxo5.ActionTrace => 'ActionTrace',
       _iqmz6gj4.AlertRow => 'AlertRow',
       _iz3t21fy.AlertSnapshot => 'AlertSnapshot',
@@ -2453,6 +3273,7 @@ class Protocol extends _is.DatabaseSerializationManager
       _iywqxrq6.FeedEntry => 'FeedEntry',
       _ijrqdfur.FeedPage => 'FeedPage',
       _ivrec9rl.FeedWakeUp => 'FeedWakeUp',
+      _iwt9lq6v.FirstAdmin => 'FirstAdmin',
       _iyvfq7h8.Icinga2AdmittedBatch => 'Icinga2AdmittedBatch',
       _i0zg1hdn.Icinga2ConsumerStatus => 'Icinga2ConsumerStatus',
       _id40rhfu.Icinga2ConsumerSync => 'Icinga2ConsumerSync',
@@ -2477,6 +3298,8 @@ class Protocol extends _is.DatabaseSerializationManager
         'MappingPreviewValidationError',
       _ik186lp1.MatcherFailureView => 'MatcherFailureView',
       _ii70ink4.ObservationKeyRow => 'ObservationKeyRow',
+      _iensfz4m.Person => 'Person',
+      _iz9nwj2j.PersonSession => 'PersonSession',
       _ir1rifdz.PipelineFailure => 'PipelineFailure',
       _iqfe2rop.PluginDefinitionHealth => 'PluginDefinitionHealth',
       _i5barlkw.PluginInstanceStatus => 'PluginInstanceStatus',
@@ -2493,6 +3316,7 @@ class Protocol extends _is.DatabaseSerializationManager
       _i2oitrdy.RuleSimulationResult => 'RuleSimulationResult',
       _ingcfw9t.RuleTrace => 'RuleTrace',
       _ibz1p89x.SecretRecord => 'SecretRecord',
+      _iy6eg0ya.SignInCode => 'SignInCode',
       _i3ntsck3.SimulatedLabel => 'SimulatedLabel',
       _ieclo1rh.SimulatedLink => 'SimulatedLink',
       _izi5l5xj.SimulationError => 'SimulationError',
@@ -2512,6 +3336,12 @@ class Protocol extends _is.DatabaseSerializationManager
     }
 
     switch (data) {
+      case _in0c00mk.AccessBudget():
+        return 'AccessBudget';
+      case _icz1f65n.AccessEvent():
+        return 'AccessEvent';
+      case _i9hmqrku.AccessKeyCheck():
+        return 'AccessKeyCheck';
       case _ikn0wxo5.ActionTrace():
         return 'ActionTrace';
       case _iqmz6gj4.AlertRow():
@@ -2556,6 +3386,8 @@ class Protocol extends _is.DatabaseSerializationManager
         return 'FeedPage';
       case _ivrec9rl.FeedWakeUp():
         return 'FeedWakeUp';
+      case _iwt9lq6v.FirstAdmin():
+        return 'FirstAdmin';
       case _iyvfq7h8.Icinga2AdmittedBatch():
         return 'Icinga2AdmittedBatch';
       case _i0zg1hdn.Icinga2ConsumerStatus():
@@ -2602,6 +3434,10 @@ class Protocol extends _is.DatabaseSerializationManager
         return 'MatcherFailureView';
       case _ii70ink4.ObservationKeyRow():
         return 'ObservationKeyRow';
+      case _iensfz4m.Person():
+        return 'Person';
+      case _iz9nwj2j.PersonSession():
+        return 'PersonSession';
       case _ir1rifdz.PipelineFailure():
         return 'PipelineFailure';
       case _iqfe2rop.PluginDefinitionHealth():
@@ -2634,6 +3470,8 @@ class Protocol extends _is.DatabaseSerializationManager
         return 'RuleTrace';
       case _ibz1p89x.SecretRecord():
         return 'SecretRecord';
+      case _iy6eg0ya.SignInCode():
+        return 'SignInCode';
       case _i3ntsck3.SimulatedLabel():
         return 'SimulatedLabel';
       case _ieclo1rh.SimulatedLink():
@@ -2657,6 +3495,15 @@ class Protocol extends _is.DatabaseSerializationManager
     var dataClassName = data['className'];
     if (dataClassName is! String) {
       return super.deserializeByClassName(data);
+    }
+    if (dataClassName == 'AccessBudget') {
+      return deserialize<_in0c00mk.AccessBudget>(data['data']);
+    }
+    if (dataClassName == 'AccessEvent') {
+      return deserialize<_icz1f65n.AccessEvent>(data['data']);
+    }
+    if (dataClassName == 'AccessKeyCheck') {
+      return deserialize<_i9hmqrku.AccessKeyCheck>(data['data']);
     }
     if (dataClassName == 'ActionTrace') {
       return deserialize<_ikn0wxo5.ActionTrace>(data['data']);
@@ -2723,6 +3570,9 @@ class Protocol extends _is.DatabaseSerializationManager
     }
     if (dataClassName == 'FeedWakeUp') {
       return deserialize<_ivrec9rl.FeedWakeUp>(data['data']);
+    }
+    if (dataClassName == 'FirstAdmin') {
+      return deserialize<_iwt9lq6v.FirstAdmin>(data['data']);
     }
     if (dataClassName == 'Icinga2AdmittedBatch') {
       return deserialize<_iyvfq7h8.Icinga2AdmittedBatch>(data['data']);
@@ -2793,6 +3643,12 @@ class Protocol extends _is.DatabaseSerializationManager
     if (dataClassName == 'ObservationKeyRow') {
       return deserialize<_ii70ink4.ObservationKeyRow>(data['data']);
     }
+    if (dataClassName == 'Person') {
+      return deserialize<_iensfz4m.Person>(data['data']);
+    }
+    if (dataClassName == 'PersonSession') {
+      return deserialize<_iz9nwj2j.PersonSession>(data['data']);
+    }
     if (dataClassName == 'PipelineFailure') {
       return deserialize<_ir1rifdz.PipelineFailure>(data['data']);
     }
@@ -2841,6 +3697,9 @@ class Protocol extends _is.DatabaseSerializationManager
     if (dataClassName == 'SecretRecord') {
       return deserialize<_ibz1p89x.SecretRecord>(data['data']);
     }
+    if (dataClassName == 'SignInCode') {
+      return deserialize<_iy6eg0ya.SignInCode>(data['data']);
+    }
     if (dataClassName == 'SimulatedLabel') {
       return deserialize<_i3ntsck3.SimulatedLabel>(data['data']);
     }
@@ -2874,10 +3733,18 @@ class Protocol extends _is.DatabaseSerializationManager
       }
     }
     switch (t) {
+      case _in0c00mk.AccessBudget:
+        return _in0c00mk.AccessBudget.t;
+      case _icz1f65n.AccessEvent:
+        return _icz1f65n.AccessEvent.t;
+      case _i9hmqrku.AccessKeyCheck:
+        return _i9hmqrku.AccessKeyCheck.t;
       case _iqmz6gj4.AlertRow:
         return _iqmz6gj4.AlertRow.t;
       case _ihd6gt0n.DeliveryAttempt:
         return _ihd6gt0n.DeliveryAttempt.t;
+      case _iwt9lq6v.FirstAdmin:
+        return _iwt9lq6v.FirstAdmin.t;
       case _iyvfq7h8.Icinga2AdmittedBatch:
         return _iyvfq7h8.Icinga2AdmittedBatch.t;
       case _iwydjvnk.Icinga2StreamLeaseRow:
@@ -2898,6 +3765,10 @@ class Protocol extends _is.DatabaseSerializationManager
         return _ib6287mr.IngestSourceCredential.t;
       case _ii70ink4.ObservationKeyRow:
         return _ii70ink4.ObservationKeyRow.t;
+      case _iensfz4m.Person:
+        return _iensfz4m.Person.t;
+      case _iz9nwj2j.PersonSession:
+        return _iz9nwj2j.PersonSession.t;
       case _ir1rifdz.PipelineFailure:
         return _ir1rifdz.PipelineFailure.t;
       case _iqfe2rop.PluginDefinitionHealth:
@@ -2906,6 +3777,8 @@ class Protocol extends _is.DatabaseSerializationManager
         return _i5barlkw.PluginInstanceStatus.t;
       case _ibz1p89x.SecretRecord:
         return _ibz1p89x.SecretRecord.t;
+      case _iy6eg0ya.SignInCode:
+        return _iy6eg0ya.SignInCode.t;
       case _ix76ovok.TransportKey:
         return _ix76ovok.TransportKey.t;
     }

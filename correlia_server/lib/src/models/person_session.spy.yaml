@@ -1,0 +1,27 @@
+class: PersonSession
+serverOnly: true
+table: person_session
+fields:
+  personId: int, relation(parent=person, onDelete=Restrict)
+  tokenDigest: ByteData
+  handle: ByteData
+  createdAt: DateTime
+  lastUsedAt: DateTime
+  endedAt: DateTime?
+  endReason: String?
+  browser: String
+indexes:
+  person_session_token_idx:
+    fields: tokenDigest
+    unique: true
+  person_session_handle_idx:
+    fields: handle
+    unique: true
+  person_session_person_idx:
+    fields: personId, endedAt
+  person_session_idle_idx:
+    fields: endedAt, lastUsedAt
+  person_session_absolute_idx:
+    fields: endedAt, createdAt
+  person_session_ended_idx:
+    fields: endedAt

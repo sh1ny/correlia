@@ -1,0 +1,29 @@
+class: Person
+serverOnly: true
+table: person
+fields:
+  email: String
+  emailKey: String?
+  emailSort: ByteData
+  displayName: String?
+  nameSort: ByteData
+  role: String
+  state: String
+  invitedAt: DateTime
+  lastSignInAt: DateTime?
+  codeChallenge: int
+  codeLastAt: DateTime?
+  codeHourCount: int
+  codeHourStart: DateTime?
+indexes:
+  person_email_key_idx:
+    fields: emailKey
+    unique: true
+  person_email_sort_idx:
+    fields: emailSort, id
+  person_name_sort_idx:
+    fields: nameSort, id
+  person_state_idx:
+    fields: state, id
+  person_role_state_idx:
+    fields: role, state
