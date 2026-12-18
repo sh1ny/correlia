@@ -77,7 +77,7 @@ an interleaving. These tests clean up their own rows.
 | UI-1 | Ack, partial recovery, close, expiry and delivery update happen with no new problem event (legacy B3, acceptance 8) | The console sees each through the change feed (monotonic record version), without a refresh | M4 (M1 for the alert list) |
 | UI-2 | Two operators act on the same incident at the same time | Both actions are recorded; the second sees a conflict when its view was stale (optimistic version check) | M4 |
 | UI-3 | (a) Transaction A allocates activity id 100 and commits after transaction B commits 101; (b) an unrelated transaction that writes no activity holds the watermark while B commits | (a) a feed reader never skips A's row; a snapshot-then-feed handover misses nothing; (b) the client receives B's row within one watermark poll after the blocker ends, without a new activity write | M1 |
-| UI-4 | An open console shows an alert; the source repeats it every minute (duplicates) and a stale observation with a later observed time arrives; a slow freshness response from before the repeats returns last | The displayed last seen advances to the latest observed time without a reload, within one safety pull, and never moves backwards; no activity row and no version change is written for it | M4 |
+| UI-4 | An open console shows an alert; the source repeats it every minute (duplicates) and a stale observation with a later observed time arrives; a slow freshness response from before the repeats returns last | The displayed last seen advances to the latest observed time without a reload, within one safety pull, and never moves backwards; no activity row and no version change is written for it | M4b |
 
 ## Rules and configuration
 
@@ -102,6 +102,7 @@ an interleaving. These tests clean up their own rows.
 | SEC-4 | A viewer calls an operator action | 403 | M4 |
 | SEC-5 | Ingest token in the URL path; request logged | Token redacted in every log | M1 |
 | SEC-6 | Sign-in with an email that was not invited | Refused; first admin only through the one-time bootstrap token | M4 |
+| SEC-7 | A person reads, follows or acts on an incident of a team they are not in | Answered as if the incident did not exist; the list, counts, live updates and change feed leave it out | M4 |
 
 ## Upgrade and recovery
 

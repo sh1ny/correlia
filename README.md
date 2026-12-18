@@ -5,7 +5,8 @@ into one canonical versioned event, publish them to outputs such as NATS, and co
 worked in a Flutter web console. Built on Dart, Serverpod and PostgreSQL.
 
 **Status:** M3 (Correlation and incidents) closed on 2026-12-17. M4 (Console v1 and access control)
-is the current milestone, and its work has not started. The worker applies alert and incident
+is the current milestone. The owner agreed its six changes and those of M4b on 2026-12-18, and no change
+has started. The worker applies alert and incident
 changes together. See [correlation rules](docs/ingest-pipeline.md#define-correlation-rules) and
 [incident subscriptions](docs/ingest-pipeline.md#bootstrap-and-rotation) for configuration.
 The local development console has a [read-only incident list](docs/console-feed.md)
