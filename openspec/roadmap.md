@@ -12,6 +12,19 @@ backlog is in `docs/plan/integrations.md`, the named acceptance scenarios in
 round 4, the owner decides whether to continue, ship or rework. The cap is `review.preship_max_rounds` in
 `openspec/specwright.yaml`.
 
+**The push to 1.0** (owner, 2026-12-18): until the new year, Correlia goes as close to a production-ready
+1.0 as it can, ahead of the owner's other projects. The 1.0 bar is the console (M4 and M4b), the static
+CMDB import (M9) and the hardening (M10). Noise control (M5), notifications and routing (M6), workflows
+and ticketing (M7) and the rest of M9 (the NetBox enricher, the service model, topology-aware correlation
+and context panels) move after 1.0, into 1.x. M10 is split in two:
+- the **foundations**, hardening that the remaining 1.0 features do not change, run as a parallel lane
+  next to M4 (below);
+- the **final pass** comes last, after every 1.0 feature is in, so nothing in it is done twice.
+
+1.0 order: M4 (Now), then M4b, then M9, then the M10 final pass. The M10 foundations lane runs beside
+them from now on; it does not hold back M4b or M9, and it must be done, with its exit criteria passing,
+before the final pass starts.
+
 ## Now: M4 - Console v1 and access control
 
 **Outcome:** People sign in with an emailed code and work incidents in the new console. Operators find an
@@ -103,6 +116,89 @@ every request, and a person reads and acts only on incidents of their teams.
    when the 14 days hold more. The result shows in the grouping rule editor. The simulator command reads a
    rule preview from a server that does not send `reopenSeconds` (issue #108). Prerequisites: change 5.
 
+## Parallel lane: M10 foundations
+
+The owner decided on 2026-12-18 that the M10 foundations run as a second lane next to M4. Specwright's
+`next` reads only the Now milestone and does not read this section yet
+([specwright#381](https://github.com/sh1ny/specwright/issues/381)). Until it does, each lane change starts
+by hand: `specwright-branch`, then `opsx:propose`, once its prerequisites are done (archived and merged,
+as Specwright derives done). The lane and M4 work in separate worktrees and branches.
+
+**Outcome:** Correlia installs as a production image, a compose file or a systemd unit, exposes its own
+metrics, traces and logs, backs up and restores the whole database, keeps its growing tables in bounds,
+protects alert intake from operator writes, and signs people in through OIDC on the same accounts as the
+emailed code. Each item here is something the remaining 1.0 features (M4, M4b, M9) build on but do not
+change. Work that those features would change waits for the M10 final pass.
+
+**Exit criteria:**
+- UPG-2 passes: a backup of the whole database restores into a new install, and no background job
+  changes data before the restore is verified. (agent)
+- The protocol conformance suite passes for `output-nats`, and an install with a tampered plugin binary
+  is refused by its lockfile checksum. (agent)
+- An e2e test signs a person in through OIDC against Keycloak and Authentik containers. The person gets
+  the account and the teams the identity mapping gives them, and their session ends at sign-out. A
+  person who already has an account from the emailed code signs in through OIDC to that same account,
+  and an identity that matches no admitted account gets none. (agent)
+- The Prometheus metrics endpoint answers in the production image, and a pipeline batch has a trace from
+  ingest to output. (agent)
+- Under an injected clock across midnight, partition maintenance creates the next partition of every
+  table registered with it, drops a partition that is past its table's retention and holds only finished
+  work, and keeps partitions of tables kept indefinitely (such as the activity ledger, D11) and
+  partitions that still hold unfinished work. (agent)
+- Operator writes that fill their storage share leave room for alert intake: alerts are still accepted
+  (issue #120). (agent)
+- The owner installs the production image with the compose file and with the systemd unit, then runs a
+  backup and a restore from the guide. (user)
+
+**Changes** (in order; each about one PR):
+1. `plugin-install-layout-and-conformance` - the plugin install directory layout, a plugin lockfile with
+   checksums, and a protocol conformance suite that `output-nats` passes (D33). In this lane because 1.0
+   freezes only the output part of `correlia.plugin.v1` (D36), and M4, M4b and M9 add no external
+   plugin. Prerequisites: none.
+2. `production-packaging` - the production container image (non-root, multi-arch, signed) and compose
+   file, hardening M3's minimal ones; a systemd unit for the single binary; versioned releases with
+   changelogs. The image takes change 1's plugin layout. In this lane because the image packages the
+   server binary, the console build and the plugins, and later features change what is built, not how it
+   is packaged. Every listener stays unreachable from other machines (owner, 2026-12-18); access from
+   other machines with TLS is in the final pass. Helm is in the final pass with multi-instance.
+   Prerequisites: change 1.
+3. `observability` - OpenTelemetry traces and metrics for the pipeline, relays and plugins, a Prometheus
+   metrics endpoint, structured logs, and Correlia monitoring itself with heartbeat alerts. In this lane
+   because the pipeline, relays and plugin host are done, and later features add their own metrics through
+   the same setup. The metrics endpoint follows the same rule as every listener. Prerequisites: none.
+4. `backup-and-restore` - a guide and a tested drill (UPG-2) for backing up and restoring the whole
+   database, for the compose and systemd installs. In this lane because it covers the whole database, so
+   tables that M4, M4b and M9 add are covered without new work. It needs the owner's answer to D31 (where
+   the plugin-secret key lives and how a restore gets it) before it starts. Prerequisites: change 2.
+5. `partition-maintenance-and-operator-storage` - partition maintenance for every growing table through
+   one registry that a later table joins by declaring itself; retention, a storage share and the
+   accounting for operator writes (notes, committed request receipts and the incident activity ledger),
+   so operator writes cannot stop alert intake
+   ([issue #120](https://github.com/sh1ny/correlia/issues/120)). The two are one change because
+   the retention that #120 decides for notes, receipts and the ledger is what partitioning carries out for
+   those tables. A request limit per operator credential across replicas, if this change finds it
+   needed, waits for the final pass with multi-instance and M4b's API keys. In this lane because the
+   mechanism does not change when a table is added; the final pass only checks that every growing table
+   is registered. Prerequisites: M4 change 4 (`incident-page-and-actions`), which settles the operator
+   writes.
+6. `oidc-and-identity-mapping` - sign-in in two layers (D13, owner, 2026-12-18). The identity mapping
+   layer turns an outside identity into a Correlia account on first sign-in, maps the outside groups to
+   teams, and owns sessions and sign-out. Who may sign in this way follows the invite-only admission of
+   D21 and ADR 0009 unless the owner decides otherwise when this change is designed. The change also
+   decides how an OIDC identity links to an account that already exists from the emailed code (for
+   example a verified email claim that matches the invited address) and tests it. Generic OIDC sits
+   on top, tested against Keycloak and Authentik containers (Entra ID best-effort). A custom adapter for
+   the owner's company sign-in, after 1.0, is then a small change on the same mapping layer. Session
+   hardening comes with it. ADR 0009 (accepted) says OIDC is a custom identity provider; this change
+   records the two layers in a new ADR that supersedes it. In this lane because it builds on M4's
+   accounts and teams and M4b and M9 do not change sign-in.
+   Prerequisites: M4 changes 1 (`accounts-and-sign-in`) and 2 (`teams-and-team-scope`).
+
+The lane is done when every lane change is done and every exit criterion above passes; the owner checks
+the user-verified one, as at a milestone close. It then moves to Done by hand with one line on what it
+taught. The M10 final pass does not start before that. M4's close does not wait for the lane, and M4b
+may start while the lane is still running.
+
 ## Next: M4b - Console v1, setup and operations
 
 The rest of the console: API keys, alert pages, the system, sources and plugins pages, enrichment rules,
@@ -134,29 +230,46 @@ incidents without the team check.
 
 ## Later
 
-- M5 - Noise control: silences, maintenance windows (including Icinga2 downtime sync), flapping
-  detection, inhibition and noise-ratio insight.
-- M6 - Notifications and routing:
-  - a routing tree and policies, templates, reminders and escalation;
-  - email, Slack, Teams, Mattermost, Telegram, PagerDuty and webhook-out.
-- M7 - Workflows and ticketing: durable typed-action workflows, Jira and ServiceNow, two-way sync and
-  runbooks.
+- M9 - Static CMDB import (owner, 2026-12-18: the only part of M9 kept in 1.0): host and service context
+  imported from a CSV or YAML file and used by enrichment, for teams with no NetBox. It stays a small
+  milestone of its own after M4b rather than a change of M4b or M10: it is a feature with its own owner
+  check, not hardening; M4b's split is agreed; and the M10 final pass must come after it.
+- M10 final pass - the hardening that the 1.0 features would change, done once after all of them:
+  - multi-instance api and worker (Redis for Serverpod streams where needed) and the Helm chart (D12),
+    after M4b adds its streams and its once-a-minute queue sample; a request limit per operator credential
+    across replicas if the foundations change for issue #120 finds it needed;
+  - access from other machines with TLS, after M4b's API keys replace the machine credential files
+    (owner, 2026-12-18: access from other machines comes with encryption in M10);
+  - retention settings in the console, after M4b's read-only retention panel;
+  - migration tests on a populated database (UPG-1), on the final 1.0 schema, and a check that every
+    growing table is registered for partition maintenance;
+  - load and soak qualification: the 10,000 alerts in 60 seconds target with p95 under 5 seconds (COR-6);
+  - security: a security review, a dependency audit, least-privilege database roles, TLS on every
+    connection (including the database and NATS), CSP for the console, rate limits on every sign-in and
+    API key path, API key rotation;
+  - docs: operator guide, integration guides, plugin author guide, API reference, upgrade notes and
+    architecture overview;
+  - the licence (D10); a release candidate on real traffic for two weeks; the 1.0 declaration.
+- 1.0 - Stable release (owner, 2026-11-03, D27; bar narrowed by the owner, 2026-12-18): the P0
+  integrations; the console (M4 and M4b), the static CMDB import (M9) and the hardening (M10); event
+  format, plugin protocol and `/api/v1/` declared stable under semver; every acceptance scenario of a 1.0
+  milestone green; documented upgrade and restore. The P1 integrations ship in 1.x point releases, apart
+  from M2's basic Prometheus/Thanos query enricher, already shipped, and M9's static CMDB import.
 - M8 - Moved after 1.0 (owner, 2026-11-22): the integration wave and the Go and Python SDKs are now the
   1.x integration wave below. The number M8 is retired, not reused, so M9 and M10 keep their names.
-- M9 - Topology and context: the NetBox enricher, CMDB import, a service model, topology-aware
-  correlation and context panels.
-- M10 - Hardening for 1.0:
-  - multi-instance; load and soak qualification; partition maintenance;
-  - backup and restore; OIDC; OpenTelemetry;
-  - packaging: the production image and compose (hardening M3's minimal ones), systemd and Helm;
-  - the plugin install layout, a plugin lockfile with checksums and a protocol conformance suite for the
-    first-party external plugins (kept from M8, D33);
-  - [incident operator storage limits](https://github.com/sh1ny/correlia/issues/120) to protect alert intake;
-  - a security review, docs and the licence.
-- 1.0 - Stable release (owner, 2026-11-03, D27): the P0 integrations; event format, plugin protocol and
-  `/api/v1/` declared stable under semver; every acceptance scenario green; documented upgrade and restore.
-  The P1 integrations planned in M2, M6, M7 and M9 ship there or in 1.x point releases (M2's is the basic
-  Prometheus/Thanos query enricher); the former M8 wave ships in 1.x.
+- 1.x - Moved after 1.0 by the owner on 2026-12-18. They keep their numbers, so ADRs and archived changes
+  that name them stay right:
+  - M5 - Noise control: silences, maintenance windows (including Icinga2 downtime sync), flapping
+    detection, inhibition and noise-ratio insight.
+  - M6 - Notifications and routing:
+    - a routing tree and policies, templates, reminders and escalation;
+    - email, Slack, Teams, Mattermost, Telegram, PagerDuty and webhook-out.
+  - M7 - Workflows and ticketing: durable typed-action workflows, Jira and ServiceNow, two-way sync and
+    runbooks.
+  - The rest of M9, topology and context: the NetBox enricher, a service model, topology-aware
+    correlation and context panels.
+  - A custom sign-in adapter for the owner's company, on the identity mapping layer of the M10
+    foundations.
 - 1.x - Integration wave and plugin SDKs (moved from M8 by the owner, 2026-11-22):
   - the P1 monitoring sources;
   - Kafka;
