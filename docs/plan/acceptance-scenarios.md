@@ -9,6 +9,10 @@ Each scenario becomes a named test (tag `db` or `e2e`) in the change that first 
 "First in" column is that milestone. A scenario is never deleted; when policy changes, its expected outcome
 changes in a spec amendment.
 
+1.0 needs every scenario green whose "First in" milestone is part of 1.0: M1 to M4b, M9 and M10. Since the
+owner moved M5, M6, M7 and the rest of M9 after 1.0 (2026-12-18), the scenarios first in those milestones
+(today DUR-6 and DUR-7, both M6) are marked "1.x" and must pass when their milestone ships.
+
 Concurrency scenarios (COR-*, UI-3 and any other interleaving of two writers) run in the `db` tier with
 `rollbackDatabase: disabled` and two independent database connections, one per writer, each with its own
 transactions. The default rolled-back test transaction runs everything on one connection, so it cannot show
@@ -47,7 +51,7 @@ an interleaving. These tests clean up their own rows.
 | COR-3 | Host-only alert plus two service alerts on the same host; one service recovers; then the host recovers (legacy acceptance 4) | Service recovery removes only that service; host recovery clears that host's objects only; the incident resolves only when membership is empty; members beyond the display cap still count | M3 |
 | COR-4 | One recovery resolves N incidents (legacy B4) | The result reports a count per effect (shrunk, resolved) | M3 |
 | COR-5 | Keep sending matching alerts while one member is still firing. Repeat with an intentionally capped rule, then send another observation of an active member and a distinct matching alert after the cap. | The uncapped group keeps one incident. The capped incident keeps its active members and stops admitting new ones. The distinct alert opens or joins a linked successor. Re-sent firing observations do not roll an active alert into a new incident. Each incident resolves automatically only after its own members clear. The cap uses observed time. | M3 |
-| COR-6 | 10,000 alerts for one uncapped group in 60 s (hot group) | One incident; no lost membership; no deadlock; serialization retries visible in metrics | M3 (correctness), M10 (latency target) |
+| COR-6 | 10,000 alerts for one uncapped group in 60 s (hot group) | One incident; no lost membership; no deadlock; serialization retries visible in metrics | M3 (correctness), M10 final pass (latency target) |
 | COR-7 | Manual close while alerts are still firing | Keep firing members attached, publish the closed version, and never reopen it. A member that clears and fires again follows the usual successor policy and produces the closed predecessor link (D6). | M3 |
 | COR-8 | Re-acknowledge by another user (legacy B10) | Ownership transfers; the ledger keeps both actions with their actors and times | M4 |
 | COR-9 | A cross-rule join races a merge, split or recovery. Test a join after pre-lock discovery and a join that must wait once the mover holds the source bucket. Also race a move with recovery. Any later expiry writer must pass the same race. | The writer rechecks exact groups after locking alerts and retries when a key is missing. Both operator and pipeline changes preserve other rule memberships. A recovery clears every current membership once. | M3 |
@@ -61,8 +65,8 @@ an interleaving. These tests clean up their own rows.
 | DUR-3 | Output delivered, then the worker crashes before marking it delivered | Delivered again with the same message id; NATS dedupes by `Nats-Msg-Id` within its window; duplicates are documented for other outputs | M1 |
 | DUR-4 | Output fails for longer than its retry budget | Dead-lettered with error class; visible in the console; replay succeeds after the fix | M2 |
 | DUR-5 | Rules reference an output that is not configured (legacy B8) | Rule activation is rejected with a validation error naming the output | M2 |
-| DUR-6 | Notification fails on first threshold crossing (legacy 6.2) | Retried by the outbox; the crossing is not lost; the incident shows the delivery state | M6 |
-| DUR-7 | Multiline monitoring text in a summary used as an email subject (legacy B11) | The subject is folded to one line; the notification is sent | M6 |
+| DUR-6 | Notification fails on first threshold crossing (legacy 6.2) | Retried by the outbox; the crossing is not lost; the incident shows the delivery state | M6 (1.x) |
+| DUR-7 | Multiline monitoring text in a summary used as an email subject (legacy B11) | The subject is folded to one line; the notification is sent | M6 (1.x) |
 | DUR-8 | Plugin process crashes mid-stream | The host restarts it with backoff; in-flight batch is redelivered; the plugin shows `degraded` while the crash budget is exceeded | M1 |
 | DUR-9 | Raw inbox lag above the bound | Webhooks get 503 with `Retry-After`; nothing accepted is lost | M2 |
 | DUR-10 | Workers are down longer than raw retention | Pending and failed raw rows survive retention; processed after restart | M2 |
@@ -108,6 +112,6 @@ an interleaving. These tests clean up their own rows.
 
 | Id | Scenario | Expected | First in |
 |---|---|---|---|
-| UPG-1 | Upgrade with retained data (legacy acceptance 10) | Migrations run forward without loss on a populated database; background jobs start after migration | M10 |
-| UPG-2 | Restore from backup | Restore drill documented and tested; no background mutation before verification | M10 |
+| UPG-1 | Upgrade with retained data (legacy acceptance 10) | Migrations run forward without loss on a populated database; background jobs start after migration | M10 final pass |
+| UPG-2 | Restore from backup | Restore drill documented and tested; no background mutation before verification | M10 foundations |
 | UPG-3 | Canonical event v1.x minor change | `buf breaking` passes; older consumers still parse | M1 |

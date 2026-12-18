@@ -42,9 +42,11 @@ in its manifest, and each capability has its own config schema, required secrets
 ## Tiers
 
 - **P0:** needed for the owner's real traffic. Delivered in M1-M3.
-- **P1:** planned for M2 (the basic Prometheus/Thanos query enricher), M6, M7 and M9, and for the 1.x integration wave that the owner moved out of M8 on
-  2026-11-22. Not a 1.0 blocker: each ships when it meets the definition of done, in its milestone or in a
-  1.x point release (owner, 2026-11-03, D27).
+- **P1:** planned for M2 (the basic Prometheus/Thanos query enricher), M6, M7 and M9, and for the 1.x
+  integration wave that the owner moved out of M8 on 2026-11-22. Not a 1.0 blocker: each ships when it
+  meets the definition of done, in its milestone or in a 1.x point release (owner, 2026-11-03, D27). Since
+  the owner moved M6, M7 and the rest of M9 after 1.0 (2026-12-18), only two P1 integrations are in 1.0:
+  M2's query enricher, already shipped, and M9's static CMDB import.
 - **P2:** after 1.0, on demand. The plugin SDK makes them community-buildable.
 - **Avoid:** do not build.
 
@@ -84,7 +86,7 @@ in its manifest, and each capability has its own config schema, required secrets
 | SNMP traps | source.consume (v2c/v3 trap listener, MIB-based decode) | external Go | |
 | Email in (IMAP) | source.consume | external | For tools that can only send mail. |
 
-### Notification targets (M6)
+### Notification targets (M6, after 1.0)
 
 | Integration | Capabilities | Notes |
 |---|---|---|
@@ -96,7 +98,7 @@ in its manifest, and each capability has its own config schema, required secrets
 | PagerDuty | notify (Events API v2), sync (ack/resolve both ways) | |
 | Webhook out | notify | Shared with the output. |
 
-### Ticketing and incident management (M7)
+### Ticketing and incident management (M7, after 1.0)
 
 | Integration | Capabilities | Notes |
 |---|---|---|
@@ -106,10 +108,12 @@ in its manifest, and each capability has its own config schema, required secrets
 
 ### Context and topology (M9)
 
+NetBox moved after 1.0 with the rest of M9 (owner, 2026-12-18); the static CMDB import stays in 1.0 as M9.
+
 | Integration | Capabilities | Notes |
 |---|---|---|
-| NetBox | enricher (device, site, tenant, owner, role by hostname/IP), topology | The enrichment side is worth more to an Icinga shop than change webhooks. |
-| Static CMDB (CSV/YAML import) | enricher, topology | For teams with no NetBox. |
+| NetBox | enricher (device, site, tenant, owner, role by hostname/IP), topology | 1.x. The enrichment side is worth more to an Icinga shop than change webhooks. |
+| Static CMDB (CSV/YAML import) | enricher, topology | 1.0 (M9), enricher only; its topology use comes with the 1.x service model. For teams with no NetBox. |
 
 ### Event bus
 
