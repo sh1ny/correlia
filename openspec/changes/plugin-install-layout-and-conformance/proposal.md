@@ -34,8 +34,9 @@ install layout, a lockfile with checksums, and a conformance suite run against `
 - A `correlia-plugins` command with `install` (copies one binary per platform into the layout with
   owner-only modes, records their checksums and updates the lockfile atomically; an installed version
   never changes, so a new build or platform needs a new version) and `verify` (checks every lockfile entry
-  for this platform and exits non-zero on a mismatch). The first-party build installs `output-nats`
-  with it.
+  for this platform and exits non-zero on a mismatch). `mise run plugins:build` still writes flat files.
+  By default, each conformance run uses `correlia-plugins install` to install the built `output-nats`
+  in its own private directory.
 - A protocol conformance suite in the `plugin` test tier. It runs any plugin executable through the
   part of `correlia.plugin.v1` that 1.0 freezes: the handshake, `GetMetadata`, `Configure`,
   `CheckHealth`, `Deliver` and exit on stdin close. CI runs it against `output-nats`, and
