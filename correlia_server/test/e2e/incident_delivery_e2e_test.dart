@@ -24,6 +24,7 @@ import '../support/incident_fixture.dart';
 import '../support/incident_pipeline.dart';
 import '../support/jetstream_inspector.dart';
 import '../support/output_process.dart';
+import '../support/private_flat_plugin.dart';
 import '../support/queue_operator.dart';
 import '../support/secret_fixture.dart';
 import '../support/storage_budget.dart';
@@ -41,7 +42,8 @@ void main() {
         final server = await NatsTestServer.start();
         addTearDown(server.close);
         final bin = '${Directory.current.parent.path}/build/plugins';
-        final executable = File('$bin/output-nats');
+        final copy = await privateFlatPluginCopy();
+        addTearDown(() => copy.directory.delete(recursive: true));
         final setup = await Process.run('$bin/natsdev', [
           'stream',
           '--url',
@@ -74,8 +76,7 @@ void main() {
               'kind': 'plugin',
               'plugin': 'output-nats',
               'id': outputId,
-              'sha256': (await sha256.bind(executable.openRead()).first)
-                  .toString(),
+              'sha256': copy.digest,
               'config': config,
               'secret_refs': <String, String>{},
             },
@@ -114,7 +115,7 @@ void main() {
             .cast<Fields>()
             .singleWhere((d) => d['id'] == outputId);
         final plugin = await OutputPluginConnection.start(
-          executable: executable.path,
+          executable: copy.executable.path,
           configJson: utf8.encode(jsonEncode(definition['config'])),
           secrets: const {},
         );

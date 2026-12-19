@@ -27,6 +27,8 @@ dependencies:
 dev_dependencies:
   correlia_client:
     path: ../correlia_client
+  correlia_tool:
+    path: ../tool
   http: 1.6.0
   lints: '>=3.0.0 <7.0.0'
   protoc_plugin: 25.1.0

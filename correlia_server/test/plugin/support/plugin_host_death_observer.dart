@@ -67,6 +67,20 @@ int _pollPidfd((int, int) arguments) {
 Future<int> _waitPidfd(int fd, Duration timeout) =>
     Isolate.run(() => _pollPidfd((fd, timeout.inMilliseconds)));
 
+/// Pins the descendant while its lease is open and observes exit after release.
+Future<void> releaseLeasedChild(int pid, Socket lease) async {
+  final identity = PluginProcessIdentity.read(pid);
+  if (identity == null) throw StateError('Leased child already gone');
+  final fd = _openPidfd(identity);
+  try {
+    lease.destroy();
+    final events = await _waitPidfd(fd, _proofHangGuard);
+    if (events & _pollIn == 0) throw StateError('Leased child did not exit');
+  } finally {
+    _close(fd);
+  }
+}
+
 final class _HangGuard {
   _HangGuard(this.limit);
 

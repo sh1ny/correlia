@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:correlia_server/src/ingest/bootstrap.dart';
+import 'package:correlia_tool/correlia_tool.dart';
 import 'package:test/test.dart';
 
 import '../../support/generic_webhook_fixture.dart';
@@ -15,7 +16,7 @@ void main() {
     'CORRELIA_INGEST_SECRETS': secrets.path,
   };
   setUp(() async {
-    root = await Directory.systemTemp.createTemp('correlia-ingest-bootstrap-');
+    root = createPrivateTree();
     config = File('${root.path}/config.json');
     secrets = File('${root.path}/secrets.json');
     await config.writeAsString(

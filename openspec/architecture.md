@@ -335,6 +335,7 @@ Accepted ADRs only.
 | [0042](../docs/adr/0042-incident-operator-actions.md) | Atomic manual incident actions, deadline, retry receipts, private notes and subscriber copies | One-incident operator limit in 0039 and 0040; fulfils the deadline handoff in 0039 |
 | [0043](../docs/adr/0043-incident-console-history.md) | Exact prospective console history, activity visibility and member page ordering | none (extends 0017, 0039, 0040 and 0042) |
 | [0044](../docs/adr/0044-local-container-evaluation.md) | Local-only evaluation containers, stable volumes and offline upgrades with physical backup and restore | none (evaluation-only exception to 0014; extends 0035 and 0043) |
+| [0045](../docs/adr/0045-plugin-install-layout-lockfile-and-config-format-3.md) | Versioned plugin installs, a shared checksum lockfile and config format 3 with pinned platform checksums | none (extends 0020) |
 
 ### Superseded ADRs
 

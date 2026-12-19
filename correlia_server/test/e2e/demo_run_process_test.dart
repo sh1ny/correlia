@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:correlia_tool/correlia_tool.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
@@ -27,7 +28,7 @@ void main() {
       DemoRun.sweep(checkout, helper: helper, id: id);
 
   setUp(() {
-    checkout = Directory.systemTemp.createTempSync('demo-process-');
+    checkout = createPrivateTree();
     helper = File(p.absolute('tool/demo/demo_os.py'));
     runs = [];
   });

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:grpc/grpc.dart';
 import 'package:http2/transport.dart';
@@ -10,7 +11,9 @@ const int pluginGrpcMessageLimit = 2 * 1024 * 1024;
 /// Incrementally validates gRPC message envelopes without buffering bodies.
 final class GrpcFrameGuard {
   /// Creates a guard with the maximum encoded message size.
-  GrpcFrameGuard({this.limit = pluginGrpcMessageLimit});
+  GrpcFrameGuard({this.limit = pluginGrpcMessageLimit, this.onPayload});
+  final void Function(List<int>)? onPayload;
+  Uint8List? _payload;
 
   /// The maximum encoded message body size.
   final int limit;
@@ -26,8 +29,17 @@ final class GrpcFrameGuard {
       if (_remaining > 0) {
         final available = bytes.length - offset;
         final count = available < _remaining ? available : _remaining;
+        final payload = _payload;
+        if (payload != null) {
+          final start = _length - _remaining;
+          payload.setRange(start, start + count, bytes, offset);
+        }
         offset += count;
         _remaining -= count;
+        if (_remaining == 0 && payload != null) {
+          _payload = null;
+          onPayload!(payload);
+        }
         continue;
       }
       final byte = bytes[offset++];
@@ -45,6 +57,9 @@ final class GrpcFrameGuard {
           throw FormatException('gRPC message exceeds $limit bytes');
         }
         _remaining = _length;
+        if (onPayload != null && _length > 0) {
+          _payload = Uint8List(_length);
+        }
         _prefixBytes = 0;
       }
     }
@@ -58,16 +73,22 @@ final class GrpcFrameGuard {
   }
 }
 
+enum FrameDirection { request, answer }
+
+typedef FrameFailure = ({FrameDirection direction, String reason});
+
 /// Wraps a connector so every stream is validated before gRPC decoding.
 final class BoundedPluginConnector implements ClientTransportConnector {
   /// Wraps [delegate].
-  BoundedPluginConnector(this.delegate);
+  BoundedPluginConnector(this.delegate, {this.onEncodedAnswer});
+  final void Function(String, List<int>)? onEncodedAnswer;
 
   /// The underlying socket connector.
   final ClientTransportConnector delegate;
 
   /// The last rejected gRPC frame, when one has been observed.
   FormatException? frameFailure;
+  late final frameFailuresByPath = <String, FrameFailure>{};
 
   @override
   Future<ClientTransportConnection> connect() async =>
@@ -94,10 +115,11 @@ final class _Connection implements ClientTransportConnection {
     List<Header> headers, {
     bool endStream = false,
   }) {
+    var path = '';
     var responseLimit = pluginGrpcMessageLimit;
     for (final header in headers) {
       if (ascii.decode(header.name) != ':path') continue;
-      final path = ascii.decode(header.value);
+      path = ascii.decode(header.value);
       if (path == '/correlia.plugin.v1.PluginService/GetMetadata' ||
           path == '/correlia.plugin.v1.PluginService/Configure') {
         responseLimit = 64 * 1024;
@@ -107,6 +129,7 @@ final class _Connection implements ClientTransportConnection {
     return _Stream(
       _delegate.makeRequest(headers, endStream: endStream),
       responseLimit,
+      path,
       _owner,
     );
   }
@@ -138,9 +161,17 @@ final class _Connection implements ClientTransportConnection {
 }
 
 final class _Stream implements ClientTransportStream {
-  _Stream(this._delegate, int responseLimit, this._owner)
-    : _guard = GrpcFrameGuard(limit: responseLimit) {
-    _outgoing = _GuardedSink(_delegate, _fail);
+  _Stream(this._delegate, int responseLimit, this._path, this._owner)
+    : _guard = GrpcFrameGuard(
+        limit: responseLimit,
+        onPayload: _owner.onEncodedAnswer == null
+            ? null
+            : (bytes) => _owner.onEncodedAnswer!(_path, bytes),
+      ) {
+    _outgoing = _GuardedSink(
+      _delegate,
+      (error, [stack]) => _fail(error, stack, FrameDirection.request),
+    );
     _incoming = StreamController<StreamMessage>(
       onListen: _listen,
       onPause: () => _subscription?.pause(),
@@ -152,14 +183,29 @@ final class _Stream implements ClientTransportStream {
     );
   }
   final ClientTransportStream _delegate;
+  final String _path;
   final BoundedPluginConnector _owner;
   late final _GuardedSink _outgoing;
   late final StreamController<StreamMessage> _incoming;
   StreamSubscription<StreamMessage>? _subscription;
   final GrpcFrameGuard _guard;
 
-  void _fail(Object error, [StackTrace? stackTrace]) {
-    if (error is FormatException) _owner.frameFailure = error;
+  void _record(FormatException error, FrameDirection direction) {
+    _owner.frameFailuresByPath.putIfAbsent(
+      _path,
+      () => (direction: direction, reason: error.message),
+    );
+  }
+
+  void _fail(
+    Object error, [
+    StackTrace? stackTrace,
+    FrameDirection direction = FrameDirection.answer,
+  ]) {
+    if (error is FormatException) {
+      _record(error, direction);
+      _owner.frameFailure = error;
+    }
     _delegate.terminate();
     if (!_incoming.isClosed) {
       _incoming.addError(error, stackTrace);
@@ -179,7 +225,14 @@ final class _Stream implements ClientTransportStream {
           _fail(error, stackTrace);
         }
       },
-      onError: _fail,
+      onError: (Object error, StackTrace stack) {
+        try {
+          _guard.finish();
+        } on FormatException catch (truncation) {
+          _record(truncation, FrameDirection.answer);
+        }
+        _fail(error, stack);
+      },
       onDone: () {
         if (_incoming.isClosed) return;
         try {

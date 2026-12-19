@@ -5,6 +5,8 @@ import 'dart:io';
 import 'package:fixnum/fixnum.dart';
 import 'package:grpc/grpc.dart';
 import 'package:http2/transport.dart';
+import 'package:protobuf/protobuf.dart'
+    show CodedBufferReader, InvalidProtocolBufferException;
 import 'package:uuid/uuid.dart';
 
 import '../plugin_generated/correlia/plugin/spike/v1/output.pbgrpc.dart';
@@ -28,6 +30,9 @@ final class PluginClientIdentity {
   final List<int> privateKeyPem;
 }
 
+/// Raw forwarded envelopes, followed by one end event with an optional error.
+typedef StdioObserver = void Function(List<int>? envelope, Object? error);
+
 /// An authenticated, bounded connection to one stock plugin.
 final class PluginRpcConnection {
   PluginRpcConnection._(
@@ -47,6 +52,8 @@ final class PluginRpcConnection {
 
   /// The last rejected gRPC frame.
   FormatException? get frameFailure => _bounded.frameFailure;
+  Map<String, FrameFailure> get frameFailuresByPath =>
+      _bounded.frameFailuresByPath;
   final _CompatibilityClient _compat;
   StreamSubscription<List<int>>? _stdio;
   ResponseStream<List<int>>? _stdioCall;
@@ -67,6 +74,8 @@ final class PluginRpcConnection {
     Duration timeout = const Duration(seconds: 10),
     String? expectedServerCertificatePem,
     PluginTlsTestControls testControls = const PluginTlsTestControls(),
+    StdioObserver? stdioObserver,
+    void Function(String, List<int>)? onEncodedAnswer,
   }) async {
     if (timeout <= Duration.zero) throw ArgumentError.value(timeout, 'timeout');
     final watch = Stopwatch()..start();
@@ -103,7 +112,10 @@ final class PluginRpcConnection {
           : const ChannelCredentials.insecure(authority: 'localhost'),
       connectTimeout: timeout,
     );
-    final bounded = BoundedPluginConnector(connector);
+    final bounded = BoundedPluginConnector(
+      connector,
+      onEncodedAnswer: onEncodedAnswer,
+    );
     final channel = ClientTransportConnectorChannel(
       bounded,
       options: options,
@@ -118,7 +130,7 @@ final class PluginRpcConnection {
       if (status != 1) {
         throw StateError('plugin health is not SERVING: $status');
       }
-      result._startStdio();
+      result._startStdio(stdioObserver);
       return result;
     } on Object catch (error, stack) {
       await result.close();
@@ -127,14 +139,21 @@ final class PluginRpcConnection {
   }
 
   /// Requests stock controller shutdown with a bounded deadline.
-  Future<void> requestShutdown() async {
-    await _compat.shutdown(_timeout);
+  Future<void> requestShutdown({Duration? timeout}) async {
+    await _compat.shutdown(timeout ?? _timeout);
   }
 
-  void _startStdio() {
+  void _startStdio(StdioObserver? observe) {
     final call = _compat.stdio();
     _stdioCall = call;
-    _stdio = call.listen((_) {}, onError: (Object _, StackTrace _) {});
+    Object? failure;
+    _stdio = call.listen(
+      (bytes) => observe?.call(bytes, null),
+      onError: (Object error, StackTrace _) {
+        failure = error;
+      },
+      onDone: () => observe?.call(null, failure),
+    );
   }
 
   /// Cancels stdio and closes the connection without waiting indefinitely.
@@ -349,6 +368,40 @@ final class _CompatibilityClient extends Client {
   );
   ResponseStream<List<int>> stdio() =>
       $createStreamingCall(_stdio, Stream.value(<int>[]));
+}
+
+enum StdioChannel { stdout, stderr }
+
+/// Decodes the stock forwarded stdio envelope. Only payload bytes count as
+/// output; unknown fields are extensions, not output or channel identifiers.
+({StdioChannel channel, List<int> payload}) decodeStdioData(List<int> bytes) {
+  const malformed = FormatException('malformed forwarded stdio message');
+  var channel = 0;
+  List<int> payload = const [];
+  try {
+    final reader = CodedBufferReader(bytes);
+    while (!reader.isAtEnd()) {
+      final tag = reader.readTag();
+      switch (tag >> 3) {
+        case 1:
+          if (tag != 8) throw malformed;
+          channel = reader.readInt32();
+        case 2:
+          if (tag != 18) throw malformed;
+          payload = reader.readBytesAsView();
+        default:
+          if (!reader.skipField(tag)) throw malformed;
+      }
+    }
+  } on InvalidProtocolBufferException {
+    throw malformed;
+  }
+  final stream = switch (channel) {
+    1 => StdioChannel.stdout,
+    2 => StdioChannel.stderr,
+    _ => throw FormatException('unknown forwarded stdio channel $channel'),
+  };
+  return (channel: stream, payload: payload);
 }
 
 int _healthStatus(List<int> bytes) {

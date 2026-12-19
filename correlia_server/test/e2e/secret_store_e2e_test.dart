@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:correlia_client/correlia_client.dart';
 import 'package:correlia_server/src/ingest/bootstrap.dart' show sha256Digest;
 import 'package:correlia_server/src/ingest/config_repository.dart';
+import 'package:correlia_tool/correlia_tool.dart';
 import 'package:crypto/crypto.dart';
 import 'package:postgres/postgres.dart';
 import 'package:test/test.dart';
@@ -108,7 +109,7 @@ Future<void> _withFixture(
   Future<void> Function(_Fixture, Connection) run,
 ) async {
   final db = await SharedClusterDatabase.create(Directory.current);
-  final files = await Directory.systemTemp.createTemp('correlia-secret-e2e-');
+  final files = createPrivateTree();
   final fixture = _Fixture(db, files);
   try {
     await _private(

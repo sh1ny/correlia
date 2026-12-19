@@ -8,6 +8,9 @@ import 'package:correlia_server/src/ingest/bootstrap.dart';
 import 'package:correlia_server/src/ingest/config_repository.dart';
 import 'package:correlia_server/src/pipeline/pipeline.dart';
 import 'package:correlia_server/src/plugin/plugin_admission_repository.dart';
+import 'package:correlia_server/src/plugin/install/layout.dart';
+import 'package:correlia_server/src/plugin/install/lockfile.dart';
+import 'package:correlia_server/src/plugin/plugin_supervisor.dart';
 import 'package:correlia_server/src/plugin/slot_scheduler.dart';
 import 'package:crypto/crypto.dart';
 import 'package:serverpod/serverpod.dart';
@@ -80,6 +83,125 @@ void main() {
   withServerpod(
     'plugin admission',
     (builder, _) {
+      Future<Session> admissionRows(int count) async {
+        final session = builder.build();
+        await initializeIngestSchema(session);
+        final repo = IngestConfigRepository(
+          session,
+          secretStore: testSecretStore,
+        );
+        addTearDown(() async {
+          for (final table in [
+            'outbox',
+            'plugin_instance_status',
+            'plugin_definition_health',
+            'ingest_active_config',
+            'ingest_config_snapshot',
+          ]) {
+            await session.db.deleteFixtureRows(table);
+          }
+        });
+        final input = await repo.publishConfig(
+          {
+            'format_version': 3,
+            'revision': 1,
+            'sources': <Object?>[],
+            'outputs': [
+              for (var i = 0; i < count; i++)
+                {
+                  'id': id(i),
+                  'kind': 'plugin',
+                  'plugin': 'plugin-$i',
+                  'version': '1.0.$i',
+                  'config': {
+                    if (i == 0) ...{'nul': '\u0000', 'literal': r'\u0000'},
+                  },
+                  'secret_refs': <String, Object?>{},
+                },
+            ],
+          },
+          <String, Object?>{},
+          runMode: 'test',
+          lockfile: PluginLockfile([
+            for (var i = 0; i < count; i++)
+              PluginEntry('plugin-$i', '1.0.$i', {hostPlatform: 'a' * 64}),
+          ]),
+        );
+        for (final definition in input.outputs.cast<PluginIngestOutput>()) {
+          await session.db.seedStorageExecute(
+            """INSERT INTO outbox (created_at,delivery_id,event_observed_at,event_id,event_disposition,output_id,config_snapshot_id,payload,output_kind,definition_digest)
+          VALUES(now(),gen_random_uuid(),now(),gen_random_uuid(),'ready',CAST(@output AS uuid),@snapshot,decode('7b7d','hex'),'plugin',@digest)""",
+            parameters: QueryParameters.named({
+              'output': definition.id,
+              'snapshot': input.snapshotId,
+              'digest': definition.definitionDigest,
+            }),
+          );
+        }
+        return session;
+      }
+
+      test(
+        'admission preserves pinned identities beside real and escaped NUL',
+        () async {
+          final session = await admissionRows(2);
+          final query = PluginAdmissionRepository(session, 'admission');
+          final first = (await query.next(cursor: null, running: []))!;
+          expect(first.name, 'plugin-0');
+          expect(first.version, '1.0.0');
+          final second = (await query.next(
+            cursor: first.key,
+            running: [first.key],
+          ))!;
+          expect(second.name, 'plugin-1');
+          expect(second.version, '1.0.1');
+        },
+      );
+      test('last queued intent delivered between admission and lookup', () async {
+        final session = await admissionRows(1);
+        final gate = Completer<void>(),
+            done = Completer<void>(),
+            stopped = Completer<void>();
+        var started = false;
+        final supervisor = PluginSupervisor(
+          runMode: 'test',
+          openSession: () =>
+              session.serverpod.createSession(enableLogging: false),
+          resolveSecret: noSigningKey,
+          pluginDirectory: '',
+          hostInstanceId: 'admission',
+          log: (_) {},
+          afterVerify: () async {
+            started = true;
+          },
+          beforeLaunch: (stop) {
+            gate.complete();
+            return Future.any([done.future, stop]);
+          },
+          onStatusWrite: (key) async {
+            if (key != null && done.isCompleted && !stopped.isCompleted) {
+              stopped.complete();
+            }
+          },
+        );
+        await supervisor.start();
+        try {
+          await gate.future.timeout(const Duration(minutes: 2));
+          final other = builder.build();
+          await other.db.processFixtureRow(
+            "UPDATE outbox SET status='delivered' WHERE status='queued'",
+          );
+          done.complete();
+          await stopped.future.timeout(const Duration(minutes: 2));
+          final row = (await session.db.unsafeQuery(
+            'SELECT state,"pluginName","pluginVersion",pid FROM plugin_instance_status WHERE "hostInstanceId"=\'admission\'',
+          )).single;
+          expect(row.toList(), ['stopped', 'plugin-0', '1.0.0', null]);
+          expect(started, isFalse);
+        } finally {
+          await supervisor.stop();
+        }
+      });
       test('pinned_generations_beyond_one_page', () async {
         final session = builder.build();
         await initializeIngestSchema(session);
@@ -129,7 +251,7 @@ void main() {
         PluginKey? cursor;
         final found = <PluginKey>{};
         for (var i = 0; i < 128; i++) {
-          final key = await repo.next(cursor: cursor, running: const []);
+          final key = (await repo.next(cursor: cursor, running: const []))?.key;
           expect(key, isNotNull);
           expect(found.add(key!), isTrue);
           cursor = key;
@@ -149,8 +271,8 @@ void main() {
           running: [sameOutput.first],
           outputLimit: 1,
         );
-        expect(waiting, sameOutput.last);
-        expect(admissible?.outputId, isNot(id(0)));
+        expect(waiting?.key, sameOutput.last);
+        expect(admissible?.key.outputId, isNot(id(0)));
       });
     },
     rollbackDatabase: RollbackDatabase.disabled,

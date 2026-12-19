@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:serverpod/serverpod.dart';
 
+import 'plugin_admission_repository.dart';
 import 'plugin_health_repository.dart';
 import 'slot_scheduler.dart';
 import 'supervision_policy.dart';
@@ -127,14 +128,16 @@ final class PluginStatusRepository {
   }
 
   /// Records a definition waiting for a worker or output slot.
-  Future<void> writeWaiting(PluginKey key, DateTime now) async {
+  Future<void> writeWaiting(PluginAdmission pin, DateTime now) async {
+    final key = pin.key;
     await session.db.unsafeExecute(
       '''INSERT INTO plugin_instance_status
       ("hostInstanceId","outputId","definitionDigest",state,"restartCount","crashesInWindow",
-       "lastErrorClass",version,"heartbeatAt")
-      VALUES (@host,@output,@digest,'waiting',0,0,'instance_limit',1,@now)
+       "lastErrorClass",version,"heartbeatAt","pluginName","pluginVersion")
+      VALUES (@host,@output,@digest,'waiting',0,0,'instance_limit',1,@now,@name,@version)
       ON CONFLICT ("hostInstanceId","outputId","definitionDigest") DO UPDATE SET
         state='waiting',"lastErrorClass"='instance_limit',pid=NULL,
+        "pluginName"=EXCLUDED."pluginName","pluginVersion"=EXCLUDED."pluginVersion",
         version=plugin_instance_status.version+1,"heartbeatAt"=EXCLUDED."heartbeatAt"
       WHERE plugin_instance_status.state<>'waiting'
          OR plugin_instance_status."heartbeatAt"<@refresh''',
@@ -144,6 +147,8 @@ final class PluginStatusRepository {
         'digest': key.digest,
         'now': now,
         'refresh': now.subtract(const Duration(seconds: 15)),
+        'name': pin.name,
+        'version': pin.version,
       }),
       timeoutInSeconds: 5,
     );
@@ -155,10 +160,14 @@ final class PluginStatusRepository {
   Future<void> markStopped(
     DateTime now, {
     required Set<PluginKey> forcedKeys,
+    Iterable<PluginAdmission> unpersisted = const [],
   }) async {
     await session.db.unsafeExecute(
       '''UPDATE plugin_instance_status
-      SET state='stopped',version=version+1,"heartbeatAt"=@now,
+      SET state='stopped',version=version+1,"heartbeatAt"=@now,pid=NULL,
+        "pluginName"=COALESCE(CAST(@pins AS jsonb)->("outputId"||'/'||"definitionDigest")->>0,"pluginName"),
+        "pluginVersion"=CASE WHEN CAST(@pins AS jsonb) ? ("outputId"||'/'||"definitionDigest")
+          THEN CAST(@pins AS jsonb)->("outputId"||'/'||"definitionDigest")->>1 ELSE "pluginVersion" END,
         "lastErrorClass"=CASE WHEN EXISTS (
           SELECT 1 FROM jsonb_array_elements(CAST(@forced AS jsonb)) AS forced(key)
           WHERE forced.key->>0="outputId" AND forced.key->>1="definitionDigest"
@@ -167,6 +176,10 @@ final class PluginStatusRepository {
       parameters: QueryParameters.named({
         'host': hostInstanceId,
         'now': now,
+        'pins': jsonEncode({
+          for (final pin in unpersisted)
+            '${pin.key.outputId}/${pin.key.digest}': [pin.name, pin.version],
+        }),
         'forced': jsonEncode([
           for (final key in forcedKeys) [key.outputId, key.digest],
         ]),

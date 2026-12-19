@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:ffi';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:correlia_server/src/os/linux_libc.dart';
 import 'package:correlia_server/src/runtime/demo_lifecycle.dart'
     show demoStopCommand;
 import 'package:meta/meta.dart';
@@ -394,10 +394,10 @@ final class _Shim {
       }
     }
 
-    _Pidfd? handle;
+    Pidfd? handle;
     try {
       await expect('handle $token');
-      handle = _Pidfd.open(process.pid);
+      handle = Pidfd.open(process.pid);
       process.stdin.writeln(token);
       await process.stdin.flush().timeout(timeout - clock.elapsed);
       await expect('pinned $token');
@@ -412,7 +412,7 @@ final class _Shim {
   }
 
   final Process process;
-  final _Pidfd _handle;
+  final Pidfd _handle;
   final StreamIterator<String> _messages;
   final Future<String> _diagnostics;
   late final Future<int> exited;
@@ -470,41 +470,5 @@ final class _Shim {
       _handle.send(ProcessSignal.sigkill);
       return exited.timeout(Duration(seconds: guarded ? 1 : 5));
     }
-  }
-}
-
-final _libc = DynamicLibrary.open('libc.so.6');
-final _pidfdOpen = _libc
-    .lookupFunction<Int32 Function(Int32, Uint32), int Function(int, int)>(
-      'pidfd_open',
-    );
-final _pidfdSend = _libc
-    .lookupFunction<
-      Int32 Function(Int32, Int32, Pointer<Void>, Uint32),
-      int Function(int, int, Pointer<Void>, int)
-    >('pidfd_send_signal');
-final _fdClose = _libc.lookupFunction<Int32 Function(Int32), int Function(int)>(
-  'close',
-);
-
-final class _Pidfd {
-  _Pidfd._(this._fd);
-
-  factory _Pidfd.open(int pid) {
-    final handle = _pidfdOpen(pid, 0);
-    if (handle < 0) throw StateError('Demo could not pin launcher $pid');
-    return _Pidfd._(handle);
-  }
-
-  int _fd;
-
-  void send(ProcessSignal signal) {
-    if (_fd >= 0) _pidfdSend(_fd, signal.signalNumber, nullptr, 0);
-  }
-
-  void close() {
-    if (_fd < 0) return;
-    _fdClose(_fd);
-    _fd = -1;
   }
 }

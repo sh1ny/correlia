@@ -2,6 +2,10 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:correlia_server/src/ingest/bootstrap.dart';
+import 'package:correlia_server/src/plugin/install/layout.dart';
+import 'package:correlia_server/src/plugin/install/lockfile.dart';
+import '../unit/correlation/fixture.dart'
+    show correlationRule, correlationSection;
 import 'package:correlia_server/src/ingest/config_repository.dart';
 import 'package:correlia_server/src/ingest/ingress.dart';
 import 'package:correlia_server/src/runtime/subsystem.dart';
@@ -201,6 +205,7 @@ void main() {
           'raw_inbox',
           'ingest_active_config',
           'ingest_source',
+          'matcher_content_digest',
           'ingest_config_snapshot',
           'ingest_secret_commitment',
           'secret_record',
@@ -680,6 +685,234 @@ void main() {
           (await repository.activeSnapshot())!['snapshotId'],
           first.snapshotId,
         );
+      });
+      test(
+        'invalid plugin definition leaves active snapshot and routes intact',
+        () async {
+          final repo = IngestConfigRepository(
+            builder.build(),
+            secretStore: testSecretStore,
+          );
+          final initial = await repo.publishConfig(
+            pluginConfig(1),
+            pluginSecrets(7),
+            runMode: 'test',
+          );
+          for (final (field, value) in <(String, Object?)>[
+            ('kind', 'unknown'),
+            ('plugin', '../escape'),
+            ('sha256', 'A' * 64),
+            ('config', {'large': 'x' * 16384}),
+            ('secret_refs', {'token': 'missing'}),
+          ]) {
+            final invalid = pluginConfig(2)..['sources'] = <Object?>[];
+            (invalid['outputs']! as List<Map<String, Object?>>).single[field] =
+                value;
+            await expectLater(
+              repo.publishConfig(invalid, pluginSecrets(7), runMode: 'test'),
+              throwsA(
+                isA<BootstrapError>().having(
+                  (e) => e.field,
+                  'field',
+                  contains(field),
+                ),
+              ),
+            );
+            expect(
+              await repo.activeSnapshot(),
+              containsPair('snapshotId', initial.snapshotId),
+            );
+            final snapshot = await repo.snapshot(initial.snapshotId);
+            expect(snapshot['sources'], [
+              containsPair('output_ids', [outputId]),
+            ]);
+          }
+        },
+      );
+      test('format_2_configuration_unchanged', () async {
+        final repo = IngestConfigRepository(
+          builder.build(),
+          secretStore: testSecretStore,
+        );
+        final config = cutoverV2(1)..['outputs'] = pluginConfig(1)['outputs'];
+        final published = await repo.publishConfig(
+          config,
+          pluginSecrets(7),
+          runMode: 'test',
+        );
+        expect(
+          published.snapshotId,
+          '5e5dce97d378e4ea2f64cc77c9111d812156041d046559507b8720bb70712a50',
+        );
+        final output = published.outputs.single as PluginIngestOutput;
+        expect(
+          output.definitionDigest,
+          '3c74e44ac1c84f4ae674b6abff504c79e1cfe5704a1c8ae54fe2d21676266ec9',
+        );
+        expect(output.toJson()['sha256'], 'a' * 64);
+        expect(
+          await repo.activeSnapshot(),
+          allOf(
+            containsPair('revision', 1),
+            containsPair('snapshotId', published.snapshotId),
+          ),
+        );
+      });
+      group('format 3', () {
+        late IngestConfigRepository repo;
+        final checksums = {'linux_amd64': 'a' * 64, 'linux_arm64': 'b' * 64};
+        final catalog = PluginLockfile([
+          PluginEntry('output-nats', '1.0.0', checksums),
+        ]);
+        setUp(
+          () => repo = IngestConfigRepository(
+            builder.build(),
+            secretStore: testSecretStore,
+          ),
+        );
+        Map<String, Object?> config(int revision, {bool digest = false}) {
+          final output =
+              (pluginConfig(revision)['outputs']! as List<Map<String, Object?>>)
+                  .single;
+          if (!digest) output.remove('sha256');
+          return {
+            ...cutoverV2(revision),
+            'format_version': 3,
+            'outputs': [
+              {...output, 'version': '1.0.0'},
+            ],
+          };
+        }
+
+        Future<IngestBootstrap> activate(
+          Map<String, Object?> config,
+          PluginLockfile lockfile,
+        ) => repo.publishConfig(
+          config,
+          pluginSecrets(7),
+          runMode: 'test',
+          lockfile: lockfile,
+        );
+        Future<Map<String, Object?>> active(IngestBootstrap input) async {
+          expect(
+            await repo.activeSnapshot(),
+            allOf(
+              containsPair('snapshotId', input.snapshotId),
+              containsPair('revision', input.revision),
+            ),
+          );
+          return repo.snapshot(input.snapshotId);
+        }
+
+        test('versioned_plugin_output_activates', () async {
+          final stored = await active(await activate(config(1), catalog));
+          expect(stored['format_version'], 3);
+          expect(stored['outputs'], [
+            allOf(
+              containsPair('plugin', 'output-nats'),
+              containsPair('version', '1.0.0'),
+              containsPair('checksums', checksums),
+              isNot(contains('sha256')),
+            ),
+          ]);
+        });
+        test('version_not_installed', () async {
+          final before = await activate(config(1), catalog);
+          for (final missing in [
+            PluginLockfile([]),
+            PluginLockfile([
+              PluginEntry('output-nats', '1.0.0', {
+                for (final p in pluginPlatforms)
+                  if (p != hostPlatform) p: 'f' * 64,
+              }),
+            ]),
+          ]) {
+            await expectLater(
+              activate(config(2), missing),
+              throwsA(
+                isA<BootstrapError>().having(
+                  (e) => e.field,
+                  'field',
+                  'outputs[0].version',
+                ),
+              ),
+            );
+            await active(before);
+          }
+        });
+        test('format_3_output_with_a_sha256', () async {
+          final before = await activate(config(1), catalog);
+          await expectLater(
+            activate(config(2, digest: true), catalog),
+            throwsA(
+              isA<BootstrapError>()
+                  .having((e) => e.field, 'field', 'outputs[0]')
+                  .having((e) => e.code, 'code', 'unknown_field'),
+            ),
+          );
+          await active(before);
+        });
+        test('format_3_keeps_every_format_2_feature', () async {
+          final document = config(1)
+            ..addAll({
+              'expected_active_snapshot': null,
+              'namespaces': ['shared'],
+              'mappings': [checkMapping()],
+              'incident_output_ids': [outputId],
+              'matcher': {
+                'language': 'matcher',
+                'version': 1,
+                'rules': [
+                  {
+                    'id': 'a',
+                    'when': {'field': 'summary', 'op': 'exists'},
+                    'actions': [
+                      {'type': 'team', 'value': 'first'},
+                    ],
+                  },
+                ],
+              },
+              'correlation': correlationSection([
+                correlationRule('r', {'kind': 'same_host'}),
+              ]),
+              'pipeline_operations': {'pending_max_rows': 1000},
+            });
+          (document['sources']! as List<Map<String, Object?>>)
+                  .single['namespace'] =
+              'shared';
+          final v2 = IngestBootstrap.parse(
+            {
+              ...document,
+              'format_version': 2,
+              'outputs': pluginConfig(1)['outputs'],
+            },
+            pluginSecrets(7),
+            runMode: 'test',
+            pluginCommitment: testSecretStore.commitments.plugin,
+          );
+          final expected = jsonDecode(v2.publicJson) as Map<String, Object?>;
+          final actual = await active(await activate(document, catalog));
+          for (final key in [
+            'sources',
+            'mappings',
+            'incident_output_ids',
+            'matcher',
+            'correlation',
+            'pipeline_operations',
+          ]) {
+            expect(actual[key], isNotNull, reason: key);
+            expect(actual[key], expected[key]);
+          }
+          expect(actual['sources'], [
+            allOf(
+              containsPair('output_ids', [outputId]),
+              containsPair('namespace', 'shared'),
+            ),
+          ]);
+          expect(actual['outputs'], [
+            containsPair('config', containsPair('incident_subjects', true)),
+          ]);
+        });
       });
       test('plugin_output_activates', () async {
         final session = builder.build();

@@ -13,6 +13,8 @@ import '../event/validation.dart';
 import '../event_generated/correlia/event/v1/event_bounds.dart';
 import '../matcher/matcher_document.dart';
 import '../matcher/query_client.dart';
+import '../plugin/install/layout.dart';
+import '../plugin/install/lockfile.dart';
 import 'operator_destination.dart';
 
 part 'generic_mapping.dart';
@@ -94,19 +96,33 @@ final class PluginSecretReference {
   final String commitment;
 }
 
+sealed class PluginPin {
+  const PluginPin();
+}
+
+final class FlatPin extends PluginPin {
+  const FlatPin(this.sha256);
+  final String sha256;
+}
+
+final class VersionPin extends PluginPin {
+  const VersionPin(this.entry);
+  final PluginEntry entry;
+}
+
 /// A validated plugin definition with canonical public configuration.
 final class PluginIngestOutput extends IngestOutput {
   PluginIngestOutput({
     required String id,
     required this.plugin,
-    required this.sha256,
+    required this.pin,
     required Map<String, Object?> config,
     required Map<String, PluginSecretReference> secretRefs,
   }) : config = _canonical(config)! as Map<String, Object?>,
        secretRefs = Map.unmodifiable(secretRefs),
        super(id);
   final String plugin;
-  final String sha256;
+  final PluginPin pin;
   final Map<String, Object?> config;
   final Map<String, PluginSecretReference> secretRefs;
 
@@ -115,12 +131,18 @@ final class PluginIngestOutput extends IngestOutput {
     for (final ref in secretRefs.values) ref.reference: ref.commitment,
   };
 
+  /// Keep format 1 and 2 definitions byte for byte: their digests pin
+  /// queued work. Versioned definitions pin every platform, not just this host.
   @override
   Map<String, Object?> toJson() => {
     'id': id,
     'kind': 'plugin',
     'plugin': plugin,
-    'sha256': sha256,
+    if (pin case FlatPin(:final sha256)) 'sha256': sha256,
+    if (pin case VersionPin(:final entry)) ...{
+      'version': entry.version,
+      'checksums': entry.platforms,
+    },
     'config': config,
     'secret_refs': {
       for (final entry in secretRefs.entries)
@@ -236,9 +258,13 @@ final class IngestBootstrap {
 
   /// The canonical public snapshot bytes.
   ///
-  /// A configuration without mappings retains its pre-mapping bytes and ID.
+  /// Without a versioned plugin, keep format 2 and its existing content
+  /// address. Configurations without mappings retain their pre-mapping ID.
   String get publicJson => jsonEncode({
-    'format_version': 2,
+    'format_version':
+        outputs.any((o) => o is PluginIngestOutput && o.pin is VersionPin)
+        ? 3
+        : 2,
     'revision': revision,
     'sources': sources.map((source) => source.toJson()).toList(),
     'outputs': outputs.map((output) => output.toJson()).toList(),
@@ -260,6 +286,7 @@ final class IngestBootstrap {
     Object? config,
     Object? secretInput, {
     required String runMode,
+    PluginLockfile? lockfile,
     String Function(String reference, List<int> bytes)? pluginCommitment,
     DateTime Function()? clock,
   }) {
@@ -267,6 +294,7 @@ final class IngestBootstrap {
       config,
       decodeBootstrapSecrets(secretInput),
       runMode: runMode,
+      lockfile: lockfile,
       pluginCommitment: pluginCommitment,
       clock: clock,
     );
@@ -300,6 +328,7 @@ final class IngestBootstrap {
     Map<String, Uint8List> secrets, {
     required String runMode,
     String Function(String reference, List<int> bytes)? pluginCommitment,
+    PluginLockfile? lockfile,
     DateTime Function()? clock,
   }) {
     try {
@@ -310,7 +339,7 @@ final class IngestBootstrap {
         'revision',
         'sources',
         'outputs',
-        if (version == 2) ...{
+        if (version >= 2) ...{
           'namespaces',
           'mappings',
           'matcher',
@@ -321,7 +350,7 @@ final class IngestBootstrap {
         },
       }, r'$');
       final revision = _integer(root['revision'], 1, 2147483647, 'revision');
-      final namespaces = version == 2
+      final namespaces = version >= 2
           ? _namespaces(root['namespaces'])
           : const <String>{};
       final mappings = root.containsKey('mappings')
@@ -380,7 +409,14 @@ final class IngestBootstrap {
           case 'plugin':
             _keys(
               row,
-              {'id', 'kind', 'plugin', 'sha256', 'config', 'secret_refs'},
+              {
+                'id',
+                'kind',
+                'plugin',
+                if (version == 3) 'version' else 'sha256',
+                'config',
+                'secret_refs',
+              },
               'config',
               field,
             );
@@ -388,9 +424,23 @@ final class IngestBootstrap {
             if (!_pluginName.hasMatch(name)) {
               _bad('config', '$field.plugin', 'plugin');
             }
-            final digest = _string(row['sha256'], 64, '$field.sha256');
-            if (!_sha256Pattern.hasMatch(digest)) {
-              _bad('config', '$field.sha256', 'digest');
+            final PluginPin pin;
+            if (version == 3) {
+              final value = row['version'];
+              if (value is! String || !validPluginVersion(value)) {
+                _bad('config', '$field.version', 'version');
+              }
+              final entry = lockfile?.find(name, value);
+              if (entry == null || !entry.platforms.containsKey(hostPlatform)) {
+                _bad('config', '$field.version', 'not_installed');
+              }
+              pin = VersionPin(entry);
+            } else {
+              final digest = _string(row['sha256'], 64, '$field.sha256');
+              if (!_sha256Pattern.hasMatch(digest)) {
+                _bad('config', '$field.sha256', 'digest');
+              }
+              pin = FlatPin(digest);
             }
             var pluginConfig = _map(row['config'], 'config', '$field.config');
             if (name == 'output-nats' &&
@@ -433,7 +483,7 @@ final class IngestBootstrap {
               PluginIngestOutput(
                 id: id,
                 plugin: name,
-                sha256: digest,
+                pin: pin,
                 config: pluginConfig,
                 secretRefs: references,
               ),
@@ -585,7 +635,13 @@ final class IngestBootstrap {
     Map<String, String> environment, {
     required String runMode,
     bool requirePluginDirectory = true,
-    Future<IngestBootstrap> Function(Object? config, Object? secrets)? publish,
+    Future<IngestBootstrap> Function(
+      Object? config,
+      Object? secrets,
+      PluginLockfile? lockfile,
+    )?
+    publish,
+    void Function(String)? onLockfileAccessForTest,
   }) async {
     final configPath = environment['CORRELIA_INGEST_CONFIG'];
     final secretPath = environment['CORRELIA_INGEST_SECRETS'];
@@ -597,23 +653,22 @@ final class IngestBootstrap {
     final secrets = secretPath == null
         ? <String, Object?>{}
         : await _readFile(secretPath, 'secrets');
-    if (publish != null) {
-      final outputs = config is Map<String, Object?> ? config['outputs'] : null;
-      if (requirePluginDirectory &&
-          outputs is List<Object?> &&
-          outputs.any(
-            (o) => o is Map<String, Object?> && o['kind'] == 'plugin',
-          )) {
-        await _validatePluginDirectory(environment['CORRELIA_PLUGIN_DIR']);
-      }
-      return publish(config, secrets);
+    final outputs = config is Map<String, Object?> ? config['outputs'] : null;
+    final hasPlugins =
+        outputs is List<Object?> &&
+        outputs.any((o) => o is Map<String, Object?> && o['kind'] == 'plugin');
+    final versioned =
+        config is Map<String, Object?> && config['format_version'] == 3;
+    PluginLockfile? lockfile;
+    if (hasPlugins && (versioned || requirePluginDirectory)) {
+      lockfile = _startupLockfile(
+        environment['CORRELIA_PLUGIN_DIR'],
+        versioned,
+        runMode == 'test' ? onLockfileAccessForTest : null,
+      );
     }
-    final input = parse(config, secrets, runMode: runMode);
-    if (requirePluginDirectory &&
-        input.outputs.any((o) => o is PluginIngestOutput)) {
-      await _validatePluginDirectory(environment['CORRELIA_PLUGIN_DIR']);
-    }
-    return input;
+    if (publish != null) return publish(config, secrets, lockfile);
+    return parse(config, secrets, runMode: runMode, lockfile: lockfile);
   }
 }
 
@@ -672,29 +727,26 @@ Uint8List _decodeSecret(Object? value) {
   }
 }
 
-Future<void> _validatePluginDirectory(String? path) async {
-  try {
-    if (path == null ||
-        path.isEmpty ||
-        await FileSystemEntity.type(path, followLinks: false) !=
-            FileSystemEntityType.directory) {
-      _bad('config', 'CORRELIA_PLUGIN_DIR', 'directory');
-    }
-    final stat = await Directory(path).stat();
-    if ((stat.mode & 0x12) != 0) {
-      _bad('config', 'CORRELIA_PLUGIN_DIR', 'permissions');
-    }
-    final owner = await Process.run('/usr/bin/stat', ['-c', '%u', '--', path]);
-    final user = await Process.run('/usr/bin/id', ['-u']);
-    if (owner.exitCode != 0 ||
-        user.exitCode != 0 ||
-        owner.stdout.toString().trim() != user.stdout.toString().trim()) {
-      _bad('config', 'CORRELIA_PLUGIN_DIR', 'owner');
-    }
-  } on BootstrapError {
-    rethrow;
-  } catch (_) {
+PluginLockfile? _startupLockfile(
+  String? path,
+  bool required,
+  void Function(String)? onAccess,
+) {
+  if (path == null || path.isEmpty) {
     _bad('config', 'CORRELIA_PLUGIN_DIR', 'directory');
+  }
+  try {
+    return openPluginDirectory(path).use((root) {
+      onAccess?.call('${root.path}/$lockfileName');
+      if (!required && root.statAt(lockfileName) == null) return null;
+      return readLockfileAt(root);
+    });
+  } on FileSystemException catch (e) {
+    final failed = e.path ?? path;
+    if (failed.endsWith('/$lockfileName')) {
+      _bad('config', lockfileName, 'lockfile');
+    }
+    _bad('config', 'CORRELIA_PLUGIN_DIR: $failed', 'permissions');
   }
 }
 

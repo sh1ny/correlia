@@ -552,7 +552,7 @@ void main() {
     Future<IngestBootstrap?> load() => IngestBootstrap.load(
       {'CORRELIA_INGEST_CONFIG': file.path},
       runMode: 'test',
-      publish: (config, secrets) =>
+      publish: (config, secrets, _) =>
           _repository(session).publishConfig(config, secrets, runMode: 'test'),
     );
     for (final (action, field) in [
@@ -619,7 +619,7 @@ matcher:
     ) => IngestBootstrap.load(
       {'CORRELIA_INGEST_CONFIG': file.path},
       runMode: 'test',
-      publish: (config, secrets) => publish(config),
+      publish: (config, secrets, _) => publish(config),
     );
     // The previous binary started from the file and stored this snapshot.
     // The ID and JSON are what revision 1bfa471's IngestBootstrap.parse
@@ -696,7 +696,7 @@ matcher:
     Future<IngestBootstrap> start() async => (await IngestBootstrap.load(
       {'CORRELIA_INGEST_CONFIG': file.path},
       runMode: 'test',
-      publish: (config, secrets) => _repository(
+      publish: (config, secrets, _) => _repository(
         session,
       ).publishConfig(config, _reserved, runMode: 'test'),
     ))!;
@@ -785,7 +785,7 @@ matcher:
     final restarted = (await IngestBootstrap.load(
       {'CORRELIA_INGEST_CONFIG': file.path},
       runMode: 'test',
-      publish: (config, secrets) => _repository(
+      publish: (config, secrets, _) => _repository(
         session,
       ).publishConfig(config, _reserved, runMode: 'test'),
     ))!;
@@ -852,7 +852,7 @@ matcher:
     ) => IngestBootstrap.load(
       {'CORRELIA_INGEST_CONFIG': file.path},
       runMode: 'test',
-      publish: (config, secrets) => publish(config),
+      publish: (config, secrets, _) => publish(config),
     );
     // An offline downgrade: the previous binary publishes the file.
     final old = (await start((config) => _installPreChange(session, config)))!;

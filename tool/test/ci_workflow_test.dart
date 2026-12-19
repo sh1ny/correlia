@@ -350,6 +350,14 @@ void main() {
     expect(_workflowFile.readAsStringSync(), isNot(contains('secrets.')));
   });
 
+  test('install filesystem probes gate the plugin tier', () {
+    final steps = _steps('plugin');
+    final probe = _indexOfRun(steps, 'bash tool/ci_install_fs.sh');
+    expect(probe, lessThan(_indexOfRun(steps, _commands['plugin']!)));
+    expect(steps[probe], isNot(contains('if')));
+    expect(steps[probe], isNot(contains('continue-on-error')));
+  });
+
   test('user_namespaces_are_enabled_and_checked_before_test_tiers', () {
     // The plugin host's foreign-owner socket test starts its fixture under
     // `unshare --user --map-root-user --map-auto`; Ubuntu 24.04 runners

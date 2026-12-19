@@ -7,6 +7,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:correlia_server/src/plugin/output_plugin_connection.dart';
+import 'package:correlia_server/src/plugin_generated/correlia/plugin/v1/plugin.pb.dart'
+    as v1;
 import 'package:grpc/grpc.dart';
 import 'package:test/test.dart';
 
@@ -109,6 +111,69 @@ void main() {
     name,
   );
 
+  test('raw answer violations keep their production classifications', () async {
+    const guard = Duration(minutes: 2);
+    Future<OutputPluginConnection> launch(String mode, {bool echo = false}) =>
+        OutputPluginConnection.start(
+          executable: executable,
+          arguments: ['--mode', mode],
+          timeout: guard,
+          deadlines: PluginDeadlines.forRunMode(
+            'test',
+            start: guard,
+            health: guard,
+            override: (start: guard, health: guard),
+          ),
+          configJson: echo
+              ? utf8.encode('{"echo_configure_secret":true}')
+              : config,
+          secrets: echo
+              ? {'token': utf8.encode('sec3_fixture_private_canary')}
+              : secrets,
+        );
+    for (final mode in [
+      'large-metadata',
+      'info-oversized',
+      'reject-invalid-class',
+    ]) {
+      await expectLater(
+        launch(mode),
+        throwsA(
+          failure(
+            mode == 'reject-invalid-class'
+                ? 'plugin_protocol_error'
+                : 'plugin_metadata_invalid',
+          ),
+        ),
+      );
+    }
+    await expectLater(
+      launch('normal', echo: true),
+      throwsA(
+        isA<OutputPluginException>()
+            .having((e) => e.errorClass, 'class', 'plugin_config_rejected')
+            .having((e) => e.fields, 'fields', isEmpty)
+            .having((e) => e.pluginErrorClass, 'echoed secret', isNull),
+      ),
+    );
+    final health = await launch('normal');
+    connections.add(health);
+    await expectLater(
+      health.health(
+        timeout: guard,
+        observeCallForTest: (_, _) async =>
+            v1.CheckHealthResponse(reason: 'é' * 129),
+      ),
+      throwsA(failure('plugin_protocol_error')),
+    );
+    expect((await health.failure).errorClass, 'plugin_protocol_error');
+    final delivery = await launch('unknown');
+    connections.add(delivery);
+    await expectLater(
+      delivery.deliver([event('one')]),
+      throwsA(failure('plugin_protocol_error')),
+    );
+  });
   test('output_plugin_identifies_itself', () async {
     final connection = await connect();
     expect(connection.metadata.name, 'fixture');

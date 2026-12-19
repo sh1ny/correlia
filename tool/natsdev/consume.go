@@ -237,9 +237,9 @@ func (c *leasedConnection) Close() error {
 	return c.Conn.Close()
 }
 
-func connectWithin(ctx context.Context, url, caFile string) (*nats.Conn, error) {
+func connectWithin(ctx context.Context, url, caFile string, options ...nats.Option) (*nats.Conn, error) {
 	deadline, _ := ctx.Deadline()
-	return connectNats(url, caFile, nats.Timeout(time.Until(deadline)), nats.SetCustomDialer(leaseDialer{ctx}))
+	return connectNats(url, caFile, append(options, nats.Timeout(time.Until(deadline)), nats.SetCustomDialer(leaseDialer{ctx}))...)
 }
 
 func connectNats(url, caFile string, options ...nats.Option) (*nats.Conn, error) {

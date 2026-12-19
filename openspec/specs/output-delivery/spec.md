@@ -101,12 +101,11 @@ Startup SHALL require matching stored signing material only for live webhook int
 
 ### Requirement: Validated plugin output definitions
 
-Bootstrap SHALL accept outputs of kind `webhook` or `plugin`. A plugin output SHALL name:
-- an executable in the plugin directory and its SHA-256;
-- a bounded JSON config object;
-- secret references resolvable from the secret store or the import file, stored in the public definition only as commitments.
-
-An invalid definition SHALL fail activation with a field error and leave the active snapshot unchanged.
+Bootstrap SHALL accept `webhook` and `plugin` outputs. Each plugin output SHALL specify a bounded JSON
+config object and secret references resolvable from the secret store or import file. The public
+definition SHALL store only secret commitments. Formats 1 and 2 SHALL require an executable in the
+plugin directory and its SHA-256. Invalid definitions SHALL fail activation with a field error and
+leave the active snapshot unchanged.
 
 #### Scenario: Plugin output activates
 - **WHEN** bootstrap defines a plugin output with a valid name, digest, config and resolvable secret reference, and a source routes to it
@@ -115,6 +114,33 @@ An invalid definition SHALL fail activation with a field error and leave the act
 #### Scenario: Invalid plugin output
 - **WHEN** a plugin output has an unknown kind, a path outside the plugin directory, a malformed digest, a config above its size bound or an unresolvable secret reference
 - **THEN** activation fails with a field error naming that output field, and the previously active snapshot and routes stay unchanged
+
+#### Scenario: Format 2 configuration unchanged
+- **WHEN** a format 2 configuration that activated before this change is published again unchanged
+- **THEN** it keeps the same snapshot ID and revision, and its plugin outputs still pin their own `sha256`
+
+### Requirement: Versioned plugin output definitions
+
+A format 3 plugin output SHALL name an installed plugin and version without a `sha256` field.
+Publication SHALL copy every platform checksum for that name and version from the lockfile into the
+stored definition. If the lockfile lacks a checksum for this machine's platform, publication SHALL
+fail with a field error and leave the active snapshot unchanged.
+
+#### Scenario: Versioned plugin output activates
+- **WHEN** a format 3 config names `output-nats` version `1.0.0`, and the lockfile holds that version with `linux_amd64` and `linux_arm64` checksums on a `linux_amd64` host
+- **THEN** the snapshot activates, and its stored definition holds the name, the version and both checksums
+
+#### Scenario: Version not installed
+- **WHEN** a format 3 config names a plugin version that has no lockfile entry, or whose entry has no checksum for this machine's platform
+- **THEN** activation fails with a field error naming that output's `version`, and the previously active snapshot stays unchanged
+
+#### Scenario: Format 3 output with a sha256
+- **WHEN** a format 3 plugin output carries a `sha256` key
+- **THEN** activation fails with the field error `unknown_field` naming that output, and the previously active snapshot stays unchanged
+
+#### Scenario: Format 3 keeps every format 2 feature
+- **WHEN** a format 3 config uses namespaces, mappings, a matcher, correlation rules, incident outputs and pipeline operations exactly as a valid format 2 config does
+- **THEN** it activates with the same parsed sources, routes and rules, and a source naming an undeclared namespace fails with `namespace_undeclared` as in format 2
 
 ### Requirement: Plugin secret values
 The secret file SHALL hold plugin secrets of 1 byte to 16 KiB within a bounded total, while source credentials and webhook signing keys stay exactly 32 bytes.
