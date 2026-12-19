@@ -10,12 +10,18 @@ final class PluginInstaller {
   const PluginInstaller({this.fs = const InstallFs()});
   final InstallFs fs;
 
-  /// Takes the persistent lock once, never truncating it. Ownership, link,
-  /// mount and inode checks exclude aliases of that lock before other opens.
-  /// Preflight checks all inputs and destinations before any cleanup. Only
-  /// lock creation and restoring owner bits during recovery may precede a
-  /// refusal. A source descriptor pins its inode, not its contents, so hash
-  /// and copy from that descriptor and rehash the staged copy before publishing.
+  /// Installs one plugin version under a validated directory.
+  ///
+  /// Takes the persistent lock once and never changes an existing lock file.
+  /// Ownership, link, mount and inode checks exclude aliases of that lock
+  /// before other opens. Preflight checks all inputs and destinations before
+  /// cleanup. Only creating the lock and restoring owner permissions on
+  /// leftover staging directories during recovery may precede a refusal.
+  ///
+  /// A source descriptor pins its inode, not its contents. Hash and copy from
+  /// that descriptor and rehash the staged copy. Sync every executable in the
+  /// entry and every directory on its paths up to and including the plugin
+  /// directory before publishing the entry in the lockfile or reporting success.
   InstallOutcome install(
     String directory,
     String name,
