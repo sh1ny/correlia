@@ -13,14 +13,16 @@ final class InstallNamespace {
   final String _probe, _fixture, _digest;
 
   /// Builds the probe and plugin once for the suite, outside the namespace.
-  static Future<InstallNamespace> create() async {
+  static Future<InstallNamespace> create({
+    String probeName = 'namespace_probe',
+  }) async {
     final suite = PluginFixtureSuite.create();
     try {
       final probe = '${suite.binaryRoot.path}/probe';
       final result = await Process.run(Platform.resolvedExecutable, [
         'compile',
         'exe',
-        'test/plugin/support/namespace_probe.dart',
+        'test/plugin/support/$probeName.dart',
         '-o',
         probe,
       ]);

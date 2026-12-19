@@ -2,10 +2,12 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:correlia_server/src/plugin/install/install_fs.dart';
+import 'package:correlia_server/src/plugin/install/install_usage.dart';
 import 'package:correlia_server/src/plugin/install/lockfile.dart';
 import 'package:test/test.dart';
 
 import 'fixture.dart';
+import 'install_fixture.dart' show InstallFixture, amd, arm, hash;
 
 final a = 'a' * 64, b = 'b' * 64;
 String entry({
@@ -17,6 +19,41 @@ String entry({
 String canonical(String entries) => '{"format":1,"plugins":[$entries]}\n';
 
 void main() {
+  test('pre_release_version', () {
+    final f = InstallFixture();
+    expect(f.install(version: '1.1.0-rc.1'), 'installed');
+    expect(f.catalog.entries.single.version, '1.1.0-rc.1');
+  });
+  test('version_outside_the_grammar', () {
+    final f = InstallFixture();
+    for (final ver in [
+      'v1.0',
+      '01.0.0',
+      '1.0.0-01',
+      '1.0.0-..',
+      '1.0.0+build',
+    ]) {
+      expect(
+        () => f.install(version: ver),
+        throwsA(
+          isA<InstallUsage>().having(
+            (e) => e.toString(),
+            'usage',
+            contains('--version'),
+          ),
+        ),
+      );
+      expect(f.root.listSync(), isEmpty);
+    }
+  });
+  test('install_writes_canonical_bytes', () {
+    final f = InstallFixture();
+    f.install(sources: {arm: f.b.path, amd: f.a.path});
+    expect(
+      f.manifest.readAsStringSync(),
+      canonical(entry()).replaceFirst(a, hash(f.a)).replaceFirst(b, hash(f.b)),
+    );
+  });
   late Directory root;
   late String path;
   setUp(() {

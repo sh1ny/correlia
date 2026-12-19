@@ -32,4 +32,5 @@ cd /
 umount -l /old
 rmdir /old
 export TMPDIR=/tmp
+umask 0077
 exec /probe "$@"

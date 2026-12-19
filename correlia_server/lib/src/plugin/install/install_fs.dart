@@ -5,6 +5,8 @@ import 'dart:typed_data';
 import 'package:ffi/ffi.dart';
 
 import '../../os/linux_libc.dart';
+import 'install_usage.dart';
+import 'layout.dart';
 
 final _open = libc
     .lookupFunction<
@@ -114,7 +116,100 @@ final class InstallStat {
 }
 
 /// Descriptor-relative installation operations on Linux.
-abstract final class InstallFs {
+final class InstallFs {
+  const InstallFs({this.observe, this.owner, this.identity});
+
+  final void Function(String operation, String path)? observe;
+  final int Function(String path, int uid)? owner;
+  final FileIdentity Function(String path, FileIdentity actual)? identity;
+
+  void sync(InstallFd file) {
+    observe?.call('fsync', file.path);
+    file.sync();
+    observe?.call('synced', file.path);
+  }
+
+  /// Links only a fully prepared anonymous inode. An interrupted creation
+  /// leaves neither a restrictive-mask lock nor a temporary name to clean.
+  /// A racing creator owns the name if the link reports EEXIST.
+  InstallFd? createLock(InstallFd root, String name) {
+    observe?.call('O_TMPFILE', root.path);
+    final file = root.anonymous();
+    try {
+      file.chmod(0x180);
+      sync(file);
+      observe?.call('lockPrepared', file.procPath);
+      if (root.link(file, name)) return file;
+    } on Object {
+      file.close();
+      rethrow;
+    }
+    file.close();
+    return null;
+  }
+
+  /// Checks every tree before the first unlink. Restore owner bits only
+  /// through a trusted parent and only after checking the child's mount,
+  /// owner and write bits. Otherwise a bind or a swapped name could direct
+  /// the chmod or cleanup outside the staging area.
+  void cleanStaging(InstallFd root, Map<FileIdentity, String> sources) {
+    final mount = root.stat().mount;
+    final names = root.names().where(isStagingName).toList();
+    for (final remove in [false, true]) {
+      for (final name in names) {
+        _walk(root, name, mount, sources, remove: remove, top: true);
+      }
+    }
+  }
+
+  void _walk(
+    InstallFd parent,
+    String name,
+    int mount,
+    Map<FileIdentity, String> sources, {
+    required bool remove,
+    bool top = false,
+  }) {
+    final stat = parent.statAt(name);
+    final path = '${parent.path}/$name';
+    if (stat == null) {
+      throw FileSystemException('Staging path disappeared', path);
+    }
+    if (stat.mount != mount) throw FileSystemException('Different mount', path);
+    if (!stat.isDirectory) {
+      if (top) throw FileSystemException('Expected staging directory', path);
+      if (sources[stat.identity] case final input?) {
+        throw InstallUsage('$input: alias of staging file $path');
+      }
+      if (remove) parent.unlink(name);
+      return;
+    }
+    validateLayoutDirectory(stat, path, uid: uid, mount: mount);
+    if (stat.mode & 0x1c0 != 0x1c0) parent.chmodAt(name, stat.mode | 0x1c0);
+    parent.directory(name).use((dir) {
+      final opened = dir.stat();
+      requireSameFile(stat, opened, path);
+      validateLayoutDirectory(opened, path, uid: uid, mount: mount);
+      for (final child in dir.names()) {
+        _walk(dir, child, mount, sources, remove: remove);
+      }
+    });
+    if (remove) parent.unlink(name, directory: true);
+  }
+
+  /// Moves a staged part without replacement or a transient second link.
+  /// A crash cannot leave a multiply linked executable that blocks a retry.
+  void publish(InstallFd source, InstallFd destination, String name) {
+    final path = '${destination.path}/$name';
+    observe?.call('publish', path);
+    source.rename(name, destination, name);
+    observe?.call('published', path);
+  }
+
+  void removeStaging(InstallFd root, String name) {
+    _walk(root, name, root.stat().mount, const {}, remove: true, top: true);
+  }
+
   static int get uid => _uid();
 
   /// Opens a starting directory. Only the final component is no-follow.
@@ -148,10 +243,15 @@ int _check(int result, String operation, String path) {
 final class InstallFd {
   InstallFd._(this._fd, this.path);
   int _fd;
+  bool _locked = false;
   final String path;
 
   /// Names this opened object, not the current occupant of [path].
   String get procPath => '/proc/self/fd/$_fd';
+
+  Iterable<String> names() => Directory(procPath)
+      .listSync(followLinks: false)
+      .map((entity) => entity.path.substring(entity.path.lastIndexOf('/') + 1));
 
   static InstallFd _openAt(
     int parent,
@@ -279,8 +379,41 @@ final class InstallFd {
 
   void chmod(int mode) => _check(_chmod(_fd, mode), 'fchmod', path);
   void sync() => _check(_sync(_fd), 'fsync', path);
-  void lock() => _check(_lock(_fd, 6), 'flock', path);
+  void lock() {
+    _check(_lock(_fd, 6), 'flock', path);
+    _locked = true;
+  }
+
   void rewind() => _check(_seek(_fd, 0, 0), 'lseek', path);
+
+  /// Reuses a single native buffer. [consume] must finish with each slice
+  /// before returning. No byte beyond [limit] reaches the consumer.
+  void consume(int limit, void Function(Uint8List) consume) =>
+      _chunks(limit, (buffer, n) => consume(buffer.asTypedList(n)));
+
+  void copyTo(InstallFd file, int limit, {void Function()? onChunk}) {
+    rewind();
+    _chunks(limit, (buffer, n) {
+      file._writeAll(buffer, n);
+      onChunk?.call();
+    });
+  }
+
+  void _chunks(int limit, void Function(Pointer<Uint8>, int) consume) =>
+      using((arena) {
+        const chunk = 64 * 1024;
+        final buffer = arena<Uint8>(chunk);
+        var total = 0;
+        while (true) {
+          final n = _check(_read(_fd, buffer, chunk), 'read', path);
+          if (n == 0) break;
+          total += n;
+          if (total > limit) {
+            throw FileSystemException('File exceeds size limit', path);
+          }
+          consume(buffer, n);
+        }
+      });
 
   Uint8List read(int limit) => using((arena) {
     final buffer = arena<Uint8>(limit);
@@ -291,17 +424,21 @@ final class InstallFd {
   void write(List<int> bytes) => using((arena) {
     final buffer = arena<Uint8>(bytes.length);
     buffer.asTypedList(bytes.length).setAll(0, bytes);
+    _writeAll(buffer, bytes.length);
+  });
+
+  void _writeAll(Pointer<Uint8> buffer, int length) {
     var offset = 0;
-    while (offset < bytes.length) {
+    while (offset < length) {
       final n = _check(
-        _write(_fd, buffer + offset, bytes.length - offset),
+        _write(_fd, buffer + offset, length - offset),
         'write',
         path,
       );
       if (n == 0) throw FileSystemException('short write', path);
       offset += n;
     }
-  });
+  }
 
   /// Closes the descriptor whether [action] succeeds or throws.
   T use<T>(T Function(InstallFd) action) {
@@ -316,6 +453,12 @@ final class InstallFd {
     if (_fd < 0) return;
     final fd = _fd;
     _fd = -1;
-    _check(_close(fd), 'close', path);
+    // A concurrent fork can retain a copy until exec despite O_CLOEXEC.
+    // Release the open description's lock before dropping our descriptor.
+    try {
+      if (_locked) _check(_lock(fd, 8), 'flock unlock', path);
+    } finally {
+      _check(_close(fd), 'close', path);
+    }
   }
 }

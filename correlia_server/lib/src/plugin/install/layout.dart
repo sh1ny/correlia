@@ -5,6 +5,9 @@ import 'install_fs.dart';
 
 const lockfileName = '_correlia-plugins.lock.json';
 const installedName = '_installed';
+const stagingPrefix = '._correlia-plugins.install-';
+bool isStagingName(String name) =>
+    name.startsWith(stagingPrefix) && name.length == stagingPrefix.length + 16;
 const maxPluginBytes = 256 * 1024 * 1024;
 const pluginPlatforms = ['linux_amd64', 'linux_arm64'];
 
