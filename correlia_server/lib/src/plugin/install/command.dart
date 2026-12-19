@@ -13,8 +13,9 @@ Future<int> runPluginCommand(
   List<String> args,
   Map<String, String> environment,
   StringSink out,
-  StringSink err,
-) async {
+  StringSink err, {
+  void Function(PluginLockfile)? onVerify,
+}) async {
   final parser = ArgParser();
   parser.addCommand('verify').addOption('dir');
   parser.addCommand('install')
@@ -32,7 +33,9 @@ Future<int> runPluginCommand(
     if (directory == null || directory.isEmpty) {
       throw const InstallUsage('Specify --dir or CORRELIA_PLUGIN_DIR');
     }
-    if (options.name == 'verify') return await _verify(directory, out);
+    if (options.name == 'verify') {
+      return await _verify(directory, out, onVerify);
+    }
     final name = options.option('name')!;
     final version = options.option('version')!;
     final sources = <String, String>{};
@@ -65,8 +68,13 @@ Future<int> runPluginCommand(
   }
 }
 
-Future<int> _verify(String directory, StringSink out) async {
+Future<int> _verify(
+  String directory,
+  StringSink out,
+  void Function(PluginLockfile)? onVerify,
+) async {
   final catalog = readPluginLockfile(directory);
+  onVerify?.call(catalog);
   var failures = 0;
   for (final entry in catalog.entries) {
     final digest = entry.platforms[hostPlatform];

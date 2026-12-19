@@ -14,6 +14,8 @@ import 'package:correlia_server/src/output/delivery_permit.dart';
 import 'package:correlia_server/src/output/output_relay.dart';
 import 'package:correlia_server/src/output/plugin_output_router.dart';
 import 'package:correlia_server/src/plugin/output_plugin_connection.dart';
+import 'package:correlia_server/src/plugin/install/layout.dart';
+import 'package:correlia_server/src/plugin/install/lockfile.dart';
 import 'package:correlia_server/src/plugin/plugin_supervisor.dart';
 import 'package:correlia_server/src/plugin/slot_scheduler.dart';
 import 'package:correlia_server/src/plugin/supervision_policy.dart';
@@ -231,6 +233,114 @@ void main() {
         );
       }
 
+      Future<IngestStartup> realStartup({
+        String plugin = 'fixture',
+        void Function(String)? onRead,
+      }) async {
+        final key = File('${testDirectory.path}/key')
+          ..writeAsStringSync('A' * 43);
+        expect((await Process.run('chmod', ['600', key.path])).exitCode, 0);
+        final config = File('${testDirectory.path}/config')
+          ..writeAsStringSync(
+            jsonEncode({
+              'format_version': 2,
+              'revision': 2,
+              'sources': <Object>[],
+              'outputs': [
+                {
+                  'id': output,
+                  'kind': 'plugin',
+                  'plugin': plugin,
+                  'sha256': sha256
+                      .convert(executable.readAsBytesSync())
+                      .toString(),
+                  'config': {'subject': 'alerts'},
+                  'secret_refs': {'token': 'token'},
+                },
+              ],
+            }),
+          );
+        final startup = IngestStartup(
+          pod: session.serverpod,
+          role: ProcessRole.worker,
+          runMode: 'test',
+          environment: {
+            'CORRELIA_PLUGIN_DIR': testDirectory.path,
+            'CORRELIA_INGEST_CONFIG': config.path,
+            'CORRELIA_SECRET_KEY_FILE': key.path,
+          },
+          onLockfileAccessForTest: onRead,
+        );
+        await startup.start();
+        addTearDown(startup.stop);
+        return startup;
+      }
+
+      Future<void> launchPublished(IngestStartup startup) async {
+        final input = startup.bootstrap!;
+        final definition = input.outputs.single as PluginIngestOutput;
+        await session.db.seedStorageExecute(
+          'UPDATE outbox SET config_snapshot_id=@snapshot, definition_digest=@digest',
+          parameters: QueryParameters.named({
+            'snapshot': input.snapshotId,
+            'digest': definition.definitionDigest,
+          }),
+        );
+        workers = IngestWorkers(
+          pod: session.serverpod,
+          startup: startup,
+          runMode: 'test',
+          gates: IngestTestGates.fromEnvironment('test', {
+            'CORRELIA_TEST_RELAY_ACQUIRE_GATE':
+                '${testDirectory.path}/relay-gate',
+          }),
+          log: supervisorLog.add,
+        );
+        await workers!.start();
+        final row = await waitForStatus(
+          (row) => row[0] == 'ready' || row[5] != null,
+        );
+        expect(row[0], 'ready', reason: '$row');
+        expect(row[3], isA<int>());
+      }
+
+      test('format_2_output_without_a_lockfile', () async {
+        final startup = await realStartup();
+        expect(startup.ready, isTrue);
+        await launchPublished(startup);
+      });
+      test('format_2_file_named_like_the_old_lockfile_name', () async {
+        const name = 'correlia-plugins.lock.json';
+        executable = await executable.rename('${testDirectory.path}/$name');
+        final manifest = File('${testDirectory.path}/$lockfileName')
+          ..writeAsBytesSync(
+            PluginLockfile([
+              PluginEntry('output-nats', '1.0.0', {hostPlatform: 'a' * 64}),
+            ]).bytes(),
+          );
+        expect(
+          (await Process.run('chmod', ['600', manifest.path])).exitCode,
+          0,
+        );
+        final opened = <String>[];
+        final startup = await realStartup(plugin: name, onRead: opened.add);
+        expect(opened, [manifest.path]);
+        await launchPublished(startup);
+        await workers!.stop();
+        workers = null;
+        manifest.writeAsStringSync('{}');
+        await expectLater(
+          realStartup(plugin: name, onRead: opened.add),
+          throwsA(
+            isA<BootstrapError>().having(
+              (e) => e.toString(),
+              'lockfile',
+              contains(lockfileName),
+            ),
+          ),
+        );
+        expect(opened, [manifest.path, manifest.path]);
+      });
       test('pinned_executable_launches', () async {
         await startWorker();
         final row = await waitForStatus((row) => row[0] == 'ready');

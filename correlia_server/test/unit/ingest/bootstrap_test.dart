@@ -12,6 +12,43 @@ void main() {
     'sources': <Object?>[],
     'outputs': <Object?>[],
   };
+  test(
+    'format 3 preserves namespace validation without upgrading a webhook-only snapshot',
+    () {
+      final input = {
+        ...bareV2,
+        'format_version': 3,
+        'sources': [
+          {
+            'id': '11111111-1111-4111-8111-111111111111',
+            'kind': 'alertmanager',
+            'enabled': true,
+            'namespace': 'shared',
+            'credentials': [
+              {'ref': 'source', 'type': 'bearer'},
+            ],
+            'output_ids': <String>[],
+          },
+        ],
+      };
+      IngestBootstrap parse() =>
+          IngestBootstrap.parse(input, {'source': 'A' * 43}, runMode: 'test');
+      expect(
+        parse,
+        throwsA(
+          isA<BootstrapError>().having(
+            (e) => e.code,
+            'code',
+            'namespace_undeclared',
+          ),
+        ),
+      );
+      input['namespaces'] = ['shared'];
+      final parsed = parse();
+      expect(parsed.sources.single.namespace, 'shared');
+      expect(jsonDecode(parsed.publicJson), containsPair('format_version', 2));
+    },
+  );
   test('empty correlation preserves existing snapshot bytes', () {
     final before = IngestBootstrap.parse(
       bareV2,

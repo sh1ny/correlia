@@ -62,6 +62,33 @@ platform set and binaries everywhere. A new build or an additional platform need
 Hand edits are unsupported. Even a canonical edit that changes a checksum can make new delivery
 intents trust different bytes. Queued work still uses its original checksum, so retain older versions.
 
+## Publish format 3 outputs
+
+Upgrade every role, including API-only publishers, to a release that reads format 3 **before**
+publishing the first format 3 config. Do not downgrade any role below that release while you can
+still replay format 3 work. Keep `CORRELIA_PLUGIN_DIR` set on every role. API-only hosts need
+the lockfile but not the executables.
+
+Set `format_version: 3` and replace each plugin output's `sha256` with its installed `version`.
+Keep the rest of the format 2 configuration. For example:
+
+```yaml
+outputs:
+  - id: 22222222-2222-4222-8222-222222222222
+    kind: plugin
+    plugin: output-nats
+    version: 1.0.0
+    config:
+      server: nats://127.0.0.1:4222
+      stream: CORRELIA_EVENTS
+    secret_refs: {}
+```
+
+Publication pins all platform checksums for that version. A missing version or missing host
+platform prevents activation. If two publishers disagree on the checksums at the same revision,
+restore the shared lockfile before restarting the second host. A malformed or unsafe lockfile
+also stops workers with format 2 plugin outputs. A checksum mismatch on disk does not prevent
+startup.
 ## Repair a missing or wrong executable
 
 For a missing executable, repeat the install with the original files. If owner read permission is

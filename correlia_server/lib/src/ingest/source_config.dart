@@ -4,6 +4,7 @@ int _inputVersion(Map<String, Object?> root) =>
     switch (root['format_version']) {
       1 => 1,
       2 => 2,
+      3 => 3,
       _ => _bad('config', 'format_version', 'version'),
     };
 
@@ -499,7 +500,7 @@ IngestSource _parseSource(
           version == 1 ? 1024 : 128,
           '$field.namespace',
         );
-  if (version == 2 &&
+  if (version >= 2 &&
       row['namespace'] != null &&
       !namespaces.contains(namespace)) {
     _bad('config', '$field.namespace', 'namespace_undeclared');

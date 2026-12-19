@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:serverpod/serverpod.dart';
 
+import '../plugin/install/lockfile.dart';
 import '../secrets/commitments.dart';
 import '../secrets/secret_store.dart';
 import '../matcher/matcher_document.dart' show reservedKeyCode;
@@ -86,6 +87,7 @@ final class IngestConfigRepository {
     Object? secretInput, {
     required String runMode,
     bool requireLiveSecrets = true,
+    PluginLockfile? lockfile,
     DateTime Function()? clock,
   }) async {
     final imported = decodeBootstrapSecrets(secretInput);
@@ -107,6 +109,7 @@ final class IngestConfigRepository {
           material,
           runMode: runMode,
           pluginCommitment: store.commitments.plugin,
+          lockfile: lockfile,
           clock: clock,
         );
         parsed.validateKeyedImportEncoding(secretInput);
