@@ -11,17 +11,11 @@ Future<void> main(List<String> args) async {
     authorize: stage != 'before',
     leasePath: leased ? lease : null,
   );
-  final barrier = stage == 'stream'
-      ? await ServerSocket.bind(
-          InternetAddress('$dir/setup', type: InternetAddressType.unix),
-          0,
-        )
-      : null;
   final child = await gate.start(executable, [
     ...arguments,
     if (leased) ...['--lease', lease, '--marker', '$dir/marker'],
     if (stage == 'pre') ...['--pre-connect-barrier', '$dir/pre'],
-    if (barrier != null) ...['--hold-before-setup', '$dir/setup'],
+    if (stage == 'stream') ...['--hold-before-setup', '$dir/stream'],
   ], Platform.environment);
   unawaited(child.stdout.drain<void>());
   unawaited(child.stderr.drain<void>());
@@ -34,9 +28,6 @@ Future<void> main(List<String> args) async {
     });
     if (!entered.existsSync()) await marker.future;
     await watcher.cancel();
-  }
-  if (barrier != null) {
-    await barrier.first;
   }
   stdout.writeln(child.pid);
   await stdout.flush();

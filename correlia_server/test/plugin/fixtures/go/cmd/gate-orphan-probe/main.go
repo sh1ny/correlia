@@ -25,9 +25,12 @@ func main() {
 		panic(errno)
 	}
 	var listener net.Listener
-	if stage == "pre" {
+	// Hold the setup socket independently of the launcher. If the launcher
+	// owned both ends of the test, losing the barrier would race stdin EOF
+	// and the child could get SIGPIPE reporting the socket failure.
+	if stage == "pre" || stage == "stream" {
 		var err error
-		listener, err = net.Listen("unix", dir+"/pre")
+		listener, err = net.Listen("unix", dir+"/"+stage)
 		must(err)
 		defer listener.Close()
 	}
@@ -48,6 +51,8 @@ func main() {
 		barrier, err = listener.Accept()
 		must(err)
 		defer barrier.Close()
+	}
+	if stage == "pre" {
 		marker, err := bufio.NewReader(barrier).ReadString('\n')
 		must(err)
 		if marker != "pre-connect\n" {
@@ -58,7 +63,7 @@ func main() {
 	if launcher.Wait() == nil || launcher.ProcessState.Sys().(syscall.WaitStatus).Signal() != syscall.SIGKILL {
 		panic("launcher did not die by signal")
 	}
-	if barrier != nil {
+	if stage == "pre" {
 		_, err = barrier.Write([]byte{1})
 		must(err)
 	}
@@ -71,7 +76,7 @@ func main() {
 		}
 	}
 	if !status.Exited() {
-		panic("adopted process did not exit normally")
+		panic(fmt.Sprintf("adopted process died by %s", status.Signal()))
 	}
 	fmt.Println("exit", status.ExitStatus())
 }

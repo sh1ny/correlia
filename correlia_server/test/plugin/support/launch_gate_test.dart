@@ -32,7 +32,7 @@ void main() {
         '--exit-on-stdin-close',
       ],
     );
-    expect(code, anyOf('exit 0', 'exit 1'));
+    expect(code, 'exit 0');
     final observer = await JetStreamInspector.connect(server.url);
     addTearDown(observer.close);
     await expectLater(
