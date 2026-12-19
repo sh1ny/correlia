@@ -219,5 +219,8 @@ void main() {
     ]);
     expect(result.exitCode, 0, reason: '${result.stdout}${result.stderr}');
     expect(result.stdout, contains('NATS startup'));
+    expect(result.stdout, contains('NATS storage:'));
+    expect(result.stdout, contains('not-a-directory'));
+    expect(result.stdout, isNot(contains('broker-private-canary')));
   }, tags: ['plugin']);
 }

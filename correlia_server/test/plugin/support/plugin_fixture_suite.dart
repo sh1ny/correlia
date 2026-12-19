@@ -323,7 +323,7 @@ Future<BoundedProcessResult> runBoundedProcess(
     workingDirectory: workingDirectory,
     environment: environment,
   );
-  final diagnostics = _BoundedDiagnostics(pluginDiagnosticTailBytes);
+  final diagnostics = BoundedDiagnostics(pluginDiagnosticTailBytes);
   final outputDone = diagnostics.consume(process.stdout);
   final errorDone = diagnostics.consume(process.stderr);
 
@@ -345,8 +345,9 @@ Future<BoundedProcessResult> runBoundedProcess(
   }
 }
 
-final class _BoundedDiagnostics {
-  _BoundedDiagnostics(this.maximumBytes);
+/// Drains child output while retaining only the most recent bytes.
+final class BoundedDiagnostics {
+  BoundedDiagnostics(this.maximumBytes);
 
   final int maximumBytes;
   final List<int> _bytes = <int>[];

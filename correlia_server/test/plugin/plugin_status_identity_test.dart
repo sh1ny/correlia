@@ -53,6 +53,7 @@ void main() {
             parameters: QueryParameters.named({'digest': digest}),
           )).single;
           if (row.first == 'delivered') return;
+          await Future<void>.delayed(const Duration(milliseconds: 10));
         }
         fail('not delivered: ${f.log}');
       }

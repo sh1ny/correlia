@@ -203,6 +203,7 @@ void main() {
             ]);
             return;
           }
+          await Future<void>.delayed(const Duration(milliseconds: 10));
         }
         fail('delivery missing: $log');
       }

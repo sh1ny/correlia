@@ -8,10 +8,14 @@ Future<void> main(List<String> args) async {
   if (args.single == 'failure') {
     final root = Directory.systemTemp.createTempSync('natsdev_failure_');
     try {
-      final notDirectory = File('${root.path}/not-a-directory')
+      const token = 'broker-private-canary';
+      final notDirectory = File('${root.path}/not-a-directory-$token')
         ..writeAsStringSync('x');
       try {
-        final server = await NatsTestServer.start(storePath: notDirectory.path);
+        final server = await NatsTestServer.start(
+          storePath: notDirectory.path,
+          token: token,
+        );
         await server.close();
         throw StateError('NATS unexpectedly started with invalid storage');
       } on NatsStartupException catch (error) {

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'launch_gate.dart';
+import 'plugin_fixture_suite.dart';
 
 /// A failure to start the test-owned NATS server.
 final class NatsStartupException implements Exception {
@@ -43,6 +44,7 @@ final class NatsTestServer {
     void Function()? afterReady,
   }) async {
     final scratch = Directory.systemTemp.createTempSync('correlia-nats-');
+    final diagnostics = BoundedDiagnostics(pluginDiagnosticTailBytes);
     final managed = _Managed(
       gate ?? LaunchGate(),
       stopLimit ?? const Duration(seconds: 5),
@@ -96,6 +98,7 @@ final class NatsTestServer {
             'CORRELIA_NATSDEV_TEST_ROOT': scratch.path,
           },
         },
+        diagnostics: diagnostics,
       );
       final line = await managed.wait(
         'ready',
@@ -117,8 +120,17 @@ final class NatsTestServer {
     } on Object catch (error) {
       await managed.close();
       if (scratch.existsSync()) scratch.deleteSync(recursive: true);
+      final reason = switch (error) {
+        StateError(:final message) ||
+        NatsStartupException(:final message) => message,
+        _ => 'broker failed to start',
+      };
+      final tail = diagnostics.text.trim();
+      final message = tail.isEmpty ? reason : '$reason: $tail';
       throw NatsStartupException(
-        error is StateError ? error.message : 'broker failed to start',
+        token == null || token.isEmpty
+            ? message
+            : message.replaceAll(token, '[redacted]'),
       );
     }
   }
@@ -181,8 +193,9 @@ final class _Managed {
   Future<void> start(
     String executable,
     List<String> args,
-    Map<String, String> environment,
-  ) async {
+    Map<String, String> environment, {
+    BoundedDiagnostics? diagnostics,
+  }) async {
     final child = await gate.start(executable, args, environment);
     final output = child.stdout
         .transform(utf8.decoder)
@@ -193,7 +206,10 @@ final class _Managed {
         .whenComplete(() {
           if (!first.isCompleted) first.complete('');
         });
-    drained = Future.wait([output, child.stderr.drain<void>()]);
+    drained = Future.wait([
+      output,
+      diagnostics?.consume(child.stderr) ?? child.stderr.drain<void>(),
+    ]);
   }
 
   Future<T> wait<T>(String stage, Duration limit, Future<T> value) {

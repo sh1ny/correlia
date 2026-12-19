@@ -152,6 +152,7 @@ final class LaunchScenario {
       if (rows.isNotEmpty && states.contains(rows.single.first)) {
         return rows.single.toList();
       }
+      await Future<void>.delayed(const Duration(milliseconds: 10));
     }
     fail('No $states: $log');
   }

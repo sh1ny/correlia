@@ -175,6 +175,7 @@ void main() {
             }
             if (accept(row)) return row;
           }
+          await Future<void>.delayed(const Duration(milliseconds: 10));
         }
         fail(
           'Worker did not publish the expected plugin status before the hang '
@@ -206,6 +207,7 @@ void main() {
           if (rows.isNotEmpty && rows.every((row) => row[0] == 'delivered')) {
             return;
           }
+          await Future<void>.delayed(const Duration(milliseconds: 10));
         }
         final outbox = await session.db.unsafeQuery(
           '''SELECT status,delivery_id::text,claim_id::text,
