@@ -1,11 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:crypto/crypto.dart';
-
 import '../plugin/support/natsdev.dart';
 import 'child_server.dart';
 import 'output_process.dart';
+import 'private_flat_plugin.dart';
 import 'shared_cluster.dart';
 
 /// Private NATS, bootstrap files, and shared embedded database for child tests.
@@ -19,11 +18,8 @@ final class NatsProcessFixture {
     Directory? files;
     try {
       nats = await NatsTestServer.start();
-      files = await Directory.systemTemp.createTemp('correlia-nats-process-');
-      final binary = File(
-        '${Directory.current.parent.path}/build/plugins/output-nats',
-      );
-      final digest = sha256.convert(await binary.readAsBytes()).toString();
+      final copy = await privateFlatPluginCopy();
+      files = copy.directory;
       final config = File('${files.path}/config.json');
       await config.writeAsString(
         jsonEncode({
@@ -42,7 +38,7 @@ final class NatsProcessFixture {
               'id': outputId,
               'kind': 'plugin',
               'plugin': 'output-nats',
-              'sha256': digest,
+              'sha256': copy.digest,
               'config': {
                 'server': nats.url.toString(),
                 'stream': 'CORRELIA_EVENTS',
@@ -68,7 +64,7 @@ final class NatsProcessFixture {
       return NatsProcessFixture._(database, nats, files, {
         'CORRELIA_INGEST_CONFIG': config.path,
         'CORRELIA_INGEST_SECRETS': secrets.path,
-        'CORRELIA_PLUGIN_DIR': binary.parent.path,
+        'CORRELIA_PLUGIN_DIR': files.path,
       });
     } catch (_) {
       await nats?.close();

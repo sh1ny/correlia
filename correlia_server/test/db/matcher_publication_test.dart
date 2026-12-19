@@ -139,7 +139,7 @@ void main() {
         Future<IngestBootstrap> load() async => (await IngestBootstrap.load(
           {'CORRELIA_INGEST_CONFIG': file.path},
           runMode: 'test',
-          publish: (config, secrets) =>
+          publish: (config, secrets, _) =>
               repository.publishConfig(config, secrets, runMode: 'test'),
         ))!;
         Future<IngestBootstrap> publish(

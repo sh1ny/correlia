@@ -15,6 +15,7 @@ import 'package:correlia_server/src/ingest/ingest_test_gates.dart';
 import 'package:correlia_server/src/output/output_relay.dart';
 import 'package:correlia_server/src/ingest/ingest_workers.dart';
 import 'package:correlia_server/src/runtime/process_options.dart';
+import 'package:correlia_tool/correlia_tool.dart';
 import 'package:crypto/crypto.dart';
 import 'package:serverpod/serverpod.dart';
 import 'package:test/test.dart';
@@ -52,14 +53,8 @@ Future<void> runSecretOutputTest(
 }) async {
   final suite = PluginFixtureSuite.create();
   addTearDown(suite.dispose);
-  final temp = await Directory.systemTemp.createTemp(
-    'correlia-fileless-',
-  );
+  final temp = createPrivateTree();
   addTearDown(() => temp.delete(recursive: true));
-  expect(
-    (await Process.run('chmod', ['0700', temp.path])).exitCode,
-    0,
-  );
   final webhook = await HttpServer.bind(
     InternetAddress.loopbackIPv4,
     0,

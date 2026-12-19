@@ -6,6 +6,7 @@ import 'package:serverpod/serverpod.dart';
 
 import '../output/relay_subsystem.dart';
 import '../pipeline/pipeline.dart';
+import '../plugin/install/checksum_report.dart';
 import '../plugin/plugin_supervisor.dart';
 import '../runtime/process_options.dart';
 import '../runtime/subsystem.dart';
@@ -60,6 +61,7 @@ final class IngestWorkers extends Subsystem {
     final pin = gates.pipelinePin;
     final acquire = gates.relayAcquire;
     final supervisor = PluginSupervisor(
+      runMode: runMode,
       openSession: () => pod.createSession(enableLogging: false),
       resolveSecret: resolver.resolve,
       pluginDirectory: startup.environment['CORRELIA_PLUGIN_DIR'] ?? '',
@@ -112,6 +114,18 @@ final class IngestWorkers extends Subsystem {
         );
         streams.start();
         _streamSupervisor = streams;
+        if (startup.pluginLockfile case final lockfile?) {
+          supervisor.scheduleReport(
+            ChecksumReport(
+              lockfile,
+              () => _stopping.isCompleted,
+              onRead: runMode == 'test' ? startup.onReportReadForTest : null,
+            ),
+            onScheduled: runMode == 'test'
+                ? startup.onReportScheduledForTest
+                : null,
+          );
+        }
       } catch (_) {
         if (!_stopping.isCompleted) _stopping.complete();
         if (_relay case final relay?) await relay.stop();

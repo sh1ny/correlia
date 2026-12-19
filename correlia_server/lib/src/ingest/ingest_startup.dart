@@ -4,6 +4,7 @@ import 'package:meta/meta.dart';
 import 'package:serverpod/serverpod.dart';
 
 import '../matcher/query_client.dart';
+import '../plugin/install/lockfile.dart';
 import '../secrets/key_file.dart';
 import '../secrets/secret_store.dart';
 import '../runtime/process_options.dart';
@@ -21,6 +22,9 @@ final class IngestStartup extends Subsystem {
     required this.environment,
     this.log = _logToStderr,
     this.queryElapsedForTest,
+    this.onLockfileAccessForTest,
+    this.onReportScheduledForTest,
+    this.onReportReadForTest,
     this.querySecurityContextForTest,
   });
   final Serverpod pod;
@@ -28,6 +32,13 @@ final class IngestStartup extends Subsystem {
   final String runMode;
   final Map<String, String> environment;
   final void Function(String) log;
+  @visibleForTesting
+  final void Function(String)? onLockfileAccessForTest;
+  final void Function(Future<void>)? onReportScheduledForTest;
+  final Future<void> Function(String)? onReportReadForTest;
+
+  /// The lockfile generation used to publish the active definitions.
+  PluginLockfile? pluginLockfile;
 
   /// The validated process-local startup material, absent when unconfigured.
   IngestBootstrap? bootstrap;
@@ -70,6 +81,7 @@ final class IngestStartup extends Subsystem {
   @override
   Future<void> start() async {
     ready = false;
+    pluginLockfile = null;
     final keyPath = environment['CORRELIA_SECRET_KEY_FILE'];
     final configured = environment['CORRELIA_INGEST_CONFIG'] != null;
     final store = configured || (role == ProcessRole.api && keyPath != null)
@@ -91,14 +103,20 @@ final class IngestStartup extends Subsystem {
         environment,
         runMode: runMode,
         requirePluginDirectory: role != ProcessRole.api,
+        onLockfileAccessForTest: onLockfileAccessForTest,
         publish: store == null
             ? null
-            : (config, secrets) => repository.publishConfig(
-                config,
-                secrets,
-                runMode: runMode,
-                requireLiveSecrets: role != ProcessRole.api,
-              ),
+            : (config, secrets, lockfile) async {
+                final published = await repository.publishConfig(
+                  config,
+                  secrets,
+                  runMode: runMode,
+                  requireLiveSecrets: role != ProcessRole.api,
+                  lockfile: lockfile,
+                );
+                pluginLockfile = lockfile;
+                return published;
+              },
       );
       if (input == null && role != ProcessRole.api) {
         await repository.validateWithoutBootstrap();

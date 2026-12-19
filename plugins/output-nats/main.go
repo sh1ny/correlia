@@ -27,6 +27,8 @@ type outputServices struct {
 	js        jetstream.JetStream
 	stream    string
 	incidents bool
+	dial      func(context.Context, string, ...nats.Option) (*nats.Conn, error)
+	lookup    func(context.Context, *nats.Conn, string) (jetstream.JetStream, *jetstream.StreamInfo, error)
 }
 
 func (*outputPlugin) GRPCServer(_ *plugin.GRPCBroker, server *grpc.Server) error {

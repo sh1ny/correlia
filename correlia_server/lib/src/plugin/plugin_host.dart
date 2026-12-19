@@ -7,6 +7,7 @@ import 'package:grpc/grpc.dart';
 import 'package:meta/meta.dart';
 
 import '../plugin_generated/correlia/plugin/spike/v1/output.pbgrpc.dart';
+import 'bounded_channel.dart';
 import 'plugin_rpc_connection.dart';
 import 'plugin_tls.dart';
 
@@ -25,6 +26,29 @@ enum PluginLaunchUmask {
   readable0022,
 }
 
+enum PluginPipe { handshake, stdout, stderr }
+
+final class PreparedPluginLaunch {
+  const PreparedPluginLaunch(
+    this.executable,
+    this.arguments,
+    this.environment,
+    this.uid,
+    this.directory,
+  );
+  final String executable, directory;
+  final List<String> arguments;
+  final Map<String, String> environment;
+  final int uid;
+  Map<String, String> get wrongCookie => {
+    ...environment,
+    'CORRELIA_PLUGIN': 'wrong-cookie',
+  };
+}
+
+/// Conformance checks observe output through shutdown, exit, both pipe ends
+/// and the forwarded stream's end. The diagnostic tail is not evidence. A drain
+/// deadline fails the check; cancelling a stream does not count as observing EOF.
 final class PluginHostTestControls {
   const PluginHostTestControls({
     this.diagnosticPlaintext = false,
@@ -36,6 +60,12 @@ final class PluginHostTestControls {
     this.tls = const PluginTlsTestControls(),
     this.processStarter,
     this.directoryStarter,
+    this.outputObserver,
+    this.stdioObserver,
+    this.onEncodedAnswer,
+    this.forceStop,
+    this.startDeadline,
+    this.beforeConnected,
   });
 
   final bool diagnosticPlaintext;
@@ -47,6 +77,12 @@ final class PluginHostTestControls {
   final PluginTlsTestControls tls;
   final PluginProcessStarter? processStarter;
   final PluginDirectoryStarter? directoryStarter;
+  final void Function(PluginPipe, List<int>?)? outputObserver;
+  final StdioObserver? stdioObserver;
+  final void Function(String, List<int>)? onEncodedAnswer;
+  final void Function()? forceStop;
+  final Future<void>? startDeadline;
+  final Future<void> Function()? beforeConnected;
 }
 
 PluginHost createPluginHostForTesting(
@@ -161,11 +197,16 @@ base class PluginLaunchCore {
     this.cookieKey = 'CORRELIA_PLUGIN',
     this.afterForcedStop,
     this.beforeStartupCleanup,
+    this.releaseHandshakeForTest,
   }) : _controls = const PluginHostTestControls();
 
   PluginLaunchCore._(this.config, this._controls, this.cookieKey)
     : afterForcedStop = null,
-      beforeStartupCleanup = null;
+      beforeStartupCleanup = null,
+      releaseHandshakeForTest = null;
+
+  /// Ends a stalled read after the outer test deadline has already won.
+  final Future<void>? releaseHandshakeForTest;
 
   /// The handshake cookie environment key.
   final String cookieKey;
@@ -208,6 +249,9 @@ base class PluginLaunchCore {
 
   /// The last rejected gRPC frame while the connection is active.
   FormatException? get frameFailure => _connection?.frameFailure;
+  @visibleForTesting
+  Map<String, FrameFailure> get frameFailuresByPath =>
+      _connection?.frameFailuresByPath ?? const {};
 
   /// The child exit code after a process has been started.
   Future<int>? get onExit => _process?.exitCode;
@@ -237,6 +281,204 @@ base class PluginLaunchCore {
     return result;
   }
 
+  /// Uses the production CORRELIA_PLUGIN=correlia.plugin.v1 cookie, protocol 1,
+  /// isolated environment and AutoMTLS channel. The wrong-cookie check changes
+  /// only the cookie value in the prepared launch.
+  @visibleForTesting
+  factory PluginLaunchCore.forConformanceTesting(
+    PluginHostConfig config,
+    PluginHostTestControls controls,
+  ) {
+    if (controls.processStarter == null ||
+        controls.forceStop == null ||
+        controls.diagnosticPlaintext ||
+        controls.omitIdentity) {
+      throw ArgumentError('Authenticated gated launch required');
+    }
+    return PluginLaunchCore._(
+      PluginHostConfig(
+        executable: config.executable,
+        arguments: config.arguments,
+        identity: config.identity,
+        timeout: config.timeout,
+        cookie: 'correlia.plugin.v1',
+      ),
+      controls,
+      'CORRELIA_PLUGIN',
+    ).._conformance = true;
+  }
+  bool _conformance = false;
+  bool _controllerSent = false;
+  Completer<void>? _outDone, _errDone;
+  @visibleForTesting
+  Future<int>? get exitCodeForTest => _process?.exitCode;
+  @visibleForTesting
+  Future<void>? lateCleanupForTest;
+  @visibleForTesting
+  Future<PluginRpcConnection>? lateConnectionForTest;
+
+  @visibleForTesting
+  Future<void> closeStdinForTest() async {
+    try {
+      await _process?.stdin.close();
+    } on IOException {
+      /* Closed by the child. */
+    }
+  }
+
+  /// Reaps through the pidfd pinned before launch. A PID, parent check or
+  /// post-launch /proc lookup cannot rule out reuse. A failed pin never
+  /// authorizes execution and the gate exits without a signal.
+  @visibleForTesting
+  Future<int> killAndReapForTest() async {
+    _controls.forceStop!();
+    return _process!.exitCode;
+  }
+
+  /// Send once with stdin open. The stock controller may stop before replying,
+  /// so a lost answer can still precede a clean exit. Release never retries it.
+  @visibleForTesting
+  Future<void> requestControllerShutdownForTest(Duration limit) async {
+    if (_controllerSent) throw StateError('Controller already requested');
+    _controllerSent = true;
+    await _connection!.requestShutdown(timeout: limit);
+  }
+
+  @visibleForTesting
+  Future<void> drainForTest(Duration limit, {Future<void>? trigger}) async {
+    if (_outDone == null) return;
+    await _guard(
+      Future.wait([_outDone!.future, _errDone!.future]),
+      limit,
+      trigger,
+    );
+  }
+
+  @visibleForTesting
+  Future<void> releaseWithoutShutdownForTest() async {
+    if (!_conformance) throw StateError('Not a conformance launch');
+    try {
+      await _stdout?.cancel();
+      await _stderr?.cancel();
+      await _connection?.close();
+    } finally {
+      final directory = _directory;
+      if (directory != null && await directory.exists()) {
+        await directory.delete(recursive: true);
+      }
+    }
+  }
+
+  @visibleForTesting
+  Future<PreparedPluginLaunch> prepareLaunchForTesting() =>
+      _prepare(() => config.timeout);
+
+  Future<PreparedPluginLaunch> _prepare(Duration Function() remaining) async {
+    if (!Platform.isLinux) {
+      throw UnsupportedError('Plugin host requires Linux');
+    }
+    final directoryDeadline = remaining();
+    _directory = await _acquire<Directory>(
+      (_controls.directoryStarter ?? _createDirectory)(),
+      directoryDeadline,
+      (directory) async {
+        if (await directory.exists()) await directory.delete(recursive: true);
+      },
+    );
+    final uidText = await File(
+      '/proc/self/status',
+    ).readAsString().timeout(remaining());
+    final uidMatch = RegExp(
+      r'^Uid:\s+(\d+)',
+      multiLine: true,
+    ).firstMatch(uidText);
+    if (uidMatch == null) throw StateError('Cannot determine current uid');
+    final uid = int.parse(uidMatch.group(1)!);
+    final umaskMatch = RegExp(
+      r'^Umask:\s+([0-7]+)',
+      multiLine: true,
+    ).firstMatch(uidText);
+    if (umaskMatch == null) {
+      throw StateError('Cannot determine inherited umask');
+    }
+    _inheritedUmask = int.parse(umaskMatch.group(1)!, radix: 8);
+    _effectiveUmask = switch (_controls.launchUmask) {
+      PluginLaunchUmask.restrictive0177 => 0x7f,
+      PluginLaunchUmask.inherited => _inheritedUmask,
+      PluginLaunchUmask.permissive0002 => 2,
+      PluginLaunchUmask.readable0022 => 0x12,
+    };
+    final directory = await _directory!.resolveSymbolicLinks().timeout(
+      remaining(),
+    );
+    final directoryInfo = await _stat(directory).timeout(remaining());
+    if (directoryInfo.uid != uid ||
+        directoryInfo.mode != 0x1c0 ||
+        directoryInfo.type != 'directory') {
+      throw StateError('Unsafe attempt directory');
+    }
+    final environment = <String, String>{
+      cookieKey: config.cookie,
+      'PLUGIN_PROTOCOL_VERSIONS': config.versions,
+      'PLUGIN_UNIX_SOCKET_DIR': directory,
+      'PLUGIN_CLIENT_CERT':
+          _controls.advertisedCertificateOverride ??
+          utf8.decode(config.identity.certificatePem),
+    };
+    final mask = _effectiveUmask!.toRadixString(8).padLeft(4, '0');
+    final executable = '/bin/sh';
+    final arguments = <String>[
+      '-c',
+      'umask $mask; exec "\$@"',
+      'correlia-plugin',
+      config.executable,
+      ...config.arguments,
+    ];
+    return PreparedPluginLaunch(
+      executable,
+      arguments,
+      environment,
+      uid,
+      directory,
+    );
+  }
+
+  Future<T> _guard<T>(
+    Future<T> value,
+    Duration timeout,
+    Future<void>? trigger,
+  ) {
+    final timed = value.timeout(timeout);
+    if (trigger == null) return timed;
+    return Future.any([
+      timed,
+      trigger.then<T>((_) => throw TimeoutException('injected deadline')),
+    ]);
+  }
+
+  Future<Process> _gatedStart(
+    Future<Process> starting,
+    Duration timeout,
+  ) async {
+    try {
+      return await _guard(starting, timeout, _controls.startDeadline);
+    } on Object {
+      lateCleanupForTest = starting.then((process) async {
+        _process = process;
+        final drained = Future.wait([
+          process.stdout.drain<void>(),
+          process.stderr.drain<void>(),
+        ]);
+        await killAndReapForTest();
+        await closeStdinForTest();
+        await drained;
+        _controls.outputObserver?.call(PluginPipe.stdout, null);
+        _controls.outputObserver?.call(PluginPipe.stderr, null);
+      }, onError: (Object _, StackTrace _) {});
+      rethrow;
+    }
+  }
+
   /// Starts the plugin and waits for its health service to report serving.
   Future<void> start() => _serialize(() async {
     if (_state is! _Idle) {
@@ -253,97 +495,58 @@ base class PluginLaunchCore {
     }
 
     try {
-      if (!Platform.isLinux) {
-        throw UnsupportedError('Plugin host requires Linux');
-      }
-      final directoryDeadline = remaining();
-      _directory = await _acquire<Directory>(
-        (_controls.directoryStarter ?? _createDirectory)(),
-        directoryDeadline,
-        (directory) async {
-          if (await directory.exists()) await directory.delete(recursive: true);
-        },
+      final PreparedPluginLaunch(
+        :executable,
+        :arguments,
+        :environment,
+        :uid,
+        :directory,
+      ) = await _prepare(
+        remaining,
       );
-      final uidText = await File(
-        '/proc/self/status',
-      ).readAsString().timeout(remaining());
-      final uidMatch = RegExp(
-        r'^Uid:\s+(\d+)',
-        multiLine: true,
-      ).firstMatch(uidText);
-      if (uidMatch == null) throw StateError('Cannot determine current uid');
-      final uid = int.parse(uidMatch.group(1)!);
-      final umaskMatch = RegExp(
-        r'^Umask:\s+([0-7]+)',
-        multiLine: true,
-      ).firstMatch(uidText);
-      if (umaskMatch == null) {
-        throw StateError('Cannot determine inherited umask');
-      }
-      _inheritedUmask = int.parse(umaskMatch.group(1)!, radix: 8);
-      _effectiveUmask = switch (_controls.launchUmask) {
-        PluginLaunchUmask.restrictive0177 => 0x7f,
-        PluginLaunchUmask.inherited => _inheritedUmask,
-        PluginLaunchUmask.permissive0002 => 2,
-        PluginLaunchUmask.readable0022 => 0x12,
-      };
-      final directory = await _directory!.resolveSymbolicLinks().timeout(
-        remaining(),
-      );
-      final directoryInfo = await _stat(directory).timeout(remaining());
-      if (directoryInfo.uid != uid ||
-          directoryInfo.mode != 0x1c0 ||
-          directoryInfo.type != 'directory') {
-        throw StateError('Unsafe attempt directory');
-      }
-      final environment = <String, String>{
-        cookieKey: config.cookie,
-        'PLUGIN_PROTOCOL_VERSIONS': config.versions,
-        'PLUGIN_UNIX_SOCKET_DIR': directory,
-        'PLUGIN_CLIENT_CERT':
-            _controls.advertisedCertificateOverride ??
-            utf8.decode(config.identity.certificatePem),
-      };
-      final mask = _effectiveUmask!.toRadixString(8).padLeft(4, '0');
-      final executable = '/bin/sh';
-      final arguments = <String>[
-        '-c',
-        'umask $mask; exec "\$@"',
-        'correlia-plugin',
-        config.executable,
-        ...config.arguments,
-      ];
       final processDeadline = remaining();
-      _process = await _acquire<Process>(
-        (_controls.processStarter ?? _startProcess)(
-          executable,
-          arguments,
-          environment,
-        ),
-        processDeadline,
-        (process) async {
-          final stdoutDone = process.stdout.drain<void>();
-          final stderrDone = process.stderr.drain<void>();
-          process.kill(ProcessSignal.sigkill);
-          try {
-            await process.stdin.close();
-          } on IOException {
-            // A late child may have closed its input before receipt.
-          }
-          await process.exitCode.timeout(const Duration(seconds: 5));
-          await stdoutDone;
-          await stderrDone;
-        },
+      final starting = (_controls.processStarter ?? _startProcess)(
+        executable,
+        arguments,
+        environment,
       );
+      _process = _conformance
+          ? await _gatedStart(starting, processDeadline)
+          : await _acquire<Process>(
+              starting,
+              processDeadline,
+              (process) async {
+                final stdoutDone = process.stdout.drain<void>();
+                final stderrDone = process.stderr.drain<void>();
+                process.kill(ProcessSignal.sigkill);
+                try {
+                  await process.stdin.close();
+                } on IOException {
+                  // A late child may have closed its input before receipt.
+                }
+                await process.exitCode.timeout(const Duration(seconds: 5));
+                await stdoutDone;
+                await stderrDone;
+              },
+            );
       final process = _process!;
       _childPid = process.pid;
       final line = Completer<String>();
       final handshake = <int>[];
       var complete = false;
+      if (_conformance) {
+        _outDone = Completer();
+        _errDone = Completer();
+      }
+      void extra(List<int> bytes) {
+        _controls.outputObserver?.call(PluginPipe.stdout, bytes);
+        _append(bytes);
+      }
+
       _stdout = process.stdout.listen(
         (bytes) {
           if (complete) {
-            _append(bytes);
+            extra(bytes);
             return;
           }
           for (var i = 0; i < bytes.length; i++) {
@@ -351,14 +554,16 @@ base class PluginLaunchCore {
             handshake.add(byte);
             if (handshake.length > 16 * 1024) {
               complete = true;
+              _controls.outputObserver?.call(PluginPipe.handshake, handshake);
               if (!line.isCompleted) {
                 line.completeError(FormatException('Handshake exceeds 16 KiB'));
               }
-              if (i + 1 < bytes.length) _append(bytes.sublist(i + 1));
+              if (i + 1 < bytes.length) extra(bytes.sublist(i + 1));
               return;
             }
             if (byte == 10) {
               complete = true;
+              _controls.outputObserver?.call(PluginPipe.handshake, handshake);
               try {
                 line.complete(
                   utf8.decode(handshake.sublist(0, handshake.length - 1)),
@@ -366,7 +571,7 @@ base class PluginLaunchCore {
               } on Object catch (error, stack) {
                 line.completeError(error, stack);
               }
-              if (i + 1 < bytes.length) _append(bytes.sublist(i + 1));
+              if (i + 1 < bytes.length) extra(bytes.sublist(i + 1));
               return;
             }
           }
@@ -375,6 +580,11 @@ base class PluginLaunchCore {
           if (!line.isCompleted) line.completeError(error, stack);
         },
         onDone: () {
+          if (!complete && handshake.isNotEmpty) {
+            _controls.outputObserver?.call(PluginPipe.handshake, handshake);
+          }
+          _controls.outputObserver?.call(PluginPipe.stdout, null);
+          _outDone?.complete();
           if (!line.isCompleted) {
             line.completeError(
               StateError('Plugin exited before completing handshake'),
@@ -382,8 +592,26 @@ base class PluginLaunchCore {
           }
         },
       );
-      _stderr = process.stderr.listen(_append);
-      final value = await line.future.timeout(remaining());
+      _stderr = process.stderr.listen(
+        (bytes) {
+          _controls.outputObserver?.call(PluginPipe.stderr, bytes);
+          _append(bytes);
+        },
+        onDone: () {
+          _controls.outputObserver?.call(PluginPipe.stderr, null);
+          _errDone?.complete();
+        },
+      );
+      final handshakeDeadline = releaseHandshakeForTest;
+      final reading = _guard(line.future, remaining(), _controls.startDeadline);
+      final value = handshakeDeadline == null
+          ? await reading
+          : await Future.any([
+              reading,
+              handshakeDeadline.then<String>(
+                (_) => throw TimeoutException('handshake stopped'),
+              ),
+            ]);
       final fields = value.split('|');
       if (fields.length != 6 && fields.length != 7) {
         throw FormatException('Expected six handshake fields');
@@ -430,18 +658,34 @@ base class PluginLaunchCore {
         timeout: remaining(),
         expectedServerCertificatePem: _controls.pinOverride,
         testControls: _controls.tls,
+        stdioObserver: _controls.stdioObserver,
+        onEncodedAnswer: _controls.onEncodedAnswer,
       );
-      var abandoned = false;
-      unawaited(
-        connecting.then((connection) {
-          if (abandoned) unawaited(connection.close());
-        }, onError: (Object _, StackTrace _) {}),
-      );
-      try {
-        _connection = await connecting.timeout(remaining());
-      } on Object {
-        abandoned = true;
-        rethrow;
+      if (_conformance) {
+        final attempt = connecting.then((connection) async {
+          _connection = connection;
+          await _controls.beforeConnected?.call();
+          return connection;
+        });
+        try {
+          await _guard(attempt, remaining(), _controls.startDeadline);
+        } on Object {
+          lateConnectionForTest = attempt;
+          rethrow;
+        }
+      } else {
+        var abandoned = false;
+        unawaited(
+          connecting.then((connection) {
+            if (abandoned) unawaited(connection.close());
+          }, onError: (Object _, StackTrace _) {}),
+        );
+        try {
+          _connection = await connecting.timeout(remaining());
+        } on Object {
+          abandoned = true;
+          rethrow;
+        }
       }
       _tlsEvidence = _connection!.tlsEvidence;
       _state = const _Ready();
@@ -453,7 +697,7 @@ base class PluginLaunchCore {
         try {
           await beforeStartupCleanup?.call();
         } finally {
-          await _cleanup();
+          if (!_conformance) await _cleanup();
         }
       } on Object catch (failure, stack) {
         cleanupError = failure;

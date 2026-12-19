@@ -41,7 +41,7 @@ def same_entry(parent, name, fd):
         raise Unsafe(f"changed identity: {name}")
 
 
-def directory(path, parent=None, *, create=False, private=True):
+def directory(path, parent=None, *, create=False, private=True, ancestor=False):
     if create:
         try:
             os.mkdir(path, 0o700, dir_fd=parent)
@@ -49,10 +49,10 @@ def directory(path, parent=None, *, create=False, private=True):
             pass
     fd = os.open(path, os.O_RDONLY | DIRECTORY, dir_fd=parent)
     info = os.fstat(fd)
-    # The checkout and its ordinary output directories can inherit a
-    # collaborative umask. The demo catalog, roots, and locks are owner-only.
-    forbidden = 0o077 if private else 0o002
-    if info.st_uid != UID or info.st_mode & forbidden:
+    # Build products being swept may inherit a collaborative umask. The
+    # plugin's ancestors must not. The catalog and run roots are private.
+    forbidden = 0o022 if ancestor else (0o077 if private else 0o002)
+    if (info.st_uid != UID and not (ancestor and info.st_uid == 0)) or info.st_mode & forbidden:
         os.close(fd)
         raise Unsafe(f"not an owner-controlled directory: {path}")
     return fd
@@ -367,8 +367,29 @@ class Catalog:
             raise
 
     def open_layout(self):
-        checkout = self.stack.enter_context(closed(directory(self.base, private=False)))
-        runtime = self.stack.enter_context(closed(directory(".serverpod", checkout, create=True, private=False)))
+        # Inspect both branches before creating either. A failed check must
+        # not create locks or retire an earlier run.
+        prefix = "/"
+        chain = [prefix]
+        for part in self.base.split("/"):
+            if part:
+                prefix = os.path.join(prefix, part)
+                chain.append(prefix)
+        runtime_path = os.path.join(self.base, ".serverpod")
+        for path in [*chain, runtime_path, os.path.join(runtime_path, "demo"),
+                     os.path.join(runtime_path, "demo-locks")]:
+            try:
+                info = os.stat(path, follow_symlinks=False)
+            except FileNotFoundError:
+                continue
+            if not stat.S_ISDIR(info.st_mode) or info.st_uid not in (0, UID):
+                raise Unsafe(f"not a trusted directory: {path}")
+            if info.st_mode & 0o022:
+                raise Unsafe(f"{path}: remove group and other write bits")
+            if os.path.dirname(path) == runtime_path and (info.st_uid != UID or info.st_mode & 0o077):
+                raise Unsafe(f"not an owner-controlled directory: {path}")
+        checkout = self.stack.enter_context(closed(directory(self.base, ancestor=True)))
+        runtime = self.stack.enter_context(closed(directory(".serverpod", checkout, create=True, ancestor=True)))
         self.runs = self.stack.enter_context(closed(directory("demo", runtime, create=True)))
         self.locks = self.stack.enter_context(closed(directory("demo-locks", runtime, create=True)))
 
@@ -409,6 +430,9 @@ class Catalog:
             with closed(directory(run_id, self.runs)) as root:
                 with closed(directory("pgdata", root, create=True)) as pg:
                     value = {"id": run_id, "root": identity(root), "lock": identity(lock), "pg": identity(pg)}
+                os.mkdir("plugins", 0o700, dir_fd=root)
+                with closed(directory("plugins", root)) as plugins:
+                    os.fchmod(plugins, 0o700)
                 for part in ("attempts", "run"):
                     os.close(directory(part, root, create=True))
                 write_record(root, "identity", value)

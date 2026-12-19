@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:correlia_client/correlia_client.dart';
 import 'package:correlia_server/event.dart';
+import 'package:correlia_server/src/plugin/install/layout.dart';
 import 'package:correlia_server/src/runtime/process_options.dart';
 import 'package:crypto/crypto.dart';
 import 'package:meta/meta.dart';
@@ -188,6 +189,7 @@ final class _Demo {
   var _consumeNumber = 0;
 
   String get _root => _run.directory.path;
+  Directory get _plugins => Directory(p.join(_root, 'plugins'));
   File get _natsCA => File(p.join(_root, 'nats-root.pem'));
   String get _natsdev => p.join(_root, 'natsdev');
   DemoServerSession get _ready => _session!;
@@ -208,7 +210,8 @@ final class _Demo {
       _natsdev,
       '.',
     ], limit: _buildLimit);
-    final plugin = File(p.join(_root, 'output-nats'));
+    openPluginDirectory(_plugins.path).close();
+    final plugin = File(p.join(_plugins.path, 'output-nats'));
     await _command('build-plugin', 'go', [
       '-C',
       p.join(repo, 'plugins'),
@@ -523,7 +526,7 @@ final class _Demo {
       secretKey: inputs.encryptionKey,
       secretImport: inputs.importer,
       operatorCredentials: inputs.operatorFile,
-      pluginDirectory: _run.directory,
+      pluginDirectory: _plugins,
       stopRequested: () => _cancel.requested,
     );
     final exit = serverExitForTest?.call(session.child) ?? session.child.exited;
