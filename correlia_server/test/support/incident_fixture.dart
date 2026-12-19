@@ -1,4 +1,5 @@
 import 'package:correlia_server/event.dart';
+import 'package:correlia_server/src/db/sql_tx.dart';
 import 'package:correlia_server/src/correlation/correlation_document.dart';
 import 'package:correlia_server/src/correlation/correlation_evaluation.dart';
 import 'package:correlia_server/src/incident/incident_writer.dart';
@@ -201,8 +202,14 @@ VALUES ('default', @name, 'firing', 'warning', @name, 'test', now(), 0, 0, 0, 0,
     Future<void> Function()? beforeQuery,
   }) {
     final db = via ?? session;
-    return db.db.transaction((tx) async {
-      await onStart?.call(db, tx);
+    return db.db.transaction(($tx) async {
+      // The writer's driver timeout follows its hang guard.
+      final tx = ServerpodSqlTx(
+        db,
+        $tx,
+        timeoutInSeconds: onStart == null ? 5 : 120,
+      );
+      await onStart?.call(db, $tx);
       final writer = IncidentWriter(
         db,
         beforeQuery: beforeQuery ?? () async {},
@@ -216,14 +223,14 @@ VALUES ('default', @name, 'firing', 'warning', @name, 'test', now(), 0, 0, 0, 0,
           for (final change in changes) GroupDiscovery.of(change),
         ]),
       );
-      await afterLock?.call(db, tx);
+      await afterLock?.call(db, $tx);
       await writer.prepare(tx, changes);
       final results = await writer.applyBatch(tx, changes, now: now);
       if (changes.isNotEmpty) {
         lastEventId = changes.last.event.eventId;
         lastRawId = changes.last.rawId;
       }
-      await beforeCommit?.call(db, tx);
+      await beforeCommit?.call(db, $tx);
       return results;
     });
   }
@@ -266,7 +273,7 @@ VALUES ('default', @name, 'firing', 'warning', @name, 'test', now(), 0, 0, 0, 0,
     int incidentId,
     Future<OperatorOutcome> Function(
       IncidentWriter writer,
-      Transaction tx,
+      SqlTx tx,
       DateTime now,
     )
     action, {
@@ -276,8 +283,14 @@ VALUES ('default', @name, 'firing', 'warning', @name, 'test', now(), 0, 0, 0, 0,
   }) {
     final db = via ?? session;
     final counter = operation = StatementCounter();
-    return db.db.transaction((tx) async {
-      await onStart?.call(db, tx);
+    return db.db.transaction(($tx) async {
+      // The writer's driver timeout follows its hang guard.
+      final tx = ServerpodSqlTx(
+        db,
+        $tx,
+        timeoutInSeconds: onStart == null ? 5 : 120,
+      );
+      await onStart?.call(db, $tx);
       final writer = IncidentWriter(
         db,
         beforeQuery: counter.hook,
@@ -286,7 +299,7 @@ VALUES ('default', @name, 'firing', 'warning', @name, 'test', now(), 0, 0, 0, 0,
             : const Duration(minutes: 2),
       );
       await writer.lockGroups(tx, {await writer.groupOf(tx, incidentId)});
-      await afterLock?.call(db, tx);
+      await afterLock?.call(db, $tx);
       return counter.during(() => action(writer, tx, now));
     });
   }

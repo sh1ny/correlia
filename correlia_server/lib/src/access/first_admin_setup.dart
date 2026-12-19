@@ -7,6 +7,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
+import 'access_pool.dart';
 import 'key_check.dart';
 import 'session_secret.dart';
 
@@ -294,16 +295,20 @@ Future<GuardedSetup> guardedSetup(
   );
   await tx.query("SET LOCAL lock_timeout = '${allowance.inMilliseconds}'");
   final start = elapsed();
-  await takeBootstrapLock(tx);
+  // On a place connection each batch installs its own limits; the cap keeps
+  // the allowance's unspent part in force for the two waits (D28).
+  await withLockCap(allowance, () => takeBootstrapLock(tx));
   final left = allowance - (elapsed() - start);
-  await tx.query(
-    "SET LOCAL lock_timeout = '${max(1, left.inMilliseconds)}'",
-  );
-  final guard = await tx.query('''
+  final cap = Duration(milliseconds: max(1, left.inMilliseconds));
+  await tx.query("SET LOCAL lock_timeout = '${cap.inMilliseconds}'");
+  final guard = await withLockCap(
+    cap,
+    () => tx.query('''
     SELECT generation, "tokenDigest" IS NOT NULL, "tokenRotation",
       "tokenWriterId"
     FROM first_admin WHERE slot = 1 FOR UPDATE
-    ''');
+    '''),
+  );
   await afterLocks?.call(tx);
   final row = await readKeyCheck(tx, lock: 'FOR SHARE');
   if (row == null || guard.isEmpty) {

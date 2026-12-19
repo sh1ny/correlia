@@ -495,12 +495,12 @@ Each task settles one assumption before the first task that relies on it. A disp
 
 ## 7. Sessions, sign-out and streams
 
-- [ ] 7.1 Write failing tests for sessions, expiry, the sweep and the shared clock (`sessions_test.dart`, `session_expiry_test.dart`, `access_sweep_test.dart`), then implement them and verify green. Add the C3 doc comment on `sessionCookie` in `correlia_server/lib/src/access/session_cookie.dart`.
-- [ ] 7.2 Write failing tests for sign-out (`sign_out_test.dart`, `sign_out_installation_e2e_test.dart`): the expected session and installation, the shape check before any database work, the key and origin compare, and `otherInstallation`. Implement them and verify green. Also write SI29g, moved here from 5.1, as a database test (`late_key_read_test.dart`) that holds a key read's result, and SI14b, moved here from 7.1 as an e2e test (`two_installs_e2e_test.dart`) because it needs two installs.
-- [ ] 7.3 Write failing tests for session management (`session_management_test.dart`), then implement `sessions.listMine`, `end`, `endAllOthers` and the admin's `people.endSessions`; verify green.
-- [ ] 7.4 Write failing tests for open streams (`session_watch_test.dart`, `stream_limits_test.dart`), then implement the session watch, the delivery gate and the stream limits; verify green. Also write SI29e and SI28i, moved here from 5.1.
-- [ ] 7.5 Write failing tests for access admission and deadlines (`access_admission_test.dart`, including MA20g with its barrier after the first key read and before any person or session lock), then implement the access pool and admission of D28; verify green.
-- [ ] 7.6 Write failing tests that secrets stay out of logs and pages (`sign_in_secrets_e2e_test.dart`) with a positive logged-session control, then implement the logging boundaries of D27; verify green.
+- [x] 7.1 Write failing tests for sessions, expiry, the sweep and the shared clock (`sessions_test.dart`, `session_expiry_test.dart`, `access_sweep_test.dart`), then implement them and verify green. Add the C3 doc comment on `sessionCookie` in `correlia_server/lib/src/access/session_cookie.dart`.
+- [x] 7.2 Write failing tests for sign-out (`sign_out_test.dart`, `sign_out_installation_e2e_test.dart`): the expected session and installation, the shape check before any database work, the key and origin compare, and `otherInstallation`. Implement them and verify green. Also write SI29g, moved here from 5.1, as a database test (`late_key_read_test.dart`) that holds a key read's result, and SI14b, moved here from 7.1 as an e2e test (`two_installs_e2e_test.dart`) because it needs two installs.
+- [x] 7.3 Write failing tests for session management (`session_management_test.dart`), then implement `sessions.listMine`, `end`, `endAllOthers` and the admin's `people.endSessions`; verify green.
+- [x] 7.4 Write failing tests for open streams (`session_watch_test.dart`, `stream_limits_test.dart`), then implement the session watch, the delivery gate and the stream limits; verify green. Also write SI29e and SI28i, moved here from 5.1.
+- [x] 7.5 Write failing tests for access admission and deadlines (`access_admission_test.dart`, including MA20g with its barrier after the first key read and before any person or session lock), then implement the access pool and admission of D28; verify green.
+- [x] 7.6 Write failing tests that secrets stay out of logs and pages (`sign_in_secrets_e2e_test.dart`) with a positive logged-session control, then implement the logging boundaries of D27; verify green.
 
 ## 8. People and the first admin
 

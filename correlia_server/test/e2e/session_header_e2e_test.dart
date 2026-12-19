@@ -103,7 +103,10 @@ void main() {
         api,
         'signIn',
         'signOut',
-        {'expectedSession': viewer.handle, 'expectedInstallation': '0' * 32},
+        {
+          'expectedSession': viewer.handle,
+          'expectedInstallation': await installationIdOf(pg),
+        },
         origin: consoleOrigin(api),
         cookie: sessionCookie(viewer),
         bearer: alphaToken,

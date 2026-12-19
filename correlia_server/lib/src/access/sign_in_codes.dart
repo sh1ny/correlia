@@ -9,8 +9,10 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 
 import 'key_check.dart';
+import 'pg_places.dart';
 import 'key_watch.dart';
 import 'session_secret.dart';
+import 'session_store.dart';
 import 'sign_in_address.dart';
 
 /// How long a code works after it is made.
@@ -316,6 +318,10 @@ final class SignInService {
         slot?.release();
         log('Sign-in code request refused: $reason');
         return const RequestUnavailable();
+      case TxRolledBack(:final error) when notAdmitted(error):
+        slot?.release();
+        log('Sign-in code request refused: ${_class(error)}');
+        return const RequestUnavailable();
       case TxRolledBack(error: _Rollback(reason: 'mail_queue_full')):
         log('Sign-in code request not taken: the mail queue is full');
         return const RequestAnswered();
@@ -360,6 +366,9 @@ final class SignInService {
         return value;
       case TxRolledBack(error: _Rollback(firstRead: true, :final reason)):
         log('Sign-in code entry refused: $reason');
+        return const EntryUnavailable();
+      case TxRolledBack(:final error) when notAdmitted(error):
+        log('Sign-in code entry refused: ${_class(error)}');
         return const EntryUnavailable();
       case TxRolledBack(error: _Rollback(reason: 'budget_spent')):
         return const EntryRefused();
@@ -659,17 +668,32 @@ final class SignInService {
       ''',
       {'id': personId, 'now': now},
     );
+    final actor = 'person:$personId';
     if (live >= sessionsPerPerson) {
       await tx.query(
         '''
-        UPDATE person_session SET "endedAt" = (@now::timestamptz AT TIME ZONE 'UTC'), "endReason" = 'limit'
-        WHERE id IN (
-          SELECT id FROM person_session
-          WHERE "personId" = @id AND "endedAt" IS NULL
-          ORDER BY "lastUsedAt", id
-          LIMIT @over)
+        WITH ended AS (
+          UPDATE person_session
+          SET "endedAt" = (@now::timestamptz AT TIME ZONE 'UTC'),
+            "endReason" = 'limit'
+          WHERE id IN (
+            SELECT id FROM person_session
+            WHERE "personId" = @id AND "endedAt" IS NULL
+            ORDER BY "lastUsedAt", id
+            LIMIT @over)
+          RETURNING id, "endedAt")
+        INSERT INTO access_event ("occurredAt", kind, "actorRef",
+          "subjectPersonId", "subjectSessionId", "eventCount", detail)
+        SELECT "endedAt", '$sessionEndedEventKind', @actor, @id, id, 1,
+          'limit'
+        FROM ended
         ''',
-        {'id': personId, 'now': now, 'over': live - sessionsPerPerson + 1},
+        {
+          'id': personId,
+          'now': now,
+          'over': live - sessionsPerPerson + 1,
+          'actor': actor,
+        },
       );
     }
     final random = Random.secure();
@@ -681,9 +705,17 @@ final class SignInService {
     );
     await tx.query(
       '''
-      INSERT INTO person_session ("personId", "tokenDigest", handle,
-        "createdAt", "lastUsedAt", browser)
-      VALUES (@id, @digest, @handle, (@now::timestamptz AT TIME ZONE 'UTC'), (@now::timestamptz AT TIME ZONE 'UTC'), @browser)
+      WITH created AS (
+        INSERT INTO person_session ("personId", "tokenDigest", handle,
+          "createdAt", "lastUsedAt", browser)
+        VALUES (@id, @digest, @handle,
+          (@now::timestamptz AT TIME ZONE 'UTC'),
+          (@now::timestamptz AT TIME ZONE 'UTC'), @browser)
+        RETURNING id, "createdAt")
+      INSERT INTO access_event ("occurredAt", kind, "actorRef",
+        "subjectPersonId", "subjectSessionId", "eventCount", detail)
+      SELECT "createdAt", '$signInEventKind', @actor, @id, id, 1, NULL
+      FROM created
       ''',
       {
         'id': personId,
@@ -691,6 +723,7 @@ final class SignInService {
         'handle': handle,
         'now': now,
         'browser': browserLabel(userAgent),
+        'actor': actor,
       },
     );
     return EntrySignedIn(

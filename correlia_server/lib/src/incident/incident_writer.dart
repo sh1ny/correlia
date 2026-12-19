@@ -3,6 +3,8 @@ import 'dart:typed_data';
 
 import 'package:serverpod/serverpod.dart';
 
+import '../db/sql_tx.dart';
+
 import '../correlation/correlation_document.dart';
 import '../correlation/correlation_policy.dart';
 import '../correlation/group_key.dart';
@@ -229,7 +231,7 @@ final class IncidentWriter {
 
   /// The transaction that took [_locked]; its advisory locks are the only
   /// ones this writer can rely on.
-  Transaction? _transaction;
+  SqlTx? _transaction;
 
   /// Whether [lockGroups] was called, whether or not it succeeded.
   bool _lockAttempted = false;
@@ -265,7 +267,7 @@ final class IncidentWriter {
   Set<int> get lockedKeys => Set.unmodifiable(_locked ?? const <int>{});
 
   Future<List<Map<String, Object?>>> _query(
-    Transaction tx,
+    SqlTx tx,
     String sql, [
     Map<String, Object?> parameters = const {},
     bool groupLock = false,
@@ -273,20 +275,12 @@ final class IncidentWriter {
     await beforeQuery();
     if (lockHangGuardForTest case final guard? when groupLock) {
       final ms = guard.inMilliseconds;
-      await session.db.unsafeSimpleExecute(
-        "SET LOCAL statement_timeout='${ms}ms'; SET LOCAL lock_timeout='${ms}ms'",
-        transaction: tx,
+      await tx.query(
+        "SELECT set_config('statement_timeout', '${ms}ms', true), "
+        "set_config('lock_timeout', '${ms}ms', true)",
       );
     }
-    final result = await session.db.unsafeQuery(
-      sql,
-      parameters: QueryParameters.named(parameters),
-      transaction: tx,
-      timeoutInSeconds: lockHangGuardForTest?.inSeconds ?? 5,
-    );
-    return [
-      for (final row in result) row.toColumnMap(),
-    ];
+    return (await tx.query(sql, parameters)).columnMaps;
   }
 
   /// The groups a transaction for [alerts] must lock: candidate groups, the
@@ -297,7 +291,7 @@ final class IncidentWriter {
   /// the lock; [prepare] repeats both lookups with the stored alert IDs and
   /// reports `lock_set_stale` when one needs a group outside the set.
   Future<Set<GroupAddress>> groupsFor(
-    Transaction tx,
+    SqlTx tx,
     List<GroupDiscovery> alerts,
   ) async {
     final groups = {
@@ -330,7 +324,7 @@ final class IncidentWriter {
   }
 
   /// The group of an existing incident, for an operator action.
-  Future<GroupAddress> groupOf(Transaction tx, int incidentId) async {
+  Future<GroupAddress> groupOf(SqlTx tx, int incidentId) async {
     final rows = await _query(
       tx,
       'SELECT tenant, rule_id, group_digest FROM incidents WHERE id = @id',
@@ -355,7 +349,7 @@ final class IncidentWriter {
   /// A pipeline caller uses [beforeWide] to reserve a turn before taking any
   /// lock for half the buckets or at least 16,384 planned memberships.
   Future<void> lockGroups(
-    Transaction tx,
+    SqlTx tx,
     Set<GroupAddress> groups, {
     Future<void> Function()? beforeWide,
   }) async {
@@ -393,7 +387,7 @@ final class IncidentWriter {
   /// Builds the transaction's ordered view after rechecking the exact groups.
   /// A second call is a programming error: it could lock a lower row after a
   /// higher one. [apply] accepts only the changes listed here.
-  Future<void> prepare(Transaction tx, List<AlertChange> changes) async {
+  Future<void> prepare(SqlTx tx, List<AlertChange> changes) async {
     final locked = _requireLocks(tx);
     _beginAlertWork();
     if (_prepareAttempted) {
@@ -408,7 +402,7 @@ final class IncidentWriter {
   /// Applies one alert change: updates every active membership of the alert,
   /// then places the alert under each candidate rule where it has none.
   Future<IncidentChangeResult> apply(
-    Transaction tx,
+    SqlTx tx,
     AlertChange change, {
     required DateTime now,
   }) async => (await applyBatch(tx, [change], now: now)).single;
@@ -417,7 +411,7 @@ final class IncidentWriter {
   ///
   /// [onEffect] receives the state at each ledger version, before later changes.
   Future<List<IncidentChangeResult>> applyBatch(
-    Transaction tx,
+    SqlTx tx,
     List<AlertChange> changes, {
     required DateTime now,
     void Function(IncidentEffect)? onEffect,
@@ -440,7 +434,7 @@ final class IncidentWriter {
 
   /// Records [actor] as the owner of an `open` or `resolved` incident.
   Future<OperatorOutcome> acknowledge(
-    Transaction tx,
+    SqlTx tx,
     int incidentId, {
     required int expectedVersion,
     required OperatorActor actor,
@@ -458,7 +452,7 @@ acknowledged_at = @now''',
 
   /// Clears the owner of an `open` or `resolved` incident.
   Future<OperatorOutcome> unacknowledge(
-    Transaction tx,
+    SqlTx tx,
     int incidentId, {
     required int expectedVersion,
     required OperatorActor actor,
@@ -477,7 +471,7 @@ acknowledged_at = @now''',
   ///
   /// Still-firing members stay active members of the closed incident.
   Future<OperatorOutcome> close(
-    Transaction tx,
+    SqlTx tx,
     int incidentId, {
     required int expectedVersion,
     required OperatorActor actor,
@@ -498,7 +492,7 @@ closed_by = @actor''',
 
   /// Appends private text on any incident status and advances its version.
   Future<OperatorOutcome> addNote(
-    Transaction tx,
+    SqlTx tx,
     int incidentId, {
     required int expectedVersion,
     required OperatorActor actor,
@@ -515,7 +509,7 @@ closed_by = @actor''',
   );
 
   Future<OperatorOutcome> _operate(
-    Transaction tx,
+    SqlTx tx,
     int incidentId,
     int expectedVersion,
     OperatorActor actor,
@@ -596,12 +590,12 @@ VALUES (@id,@version,@actor,@now,@body)''',
   // Pipeline effects.
 
   /// The lock keys held by [tx]; any other transaction holds none of them.
-  Set<int> _requireLocks(Transaction tx) {
+  Set<int> _requireLocks(SqlTx tx) {
     final locked = _locked;
     if (locked == null) {
       throw const IncidentWriteError('group_not_locked');
     }
-    if (!identical(tx, _transaction)) {
+    if (tx != _transaction) {
       throw const IncidentWriteError('wrong_transaction');
     }
     return locked;
@@ -630,7 +624,7 @@ VALUES (@id,@version,@actor,@now,@body)''',
   }
 
   Future<int> _operatorEntry(
-    Transaction tx,
+    SqlTx tx,
     int incidentId,
     int version,
     String kind,

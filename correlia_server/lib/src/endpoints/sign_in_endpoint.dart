@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:serverpod/serverpod.dart';
 
 import '../access/access_check.dart';
@@ -6,6 +8,7 @@ import '../access/guarded_endpoints.dart';
 import '../access/session_watch.dart';
 import '../access/sign_in_codes.dart';
 import '../access/sign_in_runtime.dart';
+import '../access/sign_out.dart';
 import '../generated/protocol.dart';
 
 /// Sign-in by emailed code, and sign-out (accounts-and-sign-in).
@@ -78,19 +81,31 @@ class SignInEndpoint extends Endpoint {
     String expectedInstallation,
   ) async {
     final caller = AccessGrant.of(session)?.caller;
-    if (caller is! SignOutCaller) return SignOutOutcome.notSignedIn;
-    final found = caller.session;
-    if (found == null) return SignOutOutcome.notSignedIn;
-    if (found.handle != expectedSession) return SignOutOutcome.sessionChanged;
-    await session.db.unsafeExecute(
-      '''
-      UPDATE person_session
-      SET "endedAt" = correlia_now(), "endReason" = 'signed_out'
-      WHERE id = @id AND "endedAt" IS NULL
-      ''',
-      parameters: QueryParameters.named({'id': found.sessionId}),
+    final service = SignInRuntime.signOutOf(session.serverpod);
+    if (caller is! SignOutCaller || service == null) {
+      throw answerUnavailable(session);
+    }
+    final result = await service.signOut(
+      cookieSecret: caller.cookieSecret,
+      expectedSession: expectedSession,
+      expectedInstallation: expectedInstallation,
     );
-    SessionWatch.of(session.serverpod)?.recheck();
-    return SignOutOutcome.signedOut;
+    switch (result) {
+      case SignOutUnavailable():
+        throw answerUnavailable(session);
+      case SignOutAnswered(answer: SignOutAnswer.signedOut):
+        final cookie = session.serverpod.config.authCookie;
+        if (cookie != null) {
+          session.setResponseCookie(cookie.buildClearCookieHeader());
+        }
+        unawaited(SessionWatch.of(session.serverpod)?.recheck());
+        return SignOutOutcome.signedOut;
+      case SignOutAnswered(answer: SignOutAnswer.sessionChanged):
+        return SignOutOutcome.sessionChanged;
+      case SignOutAnswered(answer: SignOutAnswer.notSignedIn):
+        return SignOutOutcome.notSignedIn;
+      case SignOutAnswered(answer: SignOutAnswer.otherInstallation):
+        return SignOutOutcome.otherInstallation;
+    }
   }
 }

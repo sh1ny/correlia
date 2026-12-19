@@ -2,6 +2,11 @@ import 'dart:async';
 
 import 'package:serverpod/serverpod.dart';
 
+import '../access/access_pool.dart';
+import '../access/access_pools.dart';
+import '../access/key_check.dart';
+import '../access/key_watch.dart';
+import '../access/sign_in_runtime.dart';
 import '../generated/protocol.dart';
 
 const _limit = Duration(seconds: 2);
@@ -25,6 +30,15 @@ final class IncidentReadBudget {
   ) async {
     if (_admitted == 2) {
       throw IncidentConsoleException(code: 'console_read_busy');
+    }
+    final pools = SignInRuntime.poolsOf(request.serverpod);
+    if (pools != null && elapsedForTest == null) {
+      _admitted++;
+      try {
+        return await _onPlace(pools, request, read);
+      } finally {
+        _admitted--;
+      }
     }
     _admitted++;
     final watch = Stopwatch()..start();
@@ -51,7 +65,7 @@ final class IncidentReadBudget {
           return session.db.transaction(
             (tx) async {
               remaining();
-              final sql = IncidentReadSql._(
+              final sql = _ServerpodReadSql(
                 session,
                 tx,
                 remaining,
@@ -88,11 +102,67 @@ final class IncidentReadBudget {
       timer?.cancel();
     }
   }
+
+  /// Runs [read] on an incident-read place of the console pool, by the
+  /// call's deadline counted from its access step (D28); the place's
+  /// connection is discarded if the read has not settled by then.
+  Future<T> _onPlace<T>(
+    AccessPools pools,
+    Session request,
+    Future<T> Function(IncidentReadSql) read,
+  ) async {
+    final deadline =
+        CallDeadlines.of(request) ?? CallDeadline(processNow, _limit);
+    final result = await pools.places(PlaceKind.incidentRead).run(deadline, (
+      tx,
+    ) async {
+      await tx.query(
+        'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY',
+      );
+      if (AccessTestHooks.consoleReadStall case final stall?) {
+        await tx.query('SELECT pg_sleep(@s)', {
+          's': stall.inMilliseconds / 1000,
+        });
+      }
+      return read(_PlaceReadSql(tx));
+    });
+    switch (result) {
+      case TxCommitted(:final value):
+        return value;
+      case TxRolledBack(error: final IncidentConsoleException error) ||
+          TxUnknown(error: final IncidentConsoleException error):
+        throw error;
+      case TxRolledBack() || TxUnknown():
+        throw _readFailed();
+    }
+  }
 }
 
 /// Parameterized statements from one read-only incident transaction.
-final class IncidentReadSql {
-  IncidentReadSql._(this._session, this._tx, this._remaining, this._test);
+abstract interface class IncidentReadSql {
+  /// Reads one bounded result.
+  Future<List<SqlRow>> query(String query, [Map<String, Object?>? parameters]);
+}
+
+final class _PlaceReadSql implements IncidentReadSql {
+  _PlaceReadSql(this._tx);
+
+  final SqlTx _tx;
+
+  @override
+  Future<List<SqlRow>> query(
+    String query, [
+    Map<String, Object?>? parameters,
+  ]) async => [
+    for (final row in await _tx.query(query, parameters ?? const {}))
+      row as SqlRow,
+  ];
+}
+
+/// The statements of a read through Serverpod's pool, as tests that build
+/// the endpoints directly use it.
+final class _ServerpodReadSql implements IncidentReadSql {
+  _ServerpodReadSql(this._session, this._tx, this._remaining, this._test);
 
   final Session _session;
   final Transaction _tx;
@@ -116,7 +186,8 @@ final class IncidentReadSql {
   }
 
   /// Reads one bounded result without advancing the transaction's deadline.
-  Future<List<DatabaseResultRow>> query(
+  @override
+  Future<List<SqlRow>> query(
     String query, [
     Map<String, Object?>? parameters,
   ]) async {
@@ -128,6 +199,9 @@ final class IncidentReadSql {
       timeoutInSeconds: _driverSeconds,
     );
     _remaining();
-    return rows;
+    return [
+      for (final row in rows)
+        SqlRow.withColumns(row.toList(), row.toColumnMap()),
+    ];
   }
 }

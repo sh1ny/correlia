@@ -1,10 +1,19 @@
 import 'package:serverpod/serverpod.dart';
 
-import '../access/session_watch.dart';
+import '../access/access_check.dart';
+import '../access/access_grant.dart';
+import '../access/guarded_endpoints.dart';
+import '../access/session_answers.dart';
+import '../access/sign_in_runtime.dart';
+
 import '../generated/protocol.dart';
 
 /// Administrators manage the people who may sign in.
 class PeopleEndpoint extends Endpoint {
+  // No stored session log for account calls (D27).
+  @override
+  bool get logSessions => false;
+
   /// A page of at most [limit] people, after [cursor].
   Future<PersonPage> list(Session session, int limit, {String? cursor}) async {
     if (limit < 1 || limit > 200) {
@@ -12,13 +21,14 @@ class PeopleEndpoint extends Endpoint {
     }
     final after = cursor == null ? 0 : int.tryParse(cursor);
     if (after == null) throw AccessInputException(code: 'invalid_input');
-    final rows = await session.db.unsafeQuery(
+    final rows = await accountRead(
+      session,
       '''
       SELECT id, email, "displayName", "role", "state" FROM person
       WHERE id > @after AND "state" <> 'removed'
       ORDER BY id LIMIT @limit
       ''',
-      parameters: QueryParameters.named({'after': after, 'limit': limit + 1}),
+      {'after': after, 'limit': limit + 1},
     );
     final people = [
       for (final row in rows.take(limit))
@@ -51,16 +61,22 @@ class PeopleEndpoint extends Endpoint {
   Future<void> remove(Session session, int personId) =>
       throw AccessInputException(code: 'not_found');
 
-  /// Ends every session of person [personId].
+  /// Ends every session of person [personId] and voids their pending
+  /// code; refused with `own_account` for the caller's own id.
   Future<void> endSessions(Session session, int personId) async {
-    await session.db.unsafeExecute(
-      '''
-      UPDATE person_session
-      SET "endedAt" = correlia_now(), "endReason" = 'ended_by_admin'
-      WHERE "personId" = @person AND "endedAt" IS NULL
-      ''',
-      parameters: QueryParameters.named({'person': personId}),
+    final caller = switch (AccessGrant.of(session)) {
+      AccessGrant(caller: final PersonCaller caller) => caller,
+      _ => throw answerUnavailable(session),
+    };
+    final manager = SignInRuntime.sessionsOf(session.serverpod);
+    if (manager == null) throw answerUnavailable(session);
+    settleSessionChange(
+      session,
+      await manager.endPersonSessions(
+        adminId: caller.personId,
+        adminSessionId: caller.sessionId,
+        targetId: personId,
+      ),
     );
-    SessionWatch.of(session.serverpod)?.recheck();
   }
 }

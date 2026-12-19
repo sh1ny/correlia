@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:serverpod/serverpod.dart';
 
+import '../db/sql_tx.dart';
 import '../generated/protocol.dart';
 import '../output/queue_intents.dart';
 import '../secrets/secret_store.dart';
@@ -721,9 +722,13 @@ final class QueueOperations {
     if (candidates.isEmpty) return;
     // Every replay holds its outbox row and the exclusive registry fence.
     await tx.beforeStatement();
-    await lockOutputCapacity(session, tx.tx, {
-      for (final (row, _) in candidates) row[4]! as String,
-    });
+    await lockOutputCapacity(
+      session,
+      ServerpodSqlTx(session, tx.tx, timeoutInSeconds: 5),
+      {
+        for (final (row, _) in candidates) row[4]! as String,
+      },
+    );
     final commitments = QueryParameters.named({
       'rows': jsonEncode([
         for (final (row, _) in candidates)

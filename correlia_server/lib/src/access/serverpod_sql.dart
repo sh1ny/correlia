@@ -3,33 +3,10 @@ library;
 
 import 'package:serverpod/serverpod.dart';
 
-import 'key_check.dart';
+import '../db/sql_tx.dart';
 import 'key_watch.dart';
 
-/// [SqlTx] over one Serverpod transaction.
-final class ServerpodSqlTx implements SqlTx {
-  /// Statements of [transaction] on [session].
-  ServerpodSqlTx(this.session, this.transaction);
-
-  /// The database session.
-  final Session session;
-
-  /// The open transaction.
-  final Transaction transaction;
-
-  @override
-  Future<List<List<Object?>>> query(
-    String sql, [
-    Map<String, Object?> parameters = const {},
-  ]) async {
-    final result = await session.db.unsafeQuery(
-      sql,
-      parameters: QueryParameters.named(parameters),
-      transaction: transaction,
-    );
-    return [for (final row in result) row.toList()];
-  }
-}
+export '../db/sql_tx.dart' show ServerpodSqlTx;
 
 /// A [Transact] that opens a fresh session from [open] for each
 /// transaction. A failure after the body returned leaves the outcome
@@ -49,5 +26,23 @@ Transact serverpodTransact(Future<Session> Function() open) =>
         return bodyDone ? TxUnknown<T>(error) : TxRolledBack<T>(error);
       } finally {
         await session.close();
+      }
+    };
+
+/// A [Transact] on [session]'s own database connection, which it neither
+/// opens nor closes. A failure after the body returned leaves the outcome
+/// unknown (D28's commit rule).
+Transact sessionTransact(Session session) =>
+    <T>(Future<T> Function(SqlTx tx) body) async {
+      var bodyDone = false;
+      try {
+        late T value;
+        await session.db.transaction<void>((transaction) async {
+          value = await body(ServerpodSqlTx(session, transaction));
+          bodyDone = true;
+        });
+        return TxCommitted<T>(value);
+      } on Object catch (error) {
+        return bodyDone ? TxUnknown<T>(error) : TxRolledBack<T>(error);
       }
     };

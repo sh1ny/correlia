@@ -2,6 +2,7 @@
 library;
 
 import 'package:correlia_server/event.dart';
+import 'package:correlia_server/src/db/sql_tx.dart';
 import 'package:correlia_server/src/incident/incident_writer.dart';
 import 'package:serverpod/serverpod.dart';
 import 'package:test/test.dart';
@@ -27,7 +28,8 @@ void main() {
           (id: id, version: (await h.incident(id))['version'] as int);
 
       Future<MembershipActionResult> move(MembershipAction action) =>
-          session.db.transaction((tx) async {
+          session.db.transaction(($tx) async {
+            final tx = ServerpodSqlTx(session, $tx, timeoutInSeconds: 5);
             return IncidentWriter(
               session,
               beforeQuery: () async {},

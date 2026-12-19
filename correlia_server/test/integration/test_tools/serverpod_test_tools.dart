@@ -46,6 +46,7 @@ import 'package:correlia_server/src/generated/queue/queue_status.dart'
     as _i2fnyk4d;
 import 'package:correlia_server/src/generated/rule_simulation_result.dart'
     as _ilwqz2br;
+import 'package:correlia_server/src/generated/session_ended.dart' as _i0zzua54;
 import 'package:correlia_server/src/generated/session_summary.dart'
     as _icf6lhjc;
 import 'package:correlia_server/src/generated/sign_out_outcome.dart'
@@ -1492,7 +1493,7 @@ class _SessionsEndpoint {
     });
   }
 
-  _ida.Future<void> end(
+  _ida.Future<_i0zzua54.SessionEnded> end(
     _ist.TestSessionBuilder sessionBuilder,
     String handle,
   ) async {
@@ -1515,7 +1516,7 @@ class _SessionsEndpoint {
                   _localUniqueSession,
                   _localCallContext.arguments,
                 )
-                as _ida.Future<void>);
+                as _ida.Future<_i0zzua54.SessionEnded>);
         return _localReturnValue;
       } finally {
         await _localUniqueSession.close();

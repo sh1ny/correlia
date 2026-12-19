@@ -61,14 +61,23 @@ abstract interface class KeyStore {
 
 /// The [KeyStore] over a database reached through [transact].
 final class SqlKeyStore implements KeyStore {
-  /// A store for [keys] over [transact].
-  const SqlKeyStore(this.keys, this.transact, {this.afterSetupLocks});
+  /// A store for [keys] over [transact]; setup runs over [setupTransact]
+  /// when given, because its deadline is longer than a read's (D17).
+  const SqlKeyStore(
+    this.keys,
+    this.transact, {
+    this.setupTransact,
+    this.afterSetupLocks,
+  });
 
   /// What this process holds.
   final AccessKeys keys;
 
-  /// Runs one transaction.
+  /// Runs one transaction of a read.
   final Transact transact;
+
+  /// Runs the setup transaction, or [transact] when null.
+  final Transact? setupTransact;
 
   /// Runs once setup holds both locks (a test hook).
   final Future<void> Function(SqlTx tx)? afterSetupLocks;
@@ -102,7 +111,9 @@ final class SqlKeyStore implements KeyStore {
     Duration Function() elapsed,
   ) async {
     TokenWrite? write;
-    final result = await transact<GuardedSetup>((tx) async {
+    final result = await (setupTransact ?? transact)<GuardedSetup>((
+      tx,
+    ) async {
       final decided = await guardedSetup(
         tx,
         keys,
@@ -198,6 +209,7 @@ final class KeyWatch {
   String? _logged;
   var _wasReady = false;
   var _reads = 0;
+  var _started = false;
   Timer? _timer;
   Future<void>? _running;
 
@@ -219,10 +231,21 @@ final class KeyWatch {
   /// The installation id of the last matching read.
   String? get installationId => _verdict?.installationId;
 
+  /// The process clock of this watch.
+  Duration now() => _now();
+
+  /// When the current verdict lapses on the process clock, or null while
+  /// access is not ready.
+  Duration? get validUntil => switch (_verdict) {
+    final verdict? when ready => verdict.startedAt + validity,
+    _ => null,
+  };
+
   /// Starts the first read now and then, when [periodic], one every
   /// [interval]; completes when the first read, and any setup after it, has
   /// ended, whatever it found.
   Future<void> start() {
+    _started = true;
     readNow();
     if (periodic) _timer = Timer.periodic(interval, (_) => readNow());
     return _running ?? Future.value();
@@ -234,8 +257,18 @@ final class KeyWatch {
     _running = tick().whenComplete(() => _running = null);
   }
 
+  /// The read of a session-watch tick, which drives the reads of a watch
+  /// that is not [periodic]: once [start] has run and until [stop], starts
+  /// one read unless one is in flight, and completes when it ends.
+  Future<void> tickRead() {
+    if (!_started) return Future.value();
+    readNow();
+    return _running ?? Future.value();
+  }
+
   /// Stops the periodic reads and waits for one in flight.
   Future<void> stop() async {
+    _started = false;
     _timer?.cancel();
     await _running;
   }
@@ -324,6 +357,10 @@ final class KeyWatch {
   void _trace(int n, Duration started, String outcome) {
     if (traceReads) {
       log('key check read $n started ${started.inMilliseconds} $outcome');
+      log(
+        'key check timing read $n took '
+        '${(_now() - started).inMilliseconds}ms',
+      );
     }
   }
 

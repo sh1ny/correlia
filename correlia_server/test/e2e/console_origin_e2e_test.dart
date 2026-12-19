@@ -1,5 +1,5 @@
 @Tags(['e2e'])
-@Timeout(Duration(minutes: 8))
+@Timeout(Duration(minutes: 12))
 library;
 
 import 'dart:convert';
@@ -12,8 +12,10 @@ import 'package:test/test.dart';
 
 import '../support/access_calls.dart';
 import '../support/access_process.dart';
+import '../support/child_server.dart';
 import '../support/incident_operator_process.dart';
 import '../support/person_access.dart';
+import '../support/sign_in_seed.dart';
 
 /// A loopback port nothing listens on once this returns.
 Future<int> _unusedPort() async {
@@ -423,6 +425,316 @@ void main() {
       expect(served.status, 200, reason: first.output);
     }),
   );
+
+  for (final path in _OldOriginPath.values) {
+    for (final failing in [false, true]) {
+      test(
+        'SI29e an old-origin process between its checks '
+        '(${path.name}${failing ? ', key reads fail' : ''})',
+        () => withOperatorProcess((p) => _oldOrigin(p, path, failing: failing)),
+      );
+    }
+  }
+}
+
+/// The four places an old-origin process compares the recorded origin.
+enum _OldOriginPath {
+  lookup,
+  streamOpen,
+  signOut,
+  streamBatch;
+
+  /// The stage the process's test hook names when this path refuses.
+  String get stage => switch (this) {
+    lookup => 'lookup',
+    streamOpen => 'stream_open',
+    signOut => 'sign_out',
+    streamBatch => 'stream_batch',
+  };
+}
+
+/// One signed-in session as the browser holds it.
+typedef _SignedIn = ({String pair, String handle, int sessionId});
+
+var _codes = 0;
+
+/// Signs a new invited person in through [api] from [origin].
+Future<_SignedIn> _signIn(
+  ChildServer api,
+  Connection pg,
+  String origin,
+) async {
+  final n = _codes++;
+  final address = 'si29e-$n@example.test';
+  final code = '${400000 + n}';
+  await seedInvitedWithCode(pg, address, code);
+  final reply = await accessRpc(api, 'signIn', 'enterCode', {
+    'address': address,
+    'code': code,
+  }, origin: origin);
+  expect(reply.status, 200, reason: reply.body);
+  final person = jsonDecode(reply.body) as Map<String, Object?>;
+  final sessionId =
+      (await pg.execute(
+            Sql.named(
+              'SELECT s.id FROM person_session s JOIN person p '
+              'ON p.id = s."personId" WHERE p.email = @email',
+            ),
+            parameters: {'email': address},
+          )).single[0]!
+          as int;
+  return (
+    pair: reply.setCookie!.split(';').first,
+    handle: person['sessionHandle']! as String,
+    sessionId: sessionId,
+  );
+}
+
+/// [probe]'s status on [child] once Serverpod's health cache, which keeps
+/// an indicator's result for one second, has expired.
+Future<int?> _settledStatus(ChildServer child, String probe) async {
+  final clock = Stopwatch()..start();
+  var status = await child.statusOf(probe);
+  while (status == 200 && clock.elapsed < const Duration(seconds: 2)) {
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    status = await child.statusOf(probe);
+  }
+  return status;
+}
+
+/// The stages at which [child]'s test hook logged an origin refusal.
+List<String> _refusedStages(ChildServer child) => [
+  for (final m in RegExp(
+    r'access refused: origin_mismatch stage=(\w+)',
+  ).allMatches(child.output))
+    m[1]!,
+];
+
+/// SI29e: process A still holds a matching verdict for the old origin when
+/// a session made on the new origin reaches it, so the compare inside the
+/// query that accepts the session must refuse it.
+Future<void> _oldOrigin(
+  OperatorProcess p,
+  _OldOriginPath path, {
+  required bool failing,
+}) async {
+  final pg = await p.connect();
+  final oldOrigin = await _unusedOrigin();
+  final scratch = p.environment['TEST_GATE_PATH']!;
+  final failFile = File('$scratch-si29e-key-fail');
+  final gatePath = '$scratch-si29e-tick';
+  final batch = path == _OldOriginPath.streamBatch;
+  final a = await p.startAccess(
+    overrides: {
+      'SERVERPOD_ALLOWED_ORIGINS': oldOrigin,
+      'CORRELIA_TEST_WEB_SERVER': 'off',
+      'CORRELIA_TEST_KEY_CHECK_TRACE': '1',
+      'CORRELIA_TEST_KEY_CHECK_FAIL': failFile.path,
+      if (batch) ...{
+        'CORRELIA_TEST_STREAM_TICK_GATE': gatePath,
+        'CORRELIA_TEST_STREAM_TRACE': '1',
+        // The last verdict before the gated tick is one interval old, so
+        // the reset command has 18 s before it lapses.
+        'CORRELIA_TEST_KEY_CHECK_INTERVAL_MS': '2000',
+      } else
+        // A's verdict holds on its frozen clock until a call reads the row.
+        'CORRELIA_TEST_KEY_CHECK_STEPS': 'frozen',
+    },
+  );
+  try {
+    expect((await _keyCheck(pg)).origin, oldOrigin);
+    if (batch) {
+      await _batchRefuses(p, a, pg, oldOrigin, gatePath, failFile, failing);
+    } else {
+      await _callsRefuse(p, a, pg, oldOrigin, path, failFile, failing);
+    }
+    expect(_refusedStages(a), [path.stage], reason: a.output);
+    expect(a.output, contains('Not ready: allowedOrigins $oldOrigin'));
+    for (final probe in ['/startupz', '/readyz']) {
+      expect(await _settledStatus(a, probe), 503, reason: probe);
+    }
+  } finally {
+    if (failFile.existsSync()) failFile.deleteSync();
+    final gate = File(gatePath);
+    if (gate.existsSync()) gate.deleteSync();
+  }
+}
+
+/// The list read, stream open and sign-out paths: B serves the new origin,
+/// T signs in through B, and T's cookie reaches A from the old origin.
+Future<void> _callsRefuse(
+  OperatorProcess p,
+  ChildServer a,
+  Connection pg,
+  String oldOrigin,
+  _OldOriginPath path,
+  File failFile,
+  bool failing,
+) async {
+  final b = await p.startAccess(
+    wait: false,
+    overrides: {'CORRELIA_TEST_KEY_CHECK_INTERVAL_MS': '1000'},
+  );
+  final newOrigin = originOf(b);
+  await b.waitForOutput(RegExp('Not ready: allowedOrigins'));
+  final reset = await runAccessCommand(p, [
+    'end-all-sessions',
+    '--accept-new-console-origin',
+  ], origin: newOrigin);
+  expect(reset.exitCode, 0, reason: '${reset.stderr}');
+  expect((await _keyCheck(pg)).origin, newOrigin);
+  if (failing) {
+    // A's next read fails; its last verdict, 10 s old by its clock, holds.
+    failFile.writeAsStringSync('fail');
+    stepKeyCheck(a);
+    await a.waitForOutput(RegExp(r'key check read 2 started \d+ failed'));
+  }
+  await b.waitForOutput(RegExp('Key check matches'));
+  await b.waitUntilReady();
+  final t = await _signIn(b, pg, newOrigin);
+  // The tab on the new origin has written its pending sign-out, and its
+  // request has not reached any server. A refuses at the origin compare,
+  // which its hook names, only while its verdict still matches.
+  final used = await lastUse(pg, t.sessionId);
+  final events = await countRows(pg, 'access_event');
+  final installation = await installationIdOf(pg);
+
+  switch (path) {
+    case _OldOriginPath.lookup:
+      final read = await accessRpc(
+        a,
+        'alertConsole',
+        'snapshot',
+        const {},
+        origin: oldOrigin,
+        cookie: t.pair,
+        handle: t.handle,
+      );
+      expect(read.status, 503, reason: a.output);
+      expect(read.body, isEmpty);
+    case _OldOriginPath.streamOpen:
+      final open = await openAccessStream(
+        a,
+        'alertConsole',
+        'wakeUps',
+        {'expectedSession': t.handle},
+        origin: oldOrigin,
+        cookie: t.pair,
+      );
+      try {
+        expect(open.response, OpenMethodStreamResponseType.success);
+        expect(
+          await streamEnd(open),
+          isA<AccessUnavailable>().having(
+            (e) => e.reason,
+            'reason',
+            AccessUnavailableReason.starting,
+          ),
+        );
+      } finally {
+        await open.close();
+      }
+    case _OldOriginPath.signOut:
+      final out = await accessRpc(
+        a,
+        'signIn',
+        'signOut',
+        {
+          'expectedSession': t.handle,
+          'expectedInstallation': installation,
+        },
+        origin: oldOrigin,
+        cookie: t.pair,
+      );
+      expect(out.status, 503, reason: a.output);
+      expect(out.body, isEmpty);
+      expect(out.setCookie, isNull);
+    case _OldOriginPath.streamBatch:
+      throw StateError('the batch path has its own run');
+  }
+  expect(await sessionStateOf(pg, t.sessionId), 'live');
+  expect(await lastUse(pg, t.sessionId), used);
+  expect(await countRows(pg, 'access_event'), events);
+
+  // T ends only by the sign-out the new origin's tab sends.
+  final out = await accessRpc(
+    b,
+    'signIn',
+    'signOut',
+    {
+      'expectedSession': t.handle,
+      'expectedInstallation': installation,
+    },
+    origin: newOrigin,
+    cookie: t.pair,
+  );
+  expect(out.status, 200, reason: b.output);
+  expect(await sessionStateOf(pg, t.sessionId), startsWith('ended'));
+}
+
+/// The stream-check batch path: S signs in through A before the reset and
+/// holds a stream that passes one batch; the reset then commits between the
+/// next tick's key read and its batch query.
+Future<void> _batchRefuses(
+  OperatorProcess p,
+  ChildServer a,
+  Connection pg,
+  String oldOrigin,
+  String gatePath,
+  File failFile,
+  bool failing,
+) async {
+  final s = await _signIn(a, pg, oldOrigin);
+  final open = await openAccessStream(
+    a,
+    'alertConsole',
+    'wakeUps',
+    {'expectedSession': s.handle},
+    origin: oldOrigin,
+    cookie: s.pair,
+  );
+  try {
+    expect(open.response, OpenMethodStreamResponseType.success);
+    final ended = streamEnd(open);
+    await a.waitForOutput(RegExp('stream check batch: allowed=1'));
+    final gate = File(gatePath).openSync(mode: FileMode.write);
+    try {
+      await gate.lock(FileLock.blockingExclusive);
+      // The next tick is an interval away; it reads the key and stops.
+      if (failing) failFile.writeAsStringSync('fail');
+      await a.waitForOutput(
+        RegExp('stream tick gate: waiting'),
+        onlyNew: true,
+        timeout: const Duration(seconds: 30),
+      );
+      if (failing) {
+        expect(
+          a.output,
+          matches(RegExp(r'key check read \d+ started \d+ failed')),
+        );
+      }
+      final reset = await runAccessCommand(p, [
+        'end-all-sessions',
+        '--accept-new-console-origin',
+      ], origin: await _unusedOrigin());
+      expect(reset.exitCode, 0, reason: '${reset.stderr}');
+      expect(await sessionStateOf(pg, s.sessionId), startsWith('ended'));
+      expect(_refusedStages(a), isEmpty);
+    } finally {
+      gate.closeSync();
+    }
+    expect(
+      await ended,
+      isA<AccessUnavailable>().having(
+        (e) => e.reason,
+        'reason',
+        AccessUnavailableReason.starting,
+      ),
+      reason: a.output,
+    );
+  } finally {
+    await open.close();
+  }
 }
 
 const _otherSecret = 'console-origin-e2e-other-secret-0123456789';

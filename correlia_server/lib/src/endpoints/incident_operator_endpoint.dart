@@ -176,7 +176,7 @@ class IncidentOperatorEndpoint extends Endpoint {
               ? runtime.incidentBudgetForTest
               : null,
         );
-        final tx = sql.transaction;
+        final tx = sql.tx;
         await writer.lockOperatorIncident(tx, id, probe: probe);
         switch (action) {
           case _Scalar.acknowledge:
@@ -279,7 +279,7 @@ class IncidentOperatorEndpoint extends Endpoint {
             : null,
       );
       final result = await writer.changeMembership(
-        sql.transaction,
+        sql.tx,
         action,
         actor: OperatorActor(actor),
         now: now,
@@ -321,9 +321,9 @@ class IncidentOperatorEndpoint extends Endpoint {
                 case 'expire':
                   expired = true;
                 case 'arm-idle':
-                  await session.db.unsafeSimpleExecute(
-                    "SET LOCAL idle_in_transaction_session_timeout='1ms'",
-                    transaction: sql.transaction,
+                  await sql.tx.query(
+                    "SELECT set_config("
+                    "'idle_in_transaction_session_timeout', '1ms', true)",
                   );
                   await awaitIngestTestGate('$gate-done', sql.finished);
               }

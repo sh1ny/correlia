@@ -4,6 +4,7 @@ library;
 
 import 'package:correlia_client/correlia_client.dart';
 import 'package:correlia_server/event.dart';
+import 'package:correlia_server/src/db/sql_tx.dart';
 import 'package:correlia_server/src/incident/incident_writer.dart';
 import 'package:correlia_server/src/state/write_pages.dart' show statePageSize;
 import 'package:serverpod/serverpod.dart' show QueryParameters;
@@ -301,7 +302,8 @@ void main() {
       include: (sql) => sql.contains('events_effective_source_time'),
     );
     addTearDown(measured.close);
-    await measured.db.transaction((tx) async {
+    await measured.db.transaction(($tx) async {
+      final tx = ServerpodSqlTx(measured, $tx, timeoutInSeconds: 5);
       final writer = IncidentWriter(measured, beforeQuery: () async {});
       await writer.changeMembership(
         tx,

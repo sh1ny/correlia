@@ -64,7 +64,7 @@ Future<void> publishOperatorIncidents(
       ));
     }
   }
-  final session = sql.session, tx = sql.transaction;
+  final session = sql.session, tx = sql.tx;
   await sql.beforeQuery();
   final limits = await lockOutputCapacity(session, tx, subscribed);
   for (final id in subscribed) {

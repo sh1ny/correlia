@@ -76,6 +76,10 @@ const _fixture = <String, _Rule>{
 
 /// Arguments each method decodes, chosen so an allowed call changes nothing
 /// the next caller depends on.
+/// The installation id of the running test's install, which a sign-out
+/// names; each test sets it once its database is up.
+var _installation = '0' * 32;
+
 Map<String, Object?> _arguments(String method) => switch (method) {
   'alertConsole.feed' || 'incidentConsole.feed' => {'cursor': '0', 'limit': 1},
   'deadLetter.list' || 'deadLetter.replayBatch' => {
@@ -114,7 +118,7 @@ Map<String, Object?> _arguments(String method) => switch (method) {
   'signIn.enterCode' => {'address': 'nobody@example.test', 'code': '000000'},
   'signIn.signOut' => {
     'expectedSession': unknownHandle,
-    'expectedInstallation': '0' * 32,
+    'expectedInstallation': _installation,
   },
   'firstAdmin.requestCode' => {
     'token': 'fa1.${'A' * 43}',
@@ -234,6 +238,9 @@ _Answer _classify(AccessReply reply) {
   if (reply.status == 200 && reply.body.contains('notSignedIn')) {
     return _Answer.notSignedIn;
   }
+  // A method can answer unavailable itself, as the sign-out does when its
+  // own session read fails.
+  if (reply.status == 503 && reply.body.isEmpty) return _Answer.unavailable;
   if (reply.stage == 'method') return _Answer.allowed;
   if (accessErrorCode(reply) == 'operator_access_denied') {
     return _Answer.operatorDenied;
@@ -327,6 +334,7 @@ void main() {
       final api = await p.startAccess();
       final worker = await p.startAccess(role: 'worker');
       final pg = await p.connect();
+      _installation = await installationIdOf(pg);
       final viewer = await seedPerson(pg, 'viewer');
       final operator = await seedPerson(pg, 'operator');
       final admin = await seedPerson(pg, 'admin');
@@ -462,6 +470,7 @@ void main() {
     () => withOperatorProcess((p) async {
       final api = await p.startAccess();
       final pg = await p.connect();
+      _installation = await installationIdOf(pg);
       final viewer = await seedPerson(pg, 'viewer');
       final other = await seedPerson(pg, 'viewer');
       final odd = await seedPerson(pg, 'viewer');
@@ -508,22 +517,34 @@ void main() {
         [a, a, a, u, u, u, a, a],
       );
 
+      // Further api processes of this install share its console origin
+      // and serve no web port of their own.
+      final sameInstall = {
+        'SERVERPOD_ALLOWED_ORIGINS': consoleOrigin(api),
+        'CORRELIA_TEST_WEB_SERVER': 'off',
+      };
       final failing = await p.startAccess(
-        overrides: const {'CORRELIA_TEST_ACCESS_LOOKUP': 'fail'},
+        overrides: {...sameInstall, 'CORRELIA_TEST_ACCESS_LOOKUP': 'fail'},
       );
       check(
         'lookup failing',
-        await _probe(failing, viewer),
+        await _probe(failing, viewer, origin: consoleOrigin(api)),
         [a, na, na, na, na, na, a, a],
       );
 
       final noFiles = await p.startAccess(
-        overrides: const {
+        overrides: {
+          ...sameInstall,
           'CORRELIA_INCIDENT_OPERATOR_CREDENTIALS_FILE': '',
           'CORRELIA_DEAD_LETTER_CREDENTIALS_FILE': '',
         },
       );
-      final machineless = await _probe(noFiles, viewer, bearerAll: alphaToken);
+      final machineless = await _probe(
+        noFiles,
+        viewer,
+        bearerAll: alphaToken,
+        origin: consoleOrigin(api),
+      );
       for (final rule in [_Rule.personOrIncident, _Rule.deadLetter]) {
         if (machineless[rule] != od) {
           mismatches.add(
@@ -534,7 +555,7 @@ void main() {
       }
       check(
         'no files, person',
-        await _probe(noFiles, viewer),
+        await _probe(noFiles, viewer, origin: consoleOrigin(api)),
         [a, a, a, a, f, f, od, a],
       );
 
@@ -619,6 +640,7 @@ void main() {
         overrides: const {'CORRELIA_TEST_UNLISTED_METHODS': '1'},
       );
       final pg = await p.connect();
+      _installation = await installationIdOf(pg);
       await pg.execute('CREATE TABLE access_probe_marker(name text)');
       final admin = await seedPerson(pg, 'admin');
       for (final (label, person, bearer) in [
@@ -664,6 +686,7 @@ void main() {
       final api = await p.startAccess(overrides: unlisted);
       final worker = await p.startAccess(role: 'worker', overrides: unlisted);
       final pg = await p.connect();
+      _installation = await installationIdOf(pg);
       await pg.execute('CREATE TABLE access_probe_marker(name text)');
       final admin = await seedPerson(pg, 'admin');
 
@@ -742,6 +765,7 @@ void main() {
     () => withOperatorProcess((p) async {
       final api = await p.startAccess();
       final pg = await p.connect();
+      _installation = await installationIdOf(pg);
       final callers = {
         'viewer': await seedPerson(pg, 'viewer'),
         'operator': await seedPerson(pg, 'operator'),
@@ -782,6 +806,7 @@ void main() {
     () => withOperatorProcess((p) async {
       final api = await p.startAccess();
       final pg = await p.connect();
+      _installation = await installationIdOf(pg);
       final viewer = await seedPerson(pg, 'viewer');
       for (final method in [
         'alertConsole.snapshot',
@@ -817,13 +842,19 @@ void main() {
     () => withOperatorProcess((p) async {
       final api = await p.startAccess();
       final pg = await p.connect();
+      _installation = await installationIdOf(pg);
       final operator = await seedPerson(pg, 'operator');
       final origin = consoleOrigin(api);
       final code = await accessRpc(api, 'signIn', 'requestCode', const {
         'address': 'nobody@example.test',
       }, origin: origin);
-      expect(code.status, 200);
+      // This run has no sign-in mail setting, so the usual answer is
+      // `mail_not_configured`, given by the method itself.
       expect(code.stage, 'method');
+      expect(
+        [code.status, accessErrorCode(code)],
+        [400, 'mail_not_configured'],
+      );
       final anonymous = await accessRpc(
         api,
         'people',

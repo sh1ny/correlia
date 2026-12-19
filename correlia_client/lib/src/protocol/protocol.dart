@@ -65,6 +65,7 @@ import 'queue/queue_replay_result.dart' as _ikvpqw3q;
 import 'queue/queue_status.dart' as _iylzdl71;
 import 'rule_simulation_result.dart' as _i2oitrdy;
 import 'rule_trace.dart' as _ingcfw9t;
+import 'session_ended.dart' as _iujb78g5;
 import 'session_summary.dart' as _iyev9wi0;
 import 'sign_out_outcome.dart' as _ive8nofi;
 import 'signed_in_person.dart' as _ikuwoq13;
@@ -124,6 +125,7 @@ export 'queue/queue_replay_result.dart';
 export 'queue/queue_status.dart';
 export 'rule_simulation_result.dart';
 export 'rule_trace.dart';
+export 'session_ended.dart';
 export 'session_summary.dart';
 export 'sign_out_outcome.dart';
 export 'signed_in_person.dart';
@@ -198,6 +200,7 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_iylzdl71.QueueStatus>,
           _isc.getType<_i2oitrdy.RuleSimulationResult>,
           _isc.getType<_ingcfw9t.RuleTrace>,
+          _isc.getType<_iujb78g5.SessionEnded>,
           _isc.getType<_iyev9wi0.SessionSummary>,
           _isc.getType<_ive8nofi.SignOutOutcome>,
           _isc.getType<_ikuwoq13.SignedInPerson>,
@@ -257,6 +260,7 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_iylzdl71.QueueStatus?>,
           _isc.getType<_i2oitrdy.RuleSimulationResult?>,
           _isc.getType<_ingcfw9t.RuleTrace?>,
+          _isc.getType<_iujb78g5.SessionEnded?>,
           _isc.getType<_iyev9wi0.SessionSummary?>,
           _isc.getType<_ive8nofi.SignOutOutcome?>,
           _isc.getType<_ikuwoq13.SignedInPerson?>,
@@ -350,6 +354,7 @@ class Protocol extends _isc.SerializationManager
           'QueueStatus',
           'RuleSimulationResult',
           'RuleTrace',
+          'SessionEnded',
           'SessionSummary',
           'SignOutOutcome',
           'SignedInPerson',
@@ -539,6 +544,9 @@ class Protocol extends _isc.SerializationManager
     }
     if (t == _ingcfw9t.RuleTrace) {
       return _ingcfw9t.RuleTrace.fromJson(data) as T;
+    }
+    if (t == _iujb78g5.SessionEnded) {
+      return _iujb78g5.SessionEnded.fromJson(data) as T;
     }
     if (t == _iyev9wi0.SessionSummary) {
       return _iyev9wi0.SessionSummary.fromJson(data) as T;
@@ -820,6 +828,9 @@ class Protocol extends _isc.SerializationManager
     if (t == _isc.getType<_ingcfw9t.RuleTrace?>()) {
       return (data != null ? _ingcfw9t.RuleTrace.fromJson(data) : null) as T;
     }
+    if (t == _isc.getType<_iujb78g5.SessionEnded?>()) {
+      return (data != null ? _iujb78g5.SessionEnded.fromJson(data) : null) as T;
+    }
     if (t == _isc.getType<_iyev9wi0.SessionSummary?>()) {
       return (data != null ? _iyev9wi0.SessionSummary.fromJson(data) : null)
           as T;
@@ -1096,6 +1107,7 @@ class Protocol extends _isc.SerializationManager
       _iylzdl71.QueueStatus => 'QueueStatus',
       _i2oitrdy.RuleSimulationResult => 'RuleSimulationResult',
       _ingcfw9t.RuleTrace => 'RuleTrace',
+      _iujb78g5.SessionEnded => 'SessionEnded',
       _iyev9wi0.SessionSummary => 'SessionSummary',
       _ive8nofi.SignOutOutcome => 'SignOutOutcome',
       _ikuwoq13.SignedInPerson => 'SignedInPerson',
@@ -1221,6 +1233,8 @@ class Protocol extends _isc.SerializationManager
         return 'RuleSimulationResult';
       case _ingcfw9t.RuleTrace():
         return 'RuleTrace';
+      case _iujb78g5.SessionEnded():
+        return 'SessionEnded';
       case _iyev9wi0.SessionSummary():
         return 'SessionSummary';
       case _ive8nofi.SignOutOutcome():
@@ -1400,6 +1414,9 @@ class Protocol extends _isc.SerializationManager
     }
     if (dataClassName == 'RuleTrace') {
       return deserialize<_ingcfw9t.RuleTrace>(data['data']);
+    }
+    if (dataClassName == 'SessionEnded') {
+      return deserialize<_iujb78g5.SessionEnded>(data['data']);
     }
     if (dataClassName == 'SessionSummary') {
       return deserialize<_iyev9wi0.SessionSummary>(data['data']);

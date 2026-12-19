@@ -2,10 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:correlia_server/src/access/access_pool.dart';
 import 'package:correlia_server/src/access/key_check.dart';
 import 'package:correlia_server/src/access/key_watch.dart';
+import 'package:correlia_server/src/access/pg_places.dart';
 import 'package:correlia_server/src/access/serverpod_sql.dart';
 import 'package:correlia_server/src/access/sign_in_codes.dart';
+import 'package:correlia_server/src/ingest/icinga2/stream/database.dart';
 import 'package:crypto/crypto.dart';
 import 'package:serverpod/serverpod.dart';
 import 'package:test/test.dart';
@@ -166,6 +169,35 @@ final class SignInBench {
   Transact transact() => serverpodTransact(
     () async => session.serverpod.createSession(enableLogging: false),
   );
+
+  /// [size] places Correlia owns (D28) on the test database, closed when
+  /// the test ends.
+  Future<PgPlaces> ownPlaces({int size = 2}) async {
+    final target = await StreamDatabaseEndpoint.resolve(session.serverpod);
+    final places = PgPlaces(
+      'bench',
+      size,
+      placeOpener(target.endpoint, target.sslMode),
+    );
+    addTearDown(places.close);
+    return places;
+  }
+
+  /// Transactions on [places], each ending [length] after it starts by
+  /// the process clock, as a call's would.
+  Transact transactOn(
+    PgPlaces places, {
+    Duration length = const Duration(seconds: 2),
+  }) {
+    final clock = Stopwatch()..start();
+    return <T>(Future<T> Function(SqlTx tx) body) =>
+        places.run(CallDeadline(() => clock.elapsed, length), body);
+  }
+
+  /// Transactions on two places of their own, as [transactOn] gives them.
+  Future<Transact> placesTransact({
+    Duration length = const Duration(seconds: 2),
+  }) async => transactOn(await ownPlaces(), length: length);
 
   /// A service of one process, with [queue] (null for no mail setting).
   SignInService service({

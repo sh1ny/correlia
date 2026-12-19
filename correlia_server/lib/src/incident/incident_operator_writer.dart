@@ -8,7 +8,7 @@ enum IncidentOperatorPhase { discovered, groupLocked, outputLocked }
 
 /// A lock-plan probe used only by the test runtime.
 typedef IncidentOperatorProbe =
-    Future<void> Function(IncidentOperatorPhase, Transaction);
+    Future<void> Function(IncidentOperatorPhase, SqlTx);
 
 /// One action, with every existing incident declared before acquiring locks.
 sealed class MembershipAction {
@@ -53,7 +53,7 @@ const _selectedMemberships = '''s.incident_id=@source AND s.active
 extension IncidentOperatorWriter on IncidentWriter {
   /// Locks one scalar action's group without taking any alert locks.
   Future<void> lockOperatorIncident(
-    Transaction tx,
+    SqlTx tx,
     int id, {
     IncidentOperatorProbe? probe,
   }) async {
@@ -65,7 +65,7 @@ extension IncidentOperatorWriter on IncidentWriter {
 
   /// Plans, locks and applies [action] in the caller's single transaction.
   Future<MembershipActionResult> changeMembership(
-    Transaction tx,
+    SqlTx tx,
     MembershipAction action, {
     required OperatorActor actor,
     required DateTime now,
@@ -110,11 +110,7 @@ extension IncidentOperatorWriter on IncidentWriter {
     await probe?.call(IncidentOperatorPhase.discovered, tx);
     if (evidence) {
       await beforeQuery();
-      await session.db.unsafeExecute(
-        'LOCK TABLE ONLY events IN ROW EXCLUSIVE MODE',
-        transaction: tx,
-        timeoutInSeconds: 5,
-      );
+      await tx.query('LOCK TABLE ONLY events IN ROW EXCLUSIVE MODE');
     }
     await lockGroups(tx, groups);
     await probe?.call(IncidentOperatorPhase.groupLocked, tx);
@@ -329,7 +325,7 @@ extension IncidentOperatorWriter on IncidentWriter {
   }
 
   Future<Iterable<GroupAddress>> _operatorMemberGroups(
-    Transaction tx,
+    SqlTx tx,
     Map<String, Object?> selection,
   ) async => (await _query(
     tx,
@@ -340,7 +336,7 @@ extension IncidentOperatorWriter on IncidentWriter {
   )).map(_addressOf);
 
   Future<bool> _insertOperatorLink(
-    Transaction tx,
+    SqlTx tx,
     int from,
     int to,
     String reason,
@@ -353,7 +349,7 @@ extension IncidentOperatorWriter on IncidentWriter {
   )).isNotEmpty;
 
   Future<MembershipActionResult> _operatorLink(
-    Transaction tx,
+    SqlTx tx,
     _Incident from,
     _Incident to,
     DateTime now,
@@ -399,7 +395,7 @@ extension IncidentOperatorWriter on IncidentWriter {
   }
 
   Future<_Incident> _splitOpening(
-    Transaction tx,
+    SqlTx tx,
     _Incident from,
     DateTime now,
     EventTimestamp instant,
@@ -422,7 +418,7 @@ extension IncidentOperatorWriter on IncidentWriter {
   );
 
   Future<void> _moveOperatorMembers(
-    Transaction tx,
+    SqlTx tx,
     List<_Row> page,
     _Incident from,
     _Incident to,
@@ -493,7 +489,7 @@ extension IncidentOperatorWriter on IncidentWriter {
   }
 
   Future<Map<int, String?>> _retainedHosts(
-    Transaction tx,
+    SqlTx tx,
     List<_Row> members,
     _Incident target,
   ) async {
@@ -524,7 +520,7 @@ extension IncidentOperatorWriter on IncidentWriter {
   }
 
   Future<void> _readRetainedHosts(
-    Transaction tx,
+    SqlTx tx,
     _Incident target,
     Map<int, _RetainedHostSearch> missing,
     Map<int, String?> hosts,

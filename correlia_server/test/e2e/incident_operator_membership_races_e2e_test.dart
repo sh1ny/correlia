@@ -4,9 +4,9 @@ library;
 
 import 'dart:async';
 
+import 'package:correlia_server/src/db/sql_tx.dart';
 import 'package:correlia_server/src/incident/incident_writer.dart';
 import 'package:correlia_server/src/pipeline/pipeline.dart';
-import 'package:serverpod/serverpod.dart' show Transaction;
 import 'package:test/test.dart';
 
 import '../support/incident_fixture.dart';
@@ -46,18 +46,11 @@ Future<Map<String, Object?>> _move(
     'alertId': '$a',
 };
 
-Future<void> _park(OperatorPipeline f, Transaction tx) =>
-    f.session.db.unsafeSimpleExecute(
-      'SET LOCAL idle_in_transaction_session_timeout=0',
-      transaction: tx,
-    );
+Future<void> _park(SqlTx tx) =>
+    tx.query('SET LOCAL idle_in_transaction_session_timeout=0');
 
-Future<int> _pid(OperatorPipeline f, Transaction tx) async =>
-    (await f.session.db.unsafeQuery(
-          'SELECT pg_backend_pid()',
-          transaction: tx,
-        )).single[0]
-        as int;
+Future<int> _pid(SqlTx tx) async =>
+    (await tx.query('SELECT pg_backend_pid()')).single[0] as int;
 
 Future<Set<(String, int)>> _active(OperatorPipeline f, int alert) async => {
   for (final row in await f.p.rows(
@@ -98,7 +91,7 @@ void main() {
           if (phase != IncidentOperatorPhase.discovered || ++attempts != 1) {
             return;
           }
-          await _park(f, tx);
+          await _park(tx);
           discovered.complete();
           await gate.future;
         };
@@ -143,8 +136,8 @@ void main() {
               holder.isCompleted) {
             return;
           }
-          await _park(f, tx);
-          holder.complete(await _pid(f, tx));
+          await _park(tx);
+          holder.complete(await _pid(tx));
           await gate.future;
         };
         final args = await _move(f, kind, source, target, a);
@@ -157,7 +150,9 @@ void main() {
           retryDelay: (_) => Duration.zero,
           groupLockHangGuardForTest: _hang,
           afterDiscoveryForTest: (tx) async {
-            if (!waiter.isCompleted) waiter.complete(await _pid(f, tx));
+            if (!waiter.isCompleted) {
+              waiter.complete(await _pid(ServerpodSqlTx(f.session, tx)));
+            }
           },
         );
         await f.instant(2);
@@ -260,8 +255,8 @@ void main() {
             holder.isCompleted) {
           return;
         }
-        await _park(f, tx);
-        holder.complete(await _pid(f, tx));
+        await _park(tx);
+        holder.complete(await _pid(tx));
         await gate.future;
       };
       final args = await f.request(source, 1);
@@ -276,7 +271,9 @@ void main() {
           retryDelay: (_) => Duration.zero,
           groupLockHangGuardForTest: _hang,
           afterDiscoveryForTest: (tx) async {
-            if (!waiting.isCompleted) waiting.complete(await _pid(f, tx));
+            if (!waiting.isCompleted) {
+              waiting.complete(await _pid(ServerpodSqlTx(f.session, tx)));
+            }
           },
         );
         await f.instant(2);
@@ -331,11 +328,11 @@ void main() {
     late final List<Object?> limits;
     f.runtime.incidentPhaseForTest = (phase, tx) async {
       if (phase != IncidentOperatorPhase.discovered) return;
-      final rows = await f.session.db.unsafeQuery('''
+      final rows = await tx.query('''
         SELECT (extract(epoch FROM current_setting('lock_timeout')::interval)*1000)::int,
                (extract(epoch FROM current_setting('statement_timeout')::interval)*1000)::int,
                (extract(epoch FROM current_setting('idle_in_transaction_session_timeout')::interval)*1000)::int
-      ''', transaction: tx);
+      ''');
       limits = rows.single.toList();
     };
     await f.action('acknowledge', await f.request(source, 1));
@@ -365,7 +362,7 @@ void main() {
                 )).single[0]
                 as int;
         expect(count, 1024);
-        locked.complete(await _pid(f, tx));
+        locked.complete(await _pid(ServerpodSqlTx(f.session, tx)));
         await gate.future;
       },
     );

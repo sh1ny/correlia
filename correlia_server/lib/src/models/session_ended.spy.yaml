@@ -1,0 +1,6 @@
+### The answer to `sessions.end`.
+class: SessionEnded
+fields:
+  ### Whether the ended session was the caller's current one; the reply
+  ### then clears the session cookie.
+  current: bool

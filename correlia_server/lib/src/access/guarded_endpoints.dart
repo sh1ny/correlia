@@ -14,7 +14,10 @@ import '../runtime/process_options.dart';
 import 'access_check.dart';
 import 'access_grant.dart';
 import 'access_pipeline.dart';
+import 'access_pools.dart';
 import 'access_rules.dart';
+import 'key_watch.dart';
+import 'serverpod_sql.dart';
 import 'session_lookup.dart';
 import 'session_secret.dart';
 import 'session_watch.dart';
@@ -50,6 +53,20 @@ AccessUnavailable answerUnavailable(Session session) {
     _marks[request]?.answer = AccessAnswer.unavailable;
   }
   return AccessUnavailable(reason: AccessUnavailableReason.busy);
+}
+
+/// Makes the RPC on [session] answer [answer] with no body, from inside its
+/// method: HTTP 401 for [AccessAnswer.unauthorized], 403 for
+/// [AccessAnswer.forbidden]. Returns the exception the method throws.
+AccessRefused answerRefused(Session session, AccessAnswer answer) {
+  if (session.request case final request?) {
+    _marks[request]?.answer = answer;
+  }
+  return AccessRefused(
+    reason: answer == AccessAnswer.forbidden
+        ? AccessRefusedReason.forbidden
+        : AccessRefusedReason.signedOut,
+  );
 }
 
 /// The access steps of one api, all or worker process.
@@ -95,24 +112,82 @@ final class AccessRuntime {
   /// Told when a lookup finds the recorded origin differs.
   void Function(String? recorded)? onOriginMismatch;
 
+  /// Correlia's own connections for access work and the console's
+  /// deadline-bound reads and actions (D28); null on a worker.
+  AccessPools? pools;
+
   String? _hook(String name) => testHooks ? environment[name] : null;
 
   /// Whether the unlisted probe methods are registered (test hook).
   bool get unlistedProbes => _hook('CORRELIA_TEST_UNLISTED_METHODS') == '1';
 
-  /// Connects the runtime to [pod] and mounts the access middleware.
-  void attach(Serverpod pod) {
+  /// Connects the runtime to [pod] and mounts the access middleware. An api
+  /// or all process watches its open streams on [keyWatch]'s clock; the
+  /// stream watch's ticks drive the key reads when [driveKeyReads] is set.
+  void attach(
+    Serverpod pod, {
+    KeyWatch? keyWatch,
+    bool driveKeyReads = false,
+  }) {
     _pod = pod;
     pod.server.addMiddleware(_middleware);
     if (pod.config.webServer != null) {
       pod.webServer.addMiddleware(_webMiddleware, '/');
     }
     if (role != ProcessRole.worker) {
+      final limit = streamLimitFor(
+        testHooks: testHooks,
+        environment: environment,
+      );
+      log('Stream limit $limit');
       watch = SessionWatch(
-        openSession: () => pod.createSession(enableLogging: false),
+        store: SqlStreamCheckStore(
+          pools?.transact(PlaceKind.streamCheck) ??
+              serverpodTransact(() => pod.createSession(enableLogging: false)),
+          origin: consoleOrigin,
+        ),
         rules: rule,
+        time: switch (keyWatch) {
+          final key? => ClockWatchTime(key.now),
+          null => ClockWatchTime.started(),
+        },
+        limit: limit,
+        interval: keyWatch?.interval ?? const Duration(seconds: 10),
+        keyCheck: driveKeyReads ? keyWatch?.tickRead : null,
+        keyValidUntil: switch (keyWatch) {
+          final key? => () => key.validUntil,
+          null => null,
+        },
+        onOriginMismatch: (recorded) {
+          traceOriginRefusal('stream_batch');
+          onOriginMismatch?.call(recorded);
+        },
+        afterKeyCheck: switch (_hook('CORRELIA_TEST_STREAM_TICK_GATE')) {
+          final path? => () => _tickGate(path),
+          null => null,
+        },
+        trace: _hook('CORRELIA_TEST_STREAM_TRACE') == '1' ? log : null,
       )..start(pod);
     }
+  }
+
+  /// Logs the stage at which a console-origin mismatch refused a call
+  /// (test hooks only).
+  void traceOriginRefusal(String stage) {
+    if (testHooks) log('access refused: origin_mismatch stage=$stage');
+  }
+
+  /// Holds a tick after its key read while a test holds the lock on
+  /// [path].
+  Future<void> _tickGate(String path) async {
+    log('stream tick gate: waiting');
+    final file = await File(path).open(mode: FileMode.append);
+    try {
+      await file.lock(FileLock.blockingExclusive);
+    } finally {
+      await file.close();
+    }
+    log('stream tick gate: passed');
   }
 
   /// Stops the stream checks.
@@ -236,6 +311,14 @@ final class AccessRuntime {
         ),
         AccessAnswer.notFound => Response(
           HttpStatus.notFound,
+          headers: answer.headers,
+        ),
+        AccessAnswer.unauthorized => Response(
+          HttpStatus.unauthorized,
+          headers: answer.headers,
+        ),
+        AccessAnswer.forbidden => Response(
+          HttpStatus.forbidden,
           headers: answer.headers,
         ),
         _ => answer,
@@ -382,9 +465,14 @@ final class AccessRuntime {
     final lookup = _hook('CORRELIA_TEST_ACCESS_LOOKUP') == 'fail'
         ? const _FailingLookup()
         : DatabaseSessionLookup(
-            session,
+            transact:
+                pools?.transact(PlaceKind.lookup) ?? sessionTransact(session),
+            log: log,
             origin: consoleOrigin,
-            onOriginMismatch: onOriginMismatch,
+            onOriginMismatch: (recorded) {
+              traceOriginRefusal(stream ? 'stream_open' : 'lookup');
+              onOriginMismatch?.call(recorded);
+            },
           );
     final outcome = await judgeCall(
       CallFacts(
@@ -404,6 +492,9 @@ final class AccessRuntime {
     final mark = request == null ? null : _marks[request];
     if (mark != null && lookup is DatabaseSessionLookup) {
       mark.lookup = lookup.read;
+    }
+    if (testHooks && lookup is DatabaseSessionLookup && lookup.read != 'none') {
+      AccessTestHooks.afterLookup();
     }
     switch (outcome) {
       case Proceed():
@@ -537,6 +628,14 @@ final class GuardedEndpoints extends EndpointDispatch {
     required Map<String, dynamic> parameters,
     required SerializationManager serializationManager,
   }) async {
+    final method = '$endpointPath.$methodName';
+    // The shape check runs before Serverpod decodes the arguments, so a
+    // missing argument gets `invalid_input` too, with no database work.
+    if (method == 'signIn.signOut' &&
+        _access.role != ProcessRole.worker &&
+        _access.ready()) {
+      _signOutShape(parameters);
+    }
     Session? session;
     final context = await super.getMethodCallContext(
       createSessionCallback: (connector) async =>
@@ -546,17 +645,32 @@ final class GuardedEndpoints extends EndpointDispatch {
       parameters: parameters,
       serializationManager: serializationManager,
     );
-    final method = '$endpointPath.$methodName';
-    if (method == 'signIn.signOut' &&
-        _access.role != ProcessRole.worker &&
-        _access.ready()) {
-      _signOutShape(context.arguments);
-    }
-    final outcome = await _access.judge(session!, method, stream: false);
+    // The call's one deadline starts with the access step (D28).
+    final deadline = CallDeadlines.start(
+      session!,
+      CallDeadlines.lengthFor(method),
+    );
+    final outcome = await CallDeadlines.run(
+      deadline,
+      () => _access.judge(session!, method, stream: false),
+    );
     switch (outcome) {
       case Proceed(:final caller, :final scope):
         AccessGrant.record(session!, caller, scope);
-        return context;
+        if (!_wholeCall(endpointPath)) return context;
+        final inner = context.method;
+        return MethodCallContext(
+          method: MethodConnector(
+            name: inner.name,
+            params: inner.params,
+            call: (session, arguments) => CallDeadlines.run(
+              deadline,
+              () => inner.call(session, arguments),
+            ),
+          ),
+          arguments: context.arguments,
+          endpoint: context.endpoint,
+        );
       case Refusal(:final answer):
         throw switch (answer) {
           AccessAnswer.unauthorized ||
@@ -602,30 +716,69 @@ final class GuardedEndpoints extends EndpointDispatch {
     );
     final method = '$endpointPath.$methodName';
     final expected = context.arguments['expectedSession'];
-    final outcome = await _access.judge(
-      session!,
-      method,
-      stream: true,
-      expectedSession: expected is String ? expected : null,
+    final watch = _access.watch;
+    // A new stream's first verdict is dated from its opening read (D15).
+    final openedAt = watch?.time.now();
+    final outcome = await CallDeadlines.run(
+      CallDeadlines.start(session!, CallDeadlines.lengthFor(method)),
+      () => _access.judge(
+        session!,
+        method,
+        stream: true,
+        expectedSession: expected is String ? expected : null,
+      ),
     );
     switch (outcome) {
       case Proceed(:final caller, :final scope):
         AccessGrant.record(session!, caller, scope);
+        if (caller is! PersonCaller || watch == null || openedAt == null) {
+          return context;
+        }
+        final place = watch.take(caller.sessionId);
+        if (place == null) {
+          _access.log(
+            'access refused: stream limit method=$method '
+            'open=${watch.openStreams} limit=${watch.limit}',
+          );
+          return _withStream(
+            context,
+            (_, _, _) => Stream<Object?>.error(
+              AccessUnavailable(reason: AccessUnavailableReason.busy),
+            ),
+          );
+        }
         return _withStream(context, (session, args, streams) {
-          final result = context.method.call(session, args, streams);
-          final watch = _access.watch;
-          if (caller is! PersonCaller || watch == null || result is! Stream) {
+          final Object? result;
+          try {
+            result = context.method.call(session, args, streams);
+          } on Object {
+            place.release();
+            rethrow;
+          }
+          if (result is! Stream<Object?>) {
+            place.release();
             return result;
           }
-          return _watched(result, watch, caller, method);
+          return watch.guard(
+            result,
+            place: place,
+            personId: caller.personId,
+            method: method,
+            openedAt: openedAt,
+          );
         });
-      case Refusal(answer: AccessAnswer.unavailable, :final stage):
-        final reason = stage == 'startup'
+      case Refusal(
+        answer: AccessAnswer.unavailable,
+        :final stage,
+        :final reason,
+      ):
+        // An origin mismatch gets a key mismatch's answer (D29).
+        final why = stage == 'startup' || reason == 'origin_mismatch'
             ? AccessUnavailableReason.starting
             : AccessUnavailableReason.busy;
         return _withStream(
           context,
-          (_, _, _) => Stream<Object?>.error(AccessUnavailable(reason: reason)),
+          (_, _, _) => Stream<Object?>.error(AccessUnavailable(reason: why)),
         );
       case Refusal(answer: AccessAnswer.notFound):
         throw EndpointNotFoundException('Endpoint not found');
@@ -657,43 +810,18 @@ final class GuardedEndpoints extends EndpointDispatch {
     fullEndpointPath: context.fullEndpointPath,
   );
 
-  static Stream<Object?> _watched(
-    Stream<Object?> source,
-    SessionWatch watch,
-    PersonCaller caller,
-    String method,
-  ) {
-    StreamSubscription<Object?>? subscription;
-    WatchedStream? entry;
-    late final StreamController<Object?> controller;
-    controller = StreamController<Object?>(
-      onListen: () {
-        entry = watch.register(
-          sessionId: caller.sessionId,
-          personId: caller.personId,
-          method: method,
-          end: (reason) {
-            if (controller.isClosed) return;
-            controller.addError(reason);
-            unawaited(controller.close());
-            unawaited(subscription?.cancel());
-          },
-        );
-        subscription = source.listen(
-          controller.add,
-          onError: controller.addError,
-          onDone: controller.close,
-        );
-      },
-      onPause: () => subscription?.pause(),
-      onResume: () => subscription?.resume(),
-      onCancel: () {
-        if (entry case final registered?) watch.unregister(registered);
-        return subscription?.cancel();
-      },
-    );
-    return controller.stream;
-  }
+  /// Whether the call's deadline covers [endpoint]'s method bodies as well
+  /// as their access step (D28): incident reads, operator actions and this
+  /// change's methods.
+  static bool _wholeCall(String endpoint) => const {
+    'incidentConsole',
+    'incidentOperator',
+    'signIn',
+    'firstAdmin',
+    'people',
+    'sessions',
+    'me',
+  }.contains(endpoint);
 
   /// The sign-out arguments' shape check, before any session is read.
   static void _signOutShape(Map<String, dynamic> arguments) {

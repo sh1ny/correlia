@@ -638,7 +638,11 @@ Future<void> _whileHeld(ChildServer child, {required int since}) async {
     clock.stop();
     expect(attempt.read.outcome, 'match');
     expect(attempt.setup, contains('rolled back: lock_not_available'));
-    expect(clock.elapsedMilliseconds, inInclusiveRange(1500, 6000));
+    expect(
+      clock.elapsedMilliseconds,
+      inInclusiveRange(1500, 6000),
+      reason: child.output,
+    );
     now = attempt.read.started;
   }
 }

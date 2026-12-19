@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 
 import 'package:correlia_server/event.dart' show EventSeverity;
+import 'package:correlia_server/src/db/sql_tx.dart';
 import 'package:correlia_server/src/incident/incident_writer.dart';
 import 'package:serverpod/serverpod.dart';
 import 'package:test/test.dart';
@@ -154,7 +155,8 @@ void main() {
         final late = await h.firing('x', t: 1, labels: {'grp': a});
         final other = builder.build();
         await expectLater(
-          other.db.transaction((tx) async {
+          other.db.transaction(($tx) async {
+            final tx = ServerpodSqlTx(other, $tx, timeoutInSeconds: 5);
             final w = IncidentWriter(other, beforeQuery: () async {});
             final groups = await w.groupsFor(tx, [GroupDiscovery.of(late)]);
             await h.fire('x', t: 0, labels: {'grp': b});
@@ -706,8 +708,9 @@ pg_try_advisory_xact_lock(1129271890,@high::int) AS high''',
         final counter = StatementCounter();
         final refusedStatements = <int?>[];
         Future<void> run(
-          Future<void> Function(IncidentWriter writer, Transaction tx) body,
-        ) => h.session.db.transaction((tx) async {
+          Future<void> Function(IncidentWriter writer, SqlTx tx) body,
+        ) => h.session.db.transaction(($tx) async {
+          final tx = ServerpodSqlTx(h.session, $tx, timeoutInSeconds: 5);
           final writer = IncidentWriter(h.session, beforeQuery: counter.hook);
           await writer.lockGroups(
             tx,
@@ -725,7 +728,7 @@ pg_try_advisory_xact_lock(1129271890,@high::int) AS high''',
         // Each refused call runs no statement.
         Future<void> refusedApply(
           IncidentWriter writer,
-          Transaction tx,
+          SqlTx tx,
           AlertChange change,
         ) => counter.during(() => writer.apply(tx, change, now: h.now));
 
@@ -875,7 +878,8 @@ created_at) VALUES (@a, @b, 'resolved', now())''',
         final locked = Completer<void>();
         final other = builder.build();
         final counter = StatementCounter();
-        final stale = other.db.transaction((tx) async {
+        final stale = other.db.transaction(($tx) async {
+          final tx = ServerpodSqlTx(other, $tx, timeoutInSeconds: 5);
           final writer = IncidentWriter(other, beforeQuery: counter.hook);
           await writer.lockGroups(
             tx,
@@ -934,7 +938,8 @@ created_at) VALUES (@a, @b, 'resolved', now())''',
           final locked = Completer<void>();
           final other = builder.build();
           final counter = StatementCounter();
-          final stale = other.db.transaction((tx) async {
+          final stale = other.db.transaction(($tx) async {
+            final tx = ServerpodSqlTx(other, $tx, timeoutInSeconds: 5);
             final writer = IncidentWriter(other, beforeQuery: counter.hook);
             await writer.lockGroups(
               tx,
@@ -1000,7 +1005,8 @@ created_at) VALUES (@a, @b, 'resolved', now())''',
         var locks = 0;
         var armed = false;
         final counter = StatementCounter();
-        await h.session.db.transaction((tx) async {
+        await h.session.db.transaction(($tx) async {
+          final tx = ServerpodSqlTx(h.session, $tx, timeoutInSeconds: 5);
           final writer = IncidentWriter(
             h.session,
             beforeQuery: () async {
@@ -1057,14 +1063,15 @@ created_at) VALUES (@a, @b, 'resolved', now())''',
                     'SELECT count(*) FROM $table',
                   )).single[0]
                   as int;
-          final result = await h.session.db.transaction((tx) async {
+          final result = await h.session.db.transaction(($tx) async {
+            final tx = ServerpodSqlTx(h.session, $tx, timeoutInSeconds: 5);
             final writer = IncidentWriter(h.session, beforeQuery: () async {});
             final groups = await writer.groupsFor(tx, [
               GroupDiscovery(tenant: event.tenant, candidates: candidates),
             ]);
             expect(groups, hasLength(1));
             await writer.lockGroups(tx, groups);
-            final x = await h.firing('x', t: 0, transaction: tx);
+            final x = await h.firing('x', t: 0, transaction: $tx);
             await writer.prepare(tx, [x]);
             final applied = await writer.apply(tx, x, now: h.now);
             for (final table in ['alerts', 'incidents', 'incident_alerts']) {
@@ -1087,12 +1094,20 @@ created_at) VALUES (@a, @b, 'resolved', now())''',
         final writer = IncidentWriter(h.session, beforeQuery: counter.hook);
         // Each refusal comes before its call's first statement, both while
         // the writer's transaction is open and after it commits.
-        final group = await h.session.db.transaction((a) async {
+        final group = await h.session.db.transaction(($a) async {
+          final a = ServerpodSqlTx(h.session, $a, timeoutInSeconds: 5);
           final group = await writer.groupOf(a, id);
           await writer.lockGroups(a, {group});
+          final other = builder.build();
           await expectLater(
-            builder.build().db.transaction(
-              (b) => counter.during(() => writer.apply(b, y, now: h.now)),
+            other.db.transaction(
+              (b) => counter.during(
+                () => writer.apply(
+                  ServerpodSqlTx(other, b, timeoutInSeconds: 5),
+                  y,
+                  now: h.now,
+                ),
+              ),
             ),
             _refused('wrong_transaction'),
           );
@@ -1100,7 +1115,7 @@ created_at) VALUES (@a, @b, 'resolved', now())''',
           return group;
         });
         expect(group.lockKey, before['lock_key']);
-        for (final write in <Future<Object?> Function(Transaction)>[
+        for (final write in <Future<Object?> Function(SqlTx)>[
           (b) => writer.prepare(b, [y]),
           (b) => writer.apply(b, y, now: h.now),
           (b) => writer.close(
@@ -1112,7 +1127,11 @@ created_at) VALUES (@a, @b, 'resolved', now())''',
           ),
         ]) {
           await expectLater(
-            h.session.db.transaction((b) => counter.during(() => write(b))),
+            h.session.db.transaction(
+              (b) => counter.during(
+                () => write(ServerpodSqlTx(h.session, b, timeoutInSeconds: 5)),
+              ),
+            ),
             _refused('wrong_transaction'),
           );
           expect(counter.last, 0);
@@ -1135,7 +1154,7 @@ created_at) VALUES (@a, @b, 'resolved', now())''',
           final z = await h.firing('z', t: 2);
           Future<OperatorOutcome> act(
             IncidentWriter writer,
-            Transaction tx,
+            SqlTx tx,
             int id,
           ) => writer.acknowledge(
             tx,
@@ -1146,8 +1165,9 @@ created_at) VALUES (@a, @b, 'resolved', now())''',
           );
           final counter = StatementCounter();
           Future<void> run(
-            Future<void> Function(IncidentWriter writer, Transaction tx) body,
-          ) => h.session.db.transaction((tx) async {
+            Future<void> Function(IncidentWriter writer, SqlTx tx) body,
+          ) => h.session.db.transaction(($tx) async {
+            final tx = ServerpodSqlTx(h.session, $tx, timeoutInSeconds: 5);
             final writer = IncidentWriter(h.session, beforeQuery: counter.hook);
             await writer.lockGroups(tx, {
               await writer.groupOf(tx, low),
@@ -1209,7 +1229,8 @@ created_at) VALUES (@a, @b, 'resolved', now())''',
         );
         final z = await h.firing('z', t: 2);
         final counter = StatementCounter();
-        final result = await h.session.db.transaction((tx) async {
+        final result = await h.session.db.transaction(($tx) async {
+          final tx = ServerpodSqlTx(h.session, $tx, timeoutInSeconds: 5);
           final writer = IncidentWriter(h.session, beforeQuery: counter.hook);
           await writer.lockGroups(
             tx,
@@ -1242,7 +1263,8 @@ created_at) VALUES (@a, @b, 'resolved', now())''',
         final y = await h.firing('y', t: 0, labels: {'grp': b});
         final counter = StatementCounter();
         await expectLater(
-          h.session.db.transaction((tx) async {
+          h.session.db.transaction(($tx) async {
+            final tx = ServerpodSqlTx(h.session, $tx, timeoutInSeconds: 5);
             final writer = IncidentWriter(h.session, beforeQuery: counter.hook);
             final groups = await writer.groupsFor(tx, [GroupDiscovery.of(y)]);
             await writer.lockGroups(tx, groups);
@@ -1253,7 +1275,8 @@ created_at) VALUES (@a, @b, 'resolved', now())''',
         // The active and latest reads precede candidate validation.
         expect(counter.last, 2);
         await expectLater(
-          h.session.db.transaction((tx) async {
+          h.session.db.transaction(($tx) async {
+            final tx = ServerpodSqlTx(h.session, $tx, timeoutInSeconds: 5);
             final writer = IncidentWriter(h.session, beforeQuery: counter.hook);
             await counter.during(() => writer.apply(tx, x, now: h.now));
           }),

@@ -129,3 +129,21 @@ const steppedKeyCheck = {
   'CORRELIA_TEST_KEY_CHECK_STEPS': '1',
   'CORRELIA_TEST_KEY_CHECK_TRACE': '1',
 };
+
+/// The installation id the key-check row records.
+Future<String> installationIdOf(Connection pg) async =>
+    (await pg.execute(
+          'SELECT "installationId" FROM access_key_check WHERE slot = 1',
+        )).single[0]!
+        as String;
+
+/// Whether [sessionId] has ended, and why.
+Future<String> sessionStateOf(Connection pg, int sessionId) async {
+  final row = (await pg.execute(
+    Sql.named(
+      'SELECT "endedAt", "endReason" FROM person_session WHERE id = @id',
+    ),
+    parameters: {'id': sessionId},
+  )).single;
+  return row[0] == null ? 'live' : 'ended:${row[1]}';
+}

@@ -4,6 +4,7 @@ import 'package:correlia_server/event.dart';
 import 'package:crypto/crypto.dart';
 import 'package:serverpod/serverpod.dart';
 
+import '../db/sql_tx.dart';
 import '../pipeline/storage_budget.dart';
 import 'queue_intents.dart';
 
@@ -110,7 +111,7 @@ final class OverflowNotices {
     final payload = CloudEvent(event: event).toJsonBytes();
     final caps = await lockOutputCapacity(
       session,
-      tx,
+      _intentSql(session, tx),
       destinations.map((d) => d.id),
       skipLocked: true,
     );
@@ -135,7 +136,12 @@ final class OverflowNotices {
         transaction: tx,
         timeoutInSeconds: 5,
       );
-      await lockOutputCommitments(session, tx, pin, fitting.map((d) => d.id));
+      await lockOutputCommitments(
+        session,
+        _intentSql(session, tx),
+        pin,
+        fitting.map((d) => d.id),
+      );
       final created =
           (await session.db.unsafeQuery(
                 'SELECT correlia_now()',
@@ -144,7 +150,7 @@ final class OverflowNotices {
               )).single[0]!
               as DateTime;
       final origin = CanonicalIntentOrigin(occurred, event.eventId, 'ready');
-      await insertQueueIntents(session, tx, pin, created, [
+      await insertQueueIntents(session, _intentSql(session, tx), pin, created, [
         for (final destination in fitting)
           (
             origin: origin,
@@ -173,3 +179,7 @@ final class OverflowNotices {
     return true;
   });
 }
+
+/// [tx] for the output-queue statements, each limited to 5 seconds.
+SqlTx _intentSql(Session session, Transaction tx) =>
+    ServerpodSqlTx(session, tx, timeoutInSeconds: 5);

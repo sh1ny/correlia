@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:correlia_server/src/access/access_check.dart';
 import 'package:correlia_server/src/access/access_command.dart';
 import 'package:correlia_server/src/access/access_pipeline.dart';
 import 'package:correlia_server/src/access/access_rules.dart';
@@ -9,12 +10,16 @@ import 'package:correlia_server/src/access/key_check.dart';
 import 'package:correlia_server/src/access/key_watch.dart';
 import 'package:correlia_server/src/access/serverpod_sql.dart';
 import 'package:correlia_server/src/access/session_lookup.dart';
+import 'package:correlia_server/src/access/session_watch.dart';
+import 'package:correlia_server/src/generated/protocol.dart';
+import 'package:correlia_server/src/runtime/process_options.dart';
 import 'package:crypto/crypto.dart';
 import 'package:serverpod/serverpod.dart';
 import 'package:test/test.dart';
 
 import '../integration/test_tools/serverpod_test_tools.dart';
 import '../support/ingest_schema.dart';
+import '../support/stream_watch_bench.dart';
 
 const _origin = 'http://localhost:8082';
 const _secretK = 'db-test-service-secret-K-0123456789abcdef';
@@ -36,6 +41,13 @@ Transact _transact(Session session) =>
         return TxRolledBack<T>(error);
       }
     };
+
+final class _NoMachines implements MachineCredentials {
+  const _NoMachines();
+
+  @override
+  MachineCaller? resolve(String bearer) => null;
+}
 
 /// A store whose reads fail while [failing] is set; setup still works.
 final class _FlakyStore implements KeyStore {
@@ -117,6 +129,32 @@ Future<String> _seedSession(Session session) async {
     }),
   );
   return 'cs1.${base64Url.encode(secret).replaceAll('=', '')}';
+}
+
+/// A viewer with [count] live sessions; returns the person and the
+/// session ids in order.
+Future<(int, List<int>)> _seedSessions(Session session, int count) async {
+  final person = await session.db.unsafeQuery('''
+    INSERT INTO person ("email","emailKey","emailSort","displayName","nameSort",
+      "role","state","invitedAt","codeChallenge","codeHourCount")
+    VALUES ('many@example.test','many@example.test','\\x'::bytea,NULL,
+      '\\x'::bytea,'viewer','active',now(),0,0)
+    RETURNING id
+  ''');
+  final personId = person.single[0]! as int;
+  final rows = await session.db.unsafeQuery(
+    '''
+    INSERT INTO person_session ("personId","tokenDigest","handle","browser",
+      "createdAt","lastUsedAt")
+    SELECT @person, sha256(convert_to('many-token-' || g, 'UTF8')),
+      sha256(convert_to('many-handle-' || g, 'UTF8')), 'Other on Other',
+      now(), now()
+    FROM generate_series(1, @count) g
+    RETURNING id
+    ''',
+    parameters: QueryParameters.named({'person': personId, 'count': count}),
+  );
+  return (personId, [for (final row in rows) row[0]! as int]..sort());
 }
 
 Future<List<String>> _columns(Session session, String table) async => [
@@ -376,6 +414,91 @@ void main() {
         expect(clock.elapsed, lessThan(const Duration(seconds: 2)));
       });
 
+      test('SI28i key checks while stream checks are busy', () async {
+        final session = builder.build();
+        await initializeIngestSchema(session);
+        await _seedAdmin(session);
+        final time = FakeWatchTime();
+        final key = KeyWatch(
+          keys: _keysK,
+          store: SqlKeyStore(_keysK, _transact(session)),
+          log: (_) {},
+          announce: (_) {},
+          clock: time.now,
+          periodic: false,
+        );
+        await key.start();
+        expect(key.ready, isTrue);
+        final (viewer, ids) = await _seedSessions(session, 2000);
+        final store = ScriptedCheckStore(
+          SqlStreamCheckStore(_transact(session), origin: _origin),
+          time,
+        )..readTakes = ((_) => full(const Duration(seconds: 2)));
+        Duration? committed;
+        final keyReads = <(Duration, bool)>[];
+        final w = SessionWatch(
+          store: store,
+          rules: tableRule,
+          time: time,
+          keyCheck: () async {
+            await key.tickRead();
+            keyReads.add((time.now(), key.ready));
+            if (committed == null) {
+              // A new key commits just after this tick's key read, while
+              // its two batches still hold the stream-check place.
+              await session.db.unsafeExecute(
+                'UPDATE access_key_check SET "checkHmac" = @hmac',
+                parameters: QueryParameters.named({'hmac': _keysL.hmac}),
+              );
+              committed = time.now();
+            }
+          },
+          keyValidUntil: () => key.validUntil,
+        );
+        final opens = [for (final id in ids) openStream(w, viewer, id)];
+        await w.tick();
+        expect(store.reads, hasLength(2));
+
+        time.advanceTo(secs(10));
+        await w.tick();
+        final (refusedAt, ready) = keyReads[1];
+        expect(ready, isFalse);
+        expect(refusedAt - committed!, lessThanOrEqualTo(secs(12)));
+        // The key read ran before either batch of the tick.
+        expect(refusedAt, lessThanOrEqualTo(store.reads[2].started));
+        final call = await judgeCall(
+          CallFacts(
+            method: 'alertConsole.snapshot',
+            role: ProcessRole.api,
+            ready: key.ready,
+            authorization: const NoAuthorization(),
+            cookieSecret: null,
+            sessionHeader: null,
+            localAllowed: false,
+          ),
+          lookup: DatabaseSessionLookup(
+            transact: sessionTransact(session),
+            log: (_) {},
+          ),
+          machines: const _NoMachines(),
+          check: const RuleAccessCheck(),
+        );
+        expect(
+          call,
+          isA<Refusal>().having(
+            (r) => r.answer,
+            'answer',
+            AccessAnswer.unavailable,
+          ),
+        );
+        expect(
+          opens.every(
+            (open) => open.unavailable(AccessUnavailableReason.starting),
+          ),
+          isTrue,
+        );
+      });
+
       test('the session lookup compares the recorded origin in the same '
           'statement', () async {
         final session = builder.build();
@@ -383,7 +506,8 @@ void main() {
         final cookie = await _seedSession(session);
         final seen = <String?>[];
         DatabaseSessionLookup lookup(String origin) => DatabaseSessionLookup(
-          session,
+          transact: sessionTransact(session),
+          log: (_) {},
           origin: origin,
           onOriginMismatch: seen.add,
         );

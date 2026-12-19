@@ -11,6 +11,12 @@ final class StreamDatabaseEndpoint {
   final pg.Endpoint _endpoint;
   final pg.SslMode _sslMode;
 
+  /// Where the database listens; access places open their own connections.
+  pg.Endpoint get endpoint => _endpoint;
+
+  /// The SSL mode the configuration asks for.
+  pg.SslMode get sslMode => _sslMode;
+
   /// Resolve the actual embedded socket, including an ephemeral test database.
   /// This lookup uses Serverpod once; opening a dedicated connection does not.
   static Future<StreamDatabaseEndpoint> resolve(Serverpod pod) async {

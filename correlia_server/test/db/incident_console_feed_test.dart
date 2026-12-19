@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 
 import 'package:correlia_server/event.dart';
+import 'package:correlia_server/src/db/sql_tx.dart';
 import 'package:correlia_server/src/console/incident_console_reader.dart';
 import 'package:correlia_server/src/console/incident_read_budget.dart';
 import 'package:correlia_server/src/feed/feed_cursor.dart';
@@ -46,7 +47,8 @@ void main() {
         Completer<void>? staged,
         Future<void>? release,
         DateTime? recordedAt,
-      }) => session.db.transaction((tx) async {
+      }) => session.db.transaction(($tx) async {
+        final tx = ServerpodSqlTx(session, $tx, timeoutInSeconds: 5);
         final value = await IncidentWriter(session, beforeQuery: () async {})
             .changeMembership(
               tx,

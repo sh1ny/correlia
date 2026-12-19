@@ -5,21 +5,36 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:serverpod/serverpod.dart';
 
+import 'package:postgres/postgres.dart' as pg;
+
+import '../access/access_pool.dart';
+import '../access/access_pools.dart';
+import '../access/key_watch.dart';
+import '../access/pg_places.dart';
+import '../access/sign_in_runtime.dart';
+import '../db/sql_tx.dart';
 import '../generated/protocol.dart';
 import 'incident_writer.dart';
 
 const _workLimit = Duration(seconds: 10);
 
 final class _Budget {
-  _Budget(this.hangGuardForTest, this.elapsedForTest);
+  _Budget(this.hangGuardForTest, this.elapsedForTest, [this.deadline]);
 
   final Duration? hangGuardForTest;
   Duration get limit => hangGuardForTest ?? _workLimit;
   int get querySeconds => hangGuardForTest?.inSeconds ?? 10;
 
   final Duration? Function()? elapsedForTest;
+
+  /// The call's deadline, from its access step (D28); without one the
+  /// budget starts with the repository's work.
+  final CallDeadline? deadline;
   final Stopwatch _watch = Stopwatch()..start();
-  Duration get remaining => limit - (elapsedForTest?.call() ?? _watch.elapsed);
+  Duration get remaining => switch ((deadline, elapsedForTest)) {
+    (final call?, null) => call.remaining,
+    _ => limit - (elapsedForTest?.call() ?? _watch.elapsed),
+  };
 
   Duration check() {
     final left = remaining;
@@ -32,11 +47,17 @@ final class _Budget {
 
 /// Database work owned by one bounded attempt of an operator request.
 final class OperatorTransaction {
-  OperatorTransaction._(this.session, this.transaction, this._budget);
+  OperatorTransaction._(this.session, this.tx, this._budget, this._onPlace);
 
   final Session session;
-  final Transaction transaction;
+
+  /// The transaction's statements.
+  final SqlTx tx;
   final _Budget _budget;
+
+  /// Whether [tx] runs on an operator place, whose batches install their
+  /// own limits (D28).
+  final bool _onPlace;
   final _finished = Completer<void>();
 
   /// Completes when the callback can no longer issue SQL.
@@ -52,6 +73,7 @@ final class OperatorTransaction {
   /// Refreshes the backend limits before each statement and checks cancellation.
   Future<void> beforeQuery() async {
     _check();
+    if (_onPlace) return;
     final remaining = _budget.remaining.inMilliseconds;
     if (remaining < 2) {
       throw IncidentOperatorException(code: 'operator_deadline');
@@ -61,30 +83,23 @@ final class OperatorTransaction {
     // Fail on PostgreSQL first, before a writer's five-second driver timeout.
     final statement = fixtureMillis ?? (remaining - idle).clamp(1, 4500);
     final lock = statement - 1 > 0 ? statement - 1 : 1;
-    await session.db.unsafeSimpleExecute(
-      "SET LOCAL statement_timeout='${statement}ms'; "
-      "SET LOCAL lock_timeout='${lock}ms'; "
-      "SET LOCAL idle_in_transaction_session_timeout='${idle}ms'",
-      transaction: transaction,
-      timeoutInSeconds: _budget.querySeconds,
+    await tx.query(
+      "SELECT set_config('statement_timeout', '${statement}ms', true), "
+      "set_config('lock_timeout', '${lock}ms', true), "
+      "set_config('idle_in_transaction_session_timeout', '${idle}ms', true)",
     );
     _check();
   }
 
   /// Runs one statement without extending the request's time budget.
-  Future<List<DatabaseResultRow>> query(
+  Future<List<SqlRow>> query(
     String sql, [
     Map<String, Object?> parameters = const {},
   ]) async {
     await beforeQuery();
-    final rows = await session.db.unsafeQuery(
-      sql,
-      parameters: QueryParameters.named(parameters),
-      transaction: transaction,
-      timeoutInSeconds: _budget.querySeconds,
-    );
+    final rows = await tx.query(sql, parameters);
     _check();
-    return rows;
+    return [for (final row in rows) row as SqlRow];
   }
 }
 
@@ -116,7 +131,11 @@ final class IncidentOperatorRepository {
     Future<IncidentActionResult> Function(OperatorTransaction sql, DateTime now)
     apply,
   ) async {
-    final budget = _Budget(limitForTest, elapsedForTest);
+    final budget = _Budget(
+      limitForTest,
+      elapsedForTest,
+      CallDeadlines.of(session),
+    );
     final digest = Uint8List.fromList(
       sha256.convert(utf8.encode(jsonEncode(normalized))).bytes,
     );
@@ -190,9 +209,15 @@ final class IncidentOperatorRepository {
           },
         );
       } on DatabaseQueryException catch (error) {
-        throw _databaseFailure(error);
+        throw _databaseFailure(error.code);
+      } on pg.ServerException catch (error) {
+        throw _databaseFailure(error.code);
       } on IncidentOperatorException {
         rethrow;
+      } on AccessBusy {
+        throw IncidentOperatorException(code: 'operator_busy');
+      } on DeadlineReached {
+        throw IncidentOperatorException(code: 'operator_deadline');
       } catch (_) {
         if (budget.remaining <= Duration.zero) {
           throw IncidentOperatorException(code: 'operator_deadline');
@@ -225,6 +250,10 @@ final class IncidentOperatorRepository {
     _Budget budget,
     Future<T> Function(OperatorTransaction) work,
   ) async {
+    final pools = SignInRuntime.poolsOf(session.serverpod);
+    if (pools != null && budget.elapsedForTest == null) {
+      return _onPlace(pools, budget, work);
+    }
     var entered = false;
     final notAdmitted = Completer<T>();
     // Only the pool wait may time out outside the transaction. A late callback
@@ -239,7 +268,12 @@ final class IncidentOperatorRepository {
     try {
       final driver = session.db.transaction((tx) async {
         entered = true;
-        final sql = OperatorTransaction._(session, tx, budget);
+        final sql = OperatorTransaction._(
+          session,
+          ServerpodSqlTx(session, tx, timeoutInSeconds: budget.querySeconds),
+          budget,
+          false,
+        );
         try {
           final remaining = budget.check();
           return await (() async {
@@ -262,6 +296,39 @@ final class IncidentOperatorRepository {
     }
   }
 
+  /// Runs [work] on an operator place of the console pool by the call's
+  /// deadline (D28): the place's connection is discarded if the work has
+  /// not settled by then, and a deadline after `COMMIT` was sent leaves the
+  /// outcome unknown.
+  Future<T> _onPlace<T>(
+    AccessPools pools,
+    _Budget budget,
+    Future<T> Function(OperatorTransaction) work,
+  ) async {
+    final deadline =
+        budget.deadline ?? CallDeadline(processNow, budget.remaining);
+    OperatorTransaction? sql;
+    final result = await pools.places(PlaceKind.operator).run(deadline, (
+      tx,
+    ) async {
+      sql = OperatorTransaction._(session, tx, budget, true);
+      try {
+        return await work(sql!);
+      } finally {
+        sql!._finished.complete();
+      }
+    });
+    switch (result) {
+      case TxCommitted(:final value):
+        return value;
+      case TxRolledBack(:final error):
+        throw error;
+      case TxUnknown():
+        // COMMIT was sent; the client retries the same request ID.
+        throw IncidentOperatorException(code: 'operations_unavailable');
+    }
+  }
+
   /// Returns a page of private notes and distinguishes an empty incident page
   /// from an unknown incident without a separate lookup.
   Future<IncidentOperatorNotesPage> listNotes(
@@ -269,23 +336,27 @@ final class IncidentOperatorRepository {
     int after,
     int limit,
   ) async {
-    try {
-      final rows = await session.db.unsafeQuery(
-        '''
+    const notesSql = '''
         SELECT n.note_version,n.actor_ref,n.created_at,n.body
         FROM incidents i LEFT JOIN LATERAL (
           SELECT note_version,actor_ref,created_at,body FROM incident_notes
           WHERE incident_id=i.id AND note_version>@after
           ORDER BY note_version LIMIT @take
         ) n ON true WHERE i.id=@id ORDER BY n.note_version
-      ''',
-        parameters: QueryParameters.named({
-          'id': id,
-          'after': after,
-          'take': limit + 1,
-        }),
-        timeoutInSeconds: 5,
-      );
+      ''';
+    final parameters = {'id': id, 'after': after, 'take': limit + 1};
+    try {
+      final List<List<Object?>> rows;
+      final pools = SignInRuntime.poolsOf(session.serverpod);
+      if (pools == null) {
+        rows = await session.db.unsafeQuery(
+          notesSql,
+          parameters: QueryParameters.named(parameters),
+          timeoutInSeconds: _notesLimit.inSeconds,
+        );
+      } else {
+        rows = await _notesOnPlace(pools, notesSql, parameters);
+      }
       if (rows.isEmpty) throw IncidentOperatorException(code: 'not_found');
       final notes = <IncidentOperatorNote>[
         for (final row in rows.take(limit))
@@ -303,18 +374,61 @@ final class IncidentOperatorRepository {
         nextVersion: rows.length > limit ? notes.last.version : null,
       );
     } on DatabaseQueryException catch (error) {
-      throw _databaseFailure(error);
+      throw _databaseFailure(error.code);
     } on IncidentOperatorException {
       rethrow;
     } catch (_) {
       throw IncidentOperatorException(code: 'operations_unavailable');
     }
   }
+
+  /// The notes query on an operator place (D28): its own five-second
+  /// limit, capped by what is left of the call's deadline.
+  Future<List<List<Object?>>> _notesOnPlace(
+    AccessPools pools,
+    String sql,
+    Map<String, Object?> parameters,
+  ) async {
+    final call = CallDeadlines.of(session);
+    final ceiling = switch (call?.remaining) {
+      final left? when left < _notesLimit => left,
+      _ => _notesLimit,
+    };
+    AccessTestHooks.trace?.call('notes ceiling=${ceiling.inMilliseconds}ms');
+    final stall = AccessTestHooks.notesStall;
+    final result = await pools.places(PlaceKind.operator).run(
+      CallDeadline(processNow, ceiling),
+      (tx) async {
+        if (stall != null) {
+          // Test hook: the notes query's server-side work grows.
+          await tx.query('SELECT pg_sleep(@s)', {
+            's': stall.inMilliseconds / 1000,
+          });
+        }
+        return tx.query(sql, parameters);
+      },
+    );
+    switch (result) {
+      case TxCommitted(:final value):
+        return value;
+      case TxRolledBack(error: pg.ServerException(:final code)):
+        throw _databaseFailure(code);
+      case TxRolledBack(:final error) when notAdmitted(error):
+        throw IncidentOperatorException(code: 'operator_busy');
+      case TxRolledBack():
+        throw IncidentOperatorException(code: 'operator_deadline');
+      case TxUnknown():
+        throw IncidentOperatorException(code: 'operations_unavailable');
+    }
+  }
 }
 
-IncidentOperatorException _databaseFailure(DatabaseQueryException error) =>
+/// The notes query's own limit (D28 keeps it, capped by the deadline).
+const _notesLimit = Duration(seconds: 5);
+
+IncidentOperatorException _databaseFailure(String? code) =>
     IncidentOperatorException(
-      code: switch (error.code) {
+      code: switch (code) {
         '55P03' || '40P01' || '40001' => 'operator_busy',
         '57014' || '25P03' => 'operator_deadline',
         _ => 'operations_unavailable',

@@ -120,7 +120,8 @@ void main() {
         expect(await bench.liveSessions(dee), 0);
 
         final lookup = DatabaseSessionLookup(
-          bench.session,
+          transact: bench.transact(),
+          log: bench.lines.add,
           origin: benchOrigin,
         );
         expect(await lookup.find(secret), isA<FoundSession>());

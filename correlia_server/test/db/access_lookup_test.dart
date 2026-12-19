@@ -2,12 +2,17 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:correlia_server/src/access/access.dart';
+import 'package:correlia_server/src/access/key_check.dart';
+import 'package:correlia_server/src/access/key_watch.dart';
+import 'package:correlia_server/src/access/serverpod_sql.dart';
+import 'package:correlia_server/src/access/sign_out.dart';
 import 'package:correlia_server/src/runtime/process_options.dart';
 import 'package:crypto/crypto.dart';
 import 'package:serverpod/serverpod.dart';
 import 'package:test/test.dart';
 
 import '../integration/test_tools/serverpod_test_tools.dart';
+import '../support/person_access.dart' show testServiceSecret;
 
 /// Wraps the database lookup and fails every call, counting them.
 final class _FailingLookup implements SessionLookup {
@@ -73,7 +78,12 @@ void main() {
       test('MA19 a failing lookup leaves other rules alone', () async {
         final session = sessionBuilder.build();
         final cookie = await _seedViewer(session);
-        final lookup = _FailingLookup(DatabaseSessionLookup(session));
+        final lookup = _FailingLookup(
+          DatabaseSessionLookup(
+            transact: sessionTransact(session),
+            log: (_) {},
+          ),
+        );
 
         Future<AccessOutcome> judge(
           String method, {
@@ -109,7 +119,7 @@ void main() {
         }
         expect(lookup.calls, 0, reason: 'no allowed call read the session');
 
-        for (final method in ['alertConsole.snapshot', 'signIn.signOut']) {
+        for (final method in ['alertConsole.snapshot']) {
           expect(
             await judge(method),
             isA<Refusal>().having(
@@ -120,7 +130,36 @@ void main() {
             reason: method,
           );
         }
-        expect(lookup.calls, 2);
+        expect(lookup.calls, 1);
+
+        // The sign-out reads its session in its own transaction, after the
+        // shape check; when that read fails it answers 503.
+        expect(
+          await judge('signIn.signOut'),
+          isA<Proceed>().having(
+            (p) => p.caller,
+            'caller',
+            isA<SignOutCaller>(),
+          ),
+        );
+        expect(lookup.calls, 1, reason: 'the sign-out rule reads no session');
+        final signOut = SignOutService(
+          transact: <T>(body) async =>
+              TxRolledBack<T>(StateError('test lookup failure')),
+          keys: AccessKeys.fromSecret(
+            testServiceSecret,
+            'http://localhost:8082',
+          ),
+          log: (_) {},
+        );
+        expect(
+          await signOut.signOut(
+            cookieSecret: cookie,
+            expectedSession: 'AAAAAAAAAAAAAAAAAAAAAA',
+            expectedInstallation: '0' * 32,
+          ),
+          isA<SignOutUnavailable>(),
+        );
       });
     },
   );

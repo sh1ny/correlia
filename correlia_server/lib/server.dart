@@ -8,19 +8,25 @@ import 'package:serverpod/src/server/serverpod.dart'
     show ServerpodInternalMethods;
 
 import 'package:serverpod/serverpod.dart' as sp show Serverpod;
-import 'package:serverpod_shared/serverpod_shared.dart' show CookieSameSite;
 
+import 'src/ingest/ingest_test_gates.dart';
 import 'src/access/access_command.dart';
+import 'src/access/access_sweep.dart';
+import 'src/access/access_pools.dart';
 import 'src/access/console_origin.dart';
 import 'src/access/key_check.dart';
 import 'src/access/key_watch.dart';
-import 'src/access/serverpod_sql.dart';
+import 'src/access/first_admin_setup.dart'
+    show GuardedSetup, SetupMemory, TokenWrite;
 import 'src/access/guarded_endpoints.dart';
 import 'src/access/loopback_bind.dart';
-import 'src/access/session_secret.dart';
+import 'src/access/session_cookie.dart';
+import 'src/access/session_manager.dart';
+import 'src/access/session_secret.dart' show derivedAccessKey;
 import 'src/access/sign_in_codes.dart';
 import 'src/access/sign_in_mail.dart';
 import 'src/access/sign_in_runtime.dart';
+import 'src/access/sign_out.dart';
 import 'src/generated/endpoints.dart';
 import 'src/generated/protocol.dart';
 import 'src/generated/serverpod.dart';
@@ -258,9 +264,43 @@ Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
 
   // Queued sign-in mail is dropped and counted on shutdown (D16).
   SmtpMailQueue? mailQueue;
+  // Access work and the console's deadline-bound work use Correlia's own
+  // connections (D28).
+  final pools = consoleOrigin == null
+      ? null
+      : AccessPools.forPod(
+          pod,
+          proxySocket: testHooks
+              ? environment['CORRELIA_TEST_PLACE_PROXY']
+              : null,
+          onEvent: testHooks && environment['CORRELIA_TEST_PLACE_TRACE'] == '1'
+              ? (what, pid) => log('place $what pid=$pid')
+              : null,
+          holdsForTest: testHooks
+              ? _placeHolds(environment['CORRELIA_TEST_PLACE_HOLD'], log)
+              : const {},
+        );
+  if (testHooks) _accessTestHooks(environment, log);
+  // The write queue's own counters, for tests that check what entered it.
+  final queueTrace =
+      testHooks &&
+          pools != null &&
+          environment['CORRELIA_TEST_PLACE_TRACE'] == '1'
+      ? Timer.periodic(const Duration(milliseconds: 500), (_) {
+          final queue = pools.places(PlaceKind.write).queue;
+          log(
+            'place queue write takes=${queue.takes} '
+            'waits=${queue.admittedWaits} busy=${queue.busyRefusals} '
+            'waiting=${queue.waiting}',
+          );
+        })
+      : null;
+  access.pools = pools;
+  if (pools != null) SignInRuntime.attachPools(pod, pools);
   if (consoleOrigin != null) {
     keyWatch = _keyWatch(
       pod,
+      pools!,
       AccessKeys.fromSecret(pod.config.serviceSecret!, consoleOrigin.origin),
       configPath: configPath,
       environment: testHooks ? environment : const {},
@@ -301,6 +341,33 @@ Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
       ),
       null => null,
     };
+    SignInRuntime.attachSessions(
+      pod,
+      SessionManager(
+        transact: pools.transact(PlaceKind.write),
+        log: log,
+      ),
+    );
+    SignInRuntime.attachSignOut(
+      pod,
+      SignOutService(
+        // The test hook that fails the session lookup fails the sign-out's
+        // own session read too.
+        transact:
+            testHooks && environment['CORRELIA_TEST_ACCESS_LOOKUP'] == 'fail'
+            ? _failingTransact
+            : pools.transact(PlaceKind.write),
+        keys: AccessKeys.fromSecret(
+          pod.config.serviceSecret!,
+          consoleOrigin.origin,
+        ),
+        log: log,
+        onMismatch: ({required origin, recorded}) {
+          if (origin) access.traceOriginRefusal('sign_out');
+          keyWatch!.observeMismatch(origin: origin, recorded: recorded);
+        },
+      ),
+    );
     SignInRuntime.attach(
       pod,
       SignInService(
@@ -309,9 +376,7 @@ Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
           consoleOrigin.origin,
         ),
         codeKey: derivedAccessKey(pod.config.serviceSecret!),
-        transact: serverpodTransact(
-          () => pod.createSession(enableLogging: false),
-        ),
+        transact: pools.transact(PlaceKind.write),
         mail: mailQueue,
         maxPerHour: mail?.maxPerHour ?? defaultMailPerHour,
         log: log,
@@ -320,7 +385,15 @@ Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
       ),
     );
   }
-  access.attach(pod);
+  access.attach(
+    pod,
+    keyWatch: keyWatch,
+    driveKeyReads:
+        !(testHooks &&
+            const {'1', 'frozen'}.contains(
+              environment['CORRELIA_TEST_KEY_CHECK_STEPS'],
+            )),
+  );
   // Serverpod names the checks only to an authenticated caller; Correlia
   // names the unmet ones itself (owner decision, build group 4).
   pod.server.addMiddleware(
@@ -374,6 +447,15 @@ Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
       ),
       if (subsystemGate != null) _TestStartGate(subsystemGate),
       if (keyWatch case final watch?) _KeyWatchSubsystem(watch, startup),
+      if (keyWatch != null)
+        _AccessSweepSubsystem(
+          AccessSweepSchedule(
+            AccessSweep(
+              transact: pools!.transact(PlaceKind.write),
+              log: log,
+            ),
+          ),
+        ),
       ConsoleSubsystem.forRunMode(options.runMode, environment, log: log),
       if (switches.stopProbe || switches.stopGate != null)
         _testStopHooks(switches, pod, log),
@@ -429,10 +511,12 @@ Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
     }
   }
   access.detach();
+  queueTrace?.cancel();
   mailQueue?.close();
   Object? shutdownError;
   try {
     await pod.shutdown(exitProcess: false);
+    await pools?.close();
   } catch (error) {
     shutdownError = error;
     stderr.writeln(
@@ -487,6 +571,7 @@ Future<void> _waitForTestGate(String path) async {
 /// tokens to a sink file.
 KeyWatch _keyWatch(
   sp.Serverpod pod,
+  AccessPools pools,
   AccessKeys keys, {
   required String configPath,
   required Map<String, String> environment,
@@ -501,25 +586,47 @@ KeyWatch _keyWatch(
     environment['CORRELIA_TEST_KEY_CHECK_INTERVAL_MS'] ?? '',
   );
   final sleep = int.tryParse(environment['CORRELIA_TEST_SETUP_SLEEP_MS'] ?? '');
-  // A test steps the clock one interval per SIGUSR1 and reads then.
-  final stepped = environment['CORRELIA_TEST_KEY_CHECK_STEPS'] == '1';
+  // A test steps the clock one interval per SIGUSR1 and reads then; a
+  // frozen clock moves only on those steps.
+  final steps = environment['CORRELIA_TEST_KEY_CHECK_STEPS'];
+  final stepped = steps == '1' || steps == 'frozen';
+  final frozen = steps == 'frozen';
+  // Key reads fail while this file exists.
+  final failReads = environment['CORRELIA_TEST_KEY_CHECK_FAIL'];
   var offset = Duration.zero;
   final elapsed = Stopwatch()..start();
   final sink = environment['CORRELIA_TEST_TOKEN_SINK'];
   final page = '${keys.origin}/first-admin';
   final watch = KeyWatch(
     keys: keys,
-    clock: stepped ? () => offset + elapsed.elapsed : null,
-    periodic: !stepped,
-    store: SqlKeyStore(
-      keys,
-      serverpodTransact(() => pod.createSession(enableLogging: false)),
-      afterSetupLocks: sleep == null
-          ? null
-          : (tx) async {
-              log('test setup holds its locks');
-              await tx.query('SELECT pg_sleep(@s)', {'s': sleep / 1000});
-            },
+    clock: switch ((stepped, frozen)) {
+      (true, true) => () => offset,
+      (true, false) => () => offset + elapsed.elapsed,
+      _ => null,
+    },
+    // The stream watch's ticks drive the reads unless a test steps them.
+    periodic: false,
+    store: _FailingKeyReads.around(
+      SqlKeyStore(
+        keys,
+        // Each periodic read gets 2 seconds (MA20g, D29); setup gets 5
+        // seconds, within which its locks share 2 seconds (D17, D18).
+        pools.transact(
+          PlaceKind.keyCheck,
+          otherwise: const Duration(seconds: 2),
+        ),
+        setupTransact: pools.transact(
+          PlaceKind.keyCheck,
+          otherwise: const Duration(seconds: 5),
+        ),
+        afterSetupLocks: sleep == null
+            ? null
+            : (tx) async {
+                log('test setup holds its locks');
+                await tx.query('SELECT pg_sleep(@s)', {'s': sleep / 1000});
+              },
+      ),
+      failReads,
     ),
     log: log,
     interval: interval == null
@@ -558,6 +665,30 @@ KeyWatch _keyWatch(
   return watch;
 }
 
+/// A key store whose reads fail while a test's file exists (test hook).
+final class _FailingKeyReads implements KeyStore {
+  const _FailingKeyReads(this._inner, this._path);
+
+  /// [inner], or [inner] with failing reads when [path] is set.
+  static KeyStore around(KeyStore inner, String? path) =>
+      path == null ? inner : _FailingKeyReads(inner, path);
+
+  final KeyStore _inner;
+  final String _path;
+
+  @override
+  Future<TxResult<KeyRead>> read(Duration limit) async =>
+      File(_path).existsSync()
+      ? TxRolledBack(StateError('test key read failure'))
+      : _inner.read(limit);
+
+  @override
+  Future<(TxResult<GuardedSetup>, TokenWrite?)> setup(
+    SetupMemory memory,
+    Duration Function() elapsed,
+  ) => _inner.setup(memory, elapsed);
+}
+
 /// Starts and stops the key watch with the role's subsystems; its start
 /// waits for the first read and any setup after it, each bounded by its
 /// limit, but not for a match, so a mismatch holds only access. A
@@ -583,6 +714,26 @@ final class _KeyWatchSubsystem extends Subsystem {
 
   @override
   Future<void> stop() => _watch.stop();
+}
+
+/// Sweeps sessions and codes every 15 minutes in an api or all process
+/// (D20).
+final class _AccessSweepSubsystem extends Subsystem {
+  const _AccessSweepSubsystem(this._schedule);
+
+  final AccessSweepSchedule _schedule;
+
+  @override
+  String get name => 'access-sweep';
+
+  @override
+  Set<ProcessRole> get roles => {ProcessRole.api, ProcessRole.all};
+
+  @override
+  Future<void> start() async => _schedule.start();
+
+  @override
+  Future<void> stop() => _schedule.stop();
 }
 
 final class _TestStartGate extends Subsystem {
@@ -639,11 +790,7 @@ ServerpodConfig _withSessionCookie(ServerpodConfig config) {
   final origins = config.allowedOrigins;
   if (secret == null || origins == null || origins.isEmpty) return config;
   return config.copyWith(
-    authCookie: WebAuthCookieConfig(
-      name: sessionCookieName(secret),
-      secure: false,
-      sameSite: CookieSameSite.strict,
-    ),
+    authCookie: sessionCookie(secret),
   );
 }
 
@@ -803,4 +950,66 @@ Object? _signInMailBlock(String configPath, Map<String, String> testHooks) {
 Never _exitWith(String message, int code) {
   stderr.writeln(message);
   exit(code);
+}
+
+/// A transaction that never reaches the database (test hook).
+Future<TxResult<T>> _failingTransact<T>(
+  Future<T> Function(SqlTx tx) body,
+) async => TxRolledBack<T>(StateError('test session read failure'));
+
+/// The place holds of `CORRELIA_TEST_PLACE_HOLD`: `kind:count:gate`
+/// entries joined by `;`. While the file `<gate>.arm` holds a generation
+/// `g`, the next `count` acquisitions of `kind` in that generation each
+/// write `<gate>.<g>.held.<n>` and wait until the file `<gate>.<g>` exists.
+Map<PlaceKind, Future<void>? Function()> _placeHolds(
+  String? spec,
+  void Function(String) log,
+) {
+  if (spec == null || spec.isEmpty) return const {};
+  final never = Completer<void>().future;
+  return {
+    for (final entry in spec.split(';'))
+      if (entry.split(':') case [final kind, final count, final gate])
+        PlaceKind.values.byName(kind): () {
+          final held = <String, int>{};
+          final limit = int.parse(count);
+          return () {
+            final arm = File('$gate.arm');
+            if (!arm.existsSync()) return null;
+            final generation = arm.readAsStringSync().trim();
+            final n = (held[generation] ?? 0) + 1;
+            if (n > limit) return null;
+            held[generation] = n;
+            log('place hold $kind $generation.$n');
+            return () async {
+              await File('$gate.$generation.held.$n').writeAsString('$n');
+              await awaitIngestTestGate('$gate.$generation', never);
+              log('place hold released $kind $generation.$n');
+            }();
+          };
+        }(),
+  };
+}
+
+/// Sets [AccessTestHooks] from the test environment.
+void _accessTestHooks(
+  Map<String, String> environment,
+  void Function(String) log,
+) {
+  Duration? millis(String name) => switch (environment[name]) {
+    final value? when value.isNotEmpty => Duration(
+      milliseconds: int.parse(value),
+    ),
+    _ => null,
+  };
+  AccessTestHooks.trace = log;
+  AccessTestHooks.notesStall = millis('CORRELIA_TEST_NOTES_STALL_MS');
+  AccessTestHooks.consoleReadStall = millis(
+    'CORRELIA_TEST_CONSOLE_READ_STALL_MS',
+  );
+  AccessTestHooks.lookupAdvances = [
+    for (final value
+        in (environment['CORRELIA_TEST_LOOKUP_ADVANCE_MS'] ?? '').split(','))
+      if (value.isNotEmpty) Duration(milliseconds: int.parse(value)),
+  ];
 }

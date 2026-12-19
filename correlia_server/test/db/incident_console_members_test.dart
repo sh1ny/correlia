@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 
 import 'package:correlia_server/event.dart';
+import 'package:correlia_server/src/db/sql_tx.dart';
 import 'package:correlia_server/src/console/incident_member_reader.dart';
 import 'package:correlia_server/src/console/incident_read_budget.dart';
 import 'package:correlia_server/src/generated/protocol.dart';
@@ -65,7 +66,8 @@ void main() {
       Future<OperatorIncident> ref(int id) async =>
           (id: id, version: (await h.incident(id))['version'] as int);
       Future<MembershipActionResult> action(MembershipAction action) =>
-          session.db.transaction((tx) async {
+          session.db.transaction(($tx) async {
+            final tx = ServerpodSqlTx(session, $tx, timeoutInSeconds: 5);
             return IncidentWriter(
               session,
               beforeQuery: () async {},

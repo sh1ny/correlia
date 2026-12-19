@@ -7,7 +7,10 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
+import '../db/sql_tx.dart';
 import 'session_secret.dart';
+
+export '../db/sql_tx.dart' show SqlTx, SqlRow, SqlRows;
 
 /// The key of the one transaction-scoped advisory lock that row creation,
 /// setup, both reset forms and the token command take first (D18).
@@ -49,15 +52,6 @@ String newInstallationId([Random? random]) {
     for (var i = 0; i < 16; i++)
       source.nextInt(256).toRadixString(16).padLeft(2, '0'),
   ].join();
-}
-
-/// Runs statements inside one database transaction.
-abstract interface class SqlTx {
-  /// Runs [sql] with named [parameters] (`@name`) and returns its rows.
-  Future<List<List<Object?>>> query(
-    String sql, [
-    Map<String, Object?> parameters,
-  ]);
 }
 
 /// What this process or command holds: its key-check HMAC and, for an api

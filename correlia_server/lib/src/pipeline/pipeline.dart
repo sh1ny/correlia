@@ -8,6 +8,7 @@ import 'package:crypto/crypto.dart';
 import 'package:serverpod/serverpod.dart';
 
 import '../correlation/correlation_document.dart';
+import '../db/sql_tx.dart';
 import '../correlation/correlation_evaluation.dart';
 import '../incident/incident_input.dart';
 import '../incident/incident_writer.dart';
@@ -551,7 +552,12 @@ final class PipelineRepository {
     final caps = await _probe(
       tx,
       deadline,
-      (probe) => lockOutputCapacity(session, tx, destinations, nowait: probe),
+      (probe) => lockOutputCapacity(
+        session,
+        _intentSql(session, tx),
+        destinations,
+        nowait: probe,
+      ),
       before: beforeCapacityLockForTest,
     );
     final demands = <String, ({int rows, int bytes})>{};
@@ -577,7 +583,7 @@ final class PipelineRepository {
       deadline,
       (probe) => lockOutputCommitments(
         session,
-        tx,
+        _intentSql(session, tx),
         raw.pin,
         destinations,
         nowait: probe,
@@ -614,7 +620,13 @@ final class PipelineRepository {
     if (kept != 0) {
       await beforeIntentWriteForTest?.call(tx);
       if (refresh() case final setting?) await setting;
-      await insertQueueIntents(session, tx, raw.pin, created, intents);
+      await insertQueueIntents(
+        session,
+        _intentSql(session, tx),
+        raw.pin,
+        created,
+        intents,
+      );
     }
     for (final id in demands.keys) {
       final cap = caps[id]!;
@@ -623,7 +635,7 @@ final class PipelineRepository {
         if (refresh() case final setting?) await setting;
         await recordOutputOverflow(
           session,
-          tx,
+          _intentSql(session, tx),
           id,
           created,
           reason: discarded == null ? 'saturated' : 'discard_new',
@@ -1236,6 +1248,16 @@ ON CONFLICT (observed_at,event_id,disposition) DO NOTHING RETURNING event_id''',
           }
           deadline.regexHits = selection.regex?.hits ?? 0;
           deadline.regexMisses = selection.regex?.misses ?? 0;
+          // The writer's statements share this transaction.
+          final sql = ServerpodSqlTx(
+            session,
+            tx,
+            timeoutInSeconds:
+                (session.serverpod.runMode == 'test'
+                    ? groupLockHangGuardForTest?.inSeconds
+                    : null) ??
+                5,
+          );
           final writer = IncidentWriter(
             session,
             beforeQuery: () => _limits(tx, deadline),
@@ -1248,7 +1270,7 @@ ON CONFLICT (observed_at,event_id,disposition) DO NOTHING RETURNING event_id''',
           );
           if (!overBound && selection.failure == null) {
             final groups = await writer.groupsFor(
-              tx,
+              sql,
               selection.discovery(forecast),
             );
             if (session.serverpod.runMode == 'test') {
@@ -1256,7 +1278,7 @@ ON CONFLICT (observed_at,event_id,disposition) DO NOTHING RETURNING event_id''',
             }
             try {
               await writer.lockGroups(
-                tx,
+                sql,
                 groups,
                 beforeWide: () async {
                   await _limits(tx, deadline);
@@ -1306,7 +1328,7 @@ ON CONFLICT (observed_at,event_id,disposition) DO NOTHING RETURNING event_id''',
             }
           }
           final changes = selection.changes(locked, raw.id);
-          if (changes.isNotEmpty) await writer.prepare(tx, changes);
+          if (changes.isNotEmpty) await writer.prepare(sql, changes);
           await service.write(tx, locked, raw.id, now);
           if (releaseKeys.isNotEmpty) {
             await _limits(tx, deadline);
@@ -1330,7 +1352,7 @@ ON CONFLICT (observed_at,event_id,disposition) DO NOTHING RETURNING event_id''',
                         (fanoutLimitForTest ?? pipelineFanoutLimit) - aggregate,
                   );
             for (final r in await writer.applyBatch(
-              tx,
+              sql,
               changes,
               now: now,
               onEffect: emit,
@@ -1922,3 +1944,7 @@ final class PipelineSubsystem extends Subsystem {
     _regex.close();
   }
 }
+
+/// [tx] for the output-queue statements, each limited to 5 seconds.
+SqlTx _intentSql(Session session, Transaction tx) =>
+    ServerpodSqlTx(session, tx, timeoutInSeconds: 5);

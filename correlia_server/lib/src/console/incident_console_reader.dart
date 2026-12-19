@@ -1,9 +1,8 @@
 import 'dart:convert';
 
-import 'package:serverpod/serverpod.dart';
-
 import '../correlation/correlation_document.dart';
 import '../feed/feed_cursor.dart';
+import '../access/access_pool.dart';
 import '../generated/protocol.dart';
 import 'incident_read_budget.dart';
 
@@ -63,7 +62,7 @@ final class IncidentConsoleReader {
         'limit': limit + 1,
       },
     );
-    final entries = <DatabaseResultRow>[];
+    final entries = <SqlRow>[];
     final changed = <int>{};
     var next = position;
     for (final row in rows.take(limit)) {
@@ -184,7 +183,7 @@ final class IncidentConsoleReader {
     }
     final selected = {...ordered, ...changed};
     final rows = selected.isEmpty
-        ? const <DatabaseResultRow>[]
+        ? const <SqlRow>[]
         : await _sql.query(
             '''
       SELECT i.id,i.version,i.status,i.rule_id,i.snapshot_id,i.group_namespace,i.display_parts::text,

@@ -52,14 +52,14 @@ final class MachineCaller extends Caller {
   final MachineScope scope;
 }
 
-/// A sign-out caller: the cookie's session when one was found, which the
-/// method then matches against the handle it names.
+/// A sign-out caller: the cookie's secret, which the sign-out reads in its
+/// own transaction once its arguments have passed their shape check.
 final class SignOutCaller extends Caller {
-  /// A sign-out with the cookie's [session], or none.
-  const SignOutCaller(this.session);
+  /// A sign-out carrying [cookieSecret], or none.
+  const SignOutCaller(this.cookieSecret);
 
-  /// The cookie's live session, or null when there is none to end.
-  final ({int personId, int sessionId, String handle})? session;
+  /// The cookie's session secret as sent, or null for no cookie.
+  final String? cookieSecret;
 }
 
 /// A local tool caller that passed the local rule.

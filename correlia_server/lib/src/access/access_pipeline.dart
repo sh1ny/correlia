@@ -274,27 +274,12 @@ Future<AccessOutcome> judgeCall(
           const Proceed(AnonymousCaller(), ResourceScope.all);
     case SignOutRule():
       if (roleAndStartup() case final refusal?) return refusal;
-      final secret = facts.cookieSecret;
-      if (header is! NoAuthorization || secret == null) {
-        return const Proceed(SignOutCaller(null), ResourceScope.all);
-      }
-      return switch (await _find(lookup, secret)) {
-        LookupFailed(:final reason) => Refusal(
-          AccessAnswer.unavailable,
-          'credential',
-          reason,
-        ),
-        NoSession() => const Proceed(SignOutCaller(null), ResourceScope.all),
-        FoundSession(:final personId, :final sessionId, :final handle) =>
-          Proceed(
-            SignOutCaller((
-              personId: personId,
-              sessionId: sessionId,
-              handle: handle,
-            )),
-            ResourceScope.all,
-          ),
-      };
+      // The sign-out reads its cookie's session only after the wrapper has
+      // checked its arguments, inside its own transaction (D21).
+      return Proceed(
+        SignOutCaller(header is NoAuthorization ? facts.cookieSecret : null),
+        ResourceScope.all,
+      );
     case PersonRule() || PersonOrMachineRule():
       if (roleAndStartup() case final refusal?) return refusal;
       if (header is! NoAuthorization) {

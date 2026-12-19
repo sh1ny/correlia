@@ -72,8 +72,11 @@ These instructions are shared by every harness (Claude Code, Codex, OMP). Keep t
     run and the next run reuses it. Leave it running; Serverpod repairs it.
   - `test-kill/`: the SIGKILL recovery test's own root.
   - `test-e2e/<test-id>/`: one stable root per e2e test.
+  - `test-statement-log/`: the cluster of the MA20f delayed-batch test, whose child server keeps the
+    cluster's statement log for the whole test.
 
-  Teardown deletes the `test-kill/` and `test-e2e/` roots once their server has exited.
+  Teardown deletes the `test-kill/`, `test-e2e/` and `test-statement-log/` roots once their server has
+  exited.
 - e2e children are the real entry point (`bin/main.dart --mode test`), stopped by closing their stdin. On
   SIGTERM, a server whose Postgres is the Serverpod-managed embedded one exits 143: the embedded supervisor
   exits first. Only a server without a data path exits 0 on SIGTERM, as the shutdown e2e test shows.

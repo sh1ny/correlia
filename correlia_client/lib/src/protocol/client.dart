@@ -44,6 +44,7 @@ import 'package:correlia_client/src/protocol/queue/queue_status.dart'
     as _ihsacgcw;
 import 'package:correlia_client/src/protocol/rule_simulation_result.dart'
     as _icgerf50;
+import 'package:correlia_client/src/protocol/session_ended.dart' as _ipl80eag;
 import 'package:correlia_client/src/protocol/session_summary.dart' as _iia8tv24;
 import 'package:correlia_client/src/protocol/sign_out_outcome.dart'
     as _i2gxxhvz;
@@ -516,7 +517,8 @@ class EndpointPeople extends _isc.EndpointRef {
     {'personId': personId},
   );
 
-  /// Ends every session of person [personId].
+  /// Ends every session of person [personId] and voids their pending
+  /// code; refused with `own_account` for the caller's own id.
   _ida.Future<void> endSessions(int personId) =>
       caller.callServerEndpoint<void>(
         'people',
@@ -584,12 +586,15 @@ class EndpointSessions extends _isc.EndpointRef {
         {},
       );
 
-  /// Ends the caller's session named [handle].
-  _ida.Future<void> end(String handle) => caller.callServerEndpoint<void>(
-    'sessions',
-    'end',
-    {'handle': handle},
-  );
+  /// Ends the caller's session named [handle]; when that is the caller's
+  /// current session, it ends as a sign-out does and the reply clears the
+  /// cookie.
+  _ida.Future<_ipl80eag.SessionEnded> end(String handle) =>
+      caller.callServerEndpoint<_ipl80eag.SessionEnded>(
+        'sessions',
+        'end',
+        {'handle': handle},
+      );
 
   /// Ends every other session of the caller.
   _ida.Future<void> endAllOthers() => caller.callServerEndpoint<void>(

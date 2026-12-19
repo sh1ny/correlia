@@ -2,12 +2,18 @@ import 'package:serverpod/serverpod.dart';
 
 import '../access/access_check.dart';
 import '../access/access_grant.dart';
+import '../access/guarded_endpoints.dart';
+import '../access/session_answers.dart';
 import '../access/session_secret.dart';
-import '../access/session_watch.dart';
+import '../access/sign_in_runtime.dart';
 import '../generated/protocol.dart';
 
 /// The signed-in person's own sessions.
 class SessionsEndpoint extends Endpoint {
+  // No stored session log for account calls (D27).
+  @override
+  bool get logSessions => false;
+
   PersonCaller _caller(Session session) => switch (AccessGrant.of(session)) {
     AccessGrant(caller: final PersonCaller caller) => caller,
     _ => throw AccessRefused(reason: AccessRefusedReason.signedOut),
@@ -16,14 +22,15 @@ class SessionsEndpoint extends Endpoint {
   /// The caller's live sessions, newest first.
   Future<List<SessionSummary>> listMine(Session session) async {
     final caller = _caller(session);
-    final rows = await session.db.unsafeQuery(
+    final rows = await accountRead(
+      session,
       '''
       SELECT id, handle, browser, "createdAt", "lastUsedAt"
       FROM person_session
       WHERE "personId" = @person AND "endedAt" IS NULL
       ORDER BY "createdAt" DESC, id DESC
       ''',
-      parameters: QueryParameters.named({'person': caller.personId}),
+      {'person': caller.personId},
     );
     return [
       for (final row in rows)
@@ -37,39 +44,40 @@ class SessionsEndpoint extends Endpoint {
     ];
   }
 
-  /// Ends the caller's session named [handle].
-  Future<void> end(Session session, String handle) async {
+  /// Ends the caller's session named [handle]; when that is the caller's
+  /// current session, it ends as a sign-out does and the reply clears the
+  /// cookie.
+  Future<SessionEnded> end(Session session, String handle) async {
     final caller = _caller(session);
     final bytes = parseSessionHandle(handle);
     if (bytes == null) throw AccessInputException(code: 'invalid_input');
-    await session.db.unsafeExecute(
-      '''
-      UPDATE person_session
-      SET "endedAt" = correlia_now(), "endReason" = 'ended'
-      WHERE "personId" = @person AND handle = @handle AND "endedAt" IS NULL
-      ''',
-      parameters: QueryParameters.named({
-        'person': caller.personId,
-        'handle': bytes,
-      }),
+    final manager = SignInRuntime.sessionsOf(session.serverpod);
+    if (manager == null) throw answerUnavailable(session);
+    final result = await manager.endOne(
+      personId: caller.personId,
+      callerSessionId: caller.sessionId,
+      handle: bytes,
     );
-    SessionWatch.of(session.serverpod)?.recheck();
+    final ended = settleSessionChange(session, result);
+    if (ended.current) {
+      if (session.serverpod.config.authCookie case final cookie?) {
+        session.setResponseCookie(cookie.buildClearCookieHeader());
+      }
+    }
+    return SessionEnded(current: ended.current);
   }
 
   /// Ends every other session of the caller.
   Future<void> endAllOthers(Session session) async {
     final caller = _caller(session);
-    await session.db.unsafeExecute(
-      '''
-      UPDATE person_session
-      SET "endedAt" = correlia_now(), "endReason" = 'ended'
-      WHERE "personId" = @person AND id <> @current AND "endedAt" IS NULL
-      ''',
-      parameters: QueryParameters.named({
-        'person': caller.personId,
-        'current': caller.sessionId,
-      }),
+    final manager = SignInRuntime.sessionsOf(session.serverpod);
+    if (manager == null) throw answerUnavailable(session);
+    settleSessionChange(
+      session,
+      await manager.endAllOthers(
+        personId: caller.personId,
+        callerSessionId: caller.sessionId,
+      ),
     );
-    SessionWatch.of(session.serverpod)?.recheck();
   }
 }

@@ -89,6 +89,7 @@ import 'queue/queue_status.dart' as _iylzdl71;
 import 'rule_simulation_result.dart' as _i2oitrdy;
 import 'rule_trace.dart' as _ingcfw9t;
 import 'secret_record.dart' as _ibz1p89x;
+import 'session_ended.dart' as _iujb78g5;
 import 'session_summary.dart' as _iyev9wi0;
 import 'sign_in_code.dart' as _iy6eg0ya;
 import 'sign_out_outcome.dart' as _ive8nofi;
@@ -172,6 +173,7 @@ export 'queue/queue_status.dart';
 export 'rule_simulation_result.dart';
 export 'rule_trace.dart';
 export 'secret_record.dart';
+export 'session_ended.dart';
 export 'session_summary.dart';
 export 'sign_in_code.dart';
 export 'sign_out_outcome.dart';
@@ -269,6 +271,7 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_i2oitrdy.RuleSimulationResult>,
           _is.getType<_ingcfw9t.RuleTrace>,
           _is.getType<_ibz1p89x.SecretRecord>,
+          _is.getType<_iujb78g5.SessionEnded>,
           _is.getType<_iyev9wi0.SessionSummary>,
           _is.getType<_iy6eg0ya.SignInCode>,
           _is.getType<_ive8nofi.SignOutOutcome>,
@@ -352,6 +355,7 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_i2oitrdy.RuleSimulationResult?>,
           _is.getType<_ingcfw9t.RuleTrace?>,
           _is.getType<_ibz1p89x.SecretRecord?>,
+          _is.getType<_iujb78g5.SessionEnded?>,
           _is.getType<_iyev9wi0.SessionSummary?>,
           _is.getType<_iy6eg0ya.SignInCode?>,
           _is.getType<_ive8nofi.SignOutOutcome?>,
@@ -469,6 +473,7 @@ class Protocol extends _is.DatabaseSerializationManager
           'RuleSimulationResult',
           'RuleTrace',
           'SecretRecord',
+          'SessionEnded',
           'SessionSummary',
           'SignInCode',
           'SignOutOutcome',
@@ -2764,6 +2769,9 @@ class Protocol extends _is.DatabaseSerializationManager
     if (t == _ibz1p89x.SecretRecord) {
       return _ibz1p89x.SecretRecord.fromJson(data) as T;
     }
+    if (t == _iujb78g5.SessionEnded) {
+      return _iujb78g5.SessionEnded.fromJson(data) as T;
+    }
     if (t == _iyev9wi0.SessionSummary) {
       return _iyev9wi0.SessionSummary.fromJson(data) as T;
     }
@@ -3150,6 +3158,9 @@ class Protocol extends _is.DatabaseSerializationManager
     if (t == _is.getType<_ibz1p89x.SecretRecord?>()) {
       return (data != null ? _ibz1p89x.SecretRecord.fromJson(data) : null) as T;
     }
+    if (t == _is.getType<_iujb78g5.SessionEnded?>()) {
+      return (data != null ? _iujb78g5.SessionEnded.fromJson(data) : null) as T;
+    }
     if (t == _is.getType<_iyev9wi0.SessionSummary?>()) {
       return (data != null ? _iyev9wi0.SessionSummary.fromJson(data) : null)
           as T;
@@ -3464,6 +3475,7 @@ class Protocol extends _is.DatabaseSerializationManager
       _i2oitrdy.RuleSimulationResult => 'RuleSimulationResult',
       _ingcfw9t.RuleTrace => 'RuleTrace',
       _ibz1p89x.SecretRecord => 'SecretRecord',
+      _iujb78g5.SessionEnded => 'SessionEnded',
       _iyev9wi0.SessionSummary => 'SessionSummary',
       _iy6eg0ya.SignInCode => 'SignInCode',
       _ive8nofi.SignOutOutcome => 'SignOutOutcome',
@@ -3635,6 +3647,8 @@ class Protocol extends _is.DatabaseSerializationManager
         return 'RuleTrace';
       case _ibz1p89x.SecretRecord():
         return 'SecretRecord';
+      case _iujb78g5.SessionEnded():
+        return 'SessionEnded';
       case _iyev9wi0.SessionSummary():
         return 'SessionSummary';
       case _iy6eg0ya.SignInCode():
@@ -3888,6 +3902,9 @@ class Protocol extends _is.DatabaseSerializationManager
     }
     if (dataClassName == 'SecretRecord') {
       return deserialize<_ibz1p89x.SecretRecord>(data['data']);
+    }
+    if (dataClassName == 'SessionEnded') {
+      return deserialize<_iujb78g5.SessionEnded>(data['data']);
     }
     if (dataClassName == 'SessionSummary') {
       return deserialize<_iyev9wi0.SessionSummary>(data['data']);

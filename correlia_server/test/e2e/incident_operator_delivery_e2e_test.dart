@@ -868,16 +868,9 @@ void main() {
     final gate = ContentionGate();
     f.runtime.incidentPhaseForTest = (phase, tx) async {
       if (phase != IncidentOperatorPhase.outputLocked) return;
-      await f.session.db.unsafeSimpleExecute(
-        'SET LOCAL idle_in_transaction_session_timeout=0',
-        transaction: tx,
-      );
+      await tx.query('SET LOCAL idle_in_transaction_session_timeout=0');
       held.complete(
-        (await f.session.db.unsafeQuery(
-              'SELECT pg_backend_pid()',
-              transaction: tx,
-            )).single[0]
-            as int,
+        (await tx.query('SELECT pg_backend_pid()')).single[0] as int,
       );
       await gate.future;
     };

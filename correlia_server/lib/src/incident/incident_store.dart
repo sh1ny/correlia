@@ -85,7 +85,7 @@ extension _IncidentStore on IncidentWriter {
   // Read every active rule, even if the pinned document no longer contains it.
   // Latest inactive rows only matter for rules that can place a new member.
   Future<void> _readMemberships(
-    Transaction tx,
+    SqlTx tx,
     List<GroupDiscovery> inputs,
     void Function(_Row) visit,
   ) async {
@@ -153,7 +153,7 @@ CROSS JOIN LATERAL (
   }
 
   Future<_IncidentBatch> _loadBatch(
-    Transaction tx,
+    SqlTx tx,
     List<AlertChange> changes,
     Set<int> locked,
   ) async {
@@ -279,23 +279,18 @@ ORDER BY id FOR NO KEY UPDATE${probe ? ' NOWAIT' : ''}''',
   }
 
   Future<void> _writePages(
-    Transaction tx,
+    SqlTx tx,
     String sql,
     Iterable<_Row> rows,
   ) async {
     for (final page in writePages(rows)) {
       await beforeQuery();
-      await session.db.unsafeExecute(
-        sql,
-        parameters: QueryParameters.named({'rows': page.data}),
-        transaction: tx,
-        timeoutInSeconds: 5,
-      );
+      await tx.query(sql, {'rows': page.data});
     }
   }
 
   Future<void> _flushMemberships(
-    Transaction tx,
+    SqlTx tx,
     _IncidentBatch b, {
     _Incident? moveDestination,
   }) async {
@@ -330,7 +325,7 @@ ORDER BY id FOR NO KEY UPDATE${probe ? ' NOWAIT' : ''}''',
     );
   }
 
-  Future<void> _flush(Transaction tx, _IncidentBatch b) async {
+  Future<void> _flush(SqlTx tx, _IncidentBatch b) async {
     // End admissions before inserting their replacements.
     for (final opening in [false, true]) {
       await _writePages(

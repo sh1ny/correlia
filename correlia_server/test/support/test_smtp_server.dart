@@ -114,6 +114,9 @@ final class TestSmtpServer {
 
   Future<void> _serve(Socket socket) async {
     final record = SmtpConnectionRecord()..upgraded = _implicit;
+    // A client that resets the connection fails replies written after it;
+    // the session ends on its own when the reads end.
+    socket.done.ignore();
     connections.add(record);
     _sockets.add(socket);
     open++;
@@ -162,6 +165,7 @@ final class TestSmtpServer {
           await socket.flush();
           lines.detach();
           socket = await SecureSocket.secureServer(plain, _tls);
+          socket.done.ignore();
           record.upgraded = true;
           _changed();
           if (behaviour == SmtpBehaviour.hang) {

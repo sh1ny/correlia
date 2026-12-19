@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:serverpod/serverpod.dart';
 
+import '../db/sql_tx.dart';
 import '../ingest/bootstrap.dart' show sha256Digest;
 
 /// The immutable destination and signing definition used at insertion.
@@ -77,12 +78,12 @@ final class OutputCapacity {
 /// Only one-shot overflow notices skip locked capacity rows.
 Future<Map<String, OutputCapacity>> lockOutputCapacity(
   Session session,
-  Transaction tx,
+  SqlTx tx,
   Iterable<String> outputs, {
   bool skipLocked = false,
   bool nowait = false,
 }) async => {
-  for (final row in await session.db.unsafeQuery(
+  for (final row in await tx.query(
     '''SELECT output_id::text,max_rows-used_rows,max_payload_bytes-used_bytes,
        overflow_policy='block_ingest'
        FROM pipeline_output_capacity WHERE output_id IN (
@@ -92,11 +93,7 @@ Future<Map<String, OutputCapacity>> lockOutputCapacity(
         : nowait
         ? 'NOWAIT'
         : ''}''',
-    parameters: QueryParameters.named({
-      'outputs': jsonEncode(outputs.toList()),
-    }),
-    transaction: tx,
-    timeoutInSeconds: 5,
+    {'outputs': jsonEncode(outputs.toList())},
   ))
     row[0]! as String: OutputCapacity._(
       row[1]! as int,
@@ -108,36 +105,31 @@ Future<Map<String, OutputCapacity>> lockOutputCapacity(
 /// Locks the distinct historical tuples a set of output definitions can use.
 Future<void> lockOutputCommitments(
   Session session,
-  Transaction tx,
+  SqlTx tx,
   String pin,
   Iterable<String> outputs, {
   bool nowait = false,
 }) async {
-  await session.db.unsafeQuery(
+  await tx.query(
     '''SELECT c.reference FROM pipeline_output_commitment c WHERE EXISTS (
       SELECT 1 FROM jsonb_array_elements_text(@outputs::jsonb) ids(id)
       CROSS JOIN LATERAL correlia_snapshot_output_commitments(@pin,ids.id::uuid) r
       WHERE (r.reference,r.commitment,r.kind)=(c.reference,c.commitment,c.kind))
       ORDER BY c.reference,c.commitment,c.kind FOR UPDATE${nowait ? ' NOWAIT' : ''}''',
-    parameters: QueryParameters.named({
-      'pin': pin,
-      'outputs': jsonEncode(outputs.toList()),
-    }),
-    transaction: tx,
-    timeoutInSeconds: 5,
+    {'pin': pin, 'outputs': jsonEncode(outputs.toList())},
   );
 }
 
 /// Inserts the accepted batch in order. Parent triggers account actual copies.
 Future<void> insertQueueIntents(
   Session session,
-  Transaction tx,
+  SqlTx tx,
   String pin,
   DateTime created,
   List<QueueIntent> intents,
 ) async {
   final destinations = {for (final intent in intents) intent.destination};
-  await session.db.unsafeExecute(
+  await tx.query(
     '''INSERT INTO outbox
     (created_at,delivery_id,event_observed_at,event_id,event_disposition,message_id,output_id,
      config_snapshot_id,output_kind,definition_digest,target_url,signing_key_ref,signing_key_commitment,payload,
@@ -150,7 +142,7 @@ Future<void> insertQueueIntents(
     JOIN json_to_recordset(@definitions::json)
       AS d(id uuid,kind text,digest text,url text,ref text,commitment text)
       ON i.destination=d.id ORDER BY i.position''',
-    parameters: QueryParameters.named({
+    {
       'created': created,
       'pin': pin,
       'observed': [
@@ -195,30 +187,21 @@ Future<void> insertQueueIntents(
             'commitment': d.commitment,
           },
       ]),
-    }),
-    transaction: tx,
-    timeoutInSeconds: 5,
+    },
   );
 }
 
 /// Records a grouped refusal or exact saturation for one already locked lane.
 Future<void> recordOutputOverflow(
   Session session,
-  Transaction tx,
+  SqlTx tx,
   String output,
   DateTime now, {
   required String reason,
   int discarded = 0,
 }) async {
-  await session.db.unsafeQuery(
+  await tx.query(
     'SELECT correlia_mark_overflow(@output::uuid,@reason,@discarded,@now)',
-    parameters: QueryParameters.named({
-      'output': output,
-      'reason': reason,
-      'discarded': discarded,
-      'now': now,
-    }),
-    transaction: tx,
-    timeoutInSeconds: 5,
+    {'output': output, 'reason': reason, 'discarded': discarded, 'now': now},
   );
 }

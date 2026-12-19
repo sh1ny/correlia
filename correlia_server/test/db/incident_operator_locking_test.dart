@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 
 import 'package:correlia_server/src/incident/incident_writer.dart';
+import 'package:correlia_server/src/db/sql_tx.dart';
 import 'package:serverpod/serverpod.dart';
 import 'package:test/test.dart';
 
@@ -39,7 +40,8 @@ void main() {
         final [source, target] = rows;
         for (final first in ['acknowledge', 'link']) {
           await expectLater(
-            h.session.db.transaction((tx) async {
+            h.session.db.transaction(($tx) async {
+              final tx = ServerpodSqlTx(h.session, $tx, timeoutInSeconds: 5);
               final writer = IncidentWriter(
                 h.session,
                 beforeQuery: () async {},
@@ -83,12 +85,13 @@ void main() {
       test('A pair locks in canonical order', () async {
         final [low, high] = rows;
         final groupOf = IncidentWriter(h.session, beforeQuery: () async {});
-        final groups = await h.session.db.transaction(
-          (tx) async => [
+        final groups = await h.session.db.transaction((t) async {
+          final tx = ServerpodSqlTx(h.session, t, timeoutInSeconds: 5);
+          return [
             await groupOf.groupOf(tx, low.id),
             await groupOf.groupOf(tx, high.id),
-          ],
-        );
+          ];
+        });
         final buckets = [for (final g in groups) (g.lockKey >> 54) + 512]
           ..sort();
         expect(buckets.first, isNot(buckets.last));
@@ -122,11 +125,16 @@ void main() {
             try {
               final holder = await held.future;
               final waiter = gate.run(
-                () => opSession.db.transaction((tx) async {
+                () => opSession.db.transaction(($tx) async {
+                  final tx = ServerpodSqlTx(
+                    opSession,
+                    $tx,
+                    timeoutInSeconds: 5,
+                  );
                   started.complete(
                     await pooledLockActor(
                       opSession,
-                      tx,
+                      $tx,
                       waiter: SqlTimeouts.poolDefault,
                     ),
                   );
