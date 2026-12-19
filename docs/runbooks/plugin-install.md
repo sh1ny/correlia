@@ -39,6 +39,21 @@ failed. If another install holds `.correlia-plugins.lock`, wait for it to finish
 lock file. After an interruption repeat the command. The installer checks the layout before removing
 leftover staging directories.
 
+## Verify installed plugins
+
+Run `correlia-plugins verify --dir /srv/correlia/plugins` on each host. You can omit `--dir`
+when `CORRELIA_PLUGIN_DIR` is set. Verify never changes the layout. It checks each lockfile entry
+for the host platform and skips other platforms.
+
+- `ok`: the executable passed the filesystem checks and its bytes match the lockfile.
+- `mismatch`: the bytes differ. Stop the affected outputs and investigate before reinstalling.
+- `missing`: a directory or executable is absent.
+- `unsafe`: verify could not safely read the executable. Check its path, ownership, permissions and size.
+- `unreferenced`: no entry names this version directory. This alone does not fail verification.
+  Check for interrupted installs and queued work before removing any files.
+
+Exit 0 means all applicable entries passed. A missing, unsafe or malformed lockfile stops the check
+before it examines any executable and returns 1, as does a failed entry check.
 ## Use one lockfile across hosts
 
 Copy the same lockfile unchanged to every host that runs plugins or publishes configuration,

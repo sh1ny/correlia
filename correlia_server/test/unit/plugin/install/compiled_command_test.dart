@@ -23,6 +23,16 @@ void main() {
   setUp(() => f = InstallFixture());
   ProcessResult run(List<String> args) =>
       Process.runSync(exe, args, environment: {'CORRELIA_PLUGIN_DIR': f.path});
+  test('verify reads the environment and fails after tampering', () {
+    f.publish();
+    expect(run(['verify']).exitCode, 0);
+    for (final target in f.both.keys) {
+      f.exe(target).writeAsStringSync('changed');
+    }
+    final result = run(['verify']);
+    expect(result.exitCode, 1);
+    expect(result.stdout, contains('mismatch output-nats 1.0.0'));
+  });
   test('first install and immutable conflict', () {
     final ok = run(f.options());
     expect(ok.exitCode, 0, reason: '${ok.stderr}');

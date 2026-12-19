@@ -25,7 +25,7 @@ completes it, and every test a group writes is green by the end of that group.
 | plugin-installation → Plugin install layout | Unsafe directory or file in the layout | `correlia_server/test/plugin/plugin_supervision_test.dart` | `unsafe_directory_or_file_in_the_layout` | red |
 | plugin-installation → Trusted parents of the plugin directory | Plugin directory under a directory others can write | `correlia_server/test/db/plugin_lockfile_startup_test.dart` | `plugin_directory_under_a_directory_others_can_write` | red |
 | plugin-installation → Trusted parents of the plugin directory | Unsafe parent with no lock file yet | `correlia_server/test/unit/plugin/install/install_lock_test.dart` | `unsafe_parent_with_no_lock_file_yet` | green |
-| plugin-installation → No symbolic links in the layout | Linked version directory | `correlia_server/test/unit/plugin/install/verify_command_test.dart` | `linked_version_directory` | red |
+| plugin-installation → No symbolic links in the layout | Linked version directory | `correlia_server/test/unit/plugin/install/verify_command_test.dart` | `linked_version_directory` | green |
 | plugin-installation → No symbolic links in the layout | Linked lockfile | `correlia_server/test/db/plugin_lockfile_startup_test.dart` | `linked_lockfile` | red |
 | plugin-installation → Plugin lockfile format | Valid lockfile | `correlia_server/test/db/plugin_lockfile_startup_test.dart` | `valid_lockfile` | red |
 | plugin-installation → Plugin lockfile format | Malformed lockfile | `correlia_server/test/unit/plugin/install/lockfile_test.dart` | `malformed_lockfile` | green |
@@ -101,11 +101,11 @@ completes it, and every test a group writes is green by the end of that group.
 | plugin-installation → Install sources | Source hard-linked to the lock file | `correlia_server/test/unit/plugin/install/install_sources_test.dart` | `source_hard_linked_to_the_lock_file` | green |
 | plugin-installation → Install sources | Source with the lock file's identity | `correlia_server/test/unit/plugin/install/install_sources_test.dart` | `source_with_the_lock_file_s_identity` | green |
 | plugin-installation → Install sources | Source in a directory others can write | `correlia_server/test/unit/plugin/install/install_sources_test.dart` | `source_in_a_directory_others_can_write` | green |
-| plugin-installation → Verify installed plugins | Every entry passes | `correlia_server/test/unit/plugin/install/verify_command_test.dart` | `every_entry_passes` | red |
-| plugin-installation → Verify installed plugins | Tampered binary | `correlia_server/test/unit/plugin/install/verify_command_test.dart` | `tampered_binary` | red |
-| plugin-installation → Verify installed plugins | Missing executable | `correlia_server/test/unit/plugin/install/verify_command_test.dart` | `missing_executable` | red |
-| plugin-installation → Verify installed plugins | Unreferenced version directory | `correlia_server/test/unit/plugin/install/verify_command_test.dart` | `unreferenced_version_directory` | red |
-| plugin-installation → Verify installed plugins | Malformed lockfile | `correlia_server/test/unit/plugin/install/verify_command_test.dart` | `malformed_lockfile` | red |
+| plugin-installation → Verify installed plugins | Every entry passes | `correlia_server/test/unit/plugin/install/verify_command_test.dart` | `every_entry_passes` | green |
+| plugin-installation → Verify installed plugins | Tampered binary | `correlia_server/test/unit/plugin/install/verify_command_test.dart` | `tampered_binary` | green |
+| plugin-installation → Verify installed plugins | Missing executable | `correlia_server/test/unit/plugin/install/verify_command_test.dart` | `missing_executable` | green |
+| plugin-installation → Verify installed plugins | Unreferenced version directory | `correlia_server/test/unit/plugin/install/verify_command_test.dart` | `unreferenced_version_directory` | green |
+| plugin-installation → Verify installed plugins | Malformed lockfile | `correlia_server/test/unit/plugin/install/verify_command_test.dart` | `malformed_lockfile` | green |
 | plugin-installation → Lockfile at startup | Missing lockfile | `correlia_server/test/db/plugin_lockfile_startup_test.dart` | `missing_lockfile` | red |
 | plugin-installation → Lockfile at startup | Malformed lockfile with only format 2 outputs | `correlia_server/test/db/plugin_lockfile_startup_test.dart` | `malformed_lockfile_with_only_format_2_outputs` | red |
 | plugin-installation → Lockfile at startup | Format 2 output without a lockfile | `correlia_server/test/plugin/plugin_supervision_test.dart` | `format_2_output_without_a_lockfile` | red |
@@ -280,8 +280,8 @@ Each mounted refusal has a failing component test in the harness, written in the
 
 ## 6. `correlia-plugins verify`
 
-- [ ] 6.1 Write the failing `verify_command_test.dart` rows, including `linked_version_directory`, and a failing test of the compiled command's `verify` with `--dir` omitted, which uses `CORRELIA_PLUGIN_DIR` to pass a valid entry and reject a tampered one, then implement `verify` with a streamed scan of unreferenced version directories. Verify: its six rows and the compiled-command test turn green.
-- [ ] 6.2 Add the verify section to the runbook (what each outcome means and that verify never changes the layout). Verify: the section exists and `mise run check` passes.
+- [x] 6.1 Write the failing `verify_command_test.dart` rows, including `linked_version_directory`, and a failing test of the compiled command's `verify` with `--dir` omitted, which uses `CORRELIA_PLUGIN_DIR` to pass a valid entry and reject a tampered one, then implement `verify` with a streamed scan of unreferenced version directories. Verify: its six rows and the compiled-command test turn green.
+- [x] 6.2 Add the verify section to the runbook (what each outcome means and that verify never changes the layout). Verify: the section exists and `mise run check` passes.
 
 ## 7. Config format 3 and startup
 
