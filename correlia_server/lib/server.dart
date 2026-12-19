@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 // The pinned Serverpod has no public signal owner option.
@@ -17,6 +18,9 @@ import 'src/access/serverpod_sql.dart';
 import 'src/access/guarded_endpoints.dart';
 import 'src/access/loopback_bind.dart';
 import 'src/access/session_secret.dart';
+import 'src/access/sign_in_codes.dart';
+import 'src/access/sign_in_mail.dart';
+import 'src/access/sign_in_runtime.dart';
 import 'src/generated/endpoints.dart';
 import 'src/generated/protocol.dart';
 import 'src/generated/serverpod.dart';
@@ -252,6 +256,8 @@ Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
     );
   }
 
+  // Queued sign-in mail is dropped and counted on shutdown (D16).
+  SmtpMailQueue? mailQueue;
   if (consoleOrigin != null) {
     keyWatch = _keyWatch(
       pod,
@@ -267,6 +273,52 @@ Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
       ..consoleOrigin = consoleOrigin.origin
       ..onOriginMismatch = (recorded) =>
           keyWatch!.observeMismatch(origin: true, recorded: recorded);
+    // A bad mail setting stops startup and names its key (D7).
+    final mail = switch (readSignInMail(
+      _signInMailBlock(configPath, testHooks ? environment : const {}),
+      password: pod.getPassword(signInMailPasswordKey),
+    )) {
+      MailNotConfigured() => null,
+      MailConfigured(:final config) => config,
+      MailRefused(:final key, :final reason) => () {
+        log('Start refused: $key $reason');
+        _exitWith('Start refused: $key', ExitCodes.failure);
+      }(),
+    };
+    final mailSend = mail == null ? null : mailSendCommand();
+    if (mail != null && mailSend == null) {
+      log('Start refused: $signInMailKey the mail-send entry point is missing');
+      _exitWith('Start refused: $signInMailKey', ExitCodes.failure);
+    }
+    mailQueue = switch (mail) {
+      final config? => SmtpMailQueue(
+        mailer: SmtpSignInMailer(
+          config,
+          command: mailSend!,
+          testTrust: testHooks ? environment['CORRELIA_TEST_MAIL_TRUST'] : null,
+        ),
+        log: log,
+      ),
+      null => null,
+    };
+    SignInRuntime.attach(
+      pod,
+      SignInService(
+        keys: AccessKeys.fromSecret(
+          pod.config.serviceSecret!,
+          consoleOrigin.origin,
+        ),
+        codeKey: derivedAccessKey(pod.config.serviceSecret!),
+        transact: serverpodTransact(
+          () => pod.createSession(enableLogging: false),
+        ),
+        mail: mailQueue,
+        maxPerHour: mail?.maxPerHour ?? defaultMailPerHour,
+        log: log,
+        onMismatch: ({required origin, recorded}) =>
+            keyWatch!.observeMismatch(origin: origin, recorded: recorded),
+      ),
+    );
   }
   access.attach(pod);
   // Serverpod names the checks only to an authenticated caller; Correlia
@@ -377,6 +429,7 @@ Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
     }
   }
   access.detach();
+  mailQueue?.close();
   Object? shutdownError;
   try {
     await pod.shutdown(exitProcess: false);
@@ -734,6 +787,18 @@ ServerpodConfig _withoutWebServer(ServerpodConfig config) => ServerpodConfig(
   allowedOrigins: config.allowedOrigins,
   authCookie: config.authCookie,
 );
+
+/// The `signInMail` block: from `CORRELIA_TEST_SIGN_IN_MAIL` (JSON) when a
+/// test-hook run sets it, else from the run-mode config at [configPath].
+Object? _signInMailBlock(String configPath, Map<String, String> testHooks) {
+  if (testHooks['CORRELIA_TEST_SIGN_IN_MAIL'] case final json?) {
+    return jsonDecode(json);
+  }
+  return switch (readConfigFile(configPath)) {
+    {signInMailKey: final Object? block} => block,
+    _ => null,
+  };
+}
 
 Never _exitWith(String message, int code) {
   stderr.writeln(message);

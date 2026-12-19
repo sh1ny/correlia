@@ -13,7 +13,8 @@ class MeEndpoint extends Endpoint {
       throw AccessRefused(reason: AccessRefusedReason.signedOut);
     }
     final rows = await session.db.unsafeQuery(
-      'SELECT email FROM person WHERE id = @id',
+      'SELECT p.email, k."installationId" FROM person p '
+      'LEFT JOIN access_key_check k ON k.slot = 1 WHERE p.id = @id',
       parameters: QueryParameters.named({'id': caller.personId}),
     );
     return SignedInPerson(
@@ -21,6 +22,7 @@ class MeEndpoint extends Endpoint {
       email: rows.single[0]! as String,
       role: caller.role.name,
       sessionHandle: caller.handle,
+      installationId: rows.single[1] as String? ?? '',
     );
   }
 }

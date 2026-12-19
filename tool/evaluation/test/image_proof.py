@@ -106,7 +106,7 @@ exec "$CORRELIA_TEST_DOCKER" "$@"
                     with saved.extractfile(path) as stream, tarfile.open(fileobj=stream, mode='r|*') as layer:
                         for entry in layer:
                             artifacts.add(entry.name.removeprefix('./'))
-                needed = {'opt/correlia/bin/main', 'opt/correlia/plugins/output-nats',
+                needed = {'opt/correlia/bin/main', 'opt/correlia/bin/mail_send', 'opt/correlia/plugins/output-nats',
                           'opt/correlia/web/app/index.html', 'opt/correlia/schema/0026_incident_console_history.sql',
                           'opt/correlia/migrations/migration_registry.txt'}
                 assert needed <= artifacts, needed - artifacts

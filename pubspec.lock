@@ -562,6 +562,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.4.0"
+  mailer:
+    dependency: transitive
+    description:
+      name: mailer
+      sha256: c45a5388b9084c9982350abd5e5f04a637c8d1e26dcf16d4dffb2bb4a0a75dba
+      url: "https://pub.dev"
+    source: hosted
+    version: "7.3.1"
   markdown:
     dependency: transitive
     description:
@@ -754,6 +762,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.7.0"
+  punycoder:
+    dependency: transitive
+    description:
+      name: punycoder
+      sha256: "982734df864d9588eb13e28ac1c5a46b57e22117b3696032ac58739966cec190"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.3.0"
   quiver:
     dependency: transitive
     description:
@@ -1151,6 +1167,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.4.0"
+  unorm_dart:
+    dependency: transitive
+    description:
+      name: unorm_dart
+      sha256: aed23e9145c2998dfeafc2a0aa6d8d4a44e97427a826db80b587a2d6688f69a8
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.3.4"
   url_launcher:
     dependency: transitive
     description:

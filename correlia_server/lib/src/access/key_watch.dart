@@ -362,17 +362,20 @@ final class KeyWatch {
       case TxCommitted(value: SetupKeyDiffers(:final origin)):
         observeMismatch(origin: origin, recorded: '(read under the guard)');
       case TxRolledBack(:final error):
-        log('First-admin setup rolled back: ${_errorClass(error)}');
+        log('First-admin setup rolled back: ${accessErrorClass(error)}');
       case TxUnknown(:final error):
-        setup.record(SetupOutcomeUnknown(_errorClass(error)), write: write);
-        log('First-admin setup outcome unknown: ${_errorClass(error)}');
+        setup.record(
+          SetupOutcomeUnknown(accessErrorClass(error)),
+          write: write,
+        );
+        log('First-admin setup outcome unknown: ${accessErrorClass(error)}');
     }
   }
 }
 
 /// The class of a setup failure, for the log: the SQL state when there is
 /// one, else the error type.
-String _errorClass(Object error) {
+String accessErrorClass(Object error) {
   final text = '$error';
   final state = RegExp(r'\b(55P03|57014|40P01|40001)\b').firstMatch(text);
   return switch (state?.group(1)) {

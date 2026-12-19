@@ -611,6 +611,8 @@ class EndpointSignIn extends _isc.EndpointRef {
   String get name => 'signIn';
 
   /// Asks for a sign-in code for [address].
+  ///
+  /// The answer is the same whether or not the address is invited (D5).
   _ida.Future<void> requestCode(String address) =>
       caller.callServerEndpoint<void>(
         'signIn',
@@ -618,7 +620,8 @@ class EndpointSignIn extends _isc.EndpointRef {
         {'address': address},
       );
 
-  /// Exchanges [code] for a session of [address].
+  /// Exchanges [code] for a session of [address]; the reply sets the
+  /// session cookie.
   _ida.Future<_ipxfl6ld.SignedInPerson> enterCode(
     String address,
     String code,

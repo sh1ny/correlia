@@ -6,3 +6,5 @@ fields:
   role: String
   ### The session's public handle, which the console sends back.
   sessionHandle: String
+  ### The installation's id, which a sign-out names (D21).
+  installationId: String

@@ -20,6 +20,7 @@ abstract class SignedInPerson
     required this.email,
     required this.role,
     required this.sessionHandle,
+    required this.installationId,
   });
 
   factory SignedInPerson({
@@ -27,6 +28,7 @@ abstract class SignedInPerson
     required String email,
     required String role,
     required String sessionHandle,
+    required String installationId,
   }) = _SignedInPersonImpl;
 
   factory SignedInPerson.fromJson(Map<String, dynamic> jsonSerialization) {
@@ -35,6 +37,7 @@ abstract class SignedInPerson
       email: jsonSerialization['email'] as String,
       role: jsonSerialization['role'] as String,
       sessionHandle: jsonSerialization['sessionHandle'] as String,
+      installationId: jsonSerialization['installationId'] as String,
     );
   }
 
@@ -47,6 +50,9 @@ abstract class SignedInPerson
   /// The session's public handle, which the console sends back.
   String sessionHandle;
 
+  /// The installation's id, which a sign-out names (D21).
+  String installationId;
+
   /// Returns a shallow copy of this [SignedInPerson]
   /// with some or all fields replaced by the given arguments.
   @_is.useResult
@@ -55,6 +61,7 @@ abstract class SignedInPerson
     String? email,
     String? role,
     String? sessionHandle,
+    String? installationId,
   });
   @override
   Map<String, dynamic> toJson() {
@@ -64,6 +71,7 @@ abstract class SignedInPerson
       'email': email,
       'role': role,
       'sessionHandle': sessionHandle,
+      'installationId': installationId,
     };
   }
 
@@ -75,6 +83,7 @@ abstract class SignedInPerson
       'email': email,
       'role': role,
       'sessionHandle': sessionHandle,
+      'installationId': installationId,
     };
   }
 
@@ -90,11 +99,13 @@ class _SignedInPersonImpl extends SignedInPerson {
     required String email,
     required String role,
     required String sessionHandle,
+    required String installationId,
   }) : super._(
          personId: personId,
          email: email,
          role: role,
          sessionHandle: sessionHandle,
+         installationId: installationId,
        );
 
   /// Returns a shallow copy of this [SignedInPerson]
@@ -106,12 +117,14 @@ class _SignedInPersonImpl extends SignedInPerson {
     String? email,
     String? role,
     String? sessionHandle,
+    String? installationId,
   }) {
     return SignedInPerson(
       personId: personId ?? this.personId,
       email: email ?? this.email,
       role: role ?? this.role,
       sessionHandle: sessionHandle ?? this.sessionHandle,
+      installationId: installationId ?? this.installationId,
     );
   }
 }

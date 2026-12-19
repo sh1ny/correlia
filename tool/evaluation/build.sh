@@ -39,6 +39,9 @@ test -s "$runtime/migrations/migration_registry.txt"
 flutter pub get --enforce-lockfile
 (cd correlia_server && dart build cli --target bin/main.dart --output "$scratch/dart")
 cp -a -- "$scratch/dart/bundle/bin" "$runtime/"
+# The sign-in mail-send entry point runs beside the server, one process per mail (D8 of accounts-and-sign-in).
+(cd correlia_server && dart build cli --target bin/mail_send.dart --output "$scratch/mail-send")
+install -m 0755 -- "$scratch/mail-send/bundle/bin/mail_send" "$runtime/bin/mail_send"
 if [[ -d $scratch/dart/bundle/lib ]]; then cp -a -- "$scratch/dart/bundle/lib" "$runtime/"; fi
 (cd correlia_flutter && flutter build web --no-pub --release --base-href / \
   --dart-define=SERVER_URL=http://127.0.0.1:18080/ --no-web-resources-cdn --output "$runtime/web/app")

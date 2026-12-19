@@ -43,6 +43,15 @@ final class _AccessMark {
 
 final _marks = ContextProperty<_AccessMark>('correlia access mark');
 
+/// Makes the RPC on [session] answer HTTP 503 with no body (D31) and
+/// returns the exception its method body throws.
+AccessUnavailable answerUnavailable(Session session) {
+  if (session.request case final request?) {
+    _marks[request]?.answer = AccessAnswer.unavailable;
+  }
+  return AccessUnavailable(reason: AccessUnavailableReason.busy);
+}
+
 /// The access steps of one api, all or worker process.
 final class AccessRuntime {
   /// The access steps for a process of [role] in [runMode].

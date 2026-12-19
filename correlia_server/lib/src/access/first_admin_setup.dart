@@ -1,6 +1,7 @@
 /// First-admin setup and the token it writes (D17, D18, D24).
 library;
 
+import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -40,6 +41,26 @@ final class FirstAdminToken {
 
   /// The unkeyed SHA-256 of the 32 bytes.
   final Uint8List digest;
+}
+
+/// The 32 token bytes of a well-formed first-admin token, or null.
+///
+/// Only `fa1.` followed by exactly 43 unpadded base64url characters that
+/// decode to 32 bytes and encode back the same way are accepted, so `=`
+/// padding, other characters and non-zero unused bits are refused.
+Uint8List? parseFirstAdminToken(String value) {
+  if (value.length != firstAdminTokenPrefix.length + 43 ||
+      !value.startsWith(firstAdminTokenPrefix)) {
+    return null;
+  }
+  final encoded = value.substring(firstAdminTokenPrefix.length);
+  try {
+    final bytes = base64Url.decode('$encoded=');
+    if (bytes.length != 32 || base64UrlNoPad(bytes) != encoded) return null;
+    return bytes;
+  } on FormatException {
+    return null;
+  }
 }
 
 /// One token write this process made.
