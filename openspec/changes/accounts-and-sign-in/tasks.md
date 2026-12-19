@@ -348,7 +348,7 @@
 | sign-in-sessions → Mail is sent safely and in bounded time | SI12b a mail server without STARTTLS | `correlia_server/test/e2e/sign_in_mail_e2e_test.dart` | `SI12b a mail server without STARTTLS` | red |
 | sign-in-sessions → Sessions live on the server | SI13 the session is not readable by the page | `correlia_server/test/db/sessions_test.dart` | `SI13 the session is not readable by the page` | red |
 | sign-in-sessions → Sessions live on the server | SI14 the 21st session ends the oldest | `correlia_server/test/db/sessions_test.dart` | `SI14 the 21st session ends the oldest` | red |
-| sign-in-sessions → Sessions live on the server | SI14b two installs on one host | `correlia_server/test/db/sessions_test.dart` | `SI14b two installs on one host` | red |
+| sign-in-sessions → Sessions live on the server | SI14b two installs on one host | `correlia_server/test/e2e/two_installs_e2e_test.dart` | `SI14b two installs on one host` | red |
 | sign-in-sessions → Sessions live on the server | SI15 a forged or altered secret | `correlia_server/test/db/sessions_test.dart` | `SI15 a forged or altered secret` | red |
 | sign-in-sessions → Sessions expire | SI16 an idle session ends | `correlia_server/test/db/session_expiry_test.dart` | `SI16 an idle session ends` | red |
 | sign-in-sessions → Sessions expire | SI16b a use whose write is held | `correlia_server/test/db/session_expiry_test.dart` | `SI16b a use whose write is held` | red |
@@ -404,7 +404,7 @@
 | sign-in-sessions → The key check is created once and replaced only by the flagged reset | SI28l a reset races the first start | `correlia_server/test/db/key_check_test.dart` | `SI28l a reset races the first start` | red |
 | sign-in-sessions → The key check is created once and replaced only by the flagged reset | SI28k only the flagged reset replaces the row | `correlia_server/test/db/key_check_test.dart` | `SI28k only the flagged reset replaces the row` | red |
 | sign-in-sessions → One console origin per installation | SI29 first starts that disagree | `correlia_server/test/e2e/console_origin_e2e_test.dart` | `SI29 first starts that disagree` | red |
-| sign-in-sessions → One console origin per installation | SI29g a late matching read cannot restore readiness | `correlia_server/test/e2e/console_origin_e2e_test.dart` | `SI29g a late matching read cannot restore readiness` | red |
+| sign-in-sessions → One console origin per installation | SI29g a late matching read cannot restore readiness | `correlia_server/test/db/late_key_read_test.dart` | `SI29g a late matching read cannot restore readiness` | red |
 | sign-in-sessions → One console origin per installation | SI29f reset flags against each mismatch | `correlia_server/test/e2e/console_origin_e2e_test.dart` | `SI29f reset flags against each mismatch` | red |
 | sign-in-sessions → One console origin per installation | SI29b a process that disagrees with an existing installation | `correlia_server/test/e2e/console_origin_e2e_test.dart` | `SI29b a process that disagrees with an existing installation` | red |
 | sign-in-sessions → One console origin per installation | SI29c a restart on another port while a sign-out is pending | `correlia_server/tool/demo/test/browser_sign_in_test.dart` | `SI29c a restart on another port while a sign-out is pending` | red |
@@ -496,7 +496,7 @@ Each task settles one assumption before the first task that relies on it. A disp
 ## 7. Sessions, sign-out and streams
 
 - [ ] 7.1 Write failing tests for sessions, expiry, the sweep and the shared clock (`sessions_test.dart`, `session_expiry_test.dart`, `access_sweep_test.dart`), then implement them and verify green. Add the C3 doc comment on `sessionCookie` in `correlia_server/lib/src/access/session_cookie.dart`.
-- [ ] 7.2 Write failing tests for sign-out (`sign_out_test.dart`, `sign_out_installation_e2e_test.dart`): the expected session and installation, the shape check before any database work, the key and origin compare, and `otherInstallation`. Implement them and verify green. Also write SI29g, moved here from 5.1.
+- [ ] 7.2 Write failing tests for sign-out (`sign_out_test.dart`, `sign_out_installation_e2e_test.dart`): the expected session and installation, the shape check before any database work, the key and origin compare, and `otherInstallation`. Implement them and verify green. Also write SI29g, moved here from 5.1, as a database test (`late_key_read_test.dart`) that holds a key read's result, and SI14b, moved here from 7.1 as an e2e test (`two_installs_e2e_test.dart`) because it needs two installs.
 - [ ] 7.3 Write failing tests for session management (`session_management_test.dart`), then implement `sessions.listMine`, `end`, `endAllOthers` and the admin's `people.endSessions`; verify green.
 - [ ] 7.4 Write failing tests for open streams (`session_watch_test.dart`, `stream_limits_test.dart`), then implement the session watch, the delivery gate and the stream limits; verify green. Also write SI29e and SI28i, moved here from 5.1.
 - [ ] 7.5 Write failing tests for access admission and deadlines (`access_admission_test.dart`, including MA20g with its barrier after the first key read and before any person or session lock), then implement the access pool and admission of D28; verify green.
