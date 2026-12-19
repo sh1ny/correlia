@@ -9,6 +9,7 @@ import '../output/delivery_permit.dart';
 import '../output/output_relay.dart';
 import '../output/plugin_output_router.dart';
 import '../secrets/secret_store.dart';
+import 'install/checksum_report.dart';
 import 'install/layout.dart';
 import 'output_plugin_connection.dart';
 import 'plugin_admission_repository.dart';
@@ -137,6 +138,16 @@ final class PluginSupervisor implements PluginOutputRouter {
   /// Starts polling without waiting for any plugin to become ready.
   Future<void> start() async {
     _loop ??= _run();
+  }
+
+  /// Reports run beside supervision; stop joins the last in-flight read.
+  void scheduleReport(
+    ChecksumReport report, {
+    void Function(Future<void>)? onScheduled,
+  }) {
+    final task = report.run(pluginDirectory, log);
+    _track(task);
+    onScheduled?.call(task);
   }
 
   void _track(Future<void> task) {

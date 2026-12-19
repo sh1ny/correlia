@@ -23,6 +23,8 @@ final class IngestStartup extends Subsystem {
     this.log = _logToStderr,
     this.queryElapsedForTest,
     this.onLockfileAccessForTest,
+    this.onReportScheduledForTest,
+    this.onReportReadForTest,
     this.querySecurityContextForTest,
   });
   final Serverpod pod;
@@ -32,6 +34,8 @@ final class IngestStartup extends Subsystem {
   final void Function(String) log;
   @visibleForTesting
   final void Function(String)? onLockfileAccessForTest;
+  final void Function(Future<void>)? onReportScheduledForTest;
+  final Future<void> Function(String)? onReportReadForTest;
 
   /// The lockfile generation used to publish the active definitions.
   PluginLockfile? pluginLockfile;

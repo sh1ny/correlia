@@ -113,9 +113,9 @@ completes it, and every test a group writes is green by the end of that group.
 | plugin-installation → Lockfile at startup | API-only process without a plugin directory | `correlia_server/test/db/plugin_lockfile_startup_test.dart` | `api_only_process_without_a_plugin_directory` | green |
 | plugin-installation → Lockfile at startup | Hosts with different lockfiles | `correlia_server/test/db/plugin_lockfile_startup_test.dart` | `hosts_with_different_lockfiles` | green |
 | plugin-installation → Lockfile at startup | Hosts differ only in unreferenced entries | `correlia_server/test/db/plugin_lockfile_startup_test.dart` | `hosts_differ_only_in_unreferenced_entries` | green |
-| plugin-installation → Checksum report after startup | Tampered plugin at startup | `correlia_server/test/plugin/plugin_checksum_report_test.dart` | `tampered_plugin_at_startup` | red |
-| plugin-installation → Checksum report after startup | Shutdown during the check | `correlia_server/test/plugin/plugin_checksum_report_test.dart` | `shutdown_during_the_check` | red |
-| plugin-installation → Checksum report after startup | No plugin output in the active config | `correlia_server/test/plugin/plugin_checksum_report_test.dart` | `no_plugin_output_in_the_active_config` | red |
+| plugin-installation → Checksum report after startup | Tampered plugin at startup | `correlia_server/test/plugin/plugin_checksum_report_test.dart` | `tampered_plugin_at_startup` | green |
+| plugin-installation → Checksum report after startup | Shutdown during the check | `correlia_server/test/plugin/plugin_checksum_report_test.dart` | `shutdown_during_the_check` | green |
+| plugin-installation → Checksum report after startup | No plugin output in the active config | `correlia_server/test/plugin/plugin_checksum_report_test.dart` | `no_plugin_output_in_the_active_config` | green |
 | plugin-protocol-conformance → Conformance suite over the frozen protocol | Conforming plugin passes | `correlia_server/test/plugin/conformance/conformance_handshake_test.dart` | `conforming_plugin_passes` | red |
 | plugin-protocol-conformance → Conformance suite over the frozen protocol | Non-conforming plugin fails the named check | `correlia_server/test/plugin/conformance/conformance_handshake_test.dart` | `non_conforming_plugin_fails_the_named_check` | red |
 | plugin-protocol-conformance → Handshake and identification checks | Metadata matches the installed version | `correlia_server/test/plugin/conformance/conformance_handshake_test.dart` | `metadata_matches_the_installed_version` | red |
@@ -299,7 +299,7 @@ Each mounted refusal has a failing component test in the harness, written in the
 
 ## 9. Checksum report after startup
 
-- [ ] 9.1 Add an observer of report scheduling beside 7.3's lockfile-access observer, then write the `plugin_checksum_report_test.dart` rows with it: `tampered_plugin_at_startup`, `shutdown_during_the_check` and a barrier test that lets one intake and one delivery finish while the report waits mid-entry, each failing because no report runs; and `no_plugin_output_in_the_active_config` as their negative control, which observes no report and no lockfile access and stays green before and after. Then implement `ChecksumReport` with awaited 64 KiB reads, writing C18 on it. Verify: the three rows and the barrier test pass.
+- [x] 9.1 Add an observer of report scheduling beside 7.3's lockfile-access observer, then write the `plugin_checksum_report_test.dart` rows with it: `tampered_plugin_at_startup`, `shutdown_during_the_check` and a barrier test that lets one intake and one delivery finish while the report waits mid-entry, each failing because no report runs; and `no_plugin_output_in_the_active_config` as their negative control, which observes no report and no lockfile access and stays green before and after. Then implement `ChecksumReport` with awaited 64 KiB reads, writing C18 on it. Verify: the three rows and the barrier test pass.
 
 ## 10. `output-nats`
 
