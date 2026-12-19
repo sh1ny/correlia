@@ -53,10 +53,33 @@ searches the full ID. The console does not show a source name or kind.
 
 ## Incidents
 
-Open `/incidents` or select **Incidents** in the console. `/` still opens
-Alerts. The incident reads use the same local-only guard as Alerts, before
-validating the request. They do not accept machine credentials, expose notes,
-or modify incidents. Both lists use `alertConsole.wakeUps()`.
+For a local checkout, run `mise run build:web`, then start the server with
+`mise run run`. If you built the console after starting the server, restart
+the server. Open `http://localhost:8082/incidents` or use your configured web
+port. The [evaluation bundle](../tool/evaluation/bundle/README.md) already
+includes the console and uses port 18082.
+
+Select **Incidents** to switch from Alerts. The root path `/` opens Alerts.
+Select an incident row to expand it in the list. The expansion shows why its
+alerts were grouped, which alerts are firing or have left, and any related
+incidents. Select **Show 200 more** when more member alerts are available.
+When **Show them** appears, select it to add newly joined alerts to the
+displayed members. A related incident number links to that incident only if
+it is in the current list.
+
+The list shows up to 500 incidents that have reached their rule's threshold.
+Groups below threshold are counted but do not get rows. Counts and visible
+values keep updating while the console holds changes to the row order.
+Select **Show changes** when it appears to apply the new order.
+
+The browser cannot change incidents or read notes. Use the separate
+[incident operator RPC](ingest-pipeline.md#incident-operator-rpc) for those
+operations. Incident reads use the same local-only guard as Alerts before
+validating the request and do not accept machine credentials.
+
+### Incident read API
+
+Both lists use `alertConsole.wakeUps()`.
 
 - `incidentConsole.snapshot()` returns at most 500 incidents that have reached
   their threshold. Open incidents come first: critical, error, warning, unknown,
