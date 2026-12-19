@@ -138,9 +138,22 @@ func (f *fixture) interceptStream(srv any, stream grpc.ServerStream, info *grpc.
 		case "forwarded-both-live":
 			fmt.Fprintln(os.Stderr, `{"level":"info"}`)
 			fmt.Fprintln(os.Stdout, "extra")
-		case "no-stdio":
-			return status.Error(codes.Unimplemented, "no stdio")
-		case "stdio-failure":
+		case "no-stdio", "stdio-failure":
+			// Returning trailers before the client half-closes makes grpc-go
+			// reset the stream. A pending request write can then fail before
+			// the client sees the status these modes are meant to exercise.
+			for {
+				err := stream.RecvMsg(&emptypb.Empty{})
+				if err == io.EOF {
+					break
+				}
+				if err != nil {
+					return err
+				}
+			}
+			if f.mode == "no-stdio" {
+				return status.Error(codes.Unimplemented, "no stdio")
+			}
 			return status.Error(codes.Internal, "stdio failed")
 		}
 	}

@@ -2,13 +2,49 @@ package main
 
 import (
 	"context"
-	pluginv1 "github.com/sh1ny/correlia/plugins/protocol/correlia/plugin/v1"
-	"google.golang.org/grpc"
 	"io"
 	"os"
 	"path/filepath"
 	"testing"
+
+	pluginv1 "github.com/sh1ny/correlia/plugins/protocol/correlia/plugin/v1"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
+
+type stdioRequest struct {
+	grpc.ServerStream
+	received bool
+	end      error
+}
+
+func (s *stdioRequest) RecvMsg(any) error {
+	if s.received {
+		return s.end
+	}
+	s.received = true
+	return nil
+}
+
+func TestStdioStatusAfterHalfClose(t *testing.T) {
+	info := &grpc.StreamServerInfo{FullMethod: "/plugin.GRPCStdio/StreamStdio"}
+	for mode, want := range map[string]codes.Code{"no-stdio": codes.Unimplemented, "stdio-failure": codes.Internal} {
+		t.Run(mode, func(t *testing.T) {
+			f := &fixture{mode: mode}
+			// A request lost after its message but before EOF must not look
+			// like the fixture's intentional trailers-only response.
+			interrupted := &stdioRequest{end: context.Canceled}
+			if err := f.interceptStream(nil, interrupted, info, nil); err != context.Canceled {
+				t.Fatalf("interrupted request returned %v, want cancellation", err)
+			}
+			complete := &stdioRequest{end: io.EOF}
+			if err := f.interceptStream(nil, complete, info, nil); status.Code(err) != want {
+				t.Fatalf("completed request returned %v, want %v", err, want)
+			}
+		})
+	}
+}
 
 type batches struct {
 	grpc.BidiStreamingServer[pluginv1.DeliverRequest, pluginv1.DeliverResponse]

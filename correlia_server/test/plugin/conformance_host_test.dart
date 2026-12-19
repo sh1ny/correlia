@@ -32,6 +32,7 @@ void main() {
   late List<PluginPipe> done;
   late List<int> stdoutData, stderrData, handshake;
   late Completer<void> forwarded, deadline;
+  Object? stdioError;
   setUp(() {
     gate = LaunchGate();
     channels = StreamController<StdioChannel>();
@@ -40,6 +41,7 @@ void main() {
     stderrData = [];
     handshake = [];
     forwarded = Completer();
+    stdioError = null;
     deadline = Completer();
   });
   PluginLaunchCore core({
@@ -80,6 +82,7 @@ void main() {
         },
         stdioObserver: (bytes, error) {
           if (bytes == null) {
+            stdioError = error;
             forwarded.complete();
           } else {
             channels.add(decodeStdioData(bytes).channel);
@@ -182,6 +185,16 @@ void main() {
         }
         if (mode == 'no-stdio' || mode == 'stdio-failure') {
           await forwarded.future.timeout(guard);
+          expect(
+            stdioError,
+            isA<GrpcError>().having(
+              (error) => error.code,
+              'stdio response',
+              mode == 'no-stdio'
+                  ? StatusCode.unimplemented
+                  : StatusCode.internal,
+            ),
+          );
         }
         if (mode == 'exit-after-health') {
           await client.checkHealth(v1.CheckHealthRequest());
