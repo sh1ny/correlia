@@ -314,7 +314,7 @@ Each mounted refusal has a failing component test in the harness, written in the
 
 ## 12. Shared answer validators
 
-- [ ] 12.1 Write production regression tests for the metadata, configure, health and deliver answers through `OutputPluginConnection`: the error class of each rejection, ADR 0026's validation precedence and secret scrubbing; they pass against today's inline checks (`output_plugin_connection.dart:274-348`, `:478-481`, `:545-576`) and pin that behaviour. Then extract `validateMetadataAnswer`, `validateConfigureAnswer`, `validateHealthAnswer` and `validateDeliverAnswer`, taking unsanitized answers, and make the connection call them. Verify: the regression tests and the existing plugin-tier protocol tests pass unchanged.
+- [x] 12.1 Write production regression tests for the metadata, configure, health and deliver answers through `OutputPluginConnection`: the error class of each rejection, ADR 0026's validation precedence and secret scrubbing; they pass against today's inline checks (`output_plugin_connection.dart:274-348`, `:478-481`, `:545-576`) and pin that behaviour. Then extract `validateMetadataAnswer`, `validateConfigureAnswer`, `validateHealthAnswer` and `validateDeliverAnswer`, taking unsanitized answers, and make the connection call them. Verify: the regression tests and the existing plugin-tier protocol tests pass unchanged.
 
 ## 13. Conformance infrastructure
 

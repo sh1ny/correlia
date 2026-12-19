@@ -7,6 +7,7 @@ import 'package:grpc/grpc.dart';
 import 'package:meta/meta.dart';
 
 import '../plugin_generated/correlia/plugin/v1/plugin.pbgrpc.dart' as v1;
+import 'answer_rules.dart';
 import 'openssl_engine.dart';
 import 'plugin_host.dart';
 import 'plugin_rpc_connection.dart';
@@ -275,7 +276,7 @@ final class OutputPluginConnection {
   bool _stopped = false;
   Future<void>? _cleanup;
   bool _cleanupErrorReported = false;
-  static final _errorClass = RegExp(r'^[a-z][a-z0-9_]{0,63}$');
+
   static final _field = RegExp(r'^[a-zA-Z0-9_.-]{1,128}$');
 
   /// The first connection failure, including an unexpected process exit.
@@ -361,10 +362,7 @@ final class OutputPluginConnection {
         v1.GetMetadataRequest(),
         options: CallOptions(timeout: remaining()),
       );
-      if (response.writeToBuffer().length > 65536 ||
-          !response.kinds.contains('output') ||
-          response.name.isEmpty ||
-          response.version.isEmpty) {
+      if (validateMetadataAnswer(response) != null) {
         throw const OutputPluginException('plugin_metadata_invalid');
       }
       final metadata = OutputPluginMetadata(
@@ -391,23 +389,14 @@ final class OutputPluginConnection {
         StartupStage.configure,
         cancel: configuring.cancel,
       );
-      if (configured.writeToBuffer().length > 65536) {
+      final violation = validateConfigureAnswer(configured);
+      if (violation == AnswerRule.size) {
         throw const OutputPluginException('plugin_metadata_invalid');
       }
-      final pluginClass = configured.errorClass;
-      final info = configured.configurationInfo;
-      if ((pluginClass.isNotEmpty && !_errorClass.hasMatch(pluginClass)) ||
-          info.length > 8 ||
-          info.entries.any(
-            (entry) =>
-                !_errorClass.hasMatch(entry.key) ||
-                utf8.encode(entry.value).length > 256,
-          ) ||
-          (configured.accepted &&
-              (pluginClass.isNotEmpty || configured.fieldErrors.isNotEmpty)) ||
-          (!configured.accepted && info.isNotEmpty)) {
+      if (violation != null) {
         throw const OutputPluginException('plugin_protocol_error');
       }
+      final pluginClass = configured.errorClass;
       if (!configured.accepted) {
         final secretValues = secrets.values
             .map((value) => utf8.decode(value, allowMalformed: true))
@@ -436,9 +425,7 @@ final class OutputPluginConnection {
       final events = math.min(64, advertised.maxEventsPerBatch);
       final bytes = math.min(1048576, advertised.maxBytesPerBatch.toInt());
       final outstanding = math.min(4, advertised.maxOutstandingBatches);
-      if (events <= 0 || bytes <= 0 || outstanding <= 0) {
-        throw const OutputPluginException('plugin_protocol_error');
-      }
+
       final connection = OutputPluginConnection._(
         core,
         client,
@@ -567,7 +554,7 @@ final class OutputPluginConnection {
           await call.cancel();
         }
       }
-      if (utf8.encode(response.reason).length > 256) {
+      if (validateHealthAnswer(response) != null) {
         _fail(const OutputPluginException('plugin_protocol_error'));
         throw const OutputPluginException('plugin_protocol_error');
       }
@@ -636,11 +623,11 @@ final class OutputPluginConnection {
     if (_stopped || _failure.isCompleted) return;
     final sequence = response.sequence.toInt();
     final pending = _pending[sequence];
-    if (pending == null || response.results.length != pending.events.length) {
+    if (validateDeliverAnswer(response, pending?.events) != null) {
       _fail(const OutputPluginException('plugin_protocol_error'));
       return;
     }
-    final seen = <String>{};
+
     final results = <OutputPluginResult>[];
     for (final result in response.results) {
       final outcome = switch (result.outcome) {
@@ -650,23 +637,14 @@ final class OutputPluginConnection {
           OutputPluginOutcome.retryable,
         v1.DeliveryOutcome.DELIVERY_OUTCOME_REJECTED =>
           OutputPluginOutcome.rejected,
-        _ => null,
+        _ => throw StateError('Unvalidated delivery outcome'),
       };
-      if (!pending.events.containsKey(result.eventId) ||
-          !seen.add(result.eventId) ||
-          outcome == null ||
-          (outcome == OutputPluginOutcome.acknowledged
-              ? result.errorClass.isNotEmpty
-              : !_errorClass.hasMatch(result.errorClass))) {
-        _fail(const OutputPluginException('plugin_protocol_error'));
-        return;
-      }
       results.add(
         OutputPluginResult(result.eventId, outcome, result.errorClass),
       );
     }
     _pending.remove(sequence);
-    pending.completer.complete(List.unmodifiable(results));
+    pending!.completer.complete(List.unmodifiable(results));
   }
 
   void _fail(OutputPluginException error, {Duration? grace}) {
