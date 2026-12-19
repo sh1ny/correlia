@@ -224,8 +224,8 @@ completes it, and every test a group writes is green by the end of that group.
 
 ## 1. ADR 0045 and the architecture index
 
-- [ ] 1.1 Write `docs/adr/0045-plugin-install-layout-lockfile-and-config-format-3.md` recording D1 to D6 and D13 (the owner's choices, with item 537's D15 to D17 cited where they bound the layout) and carrying C4, C7, C9, C11, C12, C13, C24, C27, C32, C38 and C62; it supersedes none and says it fills in ADR 0020's distribution line. Verify: the file exists and `grep -c` finds each of those eleven constraint ids in it.
-- [ ] 1.2 Add ADR 0045 to the in-force ADR index in `openspec/architecture.md`. Verify: the index row links the file, and `mise exec -- openspec validate --all --strict` passes.
+- [x] 1.1 Write `docs/adr/0045-plugin-install-layout-lockfile-and-config-format-3.md` recording D1 to D6 and D13 (the owner's choices, with item 537's D15 to D17 cited where they bound the layout) and carrying C4, C7, C9, C11, C12, C13, C24, C27, C32, C38 and C62; it supersedes none and says it fills in ADR 0020's distribution line. Verify: the file exists and `grep -c` finds each of those eleven constraint ids in it.
+- [x] 1.2 Add ADR 0045 to the in-force ADR index in `openspec/architecture.md`. Verify: the index row links the file, and `mise exec -- openspec validate --all --strict` passes.
 
 ## 2. Settle the design assumptions
 
