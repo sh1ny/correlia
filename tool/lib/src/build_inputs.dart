@@ -35,6 +35,8 @@ Future<Directory> copyTrackedBuildInputs(
       'correlia_server/test/support/',
       if (demo) ...[
         'correlia_server/tool/demo/',
+        'correlia_server/tool/simulate.dart',
+        'correlia_server/tool/simulate_cli.dart',
         'correlia_server/web/',
         'correlia_flutter/',
       ],

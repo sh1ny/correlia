@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:correlia_server/src/runtime/process_options.dart';
+import 'package:correlia_tool/correlia_tool.dart';
 import 'package:path/path.dart' as p;
 import 'package:postgres/postgres.dart';
 import 'package:test/test.dart';
@@ -31,7 +32,7 @@ void main() {
   final children = <DemoChild>[];
 
   setUp(() async {
-    checkout = Directory.systemTemp.createTempSync('demo-server-');
+    checkout = createPrivateTree();
     run = await DemoRun.reserve(checkout, helper: helper);
     server = DemoServer(run, serverRoot);
   });

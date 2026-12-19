@@ -218,8 +218,8 @@ completes it, and every test a group writes is green by the end of that group.
 | output-delivery → Validated plugin output definitions | Format 3 output with a sha256 | `correlia_server/test/db/ingest_config_test.dart` | `format_3_output_with_a_sha256` | green |
 | output-delivery → Validated plugin output definitions | Format 3 keeps every format 2 feature | `correlia_server/test/db/ingest_config_test.dart` | `format_3_keeps_every_format_2_feature` | green |
 | output-delivery → Validated plugin output definitions | Format 2 configuration unchanged | `correlia_server/test/db/ingest_config_test.dart` | `format_2_configuration_unchanged` | green |
-| workspace-tooling → Demo plugin directory trust | Group-writable runtime directory beside a retained run | `tool/test/demo_plugin_dir_test.dart` | `group_writable_runtime_directory_beside_a_retained_run` | red |
-| workspace-tooling → Demo plugin directory trust | Demo plugins removed with their run | `tool/test/demo_plugin_dir_test.dart` | `demo_plugins_removed_with_their_run` | red |
+| workspace-tooling → Demo plugin directory trust | Group-writable runtime directory beside a retained run | `tool/test/demo_plugin_dir_test.dart` | `group_writable_runtime_directory_beside_a_retained_run` | green |
+| workspace-tooling → Demo plugin directory trust | Demo plugins removed with their run | `tool/test/demo_plugin_dir_test.dart` | `demo_plugins_removed_with_their_run` | green |
 
 
 ## 1. ADR 0045 and the architecture index
@@ -347,7 +347,7 @@ Every conformance test and every real-process infrastructure test in groups 13 t
 
 ## 16. Demo plugin directory
 
-- [ ] 16.1 Write the failing `tool/test/demo_plugin_dir_test.dart` tests, then move demo plugins to `<run root>/plugins/` with the D17 checks of D12. Move the checkouts at `demo_run_process_test.dart:30` and `enrichment_demo_server_test.dart:34` from `/tmp` to 3.3's helper. Run `enrichment_demo_e2e_test.dart` and `browser_enrichment_demo_test.dart` in 3.9's scratch copy plus `correlia_server/tool/demo/`, migrations, web assets and `correlia_flutter/` build inputs. Assert run paths, locks and the console asset inside that copy. Verify: both rows turn green, the browser test and all three e2e files pass and no demo test reads or writes the real `.serverpod/`.
+- [x] 16.1 Write the failing `tool/test/demo_plugin_dir_test.dart` tests, then move demo plugins to `<run root>/plugins/` with the D17 checks of D12. Move the checkouts at `demo_run_process_test.dart:30` and `enrichment_demo_server_test.dart:34` from `/tmp` to 3.3's helper. Run `enrichment_demo_e2e_test.dart` and `browser_enrichment_demo_test.dart` in 3.9's scratch copy plus `correlia_server/tool/demo/`, migrations, web assets and `correlia_flutter/` build inputs. Assert run paths, locks and the console asset inside that copy. Verify: both rows turn green, the browser test and all three e2e files pass and no demo test reads or writes the real `.serverpod/`.
 
 ## 17. Integration
 
