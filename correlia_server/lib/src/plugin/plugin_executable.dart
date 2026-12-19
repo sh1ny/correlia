@@ -44,7 +44,9 @@ Future<String> verifyPluginExecutable(
     final root = openPluginDirectory(directory);
     var current = root;
     try {
-      final prefix = root.path == '/' ? '/' : '${root.path}/';
+      // Only collapse `..` after checking every directory on the supplied path.
+      final canonicalRoot = Link(root.procPath).targetSync();
+      final prefix = canonicalRoot == '/' ? '/' : '$canonicalRoot/';
       final resolved = await File('$prefix$name').resolveSymbolicLinks();
       if (!resolved.startsWith(prefix)) {
         throw const PluginExecutableRejected('outside plugin directory');

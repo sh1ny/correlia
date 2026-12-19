@@ -131,7 +131,10 @@ void main() {
         workers = null;
       });
 
-      Future<void> startWorker({bool releaseRelay = false}) async {
+      Future<void> startWorker({
+        bool releaseRelay = false,
+        String? pluginDirectory,
+      }) async {
         final gate = '${testDirectory.path}/relay-gate';
         if (releaseRelay) await File(gate).writeAsString('open');
         final startup =
@@ -139,7 +142,9 @@ void main() {
                 pod: session.serverpod,
                 role: ProcessRole.worker,
                 runMode: 'test',
-                environment: {'CORRELIA_PLUGIN_DIR': testDirectory.path},
+                environment: {
+                  'CORRELIA_PLUGIN_DIR': pluginDirectory ?? testDirectory.path,
+                },
               )
               ..bootstrap = bootstrap
               ..resolver = testSecretResolver(session)
@@ -241,6 +246,7 @@ void main() {
 
       Future<IngestStartup> realStartup({
         String plugin = 'fixture',
+        String? pluginDirectory,
         void Function(String)? onRead,
       }) async {
         final key = File('${testDirectory.path}/key')
@@ -271,7 +277,7 @@ void main() {
           role: ProcessRole.worker,
           runMode: 'test',
           environment: {
-            'CORRELIA_PLUGIN_DIR': testDirectory.path,
+            'CORRELIA_PLUGIN_DIR': pluginDirectory ?? testDirectory.path,
             'CORRELIA_INGEST_CONFIG': config.path,
             'CORRELIA_SECRET_KEY_FILE': key.path,
           },
@@ -309,6 +315,50 @@ void main() {
         expect(row[0], 'ready', reason: '$row');
         expect(row[3], isA<int>());
       }
+
+      group('flat_root_with_parent_component', () {
+        late Directory child;
+        setUp(() {
+          child = disk.directory('${testDirectory.path}/child');
+        });
+
+        Future<List<Object?>> launch(String path) async {
+          await startWorker(pluginDirectory: path);
+          return waitForStatus((row) => row[0] == 'ready' || row[5] != null);
+        }
+
+        test('format 1 launches the pinned executable', () async {
+          final row = await launch('${child.path}/..');
+          expect(row.first, 'ready', reason: '$row $supervisorLog');
+          expect(Link('/proc/${row[3]}/exe').targetSync(), executable.path);
+        });
+
+        test('format 2 launches after startup validation', () async {
+          final startup = await realStartup(
+            pluginDirectory: '${child.path}/..',
+          );
+          await launchPublished(startup);
+        });
+
+        test('a link into a sibling with the same prefix is refused', () async {
+          final root = disk.directory('${testDirectory.path}/plugins');
+          final sibling = disk.directory('${testDirectory.path}/plugins-other');
+          await executable.rename('${sibling.path}/fixture');
+          Link('${root.path}/fixture').createSync('../plugins-other/fixture');
+          final row = await launch('${child.path}/../plugins');
+          expect(row[5], 'plugin_executable_rejected');
+          expect(row[3], isNull);
+          expect(supervisorLog, contains(contains('outside plugin directory')));
+        });
+
+        test('a writable component before .. is still checked', () async {
+          disk.chmod(child, 0x1f8);
+          final row = await launch('${child.path}/..');
+          expect(row[5], 'plugin_executable_rejected');
+          expect(row[3], isNull);
+          expect(supervisorLog, contains(contains(child.path)));
+        });
+      });
 
       test('format_2_output_without_a_lockfile', () async {
         final startup = await realStartup();
