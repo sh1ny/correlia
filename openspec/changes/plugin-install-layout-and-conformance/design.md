@@ -576,7 +576,8 @@ depends on today:
   that creates `build/plugins/` after startup must not become its launch source. The empty directory
   meets the startup directory check, so a config with no plugin output still starts
   (`bootstrap.dart:599-615`), and historical work finds no executable and stays queued. The task's
-  tests cover four cases: a clean checkout with a webhook-only config starts with an empty private
+  tests cover four cases, each in a private scratch checkout from 3.9's tracked-input copy (D12):
+  a clean checkout with a webhook-only config starts with an empty private
   directory; a populated `build/plugins/` is copied; an explicit directory is used as given and left
   unchanged; and a clean checkout with queued historical flat work holds the server at a barrier, runs
   a build that creates `build/plugins/` with matching bytes, releases it and asserts that the launch
@@ -584,7 +585,7 @@ depends on today:
   `build/plugins/` is started. That case calls the same directory-selection and copy code as `run`,
   then starts the test-mode entry point (`bin/main.dart --mode test`, compiled with
   `-Dcorrelia.testHooks=true`, since the launch gate in `ingest_test_gates.dart:13-45` needs both) on its
-  own e2e root (`.serverpod/test-e2e/<test-id>/`), never the developer's ports or
+  own e2e root (`.serverpod/test-e2e/<test-id>/` inside its scratch checkout), never the developer's ports or
   `.serverpod/development/pgdata`; it awaits the gate's entered marker before it creates
   `build/plugins/`. The populated and empty cases also run under creation mask 0002 with
   `.serverpod/` absent, and assert both made parents end at 0700. A `tool`-tier test runs
@@ -1113,9 +1114,10 @@ depends on today:
   time (`tool/lib/src/test_command.dart:129-141` builds before plugin and e2e selections), and a shared
   layout that one run deletes and reinstalls could change the executable another run checked before
   its session starts it. So each consumer installs its own: the conformance test's `setUpAll` makes a
-  unique 0700 layout through the test helper below and runs `correlia-plugins install` into it from
-  `build/plugins/output-nats`, and its `tearDownAll` removes it; `mise run plugin:conformance` without
-  a directory does the same in a unique directory under `.plugin-test/` and removes it when it exits.
+  unique 0700 layout through the test helper below. It copies `build/plugins/output-nats` into a
+  separate private source directory through `privateFlatPluginCopy`, runs `correlia-plugins install`
+  from that source and removes both directories on failure or at `tearDownAll`.
+  `mise run plugin:conformance` without a directory does the same and cleans up on exit.
   The install reads its source through one open descriptor and re-hashes what it staged (D7), so a
   concurrent rebuild of the flat file gives either a complete old or new binary or a refusal, never a
   mixed entry, and nothing another run does can change a private layout. Today `plugins:build` runs
@@ -1141,12 +1143,12 @@ depends on today:
   A second case never touches the checkout's `build/plugins/`: it gives `privateFlatPluginCopy` a
   source directory of its own, holds it after its digest, renames a different binary over the source
   name in that directory, releases it and asserts that the caller starts the copy it pinned. Tests that need a
-  mixed format 2 and format 3 directory build their own in a test temporary directory. The evaluation
+  mixed format 2 and format 3 directory build their own in a private tree from D12's helper. The evaluation
   bundle does not change (S5). `plugins:build` creates `build/` and `build/plugins/` with
   `install -d -m 700`, which also sets the mode of a `build/` that exists, since it is a build product.
-  It never changes the checkout or its parents: they must already meet D17 (a checkout under a home
-  directory the developer owns does), and the private-layout install fails naming the first unsafe
-  parent otherwise. S3's first-party use of the command is this private-layout install step;
+  It never changes the checkout or its parents. Only live commands with plugin directories inside
+  the checkout (`run` and the demo) check those parents and name the first unsafe one. Tests use
+  private trees for layouts, sources and fixtures (C64). S3's first-party use of the command is this private-layout install step;
   `plugins:build` itself installs nothing. Tests that install or launch an executable (the bootstrap, fileless-worker, secret-store,
   supervision and fixture-suite tests that use `Directory.systemTemp` today, such as
   `test/plugin/support/plugin_fixture_suite.dart:32-44`) move their plugin directories to a shared
@@ -1172,13 +1174,22 @@ depends on today:
   output and that the sentinel did not run.
   `_copyRepository` creates every directory of the copy, the checkout root and `correlia_server/`
   included, with mode 0700 set by `chmod` after creation, so the copy meets D17 under mask 0002.
-  That test's scratch checkout moves to a unique 0700 directory
-  under a new ignored `<repo>/.tool-test/` that its helper creates and sets to 0700, with the same
-  parent check, and both tests run under creation masks 0022 and 0002. The helper
-  creates `correlia_server/.plugin-test/` (a new ignored directory it owns, not `.dart_tool/`, whose mode
-  the toolchain sets), sets it to exactly 0700 with `chmod`, makes a unique 0700 directory inside it per
-  test, and checks the D17 rule on every parent first, failing with a message that names the first
-  unsafe parent. `PluginFixtureSuite` today derives its scratch paths and its binary directory `<root>/bin`
+  Both tests run under creation masks 0022 and 0002.
+- **Test isolation (owner, item 537, 2026-12-19):** Only live commands and evidence runs may depend
+  on the checkout's modes. All tests, including workflow probes, demo command tests and browser
+  tests, use temporary trees for mode checks. No test checks or changes a real checkout's modes (C64).
+  For paths subject to D17, the helper makes a unique temporary directory directly under the
+  invoking user's trusted home, outside the checkout and `/tmp`. The name `.correlia-test-<16 characters>`
+  identifies leftovers. It checks every parent from `/` before creation and names the first unsafe
+  one. It sets the directory to 0700. The creator removes it after the test, including failed setup.
+  `tool/lib/src/private_tree.dart` defines `createPrivateTree`. `package:correlia_tool/correlia_tool.dart`
+  exports it, and `correlia_server` takes `correlia_tool` as a workspace dev dependency so both
+  packages' tests share the same parent check. The helper accepts an explicit base for tests that create
+  their own unsafe parent. Fixture inputs may come from the working tree, but tests stage their
+  own copies before install, verification or launch. Tests of `run`, demo and build commands use
+  scratch checkouts. A test of group-write refusal sets the bit on a directory inside its own
+  temporary tree and never relies on the runner's umask. The production paths still enforce D17.
+  `PluginFixtureSuite` today derives its scratch paths and its binary directory `<root>/bin`
   from one root (`plugin_fixture_suite.dart:54-75`, `:100-109`). It now keeps two directories: the
   scratch root stays in its short temporary path for sockets, including the Unix control socket, and
   other scratch files, and the binary directory moves to a unique 0700 directory from the test helper,
@@ -1216,7 +1227,7 @@ depends on today:
   the retained run are unchanged.
   `.serverpod/` is already ignored by Git (`.gitignore:14`, `correlia_server/.gitignore:21`).
   A `tool`-tier test runs `plugins:build`'s directory steps and the test helper in a scratch checkout
-  copy under creation mask 0002 and asserts that `build/`, `build/plugins/`, `.plugin-test/` and the
+  copy under creation mask 0002 and asserts that `build/`, `build/plugins/`, the private test root and the
   fixture suite's `bin` end with mode 0700, and that a launch verification from that `bin` passes.
 - **Supervisor test deadlines:** the new positive supervisor tests (real launch, readiness,
   historical-version and mixed-format delivery) go through `OutputPluginConnection.start` and its
@@ -1371,6 +1382,12 @@ depends on today:
   start; if it fails, the mount scenarios stop for an owner decision rather than being dropped.
 
 ## Carried constraints
+
+- **C64:** Tests never check or change modes of the real checkout or its parents. Only live commands
+  and evidence runs may. Every test path subject to D17 uses a private 0700 tree directly under the
+  user's home after checking every parent from `/`, or a base inside such a tree. Group-write tests
+  set the bit inside their own tree. Creation-mask tests set the mask only in child processes.
+  Kind: invariant. Destination: doc comment: `tool/lib/src/private_tree.dart` `createPrivateTree`
 
 - **C63:** The supervisor honours `connectionDeadlinesForTest` and the startup deadline trigger only
   in test mode. Production keeps the 10-second start and 2-second health caps of `OutputPluginConnection`.
@@ -1731,7 +1748,7 @@ flowchart TB
 | Expected plugin name and version per instance | `PluginSupervisor` | The instance | Read from the pinned definition at launch | The pinned definition |
 | `.correlia-plugins.lock` (lock file) | `install` creates it once | Persistent, never removed | The advisory lock is released on exit, including a crash | n/a |
 | Staging directory `._correlia-plugins.install-<16 characters>` | The `install` run that created it, under the lock | One run | Removed by its run, or by the next install under the lock | n/a |
-| Private test layout (`.plugin-test/<unique>/`) | The conformance test's `setUpAll` or `plugin:conformance` | One run | Removed by its run; a killed run's directory stays until removed by hand | n/a, disposable |
+| Private test trees `~/.correlia-test-<16 characters>` (conformance layouts, fixture binaries, flat copies, scratch checkouts) | The creating test or task (`setUpAll`, `PluginFixtureSuite`, `privateFlatPluginCopy` callers, build, `run` and demo tests, `plugin:conformance`) | One test or run | Creator removes it, including after failed setup. A killed run leaves its tree for manual removal | n/a, disposable |
 
 ## Failure & Visibility (FULL)
 
@@ -1750,6 +1767,7 @@ flowchart TB
 
 | Queue / buffer / cache / transfer | Bound | At the bound | Timeout | At 10x / 100x |
 |---|---|---|---|---|
+| Private test trees in the home directory | One set per live test process. No bound after kills | Killed runs can leave all fixture binaries and scratch builds | none | Disk use grows with killed runs until a developer removes the abandoned trees as described in the development runbook |
 | Lockfile size | 64 KiB, 256 entries, 2 platforms each | Malformed; install refuses to add past it | none | 256 entries is far above the one first-party plugin and a few third-party ones per install |
 | Executable size | 256 MiB | `unsafe` in verify and the report; launch rejected; install refuses | none | Hashing is streamed; 256 MiB hashes in seconds |
 | Installed versions on disk | Referenced versions: at most 256 entries. Unreferenced version directories: no bound; an install interrupted after step 7 publishes a version directory that no lockfile entry names, and only an install of that same entry adopts it, so repeated interrupted installs of distinct versions add directories without limit | Old and orphaned versions stay until the operator removes them by hand (C4); verify lists each `unreferenced` version directory | none | Disk use grows with kept and orphaned versions; verify streams the `_installed` scan one directory at a time and prints each `unreferenced` name as it finds it, keeping only the lockfile's entries and a count in memory |
