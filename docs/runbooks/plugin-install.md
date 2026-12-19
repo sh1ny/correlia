@@ -89,6 +89,7 @@ platform prevents activation. If two publishers disagree on the checksums at the
 restore the shared lockfile before restarting the second host. A malformed or unsafe lockfile
 also stops workers with format 2 plugin outputs. A checksum mismatch on disk does not prevent
 startup.
+
 ## Diagnose a refused launch
 
 A worker verifies each executable immediately before launch against the checksum pinned to the
@@ -103,6 +104,7 @@ when pinned, and the failed check. The worker leaves the work queued and backs o
 a delivery attempt. While disconnected, the status row shows the pinned name and version, or just
 the name for a flat file. While connected it shows the plugin's reported name and version. A
 difference between the reported and installed versions does not by itself stop launch.
+
 ## Repair a missing or wrong executable
 
 For a missing executable, repeat the install with the original files. If owner read permission is
@@ -110,3 +112,36 @@ missing, restore it so the installer can check the bytes. The installer refuses 
 bytes, an unexpected owner, multiple hard links or group or other write access. Narrowing permissions
 cannot revoke a writer's open descriptor. Stop every output using that executable before removing it,
 then reinstall the original entry. Alternatively, install a new version and move the outputs to it.
+
+## Check the plugin protocol in a development checkout
+
+Run `mise run plugins:build` to build `output-nats` and the local JetStream test broker. Then run:
+
+```sh
+mise run plugin:conformance
+```
+
+The task installs `build/plugins/output-nats` in a private directory for this run, using the
+version in `plugins/output-nats/VERSION`. It removes the directory even if a check fails.
+
+To check an installed executable against the same NATS profile, supply its absolute directory,
+name and version. The task reads the installed lockfile and leaves the directory alone. It does
+not compare the installed version with the checkout's `VERSION`.
+
+```sh
+mise run plugin:conformance -- --dir /srv/correlia/plugins --name output-nats --version 1.0.0
+```
+
+Use only trusted executables. The suite starts the plugin with a local test broker, not your
+production broker. It exits nonzero on failure. A missing or mismatched entry stops the run before
+launch. A protocol failure names the check and the rule, for example `lifecycle: no exit after
+stdin close`. A failed identification check can mean you rebuilt a different version.
+
+### Remove an abandoned test directory
+
+A killed run can leave `~/.correlia-test-` directories with a 16-character suffix. The default
+task prints the exact path after `Private layout:`. Match that path to the stopped run and check
+its owner and contents. Wait until all tests, builds and conformance commands under your account
+have stopped, including their child processes. If you cannot confirm that a directory is unused,
+leave it alone. Remove only the confirmed directory by its full name. Never delete all matches
+with a wildcard.

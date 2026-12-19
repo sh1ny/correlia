@@ -103,25 +103,31 @@ final class ConformanceProfile {
   final List<v1.Event> events;
   final Duration limit;
   final Future<void> Function()? setup, teardown;
+}
 
-  Future<T> withBroker<T>(
-    Future<T> Function(NatsTestServer) run, {
-    NatsDeadline? deadline,
-    String? token,
-    String? setupToken,
-  }) async {
-    final server = await NatsTestServer.start(
-      token: token,
-      readyLimit: limit,
-      stopLimit: limit,
-      deadline: deadline,
+Future<T> withConformanceBroker<T>(
+  Future<T> Function(NatsTestServer) run, {
+  required Duration limit,
+  LaunchGate? setupGate,
+  NatsDeadline? deadline,
+  String? token,
+  String? setupToken,
+}) async {
+  final server = await NatsTestServer.start(
+    token: token,
+    readyLimit: limit,
+    stopLimit: limit,
+    deadline: deadline,
+  );
+  try {
+    await server.createStream(
+      token: setupToken ?? token,
+      setupLimit: limit,
+      gate: setupGate,
     );
-    try {
-      await server.createStream(token: setupToken ?? token, setupLimit: limit);
-      return await run(server);
-    } finally {
-      await server.close();
-    }
+    return await run(server);
+  } finally {
+    await server.close();
   }
 }
 

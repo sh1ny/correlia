@@ -119,10 +119,11 @@ void main() {
       Check.identification,
       triggers: ConformanceTriggers(onLimit: (_, v) => seen.add(v)),
     );
-    await suite.profile.withBroker(
+    await withConformanceBroker(
       (server) async {
         expect(server.url.port, isPositive);
       },
+      limit: suite.profile.limit,
       deadline: (stage, duration) {
         seen.add(duration);
         return Completer<void>().future;

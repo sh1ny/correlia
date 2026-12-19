@@ -73,6 +73,10 @@ build_plugin output-nats plugins ./output-nats
 build_plugin natsdev tool/natsdev .
 '''
 
+[tasks."plugin:conformance"]
+description = "Check a built or installed output against the plugin protocol"
+run = "exec dart test/plugin/conformance/command.dart"
+dir = "correlia_server"
 [tasks."nats:dev"]
 description = "Start a loopback embedded JetStream server"
 run = "build/plugins/natsdev serve --store build/natsdev"
