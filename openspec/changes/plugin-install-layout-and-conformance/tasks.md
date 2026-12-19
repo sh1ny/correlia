@@ -351,7 +351,7 @@ Every conformance test and every real-process infrastructure test in groups 13 t
 
 ## 17. Integration
 
-- [ ] 17.1 Run the full gate. Verify: `mise run check` and `mise run test:all` pass, every test map row reads `green`, and the CI run of the branch passes, including the A2 probe step and the plugin tier.
+- [x] 17.1 Run the full gate. Verify: `mise run check` and `mise run test:all` pass, every test map row reads `green`, and the CI run of the branch passes, including the A2 probe step and the plugin tier.
 
 ## Workflow follow-up
 
