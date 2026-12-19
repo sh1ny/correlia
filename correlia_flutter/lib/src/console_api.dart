@@ -9,8 +9,12 @@ abstract interface class ConsoleApi {
 
 /// Adapts the generated HTTP and WebSocket client to the console controller.
 final class ServerConsoleApi implements ConsoleApi {
-  const ServerConsoleApi(this.client);
+  const ServerConsoleApi(this.client, {this.sessionHandle = _noSession});
   final Client client;
+
+  /// The handle of the browser's signed-in session, which every stream open
+  /// names (D21); the console's session start supplies it.
+  final String Function() sessionHandle;
 
   @override
   Future<AlertSnapshot> snapshot() => client.alertConsole.snapshot();
@@ -18,8 +22,11 @@ final class ServerConsoleApi implements ConsoleApi {
   Future<FeedPage> feed(String cursor, int limit) =>
       client.alertConsole.feed(cursor, limit);
   @override
-  Stream<FeedWakeUp> wakeUps() => client.alertConsole.wakeUps();
+  Stream<FeedWakeUp> wakeUps() => client.alertConsole.wakeUps(sessionHandle());
 }
+
+/// No signed-in session yet: the server refuses the stream open.
+String _noSession() => '';
 
 /// The incident list, member pages and wake-up boundary.
 abstract interface class IncidentConsoleApi {
@@ -42,9 +49,16 @@ abstract interface class IncidentConsoleApi {
 
 /// Adapts the generated client without sharing any mutable view state.
 final class ServerIncidentConsoleApi implements IncidentConsoleApi {
-  const ServerIncidentConsoleApi(this.client);
+  const ServerIncidentConsoleApi(
+    this.client, {
+    this.sessionHandle = _noSession,
+  });
 
   final Client client;
+
+  /// The handle of the browser's signed-in session, as
+  /// [ServerConsoleApi.sessionHandle].
+  final String Function() sessionHandle;
 
   @override
   Future<ConsoleIncidentSnapshot> snapshot() =>
@@ -77,5 +91,5 @@ final class ServerIncidentConsoleApi implements IncidentConsoleApi {
   }) => client.incidentConsole.refresh(id, ids, includeRelated: includeRelated);
 
   @override
-  Stream<FeedWakeUp> wakeUps() => client.alertConsole.wakeUps();
+  Stream<FeedWakeUp> wakeUps() => client.alertConsole.wakeUps(sessionHandle());
 }

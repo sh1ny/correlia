@@ -142,7 +142,10 @@ final class RoleRuntime {
       if (stopRequested?.call() == true) return const StartCancelled();
     }
     startup.subsystemsStarted = true;
-    log('Ready to serve');
+    log(switch (startup.blockedBy) {
+      final String check => 'Not ready: $check',
+      null => 'Ready to serve',
+    });
     return const Started();
   }
 

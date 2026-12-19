@@ -2,23 +2,16 @@ import 'dart:convert';
 
 import 'package:serverpod/serverpod.dart';
 
-import '../console/console_access_policy.dart';
-import '../feed/feed_runtime.dart';
 import '../generated/protocol.dart';
 import '../ingest/icinga2/stream/status.dart';
 
-/// Local operator status for Icinga2 Event Streams.
+/// Operator status for Icinga2 Event Streams.
 class Icinga2StreamEndpoint extends Endpoint {
   /// Reads one source without renewing its lease or changing any counters.
   Future<Icinga2ConsumerStatus?> status(
     Session session,
     UuidValue sourceId,
   ) async {
-    ConsoleAccessPolicy.check(
-      session.serverpod.runMode,
-      FeedRuntime.role,
-      session.request,
-    );
     final rows = await session.db.unsafeQuery('''
       SELECT ${StreamStatusStore.effectiveStateSql}, s."connectionId", s."connectionSeq",
         s."connectedAt", s."lastEventAt", s."gapCount", s."lastGapAt", s."oversizeLines",

@@ -1,0 +1,8 @@
+### One of the caller's own sessions.
+class: SessionSummary
+fields:
+  handle: String
+  browser: String
+  createdAt: DateTime
+  lastUsedAt: DateTime
+  current: bool

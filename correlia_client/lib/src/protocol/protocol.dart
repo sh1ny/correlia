@@ -11,7 +11,13 @@
 // ignore_for_file: dead_code, unnecessary_type_check
 
 // ignore_for_file: no_leading_underscores_for_library_prefixes
+import 'package:correlia_client/src/protocol/session_summary.dart' as _iia8tv24;
 import 'package:serverpod_client/serverpod_client.dart' as _isc;
+import 'access_input_exception.dart' as _iyz49jbz;
+import 'access_refused.dart' as _izvfz4io;
+import 'access_refused_reason.dart' as _il2zoo25;
+import 'access_unavailable.dart' as _i0d8csie;
+import 'access_unavailable_reason.dart' as _icpfssac;
 import 'action_trace.dart' as _ikn0wxo5;
 import 'alert_snapshot.dart' as _iz3t21fy;
 import 'alert_view.dart' as _i897ft9c;
@@ -45,6 +51,8 @@ import 'mapping_preview_event.dart' as _i20s3xik;
 import 'mapping_preview_result.dart' as _ines6tzx;
 import 'mapping_preview_validation_error.dart' as _i2ozkwub;
 import 'matcher_failure_view.dart' as _ik186lp1;
+import 'person_page.dart' as _id48nwxw;
+import 'person_summary.dart' as _icw7xtub;
 import 'queue/queue_failure.dart' as _i1399vez;
 import 'queue/queue_failure_filter.dart' as _i3paal6y;
 import 'queue/queue_failure_kind.dart' as _ijk6hojr;
@@ -57,10 +65,18 @@ import 'queue/queue_replay_result.dart' as _ikvpqw3q;
 import 'queue/queue_status.dart' as _iylzdl71;
 import 'rule_simulation_result.dart' as _i2oitrdy;
 import 'rule_trace.dart' as _ingcfw9t;
+import 'session_summary.dart' as _iyev9wi0;
+import 'sign_out_outcome.dart' as _ive8nofi;
+import 'signed_in_person.dart' as _ikuwoq13;
 import 'simulated_label.dart' as _i3ntsck3;
 import 'simulated_link.dart' as _ieclo1rh;
 import 'simulation_error.dart' as _izi5l5xj;
 import 'stored_enrichment_error.dart' as _iy99nx4o;
+export 'access_input_exception.dart';
+export 'access_refused.dart';
+export 'access_refused_reason.dart';
+export 'access_unavailable.dart';
+export 'access_unavailable_reason.dart';
 export 'action_trace.dart';
 export 'alert_snapshot.dart';
 export 'alert_view.dart';
@@ -94,6 +110,8 @@ export 'mapping_preview_event.dart';
 export 'mapping_preview_result.dart';
 export 'mapping_preview_validation_error.dart';
 export 'matcher_failure_view.dart';
+export 'person_page.dart';
+export 'person_summary.dart';
 export 'queue/queue_failure.dart';
 export 'queue/queue_failure_filter.dart';
 export 'queue/queue_failure_kind.dart';
@@ -106,6 +124,9 @@ export 'queue/queue_replay_result.dart';
 export 'queue/queue_status.dart';
 export 'rule_simulation_result.dart';
 export 'rule_trace.dart';
+export 'session_summary.dart';
+export 'sign_out_outcome.dart';
+export 'signed_in_person.dart';
 export 'simulated_label.dart';
 export 'simulated_link.dart';
 export 'simulation_error.dart';
@@ -125,6 +146,11 @@ class Protocol extends _isc.SerializationManager
       _isc.ProtocolDeserialization.cached(
         this,
         types: const [
+          _isc.getType<_iyz49jbz.AccessInputException>,
+          _isc.getType<_izvfz4io.AccessRefused>,
+          _isc.getType<_il2zoo25.AccessRefusedReason>,
+          _isc.getType<_i0d8csie.AccessUnavailable>,
+          _isc.getType<_icpfssac.AccessUnavailableReason>,
           _isc.getType<_ikn0wxo5.ActionTrace>,
           _isc.getType<_iz3t21fy.AlertSnapshot>,
           _isc.getType<_i897ft9c.AlertView>,
@@ -158,6 +184,8 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_ines6tzx.MappingPreviewResult>,
           _isc.getType<_i2ozkwub.MappingPreviewValidationError>,
           _isc.getType<_ik186lp1.MatcherFailureView>,
+          _isc.getType<_id48nwxw.PersonPage>,
+          _isc.getType<_icw7xtub.PersonSummary>,
           _isc.getType<_i1399vez.QueueFailure>,
           _isc.getType<_i3paal6y.QueueFailureFilter>,
           _isc.getType<_ijk6hojr.QueueFailureKind>,
@@ -170,10 +198,18 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_iylzdl71.QueueStatus>,
           _isc.getType<_i2oitrdy.RuleSimulationResult>,
           _isc.getType<_ingcfw9t.RuleTrace>,
+          _isc.getType<_iyev9wi0.SessionSummary>,
+          _isc.getType<_ive8nofi.SignOutOutcome>,
+          _isc.getType<_ikuwoq13.SignedInPerson>,
           _isc.getType<_i3ntsck3.SimulatedLabel>,
           _isc.getType<_ieclo1rh.SimulatedLink>,
           _isc.getType<_izi5l5xj.SimulationError>,
           _isc.getType<_iy99nx4o.StoredEnrichmentError>,
+          _isc.getType<_iyz49jbz.AccessInputException?>,
+          _isc.getType<_izvfz4io.AccessRefused?>,
+          _isc.getType<_il2zoo25.AccessRefusedReason?>,
+          _isc.getType<_i0d8csie.AccessUnavailable?>,
+          _isc.getType<_icpfssac.AccessUnavailableReason?>,
           _isc.getType<_ikn0wxo5.ActionTrace?>,
           _isc.getType<_iz3t21fy.AlertSnapshot?>,
           _isc.getType<_i897ft9c.AlertView?>,
@@ -207,6 +243,8 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_ines6tzx.MappingPreviewResult?>,
           _isc.getType<_i2ozkwub.MappingPreviewValidationError?>,
           _isc.getType<_ik186lp1.MatcherFailureView?>,
+          _isc.getType<_id48nwxw.PersonPage?>,
+          _isc.getType<_icw7xtub.PersonSummary?>,
           _isc.getType<_i1399vez.QueueFailure?>,
           _isc.getType<_i3paal6y.QueueFailureFilter?>,
           _isc.getType<_ijk6hojr.QueueFailureKind?>,
@@ -219,6 +257,9 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_iylzdl71.QueueStatus?>,
           _isc.getType<_i2oitrdy.RuleSimulationResult?>,
           _isc.getType<_ingcfw9t.RuleTrace?>,
+          _isc.getType<_iyev9wi0.SessionSummary?>,
+          _isc.getType<_ive8nofi.SignOutOutcome?>,
+          _isc.getType<_ikuwoq13.SignedInPerson?>,
           _isc.getType<_i3ntsck3.SimulatedLabel?>,
           _isc.getType<_ieclo1rh.SimulatedLink?>,
           _isc.getType<_izi5l5xj.SimulationError?>,
@@ -239,6 +280,7 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<List<_ihyy0mf2.IncidentOperatorNote>>,
           _isc.getType<List<_i20s3xik.MappingPreviewEvent>>,
           _isc.getType<List<_ibaui0zg.MappingPreviewDiagnostic>>,
+          _isc.getType<List<_icw7xtub.PersonSummary>>,
           _isc.getType<List<_i1399vez.QueueFailure>>,
           _isc.getType<List<_i738ir7t.QueueReplayItem>>,
           _isc.getType<List<_ie72o327.QueueOutputStatus>>,
@@ -252,9 +294,15 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<List<_ikn0wxo5.ActionTrace>>,
           _isc.getType<List<String>>,
           _isc.getType<List<String>?>,
+          _isc.getType<List<_iia8tv24.SessionSummary>>,
         ],
         modules: const [],
         classNames: const [
+          'AccessInputException',
+          'AccessRefused',
+          'AccessRefusedReason',
+          'AccessUnavailable',
+          'AccessUnavailableReason',
           'ActionTrace',
           'AlertSnapshot',
           'AlertView',
@@ -288,6 +336,8 @@ class Protocol extends _isc.SerializationManager
           'MappingPreviewResult',
           'MappingPreviewValidationError',
           'MatcherFailureView',
+          'PersonPage',
+          'PersonSummary',
           'QueueFailure',
           'QueueFailureFilter',
           'QueueFailureKind',
@@ -300,6 +350,9 @@ class Protocol extends _isc.SerializationManager
           'QueueStatus',
           'RuleSimulationResult',
           'RuleTrace',
+          'SessionSummary',
+          'SignOutOutcome',
+          'SignedInPerson',
           'SimulatedLabel',
           'SimulatedLink',
           'SimulationError',
@@ -331,6 +384,21 @@ class Protocol extends _isc.SerializationManager
       }
     }
 
+    if (t == _iyz49jbz.AccessInputException) {
+      return _iyz49jbz.AccessInputException.fromJson(data) as T;
+    }
+    if (t == _izvfz4io.AccessRefused) {
+      return _izvfz4io.AccessRefused.fromJson(data) as T;
+    }
+    if (t == _il2zoo25.AccessRefusedReason) {
+      return _il2zoo25.AccessRefusedReason.fromJson(data) as T;
+    }
+    if (t == _i0d8csie.AccessUnavailable) {
+      return _i0d8csie.AccessUnavailable.fromJson(data) as T;
+    }
+    if (t == _icpfssac.AccessUnavailableReason) {
+      return _icpfssac.AccessUnavailableReason.fromJson(data) as T;
+    }
     if (t == _ikn0wxo5.ActionTrace) {
       return _ikn0wxo5.ActionTrace.fromJson(data) as T;
     }
@@ -430,6 +498,12 @@ class Protocol extends _isc.SerializationManager
     if (t == _ik186lp1.MatcherFailureView) {
       return _ik186lp1.MatcherFailureView.fromJson(data) as T;
     }
+    if (t == _id48nwxw.PersonPage) {
+      return _id48nwxw.PersonPage.fromJson(data) as T;
+    }
+    if (t == _icw7xtub.PersonSummary) {
+      return _icw7xtub.PersonSummary.fromJson(data) as T;
+    }
     if (t == _i1399vez.QueueFailure) {
       return _i1399vez.QueueFailure.fromJson(data) as T;
     }
@@ -466,6 +540,15 @@ class Protocol extends _isc.SerializationManager
     if (t == _ingcfw9t.RuleTrace) {
       return _ingcfw9t.RuleTrace.fromJson(data) as T;
     }
+    if (t == _iyev9wi0.SessionSummary) {
+      return _iyev9wi0.SessionSummary.fromJson(data) as T;
+    }
+    if (t == _ive8nofi.SignOutOutcome) {
+      return _ive8nofi.SignOutOutcome.fromJson(data) as T;
+    }
+    if (t == _ikuwoq13.SignedInPerson) {
+      return _ikuwoq13.SignedInPerson.fromJson(data) as T;
+    }
     if (t == _i3ntsck3.SimulatedLabel) {
       return _i3ntsck3.SimulatedLabel.fromJson(data) as T;
     }
@@ -477,6 +560,32 @@ class Protocol extends _isc.SerializationManager
     }
     if (t == _iy99nx4o.StoredEnrichmentError) {
       return _iy99nx4o.StoredEnrichmentError.fromJson(data) as T;
+    }
+    if (t == _isc.getType<_iyz49jbz.AccessInputException?>()) {
+      return (data != null
+              ? _iyz49jbz.AccessInputException.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _isc.getType<_izvfz4io.AccessRefused?>()) {
+      return (data != null ? _izvfz4io.AccessRefused.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_il2zoo25.AccessRefusedReason?>()) {
+      return (data != null
+              ? _il2zoo25.AccessRefusedReason.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _isc.getType<_i0d8csie.AccessUnavailable?>()) {
+      return (data != null ? _i0d8csie.AccessUnavailable.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_icpfssac.AccessUnavailableReason?>()) {
+      return (data != null
+              ? _icpfssac.AccessUnavailableReason.fromJson(data)
+              : null)
+          as T;
     }
     if (t == _isc.getType<_ikn0wxo5.ActionTrace?>()) {
       return (data != null ? _ikn0wxo5.ActionTrace.fromJson(data) : null) as T;
@@ -653,6 +762,13 @@ class Protocol extends _isc.SerializationManager
       return (data != null ? _ik186lp1.MatcherFailureView.fromJson(data) : null)
           as T;
     }
+    if (t == _isc.getType<_id48nwxw.PersonPage?>()) {
+      return (data != null ? _id48nwxw.PersonPage.fromJson(data) : null) as T;
+    }
+    if (t == _isc.getType<_icw7xtub.PersonSummary?>()) {
+      return (data != null ? _icw7xtub.PersonSummary.fromJson(data) : null)
+          as T;
+    }
     if (t == _isc.getType<_i1399vez.QueueFailure?>()) {
       return (data != null ? _i1399vez.QueueFailure.fromJson(data) : null) as T;
     }
@@ -703,6 +819,18 @@ class Protocol extends _isc.SerializationManager
     }
     if (t == _isc.getType<_ingcfw9t.RuleTrace?>()) {
       return (data != null ? _ingcfw9t.RuleTrace.fromJson(data) : null) as T;
+    }
+    if (t == _isc.getType<_iyev9wi0.SessionSummary?>()) {
+      return (data != null ? _iyev9wi0.SessionSummary.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_ive8nofi.SignOutOutcome?>()) {
+      return (data != null ? _ive8nofi.SignOutOutcome.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_ikuwoq13.SignedInPerson?>()) {
+      return (data != null ? _ikuwoq13.SignedInPerson.fromJson(data) : null)
+          as T;
     }
     if (t == _isc.getType<_i3ntsck3.SimulatedLabel?>()) {
       return (data != null ? _i3ntsck3.SimulatedLabel.fromJson(data) : null)
@@ -819,6 +947,12 @@ class Protocol extends _isc.SerializationManager
               .toList()
           as T;
     }
+    if (t == List<_icw7xtub.PersonSummary>) {
+      return (data as List)
+              .map((e) => deserialize<_icw7xtub.PersonSummary>(e))
+              .toList()
+          as T;
+    }
     if (t == List<_i1399vez.QueueFailure>) {
       return (data as List)
               .map((e) => deserialize<_i1399vez.QueueFailure>(e))
@@ -898,11 +1032,22 @@ class Protocol extends _isc.SerializationManager
               : null)
           as T;
     }
+    if (t == List<_iia8tv24.SessionSummary>) {
+      return (data as List)
+              .map((e) => deserialize<_iia8tv24.SessionSummary>(e))
+              .toList()
+          as T;
+    }
     return super.deserialize<T>(data, t);
   }
 
   static String? getClassNameForType(Type type) {
     return switch (type) {
+      _iyz49jbz.AccessInputException => 'AccessInputException',
+      _izvfz4io.AccessRefused => 'AccessRefused',
+      _il2zoo25.AccessRefusedReason => 'AccessRefusedReason',
+      _i0d8csie.AccessUnavailable => 'AccessUnavailable',
+      _icpfssac.AccessUnavailableReason => 'AccessUnavailableReason',
       _ikn0wxo5.ActionTrace => 'ActionTrace',
       _iz3t21fy.AlertSnapshot => 'AlertSnapshot',
       _i897ft9c.AlertView => 'AlertView',
@@ -937,6 +1082,8 @@ class Protocol extends _isc.SerializationManager
       _i2ozkwub.MappingPreviewValidationError =>
         'MappingPreviewValidationError',
       _ik186lp1.MatcherFailureView => 'MatcherFailureView',
+      _id48nwxw.PersonPage => 'PersonPage',
+      _icw7xtub.PersonSummary => 'PersonSummary',
       _i1399vez.QueueFailure => 'QueueFailure',
       _i3paal6y.QueueFailureFilter => 'QueueFailureFilter',
       _ijk6hojr.QueueFailureKind => 'QueueFailureKind',
@@ -949,6 +1096,9 @@ class Protocol extends _isc.SerializationManager
       _iylzdl71.QueueStatus => 'QueueStatus',
       _i2oitrdy.RuleSimulationResult => 'RuleSimulationResult',
       _ingcfw9t.RuleTrace => 'RuleTrace',
+      _iyev9wi0.SessionSummary => 'SessionSummary',
+      _ive8nofi.SignOutOutcome => 'SignOutOutcome',
+      _ikuwoq13.SignedInPerson => 'SignedInPerson',
       _i3ntsck3.SimulatedLabel => 'SimulatedLabel',
       _ieclo1rh.SimulatedLink => 'SimulatedLink',
       _izi5l5xj.SimulationError => 'SimulationError',
@@ -967,6 +1117,16 @@ class Protocol extends _isc.SerializationManager
     }
 
     switch (data) {
+      case _iyz49jbz.AccessInputException():
+        return 'AccessInputException';
+      case _izvfz4io.AccessRefused():
+        return 'AccessRefused';
+      case _il2zoo25.AccessRefusedReason():
+        return 'AccessRefusedReason';
+      case _i0d8csie.AccessUnavailable():
+        return 'AccessUnavailable';
+      case _icpfssac.AccessUnavailableReason():
+        return 'AccessUnavailableReason';
       case _ikn0wxo5.ActionTrace():
         return 'ActionTrace';
       case _iz3t21fy.AlertSnapshot():
@@ -1033,6 +1193,10 @@ class Protocol extends _isc.SerializationManager
         return 'MappingPreviewValidationError';
       case _ik186lp1.MatcherFailureView():
         return 'MatcherFailureView';
+      case _id48nwxw.PersonPage():
+        return 'PersonPage';
+      case _icw7xtub.PersonSummary():
+        return 'PersonSummary';
       case _i1399vez.QueueFailure():
         return 'QueueFailure';
       case _i3paal6y.QueueFailureFilter():
@@ -1057,6 +1221,12 @@ class Protocol extends _isc.SerializationManager
         return 'RuleSimulationResult';
       case _ingcfw9t.RuleTrace():
         return 'RuleTrace';
+      case _iyev9wi0.SessionSummary():
+        return 'SessionSummary';
+      case _ive8nofi.SignOutOutcome():
+        return 'SignOutOutcome';
+      case _ikuwoq13.SignedInPerson():
+        return 'SignedInPerson';
       case _i3ntsck3.SimulatedLabel():
         return 'SimulatedLabel';
       case _ieclo1rh.SimulatedLink():
@@ -1074,6 +1244,21 @@ class Protocol extends _isc.SerializationManager
     var dataClassName = data['className'];
     if (dataClassName is! String) {
       return super.deserializeByClassName(data);
+    }
+    if (dataClassName == 'AccessInputException') {
+      return deserialize<_iyz49jbz.AccessInputException>(data['data']);
+    }
+    if (dataClassName == 'AccessRefused') {
+      return deserialize<_izvfz4io.AccessRefused>(data['data']);
+    }
+    if (dataClassName == 'AccessRefusedReason') {
+      return deserialize<_il2zoo25.AccessRefusedReason>(data['data']);
+    }
+    if (dataClassName == 'AccessUnavailable') {
+      return deserialize<_i0d8csie.AccessUnavailable>(data['data']);
+    }
+    if (dataClassName == 'AccessUnavailableReason') {
+      return deserialize<_icpfssac.AccessUnavailableReason>(data['data']);
     }
     if (dataClassName == 'ActionTrace') {
       return deserialize<_ikn0wxo5.ActionTrace>(data['data']);
@@ -1174,6 +1359,12 @@ class Protocol extends _isc.SerializationManager
     if (dataClassName == 'MatcherFailureView') {
       return deserialize<_ik186lp1.MatcherFailureView>(data['data']);
     }
+    if (dataClassName == 'PersonPage') {
+      return deserialize<_id48nwxw.PersonPage>(data['data']);
+    }
+    if (dataClassName == 'PersonSummary') {
+      return deserialize<_icw7xtub.PersonSummary>(data['data']);
+    }
     if (dataClassName == 'QueueFailure') {
       return deserialize<_i1399vez.QueueFailure>(data['data']);
     }
@@ -1209,6 +1400,15 @@ class Protocol extends _isc.SerializationManager
     }
     if (dataClassName == 'RuleTrace') {
       return deserialize<_ingcfw9t.RuleTrace>(data['data']);
+    }
+    if (dataClassName == 'SessionSummary') {
+      return deserialize<_iyev9wi0.SessionSummary>(data['data']);
+    }
+    if (dataClassName == 'SignOutOutcome') {
+      return deserialize<_ive8nofi.SignOutOutcome>(data['data']);
+    }
+    if (dataClassName == 'SignedInPerson') {
+      return deserialize<_ikuwoq13.SignedInPerson>(data['data']);
     }
     if (dataClassName == 'SimulatedLabel') {
       return deserialize<_i3ntsck3.SimulatedLabel>(data['data']);

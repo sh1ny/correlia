@@ -1,0 +1,5 @@
+### Ends a stream that cannot be served now; the client may open it again.
+exception: AccessUnavailable
+fields:
+  ### Why the stream cannot be served.
+  reason: AccessUnavailableReason

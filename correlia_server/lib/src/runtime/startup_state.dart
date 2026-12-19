@@ -12,8 +12,17 @@ final class StartupState {
   /// Whether every subsystem of the role has started.
   bool subsystemsStarted = false;
 
+  /// The start check that holds the process not ready, such as
+  /// `console_origin_port`, or null.
+  String? blockedBy;
+
+  /// Whether every subsystem started and the process is ready to be
+  /// stopped. Webhook admission waits only for this; a start check such as
+  /// `console_origin_port` does not hold it (D14).
+  bool get isStarted => shutdownCallbackRegistered && subsystemsStarted;
+
   /// Whether the process is ready to serve and ready to be stopped.
-  bool get isReady => shutdownCallbackRegistered && subsystemsStarted;
+  bool get isReady => isStarted && blockedBy == null;
 }
 
 /// The Correlia startup indicator, added through
@@ -33,9 +42,12 @@ final class CorreliaStartupIndicator extends HealthIndicator<bool> {
       ? pass(observedValue: true)
       : fail(
           observedValue: false,
-          output: state.shutdownCallbackRegistered
-              ? 'subsystems are still starting'
-              : 'shutdown callback is not registered yet',
+          output: switch (state) {
+            StartupState(:final String blockedBy) => blockedBy,
+            StartupState(shutdownCallbackRegistered: false) =>
+              'shutdown callback is not registered yet',
+            _ => 'subsystems are still starting',
+          },
         );
 }
 

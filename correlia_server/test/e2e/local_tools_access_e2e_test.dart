@@ -1,0 +1,153 @@
+@Tags(['e2e'])
+@Timeout(Duration(minutes: 6))
+library;
+
+import 'dart:io';
+
+import 'package:test/test.dart';
+
+import '../support/access_calls.dart';
+import '../support/access_process.dart';
+import '../support/child_server.dart';
+import '../support/incident_operator_process.dart';
+import '../support/output_process.dart';
+import '../support/person_access.dart';
+
+const _simulate = {'eventId': '1'};
+final _preview = {'sourceId': outputSource, 'sample': '{}'};
+
+/// Whether [reply] is the console access error (D31).
+Matcher get _consoleDenied => isA<AccessReply>()
+    .having((r) => r.status, 'status', isNot(200))
+    .having(accessErrorCode, 'code', 'ConsoleAccessDeniedException');
+
+/// Whether [reply] is the filter's empty 403.
+Matcher get _filtered => isA<AccessReply>()
+    .having((r) => r.status, 'status', 403)
+    .having((r) => r.body, 'body', isEmpty)
+    .having((r) => r.stage, 'stage', 'filter');
+
+/// Whether [reply] reached the tool: it ran and gave its own answer.
+Matcher get _evaluated =>
+    isA<AccessReply>().having((r) => r.stage, 'stage', 'method');
+
+void main() {
+  test(
+    'MA13 local tool in development',
+    () => withOperatorProcess((p) async {
+      final api = await p.startAccess();
+      final reply = await accessRpc(
+        api,
+        'ruleSimulator',
+        'simulate',
+        _simulate,
+      );
+      expect(reply, _evaluated);
+      expect(accessErrorCode(reply), isNot('ConsoleAccessDeniedException'));
+    }),
+  );
+
+  test(
+    'MA13b local tool Origin cases',
+    () => withOperatorProcess((p) async {
+      final api = await p.startAccess();
+      final origin = consoleOrigin(api);
+      final replies = [
+        for (final origins in [
+          const <String>[],
+          [origin],
+          ['http://localhost:1'],
+          [origin, origin],
+        ])
+          await accessRpc(
+            api,
+            'ruleSimulator',
+            'simulate',
+            _simulate,
+            origins: origins,
+          ),
+      ];
+      expect(replies, [_evaluated, _evaluated, _filtered, _filtered]);
+    }),
+  );
+
+  test(
+    'MA13c local tools on a worker',
+    () => withOperatorProcess((p) async {
+      final worker = await p.startAccess(role: 'worker');
+      for (final (endpoint, method, arguments) in [
+        ('ruleSimulator', 'simulate', _simulate),
+        ('mappingPreview', 'preview', _preview),
+      ]) {
+        final unlisted = await accessRpc(
+          worker,
+          endpoint,
+          method,
+          arguments,
+          origin: 'http://localhost:1',
+        );
+        expect(unlisted, _consoleDenied, reason: endpoint);
+        expect(unlisted.stage, isNot('method'), reason: endpoint);
+        final two = await accessRpc(
+          worker,
+          endpoint,
+          method,
+          arguments,
+          origins: ['http://localhost:1', 'http://localhost:2'],
+        );
+        expect(two, _filtered, reason: endpoint);
+      }
+    }),
+  );
+
+  test(
+    'MA14 local tool in production',
+    () => withOperatorProcess((p) async {
+      // The test-mode process applies the migrations.
+      final dev = await p.startAccess();
+      final pg = await p.connect();
+      await fixOperatorClock(pg);
+      final admin = await seedPerson(pg, 'admin');
+      final production = await ChildServer.startOnSharedCluster(
+        serverDir: Directory.current,
+        database: p.database,
+        args: const ['--mode', 'production', '--process-role', 'api'],
+        vmArgs: const ['-Dcorrelia.testHooks=true'],
+        environment: {
+          // Production refuses the test's loopback output; this process
+          // needs no ingest config to answer a call.
+          for (final MapEntry(:key, :value) in p.environment.entries)
+            if (!key.startsWith('CORRELIA_INGEST_')) key: value,
+          ...accessEnvironment,
+          'SERVERPOD_API_SERVER_PUBLIC_HOST': 'localhost',
+          'SERVERPOD_DATABASE_REQUIRE_SSL': 'false',
+          // The shared cluster trusts its own socket; production config
+          // still requires a value.
+          'SERVERPOD_PASSWORD_database': 'socket-trust',
+        },
+      );
+      p.children.add(production);
+      await production.waitForReadyEvent();
+      final preview = await accessRpc(
+        production,
+        'mappingPreview',
+        'preview',
+        _preview,
+        origin: consoleOrigin(production),
+        cookie: sessionCookie(admin),
+        handle: admin.handle,
+      );
+      expect(preview, _consoleDenied);
+      expect(preview.stage, isNot('method'));
+
+      final list = await accessRpc(
+        dev,
+        'incidentConsole',
+        'snapshot',
+        const {},
+      );
+      expect(list.status, 401);
+      expect(list.body, isEmpty);
+    }),
+  );
+}

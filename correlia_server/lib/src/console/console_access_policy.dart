@@ -7,15 +7,20 @@ import '../runtime/process_options.dart';
 abstract final class ConsoleAccessPolicy {
   /// Throws [ConsoleAccessDeniedException] unless the request is local and safe.
   static void check(String runMode, ProcessRole role, Request? request) {
-    if ((runMode != 'development' && runMode != 'test') ||
-        (role != ProcessRole.api && role != ProcessRole.all) ||
-        request == null ||
-        !_loopback(request.connectionInfo.remote.address) ||
-        !_allowedHost(request.headers['host']) ||
-        !_allowedOrigin(request.headers['origin'])) {
+    if (!allows(runMode, role, request)) {
       throw ConsoleAccessDeniedException(message: 'Console access denied');
     }
   }
+
+  /// Whether the local rule holds for [request]: development or test run
+  /// mode, an api or all process, a loopback peer, `Host` and `Origin`.
+  static bool allows(String runMode, ProcessRole role, Request? request) =>
+      (runMode == 'development' || runMode == 'test') &&
+      (role == ProcessRole.api || role == ProcessRole.all) &&
+      request != null &&
+      _loopback(request.connectionInfo.remote.address) &&
+      allowedHost(request.headers['host']) &&
+      _allowedOrigin(request.headers['origin']);
 
   static bool _loopback(IPAddress address) {
     final bytes = address.bytes;
@@ -38,7 +43,8 @@ abstract final class ConsoleAccessPolicy {
       host == '[::1]' ||
       host == '::1';
 
-  static bool _allowedHost(Iterable<String>? values) {
+  /// Whether [values] is exactly one loopback `Host` header.
+  static bool allowedHost(Iterable<String>? values) {
     if (values == null || values.length != 1) return false;
     final raw = values.single;
     try {

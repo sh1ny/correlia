@@ -1,0 +1,5 @@
+### Ends an open stream whose caller is no longer allowed.
+exception: AccessRefused
+fields:
+  ### Why the stream ended.
+  reason: AccessRefusedReason

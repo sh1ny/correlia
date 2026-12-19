@@ -56,7 +56,7 @@ void main() {
       final client = Client('http://127.0.0.1:${child.apiPort}/');
       try {
         final snapshot = await client.alertConsole.snapshot();
-        final wake = client.alertConsole.wakeUps().first;
+        final wake = client.alertConsole.wakeUps('').first;
         await _post(child, 'live');
         await wake.timeout(const Duration(seconds: 30));
         final page = await client.alertConsole.feed(snapshot.cursor, 100);
@@ -86,7 +86,7 @@ void main() {
       final client = Client('http://127.0.0.1:${child.apiPort}/');
       final initialCursor = (await client.alertConsole.snapshot()).cursor;
       final firstWake = Completer<void>();
-      final subscription = client.alertConsole.wakeUps().listen((_) {
+      final subscription = client.alertConsole.wakeUps('').listen((_) {
         if (!firstWake.isCompleted) firstWake.complete();
       });
       await _post(child, 'initial');
@@ -98,7 +98,7 @@ void main() {
       await _post(child, 'one');
       await _post(child, 'two');
       await delivered.future.timeout(const Duration(seconds: 30));
-      final resumed = client.alertConsole.wakeUps().listen((_) {});
+      final resumed = client.alertConsole.wakeUps('').listen((_) {});
       try {
         final page = await client.alertConsole.feed(cursor, 100);
         expect(page.entries, hasLength(2));
@@ -156,11 +156,13 @@ void main() {
         if (!lost.isCompleted) lost.complete();
       }
 
-      final subscription = client.alertConsole.wakeUps().listen(
-        (_) {},
-        onDone: disconnected,
-        onError: (Object _) => disconnected(),
-      );
+      final subscription = client.alertConsole
+          .wakeUps('')
+          .listen(
+            (_) {},
+            onDone: disconnected,
+            onError: (Object _) => disconnected(),
+          );
       try {
         final cursor = (await client.alertConsole.snapshot()).cursor;
         await first.stop();

@@ -171,7 +171,12 @@ void main() {
             isA<StateError>().having(
               (e) => e.message,
               'message',
-              allOf(contains('3 attempts'), contains('Failed to bind socket')),
+              allOf(
+                contains('3 attempts'),
+                matches(
+                  RegExp(r'listener bind failed: api port \d+ address_in_use'),
+                ),
+              ),
             ),
           ),
         );

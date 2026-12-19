@@ -619,7 +619,7 @@ void main() {
         final api = Client('http://127.0.0.1:${child.apiPort}/');
         try {
           final before = await api.alertConsole.snapshot();
-          final wakeUps = StreamIterator(api.alertConsole.wakeUps());
+          final wakeUps = StreamIterator(api.alertConsole.wakeUps(''));
           try {
             final wake = wakeUps.moveNext();
             await postOutputAlert(child);

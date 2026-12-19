@@ -7,6 +7,9 @@ deadLetter:
   - replay:
   - replayBatch:
   - status:
+firstAdmin:
+  - requestCode:
+  - enterCode:
 icinga2Stream:
   - status:
 incidentConsole:
@@ -25,5 +28,21 @@ incidentOperator:
   - listNotes:
 mappingPreview:
   - preview:
+me:
+  - whoAmI:
+people:
+  - list:
+  - invite:
+  - changeRole:
+  - remove:
+  - endSessions:
 ruleSimulator:
   - simulate:
+sessions:
+  - listMine:
+  - end:
+  - endAllOthers:
+signIn:
+  - requestCode:
+  - enterCode:
+  - signOut:

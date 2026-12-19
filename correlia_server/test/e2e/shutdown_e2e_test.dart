@@ -152,7 +152,12 @@ void main() {
         expect(await stopped, 1, reason: child.output);
         final output = child.output;
         expect(child.attempts, 1);
-        expect(output, contains('Failed to bind socket, port ${held.port}'));
+        expect(
+          output,
+          contains(
+            'listener bind failed: web port ${held.port} address_in_use',
+          ),
+        );
         expect(output, isNot(contains('Ready to serve')));
         expect(output, isNot(contains('Started console')));
         final failure = output.indexOf('Failed to start serverpod');

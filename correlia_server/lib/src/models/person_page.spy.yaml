@@ -1,0 +1,6 @@
+### One page of the people list.
+class: PersonPage
+fields:
+  people: List<PersonSummary>
+  ### Where the next page starts, or null on the last page.
+  next: String?

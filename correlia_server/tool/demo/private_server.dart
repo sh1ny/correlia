@@ -73,7 +73,6 @@ final class DemoServer {
   }) async {
     final clock = Stopwatch()..start();
     final attempts = checkMode ? 3 : 1;
-    final config = _consoleConfig(consoleDirectory);
     final lostPorts = <int>[];
     for (var attempt = 1; attempt <= attempts; attempt++) {
       if (stopRequested?.call() == true) throw const DemoStartCancelled();
@@ -85,10 +84,6 @@ final class DemoServer {
       if (stopRequested?.call() == true) throw const DemoStartCancelled();
       final name = '$phase-a$attempt';
       final api = _origin(ports.api);
-      config.writeAsStringSync(
-        jsonEncode({'apiUrl': '${_browserOrigin(ports.api)}'}),
-        flush: true,
-      );
       final child = await launch(
         name,
         ports,
@@ -166,17 +161,6 @@ final class DemoServer {
       'Demo server $name exited with $status before readiness'
       '${issue == null ? '' : ': $issue'}',
     );
-  }
-
-  File _consoleConfig(Directory consoleDirectory) {
-    final root = _run.directory.resolveSymbolicLinksSync();
-    final console = consoleDirectory.resolveSymbolicLinksSync();
-    final asset = File(p.join(console, _consoleConfigPath));
-    if (!p.isWithin(root, console) ||
-        !p.isWithin(console, asset.resolveSymbolicLinksSync())) {
-      throw StateError('The demo console config must be in the private bundle');
-    }
-    return asset;
   }
 
   Future<bool> _waitReady(
@@ -304,6 +288,13 @@ final class DemoServer {
         for (final entry in _parentEnvironment.entries)
           if (_toolchainEnvironment.contains(entry.key)) entry.key: entry.value,
         'CORRELIA_EXIT_ON_STDIN_CLOSE': '1',
+        // The run's one console origin (D14, D26); the server answers the
+        // console's config.json from it.
+        'SERVERPOD_ALLOWED_ORIGINS': '${_browserOrigin(ports.web)}'
+            .replaceFirst(
+              RegExp(r'/$'),
+              '',
+            ),
         if (consoleDirectory != null)
           'CORRELIA_DEMO_CONSOLE_DIR': consoleDirectory.absolute.path,
         if (ingestConfig != null)
@@ -483,7 +474,7 @@ Future<DemoPorts> _ephemeralPorts() async {
 Map<String, Object> _address(int port) => {
   'port': port,
   'publicScheme': 'http',
-  'publicHost': '127.0.0.1',
+  'publicHost': 'localhost',
   'publicPort': port,
 };
 

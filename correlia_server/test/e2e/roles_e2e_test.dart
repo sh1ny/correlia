@@ -7,11 +7,33 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
+import 'package:correlia_client/correlia_client.dart';
+
+import '../support/access_calls.dart';
+import '../support/access_process.dart';
 import '../support/child_server.dart';
 import '../support/icinga2_pipeline.dart';
 import '../support/icinga2_stream_child.dart';
+import '../support/incident_operator_process.dart';
+import '../support/output_process.dart';
+import '../support/person_access.dart';
 
 const _timeout = Timeout(Duration(minutes: 3));
+
+/// The subsystems that run only in the worker and all roles.
+const _background = [
+  'ingest-workers',
+  'pipeline',
+  'pipeline-maintenance',
+  'output-relay',
+];
+
+/// The subsystem list a child logged at start.
+String _subsystems(String output) =>
+    RegExp(
+      r'Process role: \w+; subsystems: (.*)',
+    ).firstMatch(output)?.group(1) ??
+    '';
 
 void main() {
   final serverDir = Directory.current;
@@ -108,18 +130,80 @@ void main() {
     expect(Directory(root!.pgdata).existsSync(), isFalse);
   }, timeout: _timeout);
 
-  test(
-    'api role serves the console',
-    () async {
-      final child = await start('roles-api', ['--process-role', 'api']);
-      await child.waitUntilReady();
+  test('api role', () async {
+    await withOperatorProcess((p) async {
+      final api = await p.startAccess(
+        overrides: {'CORRELIA_TEST_CONSOLE_DIR': consoleDir.path},
+      );
 
-      final page = await child.fetch('/', web: true);
-      expect(page?.status, 200, reason: child.output);
+      final page = await api.fetch('/', web: true);
+      expect(page?.status, 200, reason: api.output);
       expect(page?.body, contains('fixture console'));
-    },
-    timeout: _timeout,
-  );
+      await postAlert(api, 'api-role');
+      expect(_subsystems(api.output), isNot(contains(anyOf(_background))));
+    });
+  }, timeout: _timeout);
+
+  test('an api process without the web server', () async {
+    await withOperatorProcess((p) async {
+      final first = await p.startAccess(
+        overrides: {'CORRELIA_TEST_CONSOLE_DIR': consoleDir.path},
+      );
+      final origin = consoleOrigin(first);
+      final second = await p.startAccess(
+        overrides: {
+          'SERVERPOD_ALLOWED_ORIGINS': origin,
+          'CORRELIA_TEST_WEB_SERVER': 'off',
+          'CORRELIA_TEST_CONSOLE_DIR': consoleDir.path,
+        },
+      );
+      final pg = await p.connect();
+      final viewer = await seedPerson(pg, 'viewer');
+
+      expect(await listeningAddresses(second.webPort), isEmpty);
+      expect(second.output, isNot(contains('console_origin_port')));
+      final read = await accessRpc(
+        second,
+        'alertConsole',
+        'snapshot',
+        const {},
+        origin: origin,
+        cookie: sessionCookie(viewer),
+        handle: viewer.handle,
+      );
+      expect(read.status, 200, reason: second.output);
+      final open = await openAccessStream(
+        second,
+        'alertConsole',
+        'wakeUps',
+        {'expectedSession': viewer.handle},
+        origin: origin,
+        cookie: sessionCookie(viewer),
+      );
+      try {
+        expect(open.response, OpenMethodStreamResponseType.success);
+      } finally {
+        await open.close();
+      }
+      // `/` on the API port is Serverpod's own health answer.
+      for (final path in [
+        '/index.html',
+        '/incidents',
+        '/sign-in',
+        '/assets/assets/config.json',
+        '/hooks/alertmanager/$outputSource',
+      ]) {
+        expect(await second.statusOf(path), 404, reason: path);
+      }
+      await postAlert(first, 'beside-a-second-api');
+      for (final child in [first, second]) {
+        expect(
+          _subsystems(child.output),
+          isNot(contains(anyOf(_background))),
+        );
+      }
+    });
+  }, timeout: _timeout);
 
   test('api_role_does_not_start_a_configured_stream', () async {
     final scenario = await Icinga2StreamChild.create();

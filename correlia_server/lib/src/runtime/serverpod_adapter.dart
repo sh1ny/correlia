@@ -1,5 +1,6 @@
 import 'package:serverpod/serverpod.dart';
 
+import '../access/loopback_bind.dart';
 import '../schema/schema_steps.dart';
 import 'role_runtime.dart';
 import 'subsystem.dart';
@@ -13,7 +14,16 @@ final class ServerpodAdapter implements ServerpodPort {
     this.partitionCutoverTimeoutSeconds = defaultPartitionCutoverTimeoutSeconds,
     this.startGateForTest,
     this.startInGuardedZone = true,
+    this.bindGuard,
+    this.afterListeners,
   });
+
+  /// Runs once every listener is bound, before the schema step; it may
+  /// throw to fail the start.
+  final void Function()? afterListeners;
+
+  /// The hook every listener binds through (D14), when set.
+  final LoopbackBindGuard? bindGuard;
 
   /// The wrapped server.
   final Serverpod pod;
@@ -36,8 +46,11 @@ final class ServerpodAdapter implements ServerpodPort {
   static int _taskCounter = 0;
 
   @override
-  void mountRoutes(Subsystem subsystem) =>
-      subsystem.mountRoutes(_WebServerRoutes(pod.webServer));
+  void mountRoutes(Subsystem subsystem) {
+    // An api process without a `webServer` block serves no web route (D14).
+    if (pod.config.webServer == null) return;
+    subsystem.mountRoutes(_WebServerRoutes(pod.webServer));
+  }
 
   /// Starts Serverpod.
   ///
@@ -47,11 +60,24 @@ final class ServerpodAdapter implements ServerpodPort {
   /// answered with 404 rather than refused (D11).
   @override
   Future<void> start() async {
-    if (!pod.webServer.hasApp) {
+    if (pod.config.webServer != null && !pod.webServer.hasApp) {
       pod.webServer.addRoute(_NotFoundRoute(), '/**');
     }
     if (startGateForTest case final gate?) await gate();
-    await pod.start(runInGuardedZone: startInGuardedZone);
+    final guard = bindGuard;
+    if (guard == null) {
+      await pod.start(runInGuardedZone: startInGuardedZone);
+    } else {
+      await guard.run(() => pod.start(runInGuardedZone: startInGuardedZone));
+      // The hook decided every bind; this reads what was bound.
+      for (final listener in guard.notLoopback()) {
+        guard.log(
+          'listener bind refused: ${listener.name} address not loopback',
+        );
+        throw ListenerNotLoopback(listener);
+      }
+    }
+    afterListeners?.call();
     final session = await pod.createSession(enableLogging: false);
     try {
       await initializeSchema(

@@ -17,11 +17,16 @@ import 'package:correlia_server/src/generated/queue/queue_failure_kind.dart'
 import 'package:serverpod/serverpod.dart' as _is;
 import '../endpoints/alert_console_endpoint.dart' as _izj6k6t1;
 import '../endpoints/dead_letter_endpoint.dart' as _icxsitlu;
+import '../endpoints/first_admin_endpoint.dart' as _i027m7ce;
 import '../endpoints/icinga2_stream_endpoint.dart' as _i11286m8;
 import '../endpoints/incident_console_endpoint.dart' as _idk0w6dc;
 import '../endpoints/incident_operator_endpoint.dart' as _iau5guqt;
 import '../endpoints/mapping_preview_endpoint.dart' as _idbsfgu3;
+import '../endpoints/me_endpoint.dart' as _io0suj43;
+import '../endpoints/people_endpoint.dart' as _iqqt4psm;
 import '../endpoints/rule_simulator_endpoint.dart' as _if0vnxqm;
+import '../endpoints/sessions_endpoint.dart' as _i83c5ob9;
+import '../endpoints/sign_in_endpoint.dart' as _ihicvi3m;
 
 class Endpoints extends _is.EndpointDispatch {
   @override
@@ -37,6 +42,12 @@ class Endpoints extends _is.EndpointDispatch {
         ..initialize(
           server,
           'deadLetter',
+          null,
+        ),
+      'firstAdmin': _i027m7ce.FirstAdminEndpoint()
+        ..initialize(
+          server,
+          'firstAdmin',
           null,
         ),
       'icinga2Stream': _i11286m8.Icinga2StreamEndpoint()
@@ -63,10 +74,34 @@ class Endpoints extends _is.EndpointDispatch {
           'mappingPreview',
           null,
         ),
+      'me': _io0suj43.MeEndpoint()
+        ..initialize(
+          server,
+          'me',
+          null,
+        ),
+      'people': _iqqt4psm.PeopleEndpoint()
+        ..initialize(
+          server,
+          'people',
+          null,
+        ),
       'ruleSimulator': _if0vnxqm.RuleSimulatorEndpoint()
         ..initialize(
           server,
           'ruleSimulator',
+          null,
+        ),
+      'sessions': _i83c5ob9.SessionsEndpoint()
+        ..initialize(
+          server,
+          'sessions',
+          null,
+        ),
+      'signIn': _ihicvi3m.SignInEndpoint()
+        ..initialize(
+          server,
+          'signIn',
           null,
         ),
     };
@@ -113,7 +148,13 @@ class Endpoints extends _is.EndpointDispatch {
         ),
         'wakeUps': _is.MethodStreamConnector(
           name: 'wakeUps',
-          params: {},
+          params: {
+            'expectedSession': _is.ParameterDescription(
+              name: 'expectedSession',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
           streamParams: {},
           returnType: _is.MethodStreamReturnType.streamType,
           call:
@@ -122,7 +163,10 @@ class Endpoints extends _is.EndpointDispatch {
                 Map<String, dynamic> params,
                 Map<String, Stream> streamParams,
               ) => (endpoints['alertConsole'] as _izj6k6t1.AlertConsoleEndpoint)
-                  .wakeUps(session),
+                  .wakeUps(
+                    session,
+                    params['expectedSession'],
+                  ),
         ),
       },
     );
@@ -230,6 +274,70 @@ class Endpoints extends _is.EndpointDispatch {
               ) async =>
                   (endpoints['deadLetter'] as _icxsitlu.DeadLetterEndpoint)
                       .status(session),
+        ),
+      },
+    );
+    connectors['firstAdmin'] = _is.EndpointConnector(
+      name: 'firstAdmin',
+      endpoint: endpoints['firstAdmin']!,
+      methodConnectors: {
+        'requestCode': _is.MethodConnector(
+          name: 'requestCode',
+          params: {
+            'token': _is.ParameterDescription(
+              name: 'token',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'address': _is.ParameterDescription(
+              name: 'address',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['firstAdmin'] as _i027m7ce.FirstAdminEndpoint)
+                      .requestCode(
+                        session,
+                        params['token'],
+                        params['address'],
+                      ),
+        ),
+        'enterCode': _is.MethodConnector(
+          name: 'enterCode',
+          params: {
+            'token': _is.ParameterDescription(
+              name: 'token',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'address': _is.ParameterDescription(
+              name: 'address',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'code': _is.ParameterDescription(
+              name: 'code',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['firstAdmin'] as _i027m7ce.FirstAdminEndpoint)
+                      .enterCode(
+                        session,
+                        params['token'],
+                        params['address'],
+                        params['code'],
+                      ),
         ),
       },
     );
@@ -735,6 +843,140 @@ class Endpoints extends _is.EndpointDispatch {
         ),
       },
     );
+    connectors['me'] = _is.EndpointConnector(
+      name: 'me',
+      endpoint: endpoints['me']!,
+      methodConnectors: {
+        'whoAmI': _is.MethodConnector(
+          name: 'whoAmI',
+          params: {},
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['me'] as _io0suj43.MeEndpoint).whoAmI(session),
+        ),
+      },
+    );
+    connectors['people'] = _is.EndpointConnector(
+      name: 'people',
+      endpoint: endpoints['people']!,
+      methodConnectors: {
+        'list': _is.MethodConnector(
+          name: 'list',
+          params: {
+            'limit': _is.ParameterDescription(
+              name: 'limit',
+              type: _is.getType<int>(),
+              nullable: false,
+            ),
+            'cursor': _is.ParameterDescription(
+              name: 'cursor',
+              type: _is.getType<String?>(),
+              nullable: true,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['people'] as _iqqt4psm.PeopleEndpoint).list(
+                session,
+                params['limit'],
+                cursor: params['cursor'],
+              ),
+        ),
+        'invite': _is.MethodConnector(
+          name: 'invite',
+          params: {
+            'address': _is.ParameterDescription(
+              name: 'address',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'role': _is.ParameterDescription(
+              name: 'role',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['people'] as _iqqt4psm.PeopleEndpoint).invite(
+                    session,
+                    params['address'],
+                    params['role'],
+                  ),
+        ),
+        'changeRole': _is.MethodConnector(
+          name: 'changeRole',
+          params: {
+            'personId': _is.ParameterDescription(
+              name: 'personId',
+              type: _is.getType<int>(),
+              nullable: false,
+            ),
+            'role': _is.ParameterDescription(
+              name: 'role',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['people'] as _iqqt4psm.PeopleEndpoint).changeRole(
+                    session,
+                    params['personId'],
+                    params['role'],
+                  ),
+        ),
+        'remove': _is.MethodConnector(
+          name: 'remove',
+          params: {
+            'personId': _is.ParameterDescription(
+              name: 'personId',
+              type: _is.getType<int>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['people'] as _iqqt4psm.PeopleEndpoint).remove(
+                    session,
+                    params['personId'],
+                  ),
+        ),
+        'endSessions': _is.MethodConnector(
+          name: 'endSessions',
+          params: {
+            'personId': _is.ParameterDescription(
+              name: 'personId',
+              type: _is.getType<int>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['people'] as _iqqt4psm.PeopleEndpoint).endSessions(
+                    session,
+                    params['personId'],
+                  ),
+        ),
+      },
+    );
     connectors['ruleSimulator'] = _is.EndpointConnector(
       name: 'ruleSimulator',
       endpoint: endpoints['ruleSimulator']!,
@@ -795,6 +1037,126 @@ class Endpoints extends _is.EndpointDispatch {
                         includeCorrelation: params['includeCorrelation'],
                         draftCorrelation: params['draftCorrelation'],
                       ),
+        ),
+      },
+    );
+    connectors['sessions'] = _is.EndpointConnector(
+      name: 'sessions',
+      endpoint: endpoints['sessions']!,
+      methodConnectors: {
+        'listMine': _is.MethodConnector(
+          name: 'listMine',
+          params: {},
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['sessions'] as _i83c5ob9.SessionsEndpoint)
+                  .listMine(session),
+        ),
+        'end': _is.MethodConnector(
+          name: 'end',
+          params: {
+            'handle': _is.ParameterDescription(
+              name: 'handle',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['sessions'] as _i83c5ob9.SessionsEndpoint).end(
+                    session,
+                    params['handle'],
+                  ),
+        ),
+        'endAllOthers': _is.MethodConnector(
+          name: 'endAllOthers',
+          params: {},
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['sessions'] as _i83c5ob9.SessionsEndpoint)
+                  .endAllOthers(session),
+        ),
+      },
+    );
+    connectors['signIn'] = _is.EndpointConnector(
+      name: 'signIn',
+      endpoint: endpoints['signIn']!,
+      methodConnectors: {
+        'requestCode': _is.MethodConnector(
+          name: 'requestCode',
+          params: {
+            'address': _is.ParameterDescription(
+              name: 'address',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['signIn'] as _ihicvi3m.SignInEndpoint).requestCode(
+                    session,
+                    params['address'],
+                  ),
+        ),
+        'enterCode': _is.MethodConnector(
+          name: 'enterCode',
+          params: {
+            'address': _is.ParameterDescription(
+              name: 'address',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'code': _is.ParameterDescription(
+              name: 'code',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['signIn'] as _ihicvi3m.SignInEndpoint).enterCode(
+                    session,
+                    params['address'],
+                    params['code'],
+                  ),
+        ),
+        'signOut': _is.MethodConnector(
+          name: 'signOut',
+          params: {
+            'expectedSession': _is.ParameterDescription(
+              name: 'expectedSession',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'expectedInstallation': _is.ParameterDescription(
+              name: 'expectedInstallation',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['signIn'] as _ihicvi3m.SignInEndpoint).signOut(
+                    session,
+                    params['expectedSession'],
+                    params['expectedInstallation'],
+                  ),
         ),
       },
     );

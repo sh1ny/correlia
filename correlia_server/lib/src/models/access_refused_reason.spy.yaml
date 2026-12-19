@@ -1,0 +1,8 @@
+### Why an open stream was refused.
+enum: AccessRefusedReason
+serialized: byName
+values:
+  ### The session ended, expired or changed.
+  - signedOut
+  ### The person's role no longer allows the method.
+  - forbidden

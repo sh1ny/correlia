@@ -1,0 +1,5 @@
+### A sign-in, session or people call with arguments that are not valid.
+exception: AccessInputException
+fields:
+  ### `invalid_input`, or a method's own stable code.
+  code: String

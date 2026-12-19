@@ -1,0 +1,8 @@
+### Why a stream cannot be served now.
+enum: AccessUnavailableReason
+serialized: byName
+values:
+  ### The process has not finished startup, or its key check does not match.
+  - starting
+  ### The access checks could not answer in time.
+  - busy

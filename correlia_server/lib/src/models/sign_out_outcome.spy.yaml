@@ -1,0 +1,12 @@
+### What a sign-out did.
+enum: SignOutOutcome
+serialized: byName
+values:
+  ### The expected session was live and is now ended.
+  - signedOut
+  ### The cookie names another live session; nothing was ended.
+  - sessionChanged
+  ### No live session was found; nothing was ended.
+  - notSignedIn
+  ### The sign-out names another installation; nothing was ended.
+  - otherInstallation

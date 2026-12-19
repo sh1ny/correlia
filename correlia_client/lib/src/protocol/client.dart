@@ -30,6 +30,8 @@ import 'package:correlia_client/src/protocol/incident_operator_notes_page.dart'
     as _i7tgk3sz;
 import 'package:correlia_client/src/protocol/mapping_preview_result.dart'
     as _ioulm4x4;
+import 'package:correlia_client/src/protocol/person_page.dart' as _i0ikcwby;
+import 'package:correlia_client/src/protocol/person_summary.dart' as _i1zl4mtr;
 import 'package:correlia_client/src/protocol/queue/queue_failure_filter.dart'
     as _ih5r8qrd;
 import 'package:correlia_client/src/protocol/queue/queue_failure_kind.dart'
@@ -42,11 +44,16 @@ import 'package:correlia_client/src/protocol/queue/queue_status.dart'
     as _ihsacgcw;
 import 'package:correlia_client/src/protocol/rule_simulation_result.dart'
     as _icgerf50;
+import 'package:correlia_client/src/protocol/session_summary.dart' as _iia8tv24;
+import 'package:correlia_client/src/protocol/sign_out_outcome.dart'
+    as _i2gxxhvz;
+import 'package:correlia_client/src/protocol/signed_in_person.dart'
+    as _ipxfl6ld;
 import 'package:http/http.dart' as _i85jenna;
 import 'package:serverpod_client/serverpod_client.dart' as _isc;
 import 'protocol.dart' as _il2as5qe;
 
-/// Development-only snapshot, durable feed and wake-up API.
+/// The alert snapshot, durable feed and wake-ups, for signed-in viewers.
 /// {@category Endpoint}
 class EndpointAlertConsole extends _isc.EndpointRef {
   EndpointAlertConsole(_isc.EndpointCaller caller) : super(caller);
@@ -76,14 +83,18 @@ class EndpointAlertConsole extends _isc.EndpointRef {
   );
 
   /// Emits wake-ups while this client is subscribed.
-  _ida.Stream<_in8k0z4e.FeedWakeUp> wakeUps() =>
+  ///
+  /// [expectedSession] is the session handle the console expects; the
+  /// guarded dispatch refuses the open when the cookie's session has
+  /// another one.
+  _ida.Stream<_in8k0z4e.FeedWakeUp> wakeUps(String expectedSession) =>
       caller.callStreamingServerEndpoint<
         _ida.Stream<_in8k0z4e.FeedWakeUp>,
         _in8k0z4e.FeedWakeUp
       >(
         'alertConsole',
         'wakeUps',
-        {},
+        {'expectedSession': expectedSession},
         {},
       );
 }
@@ -148,7 +159,44 @@ class EndpointDeadLetter extends _isc.EndpointRef {
       );
 }
 
-/// Local operator status for Icinga2 Event Streams.
+/// The first administrator's sign-in with a setup token.
+/// {@category Endpoint}
+class EndpointFirstAdmin extends _isc.EndpointRef {
+  EndpointFirstAdmin(_isc.EndpointCaller caller) : super(caller);
+
+  @override
+  String get name => 'firstAdmin';
+
+  /// Asks for a first-admin code for [address] with the setup [token].
+  _ida.Future<void> requestCode(
+    String token,
+    String address,
+  ) => caller.callServerEndpoint<void>(
+    'firstAdmin',
+    'requestCode',
+    {
+      'token': token,
+      'address': address,
+    },
+  );
+
+  /// Exchanges [code] for the first administrator's session.
+  _ida.Future<_ipxfl6ld.SignedInPerson> enterCode(
+    String token,
+    String address,
+    String code,
+  ) => caller.callServerEndpoint<_ipxfl6ld.SignedInPerson>(
+    'firstAdmin',
+    'enterCode',
+    {
+      'token': token,
+      'address': address,
+      'code': code,
+    },
+  );
+}
+
+/// Operator status for Icinga2 Event Streams.
 /// {@category Endpoint}
 class EndpointIcinga2Stream extends _isc.EndpointRef {
   EndpointIcinga2Stream(_isc.EndpointCaller caller) : super(caller);
@@ -166,7 +214,7 @@ class EndpointIcinga2Stream extends _isc.EndpointRef {
   );
 }
 
-/// Local, read-only incident list and activity.
+/// The read-only incident list and activity, for signed-in viewers.
 /// {@category Endpoint}
 class EndpointIncidentConsole extends _isc.EndpointRef {
   EndpointIncidentConsole(_isc.EndpointCaller caller) : super(caller);
@@ -397,6 +445,86 @@ class EndpointMappingPreview extends _isc.EndpointRef {
   );
 }
 
+/// The signed-in person's own account.
+/// {@category Endpoint}
+class EndpointMe extends _isc.EndpointRef {
+  EndpointMe(_isc.EndpointCaller caller) : super(caller);
+
+  @override
+  String get name => 'me';
+
+  /// Who the cookie's session belongs to.
+  _ida.Future<_ipxfl6ld.SignedInPerson> whoAmI() =>
+      caller.callServerEndpoint<_ipxfl6ld.SignedInPerson>(
+        'me',
+        'whoAmI',
+        {},
+      );
+}
+
+/// Administrators manage the people who may sign in.
+/// {@category Endpoint}
+class EndpointPeople extends _isc.EndpointRef {
+  EndpointPeople(_isc.EndpointCaller caller) : super(caller);
+
+  @override
+  String get name => 'people';
+
+  /// A page of at most [limit] people, after [cursor].
+  _ida.Future<_i0ikcwby.PersonPage> list(
+    int limit, {
+    String? cursor,
+  }) => caller.callServerEndpoint<_i0ikcwby.PersonPage>(
+    'people',
+    'list',
+    {
+      'limit': limit,
+      'cursor': cursor,
+    },
+  );
+
+  /// Invites [address] with [role].
+  _ida.Future<_i1zl4mtr.PersonSummary> invite(
+    String address,
+    String role,
+  ) => caller.callServerEndpoint<_i1zl4mtr.PersonSummary>(
+    'people',
+    'invite',
+    {
+      'address': address,
+      'role': role,
+    },
+  );
+
+  /// Gives person [personId] the role [role].
+  _ida.Future<void> changeRole(
+    int personId,
+    String role,
+  ) => caller.callServerEndpoint<void>(
+    'people',
+    'changeRole',
+    {
+      'personId': personId,
+      'role': role,
+    },
+  );
+
+  /// Removes person [personId] and ends their sessions.
+  _ida.Future<void> remove(int personId) => caller.callServerEndpoint<void>(
+    'people',
+    'remove',
+    {'personId': personId},
+  );
+
+  /// Ends every session of person [personId].
+  _ida.Future<void> endSessions(int personId) =>
+      caller.callServerEndpoint<void>(
+        'people',
+        'endSessions',
+        {'personId': personId},
+      );
+}
+
 /// Read-only simulation of one event, with an opt-in correlation preview.
 /// {@category Endpoint}
 class EndpointRuleSimulator extends _isc.EndpointRef {
@@ -440,6 +568,83 @@ class EndpointRuleSimulator extends _isc.EndpointRef {
   );
 }
 
+/// The signed-in person's own sessions.
+/// {@category Endpoint}
+class EndpointSessions extends _isc.EndpointRef {
+  EndpointSessions(_isc.EndpointCaller caller) : super(caller);
+
+  @override
+  String get name => 'sessions';
+
+  /// The caller's live sessions, newest first.
+  _ida.Future<List<_iia8tv24.SessionSummary>> listMine() =>
+      caller.callServerEndpoint<List<_iia8tv24.SessionSummary>>(
+        'sessions',
+        'listMine',
+        {},
+      );
+
+  /// Ends the caller's session named [handle].
+  _ida.Future<void> end(String handle) => caller.callServerEndpoint<void>(
+    'sessions',
+    'end',
+    {'handle': handle},
+  );
+
+  /// Ends every other session of the caller.
+  _ida.Future<void> endAllOthers() => caller.callServerEndpoint<void>(
+    'sessions',
+    'endAllOthers',
+    {},
+  );
+}
+
+/// Sign-in by emailed code, and sign-out (accounts-and-sign-in).
+///
+/// The guarded dispatch has already checked the arguments' shape and read
+/// the cookie's session before [signOut] runs.
+/// {@category Endpoint}
+class EndpointSignIn extends _isc.EndpointRef {
+  EndpointSignIn(_isc.EndpointCaller caller) : super(caller);
+
+  @override
+  String get name => 'signIn';
+
+  /// Asks for a sign-in code for [address].
+  _ida.Future<void> requestCode(String address) =>
+      caller.callServerEndpoint<void>(
+        'signIn',
+        'requestCode',
+        {'address': address},
+      );
+
+  /// Exchanges [code] for a session of [address].
+  _ida.Future<_ipxfl6ld.SignedInPerson> enterCode(
+    String address,
+    String code,
+  ) => caller.callServerEndpoint<_ipxfl6ld.SignedInPerson>(
+    'signIn',
+    'enterCode',
+    {
+      'address': address,
+      'code': code,
+    },
+  );
+
+  /// Ends the cookie's session when its handle is [expectedSession].
+  _ida.Future<_i2gxxhvz.SignOutOutcome> signOut(
+    String expectedSession,
+    String expectedInstallation,
+  ) => caller.callServerEndpoint<_i2gxxhvz.SignOutOutcome>(
+    'signIn',
+    'signOut',
+    {
+      'expectedSession': expectedSession,
+      'expectedInstallation': expectedInstallation,
+    },
+  );
+}
+
 class Client extends _isc.ServerpodClientShared {
   Client(
     String host, {
@@ -469,16 +674,23 @@ class Client extends _isc.ServerpodClientShared {
        ) {
     alertConsole = EndpointAlertConsole(this);
     deadLetter = EndpointDeadLetter(this);
+    firstAdmin = EndpointFirstAdmin(this);
     icinga2Stream = EndpointIcinga2Stream(this);
     incidentConsole = EndpointIncidentConsole(this);
     incidentOperator = EndpointIncidentOperator(this);
     mappingPreview = EndpointMappingPreview(this);
+    me = EndpointMe(this);
+    people = EndpointPeople(this);
     ruleSimulator = EndpointRuleSimulator(this);
+    sessions = EndpointSessions(this);
+    signIn = EndpointSignIn(this);
   }
 
   late final EndpointAlertConsole alertConsole;
 
   late final EndpointDeadLetter deadLetter;
+
+  late final EndpointFirstAdmin firstAdmin;
 
   late final EndpointIcinga2Stream icinga2Stream;
 
@@ -488,17 +700,30 @@ class Client extends _isc.ServerpodClientShared {
 
   late final EndpointMappingPreview mappingPreview;
 
+  late final EndpointMe me;
+
+  late final EndpointPeople people;
+
   late final EndpointRuleSimulator ruleSimulator;
+
+  late final EndpointSessions sessions;
+
+  late final EndpointSignIn signIn;
 
   @override
   Map<String, _isc.EndpointRef> get endpointRefLookup => {
     'alertConsole': alertConsole,
     'deadLetter': deadLetter,
+    'firstAdmin': firstAdmin,
     'icinga2Stream': icinga2Stream,
     'incidentConsole': incidentConsole,
     'incidentOperator': incidentOperator,
     'mappingPreview': mappingPreview,
+    'me': me,
+    'people': people,
     'ruleSimulator': ruleSimulator,
+    'sessions': sessions,
+    'signIn': signIn,
   };
 
   @override

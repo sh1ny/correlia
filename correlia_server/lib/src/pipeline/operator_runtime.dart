@@ -4,6 +4,9 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:serverpod/serverpod.dart';
 
+import '../access/access_check.dart';
+import '../access/access_grant.dart';
+import '../access/access_rules.dart';
 import '../generated/protocol.dart';
 import '../incident/incident_writer.dart' show IncidentOperatorProbe;
 import '../ingest/admission.dart' show constantTimeDigestEquals;
@@ -134,7 +137,8 @@ final class OperatorRuntime extends Subsystem {
     }
   }
 
-  /// Refuses malformed incident headers before the framework's auth decoder.
+  /// Refuses incident calls without one well-formed bearer header, for a
+  /// server built without the access runtime, such as a database test's.
   static void mountIncidentHeaderGuard(Serverpod pod) {
     pod.server.addMiddleware(
       (next) => (request) {
@@ -155,6 +159,29 @@ final class OperatorRuntime extends Subsystem {
     );
   }
 
+  /// Whether [headers] hold exactly one well-formed bearer header, or none.
+  ///
+  /// The access middleware refuses any other `Authorization` on
+  /// `incidentOperator` paths before the framework's auth decoder (D19).
+  static bool incidentHeaderAllowed(Iterable<String>? headers) =>
+      headers == null || headers.isEmpty || _bearerToken(headers) != null;
+
+  /// The machine whose credential [token] is, on [pod]'s ready runtime.
+  ///
+  /// Null for an unknown or malformed token, no credential file, or before
+  /// startup.
+  static MachineCaller? resolveMachine(Serverpod pod, String token) {
+    final runtime = _instances[pod];
+    if (runtime == null || !runtime.ready()) return null;
+    if (_fromToken(token, runtime._incidentCredentials) case final name?) {
+      return MachineCaller(name, MachineScope.incident);
+    }
+    if (_fromToken(token, runtime._queueCredentials) case final name?) {
+      return MachineCaller(name, MachineScope.deadLetter);
+    }
+    return null;
+  }
+
   static String? _bearerToken(Iterable<String>? headers) {
     if (headers == null) return null;
     final values = headers.iterator;
@@ -165,30 +192,52 @@ final class OperatorRuntime extends Subsystem {
     return match != null && match.end == header.length ? match[1] : null;
   }
 
-  /// Returns the queue actor from a valid Authorization header.
+  /// Returns the queue actor the access step allowed.
+  ///
+  /// A call that did not pass the guarded dispatch, such as a test that
+  /// builds the endpoints directly, is judged from its header as before.
   static (String, SecretStore?) authorize(Session session) {
     final runtime = _instances[session.serverpod];
     if (runtime != null && runtime.ready()) {
-      final actor = _actor(session, runtime._queueCredentials);
+      final actor = switch (AccessGrant.of(session)) {
+        AccessGrant(
+          caller: MachineCaller(:final name, scope: MachineScope.deadLetter),
+        ) =>
+          name,
+        AccessGrant() => null,
+        null => _actor(session, runtime._queueCredentials),
+      };
       if (actor != null) return (actor, runtime.secretStore());
     }
     throw QueueOperatorException(code: 'operator_access_denied');
   }
 
-  /// Returns the verified incident actor and the role-owned runtime.
+  /// Returns the incident actor the access step allowed and the role-owned
+  /// runtime: the machine's name, or `person:<id>` for a person (D19).
   static (String, OperatorRuntime) authorizeIncident(Session session) {
     final runtime = _instances[session.serverpod];
     if (runtime != null && runtime.ready()) {
-      final actor = _actor(session, runtime._incidentCredentials);
+      final actor = switch (AccessGrant.of(session)) {
+        AccessGrant(
+          caller: MachineCaller(:final name, scope: MachineScope.incident),
+        ) =>
+          name,
+        AccessGrant(caller: final PersonCaller person) => person.actorReference,
+        AccessGrant() => null,
+        null => _actor(session, runtime._incidentCredentials),
+      };
       if (actor != null) return (actor, runtime);
     }
     throw IncidentOperatorException(code: 'operator_access_denied');
   }
 
   static String? _actor(Session session, Map<String, String> credentials) {
-    if (credentials.isEmpty) return null;
     final token = _bearerToken(session.request?.headers['authorization']);
-    if (token == null) return null;
+    return token == null ? null : _fromToken(token, credentials);
+  }
+
+  static String? _fromToken(String token, Map<String, String> credentials) {
+    if (credentials.isEmpty || token.length != 43) return null;
     final bytes = _decodeBearer(token);
     if (bytes == null || base64Url.encode(bytes) != '$token=') return null;
     final digest = sha256.convert(bytes).toString();

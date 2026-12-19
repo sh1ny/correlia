@@ -36,7 +36,6 @@ List<Subsystem> buildSubsystemRegistry({
     openSession: () => pod.createSession(enableLogging: false),
     log: log,
   );
-  OperatorRuntime.mountIncidentHeaderGuard(pod);
   FeedRuntime.role = role;
   FeedRuntime.watermark = role == ProcessRole.worker ? null : watermark;
   final testHooks =
@@ -64,7 +63,7 @@ List<Subsystem> buildSubsystemRegistry({
     IngressSubsystem(
       pod: pod,
       bootstrap: () => ingest.bootstrap,
-      ready: () => ingest.ready && startup.isReady,
+      ready: () => ingest.ready && startup.isStarted,
       log: log,
       lookupGate: ingest.lookupGate,
       secretResolver: (reference, commitment) =>

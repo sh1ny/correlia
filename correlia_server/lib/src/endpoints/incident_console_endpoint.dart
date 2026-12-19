@@ -1,28 +1,17 @@
 import 'package:serverpod/serverpod.dart';
 
-import '../console/console_access_policy.dart';
 import '../console/incident_console_reader.dart';
 import '../console/incident_member_reader.dart';
 import '../console/incident_read_budget.dart';
 import '../feed/feed_cursor.dart';
-import '../feed/feed_runtime.dart';
 import '../generated/protocol.dart';
 
-/// Local, read-only incident list and activity.
+/// The read-only incident list and activity, for signed-in viewers.
 class IncidentConsoleEndpoint extends Endpoint {
   static final _budget = IncidentReadBudget();
 
-  void _check(Session session) {
-    ConsoleAccessPolicy.check(
-      session.serverpod.runMode,
-      FeedRuntime.role,
-      session.request,
-    );
-  }
-
   /// Returns the current incident list, exact counts and durable cursor.
   Future<ConsoleIncidentSnapshot> snapshot(Session session) async {
-    _check(session);
     return _budget.run(session, (sql) => IncidentConsoleReader(sql).snapshot());
   }
 
@@ -32,7 +21,6 @@ class IncidentConsoleEndpoint extends Endpoint {
     String cursor,
     int limit,
   ) async {
-    _check(session);
     final FeedCursor position;
     try {
       if (cursor.length > 256) throw const FormatException();
@@ -56,7 +44,6 @@ class IncidentConsoleEndpoint extends Endpoint {
     List<String>? excludedIds,
     int? limit,
   }) async {
-    _check(session);
     final request = IncidentMemberRequest.parse(
       incidentId,
       cursor: cursor,
@@ -78,7 +65,6 @@ class IncidentConsoleEndpoint extends Endpoint {
     List<String> alertIds, {
     required bool includeRelated,
   }) async {
-    _check(session);
     final id = incidentMemberId(incidentId);
     final ids = incidentRefreshIds(alertIds);
     return _budget.run(

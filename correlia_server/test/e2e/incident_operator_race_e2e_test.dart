@@ -39,7 +39,7 @@ Future<void> _visibleRollback(
   String cursor,
 ) async {
   final client = Client('http://127.0.0.1:${child.apiPort}/');
-  final wake = StreamIterator(client.alertConsole.wakeUps());
+  final wake = StreamIterator(client.alertConsole.wakeUps(''));
   try {
     var next = wake.moveNext();
     final guard = Stopwatch()..start();

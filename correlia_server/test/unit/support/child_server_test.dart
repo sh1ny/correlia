@@ -6,19 +6,17 @@ import '../../support/child_server.dart';
 
 void main() {
   group('isBindFailure', () {
-    test('recognizes the captured Serverpod and socket errors', () {
-      expect(
-        isBindFailure(
-          'ERROR: Failed to bind socket, port 35585 may already be in use.',
-        ),
-        isTrue,
-      );
-      expect(
-        isBindFailure(
-          'SocketException: Failed to create server socket (OS Error: Address already in use, errno = 98), address = ::',
-        ),
-        isTrue,
-      );
+    test('recognizes the fixed bind line for a port in use', () {
+      for (final listener in ['api', 'web', 'insights']) {
+        expect(
+          isBindFailure(
+            '[correlia] listener bind failed: $listener port 35585 '
+            'address_in_use',
+          ),
+          isTrue,
+          reason: listener,
+        );
+      }
     });
 
     test('does not retry unrelated startup failures', () {
@@ -26,6 +24,13 @@ void main() {
         '',
         'Migration failed: incompatible schema',
         'ingest bootstrap: invalid configuration',
+        '[correlia] listener bind failed: api port 80 permission_denied',
+        '[correlia] listener bind failed: web port 8082 other',
+        '[correlia] listener bind refused: api address not loopback',
+        // The operating system's and the framework's own strings are no
+        // longer the evidence.
+        'ERROR: Failed to bind socket, port 35585 may already be in use.',
+        'SocketException: Failed to create server socket (OS Error: Address already in use, errno = 98), address = ::',
       ]) {
         expect(isBindFailure(output), isFalse, reason: output);
       }

@@ -1,0 +1,9 @@
+### One person in the people list.
+class: PersonSummary
+fields:
+  personId: int
+  email: String
+  displayName: String?
+  role: String
+  ### `invited` or `active`.
+  state: String

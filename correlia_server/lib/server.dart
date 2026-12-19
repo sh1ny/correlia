@@ -6,6 +6,17 @@ import 'dart:io';
 import 'package:serverpod/src/server/serverpod.dart'
     show ServerpodInternalMethods;
 
+import 'package:serverpod/serverpod.dart' as sp show Serverpod;
+import 'package:serverpod_shared/serverpod_shared.dart' show CookieSameSite;
+
+import 'package:yaml/yaml.dart';
+
+import 'src/access/console_origin.dart';
+import 'src/access/guarded_endpoints.dart';
+import 'src/access/loopback_bind.dart';
+import 'src/access/session_secret.dart';
+import 'src/generated/endpoints.dart';
+import 'src/generated/protocol.dart';
 import 'src/generated/serverpod.dart';
 import 'src/runtime/demo_lifecycle.dart';
 import 'src/runtime/process_options.dart';
@@ -14,6 +25,7 @@ import 'src/runtime/registry.dart';
 import 'src/runtime/role_runtime.dart';
 import 'src/runtime/serverpod_adapter.dart';
 import 'src/runtime/startup_state.dart';
+import 'src/runtime/unready_answer.dart';
 import 'src/runtime/subsystem.dart';
 import 'src/schema/schema_steps.dart' show defaultSchemaLockTimeout;
 import 'src/runtime/test_mode_switches.dart';
@@ -111,20 +123,66 @@ Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
     log('Acquired root lock $lockPath');
   }
 
+  final configPath =
+      '${demo?.serverDirectory ?? '.'}/config/${options.runMode}.yaml';
+  final listenAddresses = _listenAddresses(configPath);
   final startup = StartupState();
-  late final Serverpod pod;
-  pod = Serverpod(
+  final access = AccessRuntime(
+    role: options.role,
+    runMode: options.runMode,
+    ready: () => startup.isReady,
+    log: log,
+    environment: environment,
+  );
+  // The console origin is checked as written, before Serverpod's loader
+  // lowercases it and drops a trailing slash (D14, D27).
+  final consoleOrigin = options.role == ProcessRole.worker
+      ? null
+      : _checkConsoleOrigin(
+          _rawAllowedOrigins(environment, configPath),
+          log,
+        );
+  // Test runs stand in for a config with no `webServer` block (D14).
+  final withoutWebServer =
+      const bool.fromEnvironment('correlia.testHooks') &&
+      options.runMode == 'test' &&
+      environment['CORRELIA_TEST_WEB_SERVER'] == 'off';
+  late final sp.Serverpod pod;
+  pod = sp.Serverpod(
     options.serverpodArgs,
+    Protocol(),
+    GuardedEndpoints(Endpoints(), access),
     serverDirectory: demo?.serverDirectory,
+    configOverride: options.role == ProcessRole.worker
+        ? null
+        : (config) {
+            _checkApiHost(config, consoleOrigin!, log);
+            return _withSessionCookie(
+              withoutWebServer ? _withoutWebServer(config) : config,
+            );
+          },
     experimentalFeatures: demo == null
         ? null
         : ExperimentalFeatures(diagnosticEventHandlers: [demo.diagnostics]),
-    // Machine bearers are checked only by the operator endpoint. They must
-    // never establish a Serverpod user session.
+    // Callers are judged by the guarded dispatch (D10). No key ever
+    // establishes a Serverpod user session.
     authenticationHandler: (_, _) async => null,
+    // A preflight is answered by Serverpod's own header middleware (D14):
+    // POST, credentials, and the console's two request headers.
+    httpOptionsResponseHeaders: Headers.build((headers) {
+      headers.accessControlAllowHeaders =
+          AccessControlAllowHeadersHeader.headers([
+            'Content-Type',
+            sessionHeader,
+          ]);
+      headers.accessControlAllowMethods =
+          AccessControlAllowMethodsHeader.methods([Method.post]);
+    }),
     healthConfig: HealthConfig(
       additionalStartupIndicators: [CorreliaStartupIndicator(startup)],
       additionalReadinessIndicators: [
+        // A start check that holds the process also holds readiness (D14).
+        CorreliaStartupIndicator(startup),
         if (options.role != ProcessRole.worker)
           CorreliaStorageIndicator(() async {
             final session = await pod.createSession(enableLogging: false);
@@ -150,6 +208,38 @@ Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
       (_) => const Stream<ProcessSignal>.empty(),
     );
   }
+
+  access.attach(pod);
+  // Serverpod names the checks only to an authenticated caller; Correlia
+  // names the unmet ones itself (owner decision, build group 4).
+  pod.server.addMiddleware(
+    unreadyAnswer(
+      startup: () async => unmetChecks(
+        await pod.healthCheckService.checkStartup(),
+        blockedBy: startup.blockedBy,
+      ),
+      readiness: () async => unmetChecks(
+        await pod.healthCheckService.checkReadiness(),
+        blockedBy: startup.blockedBy,
+      ),
+    ),
+  );
+  if ((consoleOrigin, pod.config.webServer) case (final origin?, _?)) {
+    pod.webServer.addRoute(
+      ConsoleConfigRoute(origin, () => pod.server.port),
+      '/assets/assets/config.json',
+    );
+  }
+  final bindGuard = LoopbackBindGuard(
+    ports: {
+      ListenerKind.api: pod.config.apiServer.port,
+      if (pod.config.webServer case final web?) ListenerKind.web: web.port,
+      if (pod.config.insightsServer case final insights?)
+        ListenerKind.insights: insights.port,
+    },
+    addresses: listenAddresses,
+    log: log,
+  );
 
   final subsystemGate = _testStartGate(
     switches.subsystemStartGate,
@@ -177,6 +267,17 @@ Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
     port: ServerpodAdapter(
       pod,
       startInGuardedZone: stop == null,
+      bindGuard: bindGuard,
+      afterListeners: switch (consoleOrigin) {
+        final origin? => () => _checkConsoleListeners(
+          origin,
+          bindGuard,
+          servesWeb: pod.config.webServer != null,
+          startup: startup,
+          log: log,
+        ),
+        null => null,
+      },
       schemaLockTimeout: switches.schemaLockTimeout ?? defaultSchemaLockTimeout,
       partitionCutoverTimeoutSeconds: options.partitionCutoverTimeoutSeconds,
       startGateForTest: _testStartGate(
@@ -213,6 +314,7 @@ Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
       status = ExitCodes.failure;
     }
   }
+  access.detach();
   Object? shutdownError;
   try {
     await pod.shutdown(exitProcess: false);
@@ -286,7 +388,7 @@ final class _TestStartGate extends Subsystem {
 /// mode `test` only). Registered last, so they stop first.
 TestStopHooks _testStopHooks(
   TestModeSwitches switches,
-  Serverpod pod,
+  sp.Serverpod pod,
   void Function(String line) log,
 ) => TestStopHooks(
   log: log,
@@ -308,6 +410,208 @@ TestStopHooks _testStopHooks(
         }
       : null,
 );
+
+/// Adds the session cookie (D2, D30) to an api or all process whose config
+/// lists the console origin and has a service secret. A worker reads no
+/// session, so it has no cookie and Serverpod checks no origin on it: HttpOnly, `SameSite=Strict`, `Path=/`,
+/// not `Secure` on loopback HTTP, named from the service secret.
+ServerpodConfig _withSessionCookie(ServerpodConfig config) {
+  final secret = config.serviceSecret;
+  final origins = config.allowedOrigins;
+  if (secret == null || origins == null || origins.isEmpty) return config;
+  return config.copyWith(
+    authCookie: WebAuthCookieConfig(
+      name: sessionCookieName(secret),
+      secure: false,
+      sameSite: CookieSameSite.strict,
+    ),
+  );
+}
+
+/// The `allowedOrigins` entries as written: the non-blank
+/// `SERVERPOD_ALLOWED_ORIGINS`, else the run-mode config's key; blank
+/// entries dropped, and an empty list read as none, as Serverpod reads it.
+List<String>? _rawAllowedOrigins(
+  Map<String, String> environment,
+  String configPath,
+) {
+  final Object? value;
+  final fromEnvironment = environment['SERVERPOD_ALLOWED_ORIGINS'];
+  if (fromEnvironment != null && fromEnvironment.trim().isNotEmpty) {
+    value = fromEnvironment;
+  } else {
+    value = switch (_readConfig(configPath)) {
+      {'allowedOrigins': final Object? configured} => configured,
+      _ => null,
+    };
+  }
+  final origins = switch (value) {
+    final String text => text.split(','),
+    final List<Object?> list => [for (final entry in list) '$entry'],
+    _ => null,
+  };
+  final entries = [
+    for (final origin in origins ?? const <String>[])
+      if (origin.trim().isNotEmpty) origin.trim(),
+  ];
+  return entries.isEmpty ? null : entries;
+}
+
+/// The console origin of an api or all process (D14); a refused setting
+/// exits with status 1 before Serverpod starts.
+ConsoleOrigin _checkConsoleOrigin(
+  List<String>? origins,
+  void Function(String line) log,
+) {
+  switch (checkAllowedOrigins(origins)) {
+    case ConsoleOriginRefused(:final message):
+      log(message);
+      _exitWith('Start refused: allowedOrigins', ExitCodes.failure);
+    case final ConsoleOrigin origin:
+      return origin;
+  }
+}
+
+/// Refuses an API public host on another host than [origin]'s, so no URL
+/// the process hands out names another host (D14, `console_api_host`).
+void _checkApiHost(
+  ServerpodConfig config,
+  ConsoleOrigin origin,
+  void Function(String line) log,
+) {
+  if (apiHostMatches(config.apiServer.publicHost, origin.host)) return;
+  log(
+    'console_api_host: apiServer.publicHost must name the console '
+    "origin's host, ${origin.host}",
+  );
+  _exitWith('Start refused: console_api_host', ExitCodes.failure);
+}
+
+/// The checks once the listeners are bound (D14). A console origin on an
+/// IP literal needs the API and web listeners on that address
+/// (`console_origin_bind`, which fails the start); the web listener must
+/// be on the origin's port (`console_origin_port`, which holds the process
+/// not ready).
+void _checkConsoleListeners(
+  ConsoleOrigin origin,
+  LoopbackBindGuard guard, {
+  required bool servesWeb,
+  required StartupState startup,
+  required void Function(String line) log,
+}) {
+  final needed = switch (origin.host) {
+    '[::1]' => InternetAddress.loopbackIPv6,
+    '127.0.0.1' => InternetAddress.loopbackIPv4,
+    _ => null,
+  };
+  final listeners = [ListenerKind.api, if (servesWeb) ListenerKind.web];
+  if (needed != null) {
+    final bound = guard.bound;
+    for (final listener in listeners) {
+      if (bound[listener]?.address != needed.address) {
+        log(
+          'console_origin_bind: the console origin ${origin.origin} needs '
+          'the ${listener.name} listener bound on ${needed.address}',
+        );
+        throw const ConsoleStartRefused('console_origin_bind');
+      }
+    }
+  }
+  final webPort = guard.boundPorts[ListenerKind.web];
+  if (servesWeb && webPort != origin.port) {
+    startup.blockedBy = 'console_origin_port';
+    log(
+      'console_origin_port: the web listener is bound on port $webPort, '
+      'the configured console origin is ${origin.origin}; stop the other '
+      'runner that holds port ${origin.port}, or change the origin',
+    );
+  }
+}
+
+/// A start check refused the process's settings; [check] names it.
+final class ConsoleStartRefused implements Exception {
+  /// The refusal by [check].
+  const ConsoleStartRefused(this.check);
+
+  /// The check's name, such as `console_origin_bind`.
+  final String check;
+
+  @override
+  String toString() => 'Start refused: $check';
+}
+
+/// Each listener's `listenAddress` from the run-mode config at [path]
+/// (D14): an IP literal in the `apiServer`, `webServer` or
+/// `insightsServer` block. Absent means the wildcard, which binds
+/// `127.0.0.1`.
+Map<ListenerKind, InternetAddress> _listenAddresses(String path) {
+  final document = _readConfig(path);
+  if (document == null) return const {};
+  final addresses = <ListenerKind, InternetAddress>{};
+  for (final (kind, block) in [
+    (ListenerKind.api, 'apiServer'),
+    (ListenerKind.web, 'webServer'),
+    (ListenerKind.insights, 'insightsServer'),
+  ]) {
+    switch (document[block]) {
+      case {'listenAddress': final Object? value}:
+        final address = value is String
+            ? InternetAddress.tryParse(value)
+            : null;
+        if (address == null) {
+          _exitWith(
+            'Config $block.listenAddress is not an IP address.',
+            ExitCodes.failure,
+          );
+        }
+        addresses[kind] = address;
+    }
+  }
+  return addresses;
+}
+
+/// [config] with no web server, as a config file without a `webServer`
+/// block loads; `copyWith` cannot clear it.
+ServerpodConfig _withoutWebServer(ServerpodConfig config) => ServerpodConfig(
+  apiServer: config.apiServer,
+  runMode: config.runMode,
+  serverId: config.serverId,
+  role: config.role,
+  loggingMode: config.loggingMode,
+  applyMigrations: config.applyMigrations,
+  applyRepairMigration: config.applyRepairMigration,
+  maxRequestSize: config.maxRequestSize,
+  insightsServer: config.insightsServer,
+  insightsDatabaseAccessEnabled: config.insightsDatabaseAccessEnabled,
+  database: config.database,
+  redis: config.redis,
+  serviceSecret: config.serviceSecret,
+  sessionLogs: config.sessionLogs,
+  healthCheckInterval: config.healthCheckInterval,
+  experimentalDiagnosticHandlerTimeout:
+      config.experimentalDiagnosticHandlerTimeout,
+  futureCall: config.futureCall,
+  futureCallExecutionEnabled: config.futureCallExecutionEnabled,
+  validateHeaders: config.validateHeaders,
+  websocketPingInterval: config.websocketPingInterval,
+  allowedOrigins: config.allowedOrigins,
+  authCookie: config.authCookie,
+);
+
+/// The run-mode config at [path], or null when it is missing or broken;
+/// Serverpod's own loader reports a broken file.
+Map<Object?, Object?>? _readConfig(String path) {
+  final file = File(path);
+  if (!file.existsSync()) return null;
+  try {
+    return switch (loadYaml(file.readAsStringSync())) {
+      final Map<Object?, Object?> map => map,
+      _ => null,
+    };
+  } on Object {
+    return null;
+  }
+}
 
 Never _exitWith(String message, int code) {
   stderr.writeln(message);

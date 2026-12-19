@@ -188,7 +188,13 @@ final class ChildServer {
       ],
       workingDirectory: _serverDir.path,
       environment: {
-        ..._environment,
+        // An api or all process needs one console origin (D14); a test's
+        // own value replaces this one.
+        'SERVERPOD_ALLOWED_ORIGINS': 'http://localhost:$webPort',
+        // `{webPort}` in a value names this attempt's web port, so a test can
+        // list the console origin before the port is picked.
+        for (final MapEntry(:key, :value) in _environment.entries)
+          key: value.replaceAll('{webPort}', '$webPort'),
         'SERVERPOD_API_SERVER_PORT': '$apiPort',
         'SERVERPOD_WEB_SERVER_PORT': '$webPort',
         'SERVERPOD_INSIGHTS_SERVER_PORT': '$insightsPort',
@@ -294,6 +300,9 @@ final class ChildServer {
 
   /// The web port of the current attempt, stable after [waitUntilReady].
   int get webPort => _webPort;
+
+  /// The Insights port of the current attempt, stable after [waitUntilReady].
+  int get insightsPort => _insightsPort;
 
   /// The number of processes started for this logical child, at most three.
   int get attempts => _attempts;
@@ -532,10 +541,13 @@ final class ChildServer {
   }
 }
 
-/// Whether [output] contains a Serverpod or operating-system bind failure.
-bool isBindFailure(String output) =>
-    output.contains('Failed to bind socket') ||
-    output.contains('Address already in use');
+/// Whether [output] holds the server's fixed bind line for a port that was
+/// already in use; any other bind reason is not retried.
+bool isBindFailure(String output) => _portInUse.hasMatch(output);
+
+final _portInUse = RegExp(
+  r'listener bind failed: (api|web|insights) port \d+ address_in_use',
+);
 
 /// Reads the targets of enumerated Linux process descriptor links.
 ///

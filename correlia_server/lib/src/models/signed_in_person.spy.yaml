@@ -1,0 +1,8 @@
+### The person a session belongs to.
+class: SignedInPerson
+fields:
+  personId: int
+  email: String
+  role: String
+  ### The session's public handle, which the console sends back.
+  sessionHandle: String

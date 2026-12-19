@@ -43,7 +43,7 @@ void main() {
       final child = await setup.startChild();
       client = Client('http://127.0.0.1:${child.apiPort}/');
       final snapshot = await client.alertConsole.snapshot();
-      final wake = client.alertConsole.wakeUps().first;
+      final wake = client.alertConsole.wakeUps('').first;
       final body = fixture.groupOf([
         fixture.alert(
           labels: {'alertname': 'DemoNatsAlert', 'severity': 'warning'},

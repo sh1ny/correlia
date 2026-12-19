@@ -122,8 +122,17 @@ void main() {
           RegExp('test subsystem start gate: waiting'),
           timeout: null,
         );
+        // Without a credential the call takes the person path: HTTP 401
+        // with no body, as any signed-out person call (D19).
+        for (final incident in ['$id', '99999']) {
+          final missing = await operatorRpc(api, 'acknowledge', {
+            ...actionArgs(id, 1, 1),
+            'incidentId': incident,
+          });
+          expect(missing.status, 401, reason: incident);
+          expect(missing.body, isEmpty, reason: incident);
+        }
         for (final (server, token, second) in [
-          (api, null, null),
           (api, operatorToken, null),
           (api, 'bad', null),
           (api, alphaToken, bravoToken),

@@ -1,0 +1,99 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:postgres/postgres.dart';
+import 'package:test/test.dart';
+
+import 'child_server.dart';
+import 'incident_operator_process.dart';
+import 'output_process.dart';
+import 'person_access.dart';
+
+/// Access settings every api or all process of the access tests starts with.
+const accessEnvironment = {
+  'SERVERPOD_SERVICE_SECRET': testServiceSecret,
+  'SERVERPOD_ALLOWED_ORIGINS': 'http://localhost:{webPort}',
+};
+
+/// An operator process whose children run with [accessEnvironment].
+extension AccessProcess on OperatorProcess {
+  /// Starts a child with the access settings and any [overrides].
+  Future<ChildServer> startAccess({
+    String role = 'api',
+    bool wait = true,
+    Map<String, String> overrides = const {},
+  }) => start(
+    role: role,
+    wait: wait,
+    overrides: {...accessEnvironment, ...overrides},
+  );
+}
+
+/// Counts rows of [table], for "nothing changed" assertions.
+Future<int> countRows(Connection pg, String table) async =>
+    (await pg.execute('SELECT count(*) FROM $table')).single[0]! as int;
+
+/// The last recorded use of [sessionId].
+Future<DateTime> lastUse(Connection pg, int sessionId) async =>
+    (await pg.execute(
+          Sql.named('SELECT "lastUsedAt" FROM person_session WHERE id=@id'),
+          parameters: {'id': sessionId},
+        )).single[0]!
+        as DateTime;
+
+/// Posts one firing Alertmanager alert named [name] to [child]'s webhook,
+/// which makes every open wake-up stream send one wake-up.
+Future<void> postAlert(ChildServer child, String name) async {
+  final http = HttpClient();
+  try {
+    final request = await http.postUrl(
+      Uri.parse(
+        'http://127.0.0.1:${child.webPort}/hooks/alertmanager/$outputSource',
+      ),
+    );
+    request.headers.contentType = ContentType.json;
+    request.headers.set('Authorization', 'Bearer $outputToken');
+    request.write(
+      jsonEncode({
+        'version': '4',
+        'status': 'firing',
+        'alerts': [
+          {
+            'status': 'firing',
+            'labels': {'alertname': name},
+            'annotations': <String, String>{},
+            'startsAt': DateTime.now().toUtc().toIso8601String(),
+          },
+        ],
+      }),
+    );
+    final response = await request.close();
+    await response.drain<void>();
+    expect(response.statusCode, 202);
+  } finally {
+    http.close(force: true);
+  }
+}
+
+/// The local addresses, as `/proc/net` hex, that listen on [port].
+Future<Set<String>> listeningAddresses(int port) async {
+  final addresses = <String>{};
+  for (final table in ['/proc/net/tcp', '/proc/net/tcp6']) {
+    for (final line in const LineSplitter().convert(
+      await File(table).readAsString(),
+    )) {
+      final fields = line.trim().split(RegExp(r'\s+'));
+      if (fields.length < 4 || fields[3] != '0A') continue;
+      if (fields[1].split(':') case [
+        final address,
+        final hexPort,
+      ] when int.tryParse(hexPort, radix: 16) == port) {
+        addresses.add(address);
+      }
+    }
+  }
+  return addresses;
+}
+
+/// The loopback addresses in `/proc/net` hex: `127.0.0.1` and `::1`.
+const loopbackHex = {'0100007F', '00000000000000000000000001000000'};
