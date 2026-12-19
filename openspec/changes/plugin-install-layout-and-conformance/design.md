@@ -884,11 +884,9 @@ depends on today:
     That is a new conformance-only mode beside the existing `--stall-handshake-marker`
     (`output-production/main.go:155-163`), which keeps its `SIGSTOP` because the supervision tests
     `handshake-cleanup` and `startup-status` launch it through the production supervisor
-    (`plugin_supervision_test.dart:335-360`, `:434-437`). Only `handshake-cleanup` waits for its threads
-    to reach state `T` (`:495-497`, `:852-865`); `startup-status` waits for `backoff` and returns before
-    that barrier (`:473-491`), under its existing 3-second startup deadline (`:423-426`). Neither test
-    changes, and this change uses neither as evidence for the leased mode, whose own test waits for its
-    marker and fires the deadline explicitly. The leased mode blocks its main goroutine before it installs
+    (`plugin_supervision_test.dart:335-360`, `:434-437`). Both tests will wait for stopped threads
+    before firing the startup deadline (D12). Neither proves the leased mode, whose own test waits
+    for its marker and fires the deadline explicitly. The leased mode blocks its main goroutine before it installs
     its stdin watcher, so closing stdin cannot end it but its lease watcher (below) still runs: once the session reports, through a test-only
     `stdinClosed` signal, that it closed stdin, the test fires the session's exit guard through its
     injected trigger, and asserts that the exit was by SIGKILL through the verified handle, and that the
@@ -1227,6 +1225,22 @@ depends on today:
   `connectionDeadlinesForTest`, honoured only in test mode, that `start` and the health call use in
   place of those caps, so these tests run with generous hang guards; production keeps both caps. A
   timeout outcome in any test is reached through an explicit trigger, never by waiting for a cap.
+  Four existing cases in `plugin_supervision_test.dart:335-360` share a three-second startup limit
+  (`:423-426`). Today `startup-status` waits for backoff before the stopped-thread check
+  (`:473-497`). A slow startup can expire before the intended stall. Instead all four cases wait for
+  the PID marker and for every thread to reach `T` (`:852-865`). The fixture writes the marker and
+  stops itself in `Configure` or before its handshake (`output-production/main.go:48-53`, `:155-163`).
+  Only then does the test fire the deadline. These four cases set `startTimeout` and both
+  `connectionDeadlinesForTest` values to two minutes. The supervisor's start budget
+  (`plugin_supervisor.dart:368-371`) and the connection cap (`output_plugin_connection.dart:235-237`)
+  guard against hangs only. A guard firing fails the test. The tests verify that the trigger caused
+  the failure. They poll for stopped threads with a yield and the same generous guard, instead of the
+  15-second limit. For a stalled handshake the trigger ends the outer wait first with
+  `plugin_start_timeout`, then releases the core's handshake read so cleanup can proceed. For a
+  stalled `Configure` it ends the pending call with `plugin_start_timeout` (C63).
+  Ending only the outer wait could leave cleanup waiting for the serialized start to finish
+  (`plugin_host.dart:241-252`, `:385-387`, `:448-475`, `output_plugin_connection.dart:391-422`).
+  The tests check cleanup order, the recorded failure and reaping. Production ignores the trigger.
 - **Namespace harness:** the bind-mount tests of D7 and D8 need a mount namespace, but the existing
   pattern, `unshare --user --map-root-user --map-auto` (`plugin_host_test.dart:64-76`,
   `.github/workflows/ci.yml:129-138`), shows host-root-owned directories as the overflow user, so
@@ -1291,7 +1305,7 @@ depends on today:
 | D9 | Conformance session | Production-cookie test factory, raw clients, shared wire-rule functions, pipe and forwarded-stdio observers kept through a stdin-only shutdown, raw wrong-cookie launch, raw secret scan, entry check first | `OutputPluginConnection`; copied rules; Go harness | low | no | agent |
 | D10 | Waits in the suite | Event waits; 2-minute hang guards, `natsdev` limits included; triggers fired after arrival | Production 2 s deadline in CI | low | no | agent |
 | D11 | Version source | `plugins/output-nats/VERSION` embedded and passed to install | `-ldflags -X` | low | no | agent |
-| D12 | Development build | Flat file kept; each consumer installs a private layout | Install into `build/plugins/`; one shared `build/plugin-layout/`; all tests to format 3 now | low | no | agent |
+| D12 | Development build and supervisor tests | Private layouts beside the flat build. Trigger startup failures after the fixture stops, with two-minute hang guards | Shared layout, immediate format 3 cutover, three-second startup timer | low | no | agent |
 | D14 | `output-nats` configure limits | Bounded by the `Configure` call deadline, old values as fallback | Test-only knob; requiring acks | low | no | agent |
 
 ## Assumptions
@@ -1357,6 +1371,13 @@ depends on today:
   start; if it fails, the mount scenarios stop for an owner decision rather than being dropped.
 
 ## Carried constraints
+
+- **C63:** The supervisor honours `connectionDeadlinesForTest` and the startup deadline trigger only
+  in test mode. Production keeps the 10-second start and 2-second health caps of `OutputPluginConnection`.
+  A supervision test fires the trigger after it observes the fixture's PID marker and stopped threads.
+  It never relies on a cap or a wall-clock `startTimeout` to produce the failure. Kind: invariant.
+  Destination: doc comment: `correlia_server/lib/src/plugin/plugin_supervisor.dart`
+  `PluginSupervisor.connectionDeadlinesForTest`
 
 - **C1:** A format 1 or 2 plugin definition must serialize byte for byte as before, because its digest
   pins queued work. Kind: invariant. Destination: doc comment:
