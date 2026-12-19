@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"io"
 	"net"
 	"testing"
 	"testing/synctest"
@@ -64,6 +65,48 @@ func TestConfigureDeadlines(t *testing.T) {
 			})
 		})
 	}
+}
+
+// Fail the initial dial, then observe the deadline nats.go sets on reconnect.
+type reconnectProbe struct {
+	net.Conn
+	first     bool
+	handshake chan time.Duration
+}
+
+func (p *reconnectProbe) InProcessConn() (net.Conn, error) {
+	if p.first {
+		p.first = false
+		return nil, io.EOF
+	}
+	return p, nil
+}
+
+func (p *reconnectProbe) SetDeadline(end time.Time) error {
+	if !end.IsZero() {
+		p.handshake <- time.Until(end)
+	}
+	return p.Conn.SetDeadline(end)
+}
+
+func TestReconnectHandshakeTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		client, peer := net.Pipe()
+		defer client.Close()
+		peer.Close() // End the handshake at the first read, not by timeout.
+		probe := &reconnectProbe{Conn: client, first: true, handshake: make(chan time.Duration, 1)}
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		conn, err := dialNATS(ctx, nats.DefaultURL, nats.InProcessServer(probe),
+			nats.RetryOnFailedConnect(true), nats.MaxReconnects(1))
+		cancel()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		if got := <-probe.handshake; got != 5*time.Second {
+			t.Fatalf("reconnect handshake budget = %v, want 5s", got)
+		}
+	})
 }
 
 func TestCanceledHandshakeClosesSocket(t *testing.T) {

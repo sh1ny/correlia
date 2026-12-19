@@ -9,8 +9,11 @@ import (
 	"github.com/nats-io/nats.go"
 )
 
-// A connection can outlive Configure. Only the initial DNS lookup, TCP dial
-// and handshake belong to its context. Reconnects use their own timeout.
+// nats.go reuses this option for every handshake, including reconnects.
+// Configure can cut the first handshake short by closing its socket.
+const handshakeTimeout = 5 * time.Second
+
+// Only the initial DNS lookup and TCP dial use the Configure context.
 type configureDialer struct {
 	mu      sync.Mutex
 	initial context.Context
@@ -32,8 +35,7 @@ func (d *configureDialer) Dial(network, address string) (net.Conn, error) {
 
 func dialNATS(ctx context.Context, server string, options ...nats.Option) (*nats.Conn, error) {
 	d := &configureDialer{initial: ctx}
-	end, _ := ctx.Deadline()
-	options = append(options, nats.SkipHostLookup(), nats.SetCustomDialer(d), nats.Timeout(time.Until(end)))
+	options = append(options, nats.SkipHostLookup(), nats.SetCustomDialer(d), nats.Timeout(handshakeTimeout))
 	conn, err := nats.Connect(server, options...)
 	d.mu.Lock()
 	d.initial = nil
