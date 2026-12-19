@@ -41,14 +41,16 @@ void main() {
       final text = passwords.readAsStringSync();
       expect(text, matches(RegExp(r'^development:\s*$', multiLine: true)));
       expect(text, matches(RegExp(r'^test:\s*$', multiLine: true)));
-      expect(
-        RegExp(r'database: "generated-secret-\d"').allMatches(text),
-        hasLength(2),
-        reason: 'development and test each get a database password',
-      );
-      expect(text, contains('generated-secret-0'));
-      expect(text, contains('generated-secret-1'));
-      expect(text, contains('serviceSecret:'));
+      for (final key in ['database', 'serviceSecret']) {
+        expect(
+          RegExp('$key: "generated-secret-\\d"').allMatches(text),
+          hasLength(2),
+          reason: 'development and test each get a $key',
+        );
+      }
+      for (var i = 0; i < 4; i++) {
+        expect(text, contains('generated-secret-$i'));
+      }
       expect(out.toString(), isNot(contains('generated-secret')));
     },
   );
@@ -56,7 +58,8 @@ void main() {
   test('never overwrites an existing complete file', () async {
     passwords.parent.createSync(recursive: true);
     const original =
-        'development:\n  database: "mine"\ntest:\n  database: "x"\n';
+        'development:\n  database: "mine"\n  serviceSecret: "s"\n'
+        'test:\n  database: "x"\n  serviceSecret: "t"\n';
     passwords.writeAsStringSync(original);
 
     final code = await runSetup();
@@ -69,7 +72,8 @@ void main() {
     'a file without a test section fails naming file and section, unchanged',
     () async {
       passwords.parent.createSync(recursive: true);
-      const original = 'development:\n  database: "mine"\n';
+      const original =
+          'development:\n  database: "mine"\n  serviceSecret: "s"\n';
       passwords.writeAsStringSync(original);
 
       final code = await runSetup();

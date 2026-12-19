@@ -103,6 +103,14 @@ final class SessionWatch {
     return stream;
   }
 
+  /// Ends every open stream with [reason], as when the process stops being
+  /// ready for access (D29).
+  void endAll(SerializableException reason) {
+    for (final stream in _streams.toList()) {
+      _end(stream, reason);
+    }
+  }
+
   /// Forgets [stream], which ended.
   void unregister(WatchedStream stream) {
     stream._ended = true;

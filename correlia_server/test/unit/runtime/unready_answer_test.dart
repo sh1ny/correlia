@@ -77,9 +77,32 @@ void main() {
       'correlia:storage',
     ]);
     expect(unmetChecks(response), ['correlia:startup', 'correlia:storage']);
+    final access = await _response({
+      'correlia:access': false,
+      'serverpod:database': true,
+    });
+    expect(unmetChecks(access, access: 'first_admin_setup'), [
+      'first_admin_setup',
+    ]);
     expect(
       unmetChecks(await _response({'serverpod:database': true})),
       isNull,
     );
+  });
+
+  test('the access check is left out while the startup one fails', () async {
+    final response = await _response({
+      'correlia:startup': false,
+      'correlia:access': false,
+    });
+    expect(
+      unmetChecks(
+        response,
+        blockedBy: 'console_origin_port',
+        access: 'access_key',
+      ),
+      ['console_origin_port'],
+    );
+    expect(unmetChecks(response, access: 'access_key'), ['correlia:startup']);
   });
 }

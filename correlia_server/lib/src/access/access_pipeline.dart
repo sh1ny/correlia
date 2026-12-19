@@ -223,6 +223,11 @@ Future<AccessOutcome> judgeCall(
   }
 
   Future<AccessOutcome> machine(MachineScope needed) async {
+    // A process whose key or origin does not match refuses machine calls
+    // with their own typed answer (D29).
+    if (!facts.ready) {
+      return const Refusal(AccessAnswer.operatorDenied, 'startup', 'starting');
+    }
     final caller = switch (header) {
       BearerAuthorization(:final token) => machines.resolve(token),
       _ => null,

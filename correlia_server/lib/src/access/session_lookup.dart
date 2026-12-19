@@ -20,11 +20,18 @@ const sessionTouchInterval = Duration(minutes: 1);
 /// Reads the cookie's session and its person from the database, on the
 /// database clock.
 final class DatabaseSessionLookup implements SessionLookup {
-  /// A lookup on [session]'s database.
-  DatabaseSessionLookup(this.session);
+  /// A lookup on [session]'s database that accepts a session only while
+  /// the installation's recorded console origin is [origin] (D29).
+  DatabaseSessionLookup(this.session, {this.origin, this.onOriginMismatch});
 
   /// The call's Serverpod session.
   final Session session;
+
+  /// This process's console origin, compared in the lookup's own statement.
+  final String? origin;
+
+  /// Told the recorded origin (null for no key-check row) when it differs.
+  final void Function(String? recorded)? onOriginMismatch;
 
   /// What the lookup read, for the test hook: `none`, `session` or
   /// `session+person`.
@@ -41,9 +48,11 @@ final class DatabaseSessionLookup implements SessionLookup {
         s."lastUsedAt" <= correlia_now() - make_interval(secs => @idle)
           OR s."createdAt" <= correlia_now() - make_interval(secs => @absolute),
         s."lastUsedAt" <= correlia_now() - make_interval(secs => @touch),
-        p."role", p."state"
-      FROM person_session s JOIN person p ON p.id = s."personId"
-      WHERE s."tokenDigest" = @digest
+        p."role", p."state", k."consoleOrigin"
+      FROM (SELECT 1) one
+      LEFT JOIN access_key_check k ON k.slot = 1
+      LEFT JOIN person_session s ON s."tokenDigest" = @digest
+      LEFT JOIN person p ON p.id = s."personId"
       ''',
       parameters: QueryParameters.named({
         'digest': sessionDigest(bytes),
@@ -52,7 +61,12 @@ final class DatabaseSessionLookup implements SessionLookup {
         'touch': sessionTouchInterval.inSeconds,
       }),
     );
-    if (rows.isEmpty) return const NoSession('unknown');
+    final first = rows.single;
+    if (origin case final expected? when first[8] != expected) {
+      onOriginMismatch?.call(first[8] as String?);
+      return const LookupFailed('origin_mismatch');
+    }
+    if (first[0] == null) return const NoSession('unknown');
     read = 'session+person';
     final row = rows.single;
     final sessionId = row[0]! as int;

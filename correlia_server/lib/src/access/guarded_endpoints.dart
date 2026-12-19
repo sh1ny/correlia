@@ -79,6 +79,13 @@ final class AccessRuntime {
   /// The watch of this process's open streams, when it serves them.
   SessionWatch? watch;
 
+  /// This api or all process's console origin, which every session lookup
+  /// compares with the recorded one (D29).
+  String? consoleOrigin;
+
+  /// Told when a lookup finds the recorded origin differs.
+  void Function(String? recorded)? onOriginMismatch;
+
   String? _hook(String name) => testHooks ? environment[name] : null;
 
   /// Whether the unlisted probe methods are registered (test hook).
@@ -365,7 +372,11 @@ final class AccessRuntime {
     }
     final lookup = _hook('CORRELIA_TEST_ACCESS_LOOKUP') == 'fail'
         ? const _FailingLookup()
-        : DatabaseSessionLookup(session);
+        : DatabaseSessionLookup(
+            session,
+            origin: consoleOrigin,
+            onOriginMismatch: onOriginMismatch,
+          );
     final outcome = await judgeCall(
       CallFacts(
         method: method,

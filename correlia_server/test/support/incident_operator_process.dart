@@ -189,8 +189,9 @@ Future<void> withOperatorProcess(
   try {
     await action(process);
   } finally {
+    // Forced, so a transaction a failed test left open cannot hold it.
     for (final connection in process._connections) {
-      await connection.close();
+      await connection.close(force: true);
     }
   }
 });

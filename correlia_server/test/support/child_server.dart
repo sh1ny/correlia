@@ -207,6 +207,7 @@ final class ChildServer {
     _webPort = webPort;
     _insightsPort = insightsPort;
     _output.clear();
+    _all.clear();
     unawaited(process.stdout.drain<void>());
     unawaited(process.stderr.drain<void>());
     final tail = _LogTail(log, _remember)..start();
@@ -291,6 +292,7 @@ final class ChildServer {
   final Completer<int> _exit = Completer<int>();
   final List<String> _lostPorts = [];
   final Queue<String> _output = Queue();
+  final _all = StringBuffer();
   final List<(RegExp, Completer<void>)> _waiters = [];
 
   bool get _hasStartupBudget => _readyClock().isBefore(_deadline);
@@ -316,6 +318,9 @@ final class ChildServer {
   /// Completes once with the final attempt's exit, after draining its output.
   Future<int> get exitCode => _exit.future;
 
+  /// Every line of the current attempt's output, also after it exited.
+  String get fullLog => '$_all';
+
   /// The current attempt's last output lines, prefixed by retry diagnostics.
   String get output => [
     if (_attempts > 1 || _lostPorts.isNotEmpty)
@@ -324,6 +329,7 @@ final class ChildServer {
   ].join('\n');
 
   void _remember(String line) {
+    _all.writeln(line);
     _output.addLast(line);
     if (_output.length > _outputLines) _output.removeFirst();
     _waiters.removeWhere((waiter) {
@@ -335,11 +341,15 @@ final class ChildServer {
   }
 
   /// Completes on matching output or final exit; null [timeout] uses the test guard.
+  ///
+  /// With [onlyNew], only a line printed after this call matches: call it
+  /// before the action whose line it waits for.
   Future<void> waitForOutput(
     RegExp pattern, {
     Duration? timeout = const Duration(seconds: 60),
+    bool onlyNew = false,
   }) {
-    if (_output.any(pattern.hasMatch)) return Future.value();
+    if (!onlyNew && _output.any(pattern.hasMatch)) return Future.value();
     final done = Completer<void>();
     final waiter = (pattern, done);
     _waiters.add(waiter);

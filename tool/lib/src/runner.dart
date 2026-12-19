@@ -33,6 +33,7 @@ CommandRunner<int> buildRunner({
         generatePassword: generateSecurePassword,
         out: out,
         err: err,
+        pause: setupPause(Platform.environment['CORRELIA_TOOL_SETUP_PAUSE']),
       ),
     )
     ..addCommand(
@@ -73,3 +74,15 @@ CommandRunner<int> buildRunner({
       ),
     );
 }
+
+/// The pause of `tool setup` a test asks for with
+/// `CORRELIA_TOOL_SETUP_PAUSE=<point>`: at that point setup prints
+/// `setup paused: <point>` and waits until its standard input closes.
+Future<void> Function(String point)? setupPause(String? at) => at == null
+    ? null
+    : (point) async {
+        if (point != at) return;
+        stdout.writeln('setup paused: $point');
+        await stdout.flush();
+        await stdin.drain<void>();
+      };

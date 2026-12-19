@@ -16,9 +16,15 @@ String generateSecurePassword([Random? random]) {
 
 /// `tool setup`: makes sure the local, gitignored passwords file exists.
 ///
-/// Creates [passwordsFile] with random `development` and `test` passwords when
-/// it is missing. An existing file is never rewritten: when it lacks a needed
-/// section the command fails, naming the file and the section.
+/// Creates [passwordsFile] with random `development` and `test` sections, each
+/// with `database` and `serviceSecret`, when it is missing. The new file is
+/// written in full to a private temporary file in the same directory, readable
+/// and writable by its owner only from the moment it exists, and published
+/// only if no passwords file exists: an interrupted setup leaves no file or a
+/// whole one, and of two setups at once exactly one file is published.
+///
+/// An existing file is never rewritten: when it lacks a needed section or key
+/// the command fails, naming the file, the section and the key, never a value.
 class SetupCommand extends Command<int> {
   /// Creates the command.
   SetupCommand({
@@ -26,10 +32,14 @@ class SetupCommand extends Command<int> {
     required this.generatePassword,
     required this.out,
     required this.err,
+    this.pause,
   });
 
   /// Sections every local run needs.
   static const requiredSections = ['development', 'test'];
+
+  /// Keys every section needs.
+  static const requiredKeys = ['database', 'serviceSecret'];
 
   /// The passwords file (`correlia_server/config/passwords.yaml`).
   final File passwordsFile;
@@ -43,6 +53,11 @@ class SetupCommand extends Command<int> {
   /// Receives failures.
   final StringSink err;
 
+  /// Runs at the named points of a new file's creation, `partial` (half the
+  /// file written) and `publish` (written, not yet published); a test stops
+  /// or holds setup there.
+  final Future<void> Function(String point)? pause;
+
   @override
   String get name => 'setup';
 
@@ -52,22 +67,66 @@ class SetupCommand extends Command<int> {
 
   @override
   Future<int> run() async {
-    if (!passwordsFile.existsSync()) {
-      passwordsFile.parent.createSync(recursive: true);
-      passwordsFile.writeAsStringSync(_render());
-      await Process.run('chmod', ['600', passwordsFile.path]);
-      out.writeln('created ${passwordsFile.path}');
-      return 0;
+    if (passwordsFile.existsSync()) return _check();
+    final directory = passwordsFile.parent..createSync(recursive: true);
+    _removeAbandoned(directory);
+    final temp = File(
+      '${directory.path}/$_tempPrefix$pid.'
+      '${DateTime.now().microsecondsSinceEpoch}.tmp',
+    );
+    // The shell creates the file under umask 077, so it is never readable
+    // by group or others, even while it is being written.
+    final created = await Process.run('sh', [
+      '-c',
+      'umask 077 && set -C && : > "\$1"',
+      'sh',
+      temp.path,
+    ]);
+    if (created.exitCode != 0) {
+      err.writeln(
+        'FAIL could not create a temporary file in ${directory.path}',
+      );
+      return 1;
     }
-    final text = passwordsFile.readAsStringSync();
-    final missing = [
+    try {
+      final content = _render();
+      final half = content.length ~/ 2;
+      temp.writeAsStringSync(content.substring(0, half), mode: FileMode.append);
+      await pause?.call('partial');
+      temp.writeAsStringSync(content.substring(half), mode: FileMode.append);
+      await pause?.call('publish');
+      // A hard link publishes the whole file and fails when one exists.
+      final link = await Process.run('ln', [temp.path, passwordsFile.path]);
+      if (link.exitCode == 0) {
+        out.writeln('created ${passwordsFile.path}');
+        return 0;
+      }
+    } finally {
+      if (temp.existsSync()) temp.deleteSync();
+    }
+    if (passwordsFile.existsSync()) return _check();
+    err.writeln('FAIL could not publish ${passwordsFile.path}');
+    return 1;
+  }
+
+  /// Checks an existing file for every section and key.
+  int _check() {
+    final sections = _keysBySection(passwordsFile.readAsLinesSync());
+    final failures = [
       for (final section in requiredSections)
-        if (!RegExp('^$section:', multiLine: true).hasMatch(text)) section,
+        ...switch (sections[section]) {
+          null => ['missing the `$section` section'],
+          final keys => [
+            for (final key in requiredKeys)
+              if (!keys.contains(key))
+                'missing the `$key` key in the `$section` section',
+          ],
+        },
     ];
-    if (missing.isNotEmpty) {
-      for (final section in missing) {
+    if (failures.isNotEmpty) {
+      for (final failure in failures) {
         err.writeln(
-          'FAIL ${passwordsFile.path}: missing the `$section` section '
+          'FAIL ${passwordsFile.path}: $failure '
           '(the file is left unchanged; add it by hand)',
         );
       }
@@ -75,6 +134,24 @@ class SetupCommand extends Command<int> {
     }
     out.writeln('kept ${passwordsFile.path}');
     return 0;
+  }
+
+  /// Deletes temporary files of setups whose process no longer runs.
+  void _removeAbandoned(Directory directory) {
+    for (final entry in directory.listSync()) {
+      final name = entry.uri.pathSegments.last;
+      if (!name.startsWith(_tempPrefix) || !name.endsWith('.tmp')) continue;
+      final owner = int.tryParse(
+        name.substring(_tempPrefix.length).split('.').first,
+      );
+      if (owner == null || owner == pid) continue;
+      if (Directory('/proc/$owner').existsSync()) continue;
+      try {
+        entry.deleteSync();
+      } on FileSystemException {
+        // Another setup removed it first.
+      }
+    }
   }
 
   String _render() =>
@@ -88,5 +165,25 @@ development:
 
 test:
   database: "${generatePassword()}"
+  serviceSecret: "${generatePassword()}"
 ''';
+}
+
+/// The name prefix of setup's temporary files, next to the passwords file.
+const _tempPrefix = '.passwords.yaml.';
+
+/// The keys under each top-level section of a passwords file.
+Map<String, Set<String>> _keysBySection(List<String> lines) {
+  final sections = <String, Set<String>>{};
+  Set<String>? current;
+  for (final line in lines) {
+    if (RegExp(r'^([A-Za-z_][\w-]*):\s*$').firstMatch(line) case final m?) {
+      current = sections.putIfAbsent(m[1]!, () => {});
+    } else if (RegExp(r'^\s+([A-Za-z_]\w*):').firstMatch(line) case final m?) {
+      current?.add(m[1]!);
+    } else if (line.isNotEmpty && !line.startsWith(RegExp(r'\s|#'))) {
+      current = null;
+    }
+  }
+  return sections;
 }

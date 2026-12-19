@@ -1,7 +1,123 @@
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:correlia_server/src/access/access_command.dart';
+import 'package:correlia_server/src/access/access_pipeline.dart';
+import 'package:correlia_server/src/access/access_rules.dart';
+import 'package:correlia_server/src/access/first_admin_setup.dart';
+import 'package:correlia_server/src/access/key_check.dart';
+import 'package:correlia_server/src/access/key_watch.dart';
+import 'package:correlia_server/src/access/serverpod_sql.dart';
+import 'package:correlia_server/src/access/session_lookup.dart';
+import 'package:crypto/crypto.dart';
 import 'package:serverpod/serverpod.dart';
 import 'package:test/test.dart';
 
 import '../integration/test_tools/serverpod_test_tools.dart';
+import '../support/ingest_schema.dart';
+
+const _origin = 'http://localhost:8082';
+const _secretK = 'db-test-service-secret-K-0123456789abcdef';
+const _secretL = 'db-test-service-secret-L-0123456789abcdef';
+final _keysK = AccessKeys.fromSecret(_secretK, _origin);
+final _keysL = AccessKeys.fromSecret(_secretL, _origin);
+
+/// Transactions on the test's own session; withServerpod rolls the whole
+/// test back afterwards, so these run as savepoints.
+Transact _transact(Session session) =>
+    <T>(Future<T> Function(SqlTx tx) body) async {
+      try {
+        late T value;
+        await session.db.transaction<void>((transaction) async {
+          value = await body(ServerpodSqlTx(session, transaction));
+        });
+        return TxCommitted<T>(value);
+      } on Object catch (error) {
+        return TxRolledBack<T>(error);
+      }
+    };
+
+/// A store whose reads fail while [failing] is set; setup still works.
+final class _FlakyStore implements KeyStore {
+  _FlakyStore(this.inner);
+
+  final KeyStore inner;
+  var failing = false;
+
+  @override
+  Future<TxResult<KeyRead>> read(Duration limit) async => failing
+      ? TxRolledBack(StateError('key-check read failed'))
+      : inner.read(limit);
+
+  @override
+  Future<(TxResult<GuardedSetup>, TokenWrite?)> setup(
+    SetupMemory memory,
+    Duration Function() elapsed,
+  ) => inner.setup(memory, elapsed);
+}
+
+final class _Process {
+  _Process(Session session, AccessKeys keys, {KeyStore? store}) {
+    this.store = store ?? SqlKeyStore(keys, _transact(session));
+    watch = KeyWatch(
+      keys: keys,
+      store: this.store,
+      log: lines.add,
+      announce: tokens.add,
+      clock: () => now,
+    );
+  }
+
+  late final KeyStore store;
+  late final KeyWatch watch;
+  final lines = <String>[];
+  final tokens = <FirstAdminToken?>[];
+  var now = Duration.zero;
+
+  Future<void> tickAt(int seconds) {
+    now = Duration(seconds: seconds);
+    return watch.tick();
+  }
+}
+
+Future<int> _count(Session session, String sql) async =>
+    (await session.db.unsafeQuery(sql)).single[0]! as int;
+
+Future<KeyCheckRow?> _row(Session session) async =>
+    (await _transact(session)(readKeyCheck) as TxCommitted<KeyCheckRow?>).value;
+
+Future<void> _seedAdmin(Session session) => session.db.unsafeExecute('''
+  INSERT INTO person ("email","emailKey","emailSort","displayName","nameSort",
+    "role","state","invitedAt","codeChallenge","codeHourCount")
+  VALUES ('admin@example.test','admin@example.test','\\x'::bytea,NULL,
+    '\\x'::bytea,'admin','active',now(),0,0)
+  ''');
+
+Future<String> _seedSession(Session session) async {
+  final random = Random.secure();
+  final secret = List<int>.generate(32, (_) => random.nextInt(256));
+  final handle = List<int>.generate(16, (_) => random.nextInt(256));
+  final person = await session.db.unsafeQuery('''
+    INSERT INTO person ("email","emailKey","emailSort","displayName","nameSort",
+      "role","state","invitedAt","codeChallenge","codeHourCount")
+    VALUES ('viewer@example.test','viewer@example.test','\\x'::bytea,NULL,
+      '\\x'::bytea,'viewer','active',now(),0,0)
+    RETURNING id
+  ''');
+  await session.db.unsafeExecute(
+    '''
+    INSERT INTO person_session ("personId","tokenDigest","handle","browser",
+      "createdAt","lastUsedAt")
+    VALUES (@person, @digest, @handle, 'Other on Other', now(), now())
+  ''',
+    parameters: QueryParameters.named({
+      'person': person.single[0],
+      'digest': sha256.convert(secret).bytes,
+      'handle': base64Url.encode(handle).replaceAll('=', ''),
+    }),
+  );
+  return 'cs1.${base64Url.encode(secret).replaceAll('=', '')}';
+}
 
 Future<List<String>> _columns(Session session, String table) async => [
   for (final r in await session.db.unsafeQuery(
@@ -77,6 +193,216 @@ void main() {
           session.db.unsafeExecute(row),
           throwsA(isA<DatabaseQueryException>()),
         );
+      });
+    },
+    testGroupTagsOverride: ['db'],
+  );
+
+  withServerpod(
+    'the key check',
+    (builder, _) {
+      test('SI28j commands before the first start', () async {
+        final session = builder.build();
+        await initializeIngestSchema(session);
+        final transact = _transact(session);
+        for (final flags in const [
+          ResetFlags(),
+          ResetFlags(newServiceSecret: true, newConsoleOrigin: true),
+        ]) {
+          final reset = await runAccessCommand(
+            EndAllSessionsCommand(flags),
+            _keysK,
+            transact,
+          );
+          expect(reset.exitCode, 0, reason: reset.message);
+          expect(reset.message, contains('Ended 0 sessions'));
+        }
+        expect(await _row(session), isNull);
+        expect(
+          (await session.db.unsafeQuery('''
+            SELECT kind, "actorRef", "eventCount" FROM access_event ORDER BY id
+          ''')).map((r) => r.toList()),
+          [
+            ['reset', 'command', 0],
+            ['reset', 'command', 0],
+          ],
+        );
+        for (final command in [
+          const InviteCommand('ana@example.org', PersonRole.viewer, null),
+          const FirstAdminTokenCommand(),
+        ]) {
+          final outcome = await runAccessCommand(command, _keysK, transact);
+          expect(outcome.exitCode, 1);
+          expect(outcome.message, contains('No key check exists yet'));
+        }
+        expect(await _count(session, 'SELECT count(*) FROM access_event'), 2);
+        expect(await _count(session, 'SELECT count(*) FROM first_admin'), 0);
+
+        final process = _Process(session, _keysK);
+        await process.tickAt(0);
+        final row = (await _row(session))!;
+        expect(row.keyDiffers(_keysK), isFalse);
+        expect(row.rotation, 1);
+        expect(row.installationId, matches(RegExp(r'^[0-9a-f]{32}$')));
+        expect(process.watch.ready, isTrue);
+      });
+
+      test('SI28k only the flagged reset replaces the row', () async {
+        final session = builder.build();
+        await initializeIngestSchema(session);
+        final transact = _transact(session);
+        await transact((tx) => createAccessRows(tx, _keysK));
+        final process = _Process(session, _keysL);
+        await process.tickAt(0);
+        expect(process.watch.unmetCheck, AccessCheckName.accessKey);
+        expect((await _row(session))!.keyDiffers(_keysK), isFalse);
+
+        final plain = await runAccessCommand(
+          const EndAllSessionsCommand(ResetFlags()),
+          _keysL,
+          transact,
+        );
+        expect(plain.exitCode, 1);
+        expect(plain.message, contains('--accept-new-service-secret'));
+        expect(plain.message, isNot(contains(_secretL)));
+        expect((await _row(session))!.rotation, 1);
+
+        final flagged = await runAccessCommand(
+          const EndAllSessionsCommand(ResetFlags(newServiceSecret: true)),
+          _keysL,
+          transact,
+        );
+        expect(flagged.exitCode, 0, reason: flagged.message);
+        final row = (await _row(session))!;
+        expect(row.keyDiffers(_keysL), isFalse);
+        expect(row.rotation, 2);
+        await process.tickAt(10);
+        expect(process.watch.unmetCheck, isNull);
+      });
+
+      test('the bootstrap lock is taken first, and the rows are created '
+          'once', () async {
+        final session = builder.build();
+        await initializeIngestSchema(session);
+        final transact = _transact(session);
+        final first = await transact((tx) async {
+          final row = await createAccessRows(tx, _keysK);
+          final locks = await tx.query(
+            '''
+            SELECT count(*) FROM pg_locks
+            WHERE locktype = 'advisory' AND pid = pg_backend_pid()
+              AND ((classid::bigint << 32) | objid::bigint) = @key
+            ''',
+            {'key': bootstrapLockKey},
+          );
+          return (row, locks.single[0]! as int);
+        });
+        final (row, locks) = (first as TxCommitted<(KeyCheckRow, int)>).value;
+        expect(locks, 1);
+        final again = await transact((tx) => createAccessRows(tx, _keysL));
+        final second = (again as TxCommitted<KeyCheckRow>).value;
+        expect(second.installationId, row.installationId);
+        expect(second.keyDiffers(_keysK), isFalse);
+        expect(
+          await _count(session, 'SELECT count(*) FROM access_key_check'),
+          1,
+        );
+        expect(await _count(session, 'SELECT count(*) FROM first_admin'), 1);
+      });
+
+      test('SI28g a quiet process across a rotation', () async {
+        final session = builder.build();
+        await initializeIngestSchema(session);
+        await _seedAdmin(session);
+        final old = _Process(session, _keysK);
+        await old.tickAt(0);
+        expect(old.watch.ready, isTrue);
+
+        final reset = await runAccessCommand(
+          const EndAllSessionsCommand(ResetFlags(newServiceSecret: true)),
+          _keysL,
+          _transact(session),
+        );
+        expect(reset.exitCode, 0, reason: reset.message);
+        // The next read comes at most one interval later; a read lasts at
+        // most its 2-second limit, so the verdict changes within 12 s.
+        await old.tickAt(10);
+        expect(old.watch.unmetCheck, AccessCheckName.accessKey);
+        expect(old.now, lessThanOrEqualTo(const Duration(seconds: 12)));
+        final invite = await runAccessCommand(
+          const InviteCommand('ana@example.org', PersonRole.viewer, null),
+          _keysK,
+          _transact(session),
+        );
+        expect(invite.exitCode, 1);
+        expect(invite.message, contains('service secret does not match'));
+
+        final restarted = _Process(session, _keysL);
+        final clock = Stopwatch()..start();
+        await restarted.watch.tick();
+        expect(restarted.watch.ready, isTrue);
+        expect(clock.elapsed, lessThan(const Duration(seconds: 7)));
+      });
+
+      test('SI28h key-check reads fail', () async {
+        final session = builder.build();
+        await initializeIngestSchema(session);
+        await _seedAdmin(session);
+        final flaky = _FlakyStore(SqlKeyStore(_keysK, _transact(session)));
+        final process = _Process(session, _keysK, store: flaky);
+        await process.tickAt(0);
+        expect(process.watch.ready, isTrue);
+        process.now = const Duration(seconds: 1);
+        await runAccessCommand(
+          const EndAllSessionsCommand(ResetFlags(newServiceSecret: true)),
+          _keysL,
+          _transact(session),
+        );
+        flaky.failing = true;
+        await process.tickAt(10);
+        process.now = const Duration(seconds: 20);
+        expect(process.watch.ready, isFalse);
+        expect(process.watch.unmetCheck, AccessCheckName.accessKey);
+
+        await runAccessCommand(
+          const EndAllSessionsCommand(ResetFlags(newServiceSecret: true)),
+          _keysK,
+          _transact(session),
+        );
+        flaky.failing = false;
+        final clock = Stopwatch()..start();
+        await process.tickAt(30);
+        expect(process.watch.ready, isTrue);
+        expect(clock.elapsed, lessThan(const Duration(seconds: 2)));
+      });
+
+      test('the session lookup compares the recorded origin in the same '
+          'statement', () async {
+        final session = builder.build();
+        await initializeIngestSchema(session);
+        final cookie = await _seedSession(session);
+        final seen = <String?>[];
+        DatabaseSessionLookup lookup(String origin) => DatabaseSessionLookup(
+          session,
+          origin: origin,
+          onOriginMismatch: seen.add,
+        );
+        expect(
+          await lookup(_origin).find(cookie),
+          isA<LookupFailed>().having(
+            (f) => f.reason,
+            'reason',
+            'origin_mismatch',
+          ),
+        );
+        expect(seen, [null]);
+        await _transact(session)((tx) => createAccessRows(tx, _keysK));
+        expect(await lookup(_origin).find(cookie), isA<FoundSession>());
+        expect(
+          await lookup('http://localhost:9082').find(cookie),
+          isA<LookupFailed>(),
+        );
+        expect(seen, [null, _origin]);
       });
     },
     testGroupTagsOverride: ['db'],

@@ -9,9 +9,11 @@ import 'package:serverpod/src/server/serverpod.dart'
 import 'package:serverpod/serverpod.dart' as sp show Serverpod;
 import 'package:serverpod_shared/serverpod_shared.dart' show CookieSameSite;
 
-import 'package:yaml/yaml.dart';
-
+import 'src/access/access_command.dart';
 import 'src/access/console_origin.dart';
+import 'src/access/key_check.dart';
+import 'src/access/key_watch.dart';
+import 'src/access/serverpod_sql.dart';
 import 'src/access/guarded_endpoints.dart';
 import 'src/access/loopback_bind.dart';
 import 'src/access/session_secret.dart';
@@ -20,6 +22,7 @@ import 'src/generated/protocol.dart';
 import 'src/generated/serverpod.dart';
 import 'src/runtime/demo_lifecycle.dart';
 import 'src/runtime/process_options.dart';
+import 'src/runtime/config_file.dart';
 import 'src/runtime/console_subsystem.dart';
 import 'src/runtime/registry.dart';
 import 'src/runtime/role_runtime.dart';
@@ -36,6 +39,8 @@ const Duration _defaultRootLockTimeout = Duration(seconds: 60);
 
 /// The Correlia entry point.
 ///
+/// `access ...` runs one server command (D6) and exits with its status.
+///
 /// Exit codes: 2 for a rejected command line, 1 for a failed start, a failed
 /// root lock or a failed shutdown, and 0 for a clean shutdown.
 ///
@@ -48,6 +53,17 @@ const Duration _defaultRootLockTimeout = Duration(seconds: 60);
 /// observe shutdown. Ordinary startup does not opt into those hooks.
 Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
   final environment = Platform.environment;
+  // The `access` commands run before Serverpod's options are parsed (D6).
+  if (await runAccessCommandLine(
+        args,
+        environment: environment,
+        out: stdout,
+        err: stderr,
+      )
+      case final code?) {
+    await Future.wait([stdout.flush(), stderr.flush()]);
+    exit(code);
+  }
   final options = switch (ProcessOptions.parse(
     args,
     environment: environment,
@@ -127,10 +143,24 @@ Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
       '${demo?.serverDirectory ?? '.'}/config/${options.runMode}.yaml';
   final listenAddresses = _listenAddresses(configPath);
   final startup = StartupState();
+  final testHooks =
+      const bool.fromEnvironment('correlia.testHooks') &&
+      options.runMode == 'test';
+  // An api or all process serves people only while its key, its origin and
+  // first-admin setup hold (D24, D29); a worker has no service key.
+  KeyWatch? keyWatch;
+  // The unmet access check; null means access is ready. No watch yet means
+  // the key has not been read.
+  String? accessUnmet() => switch (keyWatch) {
+    final watch? => watch.unmetCheck,
+    null => AccessCheckName.accessKey,
+  };
   final access = AccessRuntime(
     role: options.role,
     runMode: options.runMode,
-    ready: () => startup.isReady,
+    ready: () =>
+        startup.isReady &&
+        (options.role == ProcessRole.worker || (keyWatch?.ready ?? false)),
     log: log,
     environment: environment,
   );
@@ -139,14 +169,12 @@ Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
   final consoleOrigin = options.role == ProcessRole.worker
       ? null
       : _checkConsoleOrigin(
-          _rawAllowedOrigins(environment, configPath),
+          allowedOriginsAsWritten(environment, configPath),
           log,
         );
   // Test runs stand in for a config with no `webServer` block (D14).
   final withoutWebServer =
-      const bool.fromEnvironment('correlia.testHooks') &&
-      options.runMode == 'test' &&
-      environment['CORRELIA_TEST_WEB_SERVER'] == 'off';
+      testHooks && environment['CORRELIA_TEST_WEB_SERVER'] == 'off';
   late final sp.Serverpod pod;
   pod = sp.Serverpod(
     options.serverpodArgs,
@@ -156,6 +184,11 @@ Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
     configOverride: options.role == ProcessRole.worker
         ? null
         : (config) {
+            if (serviceSecretProblem(config.serviceSecret)
+                case final problem?) {
+              log('Start refused: $problem');
+              _exitWith('Start refused: $serviceSecretKey', ExitCodes.failure);
+            }
             _checkApiHost(config, consoleOrigin!, log);
             return _withSessionCookie(
               withoutWebServer ? _withoutWebServer(config) : config,
@@ -179,10 +212,20 @@ Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
           AccessControlAllowMethodsHeader.methods([Method.post]);
     }),
     healthConfig: HealthConfig(
-      additionalStartupIndicators: [CorreliaStartupIndicator(startup)],
+      additionalStartupIndicators: [
+        CorreliaStartupIndicator(startup),
+        if (options.role != ProcessRole.worker)
+          CorreliaAccessIndicator(
+            () => accessUnmet(),
+          ),
+      ],
       additionalReadinessIndicators: [
         // A start check that holds the process also holds readiness (D14).
         CorreliaStartupIndicator(startup),
+        if (options.role != ProcessRole.worker)
+          CorreliaAccessIndicator(
+            () => accessUnmet(),
+          ),
         if (options.role != ProcessRole.worker)
           CorreliaStorageIndicator(() async {
             final session = await pod.createSession(enableLogging: false);
@@ -209,6 +252,22 @@ Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
     );
   }
 
+  if (consoleOrigin != null) {
+    keyWatch = _keyWatch(
+      pod,
+      AccessKeys.fromSecret(pod.config.serviceSecret!, consoleOrigin.origin),
+      configPath: configPath,
+      environment: testHooks ? environment : const {},
+      onUnready: () => access.watch?.endAll(
+        AccessUnavailable(reason: AccessUnavailableReason.starting),
+      ),
+      log: log,
+    );
+    access
+      ..consoleOrigin = consoleOrigin.origin
+      ..onOriginMismatch = (recorded) =>
+          keyWatch!.observeMismatch(origin: true, recorded: recorded);
+  }
   access.attach(pod);
   // Serverpod names the checks only to an authenticated caller; Correlia
   // names the unmet ones itself (owner decision, build group 4).
@@ -217,10 +276,12 @@ Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
       startup: () async => unmetChecks(
         await pod.healthCheckService.checkStartup(),
         blockedBy: startup.blockedBy,
+        access: accessUnmet(),
       ),
       readiness: () async => unmetChecks(
         await pod.healthCheckService.checkReadiness(),
         blockedBy: startup.blockedBy,
+        access: accessUnmet(),
       ),
     ),
   );
@@ -260,6 +321,7 @@ Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
         log: log,
       ),
       if (subsystemGate != null) _TestStartGate(subsystemGate),
+      if (keyWatch case final watch?) _KeyWatchSubsystem(watch, startup),
       ConsoleSubsystem.forRunMode(options.runMode, environment, log: log),
       if (switches.stopProbe || switches.stopGate != null)
         _testStopHooks(switches, pod, log),
@@ -366,6 +428,110 @@ Future<void> _waitForTestGate(String path) async {
   }
 }
 
+/// Builds the key watch of an api or all process (D17, D29). In test mode
+/// with test hooks, [environment] may shorten its interval, step its clock
+/// on SIGUSR1, log each read, hold setup inside its locks and copy written
+/// tokens to a sink file.
+KeyWatch _keyWatch(
+  sp.Serverpod pod,
+  AccessKeys keys, {
+  required String configPath,
+  required Map<String, String> environment,
+  required void Function() onUnready,
+  required LogSink log,
+}) {
+  final print = switch (readConfigFile(configPath)) {
+    {'firstAdmin': {'printTokenAtStart': false}} => false,
+    _ => true,
+  };
+  final interval = int.tryParse(
+    environment['CORRELIA_TEST_KEY_CHECK_INTERVAL_MS'] ?? '',
+  );
+  final sleep = int.tryParse(environment['CORRELIA_TEST_SETUP_SLEEP_MS'] ?? '');
+  // A test steps the clock one interval per SIGUSR1 and reads then.
+  final stepped = environment['CORRELIA_TEST_KEY_CHECK_STEPS'] == '1';
+  var offset = Duration.zero;
+  final elapsed = Stopwatch()..start();
+  final sink = environment['CORRELIA_TEST_TOKEN_SINK'];
+  final page = '${keys.origin}/first-admin';
+  final watch = KeyWatch(
+    keys: keys,
+    clock: stepped ? () => offset + elapsed.elapsed : null,
+    periodic: !stepped,
+    store: SqlKeyStore(
+      keys,
+      serverpodTransact(() => pod.createSession(enableLogging: false)),
+      afterSetupLocks: sleep == null
+          ? null
+          : (tx) async {
+              log('test setup holds its locks');
+              await tx.query('SELECT pg_sleep(@s)', {'s': sleep / 1000});
+            },
+    ),
+    log: log,
+    interval: interval == null
+        ? const Duration(seconds: 10)
+        : Duration(milliseconds: interval),
+    traceReads: environment['CORRELIA_TEST_KEY_CHECK_TRACE'] == '1',
+    onUnready: onUnready,
+    onTokenWrite: sink == null
+        ? null
+        : (token, write) => File(sink).writeAsStringSync(
+            '${token.text} ${write.generation} '
+            '${[for (final b in write.writerId) b.toRadixString(16).padLeft(2, '0')].join()}\n',
+            mode: FileMode.append,
+          ),
+    announce: (token) {
+      if (token != null && print) {
+        stderr.writeln(
+          '[correlia] No admin exists yet. Open $page and enter the '
+          'one-time first-admin token ${token.text}',
+        );
+      } else {
+        log(
+          'No admin exists yet. Run `access first-admin-token` to get the '
+          'one-time token for $page',
+        );
+      }
+    },
+  );
+  if (stepped) {
+    ProcessSignal.sigusr1.watch().listen((_) {
+      offset += watch.interval;
+      log('key check step to ${(offset + elapsed.elapsed).inMilliseconds}');
+      watch.readNow();
+    });
+  }
+  return watch;
+}
+
+/// Starts and stops the key watch with the role's subsystems; its start
+/// waits for the first read and any setup after it, each bounded by its
+/// limit, but not for a match, so a mismatch holds only access. A
+/// start check that holds the process (a moved web listener) keeps it from
+/// reading at all.
+final class _KeyWatchSubsystem extends Subsystem {
+  const _KeyWatchSubsystem(this._watch, this._startup);
+
+  final KeyWatch _watch;
+  final StartupState _startup;
+
+  @override
+  String get name => 'access-key';
+
+  @override
+  Set<ProcessRole> get roles => {ProcessRole.api, ProcessRole.all};
+
+  @override
+  Future<void> start() async {
+    // A moved web listener writes no key-check row (D14).
+    if (_startup.blockedBy == null) await _watch.start();
+  }
+
+  @override
+  Future<void> stop() => _watch.stop();
+}
+
 final class _TestStartGate extends Subsystem {
   const _TestStartGate(this._start);
 
@@ -426,35 +592,6 @@ ServerpodConfig _withSessionCookie(ServerpodConfig config) {
       sameSite: CookieSameSite.strict,
     ),
   );
-}
-
-/// The `allowedOrigins` entries as written: the non-blank
-/// `SERVERPOD_ALLOWED_ORIGINS`, else the run-mode config's key; blank
-/// entries dropped, and an empty list read as none, as Serverpod reads it.
-List<String>? _rawAllowedOrigins(
-  Map<String, String> environment,
-  String configPath,
-) {
-  final Object? value;
-  final fromEnvironment = environment['SERVERPOD_ALLOWED_ORIGINS'];
-  if (fromEnvironment != null && fromEnvironment.trim().isNotEmpty) {
-    value = fromEnvironment;
-  } else {
-    value = switch (_readConfig(configPath)) {
-      {'allowedOrigins': final Object? configured} => configured,
-      _ => null,
-    };
-  }
-  final origins = switch (value) {
-    final String text => text.split(','),
-    final List<Object?> list => [for (final entry in list) '$entry'],
-    _ => null,
-  };
-  final entries = [
-    for (final origin in origins ?? const <String>[])
-      if (origin.trim().isNotEmpty) origin.trim(),
-  ];
-  return entries.isEmpty ? null : entries;
 }
 
 /// The console origin of an api or all process (D14); a refused setting
@@ -545,7 +682,7 @@ final class ConsoleStartRefused implements Exception {
 /// `insightsServer` block. Absent means the wildcard, which binds
 /// `127.0.0.1`.
 Map<ListenerKind, InternetAddress> _listenAddresses(String path) {
-  final document = _readConfig(path);
+  final document = readConfigFile(path);
   if (document == null) return const {};
   final addresses = <ListenerKind, InternetAddress>{};
   for (final (kind, block) in [
@@ -597,21 +734,6 @@ ServerpodConfig _withoutWebServer(ServerpodConfig config) => ServerpodConfig(
   allowedOrigins: config.allowedOrigins,
   authCookie: config.authCookie,
 );
-
-/// The run-mode config at [path], or null when it is missing or broken;
-/// Serverpod's own loader reports a broken file.
-Map<Object?, Object?>? _readConfig(String path) {
-  final file = File(path);
-  if (!file.existsSync()) return null;
-  try {
-    return switch (loadYaml(file.readAsStringSync())) {
-      final Map<Object?, Object?> map => map,
-      _ => null,
-    };
-  } on Object {
-    return null;
-  }
-}
 
 Never _exitWith(String message, int code) {
   stderr.writeln(message);

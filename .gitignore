@@ -11,6 +11,7 @@ coverage/
 
 # Serverpod
 **/config/passwords.yaml
+**/config/.passwords.yaml.*.tmp
 **/.serverpod/
 correlia_server/web/app/
 **/postgres-data/

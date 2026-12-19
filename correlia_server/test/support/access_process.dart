@@ -97,3 +97,35 @@ Future<Set<String>> listeningAddresses(int port) async {
 
 /// The loopback addresses in `/proc/net` hex: `127.0.0.1` and `::1`.
 const loopbackHex = {'0100007F', '00000000000000000000000001000000'};
+
+/// Runs `access <args> --mode test` as its own process on [p]'s database,
+/// with [secret] and the console [origin].
+Future<ProcessResult> runAccessCommand(
+  OperatorProcess p,
+  List<String> args, {
+  required String origin,
+  String secret = testServiceSecret,
+}) => Process.run(
+  Platform.resolvedExecutable,
+  ['bin/main.dart', 'access', ...args, '--mode', 'test'],
+  workingDirectory: Directory.current.path,
+  environment: {
+    ...p.database.environment,
+    'SERVERPOD_SERVICE_SECRET': secret,
+    'SERVERPOD_ALLOWED_ORIGINS': origin,
+  },
+);
+
+/// The console origin [child] was started with.
+String originOf(ChildServer child) => 'http://localhost:${child.webPort}';
+
+/// Steps [child]'s key-check clock one interval and starts one read; the
+/// child runs with `CORRELIA_TEST_KEY_CHECK_STEPS=1`.
+void stepKeyCheck(ChildServer child) =>
+    Process.killPid(child.pid, ProcessSignal.sigusr1);
+
+/// Environment for a child whose key-check clock the test steps.
+const steppedKeyCheck = {
+  'CORRELIA_TEST_KEY_CHECK_STEPS': '1',
+  'CORRELIA_TEST_KEY_CHECK_TRACE': '1',
+};

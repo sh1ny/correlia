@@ -78,3 +78,21 @@ final class CorreliaStorageIndicator extends HealthIndicator<bool> {
     }
   }
 }
+
+/// The access checks of an api or all process (D24, D29): the key, the
+/// console origin and first-admin setup.
+final class CorreliaAccessIndicator extends HealthIndicator<bool> {
+  /// Creates an indicator reading the unmet check from [unmet].
+  const CorreliaAccessIndicator(this._unmet);
+
+  final String? Function() _unmet;
+
+  @override
+  String get name => 'correlia:access';
+
+  @override
+  Future<HealthCheckResult> check() async => switch (_unmet()) {
+    null => pass(observedValue: true),
+    final check => fail(observedValue: false, output: check),
+  };
+}

@@ -483,9 +483,9 @@ Each task settles one assumption before the first task that relies on it. A disp
 
 ## 5. Service key, key check and setup
 
-- [ ] 5.1 Write failing tests for the service secret, the key check, the recorded origin and the installation id (`service_key_e2e_test.dart`, `key_check_test.dart`): the bootstrap advisory lock, creation once, the plain and flagged resets, `--accept-new-console-origin`, the periodic check with its mismatch generation, and the same-query origin compare. Group 5 also builds the three `access` commands' key-check and reset core, the first-admin setup of D17 and the first run of `A moved web listener keeps the process unready`. Rows that need later work move with it: SI28b, SI28c and SI28f to 6.1 (code requests and entries), SI29g to 7.2 (sign-out), SI29e and SI28i to 7.4 (streams and their check batches), SI28l to 8.2 (the first-admin claim), SI28d and SI29d to 8.3 (they run the invite command, which 8.1 and 8.3 add) and SI29c to 9.3 (a real browser).
-- [ ] 5.2 Implement them and verify the 5.1 rows turn green.
-- [ ] 5.3 Write failing tests in `correlia_server/test/unit/tool/setup_passwords_test.dart` and update `tool/test/setup_test.dart` for `serviceSecret`: setup creates each file atomically, never leaves a half-written file, and keeps an existing one. Implement and verify green.
+- [x] 5.1 Write failing tests for the service secret, the key check, the recorded origin and the installation id (`service_key_e2e_test.dart`, `key_check_test.dart`): the bootstrap advisory lock, creation once, the plain and flagged resets, `--accept-new-console-origin`, the periodic check with its mismatch generation, and the same-query origin compare. Group 5 also builds the three `access` commands' key-check and reset core, the first-admin setup of D17 and the first run of `A moved web listener keeps the process unready`. Rows that need later work move with it: SI28b, SI28c and SI28f to 6.1 (code requests and entries), SI29g to 7.2 (sign-out), SI29e and SI28i to 7.4 (streams and their check batches), SI28l to 8.2 (the first-admin claim), SI28d and SI29d to 8.3 (they run the invite command, which 8.1 and 8.3 add) and SI29c to 9.3 (a real browser).
+- [x] 5.2 Implement them and verify the 5.1 rows turn green.
+- [x] 5.3 Write failing tests in `correlia_server/test/unit/tool/setup_passwords_test.dart` and update `tool/test/setup_test.dart` for `serviceSecret`: setup creates each file atomically, never leaves a half-written file, and keeps an existing one. Implement and verify green.
 
 ## 6. Sign-in codes and mail
 

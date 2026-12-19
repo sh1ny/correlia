@@ -47,12 +47,27 @@ Future<Response?> unreadyResponse(
 
 /// The unmet check names of [response], or null when it passes: each
 /// failing indicator by its name, with Correlia's startup indicator replaced
-/// by [blockedBy] when a start check holds the process.
-List<String>? unmetChecks(HealthResponse response, {String? blockedBy}) {
+/// by [blockedBy] when a start check holds the process, and the access
+/// indicator's name by [access], the access check it names. While the
+/// startup indicator fails, the access indicator is left out.
+List<String>? unmetChecks(
+  HealthResponse response, {
+  String? blockedBy,
+  String? access,
+}) {
   if (response.isHealthy) return null;
+  bool fails(List<HealthCheckResult> results) =>
+      results.any((r) => r.status == HealthStatus.fail);
+  // The key watch starts with the subsystems, so the access check is not
+  // decided while the startup indicator still holds the process.
+  final starting = fails(response.checks['correlia:startup'] ?? const []);
   return [
     for (final MapEntry(key: name, value: results) in response.checks.entries)
-      if (results.any((r) => r.status == HealthStatus.fail))
-        name == 'correlia:startup' && blockedBy != null ? blockedBy : name,
+      if (fails(results) && !(starting && name == 'correlia:access'))
+        switch (name) {
+          'correlia:startup' when blockedBy != null => blockedBy,
+          'correlia:access' when access != null => access,
+          _ => name,
+        },
   ];
 }

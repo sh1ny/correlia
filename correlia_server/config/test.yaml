@@ -53,3 +53,8 @@ maxRequestSize: 2621440 # JSON-escaped mapping preview sample and draft
 #  executionEnabled: true # Defaults to true
 #  concurrencyLimit: 1 # Defaults to 1, a negative or null value removes the limit
 #  scanInterval: 5000 # Unit in milliseconds, defaults to 5000
+
+# Test servers never print a first-admin token (SI25b); the one test of the
+# start line turns printing on for itself.
+firstAdmin:
+  printTokenAtStart: false
