@@ -303,8 +303,8 @@ Each mounted refusal has a failing component test in the harness, written in the
 
 ## 10. `output-nats`
 
-- [ ] 10.1 Write a failing Go test that builds a test-owned copy of `output-nats` with a different valid `VERSION` (for example `9.9.9`) and asserts its `GetMetadata` reports that value, never changing the checkout's file (today `plugins/output-nats/config.go:30` returns a literal); then add `plugins/output-nats/VERSION` (`1.0.0`), embed it and write C20 in `version.go`. Verify: the test passes.
-- [ ] 10.2 Write failing Go tests through test seams for the dialer and the stream lookup that record the deadline each receives: with a `Configure` deadline both get it; with no deadline the dial gets 5 seconds and the lookup 8; a context the test cancels ends each operation, the dial and the lookup in separate tests, with the bounded failure. No test waits for a deadline to pass or asserts elapsed time. Then bound both by the call deadline (D14), writing C25 on `outputServices.Configure`. Verify: those tests pass and the existing `output-nats` Go tests pass.
+- [x] 10.1 Write a failing Go test that builds a test-owned copy of `output-nats` with a different valid `VERSION` (for example `9.9.9`) and asserts its `GetMetadata` reports that value, never changing the checkout's file (today `plugins/output-nats/config.go:30` returns a literal); then add `plugins/output-nats/VERSION` (`1.0.0`), embed it and write C20 in `version.go`. Verify: the test passes.
+- [x] 10.2 Write failing Go tests through test seams for the dialer and the stream lookup that record the deadline each receives: with a `Configure` deadline both get it; with no deadline the dial gets 5 seconds and the lookup 8; a context the test cancels ends each operation, the dial and the lookup in separate tests, with the bounded failure. No test waits for a deadline to pass or asserts elapsed time. Then bound both by the call deadline (D14), writing C25 on `outputServices.Configure`. Verify: those tests pass and the existing `output-nats` Go tests pass.
 
 ## 11. Development build and the `run` task
 

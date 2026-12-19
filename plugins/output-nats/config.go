@@ -27,7 +27,7 @@ type natsConfig struct {
 
 func (*outputServices) GetMetadata(context.Context, *pluginv1.GetMetadataRequest) (*pluginv1.GetMetadataResponse, error) {
 	return &pluginv1.GetMetadataResponse{
-		Name: "output-nats", Version: "1.0.0", Kinds: []string{"output"},
+		Name: "output-nats", Version: version, Kinds: []string{"output"},
 		ConfigSchemaJson: []byte(`{"type":"object","additionalProperties":false,"required":["server","stream"],"properties":{"server":{"type":"string"},"stream":{"type":"string"},"tls_ca_pem":{"type":"string"},"incident_subjects":{"type":"boolean"}}}`),
 	}, nil
 }
@@ -53,6 +53,34 @@ func capturesAllSubjects(filter, family string, variables int) bool {
 	return len(parts) == width
 }
 
+func setupContext(ctx context.Context, fallback time.Duration) (context.Context, context.CancelFunc) {
+	if _, ok := ctx.Deadline(); ok {
+		return context.WithCancel(ctx)
+	}
+	return context.WithTimeout(ctx, fallback)
+}
+
+func lookupStream(ctx context.Context, conn *nats.Conn, expected string) (jetstream.JetStream, *jetstream.StreamInfo, error) {
+	js, err := jetstream.New(conn, jetstream.WithPublishAsyncMaxPending(64), jetstream.WithPublishAsyncTimeout(10*time.Second))
+	if err != nil {
+		return nil, nil, err
+	}
+	name, err := js.StreamNameBySubject(ctx, subjectPrefix)
+	if err != nil {
+		return nil, nil, err
+	}
+	if name != expected {
+		return nil, nil, jetstream.ErrStreamNotFound
+	}
+	stream, err := js.Stream(ctx, name)
+	if err != nil {
+		return nil, nil, err
+	}
+	return js, stream.CachedInfo(), nil
+}
+
+// Configure uses the caller's deadline for both dial and stream lookup.
+// Conformance exercises the shipped code, with no test-only timeout settings.
 func (s *outputServices) Configure(ctx context.Context, req *pluginv1.ConfigureRequest) (*pluginv1.ConfigureResponse, error) {
 	var config natsConfig
 	decoder := json.NewDecoder(bytes.NewReader(req.GetConfigJson()))
@@ -81,7 +109,7 @@ func (s *outputServices) Configure(ctx context.Context, req *pluginv1.ConfigureR
 		return rejected("token", "invalid_secret"), nil
 	}
 	options := []nats.Option{
-		nats.Timeout(5 * time.Second), nats.MaxReconnects(-1),
+		nats.MaxReconnects(-1),
 		nats.ErrorHandler(func(*nats.Conn, *nats.Subscription, error) {}),
 	}
 	if config.TLSCAPEM != nil {
@@ -97,34 +125,33 @@ func (s *outputServices) Configure(ctx context.Context, req *pluginv1.ConfigureR
 	if creds := secrets["creds"]; len(creds) > 0 {
 		options = append(options, nats.UserCredentialBytes(creds))
 	}
-	conn, err := nats.Connect(config.Server, options...)
+	dial := s.dial
+	if dial == nil {
+		dial = dialNATS
+	}
+	dialCtx, endDial := setupContext(ctx, 5*time.Second)
+	conn, err := dial(dialCtx, config.Server, options...)
+	endDial()
 	if err != nil {
 		if errors.Is(err, nats.ErrAuthorization) || errors.Is(err, nats.ErrAuthExpired) || errors.Is(err, nats.ErrAuthRevoked) {
 			return rejected("server", "nats_auth_failed"), nil
 		}
 		return rejected("server", "nats_unavailable"), nil
 	}
-	js, err := jetstream.New(conn, jetstream.WithPublishAsyncMaxPending(64), jetstream.WithPublishAsyncTimeout(10*time.Second))
+	lookup := s.lookup
+	if lookup == nil {
+		lookup = lookupStream
+	}
+	lookupCtx, endLookup := setupContext(ctx, 8*time.Second)
+	js, info, err := lookup(lookupCtx, conn, config.Stream)
+	endLookup()
 	if err != nil {
 		conn.Close()
-		return rejected("server", "nats_unavailable"), nil
-	}
-	lookupCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
-	defer cancel()
-	name, err := js.StreamNameBySubject(lookupCtx, subjectPrefix)
-	if err != nil || name != config.Stream {
-		conn.Close()
-		if err == nil || errors.Is(err, jetstream.ErrStreamNotFound) {
+		if errors.Is(err, jetstream.ErrStreamNotFound) {
 			return rejected("stream", "stream_missing"), nil
 		}
 		return rejected("server", "nats_unavailable"), nil
 	}
-	stream, err := js.Stream(lookupCtx, name)
-	if err != nil {
-		conn.Close()
-		return rejected("stream", "stream_missing"), nil
-	}
-	info := stream.CachedInfo()
 	events, incidents := false, false
 	for _, filter := range info.Config.Subjects {
 		events = events || capturesAllSubjects(filter, "ev", 4)
@@ -136,7 +163,7 @@ func (s *outputServices) Configure(ctx context.Context, req *pluginv1.ConfigureR
 	}
 	s.mu.Lock()
 	old := s.conn
-	s.conn, s.js, s.stream = conn, js, name
+	s.conn, s.js, s.stream = conn, js, config.Stream
 	s.incidents = config.IncidentSubjects
 	s.mu.Unlock()
 	if old != nil {
@@ -145,7 +172,7 @@ func (s *outputServices) Configure(ctx context.Context, req *pluginv1.ConfigureR
 	return &pluginv1.ConfigureResponse{
 		Accepted:          true,
 		Limits:            &pluginv1.DeliveryLimits{MaxEventsPerBatch: 64, MaxBytesPerBatch: 1048576, MaxOutstandingBatches: 1},
-		ConfigurationInfo: map[string]string{"stream": name, "duplicate_window_ms": strconv.FormatInt(info.Config.Duplicates.Milliseconds(), 10)},
+		ConfigurationInfo: map[string]string{"stream": config.Stream, "duplicate_window_ms": strconv.FormatInt(info.Config.Duplicates.Milliseconds(), 10)},
 	}, nil
 }
 
