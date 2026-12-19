@@ -230,6 +230,9 @@ final class PluginFixtureSuite {
 
 /// The fixture executables owned by a plugin suite.
 enum PluginFixtureBinary {
+  /// Adopts children of the disposable launch-gate test process.
+  gateOrphanProbe('gate-orphan-probe'),
+
   /// The plain stock go-plugin executable.
   plainStock('plain-stock'),
 

@@ -6,6 +6,71 @@ import 'package:http2/transport.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test(
+    'the first bad frame per path retains its direction and reason',
+    () async {
+      final raw = _FakeConnector();
+      addTearDown(raw.dispose);
+      final connector = BoundedPluginConnector(raw);
+      final streams = [raw.stream, _FakeStream(), _FakeStream()];
+      for (final (i, path) in [
+        '/Deliver',
+        '/StreamStdio',
+        '/Deliver',
+      ].indexed) {
+        final stream = (await connector.connect()).makeRequest([
+          Header.ascii(':path', path),
+        ]);
+        final end = expectLater(
+          stream.incomingMessages.drain<void>(),
+          throwsFormatException,
+        );
+        if (i == 0) {
+          stream.sendData([1]);
+        } else {
+          raw.stream.incoming.add(DataStreamMessage([0, 1, 1, 1, 1]));
+        }
+        await end;
+        if (i < 2) raw.stream = streams[i + 1];
+      }
+      final failures = connector.frameFailuresByPath;
+      expect(failures['/Deliver']!.direction, FrameDirection.request);
+      expect(failures['/Deliver']!.reason, contains('compressed'));
+      expect(failures['/StreamStdio']!.direction, FrameDirection.answer);
+      expect(failures['/StreamStdio']!.reason, contains('exceeds'));
+    },
+  );
+  for (final bytes in [
+    [0, 0],
+    [0, 0, 0, 0, 2, 1],
+    [0, 0, 0, 0, 1, 1],
+  ]) {
+    test('transport error after $bytes', () async {
+      final raw = _FakeConnector();
+      addTearDown(raw.dispose);
+      final connector = BoundedPluginConnector(raw);
+      final stream = (await connector.connect()).makeRequest([
+        Header.ascii(':path', '/test'),
+      ]);
+      final fault = StateError('closed');
+      final end = expectLater(
+        stream.incomingMessages.drain<void>(),
+        throwsA(same(fault)),
+      );
+      raw.stream.incoming
+        ..add(DataStreamMessage(bytes))
+        ..addError(fault);
+      await end;
+      final failure = connector.frameFailuresByPath['/test'];
+      if (bytes[bytes.length - 2] == 1) {
+        expect(failure, isNull);
+      } else {
+        expect(failure!.reason, contains('truncated'));
+        expect(failure.direction, FrameDirection.answer);
+      }
+      expect(connector.frameFailure, isNull);
+    });
+  }
   test('closed_delegate_write_fails_rpc', () async {
     final raw = _FakeConnector();
     addTearDown(raw.dispose);
@@ -102,7 +167,7 @@ void main() {
 }
 
 final class _FakeConnector implements ClientTransportConnector {
-  final stream = _FakeStream();
+  var stream = _FakeStream();
   final closed = Completer<void>();
   @override
   String get authority => 'localhost';

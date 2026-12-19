@@ -33,13 +33,7 @@ Future<void> main(List<String> args) async {
   }
   final storage = server.scratch.path;
   try {
-    final stream = await Process.run(
-      '${Directory.current.parent.path}/build/plugins/natsdev',
-      ['stream', '--url', uri.toString()],
-    );
-    if (stream.exitCode != 0) {
-      throw StateError('stream creation failed: ${stream.stderr}');
-    }
+    await server.createStream();
     final socket = await Socket.connect(uri.host, uri.port);
     try {
       const subject = 'correlia.v1.ev.tenant.alert.source.info';
