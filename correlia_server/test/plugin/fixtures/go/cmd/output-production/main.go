@@ -42,10 +42,22 @@ func (*fixture) GRPCClient(context.Context, *plugin.GRPCBroker, *grpc.ClientConn
 
 func (f *fixture) GetMetadata(context.Context, *pluginv1.GetMetadataRequest) (*pluginv1.GetMetadataResponse, error) {
 	kinds := []string{"output"}
+	if f.mode == "plain-stderr-live" {
+		fmt.Fprintln(pipeErr, "plain")
+	}
+	if f.mode == "flood-stderr" {
+		fmt.Fprint(pipeErr, strings.Repeat("{}\n", 350000))
+	}
+	if f.mode == "extra-stdout" {
+		fmt.Fprintln(pipeOut, "extra")
+	}
 	if f.mode == "source" {
 		kinds = []string{"source"}
 	}
 	schema := []byte(`{"type":"object"}`)
+	if f.mode == "bad-schema" {
+		schema = []byte("[]")
+	}
 	if f.mode == "large-metadata" {
 		schema = []byte(strings.Repeat("x", 65537))
 	}
