@@ -4,15 +4,17 @@ Event/alert aggregator and correlator: ingest alerts from monitoring systems, no
 into one canonical versioned event, publish them to outputs such as NATS, and correlate them into incidents
 worked in a Flutter web console. Built on Dart, Serverpod and PostgreSQL.
 
-**Status:** M3 (Correlation and incidents) closed on 2026-12-17. M4 (Console v1 and access control)
-is the current milestone. The owner agreed its six changes and those of M4b on 2026-12-18, and no change
-has started. The worker applies alert and incident
-changes together. See [correlation rules](docs/ingest-pipeline.md#define-correlation-rules) and
+**Status:** M3 (Correlation and incidents) closed on 2026-12-17.
+[M4 (Console v1 and access control)](openspec/roadmap.md) is the current milestone.
+The worker applies alert and incident changes together. See
+[correlation rules](docs/ingest-pipeline.md#define-correlation-rules) and
 [incident subscriptions](docs/ingest-pipeline.md#bootstrap-and-rotation) for configuration.
-The local development console has a [read-only incident list](docs/console-feed.md)
-at `/incidents`. The [incident operator API](docs/ingest-pipeline.md#incident-operator-rpc)
-is separate and off by default. Console actions and sign-in are planned for
-[M4](openspec/roadmap.md).
+
+Use the [local incident console](docs/console-feed.md#incidents) at `/incidents` to inspect
+live incidents, their member alerts and related incidents. The console is read-only and
+does not require sign-in. To change an incident today, use the separate
+[incident operator RPC](docs/ingest-pipeline.md#incident-operator-rpc), which requires
+operator credentials and is off by default. Sign-in and browser actions are planned for M4.
 
 The [offline walkthrough](docs/project-preview.html) shows the alert lifecycle as of 12 November
 2026, before Icinga2 ingestion and incident correlation.
