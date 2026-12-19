@@ -30,6 +30,10 @@ import '../support/ingest_schema.dart';
 import '../support/private_flat_plugin.dart';
 import '../support/secret_fixture.dart';
 import 'support/plugin_fixture_support.dart';
+import 'support/launch_scenario.dart';
+import '../unit/plugin/install/fixture.dart' as disk;
+import 'package:correlia_server/src/plugin/install/command.dart';
+import 'package:correlia_server/src/plugin/plugin_executable.dart';
 import '../support/storage_budget.dart';
 
 const output = '22222222-2222-4222-8222-222222222222';
@@ -341,6 +345,293 @@ void main() {
         );
         expect(opened, [manifest.path, manifest.path]);
       });
+      group('layout launch', () {
+        late LaunchScenario f;
+        const v = '1.0.0', next = '1.1.0';
+        late File installed;
+        setUp(() {
+          f = LaunchScenario(session, executable, supervisorLog);
+          installed = f.version(v);
+        });
+        Future<String> pin() async {
+          f.install(v);
+          return f.queue(v);
+        }
+
+        test('reported_version_differs_from_the_pin', () async {
+          final digest = await pin();
+          disk.chmod(installed, 0x1f8);
+          await f.start(clock: () => DateTime.utc(2090));
+          expect((await f.rejected(digest, 'writ')).sublist(1, 3), [
+            'output-nats',
+            v,
+          ]);
+          installed.deleteSync();
+          f.install(v);
+          await f.start(args: ['--report-version=1.0.1'], host: 'replacement');
+          expect((await f.status(digest, host: 'replacement')).take(3), [
+            'ready',
+            'fixture',
+            '1.0.1',
+          ]);
+        });
+        test('versioned_executable_launches_from_the_layout', () async {
+          final digest = await pin();
+          await f.start();
+          await f.ready(digest, installed);
+        });
+        test('historical_launch_with_no_lockfile', () async {
+          final digest = await pin();
+          f.manifest.deleteSync();
+          await f.start();
+          await f.ready(digest, installed);
+        });
+        void repinOther(File other) {
+          f.manifest.writeAsBytesSync(
+            PluginLockfile([
+              PluginEntry('output-nats', v, {
+                hostPlatform: sha256
+                    .convert(other.readAsBytesSync())
+                    .toString(),
+              }),
+            ]).bytes(),
+          );
+        }
+
+        test('lockfile_and_binary_both_replaced', () async {
+          final digest = await pin();
+          installed.writeAsStringSync('changed');
+          repinOther(installed);
+          await f.start();
+          await f.rejected(digest, 'checksum mismatch');
+        });
+        test('plugin_directory_parent_made_writable_after_startup', () async {
+          final digest = await pin();
+          final entered = Completer<void>(), release = Completer<void>();
+          await f.start(
+            beforeLaunch: (stop) {
+              if (!entered.isCompleted) entered.complete();
+              return Future.any([release.future, stop]);
+            },
+          );
+          await entered.future.timeout(launchGuard);
+          disk.chmod(f.parent, 0x1f8);
+          release.complete();
+          await f.rejected(digest, 'writ', component: f.parent.path);
+        });
+        for (final (testName, sub, rule) in [
+          (
+            'flat_link_into_a_leftover_staging_directory',
+            '${stagingPrefix}abcdefghijklmnop',
+            'staging',
+          ),
+          ('flat_link_into_a_writable_subdirectory', 'subdir', 'writ'),
+        ]) {
+          test(testName, () async {
+            final dir = disk.directory('${f.path}/$sub');
+            final target = executable.copySync('${dir.path}/output-nats');
+            disk.chmod(target, 0x1c0);
+            Link(f.flat.path).createSync('$sub/output-nats');
+            final digest = await f.queue(null);
+            if (sub == 'subdir') disk.chmod(dir, 0x1f8);
+            await f.start();
+            await f.rejected(digest, rule, component: dir.path, version: null);
+          });
+        }
+        for (final (name, target) in [
+          ('flat_link_to_an_executable_mode_lockfile', lockfileName),
+          (
+            'flat_link_to_an_executable_mode_install_lock_file',
+            '.correlia-plugins.lock',
+          ),
+        ]) {
+          test(name, () async {
+            f.install(v);
+            disk.chmod(File('${f.path}/$target'), 0x1c0);
+            Link(f.flat.path).createSync(target);
+            final digest = await f.queue(null);
+            await f.start();
+            await f.rejected(digest, 'lock', component: target, version: null);
+          });
+        }
+        test('symbolic_link_inside_the_layout', () async {
+          final digest = await pin();
+          final dir = installed.parent.parent;
+          final saved = dir.renameSync('${f.parent.path}/saved');
+          Link(dir.path).createSync(saved.path);
+          await f.start();
+          await f.rejected(digest, 'directory', component: dir.path);
+        });
+        test('no_checksum_for_this_platform', () async {
+          final digest = await pin();
+          final other = pluginPlatforms.singleWhere((p) => p != hostPlatform);
+          await expectLater(
+            verifyPluginExecutable(f.path, 'output-nats', null, version: v),
+            throwsA(
+              isA<PluginExecutableRejected>().having(
+                (e) => e.reason,
+                'reason',
+                contains('checksum'),
+              ),
+            ),
+          );
+          final snap = await IngestConfigRepository(session).activeSnapshot();
+          final doc =
+              jsonDecode(snap!['publicJson'] as String) as Map<String, Object?>;
+          final definition =
+              (doc['outputs'] as List<Object?>).single! as Map<String, Object?>;
+          definition['checksums'] = {other: 'a' * 64};
+          final changed = sha256Digest(definition);
+          expect(changed, isNot(digest));
+          await session.db.unsafeExecute(
+            'UPDATE ingest_config_snapshot SET "publicJson"=@doc WHERE "snapshotId"=@id',
+            parameters: QueryParameters.named({
+              'doc': jsonEncode(doc),
+              'id': snap['snapshotId'],
+            }),
+          );
+          await session.db.unsafeExecute(
+            'UPDATE outbox SET definition_digest=@digest',
+            parameters: QueryParameters.named({'digest': changed}),
+          );
+          await f.start();
+          await f.rejected(changed, 'checksum');
+        });
+        for (final problem in ['directory', 'mode', 'size']) {
+          test('unsafe_directory_or_file_in_the_layout $problem', () async {
+            final digest = await pin();
+            switch (problem) {
+              case 'directory':
+                disk.chmod(installed.parent, 0x1f8);
+              case 'mode':
+                disk.chmod(installed, 0x180);
+              case 'size':
+                installed.openSync(mode: FileMode.append)
+                  ..truncateSync(maxPluginBytes + 1)
+                  ..closeSync();
+            }
+            final out = StringBuffer();
+            expect(
+              await runPluginCommand(
+                ['verify', '--dir', f.path],
+                {},
+                out,
+                StringBuffer(),
+              ),
+              1,
+            );
+            expect(out.toString(), contains('unsafe'));
+            await f.start();
+            await f.rejected(
+              digest,
+              problem == 'directory' ? 'writ' : 'executable',
+            );
+          });
+        }
+        for (final conflict in [true, false]) {
+          test(
+            conflict
+                ? 'repair_with_a_conflicting_entry_between_check_and_start'
+                : 'install_between_check_and_start',
+            () async {
+              final digest = await pin();
+              final other = disk.file('${f.parent.path}/other', 'other');
+              if (conflict) {
+                repinOther(other);
+              } else {
+                f.manifest.deleteSync();
+              }
+              final entered = Completer<void>(), release = Completer<void>();
+              await f.start(
+                afterVerify: () {
+                  entered.complete();
+                  return release.future;
+                },
+              );
+              try {
+                await entered.future.timeout(launchGuard);
+                final err = StringBuffer();
+                expect(
+                  await runPluginCommand(
+                    [
+                      'install',
+                      '--dir',
+                      f.path,
+                      '--name',
+                      'output-nats',
+                      '--version',
+                      v,
+                      '--platform',
+                      '$hostPlatform=${other.path}',
+                    ],
+                    {},
+                    StringBuffer(),
+                    err,
+                  ),
+                  1,
+                );
+                expect(err.toString(), contains(installed.path));
+              } finally {
+                release.complete();
+              }
+              await f.ready(digest, installed);
+            },
+          );
+        }
+        for (final flat in [false, true]) {
+          test(
+            flat
+                ? 'format_2_and_format_3_work_for_one_plugin_drain_together'
+                : 'old_version_drains_beside_the_new_one',
+            () async {
+              if (flat) {
+                disk.chmod(executable.copySync(f.flat.path), 0x1c0);
+              } else {
+                f.install(v);
+              }
+              final old = await f.queue(flat ? null : v);
+              final current = flat ? v : next;
+              f.install(current);
+              final fresh = await f.queue(current, append: true);
+              final supervisor = await f.start();
+              final p = await f.ready(old, flat ? f.flat : installed);
+              expect(await f.ready(fresh, f.version(current)), isNot(p));
+              await f.deliver(supervisor);
+              await waitForDelivery(old);
+              await waitForDelivery(fresh);
+            },
+          );
+        }
+        Future<List<Object?>> historical() async {
+          final old = await pin();
+          f.install(next);
+          final fresh = await f.queue(next, append: true);
+          final entered = Completer<void>(), release = Completer<void>();
+          final supervisor = await f.start(
+            beforeLaunch: (stop) {
+              if (!entered.isCompleted) entered.complete();
+              return Future.any([release.future, stop]);
+            },
+          );
+          await entered.future.timeout(launchGuard);
+          installed.writeAsStringSync('replacement');
+          release.complete();
+          final row = await f.rejected(old, 'checksum mismatch');
+          await f.ready(fresh, f.version(next));
+          await f.deliver(supervisor);
+          await waitForDelivery(fresh);
+          return row;
+        }
+
+        test(
+          'historical refusal logs the rule and leaves current work deliverable',
+          historical,
+        );
+        test('historical_version_rejected_at_its_next_launch', () async {
+          final row = await historical();
+          expect(row.sublist(1, 3), ['output-nats', v]);
+        });
+      }, timeout: const Timeout(Duration(minutes: 5)));
       test('pinned_executable_launches', () async {
         await startWorker();
         final row = await waitForStatus((row) => row[0] == 'ready');
@@ -355,6 +646,7 @@ void main() {
           (row) => row[5] == 'plugin_executable_rejected',
         );
         expect(row[3], isNull);
+        expect(row[0], 'backoff');
         expect(
           (await session.db.unsafeQuery(
             'SELECT attempt_count FROM outbox',
@@ -370,6 +662,7 @@ void main() {
           (row) => row[5] == 'plugin_executable_rejected',
         );
         expect(row[3], isNull);
+        expect(row[0], 'backoff');
         expect(
           (await session.db.unsafeQuery(
             'SELECT attempt_count FROM outbox',
@@ -385,6 +678,7 @@ void main() {
           (row) => row[5] == 'plugin_executable_rejected',
         );
         expect(row[3], isNull);
+        expect(row[0], 'backoff');
       });
 
       test('executable_symlink_outside_plugin_directory_is_rejected', () async {
@@ -399,6 +693,7 @@ void main() {
           (row) => row[5] == 'plugin_executable_rejected',
         );
         expect(row[3], isNull);
+        expect(row[0], 'backoff');
       });
 
       test('status_of_a_ready_plugin', () async {

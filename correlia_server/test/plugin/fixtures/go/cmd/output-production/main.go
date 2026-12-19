@@ -73,6 +73,9 @@ func (f *fixture) Configure(_ context.Context, r *pluginv1.ConfigureRequest) (*p
 	}
 	wantSecret := "fixture-secret"
 	validConfig := string(r.ConfigJson) == `{"subject":"alerts"}`
+	if string(r.ConfigJson) == `{"opaque":"\u0000","subject":"alerts"}` {
+		validConfig = true
+	}
 	if string(r.ConfigJson) == `{"subject":"shared"}` {
 		validConfig = true
 		wantSecret = strings.Repeat("k", 32)

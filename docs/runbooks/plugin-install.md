@@ -89,6 +89,20 @@ platform prevents activation. If two publishers disagree on the checksums at the
 restore the shared lockfile before restarting the second host. A malformed or unsafe lockfile
 also stops workers with format 2 plugin outputs. A checksum mismatch on disk does not prevent
 startup.
+## Diagnose a refused launch
+
+A worker verifies each executable immediately before launch against the checksum pinned to the
+queued work. Changing the lockfile does not change that pin. The worker refuses a missing or
+mismatched file, a missing platform checksum, an unsafe owner or mode, a writable parent, or a
+mount inside the plugin directory. An installed file cannot be larger than 256 MiB or reached
+through symbolic links. A flat file may link inside the directory, but never into staging or to
+either lock file.
+
+Look for `plugin_executable_rejected` in the worker log. It names the output, plugin, version
+when pinned, and the failed check. The worker leaves the work queued and backs off without making
+a delivery attempt. While disconnected, the status row shows the pinned name and version, or just
+the name for a flat file. While connected it shows the plugin's reported name and version. A
+difference between the reported and installed versions does not by itself stop launch.
 ## Repair a missing or wrong executable
 
 For a missing executable, repeat the install with the original files. If owner read permission is

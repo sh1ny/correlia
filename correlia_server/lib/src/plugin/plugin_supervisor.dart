@@ -9,6 +9,7 @@ import '../output/delivery_permit.dart';
 import '../output/output_relay.dart';
 import '../output/plugin_output_router.dart';
 import '../secrets/secret_store.dart';
+import 'install/layout.dart';
 import 'output_plugin_connection.dart';
 import 'plugin_admission_repository.dart';
 import 'plugin_executable.dart';
@@ -18,8 +19,9 @@ import 'slot_scheduler.dart';
 import 'supervision_policy.dart';
 
 final class _Instance {
-  _Instance(this.key, this.policy, this.restartCount);
-  final PluginKey key;
+  _Instance(this.pin, this.policy, this.restartCount);
+  final PluginAdmission pin;
+  PluginKey get key => pin.key;
   final SupervisionPolicy policy;
   int restartCount;
   final permit = DeliveryPermitSource();
@@ -55,6 +57,8 @@ final class PluginSupervisor implements PluginOutputRouter {
     ({Duration start, Duration health})? connectionDeadlinesForTest,
     PluginStartTrigger? startupTriggerForTest,
     Future<void> Function()? afterVerify,
+    Future<void> Function()? shutdownGraceTriggerForTest,
+    void Function()? beforeRemovalWriteForTest,
     this.beforeLaunch,
     this.beforeRemove,
     this.onStatusWrite,
@@ -72,6 +76,10 @@ final class PluginSupervisor implements PluginOutputRouter {
          override: connectionDeadlinesForTest,
          trigger: startupTriggerForTest,
        ),
+       _graceTrigger = runMode == 'test' ? shutdownGraceTriggerForTest : null,
+       _beforeRemovalWrite = runMode == 'test'
+           ? beforeRemovalWriteForTest
+           : null,
        _afterVerify = runMode == 'test' ? afterVerify : null {
     _scheduler = SlotScheduler(clock: this.clock);
   }
@@ -87,6 +95,8 @@ final class PluginSupervisor implements PluginOutputRouter {
   final PluginDeadlines deadlines;
 
   final Future<void> Function()? _afterVerify;
+  final Future<void> Function()? _graceTrigger;
+  final void Function()? _beforeRemovalWrite;
 
   /// The test-only barrier entered before a connection is stopped and reaped.
   @visibleForTesting
@@ -248,11 +258,12 @@ final class PluginSupervisor implements PluginOutputRouter {
     }
     while (!_stopped.isCompleted &&
         _instances.length < _scheduler.workerLimit) {
-      final key = await admission.next(
+      final pin = await admission.next(
         cursor: _scheduler.cursor,
         running: _scheduler.running,
       );
-      if (key == null || _stopped.isCompleted) break;
+      if (pin == null || _stopped.isCompleted) break;
+      final key = pin.key;
       final policy = await healthRepository.load(
         key,
         clock,
@@ -273,7 +284,7 @@ final class PluginSupervisor implements PluginOutputRouter {
       policy.start();
       _scheduler.admit(key, probing: probing);
       final instance = _Instance(
-        key,
+        pin,
         policy,
         previousStatus.isEmpty ? 0 : previousStatus.single[0] as int,
       );
@@ -287,13 +298,13 @@ final class PluginSupervisor implements PluginOutputRouter {
       respectOutputLimit: false,
     );
     if (waiting != null) {
-      if (!_scheduler.canAdmit(waiting)) {
+      if (!_scheduler.canAdmit(waiting.key)) {
         await PluginStatusRepository(
           session,
           hostInstanceId,
         ).writeWaiting(waiting, now);
       }
-      final victim = _scheduler.rotationFor(waiting);
+      final victim = _scheduler.rotationFor(waiting.key);
       if (victim != null) {
         final instance = _instances[victim]!;
         if (!instance.stopping) {
@@ -305,8 +316,17 @@ final class PluginSupervisor implements PluginOutputRouter {
   });
 
   /// Verifies the pinned bytes before letting the launch proceed.
-  Future<String> verifyLaunch(String name, String digest) async {
-    final path = await verifyPluginExecutable(pluginDirectory, name, digest);
+  Future<String> verifyLaunch(
+    String name,
+    String? digest, {
+    String? version,
+  }) async {
+    final path = await verifyPluginExecutable(
+      pluginDirectory,
+      name,
+      digest,
+      version: version,
+    );
     await _afterVerify?.call();
     return path;
   }
@@ -358,10 +378,21 @@ final class PluginSupervisor implements PluginOutputRouter {
             item['kind'] == 'plugin' &&
             sha256Digest(item) == instance.key.digest,
       );
-      final executable = await verifyLaunch(
-        definition['plugin'] as String,
-        definition['sha256'] as String,
-      );
+      final name = definition['plugin'] as String;
+      final version = definition['version'] as String?;
+      final checksums = definition['checksums'] as Map<String, Object?>?;
+      final digest =
+          (version == null ? definition['sha256'] : checksums?[hostPlatform])
+              as String?;
+      final String executable;
+      try {
+        executable = await verifyLaunch(name, digest, version: version);
+      } on PluginExecutableRejected catch (e) {
+        log(
+          'plugin_executable_rejected output=${instance.key.outputId} plugin=$name ${version == null ? '' : 'version=$version '}reason=${e.reason}',
+        );
+        rethrow;
+      }
       final references = (definition['secret_refs'] as Map<String, Object?>);
       final secrets = <String, List<int>>{};
       for (final entry in references.entries) {
@@ -515,8 +546,8 @@ final class PluginSupervisor implements PluginOutputRouter {
     final status = PluginStatusSnapshot(
       key: instance.key,
       state: snapshot.state.name,
-      pluginName: connection?.metadata.name,
-      pluginVersion: connection?.metadata.version,
+      pluginName: connection?.metadata.name ?? instance.pin.name,
+      pluginVersion: connection?.metadata.version ?? instance.pin.version,
       pid: connection?.pid,
       restartCount: instance.restartCount,
       crashesInWindow: snapshot.failures.length,
@@ -575,8 +606,13 @@ final class PluginSupervisor implements PluginOutputRouter {
         if (connection != null) {
           await beforeRemove?.call(instance.key);
           try {
-            await connection.stop(grace: durations.shutdownGrace);
+            final trigger = _graceTrigger;
+            if (trigger != null) await trigger();
+            await connection.stop(
+              grace: trigger == null ? durations.shutdownGrace : Duration.zero,
+            );
           } finally {
+            instance.connection = null;
             if (connection.forcedStop) {
               instance.forcedError = 'plugin_forced_stop';
             }
@@ -610,6 +646,7 @@ final class PluginSupervisor implements PluginOutputRouter {
         }
         instance.removalPrepared = true;
       }
+      _beforeRemovalWrite?.call();
       await _persist(
         instance,
         activity: instance.removalActivity,
@@ -729,10 +766,15 @@ final class PluginSupervisor implements PluginOutputRouter {
     }
     try {
       await _session(
-        (session) => PluginStatusRepository(
-          session,
-          hostInstanceId,
-        ).markStopped(clock().toUtc(), forcedKeys: _forcedKeys),
+        (session) =>
+            PluginStatusRepository(
+              session,
+              hostInstanceId,
+            ).markStopped(
+              clock().toUtc(),
+              forcedKeys: _forcedKeys,
+              unpersisted: _instances.values.map((instance) => instance.pin),
+            ),
       );
       await onStatusWrite?.call(null);
     } on Object catch (error, stack) {
