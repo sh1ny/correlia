@@ -168,8 +168,9 @@ change. Work that those features would change waits for the M10 final pass.
    the same setup. The metrics endpoint follows the same rule as every listener. Prerequisites: none.
 4. `backup-and-restore` - a guide and a tested drill (UPG-2) for backing up and restoring the whole
    database, for the compose and systemd installs. In this lane because it covers the whole database, so
-   tables that M4, M4b and M9 add are covered without new work. It needs the owner's answer to D31 (where
-   the plugin-secret key lives and how a restore gets it) before it starts. Prerequisites: change 2.
+   tables that M4, M4b and M9 add are covered without new work. It follows D31 (owner, 2026-12-18): the
+   plugin-secret key stays outside the database, backups hold only ciphertext, and the drill checks that
+   a restore needs the same key. Prerequisites: change 2.
 5. `partition-maintenance-and-operator-storage` - partition maintenance for every growing table through
    one registry that a later table joins by declaring itself; retention, a storage share and the
    accounting for operator writes (notes, committed request receipts and the incident activity ledger),

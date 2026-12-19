@@ -6,7 +6,8 @@ does three jobs:
 1. **Normalizes** every inbound alert format (Icinga2, Prometheus Alertmanager/Thanos and many more) into
    one canonical, versioned, enriched event, and publishes it to outputs such as NATS.
 2. **Correlates** related alerts into incidents with a correct lifecycle.
-3. **Notifies and automates** around those incidents.
+3. **Notifies and automates** around those incidents. This job comes after 1.0, in 1.x (owner,
+   2026-12-18).
 
 It is a self-hosted, Postgres-only alert-management and correlation service. It is built for correctness under alert
 storms rather than for breadth of shallow integrations.
@@ -41,16 +42,25 @@ storms rather than for breadth of shallow integrations.
 - **Storm behaviour:** a burst of 10,000 alerts in 60 seconds on a reference single node (4 vCPU, 8 GB,
   local Postgres) is accepted without 5xx. It is processed with p95 ingest-to-console latency under 5 s
   once the burst ends, and yields one incident per correlation group.
-- **Noise reduction:** the console shows the deduplication and correlation ratio per source. On the
-  owner's real Icinga2 + Alertmanager traffic, operators work incidents, not alerts.
+- **1.0 bar** (owner, 2026-12-18): 1.0 is the console (M4 and M4b), the static CMDB import (M9) and the
+  hardening (M10), with the 1.0 contracts of D27. Notifications and routing (M6), noise control (M5),
+  workflows and ticketing (M7) and the rest of M9 come in 1.x.
+- **Noise reduction** (a 1.x measure since the owner's 1.0 bar of 2026-12-18; the noise ratio comes with
+  M5): the console shows the deduplication and correlation ratio per source. On the owner's real Icinga2 +
+  Alertmanager traffic, operators work incidents, not alerts.
 - **Integration reach at 1.0:** the P0 integrations (docs/plan/integrations.md) work end to end, each with a
-  mapping table, fixtures from real payloads and a setup guide. P1 integrations meet the same definition of
+  mapping table, fixtures from real payloads and a setup guide. This covers the P0 capabilities that 1.0
+  milestones deliver; the Icinga2 sync and action capabilities and the notify and action capabilities of
+  webhook out come in 1.x. P1 integrations meet the same definition of
   done, but ship in milestones or 1.x point releases and do not hold back 1.0 (owner, 2026-11-03, D27).
+  The one exception is the static CMDB import, which is part of 1.0 (owner, 2026-12-18).
 
 ## Tracks
 - **Ingest and normalization:** sources, decoders, the canonical event, enrichment.
-- **Correlation and lifecycle:** alert state, incidents, noise control (silences, maintenance, flapping).
-- **Delivery and automation:** outputs, notifications, workflows, ticketing.
+- **Correlation and lifecycle:** alert state, incidents, noise control (silences, maintenance, flapping;
+  noise control in 1.x).
+- **Delivery and automation:** outputs, notifications, workflows, ticketing (notifications, workflows and
+  ticketing in 1.x).
 - **Console and access:** Flutter web console, auth, RBAC, rule editors and simulators.
 - **Platform:** plugin host and SDKs, operations, performance, packaging, upgrades.
 
@@ -70,6 +80,7 @@ is a candidate question.
    a 7-day lateness horizon are kept as evidence but change no state (legacy question 4; ADR 0017).
 6. Notifications fire on incident open, on escalation and on resolve, with reminders while unacknowledged.
    They are delivered at least once, and duplicates are possible and documented (legacy question 5).
+   Notifications come with M6, after 1.0.
 7. Acknowledgement means "someone owns it": it records an owner, can be removed or transferred, and never
    changes status (legacy question 7).
 8. Rules are edited in the console with versioning and rollback, and can also be provisioned from YAML
@@ -89,6 +100,7 @@ is a candidate question.
 - close M2 2026-12-02: important (source: setting)
 - close M3 2026-12-17: important (source: setting)
 - split M4 2026-12-18: important (source: setting); the owner's answers relayed by the coordinator
+- push to 1.0 2026-12-18: important (source: setting); the owner's decisions relayed by the coordinator (PR #126)
 
 | # | Run | Decision | Choice | Rejected | Reason | Important | Chosen by |
 |---|---|---|---|---|---|---|---|
@@ -119,3 +131,9 @@ is a candidate question.
 | R25 | split M4 | The remaining open picks of the console design | Admins change field mappings; people see and end their own sessions and admins can end all of a person's; the first-admin token stops working once the mailed code is entered; the lines about hidden groups disappear while a filter is set | Operators changing mappings; a token that expires when the mail is sent | Mappings are source configuration (ADR 0009); a lost mail must not use up the token | no | agent |
 | R26 | split M4 | Open issues | #108 goes into the reopen-window comparison; #124 gets a docs pull request before the M4 outage check; the others stay outside M4 | Folding #124 into sign-in | The outage check follows the evaluation README | no | agent |
 | R27 | split M4 | Teams from a company directory and nested teams | Not in M4 or M4b; open decision D38 | Building them in M4 | Relayed by the coordinator on 2026-12-18 | yes | user |
+| R28 | push to 1.0 | The 1.0 bar | The console (M4 and M4b), the static CMDB import (M9) and the hardening (M10). M5, M6, M7 and the rest of M9 (the NetBox enricher, the service model, topology-aware correlation, context panels) move to 1.x | The earlier 1.0 with M5, M6, M7 and all of M9 | The owner's push to 1.0 until the new year | yes | user |
+| R29 | push to 1.0 | M10 | Split into foundations, a parallel lane next to M4 with six changes, and a final pass after every 1.0 feature | All of M10 after M9 | Work that the 1.0 features would change is done once, in the final pass | yes | user |
+| R30 | push to 1.0 | How the parallel lane is written | A labelled section after Now whose changes start by hand until sh1ny/specwright#381 is fixed | Appending the lane to M4's changes; a sequential milestone | Specwright 0.39.1 starts only changes of the Now milestone | yes | user |
+| R31 | push to 1.0 | Where the static CMDB import lives | M9 keeps its number and narrows to the import, as a small milestone after M4b | A change in M4b or in M10 | It is a feature with its own owner check, M4b's split is agreed, and the final pass must follow it | no | agent |
+| R32 | push to 1.0 | Sign-in layering (D13) | An identity mapping layer with generic OIDC on top, so a custom adapter for the owner's company sign-in after 1.0 is a small change; D38 partly answered (groups map to teams) | OIDC as one provider | The company sign-in protocol is not known yet | yes | user |
+| R33 | push to 1.0 | The plugin-secret key (D31) | The default: a key-encryption key outside the database, named in the server config; backups hold ciphertext; restore needs the same key and the UPG-2 drill checks it; rotation re-encrypts in short batches | A key stored in Postgres | Answered by the owner on 2026-12-18 | yes | user |
