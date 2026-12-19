@@ -4,6 +4,8 @@ library;
 import 'dart:io';
 
 import 'package:test/test.dart';
+import 'package:crypto/crypto.dart';
+import 'package:correlia_server/src/plugin/plugin_executable.dart';
 
 import 'support/plugin_fixture_suite.dart';
 
@@ -19,6 +21,16 @@ void main() {
     expect(scratch.parent.path, Directory.systemTemp.path);
     final fixture = build.binaries[PluginFixtureBinary.supervisionFixture]!;
     expect(fixture.parent.path, '${root.path}/bin');
+    expect(fixture.parent.statSync().mode & 0xfff, 0x1c0);
+    final digest = await sha256.bind(fixture.openRead()).first;
+    expect(
+      await verifyPluginExecutable(
+        fixture.parent.path,
+        fixture.uri.pathSegments.last,
+        digest.toString(),
+      ),
+      fixture.path,
+    );
     for (final binary in build.binaries.values) {
       expect(binary.statSync().mode & 0xfff, 0x1c0);
     }

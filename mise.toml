@@ -50,13 +50,28 @@ description = "Check event compatibility, event/plugin drift and payload fixture
 run = "dart run tool/bin/tool.dart proto:check"
 depends = ["proto:setup"]
 
+# Publish only flat build inputs. Each test or conformance run installs its own
+# disposable layout: versions are immutable and another run may be launching
+# the executable it just checked.
 [tasks."plugins:build"]
 description = "Build the pinned plugin and embedded NATS tool"
-run = [
-  "install -d -m 700 build/plugins",
-  "go -C plugins build -mod=readonly -trimpath -o ../build/plugins/output-nats ./output-nats && chmod 700 build/plugins/output-nats || { echo 'FAIL module plugins' >&2; exit 1; }",
-  "go -C tool/natsdev build -mod=readonly -trimpath -o ../../build/plugins/natsdev . || { echo 'FAIL module tool/natsdev' >&2; exit 1; }",
-]
+run = '''
+set -eu
+install -d -m 700 build build/plugins
+build_plugin() {
+  tmp="$PWD/build/plugins/.$1.tmp-$$"
+  trap 'rm -f -- "$tmp"' EXIT
+  go -C "$2" build -mod=readonly -trimpath -o "$tmp" "$3" || {
+    echo "FAIL module $2" >&2
+    exit 1
+  }
+  chmod 700 "$tmp"
+  mv -f "$tmp" "build/plugins/$1"
+  trap - EXIT
+}
+build_plugin output-nats plugins ./output-nats
+build_plugin natsdev tool/natsdev .
+'''
 
 [tasks."nats:dev"]
 description = "Start a loopback embedded JetStream server"
@@ -75,7 +90,7 @@ depends = ["plugins:build"]
 
 [tasks.run]
 description = "Start the Correlia server"
-run = 'CORRELIA_PLUGIN_DIR="${CORRELIA_PLUGIN_DIR:-../build/plugins}" dart run bin/main.dart'
+run = 'dart run ../tool/bin/run.dart'
 dir = "correlia_server"
 depends = ["setup"]
 
