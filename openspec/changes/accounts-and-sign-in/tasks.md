@@ -344,7 +344,7 @@
 | sign-in-sessions → Sign-in mail has its own setting | SI11 an unsafe setting stops startup | `correlia_server/test/unit/access/sign_in_mail_config_test.dart` | `SI11 an unsafe setting stops startup` | red |
 | sign-in-sessions → Mail is sent safely and in bounded time | SI12 a failed send keeps the code out of the log | `correlia_server/test/e2e/sign_in_mail_e2e_test.dart` | `SI12 a failed send keeps the code out of the log` | red |
 | sign-in-sessions → Mail is sent safely and in bounded time | SI12c the log tells limits from failures | `correlia_server/test/e2e/sign_in_mail_e2e_test.dart` | `SI12c the log tells limits from failures` | red |
-| sign-in-sessions → Mail is sent safely and in bounded time | SI12d slow sends and an old queue | `correlia_server/test/e2e/sign_in_mail_e2e_test.dart` | `SI12d slow sends and an old queue` | red |
+| sign-in-sessions → Mail is sent safely and in bounded time | SI12d slow sends and an old queue | `correlia_server/test/db/sign_in_mail_queue_test.dart` | `SI12d slow sends and an old queue` | red |
 | sign-in-sessions → Mail is sent safely and in bounded time | SI12b a mail server without STARTTLS | `correlia_server/test/e2e/sign_in_mail_e2e_test.dart` | `SI12b a mail server without STARTTLS` | red |
 | sign-in-sessions → Sessions live on the server | SI13 the session is not readable by the page | `correlia_server/test/db/sessions_test.dart` | `SI13 the session is not readable by the page` | red |
 | sign-in-sessions → Sessions live on the server | SI14 the 21st session ends the oldest | `correlia_server/test/db/sessions_test.dart` | `SI14 the 21st session ends the oldest` | red |
@@ -491,7 +491,7 @@ Each task settles one assumption before the first task that relies on it. A disp
 
 - [ ] 6.1 Write failing tests for code requests, limits, entry, guessing, the guessing budget and the POST-only transport (`sign_in_codes_test.dart`, `sign_in_limits_test.dart`, `sign_in_guessing_test.dart`, `sign_in_transport_e2e_test.dart`). Also write SI28b and SI28f, moved here from 5.1. SI8e moves to 8.2, because it needs the first-admin claim that 8.2 adds, and SI28c to 8.3, because its reset must reach an embedded database, which 8.3 adds.
 - [ ] 6.2 Implement codes, limits and the guessing budget with the lock order of D18; verify the 6.1 rows turn green.
-- [ ] 6.3 Write failing tests for the mail setting, the SMTP client and the mail queue (`sign_in_mail_config_test.dart`, `sign_in_mail_e2e_test.dart`) against a run-owned test SMTP server, then implement them and verify green. Codes never appear in logs.
+- [ ] 6.3 Write failing tests for the mail setting, the SMTP client and the mail queue (`sign_in_mail_config_test.dart`, `sign_in_mail_send_test.dart`, `sign_in_mail_queue_test.dart`, `sign_in_mail_e2e_test.dart`) against a run-owned test SMTP server, then implement them and verify green. Codes never appear in logs. The SMTP client is the mail-send entry point of D8, one child process per send: `sign_in_mail_send_test.dart` shows the test server sees the connection closed right after the deadline in plain, STARTTLS and TLS modes, and that the password reaches the process only on its standard input. `tool/evaluation/build.sh` ships the entry point next to the server. SI12d runs in `sign_in_mail_queue_test.dart`, a `db` test, because it needs the injected queue clock and the service's code source, which a child server does not take.
 
 ## 7. Sessions, sign-out and streams
 
