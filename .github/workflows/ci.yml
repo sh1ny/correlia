@@ -136,6 +136,8 @@ jobs:
           grep -q "^$(id -un):" /etc/subuid || { echo "::error::no /etc/subuid range for $(id -un)"; exit 1; }
           grep -q "^$(id -un):" /etc/subgid || { echo "::error::no /etc/subgid range for $(id -un)"; exit 1; }
           unshare --user --map-root-user --map-auto -- true
+      - name: Probe plugin install filesystems
+        run: bash tool/ci_install_fs.sh
       - name: Run the plugin tier
         run: mise run test -- --tags plugin --file-reporter "json:$RUNNER_TEMP/ci-tests.json"
       - *verify-test
