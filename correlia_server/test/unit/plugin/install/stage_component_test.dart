@@ -37,13 +37,23 @@ void main() {
     expect(stage.stage, throwsA(isA<FileSystemException>()));
     expect(exe.existsSync(), isFalse);
   });
-  test('first visible inode executes immediately and repaired modes sync', () {
+  test('first visible inode executes immediately', () async {
+    // The test runner forks other suites' subprocesses concurrently. Such a
+    // fork can inherit our writable staging fd until exec, even with CLOEXEC.
+    // Run the writer and its immediate exec probe alone, as in the actual CLI.
+    final other = directory('${parent.path}/standalone');
+    final result = await Process.run(Platform.resolvedExecutable, [
+      'test/unit/plugin/install/publish_probe.dart',
+      other.path,
+      input.path,
+    ]);
+    expect(result.exitCode, 0, reason: '${result.stderr}');
+    expect(result.stdout, 'published: 0\n');
+  });
+  test('new and repaired executable modes sync', () {
     final syncs = <String>[];
     final fs = InstallFs(
       observe: (op, path) {
-        if (op == 'published') {
-          expect(Process.runSync(exe.path, []).exitCode, 0);
-        }
         if (op == 'synced') syncs.add(path);
       },
     );
