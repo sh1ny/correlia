@@ -81,20 +81,22 @@ int _require(String operation, int value) {
 }
 
 void _expect(String check, Object actual, Object expected) {
-  if (actual != expected)
+  if (actual != expected) {
     throw StateError('$check: expected $expected, got $actual');
+  }
   _report(check, actual);
 }
 
 String _command(String command, List<String> args) {
   final process = Process.runSync(command, args);
-  if (process.exitCode != 0)
+  if (process.exitCode != 0) {
     throw ProcessException(
       command,
       args,
       '${process.stderr}',
       process.exitCode,
     );
+  }
   return process.stdout as String;
 }
 
@@ -119,8 +121,9 @@ void _probe(Directory root, String? mask) => using((arena) {
 
   int mountId(int fd) {
     _require('statx', _statx(fd, path(''), 0x1000, 0x1000, data));
-    if (data.cast<Uint32>().value & 0x1000 == 0)
+    if (data.cast<Uint32>().value & 0x1000 == 0) {
       throw StateError('STATX_MNT_ID unavailable');
+    }
     return data.cast<Uint64>()[18];
   }
 
@@ -243,8 +246,9 @@ void main(List<String> args) {
           child.path,
         ]);
         stdout.write(result.stdout);
-        if (result.exitCode != 0)
+        if (result.exitCode != 0) {
           throw StateError('mask $mask: ${result.stderr}');
+        }
       }
     } finally {
       root.deleteSync(recursive: true);

@@ -13,16 +13,19 @@ import 'package:correlia_server/src/ingest/ingest_workers.dart';
 import 'package:correlia_server/src/output/delivery_permit.dart';
 import 'package:correlia_server/src/output/output_relay.dart';
 import 'package:correlia_server/src/output/plugin_output_router.dart';
+import 'package:correlia_server/src/plugin/output_plugin_connection.dart';
 import 'package:correlia_server/src/plugin/plugin_supervisor.dart';
 import 'package:correlia_server/src/plugin/slot_scheduler.dart';
 import 'package:correlia_server/src/plugin/supervision_policy.dart';
 import 'package:correlia_server/src/runtime/process_options.dart';
+import 'package:correlia_tool/correlia_tool.dart';
 import 'package:crypto/crypto.dart';
 import 'package:serverpod/serverpod.dart';
 import 'package:test/test.dart';
 
 import '../integration/test_tools/serverpod_test_tools.dart';
 import '../support/ingest_schema.dart';
+import '../support/private_flat_plugin.dart';
 import '../support/secret_fixture.dart';
 import 'support/plugin_fixture_support.dart';
 import '../support/storage_budget.dart';
@@ -51,7 +54,7 @@ void main() {
       setUp(() async {
         supervisorLog.clear();
         statusHistory.clear();
-        testDirectory = await suite.scratchDirectory.createTemp('case-');
+        testDirectory = createPrivateTree();
         executable = await build.binaries[PluginFixtureBinary.outputProduction]!
             .copy('${testDirectory.path}/fixture');
         await Process.run('chmod', ['700', executable.path]);
@@ -180,7 +183,7 @@ void main() {
         });
         try {
           if (!await file.exists()) {
-            await found.future.timeout(const Duration(seconds: 15));
+            await found.future.timeout(const Duration(minutes: 2));
           }
         } finally {
           await subscription.cancel();
@@ -289,16 +292,92 @@ void main() {
       });
 
       test('status_of_a_ready_plugin', () async {
+        final started = DateTime.now().toUtc();
         await startWorker();
         final row = await waitForStatus((row) => row[0] == 'ready');
         expect(row[1], 'fixture');
         expect(row[2], '1.0');
         expect(row[3], isA<int>());
-        expect(
-          DateTime.now().toUtc().difference(row[4] as DateTime),
-          lessThan(const Duration(seconds: 15)),
-        );
+        expect((row[4] as DateTime).isBefore(started), isFalse);
       });
+
+      test(
+        'ready status records the version reported by the launched plugin',
+        () async {
+          const guard = Duration(minutes: 2);
+          final supervisor = PluginSupervisor(
+            runMode: 'test',
+            connectionDeadlinesForTest: (start: guard, health: guard),
+            launchArguments: const ['--report-version=1.0.1'],
+            openSession: () =>
+                session.serverpod.createSession(enableLogging: false),
+            resolveSecret: testSecretResolver(session).resolve,
+            pluginDirectory: testDirectory.path,
+            hostInstanceId: 'version',
+            log: supervisorLog.add,
+          );
+          try {
+            await supervisor.start();
+            final row = await waitForStatus(
+              (row) => row[0] == 'ready' || row[0] == 'backoff',
+            );
+            expect(row[0], 'ready', reason: '$row $supervisorLog');
+            expect(row[2], '1.0.1');
+          } finally {
+            await supervisor.stop();
+          }
+        },
+        timeout: const Timeout(Duration(minutes: 5)),
+      );
+
+      test('a rebuild cannot replace the checked private copy', () async {
+        const guard = Duration(minutes: 2);
+        final copy = await privateFlatPluginCopy(
+          source: testDirectory,
+          name: 'fixture',
+        );
+        addTearDown(() => copy.directory.delete(recursive: true));
+        expect(
+          copy.digest,
+          (await sha256.bind(executable.openRead()).first).toString(),
+        );
+        final entered = Completer<void>();
+        final release = Completer<void>();
+        final supervisor = PluginSupervisor(
+          runMode: 'test',
+          connectionDeadlinesForTest: (start: guard, health: guard),
+          afterVerify: () async {
+            if (!entered.isCompleted) entered.complete();
+            await release.future;
+          },
+          openSession: () =>
+              session.serverpod.createSession(enableLogging: false),
+          resolveSecret: testSecretResolver(session).resolve,
+          pluginDirectory: copy.directory.path,
+          hostInstanceId: 'private-copy',
+          log: supervisorLog.add,
+        );
+        try {
+          await supervisor.start();
+          await entered.future.timeout(guard);
+          final next = await File(
+            '${testDirectory.path}/new',
+          ).writeAsString('not an executable');
+          await next.rename(executable.path);
+          release.complete();
+          final row = await waitForStatus(
+            (row) => row[0] == 'ready' || row[0] == 'backoff',
+          );
+          expect(row.take(3), [
+            'ready',
+            'fixture',
+            '1.0',
+          ], reason: '$row $supervisorLog');
+        } finally {
+          if (!release.isCompleted) release.complete();
+          await supervisor.stop();
+        }
+      }, timeout: const Timeout(Duration(minutes: 5)));
 
       test('plugin_ignores_shutdown', () async {
         await startWorker();
@@ -413,7 +492,14 @@ void main() {
           final cleanupError = StateError('injected cleanup failure');
           var erased = false;
           var injected = false;
+          const guard = Duration(minutes: 2);
+          final trigger = launching ? PluginStartTrigger() : null;
           final supervisor = PluginSupervisor(
+            runMode: 'test',
+            startupTriggerForTest: trigger,
+            connectionDeadlinesForTest: launching
+                ? (start: guard, health: guard)
+                : null,
             openSession: () =>
                 session.serverpod.createSession(enableLogging: false),
             resolveSecret: testSecretResolver(session).resolve,
@@ -421,9 +507,7 @@ void main() {
             hostInstanceId: 'forced-$mode',
             log: supervisorLog.add,
             durations: SupervisionDurations(
-              startTimeout: launching
-                  ? const Duration(seconds: 3)
-                  : const Duration(minutes: 2),
+              startTimeout: guard,
               shutdownGrace: const Duration(milliseconds: 50),
               healthInterval: const Duration(milliseconds: 20),
               // A stopped process cannot answer; a live process must be
@@ -470,6 +554,23 @@ void main() {
           Future<void>? stopping;
           try {
             await supervisor.start();
+            final int pid;
+            if (launching) {
+              await waitForFile(marker);
+              pid = int.parse(await marker.readAsString());
+              await waitForStoppedThreads(pid);
+              trigger!.fire();
+              final stage =
+                  mode == 'startup-status' || mode == 'handshake-cleanup'
+                  ? StartupStage.handshake
+                  : StartupStage.configure;
+              expect(await trigger.observed.timeout(guard), stage);
+            } else {
+              final ready = await waitForStatus((row) => row[0] == 'ready');
+              pid = ready[3] as int;
+              expect(Process.killPid(pid, ProcessSignal.sigstop), isTrue);
+              await waitForStoppedThreads(pid);
+            }
             if (mode == 'startup-status') {
               await waitForStatus((row) => row[0] == 'backoff');
               final causes = (await session.db.unsafeQuery(
@@ -482,7 +583,7 @@ void main() {
               final reason = 'log=$supervisorLog status=$statusHistory';
               expect(
                 causes[1],
-                anyOf('plugin_start_timeout', 'plugin_handshake_error'),
+                'plugin_start_timeout',
                 reason: reason,
               );
               expect(causes[0], causes[1], reason: reason);
@@ -490,18 +591,7 @@ void main() {
               await stopping;
               return;
             }
-            final int pid;
-            if (launching) {
-              await waitForFile(marker);
-              pid = int.parse(await marker.readAsString());
-              await waitForStoppedThreads(pid);
-            } else {
-              final ready = await waitForStatus((row) => row[0] == 'ready');
-              pid = ready[3] as int;
-              expect(Process.killPid(pid, ProcessSignal.sigstop), isTrue);
-              await waitForStoppedThreads(pid);
-            }
-            await entered.future;
+            await entered.future.timeout(guard);
             if (mode == 'recovery') {
               release.complete();
               final ready = await waitForStatus(
@@ -650,9 +740,7 @@ void main() {
       }, timeout: const Timeout(Duration(seconds: 90)));
 
       test('plugin_dies_with_batch_unanswered', () async {
-        final fixture = File(
-          '${suite.scratchDirectory.path}/bin/supervision-fixture',
-        );
+        final fixture = build.binaries[PluginFixtureBinary.supervisionFixture]!;
         await fixture.copy(executable.path);
         await Process.run('chmod', ['700', executable.path]);
         final marker = File('${suite.scratchDirectory.path}/delivery.json');
@@ -851,7 +939,7 @@ void main() {
 
 Future<void> waitForStoppedThreads(int pid) async {
   final watch = Stopwatch()..start();
-  while (watch.elapsed < const Duration(seconds: 15)) {
+  while (watch.elapsed < const Duration(minutes: 2)) {
     final tasks = await Directory('/proc/$pid/task').list().toList();
     var stopped = tasks.isNotEmpty;
     for (final task in tasks) {
@@ -860,6 +948,7 @@ Future<void> waitForStoppedThreads(int pid) async {
       stopped = stopped && state == 'T';
     }
     if (stopped) return;
+    await Future<void>.delayed(const Duration(milliseconds: 10));
   }
   fail('Plugin $pid did not finish its group stop before shutdown');
 }

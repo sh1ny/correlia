@@ -60,6 +60,7 @@ final class IngestWorkers extends Subsystem {
     final pin = gates.pipelinePin;
     final acquire = gates.relayAcquire;
     final supervisor = PluginSupervisor(
+      runMode: runMode,
       openSession: () => pod.createSession(enableLogging: false),
       resolveSecret: resolver.resolve,
       pluginDirectory: startup.environment['CORRELIA_PLUGIN_DIR'] ?? '',

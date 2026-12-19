@@ -39,12 +39,22 @@ final class _Instance {
 
 /// Supervises bounded, pinned plugin processes and routes ready deliveries.
 final class PluginSupervisor implements PluginOutputRouter {
+  /// Creates a supervisor for [runMode].
+  ///
+  /// [connectionDeadlinesForTest] and startup triggers apply only in test mode.
+  /// Production keeps the 10-second start and 2-second health caps. Tests fire
+  /// the trigger after observing the fixture's PID marker and stopped threads,
+  /// never by waiting for the wall clock or a cap.
   PluginSupervisor({
     required this.openSession,
     required this.resolveSecret,
     required this.pluginDirectory,
     required this.hostInstanceId,
     required this.log,
+    String runMode = 'production',
+    ({Duration start, Duration health})? connectionDeadlinesForTest,
+    PluginStartTrigger? startupTriggerForTest,
+    Future<void> Function()? afterVerify,
     this.beforeLaunch,
     this.beforeRemove,
     this.onStatusWrite,
@@ -54,7 +64,15 @@ final class PluginSupervisor implements PluginOutputRouter {
     DateTime Function()? clock,
     this.durations = const SupervisionDurations(),
     this.pollInterval = const Duration(milliseconds: 250),
-  }) : clock = clock ?? DateTime.now {
+  }) : clock = clock ?? DateTime.now,
+       deadlines = PluginDeadlines.forRunMode(
+         runMode,
+         start: durations.startTimeout,
+         health: durations.healthDeadline,
+         override: connectionDeadlinesForTest,
+         trigger: startupTriggerForTest,
+       ),
+       _afterVerify = runMode == 'test' ? afterVerify : null {
     _scheduler = SlotScheduler(clock: this.clock);
   }
 
@@ -64,6 +82,11 @@ final class PluginSupervisor implements PluginOutputRouter {
   final String hostInstanceId;
   final void Function(String) log;
   final Future<void> Function(Future<void> stopping)? beforeLaunch;
+
+  /// Limits shared by the launch budget and connection calls.
+  final PluginDeadlines deadlines;
+
+  final Future<void> Function()? _afterVerify;
 
   /// The test-only barrier entered before a connection is stopped and reaped.
   @visibleForTesting
@@ -281,6 +304,13 @@ final class PluginSupervisor implements PluginOutputRouter {
     }
   });
 
+  /// Verifies the pinned bytes before letting the launch proceed.
+  Future<String> verifyLaunch(String name, String digest) async {
+    final path = await verifyPluginExecutable(pluginDirectory, name, digest);
+    await _afterVerify?.call();
+    return path;
+  }
+
   Future<void> _launch(_Instance instance) async {
     try {
       try {
@@ -328,8 +358,7 @@ final class PluginSupervisor implements PluginOutputRouter {
             item['kind'] == 'plugin' &&
             sha256Digest(item) == instance.key.digest,
       );
-      final executable = await verifyPluginExecutable(
-        pluginDirectory,
+      final executable = await verifyLaunch(
         definition['plugin'] as String,
         definition['sha256'] as String,
       );
@@ -353,7 +382,8 @@ final class PluginSupervisor implements PluginOutputRouter {
         arguments: launchArguments,
         configJson: utf8.encode(jsonEncode(definition['config'])),
         secrets: secrets,
-        timeout: durations.startTimeout,
+        timeout: deadlines.start,
+        deadlines: deadlines,
         shutdownGrace: durations.shutdownGrace,
         afterForcedStop: afterForcedStop,
         beforeStartupCleanup: beforeStartupCleanup == null
@@ -365,14 +395,9 @@ final class PluginSupervisor implements PluginOutputRouter {
         connection.failure.then((error) => _observeFailure(instance, error)),
       );
       if (_stopped.isCompleted || instance.stopping) return;
-      final remaining = durations.startTimeout - startWatch.elapsed;
-      if (remaining <= Duration.zero) {
-        throw const OutputPluginException('plugin_start_timeout');
-      }
-      final healthDeadline = remaining < durations.healthDeadline
-          ? remaining
-          : durations.healthDeadline;
-      final response = await connection.health(timeout: healthDeadline);
+      final response = await connection.health(
+        timeout: deadlines.readiness(startWatch.elapsed),
+      );
       if (!response.serving) {
         throw const OutputPluginException('plugin_health_failed');
       }
@@ -447,7 +472,7 @@ final class PluginSupervisor implements PluginOutputRouter {
       bool serving;
       try {
         serving = (await instance.connection!.health(
-          timeout: durations.healthDeadline,
+          timeout: deadlines.health,
         )).serving;
       } on Object {
         serving = false;

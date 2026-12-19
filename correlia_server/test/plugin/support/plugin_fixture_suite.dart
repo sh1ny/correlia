@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:correlia_server/src/plugin/install/install_fs.dart';
+import 'package:correlia_tool/correlia_tool.dart';
 import 'package:path/path.dart' as p;
 
 import 'plugin_fixture_process.dart';
@@ -22,9 +24,11 @@ const int pluginJournalMaxBytes = 32 * 1024 * 1024;
 ///
 /// One instance represents one test suite. [build] serializes fixture builds
 /// and can safely be called from concurrent test groups; the binaries are
-/// built once and reused by every launch in the suite.
+/// built once and reused by every launch in the suite. Unix sockets need short
+/// paths, but `CORRELIA_PLUGIN_DIR` needs trusted parents. [dispose] removes both
+/// the short socket root and the separate mode 0700 [binaryRoot].
 final class PluginFixtureSuite {
-  PluginFixtureSuite._(this._root, this._binaries, this._build, this._children);
+  PluginFixtureSuite._(this._root, this.binaryRoot);
 
   /// Creates a suite with an owner-only scratch directory.
   ///
@@ -42,20 +46,22 @@ final class PluginFixtureSuite {
       );
     }
     final root = Directory((created.stdout as String).trim());
-    _requireOwnerOnlyDirectory(root);
-    final binaries = <PluginFixtureBinary, File>{};
-    return PluginFixtureSuite._(
-      root,
-      binaries,
-      _BuildState(),
-      <PluginFixtureProcess>[],
-    );
+    try {
+      _requireOwnerOnlyDirectory(root);
+      return PluginFixtureSuite._(root, createPrivateTree());
+    } on Object {
+      root.deleteSync(recursive: true);
+      rethrow;
+    }
   }
 
   final Directory _root;
-  final Map<PluginFixtureBinary, File> _binaries;
-  final _BuildState _build;
-  final List<PluginFixtureProcess> _children;
+  final _binaries = <PluginFixtureBinary, File>{};
+  Future<PluginFixtureBuild>? _building;
+  final _children = <PluginFixtureProcess>[];
+
+  /// The trusted tree containing the suite's executables.
+  final Directory binaryRoot;
 
   /// The suite-owned scratch directory.
   Directory get scratchDirectory => _root;
@@ -79,21 +85,15 @@ final class PluginFixtureSuite {
   /// errors are bounded and retained in the returned diagnostic tail.
   Future<PluginFixtureBuild> build({
     Duration timeout = const Duration(seconds: 120),
-  }) async {
-    if (_build.completer case final Completer<PluginFixtureBuild> completer) {
-      return completer.future;
-    }
+  }) => _building ??= _buildOnce(timeout);
 
-    final completer = Completer<PluginFixtureBuild>();
-    _build.completer = completer;
+  Future<PluginFixtureBuild> _buildOnce(Duration timeout) async {
     try {
-      final result = await _buildAll(timeout);
-      completer.complete(result);
-    } on Object catch (error, stackTrace) {
-      _build.completer = null;
-      completer.completeError(error, stackTrace);
+      return await _buildAll(timeout);
+    } on Object {
+      await dispose();
+      rethrow;
     }
-    return completer.future;
   }
 
   Future<PluginFixtureBuild> _buildAll(Duration timeout) async {
@@ -104,8 +104,11 @@ final class PluginFixtureSuite {
       'fixtures',
       'go',
     );
-    final outputDirectory = Directory(p.join(_root.path, 'bin'))
-      ..createSync(recursive: true);
+    final outputDirectory = Directory(p.join(binaryRoot.path, 'bin'))
+      ..createSync();
+    InstallFs.directory(
+      binaryRoot.path,
+    ).use((root) => root.chmodAt('bin', 0x1c0));
 
     final result = await runBoundedProcess(
       'mise',
@@ -123,24 +126,19 @@ final class PluginFixtureSuite {
       timeout: timeout,
     );
     _requireSuccess(result, 'plugin fixtures');
-    _binaries[PluginFixtureBinary.plainStock] = File(
-      p.join(outputDirectory.path, 'plain-stock'),
-    );
-    _binaries[PluginFixtureBinary.stdinWatched] = File(
-      p.join(outputDirectory.path, 'stdin-watched'),
-    );
-    _binaries[PluginFixtureBinary.credentialHelper] = File(
-      p.join(outputDirectory.path, 'credential-helper'),
-    );
-    _binaries[PluginFixtureBinary.nativeTlsPeer] = File(
-      p.join(outputDirectory.path, 'native-tls-peer'),
-    );
-    _binaries[PluginFixtureBinary.outputProduction] = File(
-      p.join(outputDirectory.path, 'output-production'),
-    );
-    _binaries[PluginFixtureBinary.identityInspect] = File(
-      p.join(outputDirectory.path, 'identity-inspect'),
-    );
+    InstallFs.directory(outputDirectory.path).use((bin) {
+      for (final fixture in PluginFixtureBinary.values) {
+        final name = fixture.fileName;
+        bin.open(name).use((fd) {
+          fd.chmod(0x1c0);
+          final info = fd.stat();
+          if (!info.isFile || info.uid != InstallFs.uid || info.mode != 0x1c0) {
+            throw StateError('Unsafe fixture: $name');
+          }
+        });
+        _binaries[fixture] = File(p.join(outputDirectory.path, name));
+      }
+    });
 
     return PluginFixtureBuild(
       binaries: Map.unmodifiable(_binaries),
@@ -205,15 +203,16 @@ final class PluginFixtureSuite {
   /// Removes all files and child processes owned by this suite.
   ///
   /// Cleanup signals only captured PID and start-time identities. The
-  /// deletion is restricted to the exact suite-owned scratch directory.
+  /// deletion is restricted to the two suite-owned directories.
   Future<void> dispose() async {
     for (final child in _children.reversed) {
       await child.stop();
     }
     _children.clear();
-    if (_root.existsSync()) {
-      await _root.delete(recursive: true);
-    }
+    await Future.wait([
+      for (final dir in [_root, binaryRoot])
+        if (dir.existsSync()) dir.delete(recursive: true),
+    ]);
   }
 
   static void _requireSuccess(
@@ -232,22 +231,30 @@ final class PluginFixtureSuite {
 /// The fixture executables owned by a plugin suite.
 enum PluginFixtureBinary {
   /// The plain stock go-plugin executable.
-  plainStock,
+  plainStock('plain-stock'),
 
   /// The stdin-watched go-plugin executable.
-  stdinWatched,
+  stdinWatched('stdin-watched'),
 
   /// The ephemeral credential helper.
-  credentialHelper,
+  credentialHelper('credential-helper'),
 
   /// The controlled mutual-TLS byte-stream peer.
-  nativeTlsPeer,
+  nativeTlsPeer('native-tls-peer'),
 
   /// The production output protocol fixture.
-  outputProduction,
+  outputProduction('output-production'),
+
+  /// Exits while an accepted batch is still outstanding.
+  supervisionFixture('supervision-fixture'),
 
   /// The independent PEM identity inspector.
-  identityInspect,
+  identityInspect('identity-inspect');
+
+  const PluginFixtureBinary(this.fileName);
+
+  /// The Go command's executable name.
+  final String fileName;
 }
 
 /// The result of building the fixture binaries once per suite.
@@ -293,10 +300,6 @@ final class BoundedProcessResult {
 
   /// The retained diagnostic tail.
   final String diagnostics;
-}
-
-final class _BuildState {
-  Completer<PluginFixtureBuild>? completer;
 }
 
 /// Runs a process while draining and bounding its diagnostic output.

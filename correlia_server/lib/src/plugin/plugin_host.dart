@@ -161,11 +161,16 @@ base class PluginLaunchCore {
     this.cookieKey = 'CORRELIA_PLUGIN',
     this.afterForcedStop,
     this.beforeStartupCleanup,
+    this.releaseHandshakeForTest,
   }) : _controls = const PluginHostTestControls();
 
   PluginLaunchCore._(this.config, this._controls, this.cookieKey)
     : afterForcedStop = null,
-      beforeStartupCleanup = null;
+      beforeStartupCleanup = null,
+      releaseHandshakeForTest = null;
+
+  /// Ends a stalled read after the outer test deadline has already won.
+  final Future<void>? releaseHandshakeForTest;
 
   /// The handshake cookie environment key.
   final String cookieKey;
@@ -383,7 +388,16 @@ base class PluginLaunchCore {
         },
       );
       _stderr = process.stderr.listen(_append);
-      final value = await line.future.timeout(remaining());
+      final handshakeDeadline = releaseHandshakeForTest;
+      final reading = line.future.timeout(remaining());
+      final value = handshakeDeadline == null
+          ? await reading
+          : await Future.any([
+              reading,
+              handshakeDeadline.then<String>(
+                (_) => throw TimeoutException('handshake stopped'),
+              ),
+            ]);
       final fields = value.split('|');
       if (fields.length != 6 && fields.length != 7) {
         throw FormatException('Expected six handshake fields');

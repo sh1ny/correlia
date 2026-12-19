@@ -25,6 +25,7 @@ type fixture struct {
 	mode string
 	configured bool
 	healthMarker string
+	version string
 }
 
 func (f *fixture) GRPCServer(_ *plugin.GRPCBroker, s *grpc.Server) error {
@@ -42,15 +43,13 @@ func (f *fixture) GetMetadata(context.Context, *pluginv1.GetMetadataRequest) (*p
 	if f.mode == "source" { kinds = []string{"source"} }
 	schema := []byte(`{"type":"object"}`)
 	if f.mode == "large-metadata" { schema = []byte(strings.Repeat("x", 65537)) }
-	return &pluginv1.GetMetadataResponse{Name: "fixture", Version: "1.0", Kinds: kinds, ConfigSchemaJson: schema}, nil
+	return &pluginv1.GetMetadataResponse{Name: "fixture", Version: f.version, Kinds: kinds, ConfigSchemaJson: schema}, nil
 }
 
 func (f *fixture) Configure(_ context.Context, r *pluginv1.ConfigureRequest) (*pluginv1.ConfigureResponse, error) {
 	var config struct { StallConfigureMarker string `json:"stall_configure_marker"` }
 	if err := json.Unmarshal(r.ConfigJson, &config); err == nil && config.StallConfigureMarker != "" {
-		if err := os.WriteFile(config.StallConfigureMarker, []byte(strconv.Itoa(os.Getpid())), 0600); err != nil { return nil, err }
-		_ = syscall.Kill(os.Getpid(), syscall.SIGSTOP)
-		select {}
+		stall(config.StallConfigureMarker)
 	}
 	if string(r.ConfigJson) == `{"echo_configure_secret":true}` {
 		secret := string(r.Secrets["token"])
@@ -150,18 +149,24 @@ func (f *fixture) Deliver(stream grpc.BidiStreamingServer[pluginv1.DeliverReques
 	}
 }
 
+func stall(marker string) {
+	if err := os.WriteFile(marker+".tmp", []byte(strconv.Itoa(os.Getpid())), 0600); err != nil { panic(err) }
+	if err := os.Rename(marker+".tmp", marker); err != nil { panic(err) }
+	if err := syscall.Kill(os.Getpid(), syscall.SIGSTOP); err != nil { panic(err) }
+	select {}
+}
+
 func main() {
 	mode := flag.String("mode", "normal", "fixture behavior")
+	version := flag.String("report-version", "1.0", "version reported by GetMetadata")
 	stallHandshake := flag.String("stall-handshake-marker", "", "test-only handshake stall marker")
 	healthMarker := flag.String("health-marker", "", "test-only health arrival marker")
 	flag.Parse()
 	if *stallHandshake != "" {
-		if err := os.WriteFile(*stallHandshake, []byte(strconv.Itoa(os.Getpid())), 0600); err != nil { panic(err) }
-		_ = syscall.Kill(os.Getpid(), syscall.SIGSTOP)
-		select {}
+		stall(*stallHandshake)
 	}
 	go func() { _, _ = io.Copy(io.Discard, os.Stdin); os.Exit(0) }()
-	f := &fixture{mode: *mode, healthMarker: *healthMarker}
+	f := &fixture{mode: *mode, healthMarker: *healthMarker, version: *version}
 	plugin.Serve(&plugin.ServeConfig{
 		HandshakeConfig: plugin.HandshakeConfig{ProtocolVersion: 1, MagicCookieKey: "CORRELIA_PLUGIN", MagicCookieValue: "correlia.plugin.v1"},
 		Plugins: plugin.PluginSet{"output": f},

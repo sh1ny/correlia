@@ -156,6 +156,89 @@ final class _Pending {
   final completer = Completer<List<OutputPluginResult>>();
 }
 
+/// The pending operation that observed an injected startup deadline.
+enum StartupStage { handshake, configure }
+
+/// One deadline fired by a test after observing the fixture's group stop.
+final class PluginStartTrigger {
+  final _fired = Completer<void>();
+  final _observed = Completer<StartupStage>();
+  final _releaseHandshake = Completer<void>();
+
+  /// The operation that failed due to this trigger, never a wall-clock guard.
+  Future<StartupStage> get observed => _observed.future;
+
+  /// Expires the active startup wait.
+  void fire() => _fired.complete();
+}
+
+final class _TriggeredTimeout extends TimeoutException {
+  _TriggeredTimeout() : super('injected plugin start timeout');
+}
+
+/// Effective caps shared by the supervisor and the RPC boundary.
+final class PluginDeadlines {
+  const PluginDeadlines._(this.start, this.health, [this._trigger]);
+
+  final PluginStartTrigger? _trigger;
+
+  static const production = PluginDeadlines._(
+    Duration(seconds: 10),
+    Duration(seconds: 2),
+  );
+
+  /// Test overrides replace caps only for the test runtime.
+  factory PluginDeadlines.forRunMode(
+    String runMode, {
+    required Duration start,
+    required Duration health,
+    ({Duration start, Duration health})? override,
+    PluginStartTrigger? trigger,
+  }) {
+    if (runMode == 'test' && override != null) {
+      return PluginDeadlines._(override.start, override.health, trigger);
+    }
+    return PluginDeadlines._(
+      start < production.start ? start : production.start,
+      health < production.health ? health : production.health,
+    );
+  }
+
+  final Duration start;
+  final Duration health;
+
+  /// Releases the serialized handshake only after the outer timeout wins.
+  Future<T> waitFor<T>(
+    Future<T> operation,
+    StartupStage stage, {
+    Future<void> Function()? cancel,
+  }) {
+    final trigger = _trigger;
+    if (trigger == null) return operation;
+    return Future.any<T>([
+      operation,
+      trigger._fired.future.then<T>((_) => throw _TriggeredTimeout()),
+    ]).onError<_TriggeredTimeout>((error, stack) {
+      trigger._observed.complete(stage);
+      if (stage == StartupStage.handshake) {
+        trigger._releaseHandshake.complete();
+      } else {
+        unawaited(cancel!());
+      }
+      Error.throwWithStackTrace(error, stack);
+    });
+  }
+
+  /// Leaves readiness only what remains of the original startup budget.
+  Duration readiness(Duration elapsed) {
+    final remaining = start - elapsed;
+    if (remaining <= Duration.zero) {
+      throw const OutputPluginException('plugin_start_timeout');
+    }
+    return remaining < health ? remaining : health;
+  }
+}
+
 /// Owns a production output connection and its one delivery stream.
 final class OutputPluginConnection {
   OutputPluginConnection._(
@@ -165,12 +248,14 @@ final class OutputPluginConnection {
     this.limits,
     Map<String, String> information,
     this._shutdownGrace,
+    this._healthCap,
   ) : configurationInfo = Map.unmodifiable(information),
       _exit = _core.onExit!;
 
   final PluginLaunchCore _core;
   final Future<int> _exit;
   final Duration _shutdownGrace;
+  final Duration _healthCap;
   final v1.PluginServiceClient _client;
 
   /// Validated plugin metadata.
@@ -223,6 +308,7 @@ final class OutputPluginConnection {
     required List<int> configJson,
     required Map<String, List<int>> secrets,
     Duration timeout = const Duration(seconds: 10),
+    PluginDeadlines deadlines = PluginDeadlines.production,
     Duration shutdownGrace = const Duration(seconds: 5),
     Future<void> Function()? afterForcedStop,
     Future<void> Function()? beforeStartupCleanup,
@@ -232,9 +318,7 @@ final class OutputPluginConnection {
     if (shutdownGrace.isNegative) {
       throw ArgumentError.value(shutdownGrace, 'shutdownGrace');
     }
-    final deadline = timeout < const Duration(seconds: 10)
-        ? timeout
-        : const Duration(seconds: 10);
+    final deadline = timeout < deadlines.start ? timeout : deadlines.start;
     final watch = Stopwatch()..start();
     Duration remaining() {
       final left = deadline - watch.elapsed;
@@ -258,11 +342,15 @@ final class OutputPluginConnection {
       ),
       afterForcedStop: afterForcedStop,
       beforeStartupCleanup: beforeStartupCleanup,
+      releaseHandshakeForTest: deadlines._trigger?._releaseHandshake.future,
     );
     late final Future<void> starting;
     try {
       starting = core.start();
-      await starting.timeout(remaining());
+      await deadlines.waitFor(
+        starting.timeout(remaining()),
+        StartupStage.handshake,
+      );
       final client = v1.PluginServiceClient(
         core.channel,
         interceptors: healthInterceptorForTest == null
@@ -286,7 +374,7 @@ final class OutputPluginConnection {
         response.configSchemaJson,
         response.protocolMinor,
       );
-      final configured = await client.configure(
+      final configuring = client.configure(
         v1.ConfigureRequest(
           configJson: configJson,
           secrets: secrets.entries,
@@ -297,6 +385,11 @@ final class OutputPluginConnection {
           ),
         ),
         options: CallOptions(timeout: remaining()),
+      );
+      final configured = await deadlines.waitFor(
+        configuring,
+        StartupStage.configure,
+        cancel: configuring.cancel,
       );
       if (configured.writeToBuffer().length > 65536) {
         throw const OutputPluginException('plugin_metadata_invalid');
@@ -353,6 +446,7 @@ final class OutputPluginConnection {
         OutputPluginLimits(events, bytes, outstanding),
         configured.configurationInfo,
         shutdownGrace,
+        deadlines.health,
       );
       final responses = v1.OutputServiceClient(
         core.channel,
@@ -450,9 +544,7 @@ final class OutputPluginConnection {
     observeCallForTest,
   }) async {
     if (timeout <= Duration.zero) throw ArgumentError.value(timeout, 'timeout');
-    final deadline = timeout < const Duration(seconds: 2)
-        ? timeout
-        : const Duration(seconds: 2);
+    final deadline = timeout < _healthCap ? timeout : _healthCap;
     if (_stopped || _failure.isCompleted) {
       throw const OutputPluginException('plugin_connection_lost');
     }

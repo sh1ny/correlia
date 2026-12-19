@@ -1,28 +1,7 @@
 import 'dart:io';
 
+import 'package:correlia_tool/correlia_tool.dart';
 import 'package:test/test.dart';
-
-Future<Directory> _copyRepository(Directory scratch) async {
-  final root = Directory.current.parent;
-  final files = await Process.run('git', [
-    'ls-files',
-    '-z',
-    '--cached',
-    '--others',
-    '--exclude-standard',
-  ], workingDirectory: root.path);
-  expect(files.exitCode, 0, reason: '${files.stderr}');
-  final copy = Directory('${scratch.path}/repo')..createSync();
-  for (final relative in (files.stdout as String).split('\u0000')) {
-    if (relative.isEmpty) continue;
-    final source = File('${root.path}/$relative');
-    if (!source.existsSync()) continue;
-    final target = File('${copy.path}/$relative')
-      ..parent.createSync(recursive: true);
-    source.copySync(target.path);
-  }
-  return copy;
-}
 
 void _writeSentinel(Directory repo) {
   File(
@@ -56,10 +35,30 @@ void main() {
   late Directory scratch;
   late Directory repo;
   setUp(() async {
-    scratch = Directory.systemTemp.createTempSync('correlia_plugin_build_');
-    repo = await _copyRepository(scratch);
+    scratch = createPrivateTree();
+    repo = await copyTrackedBuildInputs(scratch);
   });
   tearDown(() => scratch.deleteSync(recursive: true));
+  test('private build inputs exclude prose and untracked files', () async {
+    final tracked = await Process.run('git', [
+      'ls-files',
+      '-z',
+      '--cached',
+    ], workingDirectory: Directory.current.parent.path);
+    expect(tracked.exitCode, 0);
+    final paths = (tracked.stdout as String).split('\x00').toSet();
+    for (final entity in [repo, ...repo.listSync(recursive: true)]) {
+      if (entity is Directory) {
+        expect(entity.statSync().mode & 0xfff, 0x1c0, reason: entity.path);
+      } else {
+        final relative = entity.path.substring(repo.path.length + 1);
+        expect(paths, contains(relative));
+        expect(relative, isNot(endsWith('.md')));
+      }
+    }
+    expect(File('${repo.path}/plugins/go.mod').existsSync(), isTrue);
+  });
+
   test('plugin_tier_on_clean_clone', () async {
     _writeSentinel(repo);
     final result = await _runTier(repo);
