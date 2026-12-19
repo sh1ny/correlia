@@ -483,29 +483,29 @@ Each task settles one assumption before the first task that relies on it. A disp
 
 ## 5. Service key, key check and setup
 
-- [ ] 5.1 Write failing tests for the service secret, the key check, the recorded origin and the installation id (`service_key_e2e_test.dart`, `key_check_test.dart`): the bootstrap advisory lock, creation once, the plain and flagged resets, `--accept-new-console-origin`, the periodic check with its mismatch generation, and the same-query origin compare.
+- [ ] 5.1 Write failing tests for the service secret, the key check, the recorded origin and the installation id (`service_key_e2e_test.dart`, `key_check_test.dart`): the bootstrap advisory lock, creation once, the plain and flagged resets, `--accept-new-console-origin`, the periodic check with its mismatch generation, and the same-query origin compare. Group 5 also builds the three `access` commands' key-check and reset core, the first-admin setup of D17 and the first run of `A moved web listener keeps the process unready`. Rows that need later work move with it: SI28b, SI28c and SI28f to 6.1 (code requests and entries), SI29g to 7.2 (sign-out), SI29e and SI28i to 7.4 (streams and their check batches), SI28l to 8.2 (the first-admin claim) and SI29c to 9.3 (a real browser).
 - [ ] 5.2 Implement them and verify the 5.1 rows turn green.
 - [ ] 5.3 Write failing tests in `correlia_server/test/unit/tool/setup_passwords_test.dart` and update `tool/test/setup_test.dart` for `serviceSecret`: setup creates each file atomically, never leaves a half-written file, and keeps an existing one. Implement and verify green.
 
 ## 6. Sign-in codes and mail
 
-- [ ] 6.1 Write failing tests for code requests, limits, entry, guessing, the guessing budget and the POST-only transport (`sign_in_codes_test.dart`, `sign_in_limits_test.dart`, `sign_in_guessing_test.dart`, `sign_in_transport_e2e_test.dart`).
+- [ ] 6.1 Write failing tests for code requests, limits, entry, guessing, the guessing budget and the POST-only transport (`sign_in_codes_test.dart`, `sign_in_limits_test.dart`, `sign_in_guessing_test.dart`, `sign_in_transport_e2e_test.dart`). Also write SI28b, SI28c and SI28f, moved here from 5.1.
 - [ ] 6.2 Implement codes, limits and the guessing budget with the lock order of D18; verify the 6.1 rows turn green.
 - [ ] 6.3 Write failing tests for the mail setting, the SMTP client and the mail queue (`sign_in_mail_config_test.dart`, `sign_in_mail_e2e_test.dart`) against a run-owned test SMTP server, then implement them and verify green. Codes never appear in logs.
 
 ## 7. Sessions, sign-out and streams
 
 - [ ] 7.1 Write failing tests for sessions, expiry, the sweep and the shared clock (`sessions_test.dart`, `session_expiry_test.dart`, `access_sweep_test.dart`), then implement them and verify green. Add the C3 doc comment on `sessionCookie` in `correlia_server/lib/src/access/session_cookie.dart`.
-- [ ] 7.2 Write failing tests for sign-out (`sign_out_test.dart`, `sign_out_installation_e2e_test.dart`): the expected session and installation, the shape check before any database work, the key and origin compare, and `otherInstallation`. Implement them and verify green.
+- [ ] 7.2 Write failing tests for sign-out (`sign_out_test.dart`, `sign_out_installation_e2e_test.dart`): the expected session and installation, the shape check before any database work, the key and origin compare, and `otherInstallation`. Implement them and verify green. Also write SI29g, moved here from 5.1.
 - [ ] 7.3 Write failing tests for session management (`session_management_test.dart`), then implement `sessions.listMine`, `end`, `endAllOthers` and the admin's `people.endSessions`; verify green.
-- [ ] 7.4 Write failing tests for open streams (`session_watch_test.dart`, `stream_limits_test.dart`), then implement the session watch, the delivery gate and the stream limits; verify green.
+- [ ] 7.4 Write failing tests for open streams (`session_watch_test.dart`, `stream_limits_test.dart`), then implement the session watch, the delivery gate and the stream limits; verify green. Also write SI29e and SI28i, moved here from 5.1.
 - [ ] 7.5 Write failing tests for access admission and deadlines (`access_admission_test.dart`, including MA20g with its barrier after the first key read and before any person or session lock), then implement the access pool and admission of D28; verify green.
 - [ ] 7.6 Write failing tests that secrets stay out of logs and pages (`sign_in_secrets_e2e_test.dart`) with a positive logged-session control, then implement the logging boundaries of D27; verify green.
 
 ## 8. People and the first admin
 
 - [ ] 8.1 Write failing tests for roles, invitation, role change, removal, the last admin and the people list (`people_test.dart`), then implement them; verify green.
-- [ ] 8.2 Write failing tests for the first-admin token and claim (`first_admin_token_test.dart`, `first_admin_token_e2e_test.dart`, `first_admin_claim_test.dart`), including the `fa1.` token form and malformed tokens, then implement them; verify green.
+- [ ] 8.2 Write failing tests for the first-admin token and claim (`first_admin_token_test.dart`, `first_admin_token_e2e_test.dart`, `first_admin_claim_test.dart`), including the `fa1.` token form and malformed tokens, then implement them; verify green. Also write SI28l, moved here from 5.1.
 - [ ] 8.3 Write failing tests for the server commands (`people_commands_e2e_test.dart`, `people_commands_database_e2e_test.dart`): database classification, the service key, bounded work and the commit outcome. Implement them and verify green.
 - [ ] 8.4 Write failing tests for the access log (`access_events_test.dart`), then implement it; verify green.
 - [ ] 8.5 Write failing tests for what a refused or failed call may write (`refused_call_writes_test.dart`: MA22, MA22b, MA22c), then make them pass; verify green.
@@ -514,7 +514,7 @@ Each task settles one assumption before the first task that relies on it. A disp
 
 - [ ] 9.1 Write failing widget tests for the sign-in and first-admin pages and their layout at 1440, 390 and 320 pixels in light and dark (`sign_in_page_test.dart`, `first_admin_page_test.dart`, `sign_in_layout_test.dart`), following the approved screen design. Implement the pages and verify green.
 - [ ] 9.2 Write failing widget tests for the console start, the access states, the signed-in bar, the pending sign-out, the tab following the browser's session (including SI18j, moved here from 4.7) and the secrets in the console (`console_session_start_test.dart`, `console_access_states_test.dart`, `session_bar_test.dart`, `pending_sign_out_test.dart`, `session_follow_test.dart`, `sign_in_secrets_test.dart`). Implement them, including the recovery rounds, the address refresh with its own abort, and the damaged-key repair. Verify green.
-- [ ] 9.3 Write failing browser tests (`browser_sign_in_test.dart`, `browser_console_session_test.dart`, `browser_access_test.dart`) for the real-browser rows, including method-access MA10d, MA10h, MA10j and MA10k moved here from 4.4 and 4.5 and sign-in-sessions SI18d, SI18i, SI18h and SI18e moved here from 4.7, then make them pass against the real server; verify green in the `chrome` job.
+- [ ] 9.3 Write failing browser tests (`browser_sign_in_test.dart`, `browser_console_session_test.dart`, `browser_access_test.dart`) for the real-browser rows, including method-access MA10d, MA10h, MA10j and MA10k moved here from 4.4 and 4.5 and sign-in-sessions SI18d, SI18i, SI18h and SI18e moved here from 4.7 and SI29c moved here from 5.1, then make them pass against the real server; verify green in the `chrome` job.
 
 ## 10. Existing callers
 
