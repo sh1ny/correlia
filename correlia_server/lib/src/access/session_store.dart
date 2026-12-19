@@ -21,6 +21,9 @@ const sessionTouchInterval = Duration(minutes: 1);
 /// The access-event kind of a sign-in.
 const signInEventKind = 'sign_in';
 
+/// The access-event kind of the first admin's creation from the claim.
+const firstAdminCreatedEventKind = 'first_admin_created';
+
 /// The access-event kind of one ended session; its detail is the reason.
 const sessionEndedEventKind = 'session_ended';
 

@@ -99,12 +99,13 @@ Future<Set<String>> listeningAddresses(int port) async {
 const loopbackHex = {'0100007F', '00000000000000000000000001000000'};
 
 /// Runs `access <args> --mode test` as its own process on [p]'s database,
-/// with [secret] and the console [origin].
+/// with [secret] and the console [origin], then [environment].
 Future<ProcessResult> runAccessCommand(
   OperatorProcess p,
   List<String> args, {
   required String origin,
   String secret = testServiceSecret,
+  Map<String, String> environment = const {},
 }) => Process.run(
   Platform.resolvedExecutable,
   ['bin/main.dart', 'access', ...args, '--mode', 'test'],
@@ -113,6 +114,7 @@ Future<ProcessResult> runAccessCommand(
     ...p.database.environment,
     'SERVERPOD_SERVICE_SECRET': secret,
     'SERVERPOD_ALLOWED_ORIGINS': origin,
+    ...environment,
   },
 );
 

@@ -34,6 +34,7 @@ const _ana = 'ana-si25@example.test';
 const _ben = 'ben-si25@example.test';
 const _cara = 'cara-si25@example.test';
 const _dan = 'dan-si25@example.test';
+const _eve = 'eve-si25@example.test';
 
 /// The stored-log endpoints the access methods use; none may be stored.
 const _quietEndpoints = {'signIn', 'firstAdmin', 'me', 'sessions', 'people'};
@@ -258,10 +259,6 @@ void main() {
       ''');
       expect(settings.affectedRows, 1);
 
-      final admin = await seedPerson(pg, 'admin');
-      final adminSecond = await seedSession(pg, admin.personId);
-      final adminThird = await seedSession(pg, admin.personId);
-      final operator = await seedPerson(pg, 'operator');
       await seedInvitedWithCode(
         pg,
         _ana,
@@ -276,9 +273,6 @@ void main() {
           secret: _serviceSecret,
         );
       }
-      final adminCookie = sessionCookie(admin, cookieName);
-      final operatorCookie = sessionCookie(operator, cookieName);
-
       final smtp = await TestSmtpServer.start(
         tls: SecurityContext()
           ..useCertificateChain('$_fixtures/server_one.pem')
@@ -333,6 +327,55 @@ void main() {
         headers: headers,
       );
 
+      // The first admin claims the installation by a mailed code, while no
+      // admin exists yet. The api process's start replaced the token, so
+      // the command gives the current one.
+      final claimRun = await runAccessCommand(
+        p,
+        ['first-admin-token'],
+        origin: origin,
+        secret: _serviceSecret,
+      );
+      expect(claimRun.exitCode, 0, reason: '${claimRun.stderr}');
+      final claimToken = RegExp(
+        r'First-admin token: (\S+)',
+      ).firstMatch('${claimRun.stdout}')!.group(1)!;
+      final claimRequest = await call(
+        'claim request',
+        'firstAdmin',
+        'requestCode',
+        {'token': claimToken, 'address': _eve},
+      );
+      expect(claimRequest.status, 200, reason: claimRequest.body);
+      await smtp.until(() => smtp.mails.length == 1);
+      final claimCode = _codeOf(smtp.mails.single);
+      final claim = await call('claim entry', 'firstAdmin', 'enterCode', {
+        'token': claimToken,
+        'address': _eve,
+        'code': claimCode,
+      });
+      expect(claim.status, 200, reason: claim.body);
+      final claimSecret = RegExp(
+        '$cookieName=([^;]+)',
+      ).firstMatch(claim.cookies.single)!.group(1)!;
+      expect(
+        (await call(
+          'claimed whoAmI',
+          'me',
+          'whoAmI',
+          {},
+          cookie: '$cookieName=$claimSecret',
+        )).status,
+        200,
+      );
+
+      final admin = await seedPerson(pg, 'admin');
+      final adminSecond = await seedSession(pg, admin.personId);
+      final adminThird = await seedSession(pg, admin.personId);
+      final operator = await seedPerson(pg, 'operator');
+      final adminCookie = sessionCookie(admin, cookieName);
+      final operatorCookie = sessionCookie(operator, cookieName);
+
       // Sign-in: a wrong entry, the right one, identity, sign-out.
       expect(
         accessErrorCode(
@@ -363,8 +406,8 @@ void main() {
       // Code requests: a known address gets its mail, an unknown one the
       // same answer and no mail.
       await call('request', 'signIn', 'requestCode', {'address': _ben});
-      await smtp.until(() => smtp.mails.length == 1);
-      final benCode = _codeOf(smtp.mails.single);
+      await smtp.until(() => smtp.mails.length == 2);
+      final benCode = _codeOf(smtp.mails.last);
       await call('unknown request', 'signIn', 'requestCode', {
         'address': 'nobody-si25@example.test',
       });
@@ -419,23 +462,16 @@ void main() {
         ('people', 'endSessions', {'personId': admin.personId}, adminCookie),
         (
           'people',
-          'invite',
-          {
-            'address': 'new-si25@example.test',
-            'role': 'viewer',
-          },
+          'changeRole',
+          {'personId': admin.personId, 'role': 'viewer'},
           adminCookie,
         ),
         (
           'people',
-          'changeRole',
-          {
-            'personId': operator.personId,
-            'role': 'admin',
-          },
+          'invite',
+          {'address': 'new-si25@example.test', 'role': 'owner'},
           adminCookie,
         ),
-        ('people', 'remove', {'personId': operator.personId}, adminCookie),
         (
           'people',
           'invite',
@@ -462,6 +498,20 @@ void main() {
         }, cookie: adminCookie)).status,
         200,
       );
+      for (final (method, arguments) in <(String, Map<String, Object?>)>[
+        ('invite', {'address': 'new-si25@example.test', 'role': 'viewer'}),
+        ('changeRole', {'personId': operator.personId, 'role': 'viewer'}),
+        ('remove', {'personId': operator.personId}),
+      ]) {
+        final reply = await call(
+          method,
+          'people',
+          method,
+          arguments,
+          cookie: adminCookie,
+        );
+        expect(reply.status, 200, reason: '$method ${reply.body}');
+      }
 
       // First-admin calls with the real and the sink's token, and a
       // malformed one.
@@ -638,11 +688,11 @@ void main() {
       outputs.add(('refused start', refused.fullLog));
 
       // Each command; the token command now refuses, as an admin exists.
-      for (final args in [
-        ['first-admin-token'],
-        ['invite', 'new-si25@example.test', 'viewer'],
-        ['end-all-sessions'],
-        ['end-all-sessions', '--accept-new-service-secret'],
+      for (final (args, status) in [
+        (['first-admin-token'], 1),
+        (['invite', 'cmd-si25@example.test', 'viewer'], 0),
+        (['end-all-sessions'], 0),
+        (['end-all-sessions', '--accept-new-service-secret'], 0),
       ]) {
         final run = await runAccessCommand(
           p,
@@ -650,6 +700,7 @@ void main() {
           origin: origin,
           secret: _serviceSecret,
         );
+        expect(run.exitCode, status, reason: '$args ${run.stderr}');
         outputs.add(('access $args', '${run.stdout}\n${run.stderr}'));
       }
       final wrongKey = await runAccessCommand(
@@ -683,6 +734,9 @@ void main() {
         'mailed code': benCode,
         'failed-send code': caraCode,
         'session secret': sessionSecret,
+        'claim token': claimToken,
+        'claim code': claimCode,
+        'claim session secret': claimSecret,
         'admin session': admin.secret,
         'admin second session': adminSecond.secret,
         'admin third session': adminThird.secret,
@@ -717,12 +771,15 @@ void main() {
           // own mail.
           final allowed =
               (name == 'session secret' && place == 'cookies of entry') ||
+              (name == 'claim session secret' &&
+                  place == 'cookies of claim entry') ||
               ownCodes[place] == secret;
           if (!allowed) found.add('$name in $place');
         }
       }
       // The token command's own output, apart from the searched places.
       expect('${tokenRun.stdout}', contains(token));
+      expect('${claimRun.stdout}', contains(claimToken));
       expect(found, isEmpty);
     }),
   );

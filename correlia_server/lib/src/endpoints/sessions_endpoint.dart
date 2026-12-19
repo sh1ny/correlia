@@ -4,6 +4,7 @@ import '../access/access_check.dart';
 import '../access/access_grant.dart';
 import '../access/guarded_endpoints.dart';
 import '../access/session_answers.dart';
+import '../access/session_manager.dart';
 import '../access/session_secret.dart';
 import '../access/sign_in_runtime.dart';
 import '../generated/protocol.dart';
@@ -58,13 +59,16 @@ class SessionsEndpoint extends Endpoint {
       callerSessionId: caller.sessionId,
       handle: bytes,
     );
-    final ended = settleSessionChange(session, result);
-    if (ended.current) {
+    final current = switch (settleSessionChange(session, result)) {
+      SessionsEnded(:final current) => current,
+      _ => false,
+    };
+    if (current) {
       if (session.serverpod.config.authCookie case final cookie?) {
         session.setResponseCookie(cookie.buildClearCookieHeader());
       }
     }
-    return SessionEnded(current: ended.current);
+    return SessionEnded(current: current);
   }
 
   /// Ends every other session of the caller.

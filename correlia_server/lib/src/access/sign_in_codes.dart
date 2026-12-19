@@ -8,6 +8,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
+import 'first_admin_setup.dart';
 import 'key_check.dart';
 import 'pg_places.dart';
 import 'key_watch.dart';
@@ -132,6 +133,9 @@ enum SignInStep {
 
   /// Before the budget lock.
   budgetLock,
+
+  /// Before a first-admin call locks the guard row.
+  guardLock,
 }
 
 /// A test hook that runs before each [SignInStep] inside the transaction.
@@ -166,6 +170,13 @@ final class RequestMailNotConfigured extends RequestAnswer {
 final class RequestUnavailable extends RequestAnswer {
   /// Unavailable.
   const RequestUnavailable();
+}
+
+/// A first-admin token that is wrong, replaced or ended: `token_refused`
+/// (D17, D22). Ordinary requests never give it.
+final class RequestTokenRefused extends RequestAnswer {
+  /// Refused token.
+  const RequestTokenRefused();
 }
 
 /// The answer to a code entry.
@@ -220,6 +231,13 @@ final class EntryInvalid extends EntryAnswer {
 final class EntryUnavailable extends EntryAnswer {
   /// Unavailable.
   const EntryUnavailable();
+}
+
+/// A first-admin token that is wrong, replaced or ended: `token_refused`
+/// (D17, D22). Ordinary entries never give it.
+final class EntryTokenRefused extends EntryAnswer {
+  /// Refused token.
+  const EntryTokenRefused();
 }
 
 /// Why a transaction is rolled back on purpose.
@@ -381,6 +399,99 @@ final class SignInService {
     }
   }
 
+  /// Asks for a first-admin claim code for [rawAddress] with the setup
+  /// token [rawToken] (D17).
+  ///
+  /// A wrong, replaced or ended token answers `token_refused`; an accepted
+  /// request replaces the claim and its code; a request over the claims'
+  /// shared limit gets the ordinary answer and changes nothing.
+  Future<RequestAnswer> requestClaim(String rawToken, String rawAddress) async {
+    final token = parseFirstAdminToken(rawToken);
+    final address = parseAddress(rawAddress);
+    if (token == null || address == null) return const RequestInvalid();
+    final queue = mail;
+    if (queue == null) return const RequestMailNotConfigured();
+    final digest = sha256.convert(token).bytes;
+    final started = _clock();
+    MailSlot? slot;
+    String? code;
+    final result = await transact<void>((tx) async {
+      await _firstKeyRead(tx, started);
+      await _lockClaim(tx, digest, started);
+      slot = queue.reserve();
+      if (slot == null) throw const _Rollback('mail_queue_full');
+      code = await _claimRequest(tx, address, started);
+    });
+    switch (result) {
+      case TxCommitted() when code != null:
+        slot!.send(address, code!);
+        return const RequestAnswered();
+      case TxCommitted():
+        slot?.release();
+        return const RequestAnswered();
+      case TxRolledBack(error: _Rollback(reason: 'token_refused')):
+        return const RequestTokenRefused();
+      case TxRolledBack(error: _Rollback(reason: 'mail_queue_full')):
+        log('First-admin code request not taken: the mail queue is full');
+        return const RequestAnswered();
+      case TxRolledBack(error: _Rollback(reason: 'mail_limit')):
+        slot?.release();
+        log(
+          'Sign-in mail limit reached: code requests send no mail until the '
+          "server's hour window ends",
+        );
+        return const RequestAnswered();
+      case TxRolledBack(error: _Rollback(reason: 'claim_limit')):
+        slot?.release();
+        return const RequestAnswered();
+      case TxRolledBack(:final error):
+        // A key or origin mismatch under the guard, a lock or deadline
+        // failure: HTTP 503, nothing changed (D22).
+        slot?.release();
+        log('First-admin code request refused: ${_class(error)}');
+        return const RequestUnavailable();
+      case TxUnknown(:final error):
+        slot?.release();
+        log('First-admin code request outcome unknown: ${_class(error)}');
+        return const RequestUnavailable();
+    }
+  }
+
+  /// Exchanges the claim's [rawCode] for the first admin's session, with
+  /// [rawToken] and [rawAddress] (D17, D22).
+  ///
+  /// Success makes the claim's stored address an active admin, starts their
+  /// session and ends the token, in one transaction.
+  Future<EntryAnswer> enterClaim(
+    String rawToken,
+    String rawAddress,
+    String rawCode, {
+    String? userAgent,
+  }) async {
+    final token = parseFirstAdminToken(rawToken);
+    final address = parseAddress(rawAddress);
+    if (token == null || address == null) return const EntryInvalid();
+    final digest = sha256.convert(token).bytes;
+    final code = rawCode.trim();
+    final started = _clock();
+    final result = await transact<EntryAnswer>((tx) async {
+      await _firstKeyRead(tx, started);
+      return _claimEntry(tx, digest, address, code, userAgent, started);
+    });
+    switch (result) {
+      case TxCommitted(:final value):
+        return value;
+      case TxRolledBack(error: _Rollback(reason: 'budget_spent')):
+        return const EntryRefused();
+      case TxRolledBack(:final error):
+        log('First-admin code entry refused: ${_class(error)}');
+        return const EntryUnavailable();
+      case TxUnknown(:final error):
+        log('First-admin code entry outcome unknown: ${_class(error)}');
+        return const EntryUnavailable();
+    }
+  }
+
   static String _class(Object error) =>
       error is _Rollback ? error.reason : accessErrorClass(error);
 
@@ -470,6 +581,260 @@ final class SignInService {
     ''',
     {'name': name, 'window': window.inSeconds, 'now': now},
   );
+
+  /// Locks the guard, reads the key check under it, and says whether the
+  /// token is the live one while no admin exists (D17, D18, D22); a request
+  /// refuses any other token with `token_refused` when [throwRefused].
+  Future<bool> _lockClaim(
+    SqlTx tx,
+    List<int> digest,
+    Duration started, {
+    bool throwRefused = true,
+  }) async {
+    await _step(SignInStep.guardLock, tx, started);
+    final guard = await tx.query(
+      'SELECT "tokenDigest" FROM first_admin WHERE slot = 1 FOR UPDATE',
+    );
+    await _lockedKeyRead(tx, started);
+    final admin = await tx.query(
+      "SELECT EXISTS (SELECT 1 FROM person WHERE role = 'admin' "
+      "AND state = 'active')",
+    );
+    final live = switch (guard) {
+      [[final Object stored]] => _same(_bytes(stored), digest),
+      _ => false,
+    };
+    final ok = live && !(admin.single[0]! as bool);
+    if (!ok && throwRefused) throw const _Rollback('token_refused');
+    return ok;
+  }
+
+  /// The claim part of a first-admin request, under the guard: the claims'
+  /// shared limit, the server's mail window, then a new claim and code.
+  Future<String> _claimRequest(
+    SqlTx tx,
+    String address,
+    Duration started,
+  ) async {
+    await _lockBudget(tx, mailBudgetName, started);
+    final limits = await tx.query(
+      '''
+      WITH t AS (SELECT correlia_now() AT TIME ZONE 'UTC' AS now)
+      SELECT
+        (f."claimLastAt" IS NULL
+          OR f."claimLastAt" + make_interval(secs => @spacing) <= t.now)
+        AND (f."claimHourStart" IS NULL
+          OR f."claimHourStart" + make_interval(secs => @hour) <= t.now
+          OR f."claimHourCount" < @perHour),
+        b.used = 0 OR b."windowStart" + make_interval(secs => @mail) <= t.now
+          OR b.used < @max,
+        t.now, f."claimId", f."claimChallenge", f."claimHmac"
+      FROM first_admin f, access_budget b, t
+      WHERE f.slot = 1 AND b.name = @budget
+      ''',
+      {
+        'budget': mailBudgetName,
+        'spacing': requestSpacing.inSeconds,
+        'hour': requestWindow.inSeconds,
+        'perHour': requestsPerHour,
+        'mail': mailWindow.inSeconds,
+        'max': maxPerHour,
+      },
+    );
+    final [
+      claimOk as bool,
+      serverOk as bool,
+      now as DateTime,
+      oldId as int?,
+      oldChallenge as int,
+      oldDigest,
+    ] = limits.single;
+    if (!claimOk) throw const _Rollback('claim_limit');
+    if (!serverOk) throw const _Rollback('mail_limit');
+    var code = codes.draw();
+    if ((oldId, oldDigest) case (final int id, final Object digest)) {
+      final stored = _bytes(digest);
+      while (_same(_claimDigest(id, oldChallenge, code), stored)) {
+        code = codes.draw();
+      }
+    }
+    // The challenge only grows; each accepted request is a new claim, so
+    // its id is the new challenge number.
+    final next = oldChallenge + 1;
+    await tx.query(
+      '''
+      UPDATE first_admin SET "claimId" = @next, "claimChallenge" = @next,
+        "claimEmail" = @address, "claimHmac" = @digest,
+        "claimExpiresAt" = (@now::timestamptz AT TIME ZONE 'UTC') + make_interval(secs => @life),
+        "claimWrongTries" = 0,
+        "claimLastAt" = (@now::timestamptz AT TIME ZONE 'UTC'),
+        "claimHourStart" = CASE WHEN "claimHourStart" IS NULL
+          OR "claimHourStart" + make_interval(secs => @hour) <= (@now::timestamptz AT TIME ZONE 'UTC')
+          THEN (@now::timestamptz AT TIME ZONE 'UTC') ELSE "claimHourStart" END,
+        "claimHourCount" = CASE WHEN "claimHourStart" IS NULL
+          OR "claimHourStart" + make_interval(secs => @hour) <= (@now::timestamptz AT TIME ZONE 'UTC')
+          THEN 1 ELSE "claimHourCount" + 1 END
+      WHERE slot = 1
+      ''',
+      {
+        'next': next,
+        'address': address,
+        'digest': _claimDigest(next, next, code),
+        'now': now,
+        'life': codeLifetime.inSeconds,
+        'hour': requestWindow.inSeconds,
+      },
+    );
+    await _charge(tx, mailBudgetName, mailWindow, now);
+    return code;
+  }
+
+  /// A first-admin entry under the guard, in D22's order: the key check,
+  /// the token, the budget, then the claim.
+  Future<EntryAnswer> _claimEntry(
+    SqlTx tx,
+    List<int> digest,
+    String address,
+    String code,
+    String? userAgent,
+    Duration started,
+  ) async {
+    final tokenOk = await _lockClaim(
+      tx,
+      digest,
+      started,
+      throwRefused: false,
+    );
+    final (:spent, :now) = await _guessBudget(tx, started);
+    if (!tokenOk) {
+      // A 256-bit token is not guessable: the page must learn to go back,
+      // whether or not the budget has room.
+      if (!spent) await _charge(tx, guessBudgetName, guessWindow, now);
+      return const EntryTokenRefused();
+    }
+    if (spent) throw const _Rollback('budget_spent');
+    final stored = await tx.query(
+      '''
+      SELECT "claimId", "claimChallenge", "claimEmail", "claimHmac"
+      FROM first_admin
+      WHERE slot = 1 AND "claimId" IS NOT NULL
+        AND "claimExpiresAt" > (@now::timestamptz AT TIME ZONE 'UTC')
+        AND "claimWrongTries" < @tries
+      ''',
+      {'now': now, 'tries': codeTries},
+    );
+    final claim = switch (stored) {
+      [
+        [
+          final int id,
+          final int challenge,
+          final String email,
+          final Object stored,
+        ],
+      ] =>
+        (id: id, challenge: challenge, email: email, digest: _bytes(stored)),
+      _ => null,
+    };
+    if (claim == null) {
+      await _charge(tx, guessBudgetName, guessWindow, now);
+      return const EntryRefused();
+    }
+    final matches =
+        claim.email == address &&
+        _digits.hasMatch(code) &&
+        _same(_claimDigest(claim.id, claim.challenge, code), claim.digest);
+    if (!matches) {
+      // Another address is a failed proof against this claim too (D22).
+      await _charge(tx, guessBudgetName, guessWindow, now);
+      await tx.query(
+        'UPDATE first_admin SET "claimWrongTries" = "claimWrongTries" + 1 '
+        'WHERE slot = 1',
+      );
+      return const EntryRefused();
+    }
+    final made = await tx.query(
+      '''
+      WITH made AS (
+        INSERT INTO person ("email", "emailKey", "emailSort", "displayName",
+          "nameSort", "role", "state", "invitedAt", "lastSignInAt",
+          "codeChallenge", "codeHourCount")
+        VALUES (@address, @address, @sort, NULL, @nameSort, 'admin',
+          'active', (@now::timestamptz AT TIME ZONE 'UTC'),
+          (@now::timestamptz AT TIME ZONE 'UTC'), 0, 0)
+        RETURNING id, "invitedAt"),
+      events AS (
+        INSERT INTO access_event ("occurredAt", kind, "actorRef",
+          "subjectPersonId", "subjectSessionId", "eventCount", detail)
+        SELECT "invitedAt", '$firstAdminCreatedEventKind',
+          'person:' || id, id, NULL, 1, NULL
+        FROM made)
+      SELECT id FROM made
+      ''',
+      {
+        'address': claim.email,
+        'sort': Uint8List.fromList(utf8.encode(claim.email.toLowerCase())),
+        'nameSort': Uint8List(0),
+        'now': now,
+      },
+    );
+    final personId = made.single[0]! as int;
+    await tx.query('''
+      UPDATE first_admin SET "tokenDigest" = NULL, "claimId" = NULL,
+        "claimEmail" = NULL, "claimHmac" = NULL, "claimExpiresAt" = NULL,
+        "claimWrongTries" = 0
+      WHERE slot = 1
+      ''');
+    final row = await readKeyCheck(tx);
+    final (:handle, :secret) = await _startSession(
+      tx,
+      personId: personId,
+      now: now,
+      userAgent: userAgent,
+      actor: 'person:$personId',
+    );
+    return EntrySignedIn(
+      personId: personId,
+      email: claim.email,
+      role: 'admin',
+      handle: handle,
+      installationId: row!.installationId,
+      secret: secret,
+    );
+  }
+
+  /// Locks the guessing budget and reads whether it is spent, with the
+  /// entry's one clock sample.
+  Future<({bool spent, DateTime now})> _guessBudget(
+    SqlTx tx,
+    Duration started,
+  ) async {
+    await _lockBudget(tx, guessBudgetName, started);
+    final budget = await tx.query(
+      '''
+      WITH t AS (SELECT correlia_now() AT TIME ZONE 'UTC' AS now)
+      SELECT b.used > 0
+          AND b."windowStart" + make_interval(secs => @window) > t.now
+          AND b.used >= @budget,
+        b."windowStart", t.now
+      FROM access_budget b, t WHERE b.name = @name
+      ''',
+      {
+        'name': guessBudgetName,
+        'window': guessWindow.inSeconds,
+        'budget': guessBudget,
+      },
+    );
+    final [spent as bool, windowStart as DateTime, now as DateTime] =
+        budget.single;
+    if (spent && _spentLogged != windowStart) {
+      _spentLogged = windowStart;
+      log(
+        'Sign-in entries refused: the guessing budget is spent until its '
+        'window ends',
+      );
+    }
+    return (spent: spent, now: now);
+  }
 
   /// The address-dependent part of a request; the new code when one was
   /// made.
@@ -597,34 +962,8 @@ final class SignInService {
       )).length;
     }
     final row = await _lockedKeyRead(tx, started);
-    await _lockBudget(tx, guessBudgetName, started);
-    final budget = await tx.query(
-      '''
-      WITH t AS (SELECT correlia_now() AT TIME ZONE 'UTC' AS now)
-      SELECT b.used > 0
-          AND b."windowStart" + make_interval(secs => @window) > t.now
-          AND b.used >= @budget,
-        b."windowStart", t.now
-      FROM access_budget b, t WHERE b.name = @name
-      ''',
-      {
-        'name': guessBudgetName,
-        'window': guessWindow.inSeconds,
-        'budget': guessBudget,
-      },
-    );
-    final [spent as bool, windowStart as DateTime, now as DateTime] =
-        budget.single;
-    if (spent) {
-      if (_spentLogged != windowStart) {
-        _spentLogged = windowStart;
-        log(
-          'Sign-in entries refused: the guessing budget is spent until its '
-          'window ends',
-        );
-      }
-      throw const _Rollback('budget_spent');
-    }
+    final (:spent, :now) = await _guessBudget(tx, started);
+    if (spent) throw const _Rollback('budget_spent');
     if (personId == null) {
       await _charge(tx, guessBudgetName, guessWindow, now);
       return const EntryRefused();
@@ -696,6 +1035,32 @@ final class SignInService {
         },
       );
     }
+    final (:handle, :secret) = await _startSession(
+      tx,
+      personId: personId,
+      now: now,
+      userAgent: userAgent,
+      actor: actor,
+    );
+    return EntrySignedIn(
+      personId: personId,
+      email: people.single[1]! as String,
+      role: people.single[2]! as String,
+      handle: handle,
+      installationId: row.installationId,
+      secret: secret,
+    );
+  }
+
+  /// Starts a session of [personId] at [now] and records its sign-in by
+  /// [actor]; returns its public handle and its secret.
+  Future<({String handle, String secret})> _startSession(
+    SqlTx tx, {
+    required int personId,
+    required DateTime now,
+    required String? userAgent,
+    required String actor,
+  }) async {
     final random = Random.secure();
     final secret = Uint8List.fromList(
       List<int>.generate(32, (_) => random.nextInt(256)),
@@ -726,15 +1091,19 @@ final class SignInService {
         'actor': actor,
       },
     );
-    return EntrySignedIn(
-      personId: personId,
-      email: people.single[1]! as String,
-      role: people.single[2]! as String,
+    return (
       handle: base64UrlNoPad(handle),
-      installationId: row.installationId,
       secret: '$sessionSecretPrefix${base64UrlNoPad(secret)}',
     );
   }
+
+  Uint8List _claimDigest(int claimId, int challenge, String code) => codeDigest(
+    _codeKey,
+    kind: CodeKind.claim,
+    owner: claimId,
+    challenge: challenge,
+    code: code,
+  );
 
   Uint8List _digest(int personId, int challenge, String code) => codeDigest(
     _codeKey,

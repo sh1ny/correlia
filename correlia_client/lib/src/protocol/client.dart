@@ -471,29 +471,38 @@ class EndpointPeople extends _isc.EndpointRef {
   @override
   String get name => 'people';
 
-  /// A page of at most [limit] people, after [cursor].
+  /// A page of at most [limit] people (1 to 100), after [cursor], in
+  /// address order, or with [namePrefix] in name order; [addressPrefix]
+  /// or [namePrefix], not both, keeps the people whose address or name
+  /// starts with it, ignoring case.
   _ida.Future<_i0ikcwby.PersonPage> list(
     int limit, {
     String? cursor,
+    String? addressPrefix,
+    String? namePrefix,
   }) => caller.callServerEndpoint<_i0ikcwby.PersonPage>(
     'people',
     'list',
     {
       'limit': limit,
       'cursor': cursor,
+      'addressPrefix': addressPrefix,
+      'namePrefix': namePrefix,
     },
   );
 
-  /// Invites [address] with [role].
+  /// Invites [address] as [role], with [displayName] if given.
   _ida.Future<_i1zl4mtr.PersonSummary> invite(
     String address,
-    String role,
-  ) => caller.callServerEndpoint<_i1zl4mtr.PersonSummary>(
+    String role, {
+    String? displayName,
+  }) => caller.callServerEndpoint<_i1zl4mtr.PersonSummary>(
     'people',
     'invite',
     {
       'address': address,
       'role': role,
+      'displayName': displayName,
     },
   );
 

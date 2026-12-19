@@ -3,6 +3,7 @@
 /// database in one transaction, after the key check (D29).
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:args/args.dart';
@@ -13,10 +14,14 @@ import 'package:serverpod_shared/serverpod_shared.dart'
 import '../runtime/config_file.dart';
 import '../runtime/process_options.dart' show ExitCodes;
 import 'access_rules.dart' show PersonRole;
+import 'command_database.dart';
+import 'embedded_socket.dart';
 import 'console_origin.dart';
 import 'first_admin_setup.dart';
 import 'key_check.dart';
 import 'key_watch.dart';
+import 'session_manager.dart' show insertInvitation;
+import 'sign_in_address.dart';
 
 /// One parsed `access` command.
 sealed class AccessCommand {
@@ -25,17 +30,11 @@ sealed class AccessCommand {
 
 /// `access invite <address> <viewer|operator|admin> [--name <name>]`.
 final class InviteCommand extends AccessCommand {
-  /// An invitation of [address] as [role], named [name].
-  const InviteCommand(this.address, this.role, this.name);
+  /// The checked [invitation].
+  const InviteCommand(this.invitation);
 
-  /// The address as given.
-  final String address;
-
-  /// The role to give.
-  final PersonRole role;
-
-  /// The display name, if given.
-  final String? name;
+  /// The address in its stored form, the role and the display name.
+  final Invitation invitation;
 }
 
 /// `access first-admin-token`.
@@ -108,8 +107,10 @@ AccessParse parseAccessCommand(List<String> args) {
   final ArgResults results;
   try {
     results = _parser().parse(args);
-  } on FormatException catch (error) {
-    return AccessUsageError('${error.message}\n$_usage');
+  } on FormatException {
+    return const AccessUsageError(
+      'an option or flag is not one this command takes\n$_usage',
+    );
   }
   final sub = results.command;
   if (sub == null) return const AccessUsageError(_usage);
@@ -121,13 +122,23 @@ AccessParse parseAccessCommand(List<String> args) {
   switch (sub.name) {
     case 'invite':
       if (sub.rest case [final address, final roleName]) {
-        final role = PersonRole.parse(roleName);
-        if (role == null) {
-          return AccessUsageError(
+        if (PersonRole.parse(roleName) == null) {
+          return const AccessUsageError(
             'the role must be viewer, operator or admin\n$_usage',
           );
         }
-        command = InviteCommand(address, role, sub.option('name'));
+        final invitation = parseInvitation(
+          address,
+          roleName,
+          sub.option('name'),
+        );
+        if (invitation == null) {
+          return const AccessUsageError(
+            'the address is not a valid address, or the name is not 1 to '
+            '$displayNameMax characters without control characters\n$_usage',
+          );
+        }
+        command = InviteCommand(invitation);
       } else {
         return const AccessUsageError(
           'invite takes an address and a role\n$_usage',
@@ -143,7 +154,9 @@ AccessParse parseAccessCommand(List<String> args) {
         ),
       );
     case _:
-      return AccessUsageError('unexpected arguments: ${sub.rest}\n$_usage');
+      return const AccessUsageError(
+        'the command takes no further arguments\n$_usage',
+      );
   }
   return AccessParsed(command, mode);
 }
@@ -162,20 +175,69 @@ const _noKeyCheck =
     'No key check exists yet: start an api process first; it records the '
     'key check. Nothing changed.';
 
-const _unknownOutcome =
-    'The commit was sent but its outcome is unknown: the change may or may '
-    'not have been made, and someone may have changed the same state since. '
-    'Check the current state and decide again.';
+/// How long a command's work may take (D6).
+const commandLimit = Duration(seconds: 60);
 
-/// Runs [command] with [keys] in one transaction of [transact].
+/// How long discovery, the connection and the database checks may take
+/// together (D6).
+const admissionLimit = Duration(seconds: 5);
+
+/// A limit passed before `COMMIT` was sent: the admission limit when
+/// [admission], else the work's.
+final class _LimitPassed implements Exception {
+  const _LimitPassed({required this.admission});
+
+  final bool admission;
+}
+
+/// Runs [command] with [keys] in one transaction of [transact], against a
+/// database whose known migrations are [migrations] (read from the server
+/// directory when null).
+///
+/// The database checks end by [admissionLimit], measured by [admitted]
+/// from the start of discovery; the work is limited to [limit], measured by
+/// [elapsed]. Both are stopwatches started here when null. [beforeCommit]
+/// runs at the end of the work, before the limit's last check and `COMMIT`;
+/// tests hold the transaction there.
 Future<CommandOutcome> runAccessCommand(
   AccessCommand command,
   AccessKeys keys,
-  Transact transact,
-) async {
+  Transact transact, {
+  List<String>? migrations,
+  Duration Function()? admitted,
+  Duration Function()? elapsed,
+  Duration limit = commandLimit,
+  Future<void> Function()? beforeCommit,
+}) async {
+  final known = migrations ?? knownMigrations('.');
+  if (known == null) {
+    return (
+      exitCode: ExitCodes.failure,
+      message:
+          "Refused: this build's migration list cannot be read. Nothing "
+          'changed.',
+    );
+  }
+  final watch = Stopwatch()..start();
+  final workElapsed = elapsed ?? () => watch.elapsed;
+  final admissionElapsed = admitted ?? () => watch.elapsed;
+  final bounded = _bounded(
+    transact,
+    known,
+    workLeft: () => limit - workElapsed(),
+    admissionLeft: () => admissionLimit - admissionElapsed(),
+    beforeCommit: beforeCommit,
+  );
   switch (command) {
     case EndAllSessionsCommand(:final flags):
-      final result = await transact<ResetDone>((tx) async {
+      final result = await bounded<ResetDone?>((tx, found) async {
+        switch (found) {
+          case PreAccountDatabase():
+            return null;
+          case ForeignDatabase(:final reason):
+            throw _Refused(_foreign(reason));
+          case AccountDatabase():
+        }
         return switch (await resetAccess(tx, keys, flags)) {
           (final ResetRefused refused, final row?) => throw _Refused(
             'The reset changed nothing: ${refused.describe(row, keys)}.',
@@ -186,7 +248,11 @@ Future<CommandOutcome> runAccessCommand(
           ),
         };
       });
-      return _outcome(result, (done) {
+      return _outcome(result, _resetUnknown(flags), (done) {
+        if (done == null) {
+          return 'This database predates accounts: it holds no sessions, '
+              'codes or claims to end. Nothing changed.';
+        }
         final lines = [
           'Ended ${done.endedSessions} sessions and voided every sign-in '
               'code and first-admin claim.',
@@ -205,7 +271,8 @@ Future<CommandOutcome> runAccessCommand(
         return lines.join('\n');
       });
     case FirstAdminTokenCommand():
-      final result = await transact<FirstAdminToken>((tx) async {
+      final result = await bounded<FirstAdminToken>((tx, found) async {
+        _accountsOnly(found);
         await takeBootstrapLock(tx);
         final guard = await tx.query(
           'SELECT generation FROM first_admin WHERE slot = 1 FOR UPDATE',
@@ -224,13 +291,19 @@ Future<CommandOutcome> runAccessCommand(
       });
       return _outcome(
         result,
+        _tokenUnknown,
         (token) =>
             'First-admin token: ${token.text}\n'
             'Open ${keys.origin}/first-admin and enter it. It replaces any '
             'earlier token.',
       );
-    case InviteCommand():
-      final result = await transact<void>((tx) async {
+    case InviteCommand(:final invitation):
+      final result = await bounded<void>((tx, found) async {
+        _accountsOnly(found);
+        final guard = await tx.query(
+          'SELECT generation FROM first_admin WHERE slot = 1 FOR UPDATE',
+        );
+        if (guard.isEmpty) throw const _Refused(_noKeyCheck);
         _open(await checkKeyGate(tx, keys), keys);
         if (!await _adminExists(tx)) {
           throw const _Refused(
@@ -238,10 +311,146 @@ Future<CommandOutcome> runAccessCommand(
             '`access first-admin-token`. Nothing changed.',
           );
         }
-        // Tasks 8.1 and 8.3 add the invitation itself.
-        throw const _Refused('Invitations are not available yet.');
+        final id = await insertInvitation(
+          tx,
+          address: invitation.address,
+          role: invitation.role,
+          displayName: invitation.displayName,
+          actor: commandActor,
+        );
+        if (id == null) {
+          throw const _Refused(
+            'The address belongs to an invited or active person already. '
+            'Nothing changed.',
+          );
+        }
       });
-      return _outcome(result, (_) => '');
+      return _outcome(
+        result,
+        _inviteUnknown,
+        (_) =>
+            'Invited ${invitation.address} as ${invitation.role.name}. They '
+            'sign in at ${keys.origin}/sign-in with a code mailed to them.',
+      );
+  }
+}
+
+/// The actor that access events name for a server command.
+const commandActor = 'command';
+
+/// Refuses every database but an account-bearing one.
+void _accountsOnly(DatabaseClass found) {
+  switch (found) {
+    case AccountDatabase():
+      return;
+    case PreAccountDatabase():
+      throw const _Refused(
+        'Refused: this is an older database, from before accounts; migrate '
+        'it by starting this build first. Nothing changed.',
+      );
+    case ForeignDatabase(:final reason):
+      throw _Refused(_foreign(reason));
+  }
+}
+
+String _foreign(String reason) =>
+    'Refused: this is a foreign or inconsistent database: $reason. Nothing '
+    'changed.';
+
+/// Runs a command's work in one transaction: first the database checks,
+/// then the body with what they found.
+typedef _Bounded =
+    Future<TxResult<T>> Function<T>(
+      Future<T> Function(SqlTx tx, DatabaseClass found) body,
+    );
+
+/// [inner] with the command's limits. The database checks run with the
+/// least of what [admissionLeft] and [workLeft] give; each later statement
+/// with what [workLeft] gives. The work rolls back once a limit passes
+/// before `COMMIT` is sent, and a commit that has not answered by the work's
+/// limit leaves the outcome unknown.
+_Bounded _bounded(
+  Transact inner,
+  List<String> known, {
+  required Duration Function() workLeft,
+  required Duration Function() admissionLeft,
+  required Future<void> Function()? beforeCommit,
+}) => <T>(Future<T> Function(SqlTx tx, DatabaseClass found) body) async {
+  final committing = Completer<void>();
+  final run = inner<T>((tx) async {
+    final found = await classifyDatabase(
+      _LimitedTx(tx, () {
+        final admission = admissionLeft();
+        final work = workLeft();
+        return admission < work ? admission : work;
+      }, admission: admissionLeft() < workLeft()),
+      known,
+    );
+    final limited = _LimitedTx(tx, workLeft, admission: false);
+    final value = await body(limited, found);
+    await beforeCommit?.call();
+    limited.check();
+    committing.complete();
+    return value;
+  });
+  final answer = Completer<TxResult<T>>();
+  Timer? timer;
+  unawaited(
+    committing.future.then((_) {
+      final left = workLeft();
+      timer = Timer(left.isNegative ? Duration.zero : left, () {
+        if (!answer.isCompleted) {
+          answer.complete(
+            TxUnknown<T>(TimeoutException('the commit did not answer')),
+          );
+        }
+      });
+    }),
+  );
+  unawaited(
+    run.then((result) {
+      if (!answer.isCompleted) answer.complete(result);
+    }),
+  );
+  try {
+    return await answer.future;
+  } finally {
+    timer?.cancel();
+    if (!committing.isCompleted) committing.complete();
+  }
+};
+
+/// A transaction whose statements run with the time [_left] gives.
+final class _LimitedTx implements SqlTx {
+  _LimitedTx(this._tx, this._left, {required this.admission});
+
+  final SqlTx _tx;
+  final Duration Function() _left;
+
+  /// Whether the admission limit is the one that runs out first.
+  final bool admission;
+
+  /// Throws once the limit has passed; returns the time left.
+  Duration check() {
+    final left = _left();
+    if (left <= const Duration(milliseconds: 1)) {
+      throw _LimitPassed(admission: admission);
+    }
+    return left;
+  }
+
+  @override
+  Future<List<List<Object?>>> query(
+    String sql, [
+    Map<String, Object?> parameters = const {},
+  ]) async {
+    final left = check().inMilliseconds;
+    await _tx.query(
+      "SELECT set_config('statement_timeout', @statement, true), "
+      "set_config('lock_timeout', @lock, true)",
+      {'statement': '$left', 'lock': '${left - 1}'},
+    );
+    return _tx.query(sql, parameters);
   }
 }
 
@@ -260,21 +469,73 @@ Future<bool> _adminExists(SqlTx tx) async =>
       ''')).single[0]!
         as bool;
 
-CommandOutcome _outcome<T>(TxResult<T> result, String Function(T) done) =>
-    switch (result) {
-      TxCommitted(:final value) => (exitCode: 0, message: done(value)),
-      TxRolledBack(error: _Refused(:final message)) => (
-        exitCode: ExitCodes.failure,
-        message: message,
-      ),
-      TxRolledBack(:final error) => (
-        exitCode: ExitCodes.failure,
-        message:
-            'The command failed (${_errorClass(error)}) and rolled back; '
-            'nothing changed.',
-      ),
-      TxUnknown() => (exitCode: ExitCodes.failure, message: _unknownOutcome),
-    };
+const _unknownStart =
+    'The commit was sent but its outcome is unknown: the change may or may '
+    'not have been made, and someone may have changed the same state since.';
+
+const _unknownEnd =
+    'What you can observe now is the current state, not proof of what the '
+    'lost commit did. Check the current state and decide again.';
+
+const _inviteUnknown =
+    '$_unknownStart A signed-in admin can read `people.list` to see whether '
+    'the address is listed now, and with which role and status. '
+    '$_unknownEnd';
+
+const _tokenUnknown =
+    '$_unknownStart Whether an admin exists now shows in this command\'s own '
+    'refusal, which it gives while an admin exists. While no admin exists '
+    'only the newest token works, so a token the lost commit may have '
+    'written is void once another is made. $_unknownEnd';
+
+String _resetUnknown(ResetFlags flags) => [
+  _unknownStart,
+  'Nothing reads back which reset ran, so the outcome cannot be read back. '
+      'Ending every session that exists now is a new decision: it also ends '
+      'sessions started since.',
+  if (flags.newServiceSecret)
+    "Recording the key now is a new decision too, and it replaces any later "
+        "rotation. Each api process's `/startupz` stops naming `access_key` "
+        'once its key matches the key check in force, which shows which key '
+        'is recorded, not which command recorded it.',
+  if (flags.newConsoleOrigin)
+    "Each api process's `/startupz` check shows whether its origin matches "
+        'the recorded one now, which shows which origin is recorded, not '
+        'which command recorded it.',
+  _unknownEnd,
+].join(' ');
+
+CommandOutcome _outcome<T>(
+  TxResult<T> result,
+  String unknown,
+  String Function(T) done,
+) => switch (result) {
+  TxCommitted(:final value) => (exitCode: 0, message: done(value)),
+  TxRolledBack(error: _Refused(:final message)) => (
+    exitCode: ExitCodes.failure,
+    message: message,
+  ),
+  TxRolledBack(error: _LimitPassed(admission: true)) => (
+    exitCode: ExitCodes.failure,
+    message:
+        'The database checks took longer than '
+        '${admissionLimit.inSeconds} seconds; the command rolled back and '
+        'nothing changed.',
+  ),
+  TxRolledBack(error: _LimitPassed()) => (
+    exitCode: ExitCodes.failure,
+    message:
+        'The command ran past its ${commandLimit.inSeconds}-second limit '
+        'and rolled back; nothing changed.',
+  ),
+  TxRolledBack(:final error) => (
+    exitCode: ExitCodes.failure,
+    message:
+        'The command failed (${_errorClass(error)}) and rolled back; '
+        'nothing changed.',
+  ),
+  TxUnknown() => (exitCode: ExitCodes.failure, message: unknown),
+};
 
 String _errorClass(Object error) => switch (error) {
   pg.ServerException(:final code?) => 'SQL state $code',
@@ -331,6 +592,7 @@ Future<int?> runAccessCommandLine(
   String serverDir = '.',
 }) async {
   if (args case ['access', ...final rest]) {
+    final admission = Stopwatch()..start();
     final (command, mode) = switch (parseAccessCommand(rest)) {
       AccessParsed(:final command, :final mode) => (command, mode),
       AccessUsageError(:final message) => (null, message),
@@ -368,31 +630,46 @@ Future<int?> runAccessCommandLine(
       err.writeln('Refused: the commands need a PostgreSQL database.');
       return ExitCodes.failure;
     }
-    if (database.dataPath case final path? when path.isNotEmpty) {
-      // Task 8.3 adds the embedded database's discovery and checks.
-      err.writeln(
-        'Refused: the commands do not reach an embedded database yet. '
-        'Nothing changed.',
-      );
+    // With a data path, only the embedded cluster's checked socket is
+    // used, never the configured host and port (D6).
+    final embedded = switch (database.dataPath) {
+      final path? when path.isNotEmpty => findEmbeddedSocket(
+        path,
+        serverDir: serverDir,
+      ),
+      _ => null,
+    };
+    if (embedded case EmbeddedRefused(:final reason)) {
+      err.writeln('Refused: $reason. Nothing changed.');
       return ExitCodes.failure;
     }
     final pg.Connection connection;
     try {
       connection = await pg.Connection.open(
-        pg.Endpoint(
-          host: database.host,
-          port: database.port,
-          database: database.name,
-          username: database.user,
-          password: database.password,
-          isUnixSocket: database.isUnixSocket,
-        ),
+        switch (embedded) {
+          EmbeddedSocket(:final socketFile, :final port) => pg.Endpoint(
+            host: socketFile,
+            port: port,
+            database: database.name,
+            username: database.user,
+            password: database.password,
+            isUnixSocket: true,
+          ),
+          _ => pg.Endpoint(
+            host: database.host,
+            port: database.port,
+            database: database.name,
+            username: database.user,
+            password: database.password,
+            isUnixSocket: database.isUnixSocket,
+          ),
+        },
         settings: pg.ConnectionSettings(
           sslMode: database.requireSsl
               ? pg.SslMode.require
               : pg.SslMode.disable,
-          connectTimeout: const Duration(seconds: 5),
-          queryTimeout: const Duration(seconds: 60),
+          connectTimeout: admissionLimit - admission.elapsed,
+          queryTimeout: commandLimit,
           timeZone: 'UTC',
         ),
       );
@@ -404,10 +681,25 @@ Future<int?> runAccessCommandLine(
       return ExitCodes.failure;
     }
     try {
+      if (embedded case EmbeddedSocket(:final dataDir)) {
+        final [[directory, unix]] = await connection.execute(
+          "SELECT current_setting('data_directory'), "
+          'inet_server_addr() IS NULL',
+        );
+        if (directory != dataDir || unix != true) {
+          err.writeln(
+            'Refused: the database behind the socket is not the cluster at '
+            '$dataDir. Nothing changed.',
+          );
+          return ExitCodes.failure;
+        }
+      }
       final outcome = await runAccessCommand(
         command,
         AccessKeys.fromSecret(config.serviceSecret!, origin),
         pgTransact(connection),
+        migrations: knownMigrations(serverDir),
+        admitted: () => admission.elapsed,
       );
       (outcome.exitCode == 0 ? out : err).writeln(outcome.message);
       return outcome.exitCode;

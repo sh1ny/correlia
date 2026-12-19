@@ -504,11 +504,11 @@ Each task settles one assumption before the first task that relies on it. A disp
 
 ## 8. People and the first admin
 
-- [ ] 8.1 Write failing tests for roles, invitation, role change, removal, the last admin and the people list (`people_test.dart`), then implement them; verify green.
-- [ ] 8.2 Write failing tests for the first-admin token and claim (`first_admin_token_test.dart`, `first_admin_token_e2e_test.dart`, `first_admin_claim_test.dart`), including the `fa1.` token form and malformed tokens, then implement them; verify green. Also write SI28l, moved here from 5.1, SI8e, moved here from 6.1, and the first-admin half of SI10 (a first-admin code request answers `mail_not_configured` when no mail setting exists), moved here from 6.3 because that request first sends mail in 8.2. Extend SI25 (`sign_in_secrets_e2e_test.dart`) with a first-admin claim that mails a code and signs in, so the token, the claim's code and its session secret are searched too.
-- [ ] 8.3 Write failing tests for the server commands (`people_commands_e2e_test.dart`, `people_commands_database_e2e_test.dart`): database classification, the service key, bounded work and the commit outcome. Implement them and verify green. Also write SI28d and SI29d, moved here from 5.1, and SI28c, moved here from 6.1. Extend SI25 with successful `people.invite`, `changeRole` and `remove` calls and a successful `access invite`, which 8.1 and 8.3 add; 7.6 covers their refusals.
-- [ ] 8.4 Write failing tests for the access log (`access_events_test.dart`), then implement it; verify green.
-- [ ] 8.5 Write failing tests for what a refused or failed call may write (`refused_call_writes_test.dart`: MA22, MA22b, MA22c), then make them pass; verify green.
+- [x] 8.1 Write failing tests for roles, invitation, role change, removal, the last admin and the people list (`people_test.dart`), then implement them; verify green.
+- [x] 8.2 Write failing tests for the first-admin token and claim (`first_admin_token_test.dart`, `first_admin_token_e2e_test.dart`, `first_admin_claim_test.dart`), including the `fa1.` token form and malformed tokens, then implement them; verify green. Also write SI28l, moved here from 5.1, SI8e, moved here from 6.1, and the first-admin half of SI10 (a first-admin code request answers `mail_not_configured` when no mail setting exists), moved here from 6.3 because that request first sends mail in 8.2. Extend SI25 (`sign_in_secrets_e2e_test.dart`) with a first-admin claim that mails a code and signs in, so the token, the claim's code and its session secret are searched too.
+- [x] 8.3 Write failing tests for the server commands (`people_commands_e2e_test.dart`, `people_commands_database_e2e_test.dart`): database classification, the service key, bounded work and the commit outcome. Implement them and verify green. Also write SI28d and SI29d, moved here from 5.1, and SI28c, moved here from 6.1. Extend SI25 with successful `people.invite`, `changeRole` and `remove` calls and a successful `access invite`, which 8.1 and 8.3 add; 7.6 covers their refusals.
+- [x] 8.4 Write failing tests for the access log (`access_events_test.dart`), then implement it; verify green.
+- [x] 8.5 Write failing tests for what a refused or failed call may write (`refused_call_writes_test.dart`: MA22, MA22b, MA22c), then make them pass; verify green.
 
 ## 9. Console pages
 

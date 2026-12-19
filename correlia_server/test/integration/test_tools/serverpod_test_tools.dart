@@ -1233,6 +1233,8 @@ class _PeopleEndpoint {
     _ist.TestSessionBuilder sessionBuilder,
     int limit, {
     String? cursor,
+    String? addressPrefix,
+    String? namePrefix,
   }) async {
     return _ist.callAwaitableFunctionAndHandleExceptions(() async {
       var _localUniqueSession =
@@ -1248,6 +1250,8 @@ class _PeopleEndpoint {
           parameters: _ist.testObjectToJson({
             'limit': limit,
             'cursor': cursor,
+            'addressPrefix': addressPrefix,
+            'namePrefix': namePrefix,
           }),
           serializationManager: _serializationManager,
         );
@@ -1267,8 +1271,9 @@ class _PeopleEndpoint {
   _ida.Future<_iz1sn0s6.PersonSummary> invite(
     _ist.TestSessionBuilder sessionBuilder,
     String address,
-    String role,
-  ) async {
+    String role, {
+    String? displayName,
+  }) async {
     return _ist.callAwaitableFunctionAndHandleExceptions(() async {
       var _localUniqueSession =
           (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
@@ -1283,6 +1288,7 @@ class _PeopleEndpoint {
           parameters: _ist.testObjectToJson({
             'address': address,
             'role': role,
+            'displayName': displayName,
           }),
           serializationManager: _serializationManager,
         );

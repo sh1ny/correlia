@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
@@ -11,6 +12,7 @@ import 'package:correlia_server/src/access/key_watch.dart';
 import 'package:correlia_server/src/access/serverpod_sql.dart';
 import 'package:correlia_server/src/access/session_lookup.dart';
 import 'package:correlia_server/src/access/session_watch.dart';
+import 'package:correlia_server/src/access/sign_in_codes.dart';
 import 'package:correlia_server/src/generated/protocol.dart';
 import 'package:correlia_server/src/runtime/process_options.dart';
 import 'package:crypto/crypto.dart';
@@ -19,6 +21,8 @@ import 'package:test/test.dart';
 
 import '../integration/test_tools/serverpod_test_tools.dart';
 import '../support/ingest_schema.dart';
+import '../support/session_bench.dart';
+import '../support/sign_in_bench.dart';
 import '../support/stream_watch_bench.dart';
 
 const _origin = 'http://localhost:8082';
@@ -266,7 +270,11 @@ void main() {
           ],
         );
         for (final command in [
-          const InviteCommand('ana@example.org', PersonRole.viewer, null),
+          const InviteCommand((
+            address: 'ana@example.org',
+            role: PersonRole.viewer,
+            displayName: null,
+          )),
           const FirstAdminTokenCommand(),
         ]) {
           final outcome = await runAccessCommand(command, _keysK, transact);
@@ -368,7 +376,11 @@ void main() {
         expect(old.watch.unmetCheck, AccessCheckName.accessKey);
         expect(old.now, lessThanOrEqualTo(const Duration(seconds: 12)));
         final invite = await runAccessCommand(
-          const InviteCommand('ana@example.org', PersonRole.viewer, null),
+          const InviteCommand((
+            address: 'ana@example.org',
+            role: PersonRole.viewer,
+            displayName: null,
+          )),
           _keysK,
           _transact(session),
         );
@@ -531,4 +543,251 @@ void main() {
     },
     testGroupTagsOverride: ['db'],
   );
+
+  withServerpod(
+    'a reset racing the first start',
+    (builder, _) {
+      late SignInBench bench;
+
+      setUp(() async {
+        bench = await SignInBench.open(builder.build());
+        // A migrated database with no guard row.
+        await bench.clear();
+      });
+
+      Future<List<List<Object?>>> rows(String sql) async => [
+        for (final row in await bench.session.db.unsafeQuery(sql)) row.toList(),
+      ];
+
+      Future<int> advisoryWaiters() async =>
+          (await rows('''
+            SELECT count(*) FROM pg_locks l
+            JOIN pg_stat_activity a ON a.pid = l.pid
+            WHERE l.locktype = 'advisory' AND NOT l.granted
+              AND a.datname = current_database()
+          ''')).single[0]!
+              as int;
+
+      /// Transactions of [inner] that hold their locks, once the body has
+      /// run, until [gate] completes; [reached] completes first.
+      Transact held(
+        Transact inner,
+        Completer<void> reached,
+        Future<void> gate,
+      ) =>
+          <T>(Future<T> Function(SqlTx tx) body) => inner<T>((tx) async {
+            final value = await body(tx);
+            reached.complete();
+            await gate;
+            return value;
+          });
+
+      /// Opens every gate a failed run left shut, so its held transactions
+      /// end before the next run.
+      void openGates(List<Completer<void>> gates) {
+        for (final gate in gates) {
+          if (!gate.isCompleted) gate.complete();
+        }
+      }
+
+      KeyWatch startWatch(KeyStore store, List<FirstAdminToken?> tokens) {
+        final watch = KeyWatch(
+          keys: benchKeys,
+          store: store,
+          log: bench.lines.add,
+          announce: tokens.add,
+          periodic: false,
+        );
+        addTearDown(watch.stop);
+        return watch;
+      }
+
+      /// Makes the first admin through [service] with [token]; returns
+      /// whether a live session exists for them afterwards.
+      Future<void> firstAdmin(
+        SignInService service,
+        FakeMailQueue queue,
+        String token,
+      ) async {
+        expect(
+          await service.requestClaim(token, 'jonas@example.org'),
+          same(const RequestAnswered()),
+        );
+        final answer = await service.enterClaim(
+          token,
+          'jonas@example.org',
+          queue.mails.last.code,
+        );
+        expect(answer, isA<EntrySignedIn>());
+        expect(await bench.liveSessions((answer as EntrySignedIn).personId), 1);
+      }
+
+      const forms = {
+        'plain': ResetFlags(),
+        'flagged': ResetFlags(newServiceSecret: true),
+        'origin only': ResetFlags(newConsoleOrigin: true),
+      };
+
+      for (final MapEntry(key: form, value: flags) in forms.entries) {
+        group('SI28l a reset races the first start ($form)', () {
+          test('the reset holds the bootstrap lock first', () async {
+            final queue = FakeMailQueue();
+            final service = bench.service(queue: queue);
+            final reached = Completer<void>();
+            final gate = Completer<void>();
+            addTearDown(() => openGates([gate]));
+            final reset = runAccessCommand(
+              EndAllSessionsCommand(flags),
+              benchKeys,
+              held(bench.transact(), reached, gate.future),
+            );
+            await reached.future;
+            final tokens = <FirstAdminToken?>[];
+            final watch = startWatch(
+              SqlKeyStore(benchKeys, bench.transact()),
+              tokens,
+            );
+            final starting = watch.start();
+            await bench.waitForLockWaiter('pg_advisory_xact_lock');
+            expect(await advisoryWaiters(), greaterThan(0));
+            // A claim while the start is blocked: the process is not ready,
+            // and the key check does not exist yet.
+            expect(watch.ready, isFalse);
+            expect(
+              await service.requestClaim(
+                FirstAdminToken.generate().text,
+                'jonas@example.org',
+              ),
+              same(const RequestUnavailable()),
+            );
+            gate.complete();
+            final outcome = await reset;
+            expect(outcome.exitCode, 0, reason: outcome.message);
+            expect(outcome.message, contains('Ended 0 sessions'));
+            expect(outcome.message, contains('No key check exists yet'));
+            await starting;
+            expect(watch.ready, isTrue);
+            expect(
+              await rows('SELECT rotation FROM access_key_check'),
+              [
+                [1],
+              ],
+            );
+            expect(
+              await rows(
+                'SELECT kind, "actorRef", "eventCount" FROM access_event',
+              ),
+              [
+                ['reset', 'command', 0],
+              ],
+            );
+            final token = tokens.single!;
+            expect(
+              await rows('SELECT "tokenRotation" FROM first_admin'),
+              [
+                [1],
+              ],
+            );
+            await firstAdmin(service, queue, token.text);
+          });
+
+          test('the start creates the rows first', () async {
+            final queue = FakeMailQueue();
+            final service = bench.service(queue: queue);
+            final reached = Completer<void>();
+            final gate = Completer<void>();
+            final setupGate = Completer<void>();
+            addTearDown(() => openGates([gate, setupGate]));
+            var transactions = 0;
+            // The start's second transaction creates the rows.
+            Future<TxResult<T>> startTransact<T>(
+              Future<T> Function(SqlTx tx) body,
+            ) => ++transactions == 2
+                ? held(bench.transact(), reached, gate.future)<T>(body)
+                : bench.transact()<T>(body);
+            final tokens = <FirstAdminToken?>[];
+            final watch = startWatch(
+              _GatedSetup(
+                SqlKeyStore(benchKeys, startTransact),
+                setupGate.future,
+              ),
+              tokens,
+            );
+            final starting = watch.start();
+            await reached.future;
+            final reset = runAccessCommand(
+              EndAllSessionsCommand(flags),
+              benchKeys,
+              bench.transact(),
+            );
+            await bench.waitForLockWaiter('pg_advisory_xact_lock');
+            expect(await advisoryWaiters(), greaterThan(0));
+            gate.complete();
+            final outcome = await reset;
+            expect(outcome.exitCode, 0, reason: outcome.message);
+            expect(outcome.message, contains('Ended 0 sessions'));
+            expect(outcome.message, contains('rotation 2'));
+            // The reset found no token, claim or session.
+            expect(
+              await rows(
+                'SELECT "tokenDigest" IS NULL, "claimId" FROM first_admin',
+              ),
+              [
+                [true, null],
+              ],
+            );
+            expect(await bench.liveSessions(), 0);
+            setupGate.complete();
+            await starting;
+            await watch.tick();
+            expect(watch.ready, isTrue);
+            expect(
+              await rows(
+                'SELECT k.rotation, f."tokenRotation" '
+                'FROM access_key_check k, first_admin f',
+              ),
+              [
+                [2, 2],
+              ],
+            );
+            expect(
+              await rows(
+                'SELECT kind, "actorRef", "eventCount" FROM access_event',
+              ),
+              [
+                ['reset', 'command', 0],
+              ],
+            );
+            await firstAdmin(
+              service,
+              queue,
+              tokens.whereType<FirstAdminToken>().single.text,
+            );
+          });
+        });
+      }
+    },
+    rollbackDatabase: RollbackDatabase.disabled,
+    testGroupTagsOverride: ['db'],
+  );
+}
+
+/// A key store whose setup waits for [gate] first.
+final class _GatedSetup implements KeyStore {
+  _GatedSetup(this.inner, this.gate);
+
+  final KeyStore inner;
+  final Future<void> gate;
+
+  @override
+  Future<TxResult<KeyRead>> read(Duration limit) => inner.read(limit);
+
+  @override
+  Future<(TxResult<GuardedSetup>, TokenWrite?)> setup(
+    SetupMemory memory,
+    Duration Function() elapsed,
+  ) async {
+    await gate;
+    return inner.setup(memory, elapsed);
+  }
 }

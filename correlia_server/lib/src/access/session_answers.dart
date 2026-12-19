@@ -15,11 +15,16 @@ import 'session_watch.dart';
 import 'sign_in_runtime.dart';
 
 /// The committed change of [result], or the exception that answers it.
-/// A committed change has the session watch recheck open streams.
-SessionsEnded settleSessionChange(Session session, SessionChange result) {
+/// A committed change that ended sessions has the session watch recheck
+/// open streams.
+SessionChange settleSessionChange(Session session, SessionChange result) {
   switch (result) {
-    case SessionsEnded():
-      unawaited(SessionWatch.of(session.serverpod)?.recheck());
+    case SessionsEnded(:final ended):
+      if (ended.isNotEmpty) {
+        unawaited(SessionWatch.of(session.serverpod)?.recheck());
+      }
+      return result;
+    case PersonInvited():
       return result;
     case SessionChangeRefused(refusal: SessionRefusal.signedOut):
       throw answerRefused(session, AccessAnswer.unauthorized);
@@ -29,6 +34,10 @@ SessionsEnded settleSessionChange(Session session, SessionChange result) {
       throw AccessInputException(code: 'not_found');
     case SessionChangeRefused(refusal: SessionRefusal.ownAccount):
       throw AccessInputException(code: 'own_account');
+    case SessionChangeRefused(refusal: SessionRefusal.ownRole):
+      throw AccessInputException(code: 'own_role');
+    case SessionChangeRefused(refusal: SessionRefusal.personExists):
+      throw AccessInputException(code: 'person_exists');
     case SessionChangeUnavailable():
       throw answerUnavailable(session);
   }

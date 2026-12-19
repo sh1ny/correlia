@@ -64,6 +64,39 @@ Uint8List? parseFirstAdminToken(String value) {
   }
 }
 
+/// Whether a process whose config file reads as [config] prints the
+/// first-admin token at start; only `firstAdmin.printTokenAtStart: false`
+/// turns it off (D17).
+bool printsTokenAtStart(Object? config) => switch (config) {
+  {'firstAdmin': {'printTokenAtStart': false}} => false,
+  _ => true,
+};
+
+/// Announces what a setup did while no admin exists (D17): with [token]
+/// and [printToken], one line on [printLine] (standard error) with the
+/// first-admin page and the token; otherwise one log line naming the token
+/// command. The token never reaches [log].
+void announceFirstAdmin(
+  FirstAdminToken? token, {
+  required bool printToken,
+  required String origin,
+  required void Function(String line) printLine,
+  required void Function(String line) log,
+}) {
+  final page = '$origin/first-admin';
+  if (token != null && printToken) {
+    printLine(
+      '[correlia] No admin exists yet. Open $page and enter the '
+      'one-time first-admin token ${token.text}',
+    );
+  } else {
+    log(
+      'No admin exists yet. Run `access first-admin-token` to get the '
+      'one-time token for $page',
+    );
+  }
+}
+
 /// One token write this process made.
 typedef TokenWrite = ({int generation, Uint8List writerId});
 

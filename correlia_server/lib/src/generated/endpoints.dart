@@ -876,6 +876,16 @@ class Endpoints extends _is.EndpointDispatch {
               type: _is.getType<String?>(),
               nullable: true,
             ),
+            'addressPrefix': _is.ParameterDescription(
+              name: 'addressPrefix',
+              type: _is.getType<String?>(),
+              nullable: true,
+            ),
+            'namePrefix': _is.ParameterDescription(
+              name: 'namePrefix',
+              type: _is.getType<String?>(),
+              nullable: true,
+            ),
           },
           call:
               (
@@ -885,6 +895,8 @@ class Endpoints extends _is.EndpointDispatch {
                 session,
                 params['limit'],
                 cursor: params['cursor'],
+                addressPrefix: params['addressPrefix'],
+                namePrefix: params['namePrefix'],
               ),
         ),
         'invite': _is.MethodConnector(
@@ -900,6 +912,11 @@ class Endpoints extends _is.EndpointDispatch {
               type: _is.getType<String>(),
               nullable: false,
             ),
+            'displayName': _is.ParameterDescription(
+              name: 'displayName',
+              type: _is.getType<String?>(),
+              nullable: true,
+            ),
           },
           call:
               (
@@ -910,6 +927,7 @@ class Endpoints extends _is.EndpointDispatch {
                     session,
                     params['address'],
                     params['role'],
+                    displayName: params['displayName'],
                   ),
         ),
         'changeRole': _is.MethodConnector(

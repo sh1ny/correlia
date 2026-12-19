@@ -5,5 +5,9 @@ fields:
   email: String
   displayName: String?
   role: String
-  ### `invited` or `active`.
+  ### `invited`, `active` or `removed`.
   state: String
+  ### When the person was invited.
+  invitedAt: DateTime
+  ### When the person last signed in, or null for never.
+  lastSignInAt: DateTime?

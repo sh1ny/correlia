@@ -1,15 +1,20 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:correlia_server/src/access/access_command.dart';
 import 'package:correlia_server/src/access/access_pipeline.dart';
+import 'package:correlia_server/src/access/access_rules.dart';
 import 'package:correlia_server/src/access/first_admin_setup.dart';
 import 'package:correlia_server/src/access/key_watch.dart';
 import 'package:correlia_server/src/access/session_lookup.dart';
+import 'package:correlia_server/src/access/session_manager.dart';
 import 'package:correlia_server/src/access/sign_in_codes.dart';
 import 'package:correlia_server/src/generated/protocol.dart';
+import 'package:serverpod/serverpod.dart' show QueryParameters;
 import 'package:test/test.dart';
 
 import '../integration/test_tools/serverpod_test_tools.dart';
+import '../support/session_bench.dart';
 import '../support/sign_in_bench.dart';
 
 const _ana = 'ana@example.test';
@@ -154,6 +159,81 @@ void main() {
         ]);
       });
 
+      test(
+        "SI8e the budget is shared across the first admin's creation",
+        () async {
+          final command = await runAccessCommand(
+            const FirstAdminTokenCommand(),
+            benchKeys,
+            bench.transact(),
+          );
+          final token = RegExp(
+            r'fa1\.[A-Za-z0-9_-]{43}',
+          ).firstMatch(command.message)![0]!;
+          final windowStart = bench.now;
+          expect(
+            await service.requestClaim(token, _ana),
+            same(const RequestAnswered()),
+          );
+          final spentCode = queue.mails.last.code;
+
+          // 60 failed claim entries in the window's first 2 minutes: five
+          // wrong codes spend the claim, then entries meet no live claim.
+          for (var i = 0; i < 60; i++) {
+            expect(
+              await service.enterClaim(token, _ana, _wrong(spentCode)),
+              same(const EntryRefused()),
+            );
+            await bench.advance(const Duration(seconds: 2));
+          }
+          expect(await bench.budget(guessBudgetName), 60);
+
+          final claimCode = await (() async {
+            expect(
+              await service.requestClaim(token, _ben),
+              same(const RequestAnswered()),
+            );
+            return queue.mails.last.code;
+          })();
+          final admin = await service.enterClaim(token, _ben, claimCode);
+          expect(admin, isA<EntrySignedIn>());
+          final adminId = (admin as EntrySignedIn).personId;
+          final adminSession =
+              (await bench.session.db.unsafeQuery(
+                    'SELECT id FROM person_session WHERE "personId" = @id',
+                    parameters: QueryParameters.named({'id': adminId}),
+                  )).single[0]!
+                  as int;
+          final invited = await bench.sessions().invite(
+            adminId: adminId,
+            adminSessionId: adminSession,
+            address: _cy,
+            role: PersonRole.viewer,
+          );
+          expect(invited, isA<PersonInvited>());
+          final cy = (invited as PersonInvited).personId;
+
+          for (var i = 0; i < 40; i++) {
+            expect(
+              await service.enterCode(_stranger(i), '123456'),
+              same(const EntryRefused()),
+            );
+          }
+          expect(await bench.budget(guessBudgetName), guessBudget);
+          final cyCode = await codeFor(_cy);
+          expect(
+            await service.enterCode(_cy, cyCode),
+            same(const EntryRefused()),
+          );
+          expect((await bench.code(cy))!.tries, 0);
+          expect(await bench.liveSessions(cy), 0);
+
+          await bench.setClock(windowStart.add(guessWindow));
+          expect(await service.enterCode(_cy, cyCode), isA<EntrySignedIn>());
+          bench.expectNoSecretsLogged([token, admin.secret, ...codes.drawn]);
+        },
+      );
+
       group('SI8f the last charge and a correct entry at once', () {
         /// 99 charged entries, then a wrong entry and [_ben]'s correct entry
         /// on two processes, both paused before their budget lock and let
@@ -282,6 +362,8 @@ void main() {
               return 'answered';
             } on AccessInputException catch (error) {
               return error.code;
+            } on AccessUnavailable {
+              return 'unavailable';
             }
           }
 
@@ -308,11 +390,13 @@ void main() {
             ),
             'invalid_input',
           );
+          // A well-formed token passes the shape check; this harness has no
+          // sign-in service, so it answers unavailable there.
           expect(
             await refusal(
               endpoints.firstAdmin.requestCode(session, good, _dee),
             ),
-            'token_refused',
+            'unavailable',
           );
           expect(await bench.budget(guessBudgetName), isNull);
           expect(await bench.code(ana), before);

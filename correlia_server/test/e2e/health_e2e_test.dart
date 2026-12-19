@@ -482,7 +482,10 @@ void main() {
           p,
           origin,
           overrides: {
-            'CORRELIA_TEST_SETUP_SLEEP_MS': '4000',
+            // Longer than the second setup's 2-second lock allowance, and
+            // inside the first's 5-second setup limit, which also counts
+            // getting its place.
+            'CORRELIA_TEST_SETUP_SLEEP_MS': '3000',
             'CORRELIA_TEST_TOKEN_SINK': '$gate-first',
           },
         ),
@@ -535,7 +538,7 @@ void main() {
       expect(pending.writer, before.writer, reason: 'the first committed');
       final sleeping = await pg.execute(
         "SELECT count(*) FROM pg_stat_activity WHERE state = 'active' "
-        "AND query LIKE 'SELECT pg_sleep%'",
+        "AND pid <> pg_backend_pid() AND query LIKE '%SELECT pg_sleep(%'",
       );
       expect(sleeping.single[0], 1);
 

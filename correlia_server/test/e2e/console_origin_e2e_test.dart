@@ -435,6 +435,66 @@ void main() {
       );
     }
   }
+
+  test(
+    'SI29d processes that agree',
+    () => withOperatorProcess((p) async {
+      final serving = await p.startAccess();
+      await serving.waitForOutput(RegExp('First-admin setup committed'));
+      final origin = originOf(serving);
+      final headless = await p.startAccess(
+        overrides: {
+          'SERVERPOD_ALLOWED_ORIGINS': origin,
+          'CORRELIA_TEST_WEB_SERVER': 'off',
+        },
+      );
+      for (final child in [serving, headless]) {
+        expect(await child.statusOf('/readyz'), 200, reason: child.output);
+      }
+      final pg = await p.connect();
+      final signedIn = await _signIn(serving, pg, origin);
+      final read = await accessRpc(
+        headless,
+        'alertConsole',
+        'snapshot',
+        const {},
+        origin: origin,
+        cookie: signedIn.pair,
+        handle: signedIn.handle,
+      );
+      expect(read.status, 200, reason: headless.output);
+      expect(read.lookup, 'session+person');
+
+      await seedPerson(pg, 'admin');
+      Future<List<Object?>> state() async => [
+        ...(await pg.execute(
+          'SELECT rotation, "consoleOrigin" FROM access_key_check',
+        )).single,
+        await countRows(pg, 'person'),
+        await countRows(pg, 'access_event'),
+        (await pg.execute(
+          'SELECT count(*) FROM person_session WHERE "endedAt" IS NULL',
+        )).single[0],
+      ];
+      final other = await _unusedOrigin();
+      final before = await state();
+      for (final args in [
+        ['end-all-sessions'],
+        ['invite', 'si29d@example.test', 'viewer'],
+      ]) {
+        final refused = await runAccessCommand(p, args, origin: other);
+        expect(refused.exitCode, 1, reason: '$args: ${refused.stderr}');
+        expect(await state(), before, reason: '$args changed the database');
+      }
+      for (final args in [
+        ['end-all-sessions'],
+        ['invite', 'si29d@example.test', 'viewer'],
+      ]) {
+        final done = await runAccessCommand(p, args, origin: origin);
+        expect(done.exitCode, 0, reason: '$args: ${done.stderr}');
+      }
+    }),
+  );
 }
 
 /// The four places an old-origin process compares the recorded origin.

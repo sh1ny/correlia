@@ -10,6 +10,7 @@ import 'package:serverpod/src/server/serverpod.dart'
 import 'package:serverpod/serverpod.dart' as sp show Serverpod;
 
 import 'src/ingest/ingest_test_gates.dart';
+import 'src/access/embedded_socket.dart';
 import 'src/access/access_command.dart';
 import 'src/access/access_sweep.dart';
 import 'src/access/access_pools.dart';
@@ -17,7 +18,12 @@ import 'src/access/console_origin.dart';
 import 'src/access/key_check.dart';
 import 'src/access/key_watch.dart';
 import 'src/access/first_admin_setup.dart'
-    show GuardedSetup, SetupMemory, TokenWrite;
+    show
+        GuardedSetup,
+        SetupMemory,
+        TokenWrite,
+        announceFirstAdmin,
+        printsTokenAtStart;
 import 'src/access/guarded_endpoints.dart';
 import 'src/access/loopback_bind.dart';
 import 'src/access/session_cookie.dart';
@@ -200,6 +206,18 @@ Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
               _exitWith('Start refused: $serviceSecretKey', ExitCodes.failure);
             }
             _checkApiHost(config, consoleOrigin!, log);
+            // The commands refuse a data root that others can write (D6).
+            if (config.database case PostgresDatabaseConfig(
+              dataPath: final path?,
+            ) when path.isNotEmpty) {
+              if (secureDataRoot(
+                    path,
+                    serverDir: demo?.serverDirectory.path ?? '.',
+                  )
+                  case final problem?) {
+                log('Data root left as it was: $problem');
+              }
+            }
             return _withSessionCookie(
               withoutWebServer ? _withoutWebServer(config) : config,
             );
@@ -578,10 +596,7 @@ KeyWatch _keyWatch(
   required void Function() onUnready,
   required LogSink log,
 }) {
-  final print = switch (readConfigFile(configPath)) {
-    {'firstAdmin': {'printTokenAtStart': false}} => false,
-    _ => true,
-  };
+  final print = printsTokenAtStart(readConfigFile(configPath));
   final interval = int.tryParse(
     environment['CORRELIA_TEST_KEY_CHECK_INTERVAL_MS'] ?? '',
   );
@@ -596,7 +611,6 @@ KeyWatch _keyWatch(
   var offset = Duration.zero;
   final elapsed = Stopwatch()..start();
   final sink = environment['CORRELIA_TEST_TOKEN_SINK'];
-  final page = '${keys.origin}/first-admin';
   final watch = KeyWatch(
     keys: keys,
     clock: switch ((stepped, frozen)) {
@@ -641,19 +655,13 @@ KeyWatch _keyWatch(
             '${[for (final b in write.writerId) b.toRadixString(16).padLeft(2, '0')].join()}\n',
             mode: FileMode.append,
           ),
-    announce: (token) {
-      if (token != null && print) {
-        stderr.writeln(
-          '[correlia] No admin exists yet. Open $page and enter the '
-          'one-time first-admin token ${token.text}',
-        );
-      } else {
-        log(
-          'No admin exists yet. Run `access first-admin-token` to get the '
-          'one-time token for $page',
-        );
-      }
-    },
+    announce: (token) => announceFirstAdmin(
+      token,
+      printToken: print,
+      origin: keys.origin,
+      printLine: stderr.writeln,
+      log: log,
+    ),
   );
   if (stepped) {
     ProcessSignal.sigusr1.watch().listen((_) {

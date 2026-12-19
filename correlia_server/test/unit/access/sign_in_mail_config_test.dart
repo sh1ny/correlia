@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:correlia_server/src/access/first_admin_setup.dart';
 import 'package:correlia_server/src/access/key_check.dart';
 import 'package:correlia_server/src/access/key_watch.dart';
 import 'package:correlia_server/src/access/sign_in_codes.dart';
@@ -72,6 +73,14 @@ void main() {
         );
         expect(
           await service.requestCode('ana@example.test'),
+          same(const RequestMailNotConfigured()),
+        );
+        expect(opened, 0);
+        // The first-admin half: a well-formed token and address meet the
+        // same answer before any database work.
+        final token = FirstAdminToken.generate().text;
+        expect(
+          await service.requestClaim(token, 'ana@example.test'),
           same(const RequestMailNotConfigured()),
         );
         expect(opened, 0);

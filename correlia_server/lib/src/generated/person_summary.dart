@@ -21,6 +21,8 @@ abstract class PersonSummary
     this.displayName,
     required this.role,
     required this.state,
+    required this.invitedAt,
+    this.lastSignInAt,
   });
 
   factory PersonSummary({
@@ -29,6 +31,8 @@ abstract class PersonSummary
     String? displayName,
     required String role,
     required String state,
+    required DateTime invitedAt,
+    DateTime? lastSignInAt,
   }) = _PersonSummaryImpl;
 
   factory PersonSummary.fromJson(Map<String, dynamic> jsonSerialization) {
@@ -38,6 +42,14 @@ abstract class PersonSummary
       displayName: jsonSerialization['displayName'] as String?,
       role: jsonSerialization['role'] as String,
       state: jsonSerialization['state'] as String,
+      invitedAt: _is.DateTimeJsonExtension.fromJson(
+        jsonSerialization['invitedAt'],
+      ),
+      lastSignInAt: jsonSerialization['lastSignInAt'] == null
+          ? null
+          : _is.DateTimeJsonExtension.fromJson(
+              jsonSerialization['lastSignInAt'],
+            ),
     );
   }
 
@@ -49,8 +61,14 @@ abstract class PersonSummary
 
   String role;
 
-  /// `invited` or `active`.
+  /// `invited`, `active` or `removed`.
   String state;
+
+  /// When the person was invited.
+  DateTime invitedAt;
+
+  /// When the person last signed in, or null for never.
+  DateTime? lastSignInAt;
 
   /// Returns a shallow copy of this [PersonSummary]
   /// with some or all fields replaced by the given arguments.
@@ -61,6 +79,8 @@ abstract class PersonSummary
     String? displayName,
     String? role,
     String? state,
+    DateTime? invitedAt,
+    DateTime? lastSignInAt = const _is.$UndefinedDateTime(),
   });
   @override
   Map<String, dynamic> toJson() {
@@ -71,6 +91,8 @@ abstract class PersonSummary
       if (displayName != null) 'displayName': displayName,
       'role': role,
       'state': state,
+      'invitedAt': invitedAt.toJson(),
+      if (lastSignInAt != null) 'lastSignInAt': lastSignInAt?.toJson(),
     };
   }
 
@@ -83,6 +105,8 @@ abstract class PersonSummary
       if (displayName != null) 'displayName': displayName,
       'role': role,
       'state': state,
+      'invitedAt': invitedAt.toJson(),
+      if (lastSignInAt != null) 'lastSignInAt': lastSignInAt?.toJson(),
     };
   }
 
@@ -101,12 +125,16 @@ class _PersonSummaryImpl extends PersonSummary {
     String? displayName,
     required String role,
     required String state,
+    required DateTime invitedAt,
+    DateTime? lastSignInAt,
   }) : super._(
          personId: personId,
          email: email,
          displayName: displayName,
          role: role,
          state: state,
+         invitedAt: invitedAt,
+         lastSignInAt: lastSignInAt,
        );
 
   /// Returns a shallow copy of this [PersonSummary]
@@ -119,6 +147,8 @@ class _PersonSummaryImpl extends PersonSummary {
     Object? displayName = _Undefined,
     String? role,
     String? state,
+    DateTime? invitedAt,
+    DateTime? lastSignInAt = const _is.$UndefinedDateTime(),
   }) {
     return PersonSummary(
       personId: personId ?? this.personId,
@@ -126,6 +156,10 @@ class _PersonSummaryImpl extends PersonSummary {
       displayName: displayName is String? ? displayName : this.displayName,
       role: role ?? this.role,
       state: state ?? this.state,
+      invitedAt: invitedAt ?? this.invitedAt,
+      lastSignInAt: lastSignInAt is _is.UndefinedSentinel
+          ? this.lastSignInAt
+          : lastSignInAt,
     );
   }
 }

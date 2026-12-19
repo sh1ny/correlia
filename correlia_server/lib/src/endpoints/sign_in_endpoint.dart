@@ -35,6 +35,8 @@ class SignInEndpoint extends Endpoint {
         throw AccessInputException(code: 'mail_not_configured');
       case RequestUnavailable():
         throw answerUnavailable(session);
+      case RequestTokenRefused():
+        throw AccessInputException(code: 'token_refused');
     }
   }
 
@@ -71,6 +73,8 @@ class SignInEndpoint extends Endpoint {
         throw AccessInputException(code: 'invalid_input');
       case EntryUnavailable():
         throw answerUnavailable(session);
+      case EntryTokenRefused():
+        throw AccessInputException(code: 'token_refused');
     }
   }
 
