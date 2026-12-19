@@ -28,14 +28,14 @@ completes it, and every test a group writes is green by the end of that group.
 | plugin-installation → No symbolic links in the layout | Linked version directory | `correlia_server/test/unit/plugin/install/verify_command_test.dart` | `linked_version_directory` | red |
 | plugin-installation → No symbolic links in the layout | Linked lockfile | `correlia_server/test/db/plugin_lockfile_startup_test.dart` | `linked_lockfile` | red |
 | plugin-installation → Plugin lockfile format | Valid lockfile | `correlia_server/test/db/plugin_lockfile_startup_test.dart` | `valid_lockfile` | red |
-| plugin-installation → Plugin lockfile format | Malformed lockfile | `correlia_server/test/unit/plugin/install/lockfile_test.dart` | `malformed_lockfile` | red |
-| plugin-installation → Unlocked lockfile readers | Lockfile replaced between lookup and open | `correlia_server/test/unit/plugin/install/lockfile_test.dart` | `lockfile_replaced_between_lookup_and_open` | red |
+| plugin-installation → Plugin lockfile format | Malformed lockfile | `correlia_server/test/unit/plugin/install/lockfile_test.dart` | `malformed_lockfile` | green |
+| plugin-installation → Unlocked lockfile readers | Lockfile replaced between lookup and open | `correlia_server/test/unit/plugin/install/lockfile_test.dart` | `lockfile_replaced_between_lookup_and_open` | green |
 | plugin-installation → Unlocked lockfile readers | Historical launch with no lockfile | `correlia_server/test/plugin/plugin_supervision_test.dart` | `historical_launch_with_no_lockfile` | red |
-| plugin-installation → Lockfile file safety | Unsafe lockfile | `correlia_server/test/unit/plugin/install/lockfile_test.dart` | `unsafe_lockfile` | red |
+| plugin-installation → Lockfile file safety | Unsafe lockfile | `correlia_server/test/unit/plugin/install/lockfile_test.dart` | `unsafe_lockfile` | green |
 | plugin-installation → Lockfile names and versions | Pre-release version | `correlia_server/test/unit/plugin/install/lockfile_test.dart` | `pre_release_version` | red |
 | plugin-installation → Lockfile names and versions | Version outside the grammar | `correlia_server/test/unit/plugin/install/lockfile_test.dart` | `version_outside_the_grammar` | red |
 | plugin-installation → Lockfile canonical bytes | Install writes canonical bytes | `correlia_server/test/unit/plugin/install/lockfile_test.dart` | `install_writes_canonical_bytes` | red |
-| plugin-installation → Lockfile canonical bytes | Non-canonical file | `correlia_server/test/unit/plugin/install/lockfile_test.dart` | `non_canonical_file` | red |
+| plugin-installation → Lockfile canonical bytes | Non-canonical file | `correlia_server/test/unit/plugin/install/lockfile_test.dart` | `non_canonical_file` | green |
 | plugin-installation → Install a plugin | First install | `correlia_server/test/unit/plugin/install/installer_test.dart` | `first_install` | red |
 | plugin-installation → Install a plugin | Same version with different bytes or platforms | `correlia_server/test/unit/plugin/install/installer_test.dart` | `same_version_with_different_bytes_or_platforms` | red |
 | plugin-installation → Install a plugin | Install the same entry again | `correlia_server/test/unit/plugin/install/installer_test.dart` | `install_the_same_entry_again` | red |
@@ -257,11 +257,11 @@ Every test in this change that needs a creation mask runs the case in a child pr
 
 ## 4. Lockfile library and the shared entry check
 
-- [ ] 4.0 [evidence] Verify A7: run 3.11's positive control in the CI `plugin` job on `ubuntu-24.04` and in WSL, asserting `/` is 0755 and `/plugins` 0700 owned by the server's user and that a fixture launch completes verification, the `/bin/sh` gate, the socket directory, the handshake and a health answer. Run CI by `workflow_dispatch` on the committed group 3 branch after `mise run check` passes. If the control fails, stop every mount scenario for an owner decision. Before tasks 5.2, 8.2 and 15.3 → evidence/a7-namespace-harness.md
+- [x] 4.0 [evidence] Verify A7: run 3.11's positive control in the CI `plugin` job on `ubuntu-24.04` and in WSL, asserting `/` is 0755 and `/plugins` 0700 owned by the server's user and that a fixture launch completes verification, the `/bin/sh` gate, the socket directory, the handshake and a health answer. Run CI by `workflow_dispatch` on the committed group 3 branch after `mise run check` passes. If the control fails, stop every mount scenario for an owner decision. Before tasks 5.2, 8.2 and 15.3 → evidence/a7-namespace-harness.md
 
-- [ ] 4.1 Write the failing component tests for the lockfile parser, the canonical writer, the name and version grammar, file safety, the shared reader and the shared per-entry check (layout path, D17 parents, per-directory owner and mode, execute bit, 256 MiB bound, mount id along the path, streamed hash), and the failing `lockfile_test.dart` rows `malformed_lockfile`, `unsafe_lockfile`, `non_canonical_file` and `lockfile_replaced_between_lookup_and_open`; confirm each fails for the missing behaviour. Rows that need install, verify, startup or launch are written in the tasks that complete them.
-- [ ] 4.2 Implement the lockfile parser, canonical writer, name and version grammar, file safety and the shared reader `readPluginLockfile` in `correlia_server/lib/src/plugin/install/`, writing C56 as the reader's doc comment. Verify: the reader's component tests (including both platform checksums of a valid file) and 4.1's four rows pass.
-- [ ] 4.3 Implement the shared per-entry check. Confirm C36 is stated in `Trusted parents of the plugin directory`. Verify: its component tests pass and `mise run check` passes.
+- [x] 4.1 Write the failing component tests for the lockfile parser, the canonical writer, the name and version grammar, file safety, the shared reader and the shared per-entry check (layout path, D17 parents, per-directory owner and mode, execute bit, 256 MiB bound, mount id along the path, streamed hash), and the failing `lockfile_test.dart` rows `malformed_lockfile`, `unsafe_lockfile`, `non_canonical_file` and `lockfile_replaced_between_lookup_and_open`; confirm each fails for the missing behaviour. Rows that need install, verify, startup or launch are written in the tasks that complete them.
+- [x] 4.2 Implement the lockfile parser, canonical writer, name and version grammar, file safety and the shared reader `readPluginLockfile` in `correlia_server/lib/src/plugin/install/`, writing C56 as the reader's doc comment. Verify: the reader's component tests (including both platform checksums of a valid file) and 4.1's four rows pass.
+- [x] 4.3 Implement the shared per-entry check. Confirm C36 is stated in `Trusted parents of the plugin directory`. Verify: its component tests pass and `mise run check` passes.
 
 ## 5. `correlia-plugins install`
 

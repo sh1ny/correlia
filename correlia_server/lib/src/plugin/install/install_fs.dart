@@ -150,6 +150,9 @@ final class InstallFd {
   int _fd;
   final String path;
 
+  /// Names this opened object, not the current occupant of [path].
+  String get procPath => '/proc/self/fd/$_fd';
+
   static InstallFd _openAt(
     int parent,
     String name,
