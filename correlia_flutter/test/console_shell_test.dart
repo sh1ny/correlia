@@ -9,6 +9,7 @@ import 'package:correlia_flutter/src/incident_widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:correlia_flutter/src/browser_parts_memory.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'console_fakes.dart';
@@ -50,6 +51,8 @@ void main() {
     if (provider != null) addTearDown(provider.dispose);
     await tester.pumpWidget(
       CorreliaApp(
+        sessionApi: SignedInSessionApi(),
+        storage: MemoryConsoleStorage(),
         alertsApi: alerts,
         incidentsApi: incidents,
         routeInformationProvider: provider,
@@ -402,7 +405,7 @@ void main() {
     }
     expectVisibleText(tester, paragraphIn(find.text('Delayed')));
     expect(find.byType(ConsoleWarning), findsNWidgets(2));
-    alerts.failure = ConsoleAccessDeniedException(message: 'local only');
+    alerts.failure = ServerpodClientForbidden();
     alerts.streams.single.add(FeedWakeUp());
     await tester.pumpAndSettle();
     expectVisibleText(tester, paragraphIn(find.text('No access')));
@@ -564,8 +567,7 @@ void main() {
         incidents.nextSnapshot = () async => throw StateError('read failed');
       }
       if (state == 'No access') {
-        incidents.nextSnapshot = () async =>
-            throw ConsoleAccessDeniedException(message: 'local only');
+        incidents.nextSnapshot = () async => throw ServerpodClientForbidden();
       }
       await start(tester, path: '/incidents');
       if (state == 'Offline') {
@@ -650,10 +652,19 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
     }
 
+    bool signOutFocused() =>
+        FocusManager.instance.primaryFocus?.context
+            ?.findAncestorWidgetOfExactType<TextButton>()
+            ?.key ==
+        const ValueKey('sign-out');
+
+    // The bar's order: Alerts, Incidents, Sign out, then the list.
     await key(LogicalKeyboardKey.tab);
     expect(hasPrimaryFocus(alertsTab), isTrue);
     await key(LogicalKeyboardKey.tab);
     expect(hasPrimaryFocus(incidentsTab), isTrue);
+    await key(LogicalKeyboardKey.tab);
+    expect(signOutFocused(), isTrue);
     await key(LogicalKeyboardKey.tab);
     expect(
       FocusManager.instance.primaryFocus?.context
@@ -663,13 +674,18 @@ void main() {
       '1',
     );
     await back();
+    expect(signOutFocused(), isTrue);
+    await back();
     expect(hasPrimaryFocus(incidentsTab), isTrue);
+    await key(LogicalKeyboardKey.tab);
     await key(LogicalKeyboardKey.tab);
     await key(LogicalKeyboardKey.tab);
     expect(hasPrimaryFocus(alertsTab), isTrue);
     await key(LogicalKeyboardKey.enter);
     await key(LogicalKeyboardKey.tab);
     expect(hasPrimaryFocus(incidentsTab), isTrue);
+    await key(LogicalKeyboardKey.tab);
+    expect(signOutFocused(), isTrue);
     await key(LogicalKeyboardKey.tab);
     expect(
       tester
@@ -679,7 +695,10 @@ void main() {
       isTrue,
     );
     await back();
+    expect(signOutFocused(), isTrue);
+    await back();
     expect(hasPrimaryFocus(incidentsTab), isTrue);
+    await key(LogicalKeyboardKey.tab);
     await key(LogicalKeyboardKey.tab);
     bool inAlerts() =>
         FocusManager.instance.primaryFocus?.context
@@ -831,9 +850,7 @@ void main() {
       }
       expect(hasFocus(), isTrue, reason: 'keyboard reached $place');
 
-      final denied = ConsoleAccessDeniedException(
-        message: 'Console access denied',
-      );
+      final denied = ServerpodClientForbidden();
       if (routeName == 'alerts') {
         alerts.streams.single.addError(denied);
       } else {
@@ -841,34 +858,9 @@ void main() {
       }
       await tester.pumpAndSettle();
 
-      final heading = find.text('This console does not have access');
+      final heading = find.text('Your account cannot use the console');
       expect(heading, findsOneWidget);
       expect(Focus.of(tester.element(heading)).hasPrimaryFocus, isTrue);
     });
   }
-
-  testWidgets('ui27_refusal_clears_the_whole_console_session', (tester) async {
-    await start(tester);
-    final alertReply = Completer<FeedPage>();
-    alerts.pending = alertReply;
-    alerts.streams.single.add(FeedWakeUp());
-    await tester.pump();
-    await tab(tester, 'incidents');
-    incidents.details.add(
-      () async =>
-          throw ConsoleAccessDeniedException(message: 'Console access denied'),
-    );
-    await tester.tap(find.byKey(const ValueKey('incident-1')));
-    await tester.pump();
-    expect(find.text('This console does not have access'), findsOneWidget);
-    expect(find.byKey(const ValueKey('incident-1')), findsNothing);
-    alertReply.complete(page([alertView(9, summary: 'Late alert')]));
-    await tester.pump();
-    expect(find.text('Late alert'), findsNothing);
-    expect(timers.timers.where((t) => t.isActive), isEmpty);
-    await tester.tap(find.text('Try again'));
-    await tester.pump();
-    expect((alerts.snapshots, incidents.snapshots), (2, 2));
-    expect(find.text('Late alert'), findsNothing);
-  });
 }

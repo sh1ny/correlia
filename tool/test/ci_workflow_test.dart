@@ -46,9 +46,19 @@ const _commands = {
   'plugin': 'mise run test -- --tags plugin$_receiptArg',
   'icinga2-sender': 'mise exec -- dart test$_receiptArg',
   'chrome':
-      'mise exec -- dart test tool/demo/test/browser_enrichment_demo_test.dart'
+      'mise exec -- dart test --concurrency=1 '
+      'tool/demo/test/browser_enrichment_demo_test.dart '
+      'tool/demo/test/browser_access_test.dart '
+      'tool/demo/test/browser_sign_in_test.dart '
+      'tool/demo/test/browser_console_session_test.dart'
       '$_receiptArg',
 };
+
+/// The step that builds the console the browser tests serve, once.
+const _consoleBuild =
+    r'mise exec -- flutter build web --base-href / --output '
+    r'"$RUNNER_TEMP/browser-console" --dart-define=SERVER_URL= '
+    r'--no-web-resources-cdn';
 
 Map<String, Object?> _jobs() => _map(_ci['jobs']);
 Map<String, Object?> _job(String id) => _map(_jobs()[id]);
@@ -385,5 +395,13 @@ void main() {
       'sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0',
     );
     expect(sandbox, lessThan(_indexOfRun(chrome, _commands['chrome']!)));
+    final build = _indexOfRun(chrome, _consoleBuild);
+    expect(chrome[build]['working-directory'], 'correlia_flutter');
+    expect(build, lessThan(_indexOfRun(chrome, _commands['chrome']!)));
+    final browserTests = chrome[_indexOfRun(chrome, _commands['chrome']!)];
+    expect(
+      _map(browserTests['env'])['CORRELIA_BROWSER_CONSOLE'],
+      r'${{ runner.temp }}/browser-console',
+    );
   });
 }

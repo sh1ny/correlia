@@ -6,6 +6,7 @@ import 'package:correlia_flutter/main.dart';
 import 'package:correlia_flutter/src/console_reading_position.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:correlia_flutter/src/browser_parts_memory.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'console_fakes.dart';
@@ -58,6 +59,8 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
       CorreliaApp(
+        sessionApi: SignedInSessionApi(),
+        storage: MemoryConsoleStorage(),
         alertsApi: alerts,
         incidentsApi: incidents,
         timerFactory: timers.create,
@@ -265,12 +268,10 @@ void main() {
       await boot(tester, 1440);
       await tab(tester, 'incidents');
       await open(tester);
-      alerts.failure = ConsoleAccessDeniedException(
-        message: 'Console access denied',
-      );
+      alerts.failure = ServerpodClientForbidden();
       alerts.streams.single.add(FeedWakeUp());
       await tester.pumpAndSettle();
-      expect(find.text('This console does not have access'), findsOneWidget);
+      expect(find.text('Your account cannot use the console'), findsOneWidget);
       alerts.failure = null;
       await tester.tap(find.text('Try again'));
       await tester.pumpAndSettle();

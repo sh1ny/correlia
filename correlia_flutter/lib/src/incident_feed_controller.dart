@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'alert_feed_controller.dart' show TimerFactory;
 import 'console_api.dart';
 import 'console_connection.dart';
+import 'console_session.dart' show SessionStopped;
 import 'console_source_ids.dart';
 
 /// The member history already loaded for an expanded incident.
@@ -135,6 +136,8 @@ final class IncidentFeedController extends ChangeNotifier {
   bool _disposed = false;
   bool _due = false;
   bool _busy = false;
+  int _busyStreams = 0;
+  Timer? _busyRetry;
   bool _wantSnapshot = true;
   bool _afterList = false;
   int _epoch = 0;
@@ -150,7 +153,9 @@ final class IncidentFeedController extends ChangeNotifier {
   ConsoleIncidentSnapshot? get window => _window;
 
   /// The current connection state.
-  ConsolePhase get phase => _phase;
+  ConsolePhase get phase => _busyStreams > 0 && _phase == ConsolePhase.live
+      ? ConsolePhase.reconnecting
+      : _phase;
 
   /// When the last complete list was accepted by this tab.
   DateTime? get lastRead => _lastRead;
@@ -201,6 +206,7 @@ final class IncidentFeedController extends ChangeNotifier {
       _stream = _api.wakeUps().listen(
         (_) {
           if (!_enabled || generation != _streamEpoch) return;
+          _busyStreams = 0;
           _confirmTransport();
           if (_busy) {
             _retry?.cancel();
@@ -213,23 +219,55 @@ final class IncidentFeedController extends ChangeNotifier {
         },
         onError: (Object error, StackTrace stack) {
           if (generation != _streamEpoch || !_enabled) return;
-          if (consoleDenied(error)) {
-            _access.value = true;
-          } else {
-            _lost();
-          }
+          _streamEnded(error);
         },
         onDone: () {
           if (generation == _streamEpoch && _enabled) _lost();
         },
       );
     } catch (error) {
-      if (consoleDenied(error)) {
-        _access.value = true;
-      } else {
-        _lost();
-      }
+      _streamEnded(error);
     }
+  }
+
+  void _streamEnded(Object error) {
+    if (error is SessionStopped) {
+      // The session holds this list back; it resumes or is replaced.
+      _cancelStream();
+      _phase = ConsolePhase.reconnecting;
+      notifyListeners();
+    } else if (consoleDenied(error)) {
+      _access.value = true;
+    } else if (error case AccessUnavailable(
+      reason: AccessUnavailableReason.busy,
+    )) {
+      _streamBusy();
+    } else {
+      _lost();
+    }
+  }
+
+  /// No stream place: the safety reads go on and the stream is tried again
+  /// after 10 seconds, doubling to at most 60.
+  void _streamBusy() {
+    _cancelStream();
+    final delay = Duration(
+      seconds: const [10, 20, 40, 60][_busyStreams.clamp(0, 3)],
+    );
+    _busyStreams++;
+    _busyRetry?.cancel();
+    _busyRetry = _timer(delay, () {
+      if (_enabled) _connect();
+    });
+    notifyListeners();
+  }
+
+  /// Reopens the stream and reads once, after the session proved unchanged.
+  void resume() {
+    if (!_enabled || !_started) return;
+    _cancelStream();
+    _connect();
+    unawaited(pull());
   }
 
   void _cancelStream() {
@@ -428,7 +466,9 @@ final class IncidentFeedController extends ChangeNotifier {
       }
     } catch (error) {
       if (!_valid(generation)) return;
-      if (consoleDenied(error)) {
+      if (error is SessionStopped) {
+        // Nothing was sent; the session decides what happens next.
+      } else if (consoleDenied(error)) {
         _access.value = true;
       } else if (error is IncidentConsoleException &&
           error.code == 'console_read_busy') {
@@ -576,7 +616,9 @@ final class IncidentFeedController extends ChangeNotifier {
       if (active()) panel._failed = null;
     } catch (error) {
       if (!active()) return;
-      if (consoleDenied(error)) {
+      if (error is SessionStopped) {
+        // Nothing was sent; the session decides what happens next.
+      } else if (consoleDenied(error)) {
         _access.value = true;
       } else if (error is IncidentConsoleException &&
           error.code == 'console_read_busy') {
@@ -739,7 +781,9 @@ final class IncidentFeedController extends ChangeNotifier {
           revision != panel._revision) {
         return;
       }
-      if (consoleDenied(error)) {
+      if (error is SessionStopped) {
+        // Nothing was sent; the session decides what happens next.
+      } else if (consoleDenied(error)) {
         _access.value = true;
       } else if (error is IncidentConsoleException &&
           error.code == 'console_read_busy') {
@@ -767,6 +811,8 @@ final class IncidentFeedController extends ChangeNotifier {
       _delay?.cancel();
       _wake?.cancel();
       _wake = null;
+      _busyRetry?.cancel();
+      _busyStreams = 0;
       _due = false;
       _busy = false;
       _failures = 0;
@@ -801,6 +847,7 @@ final class IncidentFeedController extends ChangeNotifier {
     _cancelStream();
     _safety?.cancel();
     _retry?.cancel();
+    _busyRetry?.cancel();
     _delay?.cancel();
     _wake?.cancel();
     for (final job in _details) {

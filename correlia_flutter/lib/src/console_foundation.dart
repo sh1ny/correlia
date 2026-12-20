@@ -32,6 +32,9 @@ final class ConsoleColors {
   Color get warnInk => _color(0xff4e3800, 0xfff6dd9b);
   Color get badGround => _color(0xfffce4e2, 0xff481d1e);
   Color get badInk => _color(0xff7c0e14, 0xffffc9c5);
+  Color get action => _color(0xff0a6370, 0xff7acbd6);
+  Color get actionInk => _color(0xffffffff, 0xff06262c);
+  Color get critical => severity('critical');
 
   /// The color of one display severity, including unknown and none.
   Color severity(String? value) => switch (value) {

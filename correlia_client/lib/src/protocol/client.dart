@@ -160,7 +160,7 @@ class EndpointDeadLetter extends _isc.EndpointRef {
       );
 }
 
-/// The first administrator's sign-in with a setup token.
+/// The first administrator's sign-in with a setup token (D17).
 /// {@category Endpoint}
 class EndpointFirstAdmin extends _isc.EndpointRef {
   EndpointFirstAdmin(_isc.EndpointCaller caller) : super(caller);
@@ -169,6 +169,10 @@ class EndpointFirstAdmin extends _isc.EndpointRef {
   String get name => 'firstAdmin';
 
   /// Asks for a first-admin code for [address] with the setup [token].
+  ///
+  /// The answer is the same whether or not the claim's limit let the
+  /// request through; a wrong, replaced or ended token answers
+  /// `token_refused`.
   _ida.Future<void> requestCode(
     String token,
     String address,
@@ -181,7 +185,8 @@ class EndpointFirstAdmin extends _isc.EndpointRef {
     },
   );
 
-  /// Exchanges [code] for the first administrator's session.
+  /// Exchanges [code] for the first administrator's session; the reply
+  /// sets the session cookie.
   _ida.Future<_ipxfl6ld.SignedInPerson> enterCode(
     String token,
     String address,

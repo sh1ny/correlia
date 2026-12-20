@@ -10,19 +10,22 @@ abstract interface class ConsoleApi {
 /// Adapts the generated HTTP and WebSocket client to the console controller.
 final class ServerConsoleApi implements ConsoleApi {
   const ServerConsoleApi(this.client, {this.sessionHandle = _noSession});
-  final Client client;
+
+  /// The client for the current API address.
+  final Client Function() client;
 
   /// The handle of the browser's signed-in session, which every stream open
   /// names (D21); the console's session start supplies it.
   final String Function() sessionHandle;
 
   @override
-  Future<AlertSnapshot> snapshot() => client.alertConsole.snapshot();
+  Future<AlertSnapshot> snapshot() => client().alertConsole.snapshot();
   @override
   Future<FeedPage> feed(String cursor, int limit) =>
-      client.alertConsole.feed(cursor, limit);
+      client().alertConsole.feed(cursor, limit);
   @override
-  Stream<FeedWakeUp> wakeUps() => client.alertConsole.wakeUps(sessionHandle());
+  Stream<FeedWakeUp> wakeUps() =>
+      client().alertConsole.wakeUps(sessionHandle());
 }
 
 /// No signed-in session yet: the server refuses the stream open.
@@ -54,7 +57,8 @@ final class ServerIncidentConsoleApi implements IncidentConsoleApi {
     this.sessionHandle = _noSession,
   });
 
-  final Client client;
+  /// The client for the current API address.
+  final Client Function() client;
 
   /// The handle of the browser's signed-in session, as
   /// [ServerConsoleApi.sessionHandle].
@@ -62,11 +66,11 @@ final class ServerIncidentConsoleApi implements IncidentConsoleApi {
 
   @override
   Future<ConsoleIncidentSnapshot> snapshot() =>
-      client.incidentConsole.snapshot();
+      client().incidentConsole.snapshot();
 
   @override
   Future<ConsoleIncidentFeed> feed(String cursor, int limit) =>
-      client.incidentConsole.feed(cursor, limit);
+      client().incidentConsole.feed(cursor, limit);
 
   @override
   Future<ConsoleIncidentMembers> members(
@@ -75,7 +79,7 @@ final class ServerIncidentConsoleApi implements IncidentConsoleApi {
     String? afterPlacement,
     String? throughPlacement,
     List<String>? excludedIds,
-  }) => client.incidentConsole.members(
+  }) => client().incidentConsole.members(
     id,
     cursor: cursor,
     afterPlacement: afterPlacement,
@@ -88,8 +92,10 @@ final class ServerIncidentConsoleApi implements IncidentConsoleApi {
     String id,
     List<String> ids, {
     required bool includeRelated,
-  }) => client.incidentConsole.refresh(id, ids, includeRelated: includeRelated);
+  }) =>
+      client().incidentConsole.refresh(id, ids, includeRelated: includeRelated);
 
   @override
-  Stream<FeedWakeUp> wakeUps() => client.alertConsole.wakeUps(sessionHandle());
+  Stream<FeedWakeUp> wakeUps() =>
+      client().alertConsole.wakeUps(sessionHandle());
 }

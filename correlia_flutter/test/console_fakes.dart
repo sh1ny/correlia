@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:correlia_client/correlia_client.dart';
 import 'package:correlia_flutter/src/console_api.dart';
+import 'package:correlia_flutter/src/console_session.dart';
 
 final testNow = DateTime.utc(2026, 11, 12, 12);
 const testSource = '91ed8e31-6151-44b3-b031-6fc248fa0183';
@@ -118,4 +119,37 @@ final class FakeTimers {
 Future<void> flush() async {
   // A queued event runs after futures and stream delivery, without wall-clock sleeps.
   await Future<void>(() {});
+}
+
+/// A browser whose cookie names a live admin session.
+final class SignedInSessionApi implements SessionApi {
+  SignedInSessionApi({this.handle = 's_handle_test'});
+  final String handle;
+  int whoAmICalls = 0;
+  int closedStreams = 0;
+
+  @override
+  Future<SignedInPerson> whoAmI() async {
+    whoAmICalls++;
+    return SignedInPerson(
+      personId: 1,
+      email: 'ada@example.org',
+      role: 'admin',
+      sessionHandle: handle,
+      installationId: '0123456789abcdef0123456789abcdef',
+    );
+  }
+
+  @override
+  Future<SignOutOutcome> signOut(
+    String handle,
+    String installation, {
+    required Future<void> abort,
+  }) async => SignOutOutcome.signedOut;
+
+  @override
+  Future<void> closeStreams() async => closedStreams++;
+
+  @override
+  Future<void> refreshAddress({required Future<void> abort}) async {}
 }

@@ -157,11 +157,14 @@ Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
 
   final configPath =
       '${demo?.serverDirectory ?? '.'}/config/${options.runMode}.yaml';
-  final listenAddresses = _listenAddresses(configPath);
   final startup = StartupState();
   final testHooks =
       const bool.fromEnvironment('correlia.testHooks') &&
       options.runMode == 'test';
+  final listenAddresses = _listenAddresses(
+    configPath,
+    testHooks ? environment['CORRELIA_TEST_LISTEN_ADDRESSES'] : null,
+  );
   // An api or all process serves people only while its key, its origin and
   // first-admin setup hold (D24, D29); a worker has no service key.
   KeyWatch? keyWatch;
@@ -888,9 +891,20 @@ final class ConsoleStartRefused implements Exception {
 /// Each listener's `listenAddress` from the run-mode config at [path]
 /// (D14): an IP literal in the `apiServer`, `webServer` or
 /// `insightsServer` block. Absent means the wildcard, which binds
-/// `127.0.0.1`.
-Map<ListenerKind, InternetAddress> _listenAddresses(String path) {
-  final document = readConfigFile(path);
+/// `127.0.0.1`. A test-hook run may give the addresses as [testHook], a
+/// JSON object from block name to address, in place of the file's.
+Map<ListenerKind, InternetAddress> _listenAddresses(
+  String path, [
+  String? testHook,
+]) {
+  final document = switch (testHook) {
+    final json? => {
+      for (final MapEntry(:key, :value)
+          in (jsonDecode(json) as Map<String, Object?>).entries)
+        key: {'listenAddress': value},
+    },
+    null => readConfigFile(path),
+  };
   if (document == null) return const {};
   final addresses = <ListenerKind, InternetAddress>{};
   for (final (kind, block) in [

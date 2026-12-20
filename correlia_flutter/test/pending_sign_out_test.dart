@@ -1,0 +1,601 @@
+import 'dart:convert';
+
+import 'package:correlia_client/correlia_client.dart';
+import 'package:correlia_flutter/src/console_session.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'console_fakes.dart' show flush, testNow;
+import 'session_fakes.dart';
+
+const s = 's_handle_one';
+const t = 's_handle_two';
+
+String pendingValue(int writtenAt) => jsonEncode({
+  'installation': '0123456789abcdef0123456789abcdef',
+  'writtenAt': writtenAt,
+});
+
+final class Tab {
+  Tab(FakeOrigin origin, this.clock)
+    : storage = origin.tab(),
+      api = FakeSessionApi() {
+    session = ConsoleSession(
+      api: api,
+      storage: storage,
+      clock: clock.call,
+      timerFactory: clock.timer,
+    );
+  }
+
+  final FakeClock clock;
+  final FakeTabStorage storage;
+  final FakeSessionApi api;
+  late final ConsoleSession session;
+
+  ConsoleAccess get access => session.access;
+
+  /// Starts the tab and answers its first whoAmI with [handle].
+  Future<void> signedInAs(String handle) async {
+    session.start();
+    await flush();
+    api.answerWho(personWith(handle));
+    await flush();
+  }
+}
+
+/// Fails every open config fetch, as an unreachable server does.
+Future<void> failFetches(FakeSessionApi api) async {
+  for (final fetch in api.addressFetches) {
+    if (!fetch.reply.isCompleted) fetch.reply.completeError(StateError('x'));
+  }
+  await flush();
+}
+
+void main() {
+  late FakeOrigin origin;
+  late FakeClock clock;
+
+  setUp(() {
+    origin = FakeOrigin();
+    clock = FakeClock(testNow);
+  });
+
+  Tab tab() => Tab(origin, clock);
+
+  group('identity on load', () {
+    test('CS1 a browser without a session gets the sign-in page', () async {
+      final a = tab()..session.start();
+      expect(a.access, isA<AccessChecking>());
+      expect(a.api.log, ['whoAmI']);
+      a.api.failWho(ServerpodClientUnauthorized());
+      await flush();
+      expect(a.access, isA<AccessSignedOut>());
+      expect(a.session.handle, isNull);
+    });
+
+    test('a live session opens the console with its handle', () async {
+      final a = tab();
+      await a.signedInAs(s);
+      expect(a.access, isA<AccessSignedIn>());
+      expect(a.session.handle, s);
+      expect(a.session.permits(a.session.generation), isTrue);
+    });
+
+    test(
+      'CS2d a forbidden identity check holds no handle and does not retry',
+      () async {
+        final a = tab()..session.start();
+        a.api.failWho(ServerpodClientForbidden());
+        await flush();
+        expect(a.access, isA<AccessDenied>());
+        expect(a.session.handle, isNull);
+        await clock.advance(const Duration(minutes: 5));
+        expect(a.api.whoAmICalls, hasLength(1));
+        a.session.retryIdentity();
+        expect(a.api.whoAmICalls, hasLength(2));
+        a.api.failWho(ServerpodClientForbidden());
+        await flush();
+        a.session.useAnotherAddress();
+        expect(a.access, isA<AccessSignedOut>());
+        expect(a.api.signOuts, isEmpty);
+      },
+    );
+
+    test('CS2d a 401 then a forbidden whoAmI drops the older reply', () async {
+      final a = tab();
+      await a.signedInAs(s);
+      final older = a.session.generation;
+      a.session.signedOutAnswer(older);
+      expect(a.session.current(older), isFalse);
+      expect(a.api.whoAmICalls, hasLength(2));
+      a.api.failWho(ServerpodClientForbidden());
+      await flush();
+      expect(a.access, isA<AccessDenied>());
+      expect(a.session.current(older), isFalse);
+      expect(a.session.permits(older), isFalse);
+    });
+
+    test('CS2c a server failure and no answer are not a sign-out', () async {
+      final a = tab()..session.start();
+      a.api.failWho(ServerpodClientUnknownHttpException('', 500));
+      await flush();
+      expect(a.access, isA<AccessUnreachable>());
+      expect((a.access as AccessUnreachable).offline, isFalse);
+      await clock.advance(const Duration(seconds: 1));
+      expect(a.api.whoAmICalls, hasLength(2));
+      a.api.failWho(ServerpodClientNetworkException('down'));
+      await flush();
+      expect((a.access as AccessUnreachable).offline, isTrue);
+      await clock.advance(const Duration(seconds: 2));
+      a.api.answerWho(personWith(s));
+      await flush();
+      expect(a.access, isA<AccessSignedIn>());
+    });
+  });
+
+  group('signed-out answers', () {
+    test('UI27c a 401 asks whoAmI once and loads the other person', () async {
+      final a = tab();
+      await a.signedInAs(s);
+      final first = a.session.generation;
+      a.session.signedOutAnswer(first);
+      a.session.signedOutAnswer(first);
+      expect(a.api.whoAmICalls, hasLength(2));
+      expect(a.api.closedStreams, 1);
+      a.api.answerWho(personWith(t, id: 8));
+      await flush();
+      expect(a.session.handle, t);
+      expect(a.session.generation, isNot(first));
+    });
+
+    test('UI27b the one whoAmI answers signed out', () async {
+      final a = tab();
+      await a.signedInAs(s);
+      a.session.signedOutAnswer(a.session.generation);
+      a.api.failWho(ServerpodClientUnauthorized());
+      await flush();
+      expect(a.access, isA<AccessSignedOut>());
+      expect((a.access as AccessSignedOut).notice, isNull);
+    });
+  });
+
+  group('sign-out', () {
+    test(
+      'CS8 the key is written before the send and removed by its answer',
+      () async {
+        final a = tab();
+        await a.signedInAs(s);
+        String? keyAtSend;
+        a.api.log.clear();
+        a.session.signOut();
+        keyAtSend = origin.values[pendingSignOutKey(s)];
+        expect(keyAtSend, isNotNull);
+        expect(a.api.signOuts.single.handle, s);
+        expect(a.access, isA<AccessSignedOut>());
+        expect(origin.values[sessionStorageKey], '');
+        a.api.signOuts.single.reply.complete(SignOutOutcome.signedOut);
+        await flush();
+        expect(origin.values.containsKey(pendingSignOutKey(s)), isFalse);
+        // Leaving the stopped state asks whoAmI once.
+        expect(a.api.openWho, 1);
+        a.api.failWho(ServerpodClientUnauthorized());
+        await flush();
+        expect((a.access as AccessSignedOut).notice, isNull);
+      },
+    );
+
+    test('CS9 an offline sign-out says it is not confirmed and retries '
+        'after 10, 20 and 40 seconds', () async {
+      final a = tab();
+      await a.signedInAs(s);
+      a.session.signOut();
+      a.api.signOuts.last.reply.completeError(
+        ServerpodClientNetworkException('down'),
+      );
+      await flush();
+      expect(
+        (a.access as AccessSignedOut).notice,
+        SessionNotice.notConfirmed,
+      );
+      final sendTimes = <Duration>[Duration.zero];
+      var elapsed = Duration.zero;
+      for (var step = 0; step < 70; step++) {
+        final before = a.api.signOuts.length;
+        await clock.advance(const Duration(seconds: 1));
+        elapsed += const Duration(seconds: 1);
+        await failFetches(a.api);
+        if (a.api.signOuts.length > before) {
+          sendTimes.add(elapsed);
+          a.api.signOuts.last.reply.completeError(
+            ServerpodClientNetworkException('down'),
+          );
+          await flush();
+          await failFetches(a.api);
+        }
+      }
+      expect(sendTimes, const [
+        Duration.zero,
+        Duration(seconds: 10),
+        Duration(seconds: 30),
+        Duration(seconds: 70),
+      ]);
+      expect(origin.values.containsKey(pendingSignOutKey(s)), isTrue);
+    });
+
+    test('CS9l refused storage still sends and keeps S in memory', () async {
+      final a = tab();
+      await a.signedInAs(s);
+      origin.refuseWrites = true;
+      a.session.signOut();
+      expect(a.api.signOuts.single.handle, s);
+      expect(
+        (a.access as AccessSignedOut).notice,
+        SessionNotice.cannotRemember,
+      );
+      a.api.signOuts.single.reply.completeError(
+        ServerpodClientNetworkException('down'),
+      );
+      await flush();
+      expect(
+        (a.access as AccessSignedOut).notice,
+        SessionNotice.cannotRemember,
+      );
+      a.api.addressFetches.single.reply.complete();
+      await clock.advance(const Duration(seconds: 10));
+      expect(a.api.signOuts, hasLength(2));
+      a.api.signOuts.last.reply.complete(SignOutOutcome.signedOut);
+      await flush();
+      expect((a.access as AccessSignedOut).notice, isNull);
+    });
+
+    test(
+      'CS9b session_changed settles S and says it may still be open',
+      () async {
+        origin.values[pendingSignOutKey(s)] = pendingValue(1);
+        final a = tab()..session.start();
+        a.api.signOuts.single.reply.complete(SignOutOutcome.sessionChanged);
+        await flush();
+        expect(origin.values.containsKey(pendingSignOutKey(s)), isFalse);
+        // The first whoAmI of the load returns the other person.
+        a.api.answerWho(personWith(t, id: 8));
+        await flush();
+        expect(a.session.handle, t);
+      },
+    );
+
+    test('CS9 a reload sends the remembered sign-out and a whoAmI for S '
+        'counts as signed out', () async {
+      origin.values[pendingSignOutKey(s)] = pendingValue(1);
+      final a = tab()..session.start();
+      expect(a.api.log.first, 'signOut:$s');
+      a.api.answerWho(personWith(s));
+      await flush();
+      expect(a.access, isA<AccessSignedOut>());
+      expect((a.access as AccessSignedOut).stoppedFor, s);
+      expect(a.session.permits(a.session.generation), isFalse);
+      a.api.signOuts.single.reply.complete(SignOutOutcome.signedOut);
+      await flush();
+      a.api.failWho(ServerpodClientUnauthorized());
+      await flush();
+      expect(a.access, isA<AccessSignedOut>());
+      expect((a.access as AccessSignedOut).notice, isNull);
+    });
+
+    test('CS9d notSignedIn removes the key without a note', () async {
+      origin.values[pendingSignOutKey(s)] = pendingValue(1);
+      final a = tab()..session.start();
+      a.api.signOuts.single.reply.complete(SignOutOutcome.notSignedIn);
+      await flush();
+      expect(origin.values, isNot(contains(pendingSignOutKey(s))));
+    });
+
+    test(
+      'otherInstallation keeps the key and checks the address first',
+      () async {
+        origin.values[pendingSignOutKey(s)] = pendingValue(1);
+        final a = tab()..session.start();
+        a.api.signOuts.single.reply.complete(SignOutOutcome.otherInstallation);
+        await flush();
+        expect(origin.values, contains(pendingSignOutKey(s)));
+        expect(a.api.log, contains('refreshAddress'));
+        // The fetch is aborted after 5 seconds.
+        await clock.advance(const Duration(seconds: 5));
+        expect(a.api.addressFetches.single.reply.isCompleted, isFalse);
+        // Before the next send the address is fetched again.
+        await clock.advance(const Duration(seconds: 5));
+        expect(a.api.addressFetches, hasLength(2));
+        expect(a.api.signOuts, hasLength(1));
+        a.api.addressFetches.last.reply.complete();
+        await flush();
+        expect(a.api.signOuts, hasLength(2));
+      },
+    );
+  });
+
+  group('rounds', () {
+    test('CS9p at most 2 sends in flight, in writtenAt order', () async {
+      final writes = {'h6': 6, 'h1': 1, 'h4': 4, 'h2': 2, 'h5': 5, 'h3': 3};
+      writes.forEach(
+        (handle, at) =>
+            origin.values[pendingSignOutKey(handle)] = pendingValue(at),
+      );
+      final a = tab()..session.start();
+      expect(a.api.openSignOuts.map((c) => c.handle), ['h1', 'h2']);
+      a.api.signOuts[0].reply.complete(SignOutOutcome.signedOut);
+      await flush();
+      expect(a.api.openSignOuts.map((c) => c.handle), ['h2', 'h3']);
+      a.api.signOuts[1].reply.complete(SignOutOutcome.notSignedIn);
+      await flush();
+      a.api.signOuts[2].reply.complete(SignOutOutcome.sessionChanged);
+      await flush();
+      a.api.signOuts[3].reply.completeError(
+        ServerpodClientUnknownHttpException('', 503),
+      );
+      await flush();
+      a.api.signOuts[4].reply.completeError(
+        ServerpodClientUnknownHttpException('', 503),
+      );
+      await flush();
+      expect(a.api.openSignOuts.map((c) => c.handle), ['h6']);
+      await clock.advance(const Duration(seconds: 15));
+      expect(a.api.signOuts[5].aborted, isTrue);
+      expect(a.api.signOuts.map((c) => c.handle), [
+        'h1',
+        'h2',
+        'h3',
+        'h4',
+        'h5',
+        'h6',
+      ]);
+      expect(
+        origin.values.keys.where((k) => k.startsWith('pendingSignOut:')),
+        unorderedEquals([
+          pendingSignOutKey('h4'),
+          pendingSignOutKey('h5'),
+          pendingSignOutKey('h6'),
+        ]),
+      );
+      // A late answer to the aborted send changes no key.
+      a.api.signOuts[5].reply.complete(SignOutOutcome.signedOut);
+      await flush();
+      expect(origin.values, contains(pendingSignOutKey('h6')));
+    });
+
+    test('CS9r a key written mid-round joins its tail; a failed key waits for '
+        'a later round', () async {
+      for (var i = 1; i <= 3; i++) {
+        origin.values[pendingSignOutKey('e$i')] = pendingValue(i);
+      }
+      final a = tab();
+      await a.signedInAs(s);
+      expect(a.session.rounds, [
+        ['e1', 'e2', 'e3'],
+      ]);
+      a.session.signOut();
+      expect(a.session.rounds, [
+        ['e1', 'e2', 'e3', s],
+      ]);
+      // e1 fails at once; it does not come back in this round.
+      a.api.signOuts[0].reply.completeError(
+        ServerpodClientNetworkException('down'),
+      );
+      await flush();
+      expect(a.api.openSignOuts.map((c) => c.handle), ['e2', 'e3']);
+      await clock.advance(const Duration(seconds: 15));
+      expect(a.api.openSignOuts.map((c) => c.handle), [s]);
+      a.api.openSignOuts.single.reply.complete(SignOutOutcome.signedOut);
+      await flush();
+      expect(origin.values, isNot(contains(pendingSignOutKey(s))));
+      // e1 failed first, so it is the only key eligible when round 1 ends.
+      expect(a.session.rounds, [
+        ['e1', 'e2', 'e3', s],
+        ['e1'],
+      ]);
+    });
+  });
+
+  group('other tabs', () {
+    test(
+      'CS9e another tab signs out: the key stops this tab without whoAmI',
+      () async {
+        final a = tab();
+        final b = tab();
+        await a.signedInAs(s);
+        await b.signedInAs(s);
+        final generation = b.session.generation;
+        a.session.signOut();
+        expect(b.access, isA<AccessSignedOut>());
+        expect(
+          (b.access as AccessSignedOut).notice,
+          SessionNotice.notConfirmed,
+        );
+        expect(b.session.current(generation), isFalse);
+        b.session.signedOutAnswer(generation);
+        expect(b.api.whoAmICalls, hasLength(1));
+        expect(b.api.signOuts, isEmpty);
+      },
+    );
+
+    test(
+      'CS9m a tab that missed the event stops at its next request',
+      () async {
+        final a = tab();
+        final b = tab();
+        await a.signedInAs(s);
+        await b.signedInAs(s);
+        b.storage.dropEvents = true;
+        a.session.signOut();
+        expect(b.access, isA<AccessSignedIn>());
+        expect(b.session.permits(b.session.generation), isFalse);
+        expect(b.access, isA<AccessSignedOut>());
+        expect(b.api.signOuts, isEmpty);
+      },
+    );
+
+    test('CS9m the 2-second check stops a tab that missed the event', () async {
+      final a = tab();
+      final b = tab();
+      await a.signedInAs(s);
+      await b.signedInAs(s);
+      b.storage.dropEvents = true;
+      a.session.signOut();
+      await clock.advance(const Duration(seconds: 2));
+      expect(b.access, isA<AccessSignedOut>());
+      expect(b.api.whoAmICalls, hasLength(1));
+    });
+
+    test('CS9m resume stops a hidden tab', () async {
+      final a = tab();
+      final b = tab();
+      await a.signedInAs(s);
+      await b.signedInAs(s);
+      b.storage.dropEvents = true;
+      a.session.signOut();
+      b.session.resumed();
+      expect(b.access, isA<AccessSignedOut>());
+    });
+
+    test('CS9i a stopped tab follows the session key to T once', () async {
+      final a = tab();
+      final b = tab();
+      await a.signedInAs(s);
+      await b.signedInAs(s);
+      a.session.signOut();
+      final c = tab();
+      c.session.start();
+      await flush();
+      c.api.failWho(ServerpodClientUnauthorized());
+      await flush();
+      c.session.entered(personWith(t, id: 8));
+      expect(b.api.openWho, 1);
+      b.api.answerWho(personWith(t, id: 8));
+      await flush();
+      expect(b.session.handle, t);
+      expect(b.api.signOuts, isEmpty);
+    });
+
+    test(
+      'CS9i the poll finds T within 2 seconds when events are dropped',
+      () async {
+        final a = tab();
+        final b = tab();
+        await a.signedInAs(s);
+        await b.signedInAs(s);
+        a.session.signOut();
+        b.storage.dropEvents = true;
+        origin.values[sessionStorageKey] = t;
+        await clock.advance(const Duration(seconds: 2));
+        expect(b.api.openWho, 1);
+        await clock.advance(const Duration(seconds: 4));
+        expect(b.api.openWho, 1);
+      },
+    );
+
+    test('CS9i a tab with typed text stays on its step', () async {
+      final a = tab();
+      final b = tab();
+      await a.signedInAs(s);
+      await b.signedInAs(s);
+      a.session.signOut();
+      b.session.typing = true;
+      origin.values[sessionStorageKey] = t;
+      await clock.advance(const Duration(seconds: 4));
+      expect(b.api.openWho, 0);
+    });
+
+    test('CS9c another tab signs in as T: this tab loads T', () async {
+      final a = tab();
+      final b = tab();
+      await a.signedInAs(s);
+      await b.signedInAs(s);
+      final old = a.session.generation;
+      b.session.entered(personWith(t, id: 8));
+      expect(a.access, isA<AccessChecking>());
+      expect(a.session.current(old), isFalse);
+      a.api.answerWho(personWith(t, id: 8));
+      await flush();
+      expect(a.session.handle, t);
+    });
+  });
+
+  group('storage and keys', () {
+    test('CS9o storage that cannot be read stops the tab', () async {
+      final a = tab();
+      await a.signedInAs(s);
+      origin.blocked = true;
+      expect(a.session.permits(a.session.generation), isFalse);
+      expect(
+        (a.access as AccessSignedOut).notice,
+        SessionNotice.storageBlocked,
+      );
+      expect(a.api.signOuts, isEmpty);
+    });
+
+    test('CS9o storage blocked from the page load reads nothing', () async {
+      origin.blocked = true;
+      final a = tab()..session.start();
+      expect(
+        (a.access as AccessSignedOut).notice,
+        SessionNotice.storageBlocked,
+      );
+      expect(a.api.whoAmICalls, isEmpty);
+      expect(a.api.signOuts, isEmpty);
+    });
+
+    test(
+      'a damaged key is never sent until whoAmI returns its handle',
+      () async {
+        origin.values[pendingSignOutKey(s)] = '{"installation":"zz"}';
+        final a = tab()..session.start();
+        expect(a.api.signOuts, isEmpty);
+        a.api.answerWho(personWith(s));
+        await flush();
+        expect(a.access, isA<AccessSignedOut>());
+        final repaired =
+            jsonDecode(origin.values[pendingSignOutKey(s)]!) as Map;
+        expect(repaired['installation'], '0123456789abcdef0123456789abcdef');
+        expect(a.api.signOuts.single.handle, s);
+      },
+    );
+  });
+
+  group('a server that is starting', () {
+    test('CS9k S still live resumes the lists after whoAmI', () async {
+      final a = tab();
+      await a.signedInAs(s);
+      var resumed = 0;
+      a.session.onResumeLists = () => resumed++;
+      final generation = a.session.generation;
+      a.session.startingAnswer(generation);
+      expect(a.session.permits(generation), isFalse);
+      await clock.advance(const Duration(seconds: 9));
+      expect(a.api.whoAmICalls, hasLength(1));
+      await clock.advance(const Duration(seconds: 1));
+      a.api.failWho(ServerpodClientUnknownHttpException('', 503));
+      await flush();
+      await clock.advance(const Duration(seconds: 19));
+      expect(a.api.whoAmICalls, hasLength(2));
+      await clock.advance(const Duration(seconds: 1));
+      a.api.answerWho(personWith(s));
+      await flush();
+      expect(resumed, 1);
+      expect(a.session.generation, generation);
+      expect(a.session.permits(generation), isTrue);
+    });
+
+    test('CS9k S ended shows sign-in; T loads T', () async {
+      final a = tab();
+      await a.signedInAs(s);
+      a.session.startingAnswer(a.session.generation);
+      await clock.advance(const Duration(seconds: 10));
+      a.api.answerWho(personWith(t, id: 8));
+      await flush();
+      expect(a.session.handle, t);
+      a.session.startingAnswer(a.session.generation);
+      await clock.advance(const Duration(seconds: 10));
+      a.api.failWho(ServerpodClientUnauthorized());
+      await flush();
+      expect(a.access, isA<AccessSignedOut>());
+    });
+  });
+}

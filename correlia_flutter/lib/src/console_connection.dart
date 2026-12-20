@@ -26,10 +26,13 @@ enum ConsolePhase {
 }
 
 /// Whether a generated transport or endpoint refused local access.
-bool consoleDenied(Object error) =>
-    error is ConsoleAccessDeniedException ||
-    error is ServerpodClientUnauthorized ||
-    error is ServerpodClientForbidden;
+bool consoleDenied(Object error) => switch (error) {
+  ConsoleAccessDeniedException() ||
+  ServerpodClientUnauthorized() ||
+  ServerpodClientForbidden() ||
+  AccessRefused(reason: AccessRefusedReason.forbidden) => true,
+  _ => false,
+};
 
 /// Whether no response was received from the server.
 bool consoleOffline(Object error) =>

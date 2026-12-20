@@ -41,14 +41,18 @@ Future<DateTime> lastUse(Connection pg, int sessionId) async =>
         )).single[0]!
         as DateTime;
 
-/// Posts one firing Alertmanager alert named [name] to [child]'s webhook,
-/// which makes every open wake-up stream send one wake-up.
-Future<void> postAlert(ChildServer child, String name) async {
+/// Posts one firing Alertmanager alert named [name] to [child]'s webhook
+/// at [host], which makes every open wake-up stream send one wake-up.
+Future<void> postAlert(
+  ChildServer child,
+  String name, {
+  String host = '127.0.0.1',
+}) async {
   final http = HttpClient();
   try {
     final request = await http.postUrl(
       Uri.parse(
-        'http://127.0.0.1:${child.webPort}/hooks/alertmanager/$outputSource',
+        'http://$host:${child.webPort}/hooks/alertmanager/$outputSource',
       ),
     );
     request.headers.contentType = ContentType.json;

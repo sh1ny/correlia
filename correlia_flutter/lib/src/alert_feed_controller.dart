@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import 'console_api.dart';
 import 'console_connection.dart';
+import 'console_session.dart' show SessionStopped;
 import 'console_source_ids.dart';
 
 /// Creates a cancellable one-shot timer, injectable for deterministic tests.
@@ -51,7 +52,9 @@ final class AlertFeedController extends ChangeNotifier {
   ConsolePhase _phase = ConsolePhase.loading;
 
   /// The current connection state.
-  ConsolePhase get phase => _phase;
+  ConsolePhase get phase => _busyStreams > 0 && _phase == ConsolePhase.live
+      ? ConsolePhase.reconnecting
+      : _phase;
 
   /// Whether this alert list has had a quiet held-back episode.
   bool get heldDelay {
@@ -72,6 +75,8 @@ final class AlertFeedController extends ChangeNotifier {
   bool _disconnected = false;
   int _generation = 0;
   int _retryAttempt = 0;
+  int _busyStreams = 0;
+  Timer? _busyRetry;
   int _omittedCount = 0;
   String? _cursor;
 
@@ -138,6 +143,7 @@ final class AlertFeedController extends ChangeNotifier {
       _subscription = _api.wakeUps().listen(
         (_) {
           if (!current()) return;
+          _busyStreams = 0;
           if (_phase == ConsolePhase.reconnecting) {
             _phase = ConsolePhase.catchingUp;
             notifyListeners();
@@ -146,23 +152,64 @@ final class AlertFeedController extends ChangeNotifier {
         },
         onError: (Object error, StackTrace stack) {
           if (!current()) return;
-          if (consoleDenied(error)) {
-            _access.value = true;
-          } else {
-            _lostStream();
-          }
+          _streamEnded(error);
         },
         onDone: () {
           if (current()) _lostStream();
         },
       );
     } catch (error) {
-      if (consoleDenied(error)) {
-        _access.value = true;
-      } else {
-        _lostStream();
-      }
+      _streamEnded(error);
     }
+  }
+
+  void _streamEnded(Object error) {
+    if (error is SessionStopped) {
+      // The session holds this list back; it resumes or is replaced.
+      _dropStream();
+      _streamFailed = true;
+      _phase = ConsolePhase.reconnecting;
+      notifyListeners();
+    } else if (consoleDenied(error)) {
+      _access.value = true;
+    } else if (error case AccessUnavailable(
+      reason: AccessUnavailableReason.busy,
+    )) {
+      _streamBusy();
+    } else {
+      _lostStream();
+    }
+  }
+
+  void _dropStream() {
+    _streamGeneration++;
+    final old = _subscription;
+    _subscription = null;
+    if (old != null) unawaited(old.cancel());
+  }
+
+  /// No stream place: the safety reads go on and the stream is tried again
+  /// after 10 seconds, doubling to at most 60.
+  void _streamBusy() {
+    _dropStream();
+    final delay = Duration(
+      seconds: const [10, 20, 40, 60][_busyStreams.clamp(0, 3)],
+    );
+    _busyStreams++;
+    _busyRetry?.cancel();
+    _busyRetry = _timerFactory(delay, () {
+      if (_disposed || _access.value) return;
+      _openStream();
+    });
+    notifyListeners();
+  }
+
+  /// Reopens the stream and reads once, after the session proved unchanged.
+  void resume() {
+    if (_disposed || _access.value || !_started) return;
+    _dropStream();
+    _openStream();
+    unawaited(pull());
   }
 
   void _lostStream() {
@@ -235,6 +282,8 @@ final class AlertFeedController extends ChangeNotifier {
       _phase = ConsolePhase.denied;
       _safety?.cancel();
       _retry?.cancel();
+      _busyRetry?.cancel();
+      _busyStreams = 0;
       _delay?.cancel();
       final old = _subscription;
       _subscription = null;
@@ -310,7 +359,9 @@ final class AlertFeedController extends ChangeNotifier {
       } catch (error) {
         if (_disposed || _access.value || generation != _generation) return;
         _pullAgain = false;
-        if (error is InvalidCursorException && !snapshotNeeded) {
+        if (error is SessionStopped) {
+          // Nothing was sent; the session decides what happens next.
+        } else if (error is InvalidCursorException && !snapshotNeeded) {
           _snapshotRequired = true;
           _pullAgain = true;
           if (_phase == ConsolePhase.reconnecting) {
@@ -358,6 +409,7 @@ final class AlertFeedController extends ChangeNotifier {
     _generation++;
     _safety?.cancel();
     _retry?.cancel();
+    _busyRetry?.cancel();
     _delay?.cancel();
     _access.removeListener(_accessChanged);
     if (_ownsAccess) _access.dispose();
