@@ -102,7 +102,7 @@ The bundle SHALL turn off printing the first-admin token at start, and its docs 
 
 ### Requirement: Existing installs gain the inbox password
 
-Only setup SHALL write the inbox password. No data volume depends on it, so setup SHALL add a missing one to any install, under its lock, through a temporary file and a rename, without changing another file or volume. Start SHALL NOT write it. An unreadable inbox password SHALL make start fail in its preflight, before Correlia starts, naming setup as the remedy; a missing one SHALL stop the start at Compose's mount check, naming the file, before any container starts, and the bundle docs SHALL name setup as the remedy for that message. The code key SHALL come from the existing service secret, so the passwords file keeps its format.
+Only setup SHALL write the inbox password. No data volume depends on it, so setup SHALL add a missing one to any install, under its lock, through a temporary file and a rename, without changing another file or volume. Start SHALL NOT write it and SHALL NOT start Correlia without it; PK35b and PK36b say where each fault stops. The code key SHALL come from the existing service secret, so the passwords file keeps its format.
 
 #### Scenario: PK36 upgrading an install made before this change
 - **WHEN** an install made by the previous bundle, with its data volumes and private files, gets this bundle's files, runs setup and starts
