@@ -84,4 +84,58 @@ void main() {
       expect(passwords.readAsStringSync(), original);
     },
   );
+
+  group('an existing file is read as YAML', () {
+    Future<int?> check(String text) {
+      passwords.parent.createSync(recursive: true);
+      passwords.writeAsStringSync(text);
+      return runSetup();
+    }
+
+    test('a section heading with a comment is a section', () async {
+      const original =
+          'development: # local\n  database: "mine"\n  serviceSecret: "s"\n'
+          'test:   # tests\n  database: "x"\n  serviceSecret: "t"\n';
+      expect(await check(original), 0, reason: err.toString());
+      expect(passwords.readAsStringSync(), original);
+    });
+
+    test('a nested serviceSecret is not the section\'s own', () async {
+      const original =
+          'development:\n  database: "mine"\n  other:\n'
+          '    serviceSecret: "nested-value"\n'
+          'test:\n  database: "x"\n  serviceSecret: "t"\n';
+      expect(await check(original), isNot(0));
+      expect(
+        err.toString(),
+        contains(
+          'missing the `serviceSecret` key in the `development` '
+          'section',
+        ),
+      );
+      expect(err.toString(), isNot(contains('nested-value')));
+      expect(passwords.readAsStringSync(), original);
+    });
+
+    test('a file that is not YAML fails without quoting it', () async {
+      const original =
+          'development:\n  database: "unclosed-value\n'
+          '  serviceSecret: [still-open\n';
+      expect(await check(original), isNot(0));
+      expect(err.toString(), contains(passwords.path));
+      expect(err.toString(), contains('not valid YAML'));
+      expect(err.toString(), isNot(contains('unclosed-value')));
+      expect(err.toString(), isNot(contains('still-open')));
+      expect(passwords.readAsStringSync(), original);
+    });
+
+    test('a section that is not a mapping is named', () async {
+      const original =
+          'development: "flat-value"\n'
+          'test:\n  database: "x"\n  serviceSecret: "t"\n';
+      expect(await check(original), isNot(0));
+      expect(err.toString(), contains('`development`'));
+      expect(err.toString(), isNot(contains('flat-value')));
+    });
+  });
 }

@@ -322,11 +322,39 @@ List<TabRequest> listReads(Iterable<TabRequest> requests) => [
     if (request.endpoint case 'alertConsole' || 'incidentConsole') request,
 ];
 
-/// The secret values a tab may hold only in its fields and submissions.
+/// A secret one submission may carry: [value] as the [field] argument of
+/// the call at [path], such as `/firstAdmin/enterCode`.
+typedef AllowedSecret = ({String path, String field, String value});
+
+/// The first-admin claim's submissions: each token as the `token` of both
+/// calls, and each code as the `code` of the entry.
+List<AllowedSecret> firstAdminSubmissions({
+  required List<String> tokens,
+  List<String> codes = const [],
+}) => [
+  for (final token in tokens) ...[
+    (path: '/firstAdmin/requestCode', field: 'token', value: token),
+    (path: '/firstAdmin/enterCode', field: 'token', value: token),
+  ],
+  for (final code in codes)
+    (path: '/firstAdmin/enterCode', field: 'code', value: code),
+];
+
+/// The sign-in entries: each code as the `code` of `/signIn/enterCode`.
+List<AllowedSecret> signInSubmissions(List<String> codes) => [
+  for (final code in codes)
+    (path: '/signIn/enterCode', field: 'code', value: code),
+];
+
+/// The secret values a tab may hold only in its fields and in the one
+/// argument of each submission that [allowed] names.
+///
+/// Every other part of a submission's body, and every other request, is
+/// scanned like the rest of the page.
 Future<void> holdsNoSecret(
   ChromeTab tab,
   List<String> secrets, {
-  required bool Function(TabRequest request) submission,
+  List<AllowedSecret> allowed = const [],
 }) async {
   final surfaces = <String, String>{
     'address': '${await tab.address()}',
@@ -348,15 +376,35 @@ Future<void> holdsNoSecret(
       ...request.headers,
       ...request.sentHeaders,
     });
-    if (!submission(request)) {
-      surfaces['request ${request.id} body'] = request.body ?? '';
-    }
+    surfaces['request ${request.id} body'] = _withoutAllowed(request, allowed);
   }
   for (final secret in secrets) {
     for (final MapEntry(:key, :value) in surfaces.entries) {
       expect(value, isNot(contains(secret)), reason: '$key holds a secret');
     }
   }
+}
+
+/// [request]'s body without the arguments [allowed] permits it to carry.
+String _withoutAllowed(TabRequest request, List<AllowedSecret> allowed) {
+  final body = request.body ?? '';
+  final mine = [
+    for (final entry in allowed)
+      if (request.method == 'POST' && request.url.path == entry.path) entry,
+  ];
+  if (mine.isEmpty) return body;
+  final Object? decoded;
+  try {
+    decoded = jsonDecode(body);
+  } on FormatException {
+    return body;
+  }
+  if (decoded is! Map<String, Object?>) return body;
+  final rest = {...decoded};
+  for (final entry in mine) {
+    if (rest[entry.field] == entry.value) rest.remove(entry.field);
+  }
+  return jsonEncode(rest);
 }
 
 /// The value of every text input in the page, shadow roots included.

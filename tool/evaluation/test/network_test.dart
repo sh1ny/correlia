@@ -178,13 +178,15 @@ void main() {
             r.status == 200,
       ),
     );
+    // The server answers the console's wake-up stream open with success.
     await until(
       () async => signedIn.sockets.any(
         (socket) =>
             socket.url.host == '127.0.0.1' &&
             socket.url.port == 18080 &&
-            socket.frames.any((frame) => !frame.$1),
+            _openedWakeUps(socket),
       ),
+      describe: () async => '${[for (final s in signedIn.sockets) s.frames]}',
     );
     for (final socket in signedIn.sockets) {
       for (final (_, payload) in socket.frames) {
@@ -193,4 +195,23 @@ void main() {
       }
     }
   }, timeout: _hangGuard);
+}
+
+/// Whether [socket] sent a `wakeUps` stream open that the server answered
+/// with success, matched by the open's connection id.
+bool _openedWakeUps(TabSocket socket) {
+  final opened = {
+    for (final m in socket.messages('omsc', sent: true))
+      if (m['data'] case {'m': 'wakeUps', 'cid': final Object cid}) '$cid',
+  };
+  return socket
+      .messages('omsr', sent: false)
+      .any(
+        (m) => switch (m['data']) {
+          {'cid': final Object cid, 'res': 'success'} => opened.contains(
+            '$cid',
+          ),
+          _ => false,
+        },
+      );
 }

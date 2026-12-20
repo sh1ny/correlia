@@ -11,7 +11,9 @@ import threading
 import uuid
 
 IMAGE = 'python:3.13-alpine@sha256:8451adc2cf05f2fb0c76ef80e3a9f9b6866b1d20137f6d39e9dc955c41cb7f56'
-PORTS = (18080, 18081, 18082, 5432, 4222)
+# The console API, relay and web ports, the database, the broker, and the
+# mail catcher's inbox and SMTP ports.
+PORTS = (18080, 18081, 18082, 5432, 4222, 18025, 1025)
 FILE = Path(__file__).resolve()
 
 
@@ -45,7 +47,7 @@ def private(*endpoints):
             if state == '0A':
                 ports.add(int(address.rsplit(':', 1)[1], 16))
     assert set(PORTS) - {18081} <= ports and 18081 not in ports, ports
-    for port in (5432, 4222):
+    for port in (5432, 4222, 18025, 1025):
         with socket.create_connection(('127.0.0.1', port), timeout=30):
             pass
     for address, port in zip(endpoints[::2], endpoints[1::2], strict=True):
@@ -111,12 +113,12 @@ def inspect(directory, project):
     app = service('correlia')
     assert owner['HostConfig']['NetworkMode'] == 'none'
     assert set(owner['NetworkSettings']['Networks']) == {'none'}
-    for name in ('nats', 'correlia', 'inside-relay'):
+    for name in ('nats', 'correlia', 'inside-relay', 'mailpit'):
         item = service(name)
         assert item['HostConfig']['NetworkMode'] == f'container:{owner["Id"]}', name
         assert not item['NetworkSettings']['Networks'], name
     assert service('host-relay')['HostConfig']['NetworkMode'] == 'host'
-    for item in (owner, app, service('nats'), service('inside-relay'), service('host-relay')):
+    for item in (owner, app, service('nats'), service('inside-relay'), service('mailpit'), service('host-relay')):
         assert not item['HostConfig']['PortBindings'], item['Name']
         for network in item['NetworkSettings']['Networks'].values():
             assert not network['IPAddress'] and not network['GlobalIPv6Address'], item['Name']

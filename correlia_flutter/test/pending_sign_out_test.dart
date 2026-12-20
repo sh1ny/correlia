@@ -452,6 +452,150 @@ void main() {
     });
   });
 
+  group('CS9r every key gets its turn', () {
+    final ended = [for (var i = 1; i <= 12; i++) 'e$i'];
+
+    void rememberEnded() {
+      for (final (i, handle) in ended.indexed) {
+        origin.values[pendingSignOutKey(handle)] = pendingValue(i + 1);
+      }
+    }
+
+    List<String> sent(Tab a) => [for (final c in a.api.signOuts) c.handle];
+
+    /// The sends of each finished round, cut from the send log by the
+    /// scheduler's own round record.
+    void eachRoundSendsItsMembersOnce(Tab a) {
+      final sends = sent(a);
+      var offset = 0;
+      for (final round in a.session.rounds) {
+        if (offset + round.length > sends.length) break;
+        expect(
+          sends.sublist(offset, offset + round.length),
+          unorderedEquals(round),
+          reason: 'round ${a.session.rounds.indexOf(round) + 1}',
+        );
+        offset += round.length;
+      }
+    }
+
+    /// Runs the clock, answering S's sends at once and letting every other
+    /// send stall until its 15-second abort.
+    Future<void> drive(Tab a, bool Function() until) async {
+      for (var step = 0; !until(); step++) {
+        expect(step, lessThan(3000), reason: 'sends stopped');
+        expect(a.api.openSignOuts.length, lessThanOrEqualTo(2));
+        for (final call in a.api.openSignOuts.toList()) {
+          if (call.handle == s) call.reply.complete(SignOutOutcome.signedOut);
+        }
+        for (final fetch in a.api.addressFetches) {
+          if (!fetch.reply.isCompleted) fetch.reply.complete();
+        }
+        await flush();
+        await clock.advance(const Duration(seconds: 1));
+      }
+    }
+
+    int selectedBefore(Tab a, int round) =>
+        a.session.rounds.take(round).fold(0, (n, r) => n + r.length);
+
+    test('a reload during the third round', () async {
+      rememberEnded();
+      origin.values[pendingSignOutKey(s)] = pendingValue(100);
+      final a = tab();
+      await a.signedInAs(s);
+      expect(a.session.rounds.first, [...ended, s]);
+      expect(sent(a).take(2), ['e1', 'e2']);
+      await drive(
+        a,
+        () =>
+            a.session.rounds.length == 3 &&
+            a.api.signOuts.length > selectedBefore(a, 2) &&
+            a.api.signOuts.length < selectedBefore(a, 3),
+      );
+      expect(sent(a).take(13), [...ended, s]);
+      expect(origin.values, isNot(contains(pendingSignOutKey(s))));
+      expect(sent(a).skip(13), isNot(contains(s)));
+      eachRoundSendsItsMembersOnce(a);
+      for (final round in a.session.rounds.skip(1)) {
+        expect(ended, containsAll(round));
+      }
+
+      a.session.dispose();
+      final b = tab()..session.start();
+      b.api.failWho(ServerpodClientUnauthorized());
+      await flush();
+      expect(b.session.rounds.first, ended);
+      expect(sent(b).take(2), ['e1', 'e2']);
+      await drive(b, () => b.session.rounds.length >= 4);
+      expect(sent(b).take(12), ended);
+      eachRoundSendsItsMembersOnce(b);
+      expect(
+        ended.every((h) => origin.values.containsKey(pendingSignOutKey(h))),
+        isTrue,
+      );
+    });
+
+    test('S written while the third round is held after selection', () async {
+      rememberEnded();
+      final a = tab();
+      await a.signedInAs(s);
+      await drive(
+        a,
+        () =>
+            a.session.rounds.length == 3 &&
+            a.api.openSignOuts.isNotEmpty &&
+            a.api.signOuts.length < selectedBefore(a, 3),
+      );
+      final third = List.of(a.session.rounds[2]);
+      a.session.signOut();
+      expect(a.session.rounds[2], [...third, s]);
+      await drive(a, () => sent(a).contains(s));
+      // S goes after every key the third round selected, and before the
+      // next round starts.
+      expect(a.session.rounds, hasLength(3));
+      final sends = sent(a);
+      expect(sends.indexOf(s), selectedBefore(a, 3) - 1);
+      expect(
+        sends.sublist(selectedBefore(a, 2), sends.length - 1),
+        unorderedEquals(third),
+      );
+      a.api.openSignOuts
+          .singleWhere((c) => c.handle == s)
+          .reply
+          .complete(
+            SignOutOutcome.signedOut,
+          );
+      await flush();
+      expect(origin.values, isNot(contains(pendingSignOutKey(s))));
+      eachRoundSendsItsMembersOnce(a);
+    });
+
+    test('a reload after S is written and before it is sent', () async {
+      rememberEnded();
+      final a = tab();
+      await a.signedInAs(s);
+      expect(a.api.openSignOuts.map((c) => c.handle), ['e1', 'e2']);
+      a.session.signOut();
+      expect(a.session.rounds.single.last, s);
+      expect(sent(a), isNot(contains(s)));
+
+      a.session.dispose();
+      final b = tab()..session.start();
+      expect(b.session.rounds.first, [...ended, s]);
+      await drive(b, () => sent(b).contains(s));
+      expect(sent(b), [...ended, s]);
+      b.api.openSignOuts
+          .singleWhere((c) => c.handle == s)
+          .reply
+          .complete(
+            SignOutOutcome.signedOut,
+          );
+      await flush();
+      expect(origin.values, isNot(contains(pendingSignOutKey(s))));
+    });
+  });
+
   group('other tabs', () {
     test(
       'CS9e another tab signs out: the key stops this tab without whoAmI',
@@ -601,6 +745,38 @@ void main() {
     });
 
     test(
+      'CS9o an entry while storage is blocked keeps the explanation',
+      () async {
+        origin.blocked = true;
+        final a = tab()..session.start();
+        a.session.entered(personWith(s));
+        await flush();
+        expect(
+          (a.access as AccessSignedOut).notice,
+          SessionNotice.storageBlocked,
+        );
+        expect(a.api.whoAmICalls, isEmpty);
+      },
+    );
+
+    test(
+      'CS9o an entry once storage is allowed again opens the console',
+      () async {
+        origin.values[pendingSignOutKey(t)] = pendingValue(1);
+        origin.blocked = true;
+        final a = tab()..session.start();
+        origin.blocked = false;
+        a.session.entered(personWith(s));
+        // The page load's pending keys are read and sent now.
+        expect(a.api.signOuts.single.handle, t);
+        expect(a.access, isA<AccessChecking>());
+        a.api.answerWho(personWith(s));
+        await flush();
+        expect(a.session.handle, s);
+      },
+    );
+
+    test(
       'a damaged key is never sent until whoAmI returns its handle',
       () async {
         origin.values[pendingSignOutKey(s)] = '{"installation":"zz"}';
@@ -613,6 +789,116 @@ void main() {
             jsonDecode(origin.values[pendingSignOutKey(s)]!) as Map;
         expect(repaired['installation'], '0123456789abcdef0123456789abcdef');
         expect(a.api.signOuts.single.handle, s);
+      },
+    );
+  });
+
+  group('replies that cross a sign-out', () {
+    test(
+      'CS9q a whoAmI read before the sign-out committed is asked again',
+      () async {
+        origin.values[pendingSignOutKey(s)] = pendingValue(1);
+        final a = tab()..session.start();
+        expect(a.api.signOuts.single.handle, s);
+        expect(a.api.openWho, 1);
+        // The sign-out commits and settles first; the whoAmI that read S
+        // before the commit answers after it.
+        a.api.signOuts.single.reply.complete(SignOutOutcome.signedOut);
+        await flush();
+        expect(origin.values.containsKey(pendingSignOutKey(s)), isFalse);
+        a.api.answerWho(personWith(s));
+        await flush();
+        expect(a.access, isNot(isA<AccessSignedIn>()));
+        expect(a.api.openWho, 1);
+        a.api.failWho(ServerpodClientUnauthorized());
+        await flush();
+        expect(a.access, isA<AccessSignedOut>());
+        expect(a.session.handle, isNull);
+      },
+    );
+
+    test('CS7d a recovered entry tells the other tabs', () async {
+      final a = tab();
+      final b = tab();
+      await a.signedInAs(s);
+      b.session.start();
+      await flush();
+      b.api.failWho(ServerpodClientUnauthorized());
+      await flush();
+      final confirmed = b.session.confirmEntry();
+      await flush();
+      b.api.answerWho(personWith(t));
+      expect(await confirmed, isTrue);
+      expect(origin.values[sessionStorageKey], t);
+      // A follows through the storage event, not a later 401.
+      expect(a.access, isA<AccessChecking>());
+      expect(a.api.openWho, 1);
+      a.api.answerWho(personWith(t));
+      await flush();
+      expect(a.session.handle, t);
+    });
+
+    test('D21 a clearing reply after another sign-in is announced', () async {
+      final a = tab();
+      final b = tab();
+      await a.signedInAs(s);
+      await b.signedInAs(s);
+      a.session.signOut();
+      // B signs in as T before A's sign-out reply arrives.
+      b.session.entered(personWith(t));
+      await flush();
+      b.api.answerWho(personWith(t));
+      await flush();
+      expect(b.session.handle, t);
+      final asked = b.api.whoAmICalls.length;
+      // A's reply clears the browser's cookie, T's included.
+      a.api.signOuts.single.reply.complete(SignOutOutcome.signedOut);
+      await flush();
+      expect(origin.values[sessionStorageKey], '');
+      expect(b.access, isA<AccessChecking>());
+      expect(b.api.whoAmICalls, hasLength(asked + 1));
+      b.api.failWho(ServerpodClientUnauthorized());
+      await flush();
+      expect(b.access, isA<AccessSignedOut>());
+    });
+
+    test(
+      'D21 a session_changed reply clears nothing and announces nothing',
+      () async {
+        final a = tab();
+        final b = tab();
+        await a.signedInAs(s);
+        await b.signedInAs(s);
+        a.session.signOut();
+        b.session.entered(personWith(t));
+        await flush();
+        b.api.answerWho(personWith(t));
+        await flush();
+        final asked = b.api.whoAmICalls.length;
+        a.api.signOuts.single.reply.complete(SignOutOutcome.sessionChanged);
+        await flush();
+        expect(origin.values[sessionStorageKey], t);
+        expect(b.session.handle, t);
+        expect(b.api.whoAmICalls, hasLength(asked));
+      },
+    );
+
+    test(
+      'a signing-out tab that signed in again rechecks after the clearing reply',
+      () async {
+        final a = tab();
+        await a.signedInAs(s);
+        a.session.signOut();
+        a.session.entered(personWith(t));
+        await flush();
+        a.api.answerWho(personWith(t));
+        await flush();
+        expect(a.session.handle, t);
+        final asked = a.api.whoAmICalls.length;
+        a.api.signOuts.single.reply.complete(SignOutOutcome.signedOut);
+        await flush();
+        expect(a.api.whoAmICalls, hasLength(asked + 1));
+        expect(a.access, isA<AccessChecking>());
       },
     );
   });

@@ -308,6 +308,13 @@ Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
           holdsForTest: testHooks
               ? _placeHolds(environment['CORRELIA_TEST_PLACE_HOLD'], log)
               : const {},
+          holdsCheckedOutForTest: testHooks
+              ? _placeHolds(
+                  environment['CORRELIA_TEST_PLACE_HOLD'],
+                  log,
+                  checkedOut: true,
+                )
+              : const {},
         );
   if (testHooks) _accessTestHooks(environment, log);
   // The write queue's own counters, for tests that check what entered it.
@@ -988,18 +995,31 @@ Future<TxResult<T>> _failingTransact<T>(
 ) async => TxRolledBack<T>(StateError('test session read failure'));
 
 /// The place holds of `CORRELIA_TEST_PLACE_HOLD`: `kind:count:gate`
-/// entries joined by `;`. While the file `<gate>.arm` holds a generation
-/// `g`, the next `count` acquisitions of `kind` in that generation each
-/// write `<gate>.<g>.held.<n>` and wait until the file `<gate>.<g>` exists.
+/// entries joined by `;`, each held before its connection, or once it
+/// holds it with a fourth field `checkout` (the holds [checkedOut] picks).
+/// While the file `<gate>.arm` holds a generation `g`, the next `count`
+/// acquisitions of `kind` in that generation each write
+/// `<gate>.<g>.held.<n>` and wait until the file `<gate>.<g>` exists.
 Map<PlaceKind, Future<void>? Function()> _placeHolds(
   String? spec,
-  void Function(String) log,
-) {
+  void Function(String) log, {
+  bool checkedOut = false,
+}) {
   if (spec == null || spec.isEmpty) return const {};
   final never = Completer<void>().future;
   return {
     for (final entry in spec.split(';'))
-      if (entry.split(':') case [final kind, final count, final gate])
+      if (switch (entry.split(':')) {
+            [final kind, final count, final gate] when !checkedOut => (
+              kind,
+              count,
+              gate,
+            ),
+            [final kind, final count, final gate, 'checkout'] when checkedOut =>
+              (kind, count, gate),
+            _ => null,
+          }
+          case (final kind, final count, final gate))
         PlaceKind.values.byName(kind): () {
           final held = <String, int>{};
           final limit = int.parse(count);

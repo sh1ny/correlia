@@ -18,7 +18,9 @@ A person signs in with an emailed code: `signIn.requestCode(address)`, then
 invited addresses get a code. The first admin claims the installation with a
 one-time token from `access first-admin-token` (or from the server log when
 `firstAdmin.printTokenAtStart` is on) and a code sent to their address. An
-admin invites others in the console or with `access invite <address> <role>`.
+admin invites others with `access invite <address> <role>` or `people.invite`,
+reads them with `people.list` and ends a person's sessions with
+`people.endSessions`; the console's people page comes in M4b.
 The server sends codes through the `signInMail` block of the run-mode config;
 without it, a code request answers `mail_not_configured`.
 
@@ -29,6 +31,43 @@ their sessions with `sessions.listMine` and ends one with `sessions.end`. A
 person who cannot asks an admin to run `people.endSessions` for them, which
 ends every session they have, or waits 12 hours. The console gains a sessions
 screen in M4b.
+
+### The single-user host
+
+Until M10 a native run is for one person. Loopback does not separate the users
+of one host. This is what a local program can do with each thing it may hold:
+
+| A local program holding | Can |
+|---|---|
+| no session | ask for a code for any address and spend the shared wrong-entry budget |
+| an unused code | sign in its own address while the code is live |
+| the first-admin token, while no admin exists | start the first-admin claim with any mailbox |
+| a session cookie or session secret | act as that session until it ends |
+| a session's public handle alone | nothing: it signs nobody in |
+| the inbox password of a mail catcher | read the codes in that inbox |
+| the service secret | verify codes and open Insights |
+| a machine credential | act within that credential's scope |
+| the service user's account | act as the server itself, including standing in for the database the `access` commands connect to, which gives it nothing beyond the database password it can already read |
+
+These conditions also apply:
+
+- A service on another port of the same host name receives the console's
+  cookie. A different cookie name does not stop that.
+- Script running on the console's origin can make calls through the browser
+  without reading the cookie.
+- Any local caller can spend the shared wrong-entry budget of 100 wrong codes
+  per 10 minutes. Every code entry is then refused until the window ends, for
+  up to 10 minutes. Wait for the window to end. If it keeps happening, find and
+  stop the local program that sends wrong codes.
+- A code request gives the same answer for every address, but not in the same
+  time.
+- A mail sink without a password, such as the demo's, shows every code to
+  every local caller.
+- Raising a person's role also raises their live sessions and any pending
+  code. If you suspect a copied session or code, end that person's sessions
+  first with `people.endSessions`, which also voids the pending code, and then
+  raise the role. This does not help when someone else controls the person's
+  mailbox.
 
 ## Alerts
 

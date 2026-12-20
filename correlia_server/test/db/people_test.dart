@@ -494,6 +494,8 @@ void main() {
         expect('$local@example.org'.length, 255);
         for (final (address, role, name) in [
           ('ana\n@example.org', 'viewer', null),
+          ('an\u0085a@example.org', 'viewer', null),
+          ('ana@exa\u009fmple.org', 'viewer', null),
           ('ana@', 'viewer', null),
           ('ana', 'viewer', null),
           ('$local@example.org', 'viewer', null),

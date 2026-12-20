@@ -125,6 +125,10 @@ final class IncidentFeedController extends ChangeNotifier {
   final _panels = <String, IncidentPanel>{};
   final _collapsedStale = <String, IncidentPanel>{};
   final _details = Queue<_DetailJob>();
+
+  /// Member reads the session held back while it checked identity; a
+  /// resume sends them, a refusal or dispose ends them.
+  final _heldDetails = <_DetailJob>[];
   final _refresh = <IncidentPanel>{};
   StreamSubscription<FeedWakeUp>? _stream;
   Timer? _safety;
@@ -201,6 +205,11 @@ final class IncidentFeedController extends ChangeNotifier {
   }
 
   void _connect() {
+    // One subscription per list: a new one replaces the old and any busy
+    // retry still waiting (CS9h).
+    _busyRetry?.cancel();
+    _busyRetry = null;
+    _cancelStream();
     final generation = ++_streamEpoch;
     try {
       _stream = _api.wakeUps().listen(
@@ -265,8 +274,9 @@ final class IncidentFeedController extends ChangeNotifier {
   /// Reopens the stream and reads once, after the session proved unchanged.
   void resume() {
     if (!_enabled || !_started) return;
-    _cancelStream();
     _connect();
+    _details.addAll(_heldDetails);
+    _heldDetails.clear();
     unawaited(pull());
   }
 
@@ -282,6 +292,7 @@ final class IncidentFeedController extends ChangeNotifier {
     _wantSnapshot = true;
     _busy = false;
     _cancelStream();
+    _busyRetry?.cancel();
     _delay?.cancel();
     _wake?.cancel();
     _wake = null;
@@ -617,7 +628,10 @@ final class IncidentFeedController extends ChangeNotifier {
     } catch (error) {
       if (!active()) return;
       if (error is SessionStopped) {
-        // Nothing was sent; the session decides what happens next.
+        // Nothing was sent: the read waits for the session's resume, and
+        // the panel keeps loading meanwhile.
+        _heldDetails.add(job);
+        requeued = true;
       } else if (consoleDenied(error)) {
         _access.value = true;
       } else if (error is IncidentConsoleException &&
@@ -816,10 +830,11 @@ final class IncidentFeedController extends ChangeNotifier {
       _due = false;
       _busy = false;
       _failures = 0;
-      for (final job in _details) {
+      for (final job in [..._details, ..._heldDetails]) {
         job.finished.complete();
       }
       _details.clear();
+      _heldDetails.clear();
       _refresh.clear();
       _panels.clear();
       _collapsedStale.clear();
@@ -850,10 +865,11 @@ final class IncidentFeedController extends ChangeNotifier {
     _busyRetry?.cancel();
     _delay?.cancel();
     _wake?.cancel();
-    for (final job in _details) {
+    for (final job in [..._details, ..._heldDetails]) {
       job.finished.complete();
     }
     _details.clear();
+    _heldDetails.clear();
     _access.removeListener(_accessChanged);
     if (_ownsAccess) _access.dispose();
     if (_ownsSourceIds) sourceIds.dispose();

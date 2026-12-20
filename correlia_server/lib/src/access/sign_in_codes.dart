@@ -950,16 +950,17 @@ final class SignInService {
       {'address': address},
     );
     final personId = people.isEmpty ? null : people.single[0]! as int;
-    var live = 0;
     if (personId != null) {
-      live = (await tx.query(
+      // Locks the person's open sessions; which of them still count is
+      // judged at the entry's clock sample, below.
+      await tx.query(
         '''
         SELECT id FROM person_session
         WHERE "personId" = @id AND "endedAt" IS NULL
         ORDER BY id FOR UPDATE
         ''',
         {'id': personId},
-      )).length;
+      );
     }
     final row = await _lockedKeyRead(tx, started);
     final (:spent, :now) = await _guessBudget(tx, started);
@@ -1008,6 +1009,18 @@ final class SignInService {
       {'id': personId, 'now': now},
     );
     final actor = 'person:$personId';
+    // A session past its deadline is not live, whether or not a lookup or
+    // the sweep has recorded that yet.
+    final live =
+        (await tx.query(
+              '''
+              SELECT count(*) FROM person_session s
+              WHERE s."personId" = @id AND s."endedAt" IS NULL
+                AND $sessionDeadlineSql > (@now::timestamptz AT TIME ZONE 'UTC')
+              ''',
+              {'id': personId, 'now': now},
+            )).single[0]!
+            as int;
     if (live >= sessionsPerPerson) {
       await tx.query(
         '''
@@ -1016,9 +1029,10 @@ final class SignInService {
           SET "endedAt" = (@now::timestamptz AT TIME ZONE 'UTC'),
             "endReason" = 'limit'
           WHERE id IN (
-            SELECT id FROM person_session
-            WHERE "personId" = @id AND "endedAt" IS NULL
-            ORDER BY "lastUsedAt", id
+            SELECT s.id FROM person_session s
+            WHERE s."personId" = @id AND s."endedAt" IS NULL
+              AND $sessionDeadlineSql > (@now::timestamptz AT TIME ZONE 'UTC')
+            ORDER BY s."lastUsedAt", s.id
             LIMIT @over)
           RETURNING id, "endedAt")
         INSERT INTO access_event ("occurredAt", kind, "actorRef",

@@ -366,9 +366,10 @@ typedef _Bounded =
 
 /// [inner] with the command's limits. The database checks run with the
 /// least of what [admissionLeft] and [workLeft] give; each later statement
-/// with what [workLeft] gives. The work rolls back once a limit passes
-/// before `COMMIT` is sent, and a commit that has not answered by the work's
-/// limit leaves the outcome unknown.
+/// with what [workLeft] gives. A timer holds the same limits while a reply
+/// is awaited: a limit that passes before `COMMIT` is sent answers a
+/// rollback, and `COMMIT` is never sent after it; a commit that has not
+/// answered by the work's limit leaves the outcome unknown.
 _Bounded _bounded(
   Transact inner,
   List<String> known, {
@@ -377,36 +378,57 @@ _Bounded _bounded(
   required Future<void> Function()? beforeCommit,
 }) => <T>(Future<T> Function(SqlTx tx, DatabaseClass found) body) async {
   final committing = Completer<void>();
+  final answer = Completer<TxResult<T>>();
+  var checking = true;
+  var expired = false;
+  Duration checksLeft() {
+    final admission = admissionLeft();
+    final work = workLeft();
+    return admission < work ? admission : work;
+  }
+
+  Timer? timer;
+  void arm() {
+    timer?.cancel();
+    final left = checking ? checksLeft() : workLeft();
+    timer = Timer(left.isNegative ? Duration.zero : left, () {
+      if (answer.isCompleted) return;
+      if (committing.isCompleted) {
+        answer.complete(
+          TxUnknown<T>(TimeoutException('the commit did not answer')),
+        );
+        return;
+      }
+      if ((checking ? checksLeft() : workLeft()) >
+          const Duration(milliseconds: 1)) {
+        arm();
+        return;
+      }
+      expired = true;
+      answer.complete(
+        TxRolledBack<T>(
+          _LimitPassed(admission: checking && admissionLeft() <= workLeft()),
+        ),
+      );
+    });
+  }
+
+  arm();
   final run = inner<T>((tx) async {
     final found = await classifyDatabase(
-      _LimitedTx(tx, () {
-        final admission = admissionLeft();
-        final work = workLeft();
-        return admission < work ? admission : work;
-      }, admission: admissionLeft() < workLeft()),
+      _LimitedTx(tx, checksLeft, admission: admissionLeft() < workLeft()),
       known,
     );
+    checking = false;
+    if (!expired) arm();
     final limited = _LimitedTx(tx, workLeft, admission: false);
     final value = await body(limited, found);
     await beforeCommit?.call();
     limited.check();
+    if (expired) throw const _LimitPassed(admission: false);
     committing.complete();
     return value;
   });
-  final answer = Completer<TxResult<T>>();
-  Timer? timer;
-  unawaited(
-    committing.future.then((_) {
-      final left = workLeft();
-      timer = Timer(left.isNegative ? Duration.zero : left, () {
-        if (!answer.isCompleted) {
-          answer.complete(
-            TxUnknown<T>(TimeoutException('the commit did not answer')),
-          );
-        }
-      });
-    }),
-  );
   unawaited(
     run.then((result) {
       if (!answer.isCompleted) answer.complete(result);
@@ -680,32 +702,72 @@ Future<int?> runAccessCommandLine(
       );
       return ExitCodes.failure;
     }
+    // A reply still awaited when the command answers is dropped with the
+    // connection: closing without force waits for it.
+    var force = false;
+    var open = 0;
+    final transact = pgTransact(connection);
     try {
       if (embedded case EmbeddedSocket(:final dataDir)) {
-        final [[directory, unix]] = await connection.execute(
-          "SELECT current_setting('data_directory'), "
-          'inet_server_addr() IS NULL',
+        final refusal = await checkEmbeddedIdentity(
+          () => connection.execute(
+            "SELECT current_setting('data_directory'), "
+            'inet_server_addr() IS NULL',
+          ),
+          dataDir,
+          admissionLimit - admission.elapsed,
         );
-        if (directory != dataDir || unix != true) {
-          err.writeln(
-            'Refused: the database behind the socket is not the cluster at '
-            '$dataDir. Nothing changed.',
-          );
+        if (refusal != null) {
+          force = true;
+          err.writeln(refusal);
           return ExitCodes.failure;
         }
       }
       final outcome = await runAccessCommand(
         command,
         AccessKeys.fromSecret(config.serviceSecret!, origin),
-        pgTransact(connection),
+        <T>(body) async {
+          open++;
+          try {
+            return await transact<T>(body);
+          } finally {
+            open--;
+          }
+        },
         migrations: knownMigrations(serverDir),
         admitted: () => admission.elapsed,
       );
       (outcome.exitCode == 0 ? out : err).writeln(outcome.message);
       return outcome.exitCode;
     } finally {
-      await connection.close();
+      await connection.close(force: force || open > 0);
     }
   }
   return null;
+}
+
+/// Checks, by the rows [identity] reads, that the database behind the
+/// embedded socket is the cluster at [dataDir], reached over the socket.
+/// Gives up once [left] has passed, without waiting for the reply.
+/// Returns null when it is, else the refusal to print.
+Future<String?> checkEmbeddedIdentity(
+  Future<List<List<Object?>>> Function() identity,
+  String dataDir,
+  Duration left,
+) async {
+  const tooLong =
+      'The database checks took longer than 5 seconds. Nothing changed.';
+  if (left <= Duration.zero) return tooLong;
+  final List<List<Object?>> rows;
+  try {
+    rows = await identity().timeout(left);
+  } on TimeoutException {
+    return tooLong;
+  }
+  return switch (rows) {
+    [[final directory, true]] when directory == dataDir => null,
+    _ =>
+      'Refused: the database behind the socket is not the cluster at '
+          '$dataDir. Nothing changed.',
+  };
 }

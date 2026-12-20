@@ -148,6 +148,54 @@ void main() {
         }
       });
 
+      test('SI14b a session past its deadline, not yet swept, does not '
+          'count toward the 20', () async {
+        final ana = await bench.person(_ana);
+        final sessions = <BenchSession>[];
+        for (var i = 0; i < 20; i++) {
+          sessions.add(await bench.signIn(ana, _ana));
+          await bench.advance(const Duration(minutes: 1));
+        }
+        // Every session was used just now, except the fifth, used least
+        // recently. The first one started more than seven days ago: past its
+        // limit, though nothing has recorded that yet.
+        await bench.session.db.unsafeExecute(
+          'UPDATE person_session SET "createdAt" = "createdAt" - '
+          'make_interval(days => 8) WHERE id = @id',
+          parameters: QueryParameters.named({'id': sessions[0].sessionId}),
+        );
+        for (final (i, s) in sessions.indexed) {
+          if (i == 4) continue;
+          await bench.setLastUse(s.sessionId, bench.now);
+        }
+        await bench.setLastUse(
+          sessions[4].sessionId,
+          bench.now.subtract(const Duration(hours: 1)),
+        );
+        await bench.advance(const Duration(minutes: 1));
+        expect(await bench.liveSessions(ana), 20, reason: 'not swept yet');
+        final newest = await bench.signIn(ana, _ana);
+
+        // 19 sessions were within their limits: the 20th live one needs no
+        // other to end.
+        final limited = await bench.session.db.unsafeQuery(
+          "SELECT id FROM person_session WHERE \"endReason\" = 'limit'",
+        );
+        expect(limited, isEmpty);
+        final lookup = bench.lookup();
+        expect(
+          await bench.call(lookup, sessions[0].secret),
+          isA<Refusal>().having(
+            (r) => r.answer,
+            'answer',
+            AccessAnswer.unauthorized,
+          ),
+        );
+        for (final s in [...sessions.skip(1), newest]) {
+          expect(await bench.call(lookup, s.secret), isA<Proceed>());
+        }
+      });
+
       test('SI15 a forged or altered secret', () async {
         final ana = await bench.person(_ana);
         final live = await bench.signIn(ana, _ana);

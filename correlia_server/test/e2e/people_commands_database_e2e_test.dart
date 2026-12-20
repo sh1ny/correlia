@@ -658,6 +658,71 @@ void main() {
       });
 
       group('AC21i a command that runs too long', () {
+        /// [inner], whose statement containing [fragment] gets no answer
+        /// until [reply] completes.
+        Transact stallingOn(
+          Transact inner,
+          String fragment,
+          Future<List<List<Object?>>> reply,
+        ) =>
+            <T>(Future<T> Function(SqlTx tx) body) =>
+                inner<T>((tx) => body(_StallingTx(tx, fragment, reply)));
+
+        test('a statement that never answers ends at the limit', () async {
+          await bench.person(_jonas, state: 'active', role: 'admin');
+          final reply = Completer<List<List<Object?>>>();
+          addTearDown(() {
+            if (!reply.isCompleted) reply.completeError(StateError('ended'));
+          });
+          final outcome =
+              await runAccessCommand(
+                _invite(_ana),
+                benchKeys,
+                stallingOn(
+                  bench.transact(),
+                  'FROM first_admin WHERE slot = 1',
+                  reply.future,
+                ),
+                limit: const Duration(milliseconds: 400),
+              ).timeout(
+                const Duration(seconds: 20),
+                onTimeout: () => fail('the command waited past its limit'),
+              );
+          reply.completeError(StateError('ended'));
+          expect(outcome.exitCode, 1);
+          expect(outcome.message, contains('limit'));
+          expect(outcome.message, contains('nothing changed'));
+          expect(await count('SELECT count(*) FROM person'), 1);
+        });
+
+        test('a database check that never answers ends at the admission '
+            'limit', () async {
+          await bench.person(_jonas, state: 'active', role: 'admin');
+          final reply = Completer<List<List<Object?>>>();
+          addTearDown(() {
+            if (!reply.isCompleted) reply.completeError(StateError('ended'));
+          });
+          final watch = Stopwatch()..start();
+          final outcome =
+              await runAccessCommand(
+                _invite(_ana),
+                benchKeys,
+                stallingOn(bench.transact(), 'to_regclass', reply.future),
+                admitted: () =>
+                    watch.elapsed +
+                    admissionLimit -
+                    const Duration(milliseconds: 400),
+              ).timeout(
+                const Duration(seconds: 20),
+                onTimeout: () => fail('the checks waited past their limit'),
+              );
+          reply.completeError(StateError('ended'));
+          expect(outcome.exitCode, 1);
+          expect(outcome.message, contains('database checks took longer'));
+          expect(outcome.message, contains('nothing changed'));
+          expect(await count('SELECT count(*) FROM person'), 1);
+        });
+
         test('a reset held past 60 seconds rolls back', () async {
           final admin = await bench.person(
             _jonas,
@@ -1371,4 +1436,19 @@ final class _Collect implements StreamConsumer<List<int>> {
 
   @override
   Future<void> close() async {}
+}
+
+/// A transaction whose statement containing [_fragment] waits for [_reply].
+final class _StallingTx implements SqlTx {
+  _StallingTx(this._tx, this._fragment, this._reply);
+
+  final SqlTx _tx;
+  final String _fragment;
+  final Future<List<List<Object?>>> _reply;
+
+  @override
+  Future<List<List<Object?>>> query(
+    String sql, [
+    Map<String, Object?> parameters = const {},
+  ]) => sql.contains(_fragment) ? _reply : _tx.query(sql, parameters);
 }

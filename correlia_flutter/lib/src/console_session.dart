@@ -203,6 +203,11 @@ final class ConsoleSession extends ChangeNotifier {
   int _identifyFlight = 0;
   bool _identifying = false;
 
+  /// Handles whose sign-out settled while the current `whoAmI` was out,
+  /// and whether one of those replies cleared the browser's cookie.
+  final _settledInFlight = <String>{};
+  bool _clearedInFlight = false;
+
   /// A send of this page answered `session_changed`: the next person this
   /// tab admits is told the earlier session may still be open.
   bool _earlierMayBeOpen = false;
@@ -251,21 +256,43 @@ final class ConsoleSession extends ChangeNotifier {
   /// is signed in.
   void start() {
     _changes = storage.changes.listen(_storageChanged);
-    final List<String> keys;
-    try {
-      keys = storage.keys();
-      _lastSessionValue = storage.read(sessionStorageKey);
-    } on Object {
+    if (!_loadPending()) {
       _block();
       return;
     }
-    for (final key in keys) {
-      if (!key.startsWith(_pendingPrefix)) continue;
-      final pending = _readPending(key.substring(_pendingPrefix.length));
-      if (pending != null) _owned[pending.handle] = pending;
-    }
     _startRound();
     unawaited(_identify(_generation));
+  }
+
+  /// Reads the session key and the pending sign-outs a page load sends.
+  /// False when storage cannot be read.
+  bool _loadPending() {
+    try {
+      final keys = storage.keys();
+      _lastSessionValue = storage.read(sessionStorageKey);
+      for (final key in keys) {
+        if (!key.startsWith(_pendingPrefix)) continue;
+        final pending = _readPending(key.substring(_pendingPrefix.length));
+        if (pending != null) _owned.putIfAbsent(pending.handle, () => pending);
+      }
+    } on Object {
+      return false;
+    }
+    return true;
+  }
+
+  /// Whether storage can be used now. A blocked tab reads it again: once it
+  /// can, it loads the page's pending sign-outs as a page load does; while
+  /// it cannot, the tab keeps saying storage is blocked (CS9o).
+  bool _storageUsable() {
+    if (!_blocked) return true;
+    if (!_loadPending()) {
+      _setAccess(const AccessSignedOut(notice: SessionNotice.storageBlocked));
+      return false;
+    }
+    _blocked = false;
+    _startRound();
+    return true;
   }
 
   /// Whether a request of [generation] may go out now. Reads the pending
@@ -354,6 +381,7 @@ final class ConsoleSession extends ChangeNotifier {
   /// the new handle and then asks `whoAmI`, because the browser keeps
   /// whichever cookie arrived last.
   void entered(SignedInPerson person) {
+    if (!_storageUsable()) return;
     try {
       storage.write(sessionStorageKey, person.sessionHandle);
       _lastSessionValue = person.sessionHandle;
@@ -368,9 +396,27 @@ final class ConsoleSession extends ChangeNotifier {
   /// After an entry whose reply was lost: asks who is signed in and loads
   /// that person. True when a live session now opens the console.
   Future<bool> confirmEntry() async {
+    if (!_storageUsable()) return false;
     _reset();
     await _identify(_generation, quiet: true);
-    return _access is AccessSignedIn;
+    final current = _access;
+    if (current is! AccessSignedIn) return false;
+    // The entry's own announcement was lost with its reply: the other tabs
+    // learn of the confirmed session here (CS7d).
+    _announce(current.person.sessionHandle);
+    return true;
+  }
+
+  /// Writes [value] to the session key, so other tabs get a storage event.
+  void _announce(String value) {
+    try {
+      if (storage.read(sessionStorageKey) != value) {
+        storage.write(sessionStorageKey, value);
+      }
+      _lastSessionValue = value;
+    } on Object {
+      // Other tabs learn of it from their next 401.
+    }
   }
 
   /// "Try again" on the denied state: asks `whoAmI` once.
@@ -444,11 +490,20 @@ final class ConsoleSession extends ChangeNotifier {
     _identifying = true;
     _identityRetry?.cancel();
     final flight = ++_identifyFlight;
+    _settledInFlight.clear();
+    _clearedInFlight = false;
     try {
       final person = await api.whoAmI();
       if (_disposed || flight != _identifyFlight) return;
       _identityFailures = 0;
       if (generation != _generation) return;
+      if (_clearedInFlight || _settledInFlight.contains(person.sessionHandle)) {
+        // The answer may predate a sign-out that settled while it was out,
+        // or a reply that cleared the cookie: it proves nothing now (CS9q).
+        _identifying = false;
+        await _identify(generation, quiet: quiet);
+        return;
+      }
       _admit(person, generation);
     } on Exception catch (error) {
       if (_disposed || flight != _identifyFlight || generation != _generation) {
@@ -857,6 +912,12 @@ final class ConsoleSession extends ChangeNotifier {
         // The next page load sends it again; every send is safe to repeat.
       }
     }
+    final cleared = outcome == SignOutOutcome.signedOut;
+    if (_identifying) {
+      _settledInFlight.add(handle);
+      if (cleared) _clearedInFlight = true;
+    }
+    if (cleared) _cookieCleared(handle);
     final changed = outcome == SignOutOutcome.sessionChanged;
     switch (_access) {
       case AccessSignedOut(:final stoppedFor) when stoppedFor == handle:
@@ -899,6 +960,22 @@ final class ConsoleSession extends ChangeNotifier {
         _earlierMayBeOpen = true;
       case _:
         break;
+    }
+  }
+
+  /// A `signedOut` reply for [handle] cleared the browser's cookie, whichever
+  /// session it held by then: a sign-in that landed between the request and
+  /// this reply lost its cookie too. The tab announces an empty session, so
+  /// the other tabs ask `whoAmI`, and asks it itself when it shows another
+  /// session (D21).
+  void _cookieCleared(String handle) {
+    _announce('');
+    if (_access case AccessSignedIn(
+      :final person,
+    ) when person.sessionHandle != handle) {
+      _reset();
+      _setAccess(const AccessChecking());
+      unawaited(_identify(_generation));
     }
   }
 

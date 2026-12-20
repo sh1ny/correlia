@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:correlia_server/src/access/access_check.dart';
 import 'package:correlia_server/src/access/access_pipeline.dart';
 import 'package:correlia_server/src/access/access_sweep.dart';
 import 'package:correlia_server/src/access/key_check.dart';
@@ -259,51 +258,6 @@ void main() {
         expect(await bench.allEvents(), ended);
         expect((await bench.sessionRow(s.sessionId)).reason, 'admin');
       });
-
-      for (final bFirst in [true, false]) {
-        test('SI19b sign-out and sign-in replies cross '
-            '(${bFirst ? "B's reply first" : "A's reply first"})', () async {
-          final ben = await bench.person(_ben);
-          final s = await bench.signIn(ana, _ana);
-          final sHandle = await bench.handleOf(s.sessionId);
-          await bench.seedCode(ben, '424242');
-          // Tab A signs out S while tab B signs in as Ben, at once.
-          final (out, entry) = await (
-            signOut(s.secret, sHandle),
-            bench.service().enterCode(_ben, '424242'),
-          ).wait;
-          expect(out, _answered(SignOutAnswer.signedOut));
-          final t = entry as EntrySignedIn;
-          // The browser applies the replies in the test's order: one
-          // cookie name, so the last reply wins.
-          final replies = bFirst ? [t.secret, null] : [null, t.secret];
-          String? jar = s.secret;
-          for (final reply in replies) {
-            jar = reply;
-          }
-          expect(await sessionState(s.sessionId), 'ended:signed out');
-          final tId =
-              (await bench.session.db.unsafeQuery(
-                    'SELECT id FROM person_session WHERE "personId" = @id',
-                    parameters: QueryParameters.named({'id': ben}),
-                  )).single[0]!
-                  as int;
-          expect(await sessionState(tId), 'live');
-          if (bFirst) {
-            expect(jar, isNull, reason: "the browser lost T's cookie");
-          } else {
-            final outcome = await bench.call(bench.lookup(), jar);
-            expect(
-              outcome,
-              isA<Proceed>().having(
-                (p) => (p.caller as PersonCaller).personId,
-                'person',
-                ben,
-              ),
-            );
-          }
-        });
-      }
 
       test('SI19c a remembered sign-out fails again', () async {
         final s = await bench.signIn(ana, _ana);

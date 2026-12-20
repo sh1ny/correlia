@@ -248,6 +248,7 @@ Future<void> _ma20g(OperatorProcess p, _Ma20g run) async {
   // The barrier: both write places held before any call checks out a
   // connection, so no held call has read the key or owns a lock.
   await holds.arm('1');
+  final loadLog = api.fullLog.length;
   final load = _PublicLoad(api)..start();
   await holds.held('1', 2);
   final armedAt = api.fullLog.length;
@@ -393,15 +394,24 @@ Future<void> _ma20g(OperatorProcess p, _Ma20g run) async {
   }
 
   expect(offered.map((o) => o.reply.status).toSet(), {503});
-  final readyUntil = reset == null ? load.now : load.now - reset!.elapsed;
+  // Ready until the process was seen not ready.
+  final readyUntil = reset == null
+      ? load.now
+      : load.now - reset!.elapsed + notReady!;
   final whileReady = offered.where((o) => o.at < readyUntil).toList();
   final fast = whileReady.where(
     (o) => o.took < const Duration(seconds: 1),
   );
-  // The extra calls, refused as busy, answered at once.
-  final busy = _queueCounter(log, 'busy').last;
+  // The extra calls refused as busy while ready answered at once: the busy
+  // counter's growth from the load's start to the loss of readiness.
+  int busyAt(int end) => switch (_queueCounter(log.substring(0, end), 'busy')) {
+    [] => 0,
+    final counts => counts.last,
+  };
+  final busy =
+      busyAt(reset == null ? log.length : notReadyLog) - busyAt(loadLog);
   expect(busy, greaterThan(0));
-  expect(fast.length, greaterThanOrEqualTo(_queueCounter(log, 'busy').first));
+  expect(fast.length, greaterThanOrEqualTo(busy));
   for (final o in whileReady) {
     expect(o.took, lessThan(const Duration(milliseconds: 6500)));
   }
@@ -566,14 +576,21 @@ void main() {
   test(
     'MA20h account reads with a busy main pool',
     () => withOperatorProcess((p) async {
+      // Run 1 holds reads that have their connections; run 2 holds
+      // account reads before they get one.
       final reads = _Holds('${p.environment['TEST_GATE_PATH']}-ma20h-read');
+      final heldAccounts = _Holds(
+        '${p.environment['TEST_GATE_PATH']}-ma20h-held-account',
+      );
       final accounts = _Holds(
         '${p.environment['TEST_GATE_PATH']}-ma20h-account',
       );
       final api = await p.startAccess(
         overrides: {
           'CORRELIA_TEST_PLACE_HOLD':
-              'incidentRead:2:${reads.gate};accountRead:2:${accounts.gate}',
+              'incidentRead:2:${reads.gate}:checkout;'
+              'accountRead:2:${heldAccounts.gate}:checkout;'
+              'accountRead:2:${accounts.gate}',
           'CORRELIA_TEST_PLACE_TRACE': '1',
         },
       );
@@ -591,17 +608,21 @@ void main() {
       ]);
 
       // Run 1: the held reads go on before their deadline.
+      final checkouts = RegExp('place (incidentRead|accountRead) checkout');
+      final checkedOut = _lines(api, checkouts);
       await reads.arm('1');
-      await accounts.arm('1');
-      final heldReads = [
+      await heldAccounts.arm('1');
+      final readCalls = [
         for (var i = 0; i < 2; i++)
           _timed(_call(api, viewer, 'incidentConsole', 'snapshot')),
       ];
-      final heldAccounts = [
+      final accountCalls = [
         for (var i = 0; i < 2; i++) _timed(_call(api, viewer, 'me', 'whoAmI')),
       ];
       await reads.held('1', 2);
-      await accounts.held('1', 2);
+      await heldAccounts.held('1', 2);
+      // All four hold their database connections.
+      expect(_lines(api, checkouts), checkedOut + 4);
       final refused = await burst();
       for (final a in refused) {
         expect(a.reply.status, 503, reason: a.reply.body);
@@ -615,15 +636,16 @@ void main() {
       await postAlert(api, 'ma20h');
       expect(ingest.elapsed, lessThan(const Duration(seconds: 2)));
       await reads.release('1');
-      await accounts.release('1');
-      for (final a in await Future.wait(heldReads)) {
+      await heldAccounts.release('1');
+      for (final a in await Future.wait(readCalls)) {
         expect(a.took, lessThan(const Duration(milliseconds: 3500)));
       }
-      for (final a in await Future.wait(heldAccounts)) {
+      for (final a in await Future.wait(accountCalls)) {
         expect(a.reply.status, 200);
         expect(a.took, lessThan(const Duration(milliseconds: 6500)));
       }
       await reads.disarm();
+      await heldAccounts.disarm();
 
       // Run 2: the held account reads pass their deadline first; their
       // slots stay taken until the acquisitions settle.

@@ -895,18 +895,16 @@ void main() {
     final (files, volumes) = await _kept(install);
     await install.checked(['down']);
 
-    // A setup killed before its rename leaves only its scratch file, and
-    // start stops at Compose's mount check naming the missing file (D33).
+    // A start before setup stops at Compose's mount check naming the
+    // missing file (D33). Setup killed before and after its rename, and
+    // which of two racing setups publishes, are proven on real setup
+    // processes in the helper's inbox_process_test.go.
     await inbox.delete();
-    final scratch = install.file('.private/.inbox-interrupted');
-    await scratch.writeAsString('evaluation:');
-    await install.execute('chmod', ['600', scratch.path]);
     await install.expectStoppedAtInboxMount(
       await install.compose(['up', '--wait']),
     );
-    await scratch.delete();
 
-    // Two setups at once write exactly one value, and both succeed.
+    // Two setups at once both succeed and leave one whole value.
     final racing = await Future.wait([install.setup(), install.setup()]);
     for (final result in racing) {
       expect(result.exitCode, 0, reason: '${result.stderr}');

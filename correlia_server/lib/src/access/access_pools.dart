@@ -128,6 +128,7 @@ final class AccessPools {
     ConnectionOpener open, {
     PlaceEvent? onEvent,
     Map<PlaceKind, Future<void>? Function()> holdsForTest = const {},
+    Map<PlaceKind, Future<void>? Function()> holdsCheckedOutForTest = const {},
   }) : _places = {
          for (final kind in PlaceKind.values)
            kind: PgPlaces(
@@ -139,6 +140,7 @@ final class AccessPools {
                  ? null
                  : (what, pid) => onEvent('${kind.name} $what', pid),
              holdForTest: holdsForTest[kind],
+             holdCheckedOutForTest: holdsCheckedOutForTest[kind],
            ),
        };
 
@@ -150,6 +152,7 @@ final class AccessPools {
     String? proxySocket,
     PlaceEvent? onEvent,
     Map<PlaceKind, Future<void>? Function()> holdsForTest = const {},
+    Map<PlaceKind, Future<void>? Function()> holdsCheckedOutForTest = const {},
   }) {
     Future<ConnectionOpener>? resolved;
     Future<ConnectionOpener> opener() => resolved ??= () async {
@@ -177,6 +180,7 @@ final class AccessPools {
       },
       onEvent: onEvent,
       holdsForTest: holdsForTest,
+      holdsCheckedOutForTest: holdsCheckedOutForTest,
     );
   }
 

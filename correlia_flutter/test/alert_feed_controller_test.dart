@@ -34,6 +34,34 @@ void main() {
     expect(controller.heldDelay, false);
   });
 
+  test('CS9h a busy retry is dropped once the stream reopens', () async {
+    final api = FakeConsoleApi();
+    final timers = FakeTimers();
+    final controller = AlertFeedController(
+      api: api,
+      clock: () => testNow,
+      timerFactory: timers.create,
+    );
+    addTearDown(api.close);
+    addTearDown(controller.dispose);
+    await controller.start();
+    api.streams.single.addError(
+      AccessUnavailable(reason: AccessUnavailableReason.busy),
+    );
+    await flush();
+    controller.resume();
+    await flush();
+    expect(api.streams, hasLength(2));
+    for (final timer in timers.timers.toList()) {
+      if (timer.isActive && timer.duration == const Duration(seconds: 10)) {
+        timer.fire();
+      }
+    }
+    await flush();
+    expect(api.streams, hasLength(2));
+    expect(api.streams.where((s) => s.hasListener), hasLength(1));
+  });
+
   test('ui26 a stalled Alerts read reports the last successful read', () async {
     final api = FakeConsoleApi();
     final timers = FakeTimers();

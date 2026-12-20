@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:correlia_server/src/access/access_sweep.dart';
+import 'package:correlia_server/src/access/key_watch.dart';
 import 'package:correlia_server/src/access/session_store.dart';
 import 'package:correlia_server/src/access/sign_in_codes.dart';
+import 'package:correlia_server/src/db/sql_tx.dart';
 import 'package:serverpod/serverpod.dart';
 import 'package:test/test.dart';
 
@@ -13,6 +15,7 @@ import '../support/sign_in_bench.dart';
 const _second = Duration(seconds: 1);
 const _month = Duration(days: 30);
 const _day = Duration(days: 1);
+const _ana = 'ana@example.test';
 
 void main() {
   withServerpod(
@@ -171,6 +174,70 @@ void main() {
         );
         expect(await rows('sign_in_code'), codesBefore.take(2));
       });
+
+      // A request replaces an expired code in place, keeping its row id.
+      // The sweep must judge the row it deletes, not the id it chose.
+      for (final first in ['request', 'sweep']) {
+        test('SI40c a sweep never deletes the code a request is replacing '
+            '($first holds the row first)', () async {
+          await bench.setClock(benchStart.add(const Duration(days: 60)));
+          final ana = await bench.person(_ana, state: 'active');
+          await codeExpiringAt(ana, bench.now.subtract(_day * 2));
+          final codes = ScriptedCodes();
+
+          // Holds the first transaction of [inner] after its body ran, until
+          // [gate] completes; later ones run straight through.
+          final gate = Completer<void>();
+          final bodyRan = Completer<void>();
+          Transact holding(Transact inner) =>
+              <T>(Future<T> Function(SqlTx tx) body) => inner<T>((tx) async {
+                final result = await body(tx);
+                if (!bodyRan.isCompleted) {
+                  bodyRan.complete();
+                  await gate.future;
+                }
+                return result;
+              });
+
+          final requestTransact = first == 'request'
+              ? holding(bench.transact())
+              : bench.transact();
+          final sweepTransact = first == 'sweep'
+              ? holding(bench.transact())
+              : bench.transact();
+          final service = bench.service(
+            codes: codes,
+            transact: requestTransact,
+          );
+          final sweep = AccessSweep(
+            transact: sweepTransact,
+            log: bench.lines.add,
+          );
+
+          late Future<RequestAnswer> request;
+          late Future<SweepOutcome> sweeping;
+          if (first == 'request') {
+            request = service.requestCode(_ana);
+            await bodyRan.future;
+            sweeping = sweep.run();
+            await bench.waitForLockWaiter('DELETE FROM sign_in_code');
+          } else {
+            sweeping = sweep.run();
+            await bodyRan.future;
+            request = service.requestCode(_ana);
+            await bench.waitForLockWaiter('INSERT INTO sign_in_code');
+          }
+          gate.complete();
+          expect(await request, isA<RequestAnswered>());
+          expect(await sweeping, isA<SweepFinished>());
+
+          expect(await count('sign_in_code'), 1);
+          expect(
+            await bench.service().enterCode(_ana, codes.drawn.single),
+            isA<EntrySignedIn>(),
+          );
+        });
+      }
 
       for (final fault in ['stopped', 'acknowledgement lost']) {
         test(

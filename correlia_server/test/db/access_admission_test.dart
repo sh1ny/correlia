@@ -873,11 +873,10 @@ void main() {
           await observer.execute(
             "ALTER SYSTEM SET log_line_prefix = '%m [%p] xid=%x '",
           );
+          // Not reset afterwards: the cluster is this test's own and goes
+          // with its root, and a teardown would run once `observer` names
+          // the shared cluster again.
           await observer.execute('SELECT pg_reload_conf()');
-          addTearDown(() async {
-            await observer.execute('ALTER SYSTEM RESET log_line_prefix');
-            await observer.execute('SELECT pg_reload_conf()');
-          });
           await until("current_setting('log_line_prefix') LIKE '%xid=%'");
           final logFrom = log.lengthSync();
 

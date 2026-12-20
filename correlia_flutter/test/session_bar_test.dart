@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'console_fakes.dart';
 import 'session_app_harness.dart';
 import 'session_fakes.dart';
+import 'sign_in_fakes.dart';
 
 const s = 's_one';
 const t = 's_two';
@@ -71,6 +72,27 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('sign-out')));
     await tab.settle(tester);
   }
+
+  testWidgets(
+    'CS9i a sign-out that fails while the person types keeps the form',
+    (
+      tester,
+    ) async {
+      final tab = await signedIn(tester, s);
+      await pressSignOut(tester, tab);
+      expect(showsSignIn(), isTrue);
+      await typeInto(tester, 'Email address', 'grace@example.org');
+      tab.session.signOuts.single.reply.completeError(
+        const ServerpodClientNetworkException('down'),
+      );
+      await tab.settle(tester);
+      expect(find.text(notConfirmed), findsOneWidget);
+      expect(
+        signInTextField(tester, 'Email address').controller!.text,
+        'grace@example.org',
+      );
+    },
+  );
 
   testWidgets('CS8 sign out', (tester) async {
     final tab = await signedIn(tester, s);

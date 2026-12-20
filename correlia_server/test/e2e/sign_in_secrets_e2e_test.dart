@@ -744,17 +744,20 @@ void main() {
       };
       // Each mail may hold its own code and nothing else.
       final ownCodes = <String, String>{};
+      // Each place carries its ordinal: two calls may share a label, and
+      // neither may hide the other.
       final places = <String, String>{
-        for (final (what, text) in outputs) 'output of $what': text,
+        for (final (n, (what, text)) in outputs.indexed)
+          'output of $what #$n': text,
         'stored tables': tables,
         'catcher commands': catcher,
-        for (final (what, reply) in replies) ...{
-          'reply to $what': [
+        for (final (n, (what, reply)) in replies.indexed) ...{
+          'reply to $what #$n': [
             for (final line in reply.head.split('\n'))
               if (!line.startsWith('set-cookie:')) line,
             reply.body,
           ].join('\n'),
-          'cookies of $what': reply.cookies.join('\n'),
+          'cookies of $what #$n': reply.cookies.join('\n'),
         },
         for (final (n, answer) in rawAnswers.indexed) 'raw answer $n': answer,
       };
@@ -762,6 +765,16 @@ void main() {
         places['mail $n'] = '${mail.data}\n${mail.text}';
         ownCodes['mail $n'] = _codeOf(mail);
       }
+      expect(
+        places.length,
+        outputs.length +
+            replies.length * 2 +
+            rawAnswers.length +
+            smtp.mails.length +
+            smtp.refused.length +
+            2,
+        reason: 'every reply and output is scanned',
+      );
       final found = <String>[];
       for (final MapEntry(key: place, value: text) in places.entries) {
         for (final MapEntry(key: name, value: secret) in sentinels.entries) {
@@ -770,9 +783,10 @@ void main() {
           // session secret may be in the entry's cookie, a code in its
           // own mail.
           final allowed =
-              (name == 'session secret' && place == 'cookies of entry') ||
+              (name == 'session secret' &&
+                  place.startsWith('cookies of entry #')) ||
               (name == 'claim session secret' &&
-                  place == 'cookies of claim entry') ||
+                  place.startsWith('cookies of claim entry #')) ||
               ownCodes[place] == secret;
           if (!allowed) found.add('$name in $place');
         }

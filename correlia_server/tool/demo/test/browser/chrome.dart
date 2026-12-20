@@ -327,6 +327,51 @@ final class ChromeTab {
     }
   }
 
+  /// How many more requests [holdRequests] pauses, and which.
+  int _holdCount = 0;
+  bool Function(String method, Uri url) _holdMatches = (_, _) => false;
+  final _held = <({String interception, String? network})>[];
+
+  /// The requests [holdRequests] paused, as the tab reported them, in the
+  /// order they were paused. A paused request the tab has not reported yet
+  /// is left out.
+  List<TabRequest> get held => [
+    for (final (interception: _, :network) in _held) ?_byId[network],
+  ];
+
+  /// How many requests [holdRequests] has paused.
+  int get heldCount => _held.length;
+
+  /// Pauses the next [count] requests of this tab that [matches] accepts,
+  /// before they leave the browser, until [releaseHeld]. Other tabs'
+  /// requests pass.
+  Future<void> holdRequests(
+    bool Function(String method, Uri url) matches, {
+    int count = 1,
+  }) async {
+    _holdMatches = matches;
+    _holdCount = count;
+    await send('Fetch.enable', {
+      'handleAuthRequests': _login != null,
+      'patterns': [
+        {'urlPattern': '*', 'requestStage': 'Request'},
+      ],
+    });
+  }
+
+  /// Sends the requests [holdRequests] paused on, in order.
+  Future<void> releaseHeld() async {
+    for (final (:interception, network: _) in _held) {
+      try {
+        await send('Fetch.continueRequest', {'requestId': interception});
+      } on StateError catch (error) {
+        // A request the page gave up while paused is gone.
+        final gone = ['Invalid InterceptionId', 'Not attached'];
+        if (!gone.any('$error'.contains)) rethrow;
+      }
+    }
+  }
+
   /// The user name and password [answerAuth] gives to HTTP authentication
   /// challenges; with none, a challenge is cancelled.
   (String, String)? _login;
@@ -435,9 +480,15 @@ final class ChromeTab {
         unawaited(_answerAuth(id));
       case (
         'Fetch.requestPaused',
-        {'requestId': final String id, 'request': {'url': final String url}},
+        {
+              'requestId': final String id,
+              'request': {'url': final String url, 'method': final String verb},
+            } &&
+            final CdpMessage paused,
       ):
-        unawaited(_paused(id, Uri.parse(url)));
+        unawaited(
+          _paused(id, Uri.parse(url), verb, paused['networkId'] as String?),
+        );
       case (
         'Runtime.exceptionThrown',
         {'exceptionDetails': {'text': final String text}},
@@ -455,8 +506,13 @@ final class ChromeTab {
     }
   }
 
-  Future<void> _paused(String id, Uri url) async {
+  Future<void> _paused(String id, Uri url, String verb, String? network) async {
     try {
+      if (_holdCount > 0 && _holdMatches(verb, url)) {
+        _holdCount--;
+        _held.add((interception: id, network: network));
+        return;
+      }
       await _answerPaused(id, url);
     } on StateError catch (error) {
       // A reload or navigation cancels the paused request with its page;

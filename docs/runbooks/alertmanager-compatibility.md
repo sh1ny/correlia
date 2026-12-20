@@ -98,16 +98,19 @@ test -n "$NATS_URL" || { echo 'NATS is not ready yet'; false; }
 SUB_PID=$!
 ```
 
-The server sends sign-in codes through a `signInMail` block in its run-mode config. Add one for this check to the test config; teardown restores the file. Do not commit it.
+The server sends sign-in codes through a `signInMail` block in its run-mode config. Add one for this check to the test config. The commands keep a copy of the file as it was, so teardown puts back exactly that file, with any edits you had before the check. Do not commit the block.
 
 ```bash
+! grep -q '^signInMail:' correlia_server/config/test.yaml || { echo 'test.yaml already has a signInMail block'; false; }
+cp correlia_server/config/test.yaml "$DEMO_DIR/test.yaml.before"
 cat >> correlia_server/config/test.yaml <<'EOF'
 signInMail:
   host: 127.0.0.1
   port: 19025
-  sender: correlia@localhost
+  sender: correlia@demo.invalid
   security: none
 EOF
+cp correlia_server/config/test.yaml "$DEMO_DIR/test.yaml.with-mail"
 ```
 
 Wait for `ready` in `"$DEMO_DIR/sub.log"` before sending alerts: the subscriber is live-only. Create a source token and a separate encryption key for this private database. The token file is mounted read-only into Alertmanager. Keep both files and the secret import out of Git and logs.
@@ -201,7 +204,7 @@ Sign in before you read the console: every console read needs a signed-in person
   mise exec -- dart bin/main.dart access first-admin-token --mode test)
 ```
 
-Open <http://localhost:18082/> in a local browser. The console shows the first-admin page: enter the token and an address of your choice, then read the code from the mail catcher at <http://127.0.0.1:19026/> and enter it. Open the catcher only at that `127.0.0.1` address, so the console's `localhost` cookie never reaches it. The console then shows the incident list, signed in as the first admin. If a sign-in reply is lost or the console reports a changed session, see [Sign-in and sessions](../console-feed.md#sign-in-and-sessions).
+Open <http://localhost:18082/first-admin> in a local browser. The console shows the first-admin page: enter the token and an address of your choice, then read the code from the mail catcher at <http://127.0.0.1:19026/> and enter it. Open the catcher only at that `127.0.0.1` address, so the console's `localhost` cookie never reaches it. The console then shows the incident list, signed in as the first admin. If a sign-in reply is lost or the console reports a changed session, see [Sign-in and sessions](../console-feed.md#sign-in-and-sessions).
 
 Confirm the `compatibility demo` summary appears in the firing alert list, and `"$DEMO_DIR/sub.log"` contains its `correlia.v1.ev...` canonical CloudEvent. A 202 from ingress alone is not proof of processing. The release-specific instance label prevents the preceding release's resolved fence from making a quick second run's firing evidence stale. Resolve the same alert and confirm a resolved event reaches the subscriber and the firing alert disappears from the console:
 
@@ -241,7 +244,12 @@ Stop the server in its terminal with Ctrl-C and wait for it and its embedded Pos
 
 ```bash
 docker rm -f "$AM_CONTAINER" "$MAIL_CONTAINER" 2>/dev/null || true
-git restore correlia_server/config/test.yaml
+# Put back test.yaml as it was before the check, unless it changed after the block was added.
+if cmp -s correlia_server/config/test.yaml "$DEMO_DIR/test.yaml.with-mail"; then
+  cp "$DEMO_DIR/test.yaml.before" correlia_server/config/test.yaml
+else
+  echo 'test.yaml changed during the check: remove its signInMail block by hand'
+fi
 # Remove only images pulled by this check and not needed by other users:
 # docker image rm prom/alertmanager:v0.35.0 prom/alertmanager:v0.27.0 axllent/mailpit:v1.35.1
 kill "$SUB_PID" 2>/dev/null || true

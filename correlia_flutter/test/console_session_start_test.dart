@@ -146,6 +146,35 @@ void main() {
     expect(tab.session.signOuts, isEmpty);
   });
 
+  testWidgets(
+    'CS2d Use another address on the first-admin page opens sign-in',
+    (
+      tester,
+    ) async {
+      final tab = AppTab(origin, clock);
+      await tab.open(tester, path: '/first-admin');
+      await tab.failWho(tester, ServerpodClientForbidden());
+      expect(find.text('Your account cannot use the console'), findsOneWidget);
+      await tester.tap(find.text('Use another address'));
+      await tab.settle(tester);
+      expect(find.text('Create the first admin'), findsNothing);
+      expect(showsSignIn(), isTrue);
+      expect(tab.address, '/sign-in');
+    },
+  );
+
+  testWidgets('CS1 an unknown address is not kept for after sign-in', (
+    tester,
+  ) async {
+    final tab = AppTab(origin, clock);
+    await tab.open(tester, path: '/no-such-page');
+    await tab.failWho(tester, ServerpodClientUnauthorized());
+    expect(showsSignIn(), isTrue);
+    expect(tab.address, '/sign-in');
+    await signInThroughPage(tester, tab);
+    expect(tab.address, '/incidents');
+  });
+
   testWidgets('CS2d a 401 then a forbidden whoAmI restores nothing', (
     tester,
   ) async {

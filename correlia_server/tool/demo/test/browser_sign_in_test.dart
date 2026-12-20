@@ -575,7 +575,7 @@ void main() {
       await holdsNoSecret(
         tab,
         [token, wrongToken, code, second],
-        submission: (r) => r.endpoint == 'firstAdmin',
+        allowed: firstAdminSubmissions(tokens: [token], codes: [second]),
       );
       for (final request in tab.requests) {
         if (request.endpoint != 'firstAdmin') continue;

@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:args/command_runner.dart';
+import 'package:yaml/yaml.dart';
 
 /// A fresh cryptographically secure password (32 URL-safe characters).
 String generateSecurePassword([Random? random]) {
@@ -111,16 +112,35 @@ class SetupCommand extends Command<int> {
 
   /// Checks an existing file for every section and key.
   int _check() {
-    final sections = _keysBySection(passwordsFile.readAsLinesSync());
+    final Object? document;
+    try {
+      document = loadYaml(passwordsFile.readAsStringSync());
+    } on YamlException catch (error) {
+      // The exception's message quotes the source, so only its line is named.
+      final line = error.span == null
+          ? ''
+          : ' at line ${error.span!.start.line + 1}';
+      err.writeln(
+        'FAIL ${passwordsFile.path}: not valid YAML$line '
+        '(the file is left unchanged; fix it by hand)',
+      );
+      return 1;
+    }
     final failures = [
       for (final section in requiredSections)
-        ...switch (sections[section]) {
-          null => ['missing the `$section` section'],
-          final keys => [
-            for (final key in requiredKeys)
-              if (!keys.contains(key))
-                'missing the `$key` key in the `$section` section',
+        ...switch (document) {
+          YamlMap() when !document.containsKey(section) => [
+            'missing the `$section` section',
           ],
+          YamlMap(:final nodes) => switch (nodes[section]) {
+            YamlMap(:final keys) => [
+              for (final key in requiredKeys)
+                if (!keys.contains(key))
+                  'missing the `$key` key in the `$section` section',
+            ],
+            _ => ['the `$section` section is not a mapping of keys'],
+          },
+          _ => ['missing the `$section` section'],
         },
     ];
     if (failures.isNotEmpty) {
@@ -171,19 +191,3 @@ test:
 
 /// The name prefix of setup's temporary files, next to the passwords file.
 const _tempPrefix = '.passwords.yaml.';
-
-/// The keys under each top-level section of a passwords file.
-Map<String, Set<String>> _keysBySection(List<String> lines) {
-  final sections = <String, Set<String>>{};
-  Set<String>? current;
-  for (final line in lines) {
-    if (RegExp(r'^([A-Za-z_][\w-]*):\s*$').firstMatch(line) case final m?) {
-      current = sections.putIfAbsent(m[1]!, () => {});
-    } else if (RegExp(r'^\s+([A-Za-z_]\w*):').firstMatch(line) case final m?) {
-      current?.add(m[1]!);
-    } else if (line.isNotEmpty && !line.startsWith(RegExp(r'\s|#'))) {
-      current = null;
-    }
-  }
-  return sections;
-}

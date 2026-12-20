@@ -22,6 +22,8 @@ from pathlib import Path
 
 API = 'http://127.0.0.1:18080'
 WEB = 'http://127.0.0.1:18082'
+# The console origin server.sh allows; cookie calls name it, as a browser does.
+ORIGIN = 'http://localhost:18082'
 SOURCE = '11111111-1111-4111-8111-11111111111'
 
 
@@ -31,6 +33,8 @@ def post(url, data, authorization=None, context=None, cookie=None, cookies=None)
         headers['Authorization'] = authorization
     if cookie:
         headers['Cookie'] = cookie
+        headers['Origin'] = ORIGIN
+        headers['x-serverpod-auth-mode'] = 'cookie'
     return request_json(url, headers, json.dumps(data).encode(), context, cookies)
 
 

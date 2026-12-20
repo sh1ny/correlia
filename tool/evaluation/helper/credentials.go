@@ -160,6 +160,10 @@ func inboxLine() []byte {
 	return []byte(inboxUser + ":" + secret() + "\n")
 }
 
+// inboxStep runs at each step of addInbox that a test may interrupt:
+// "staged" before the rename and "published" after it. Only tests set it.
+var inboxStep = func(string) {}
+
 // addInbox writes a missing inbox password through a temporary file and a
 // rename that never replaces an existing file. The caller holds setup's lock.
 func addInbox(root string) error {
@@ -183,9 +187,11 @@ func addInbox(root string) error {
 	if writeErr != nil || syncErr != nil || closeErr != nil || os.Chmod(staged, 0600) != nil {
 		return errors.New("could not stage " + inboxName)
 	}
+	inboxStep("staged")
 	if err := unix.Renameat2(unix.AT_FDCWD, staged, unix.AT_FDCWD, filepath.Join(dir, inboxName), unix.RENAME_NOREPLACE); err != nil {
 		return errors.New("could not install " + inboxName + " without replacing an existing file")
 	}
+	inboxStep("published")
 	return nil
 }
 

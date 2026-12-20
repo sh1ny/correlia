@@ -167,10 +167,14 @@ final class AccessSweep {
       '''
       WITH $clockSampleSql,
       gone AS (
-        DELETE FROM person_session WHERE id IN (
+        DELETE FROM person_session d USING t
+        WHERE d.id IN (
           SELECT s.id FROM person_session s, t
           WHERE s."endedAt" < t.now - make_interval(days => @days)
           ORDER BY s."endedAt" LIMIT @n)
+          -- Rechecked on the row it deletes: a row another transaction
+          -- changed while this one waited for it is judged as it is now.
+          AND d."endedAt" < t.now - make_interval(days => @days)
         RETURNING 1)
       SELECT count(*) FROM gone
       ''',
@@ -180,10 +184,14 @@ final class AccessSweep {
       '''
       WITH $clockSampleSql,
       gone AS (
-        DELETE FROM sign_in_code WHERE id IN (
+        DELETE FROM sign_in_code d USING t
+        WHERE d.id IN (
           SELECT c.id FROM sign_in_code c, t
           WHERE c."expiresAt" < t.now - make_interval(days => @days)
           ORDER BY c."expiresAt" LIMIT @n)
+          -- Rechecked on the row it deletes: a request that replaced the
+          -- code while this one waited keeps the row id, not the expiry.
+          AND d."expiresAt" < t.now - make_interval(days => @days)
         RETURNING 1)
       SELECT count(*) FROM gone
       ''',

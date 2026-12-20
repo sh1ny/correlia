@@ -19,6 +19,13 @@ bool _isListRead(ProxiedRequest request) =>
     (request.endpoint == 'alertConsole' ||
         request.endpoint == 'incidentConsole');
 
+bool _isListCall(String method, Uri url) =>
+    method == 'POST' &&
+    switch (url.pathSegments.firstOrNull) {
+      'alertConsole' || 'incidentConsole' => true,
+      _ => false,
+    };
+
 bool _isSignOut(ProxiedRequest request) =>
     !request.isPreflight &&
     (request.path.endsWith('/signIn/signOut') ||
@@ -332,21 +339,23 @@ void main() {
           await b.setSwitch('dropStorageEvents', true);
           final cookie = await site.cookie(chrome);
 
-          // B's next list read waits in the proxy until B has found the
-          // key; tab A's reads pass.
+          // B's next list reads wait in tab B itself, before they leave the
+          // browser, until B has found the key; tab A's reads pass.
           final bReads = b.requests.length;
-          final heldRead = site.proxy.arm(_isListRead, ProxyAction.hold);
+          await b.holdRequests(_isListCall, count: run == 'pull' ? 1 : 2);
           if (run == 'pull') {
             await until(
-              () => heldRead.taken.isNotEmpty,
+              () => b.heldCount == 1,
               limit: const Duration(seconds: 90),
             );
           } else {
             if (run == 'hidden') await b.setHidden(true);
-            heldRead.count = 2;
             await site.alert('cs9m-late');
-            await until(() => heldRead.taken.length == 2);
+            await until(() => b.heldCount == 2);
           }
+          await until(() => b.held.length == b.heldCount);
+          final heldReads = b.held;
+          expect(heldReads.every((r) => r.status == null), isTrue);
           final heldSignOut = site.proxy.arm(_isSignOut, ProxyAction.hold);
           await a.press('Sign out');
           await until(() => heldSignOut.taken.isNotEmpty);
@@ -359,17 +368,14 @@ void main() {
           await b.waitFor(notConfirmedNotice);
           final found = b.requests.length;
           await until(() => b.openSockets.isEmpty);
-          for (final request in heldRead.taken) {
-            request.release?.call();
-          }
+          // The held reads leave only now, under the still-live session,
+          // and their answers reach tab B after it reset.
+          await b.releaseHeld();
           await until(
-            () => heldRead.taken.every((r) => r.answered),
-            describe: () async => [
-              for (final r in heldRead.taken)
-                '$r forwarded ${r.forwarded} answered ${r.answered} '
-                    'ended ${r.ended.isCompleted}',
-            ].join('; '),
+            () => heldReads.every((r) => r.status != null || r.failure != null),
+            describe: () async => heldReads.join('; '),
           );
+          expect([for (final r in heldReads) r.status], everyElement(200));
           final reads = await b.storageReads();
           await until(() async => await b.storageReads() >= reads + 2);
 
@@ -494,39 +500,58 @@ void main() {
       }
       final fifth = await site.open(chrome, '/alerts');
       await consoleAs(fifth, viewer.email);
+      // Both lists open their stream on the same method; each refusal is
+      // its own stream connection, ended as busy.
       await until(
-        () =>
-            [
-              for (final socket in fifth.sockets) ...socket.messages('msse'),
-              for (final socket in fifth.sockets)
-                for (final answer in socket.openAnswers)
-                  if (answer != 'success') {'res': answer},
-            ].length >=
-            2,
-        describe: () async => 'two refused streams in the fifth tab',
+        () => _busyStreams(fifth).length >= 2,
+        describe: () async =>
+            'two busy streams in the fifth tab, not '
+            '${[for (final s in fifth.sockets) ...s.messages('msse')]}',
       );
 
+      // The data changes in both lists; each shows it through its safety
+      // reads, with no stream, within 20 seconds.
+      final changed = DateTime.now();
+      final incidentReads = fifth.requests.length;
       await site.alert('cs9h-change');
+      final incident = await operatorIncident(site.pg, rule: 'cs9h-incident');
+      await site.pg.execute(
+        Sql.named(
+          'UPDATE incidents SET crossed_seconds=opened_seconds,'
+          'crossed_nanos=0,crossed_version=1 WHERE id=@id',
+        ),
+        parameters: {'id': incident},
+      );
       await until(
         () => fifth.shows('cs9h-change'),
         limit: const Duration(seconds: 20),
       );
-      expect(
-        [
-          for (final socket in fifth.openSockets) ...socket.openAnswers,
-        ].where((a) => a == 'success'),
-        isEmpty,
+      await until(
+        () => fifth.requests
+            .skip(incidentReads)
+            .any((r) => r.endpoint == 'incidentConsole' && r.status == 200),
+        limit: const Duration(seconds: 20),
+        describe: () async => 'an incident safety read after the change',
       );
+      // Both lists read the change with no stream open.
+      expect(_liveStreams(fifth), isEmpty);
+      await fifth.press('Incidents', prefix: true);
+      await until(
+        () => fifth.shows('cs9h-incident'),
+        limit: const Duration(seconds: 20),
+      );
+      expect(
+        DateTime.now().difference(changed),
+        lessThanOrEqualTo(const Duration(seconds: 20)),
+      );
+      await fifth.press('Alerts', prefix: true);
 
       await tabs.first.destroy();
       await until(
-        () =>
-            [
-              for (final socket in fifth.openSockets) ...socket.openAnswers,
-            ].where((a) => a == 'success').length ==
-            2,
+        () => _liveStreams(fifth).length == 2,
         limit: const Duration(seconds: 90),
       );
+      final opens = _streamOpens(fifth);
       await site.alert('cs9h-after');
       await fifth.waitFor('cs9h-after');
       final names = await fifth.texts();
@@ -534,13 +559,18 @@ void main() {
       for (final alert in ['cs9h-change', 'cs9h-after']) {
         expect(names.where((n) => n.contains(': $alert; ')), hasLength(1));
       }
+      await fifth.press('Incidents', prefix: true);
+      await fifth.waitFor('cs9h-incident');
+      final rows = await fifth.texts();
       expect(
-        [
-          for (final socket in fifth.sockets)
-            ...socket.messages('omsc', sent: true),
-        ].map((m) => (m['data']! as Map)['m']).where((m) => m == 'wakeUps'),
-        hasLength(lessThanOrEqualTo(4)),
+        rows.where((n) => n.contains('cs9h-incident')).toSet(),
+        hasLength(1),
+        reason: 'one incident row, not a repeat',
       );
+      // One stream per list and no duplicate subscription: nothing opened
+      // again after the two that the freed place took.
+      expect(_liveStreams(fifth), hasLength(2));
+      expect(_streamOpens(fifth), opens);
     }),
   );
 
@@ -617,6 +647,8 @@ void main() {
           ProxiedRequest of(String email) =>
               held.taken.singleWhere((r) => r.body.contains(email));
           final order = vFirst ? [v.email, w.email] : [w.email, v.email];
+          final aBefore = a.requests.length;
+          final bBefore = b.requests.length;
           for (final email in order) {
             final request = of(email);
             request.release!();
@@ -637,8 +669,78 @@ void main() {
           );
           expect(rows.map((r) => r[0]), containsAll([v.personId, w.personId]));
           expect(cookie, isNotNull);
-          final whoAmI = a.requests.where((r) => r.endpoint == 'me').toList();
-          expect(whoAmI, isNotEmpty);
+          expect(await _cookieOwner(site, cookie!), last.email);
+          for (final (tab, before) in [(a, aBefore), (b, bBefore)]) {
+            expect(
+              tab.requests
+                  .skip(before)
+                  .where((r) => r.endpoint == 'me' && r.status == 200),
+              isNotEmpty,
+              reason: 'each tab reads its identity after the replies',
+            );
+          }
+        }),
+      );
+    }
+  });
+
+  group('SI19b sign-out and sign-in replies cross', () {
+    for (final signInFirst in [true, false]) {
+      test(
+        signInFirst ? "B's sign-in reply first" : "A's sign-out reply first",
+        () => withOperatorProcess((p) async {
+          final site = await Site.start(p);
+          final chrome = await openChrome(site);
+          final s = await seedPerson(site.pg, 'viewer');
+          final t = await seedAccount(site.pg, 'viewer');
+          await site.alert('si19b-listed');
+          // Tab B reaches T's code step while the browser has no session; a
+          // signed-in browser would leave /sign-in for the console.
+          final b = await site.open(chrome, '/sign-in');
+          await site.askCode(b, t.email);
+          final code = await site.codeFor(t.email);
+          final a = await openAs(site, chrome, s, path: '/incidents');
+          final held = site.proxy.arm(
+            (r) => _isSignOut(r) || _isEnterCode(r),
+            ProxyAction.hold,
+            count: 2,
+          );
+          await a.press('Sign out');
+          await b.type('Code', code);
+          await b.press('Sign in');
+          await until(() => held.taken.length == 2);
+
+          final signOut = held.taken.singleWhere(_isSignOut);
+          final entry = held.taken.singleWhere(_isEnterCode);
+          final sent = {a: a.requests.length, b: b.requests.length};
+          for (final request
+              in signInFirst ? [entry, signOut] : [signOut, entry]) {
+            request.release!();
+            await until(() => request.answered);
+          }
+
+          expect(await site.sessionState(s.sessionId), startsWith('ended'));
+          expect(await site.liveSessions(t.personId), 1);
+          if (signInFirst) {
+            // The clearing reply came last: the browser loses T's cookie.
+            await b.waitFor(signInStep);
+            expect(await site.cookie(chrome), isNull);
+            expect(await b.shows('${t.email} · '), isFalse);
+          } else {
+            await consoleAs(b, t.email);
+            final cookie = await site.cookie(chrome);
+            expect(cookie, isNotNull);
+            expect(await _cookieOwner(site, cookie!), t.email);
+          }
+          // After the replies no call succeeds under S's session.
+          for (final tab in [a, b]) {
+            expect(
+              tab.requests
+                  .skip(sent[tab]!)
+                  .where((r) => r.status == 200 && underSession(r, s)),
+              isEmpty,
+            );
+          }
         }),
       );
     }
@@ -845,7 +947,7 @@ void main() {
       await holdsNoSecret(
         tab,
         [token, code],
-        submission: (r) => r.endpoint == 'firstAdmin',
+        allowed: firstAdminSubmissions(tokens: [token], codes: [code]),
       );
       await tab.press('Sign in');
       await tab.waitFor(signInStep);
@@ -880,10 +982,12 @@ void main() {
       expect((await focusedInput(tab))['autocomplete'], 'email');
       await tab.press('Send me a code');
       final code = await site.codeFor(address);
+      // A wrong code that is not the mailed one, scanned like the others.
+      final wrong = _otherCode(code);
       await tab.waitFor('Code', exact: true);
       await _checkTabOrder(tab);
       await _fitsWidth(tab);
-      await tab.type('Code', '000000');
+      await tab.type('Code', wrong);
       final focused = await focusedInput(tab);
       expect(
         focused['autocomplete'],
@@ -903,11 +1007,14 @@ void main() {
       final field = (await tab.nodes()).singleWhere((n) => n.name == 'Code');
       expect(field.description, contains('This code is wrong'));
 
-      bool submitted(TabRequest r) =>
-          r.endpoint == 'firstAdmin' || r.endpoint == 'signIn';
+      // Each value is allowed only as its own argument of the call that
+      // submitted it; the mailed codes and the token anywhere else fail.
+      final submitted = <AllowedSecret>[
+        ...firstAdminSubmissions(tokens: [token], codes: [wrong]),
+      ];
       await tab.back();
       await tab.waitFor(signInStep);
-      await holdsNoSecret(tab, [token, code], submission: submitted);
+      await holdsNoSecret(tab, [token, code, wrong], allowed: submitted);
       // The server takes one claim request a minute; the earlier claim is
       // made a minute old instead of waiting for it.
       await site.pg.execute(
@@ -925,7 +1032,12 @@ void main() {
       await tab.type('Code', second);
       await tab.key('Enter');
       await consoleAs(tab, address);
-      await holdsNoSecret(tab, [token, code, second], submission: submitted);
+      submitted.addAll(firstAdminSubmissions(tokens: [], codes: [second]));
+      await holdsNoSecret(
+        tab,
+        [token, code, wrong, second],
+        allowed: submitted,
+      );
 
       await tab.press('Sign out');
       await tab.waitFor(signInStep);
@@ -937,17 +1049,19 @@ void main() {
       expect((await focusedInput(tab))['autocomplete'], 'email');
       await tab.press('Send me a code');
       final third = await site.codeFor(address);
+      final wrongAgain = _otherCode(third);
       await tab.waitFor('Code', exact: true);
       await _checkTabOrder(tab);
-      await tab.type('Code', '000000');
+      await tab.type('Code', wrongAgain);
       await tab.key('Enter');
       await tab.waitFor('This code is wrong');
       expect(await tab.valueOf('Code'), isEmpty);
       await tab.back();
+      submitted.addAll(signInSubmissions([wrongAgain]));
       await holdsNoSecret(
         tab,
-        [token, code, second, third],
-        submission: submitted,
+        [token, code, wrong, second, third, wrongAgain],
+        allowed: submitted,
       );
       // The server takes one code request a minute from a person; the
       // earlier request is made a minute old instead of waiting for it.
@@ -962,18 +1076,56 @@ void main() {
       // after the sign-in returns to the sign-in page before it.
       await tab.open(site.page('/'));
       await tab.waitFor(signInStep);
-      await site.signIn(tab, address);
+      await site.askCode(tab, address);
+      final fourth = await site.codeFor(address);
+      await site.enterCode(tab, fourth);
       await consoleAs(tab, address);
       await tab.back();
       await consoleAs(tab, address);
+      submitted.addAll(signInSubmissions([fourth]));
       await holdsNoSecret(
         tab,
-        [token, code, second, third],
-        submission: submitted,
+        [token, code, wrong, second, third, wrongAgain, fourth],
+        allowed: submitted,
       );
     }),
   );
 }
+
+/// The stream connections of [tab] that ended with
+/// `AccessUnavailable(busy)`.
+Set<Object?> _busyStreams(ChromeTab tab) => {
+  for (final socket in tab.sockets)
+    for (final message in socket.messages('msse'))
+      if (message['data'] case {
+        'cid': final Object? id,
+        'ex': final Object? ex,
+      } when '$ex'.contains('AccessUnavailable') && '$ex'.contains('busy'))
+        '${socket.id}:$id',
+};
+
+/// The streams on [tab]'s open connections that the server opened and has
+/// not ended. A busy refusal opens and then ends its stream at once, so an
+/// open answer alone is no working stream.
+Set<String> _liveStreams(ChromeTab tab) => {
+  for (final socket in tab.openSockets)
+    for (final answer in socket.messages('omsr', sent: false))
+      if (answer['data'] case {'cid': final Object cid, 'res': 'success'})
+        if (!_streamEnded(socket, cid)) '${socket.id}:$cid',
+};
+
+/// How many stream opens [tab] has sent.
+int _streamOpens(ChromeTab tab) => [
+  for (final socket in tab.sockets) ...socket.messages('omsc', sent: true),
+].length;
+
+bool _streamEnded(TabSocket socket, Object cid) => [
+  ...socket.messages('msse'),
+  ...socket.messages('cmsc'),
+].any((m) => (m['data'] as Map?)?['cid'] == cid);
+
+/// A six-digit code that is not [code].
+String _otherCode(String code) => code == '418093' ? '418094' : '418093';
 
 /// The email of the person whose live session [cookie] carries.
 Future<String> _cookieOwner(Site site, String cookie) async {

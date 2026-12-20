@@ -27,22 +27,38 @@ The console asks you to sign in with a code sent by mail. The bundle runs its ow
    ```
 2. Open the printed address, enter the token and your mail address, and ask for a code.
 3. Read the code in the inbox at `http://localhost:18025`. Sign in to the inbox as `evaluation` with the password after `evaluation:` in `.private/inbox.password`. Use `localhost` for the inbox and `127.0.0.1` for the console: the browser then never sends the console's session cookie to the inbox.
-4. Enter the code. You are now the first admin. Invite other people from the console's people page; they sign in the same way with their own address.
+4. Enter the code. You are now the first admin. The console has no people page yet. Invite other people with the `access invite` command, giving a role of `viewer`, `operator` or `admin`; they sign in the same way with their own address:
+   ```sh
+   docker compose exec -T correlia /opt/correlia/bin/main access invite <address> <role> --mode development
+   ```
+
+A signed-in admin can read the people list and end a person's sessions through the API: `people.list` and `people.endSessions` are JSON `POST` requests to `http://127.0.0.1:18080/people/list` and `http://127.0.0.1:18080/people/endSessions`. A request must carry the session cookie, `Origin: http://127.0.0.1:18082` and `x-serverpod-auth-mode: cookie`. Keep the cookie in a private file and pass the headers with `curl --header @<file>`, never on the command line.
 
 Setup writes the inbox password with the other private files and never prints it. If the file is missing, Compose stops the start before any container runs, with `bind source path does not exist` and the path of `.private/inbox.password`. If the file is unreadable, the start stops in its preflight, which names the file. In either case, remove the file if it exists and run `./setup`: it adds a new inbox password and changes no other file or volume.
 
-The evaluation host is for one person. Any program on this computer that receives a session cookie can use it until the session ends, and any program that can read `.private/` can read the mail and the service secret:
+The evaluation host is for one person. Loopback does not separate the users of this computer. This is what a local program can do with each thing it may hold:
 
 | A local program holding | Can |
 |---|---|
-| nothing | reach the console and the inbox's sign-in prompts on loopback, and read nothing |
-| an unused code | sign in as its address while the code is live |
-| the first-admin token, while no admin exists | ask for a first-admin code for any mailbox |
+| nothing | reach the console and the inbox's sign-in prompt, ask for a code for any address, and spend the shared wrong-entry budget |
+| an unused code | sign in its own address while the code is live |
+| the first-admin token, while no admin exists | start the first-admin claim with any mailbox |
 | a session cookie | act as that session until it ends |
+| a session's public handle alone | nothing: it signs nobody in |
 | the inbox password | read every code in the inbox |
-| the service secret or the files in `.private/` | verify codes, read the inbox and act as the server |
+| the service secret | verify codes and open Insights |
+| a machine credential, such as the webhook bearer or the queue-tools token | act within that credential's scope |
+| read access to `.private/`, or the account that runs Docker | all of the above: `.private/` holds both the inbox password and the service secret, and that account acts as the server itself, including standing in for the database the `access` commands use |
 
-Sessions end after 12 hours without use, at sign-out, or when an admin ends them from the people page.
+A program that only reaches the inbox port gets no mail without the inbox password. These conditions also apply:
+
+- A service on another port of the same host name receives the console's cookie. A different cookie name does not stop that.
+- Script running on the console's origin can make calls through the browser without reading the cookie.
+- Any local caller can spend the shared wrong-entry budget of 100 wrong codes per 10 minutes. Every code entry is then refused until the window ends, for up to 10 minutes. Wait for the window to end. If it keeps happening, find and stop the local program that sends wrong codes.
+- A code request gives the same answer for every address, but not in the same time.
+- Raising a person's role also raises their live sessions and any pending code. If you suspect a copied session or code, end that person's sessions first with `people.endSessions`, which also voids the pending code, and then raise the role. This does not help when someone else controls the person's mailbox.
+
+Sessions end after 12 hours without use, at sign-out, or when an admin ends them with `people.endSessions`.
 
 Use the bundle's `correlia-eval` project. Leave `COMPOSE_PROJECT_NAME` unset and do not pass `-p` to Compose. Run setup as the install folder's owner with access to Docker. Do not run `sudo ./setup` in a folder owned by your normal account. Keep `.private/` and `ingest.yaml` in that folder. Setup will not rotate credentials or replace missing credentials for an existing data volume. Restore the matching files from backup if they are missing.
 
@@ -197,20 +213,20 @@ This replaces both current data volumes with the saved pair, not just the databa
 
 ### Restore a backup taken with this bundle
 
-A restore brings back the backup's people and roles as they were when the backup was made. A person removed or given a lower role after the backup is back as they were then, and can ask for a code again. Ending sessions does not change that. A later restore change will bring people and roles in line with changes made after the backup. Until then, check the people page after a restore.
+A restore brings back the backup's people and roles as they were when the backup was made. A person removed or given a lower role after the backup is back as they were then, and can ask for a code again. Ending sessions does not change that. A later restore change will bring people and roles in line with changes made after the backup. Until then, check the people with `people.list` after a restore.
 
 Which steps to follow depends on the backup:
 
 - **Rolling back to the previous bundle** with its pre-upgrade backup, image and private files: follow the steps above. That bundle has no sign-in, and no session reset runs.
-- **A backup from before sign-in, restored onto this bundle:** restore the volumes with this bundle's files in place, then `docker compose up --wait`. The start adds the people tables. Create the first admin with a new token, as in [Sign in](#sign-in).
+- **A backup from before sign-in, restored onto this bundle:** restore the volumes with the backup's `ingest.yaml` and `.private/` and this bundle's shipped files in place. Run `./setup` before starting: the backup's private files have no inbox password, and setup adds one and changes no other file or volume. Then run `docker compose up --wait`. The start adds the people tables. Create the first admin with a new token, as in [Sign in](#sign-in).
 - **A backup taken with this bundle, restored onto it:** restore the volumes with the backup's `ingest.yaml` and `.private/`, then start only PostgreSQL and end every restored session before anything else runs:
   ```sh
-  docker compose up --wait postgres
-  docker compose run --rm --no-deps --entrypoint /bin/sh correlia /install/reset-sessions
-  docker compose up --wait
+  docker compose up --wait postgres &&
+    docker compose run --rm --no-deps --entrypoint /bin/sh correlia /install/reset-sessions &&
+    docker compose up --wait
   ```
-  Run the last command only if `reset-sessions` exits 0. The script ends every session and voids every sign-in code and first-admin claim in the restored database. It runs no migration and no server, and needs neither NATS nor the mail catcher.
+  The `&&` starts the stack only if `reset-sessions` exits 0. The script ends every session and voids every sign-in code and first-admin claim in the restored database. It runs no migration and no server, and needs neither NATS nor the mail catcher.
 
   If it refuses and says nothing changed, fix what it names and run it again. A key-check refusal means the private files do not belong to this backup: restore the matching `.private/`.
 
-  If it says the outcome is unknown, no Correlia process has run since the volumes were restored, so the sessions in the database are still the backup's. Choose one: restore the volumes again, or end every session that exists now with `reset-sessions`.
+  If it says the outcome is unknown, the reset may or may not have ended the restored sessions, and nothing you can read now proves which. Keep Correlia stopped. Choose one: restore the volumes again, or decide to end every session that exists now and run `reset-sessions` for that.

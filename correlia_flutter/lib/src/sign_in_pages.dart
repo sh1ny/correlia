@@ -63,7 +63,9 @@ const _badToken = 'This token is wrong, or somebody has already used it.';
 
 final _addressShape = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$');
 final _codeShape = RegExp(r'^\d{6}$');
-final _tokenShape = RegExp(r'^fa1\.[A-Za-z0-9_-]{43}$');
+// 43 characters carry 258 bits of a 256-bit token, so the last one leaves
+// its two low bits unset; the server refuses any other form.
+final _tokenShape = RegExp(r'^fa1\.[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$');
 final _space = RegExp(r'\s');
 
 /// What one call to the server came to.
@@ -333,6 +335,10 @@ final class _FirstAdminPageState extends State<FirstAdminPage> {
   final _errorFocus = FocusNode();
   var _codeStep = false;
   var _busy = false;
+
+  /// Raised each time the page is left, so a reply that arrives after it
+  /// does not bring back the step it cleared.
+  var _leaves = 0;
   String? _tokenError, _addressError, _codeError, _formError;
   late final void Function() _stopLeaveWatch;
 
@@ -350,6 +356,7 @@ final class _FirstAdminPageState extends State<FirstAdminPage> {
   /// browser keeps for Back holds neither (SI27c). The code step needs the
   /// token, so the page starts again at the token step.
   void _leave() {
+    _leaves++;
     _token.clear();
     _code.clear();
     if (!mounted) return;
@@ -428,10 +435,15 @@ final class _FirstAdminPageState extends State<FirstAdminPage> {
       return;
     }
     setState(() => _busy = true);
+    final leaves = _leaves;
     final outcome = await _attempt(
       () => widget.api.requestFirstAdminCode(token, address),
     );
     if (!mounted) return;
+    if (leaves != _leaves) {
+      setState(() => _busy = false);
+      return;
+    }
     _busy = false;
     switch (outcome) {
       case _Answered():
@@ -536,6 +548,7 @@ final class _FirstAdminPageState extends State<FirstAdminPage> {
               focusNode: _tokenFocus,
               error: _tokenError,
               errorFocus: _errorFocus,
+              readOnly: _busy,
               autofillHints: const [],
               onSubmitted: _sendToken,
             ),
@@ -545,6 +558,7 @@ final class _FirstAdminPageState extends State<FirstAdminPage> {
               focusNode: _addressFocus,
               error: _addressError,
               errorFocus: _errorFocus,
+              readOnly: _busy,
               keyboardType: TextInputType.emailAddress,
               autofillHints: const [AutofillHints.email],
               onSubmitted: _sendToken,
@@ -794,6 +808,7 @@ final class _SignInField extends StatelessWidget {
     this.inputFormatters,
     this.style,
     this.height,
+    this.readOnly = false,
   });
 
   final String label;
@@ -806,6 +821,9 @@ final class _SignInField extends StatelessWidget {
   final List<TextInputFormatter>? inputFormatters;
   final TextStyle? style;
   final double? height;
+
+  /// True while the page sends the field's value: it cannot change then.
+  final bool readOnly;
 
   @override
   Widget build(BuildContext context) {
@@ -838,6 +856,7 @@ final class _SignInField extends StatelessWidget {
             child: TextField(
               controller: controller,
               focusNode: focusNode,
+              readOnly: readOnly,
               style: text,
               keyboardType: keyboardType,
               autofillHints: autofillHints,

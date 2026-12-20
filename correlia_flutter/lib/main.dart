@@ -194,8 +194,12 @@ sealed class _Place {
 }
 
 final class _ConsolePlace extends _Place {
-  const _ConsolePlace(this.route);
+  const _ConsolePlace(this.route, {this.known = true});
   final _ConsoleRoute route;
+
+  /// False for an address the console does not know, shown as Alerts: it
+  /// is never kept as the page to return to after sign-in.
+  final bool known;
 }
 
 final class _SignInPlace extends _Place {
@@ -224,7 +228,8 @@ final class _ConsoleParser extends RouteInformationParser<_Place> {
       '/sign-in' => _SignInPlace(_knownPage(uri.queryParameters['next'])),
       '/first-admin' => const _FirstAdminPlace(),
       '/incidents' => const _ConsolePlace(_ConsoleRoute.incidents),
-      _ => const _ConsolePlace(_ConsoleRoute.alerts),
+      '/alerts' => const _ConsolePlace(_ConsoleRoute.alerts),
+      _ => const _ConsolePlace(_ConsoleRoute.alerts, known: false),
     });
   }
 
@@ -249,6 +254,10 @@ final class _ConsoleRouter extends RouterDelegate<_Place> with ChangeNotifier {
   final _navigator = GlobalKey<NavigatorState>();
   _Place _place = const _ConsolePlace(_ConsoleRoute.alerts);
   bool _signingOut = false;
+
+  /// Set by "Use another address" on the denied page, which opens
+  /// `/sign-in` whatever page was asked for (CS2d).
+  bool _otherAddress = false;
 
   ConsoleSession get session => app._session;
 
@@ -283,14 +292,22 @@ final class _ConsoleRouter extends RouterDelegate<_Place> with ChangeNotifier {
         _place = _ConsolePlace(next ?? _ConsoleRoute.incidents);
       case (AccessSignedIn(), _FirstAdminPlace()):
         _place = const _ConsolePlace(_ConsoleRoute.incidents);
-      case (AccessSignedOut(), _ConsolePlace(:final route)):
-        _place = _SignInPlace(_signingOut ? null : route);
+      case (AccessSignedOut(), _ConsolePlace(:final route, :final known)):
+        _place = _SignInPlace(_signingOut || !known ? null : route);
+      case (AccessSignedOut(), _FirstAdminPlace()) when _otherAddress:
+        _place = const _SignInPlace();
       case (AccessSignedOut(notice: != null), _FirstAdminPlace()):
         _place = const _SignInPlace();
       case _:
         break;
     }
     _signingOut = false;
+    _otherAddress = false;
+  }
+
+  void _useAnotherAddress() {
+    _otherAddress = true;
+    session.useAnotherAddress();
   }
 
   void _signOut() {
@@ -323,7 +340,7 @@ final class _ConsoleRouter extends RouterDelegate<_Place> with ChangeNotifier {
       ),
       AccessDenied() => _IdentityDenied(
         onRetry: session.retryIdentity,
-        onOtherAddress: session.useAnotherAddress,
+        onOtherAddress: _useAnotherAddress,
       ),
       AccessSignedOut(:final notice) => switch (place) {
         _FirstAdminPlace() => Title(
@@ -337,8 +354,10 @@ final class _ConsoleRouter extends RouterDelegate<_Place> with ChangeNotifier {
             onTyping: (typing) => session.typing = typing,
           ),
         ),
+        // One form for every notice: a notice that changes while the person
+        // types keeps what they typed and the step they are on (CS9i).
         _ => SignInPage(
-          key: ValueKey(notice),
+          key: const ValueKey('sign-in'),
           api: app._signInApi,
           onEntered: session.entered,
           checkSignedIn: session.confirmEntry,

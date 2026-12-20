@@ -106,6 +106,7 @@ final class PgPlaces {
     PlaceTimerFactory? timer,
     this.onEvent,
     this.holdForTest,
+    this.holdCheckedOutForTest,
     this.holdCloseForTest,
   }) : queue = PlaceQueue(size, maxWaiting: maxWaiting, timer: timer),
        _slots = List.filled(size, null);
@@ -124,6 +125,10 @@ final class PgPlaces {
   /// connection, or null for none. A wait still running at the deadline
   /// keeps its place until it ends, as a late connect does.
   final Future<void>? Function()? holdForTest;
+
+  /// Test hook: a wait each acquisition makes once it holds its
+  /// connection, before its transaction starts, or null for none.
+  final Future<void>? Function()? holdCheckedOutForTest;
 
   /// Test hook: a wait before a discarded connection is closed, or null
   /// for none. The place is free at once; only the close waits.
@@ -170,6 +175,7 @@ final class PgPlaces {
         return TxRolledBack(error);
       }
       onEvent?.call('checkout', slot.pid);
+      if (holdCheckedOutForTest?.call() case final hold?) await hold;
       return await _transaction(
         place.index,
         slot,

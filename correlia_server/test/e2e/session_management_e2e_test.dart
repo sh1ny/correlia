@@ -151,6 +151,51 @@ void main() {
   );
 
   test(
+    'SI20c the list holds live sessions only, before any sweep',
+    () => withOperatorProcess((p) async {
+      final api = await p.startAccess();
+      final pg = await p.connect();
+      await fixOperatorClock(pg);
+      final person = await seedPerson(pg, 'viewer');
+      final idle = await seedSession(pg, person.personId);
+      final old = await seedSession(pg, person.personId);
+      final live = await seedSession(pg, person.personId);
+      // Past the 12-hour idle limit, and past the 7-day limit though used
+      // just now; nothing has recorded either ending yet.
+      await pg.execute(
+        Sql.named(
+          'UPDATE person_session SET "lastUsedAt" = "lastUsedAt" - '
+          "interval '13 hours' WHERE id = @id",
+        ),
+        parameters: {'id': idle.sessionId},
+      );
+      await pg.execute(
+        Sql.named(
+          'UPDATE person_session SET "createdAt" = "createdAt" - '
+          "interval '8 days' WHERE id = @id",
+        ),
+        parameters: {'id': old.sessionId},
+      );
+
+      final list = await accessRpc(
+        api,
+        'sessions',
+        'listMine',
+        const {},
+        cookie: sessionCookie(person),
+        origin: consoleOrigin(api),
+        handle: person.handle,
+      );
+      expect(list.status, 200, reason: list.body);
+      final handles = [
+        for (final row in jsonDecode(list.body) as List<Object?>)
+          if (row case {'handle': final String handle}) handle,
+      ];
+      expect(handles, unorderedEquals([person.handle, live.handle]));
+    }),
+  );
+
+  test(
     'SI20 end another browser over HTTP',
     () => withOperatorProcess((p) async {
       final api = await p.startAccess();

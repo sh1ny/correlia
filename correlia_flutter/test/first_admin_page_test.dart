@@ -166,6 +166,44 @@ void main() {
     expect(signInTextField(tester, _tokenLabel).controller!.text, isEmpty);
   });
 
+  testWidgets('a token with stray low bits is refused as a token', (
+    tester,
+  ) async {
+    // 43 characters carry 258 bits for a 256-bit token: the last one must
+    // leave its two low bits unset, or the server refuses the token.
+    await open(tester);
+    await typeInto(tester, _tokenLabel, 'fa1.${'A' * 42}B');
+    await typeInto(tester, _addressLabel, 'ada@example.org');
+    await press(tester, 'Send me a code');
+    expect(api.calls, isEmpty);
+    expect(find.text(_badToken), findsOneWidget);
+    expect(find.text('Enter a full email address.'), findsNothing);
+    expect(signInTextField(tester, _tokenLabel).controller!.text, isEmpty);
+  });
+
+  testWidgets('the token and address cannot change while they are sent', (
+    tester,
+  ) async {
+    await open(tester);
+    await typeInto(tester, _tokenLabel, testToken);
+    await typeInto(tester, _addressLabel, 'ada@example.org');
+    expect(signInTextField(tester, _tokenLabel).readOnly, isFalse);
+    await press(tester, 'Send me a code');
+    expect(api.waiting, 1);
+    expect(signInTextField(tester, _tokenLabel).readOnly, isTrue);
+    expect(signInTextField(tester, _addressLabel).readOnly, isTrue);
+    api.succeed();
+    await tester.pump();
+    await tester.pump();
+    expect(
+      find.textContaining('on its way to ada@example.org.'),
+      findsOneWidget,
+    );
+    await press(tester, 'Use another address');
+    expect(signInTextField(tester, _tokenLabel).readOnly, isFalse);
+    expect(signInTextField(tester, _addressLabel).readOnly, isFalse);
+  });
+
   testWidgets('the address needs a domain', (tester) async {
     await open(tester);
     await typeInto(tester, _tokenLabel, testToken);

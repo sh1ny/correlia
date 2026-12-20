@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:correlia_client/correlia_client.dart';
 import 'package:correlia_flutter/src/console_connection.dart';
 import 'package:correlia_flutter/src/console_foundation.dart';
+import 'package:correlia_flutter/src/console_session.dart' show SessionStopped;
 import 'package:correlia_flutter/src/incident_feed_controller.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -64,6 +65,46 @@ void main() {
     );
     await controller.pull();
     expect(api.snapshots, 3);
+  });
+
+  test('CS9h a busy retry is dropped once the stream reopens', () async {
+    api.initial = window([incident('1')]);
+    await controller.start();
+    api.streams.single.addError(
+      AccessUnavailable(reason: AccessUnavailableReason.busy),
+    );
+    await flush();
+    controller.resume();
+    await flush();
+    expect(api.streams, hasLength(2));
+    for (final timer in timers.timers.toList()) {
+      if (timer.isActive && timer.duration == const Duration(seconds: 10)) {
+        timer.fire();
+      }
+    }
+    await flush();
+    expect(api.streams, hasLength(2));
+    expect(api.streams.where((s) => s.hasListener), hasLength(1));
+  });
+
+  test('CS9q details held during an identity check load on resume', () async {
+    api.initial = window([incident('1')]);
+    await controller.start();
+    api.details.add(() async => throw const SessionStopped());
+    final opened = controller.open('1');
+    await flush();
+    expect(api.requests, hasLength(1));
+    expect(controller.panel('1')!.failed, isFalse);
+    expect(controller.panel('1')!.loading, isTrue);
+    api.details.add(() async => members([member('10')]));
+    controller.resume();
+    await flush();
+    expect(api.requests, hasLength(2));
+    await opened;
+    expect(
+      controller.panel('1')!.renderedRows.map((m) => m.alertId),
+      ['10'],
+    );
   });
 
   test('ui25 a failed retry never claims the connection returned', () async {

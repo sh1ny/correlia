@@ -6,6 +6,7 @@ import '../access/guarded_endpoints.dart';
 import '../access/session_answers.dart';
 import '../access/session_manager.dart';
 import '../access/session_secret.dart';
+import '../access/session_store.dart' show sessionDeadlineSql;
 import '../access/sign_in_runtime.dart';
 import '../generated/protocol.dart';
 
@@ -26,10 +27,12 @@ class SessionsEndpoint extends Endpoint {
     final rows = await accountRead(
       session,
       '''
-      SELECT id, handle, browser, "createdAt", "lastUsedAt"
-      FROM person_session
-      WHERE "personId" = @person AND "endedAt" IS NULL
-      ORDER BY "createdAt" DESC, id DESC
+      SELECT s.id, s.handle, s.browser, s."createdAt", s."lastUsedAt"
+      FROM person_session s
+      WHERE s."personId" = @person AND s."endedAt" IS NULL
+        -- Past a deadline is not live, recorded or not.
+        AND $sessionDeadlineSql > (correlia_now() AT TIME ZONE 'UTC')
+      ORDER BY s."createdAt" DESC, s.id DESC
       ''',
       {'person': caller.personId},
     );

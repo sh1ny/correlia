@@ -33,6 +33,9 @@ Future<TabRequest> _answered(
   return found;
 }
 
+/// Any first-admin token, in its one printed form.
+final _tokenShape = RegExp(r'fa1\.[A-Za-z0-9_-]{43}');
+
 void main() {
   test("PK32 the first admin's code arrives in the catcher", () async {
     final install = await EvaluationInstall.create();
@@ -276,6 +279,12 @@ services:
   test('PK35 no sign-in secret in the container logs', () async {
     final install = await EvaluationInstall.create();
     await install.start();
+    // The start made its own token; the log names the command instead.
+    final started = await install.observe(() async {
+      final log = await install.logs();
+      return log.contains('Run `access first-admin-token`') ? log : null;
+    });
+    expect(_tokenShape.hasMatch(started), isFalse);
     final token = await install.firstAdminToken();
     const address = 'pk35-admin@evaluation.invalid';
     final asked = await install.http(
@@ -300,6 +309,7 @@ services:
     for (final value in [token, code, secret, ...install.privateValues()]) {
       expect(logs, isNot(contains(value)));
     }
+    expect(_tokenShape.hasMatch(logs), isFalse);
   }, timeout: _hangGuard);
 
   test('PK35b a failed start keeps private inputs out of the logs', () async {

@@ -135,6 +135,11 @@ final class AlertFeedController extends ChangeNotifier {
   }
 
   void _openStream() {
+    // One subscription per list: a new one replaces the old and any busy
+    // retry still waiting (CS9h).
+    _busyRetry?.cancel();
+    _busyRetry = null;
+    _dropStream();
     final generation = ++_streamGeneration;
     bool current() =>
         !_disposed && !_access.value && generation == _streamGeneration;
@@ -207,7 +212,6 @@ final class AlertFeedController extends ChangeNotifier {
   /// Reopens the stream and reads once, after the session proved unchanged.
   void resume() {
     if (_disposed || _access.value || !_started) return;
-    _dropStream();
     _openStream();
     unawaited(pull());
   }
