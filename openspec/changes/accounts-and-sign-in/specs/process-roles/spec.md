@@ -6,7 +6,8 @@
 Each subsystem SHALL declare the roles it runs in, and the server SHALL start exactly the subsystems of its
 role. The console and HTTP ingress subsystems run in `api` and `all`; background subsystems run in `worker`
 and `all`. One `api` or `all` process of an installation SHALL serve the web port, with the console's assets
-and the webhook routes; a further `api` process SHALL run with its web server off and SHALL serve only RPCs,
+and the webhook routes; a further `api` process SHALL run with its web server off, SHALL keep the same `allowedOrigins` and SHALL
+serve only RPCs,
 streams and the health endpoints on its API port, starting the access subsystem but binding no web listener
 and serving no console asset or webhook route.
 
