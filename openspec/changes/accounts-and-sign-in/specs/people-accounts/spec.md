@@ -282,6 +282,10 @@ Each command SHALL read mode, config and passwords as the server does. With `dat
 - **WHEN** the embedded cluster runs and passes every check, an admin exists, and a run-owned TCP listener that records every byte sits on the configured host and port
 - **THEN** the invite command and the reset each succeed through the cluster's socket and exit with status 0, and the TCP listener receives no connection
 
+#### Scenario: AC21r the checks make no promise against the service user
+- **WHEN** a process running as the service user, which can already read the database password, replaces the socket or the lock file between a command's checks and its connection
+- **THEN** nothing is promised about that run: the checks establish only that no user other than the service user or root can place the socket a command connects to
+
 #### Scenario: AC21e ending every session after a restore
 - **WHEN** after the first admin exists, two people hold sessions, one has a pending code, and `access end-all-sessions` runs and commits early enough that a third person's entry of a code issued before the reset, which waits for its person lock, gets every lock in time
 - **THEN** both sessions end with the reason "reset", the pending code no longer works, the waiting entry is refused with `code_refused`, a code the third person asks for afterwards signs in, one summary access event names the server command and the number of sessions ended, and the command exits with status 0
