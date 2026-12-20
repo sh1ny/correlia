@@ -66,19 +66,19 @@ class PeopleEndpoint extends Endpoint {
         displayName: invitation.displayName,
       ),
     );
-    final personId = switch (result) {
-      PersonInvited(:final personId) => personId,
+    // The answer comes from the committed invitation itself: a later read
+    // could find no free place, or a newer change.
+    return switch (result) {
+      PersonInvited(:final personId, :final invitedAt) => PersonSummary(
+        personId: personId,
+        email: invitation.address,
+        displayName: invitation.displayName,
+        role: invitation.role.name,
+        state: 'invited',
+        invitedAt: invitedAt,
+      ),
       _ => throw answerUnavailable(session),
     };
-    final rows = await accountRead(
-      session,
-      '''
-      SELECT id, email, "displayName", role, state, "invitedAt", "lastSignInAt"
-      FROM person WHERE id = @id
-      ''',
-      {'id': personId},
-    );
-    return _summary(_listed(rows.single));
   }
 
   /// Gives person [personId] the role [role].
@@ -133,16 +133,6 @@ class PeopleEndpoint extends Endpoint {
       SignInRuntime.sessionsOf(session.serverpod) ??
       (throw answerUnavailable(session));
 }
-
-ListedPerson _listed(List<Object?> row) => (
-  personId: row[0]! as int,
-  email: row[1]! as String,
-  displayName: row[2] as String?,
-  role: row[3]! as String,
-  state: row[4]! as String,
-  invitedAt: row[5]! as DateTime,
-  lastSignInAt: row[6] as DateTime?,
-);
 
 PersonSummary _summary(ListedPerson person) => PersonSummary(
   personId: person.personId,

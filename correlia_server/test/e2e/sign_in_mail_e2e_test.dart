@@ -6,7 +6,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:correlia_server/src/access/sign_in_mail.dart'
-    show signInMailSubject;
+    show mailSenders, signInMailSubject;
 import 'package:crypto/crypto.dart';
 import 'package:postgres/postgres.dart';
 import 'package:test/test.dart';
@@ -316,4 +316,64 @@ void main() {
       expect(child.fullLog, isNot(contains(_mailPassword)));
     }),
   );
+
+  for (final lease in [true, false]) {
+    test(
+      'SI25c a shutdown ${lease ? 'on stdin EOF' : 'on SIGTERM without a '
+                'stdin lease'} drops a queued mail and logs only its count',
+      () => withOperatorProcess((p) async {
+        final smtp = await TestSmtpServer.start(
+          behaviour: SmtpBehaviour.hang,
+        );
+        addTearDown(smtp.close);
+        final api = await p.startAccess(
+          overrides: {
+            ..._mail(_setting(smtp)),
+            if (!lease) 'CORRELIA_EXIT_ON_STDIN_CLOSE': '0',
+          },
+        );
+        addTearDown(() async {
+          if (!api.hasExited) await api.stop();
+        });
+        final pg = await p.connect();
+        final busy = [for (var i = 0; i < mailSenders; i++) 's$i@example.test'];
+        const queued = 'queued-si25c@example.test';
+        for (final address in [...busy, queued]) {
+          await seedInvitedWithCode(pg, address, '000000');
+        }
+
+        // Every sender holds a connection that never answers.
+        for (final address in busy) {
+          await _request(api, address);
+        }
+        await smtp.until(() => smtp.connections.length == mailSenders);
+        final queuedId =
+            (await pg.execute(
+                  Sql.named('SELECT id FROM person WHERE email = @e'),
+                  parameters: {'e': queued},
+                )).single[0]!
+                as int;
+        await _request(api, queued);
+        // The queued mail's code, never mailed.
+        final code = await storedCode(pg, queuedId);
+
+        final status = lease ? await api.closeStdin() : await api.stop();
+        expect(status, anyOf(0, 143), reason: api.output);
+        final lines = api.fullLog.split('\n');
+        final dropped = lines.indexWhere(
+          (l) =>
+              l.contains('Sign-in mail queue closed: 1 queued mails dropped'),
+        );
+        final completed = lines.indexWhere(
+          (l) => l.contains('SERVERPOD shutdown completed'),
+        );
+        expect(dropped, isNonNegative, reason: api.fullLog);
+        expect(completed, greaterThan(dropped), reason: api.fullLog);
+        expect(smtp.connections, hasLength(mailSenders));
+        for (final secret in [code, queued, ...busy]) {
+          expect(api.fullLog, isNot(contains(secret)), reason: secret);
+        }
+      }),
+    );
+  }
 }

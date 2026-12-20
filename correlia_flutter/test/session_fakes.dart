@@ -103,6 +103,10 @@ final class FakeSessionApi implements SessionApi {
   /// The order of requests, for order assertions.
   final log = <String>[];
 
+  /// Runs as each sign-out request enters the API, before it is recorded:
+  /// what storage holds then is what the request was sent after.
+  void Function(String handle)? onSignOut;
+
   @override
   Future<SignedInPerson> whoAmI() {
     log.add('whoAmI');
@@ -117,6 +121,7 @@ final class FakeSessionApi implements SessionApi {
     String installation, {
     required Future<void> abort,
   }) {
+    onSignOut?.call(handle);
     log.add('signOut:$handle');
     final call = SignOutCall(handle, installation, abort);
     signOuts.add(call);

@@ -165,6 +165,142 @@ void main() {
     expect(tab.session.signOuts, hasLength(1));
   });
 
+  /// Signs out of S in [a] and answers the send with HTTP 503.
+  Future<void> unavailableSignOut(WidgetTester tester, AppTab a) async {
+    await pressSignOut(tester, a);
+    a.session.signOuts.single.reply.completeError(
+      ServerpodClientUnknownHttpException('', 503),
+    );
+    await answerFetches(tester, a);
+    expect(a.showsRows, isFalse);
+    expect(showsSignIn(), isTrue);
+    expect(find.text(notConfirmed), findsOneWidget);
+    expect(remembered(s), isTrue);
+  }
+
+  /// Moves the clock until [a] sends again, answering its config fetches.
+  Future<SignOutCall> nextSend(WidgetTester tester, AppTab a) async {
+    while (a.session.openSignOuts.isEmpty) {
+      await answerFetches(tester, a);
+      await a.advance(tester, const Duration(seconds: 1));
+    }
+    return a.session.openSignOuts.single;
+  }
+
+  for (final committed in [false, true]) {
+    testWidgets('CS9j a sign-out answered 503 whose end '
+        '${committed ? 'committed with its acknowledgement lost' : 'rolled '
+                  'back'}', (tester) async {
+      final a = await signedIn(tester, s);
+      await unavailableSignOut(tester, a);
+      final retry = await nextSend(tester, a);
+      expect(retry.handle, s);
+      expect(clock.now.difference(testNow), const Duration(seconds: 10));
+      // The server ends S on the retry, or finds it ended by the first send.
+      retry.reply.complete(
+        committed ? SignOutOutcome.notSignedIn : SignOutOutcome.signedOut,
+      );
+      await a.settle(tester);
+      expect(remembered(s), isFalse);
+      expect(find.text(notConfirmed), findsNothing);
+      expect(find.text(mayStillBeOpen), findsNothing);
+      // The tab leaves the stopped state and asks who is signed in.
+      expect(a.session.openWho, 1);
+      await a.failWho(tester, ServerpodClientUnauthorized());
+      expect(showsSignIn(), isTrue);
+      expect(a.listCalls, greaterThan(0));
+      final reads = a.listCalls;
+      await a.advance(tester, const Duration(minutes: 2));
+      expect(a.session.signOuts, hasLength(2));
+      expect(a.listCalls, reads);
+      expect(origin.values[sessionStorageKey], '');
+    });
+  }
+
+  testWidgets('CS9j T\'s own sign-out also answers 503 before S\'s retry', (
+    tester,
+  ) async {
+    final a = await signedIn(tester, s);
+    await unavailableSignOut(tester, a);
+    // Another page loads: it sends S's remembered sign-out too, which
+    // the server also answers 503, and shows the code step.
+    final tApi = FakeSessionApi();
+    final tTab = ConsoleSession(
+      api: tApi,
+      storage: origin.tab(),
+      clock: clock.call,
+      timerFactory: clock.timer,
+    )..start();
+    await a.settle(tester);
+    Future<void> answerTFetches() async {
+      for (final fetch in tApi.addressFetches) {
+        if (!fetch.reply.isCompleted) fetch.reply.complete();
+      }
+      await a.settle(tester);
+    }
+
+    tApi.openSignOuts.single.reply.completeError(
+      ServerpodClientUnknownHttpException('', 503),
+    );
+    tApi.failWho(ServerpodClientUnauthorized());
+    await answerTFetches();
+    // That page signs in as T, and T signs out there; 503 again.
+    tTab.entered(personWith(t, id: 8));
+    await a.settle(tester);
+    tApi.answerWho(personWith(t, id: 8));
+    await a.settle(tester);
+    expect(tTab.handle, t);
+    tTab.signOut();
+    final tSend = tApi.openSignOuts.single;
+    expect(tSend.handle, t);
+    tSend.reply.completeError(ServerpodClientUnknownHttpException('', 503));
+    await answerTFetches();
+    expect(remembered(s), isTrue);
+    expect(remembered(t), isTrue);
+    expect(tTab.access, isA<AccessSignedOut>());
+    expect((tTab.access as AccessSignedOut).notice, SessionNotice.notConfirmed);
+
+    // S's retry is bound to S: it is never a sign-out of T.
+    final retry = await nextSend(tester, a);
+    expect(retry.handle, s);
+    retry.reply.complete(SignOutOutcome.notSignedIn);
+    await a.settle(tester);
+    expect(remembered(s), isFalse);
+    expect(remembered(t), isTrue, reason: 'T is still pending');
+    // A send of S the other page started before S settled gets its answer;
+    // none starts after.
+    final sSends = tApi.signOuts.where((c) => c.handle == s).length;
+    for (final call in tApi.openSignOuts.toList()) {
+      if (call.handle == s) call.reply.complete(SignOutOutcome.notSignedIn);
+    }
+    await a.settle(tester);
+    // A follows the session key: T has a pending sign-out, so A shows the
+    // sign-in page and sends nothing for T, which T's own page sends.
+    if (a.session.openWho > 0) await a.answerWho(tester, who(t, id: 8));
+    expect(showsSignIn(), isTrue);
+    expect(a.showsRows, isFalse);
+
+    // T's own retry ends T; the page that took S's key sends it no more.
+    SignOutCall? tRetry = tApi.openSignOuts
+        .where((c) => c.handle == t)
+        .firstOrNull;
+    while (tRetry == null) {
+      await answerTFetches();
+      await answerFetches(tester, a);
+      await a.advance(tester, const Duration(seconds: 1));
+      expect(tApi.signOuts.where((c) => c.handle == s), hasLength(sSends));
+      for (final call in tApi.openSignOuts) {
+        if (call.handle == t) tRetry = call;
+      }
+    }
+    tRetry.reply.complete(SignOutOutcome.signedOut);
+    await a.settle(tester);
+    expect(remembered(t), isFalse);
+    expect(a.session.signOuts.map((c) => c.handle), everyElement(s));
+    expect(tApi.signOuts.where((c) => c.handle == s), hasLength(sSends));
+    tTab.dispose();
+  });
+
   for (final loadedFirst in [true, false]) {
     testWidgets('CS9j a sign-out the server answers unavailable '
         '(${loadedFirst ? 'the new page' : 'A'} settles first)', (

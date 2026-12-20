@@ -221,6 +221,9 @@ final class ChildServer {
       // An api or all process needs one console origin (D14); a test's
       // own value replaces this one.
       'SERVERPOD_ALLOWED_ORIGINS': 'http://localhost:$originPort',
+      // The stdin lease; a test of the plain SIGTERM path sets it to 0 and
+      // stops its child with [stop].
+      'CORRELIA_EXIT_ON_STDIN_CLOSE': '1',
       // `{webPort}` in a value names the port of this database's console
       // origin, so a test can list the origin before the port is picked.
       for (final MapEntry(:key, :value) in _environment.entries)
@@ -228,7 +231,6 @@ final class ChildServer {
       'SERVERPOD_API_SERVER_PORT': '$apiPort',
       'SERVERPOD_WEB_SERVER_PORT': '$webPort',
       'SERVERPOD_INSIGHTS_SERVER_PORT': '$insightsPort',
-      'CORRELIA_EXIT_ON_STDIN_CLOSE': '1',
     };
     final process = await Process.start(
       '/bin/sh',

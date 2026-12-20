@@ -387,6 +387,11 @@ final class ConsoleSession extends ChangeNotifier {
     _uncertain = false;
     final person = answer as SignedInPerson;
     if (person.sessionHandle == handle && _stillUsable(handle)) {
+      // The same session, perhaps with a new role: show the person as the
+      // server has them now, keeping the generation and the notice.
+      if (_access case AccessSignedIn(:final generation, :final notice)) {
+        _setAccess(AccessSignedIn(person, generation, notice: notice));
+      }
       onResumeLists?.call();
       return;
     }
@@ -612,6 +617,9 @@ final class ConsoleSession extends ChangeNotifier {
         ? SessionNotice.mayStillBeOpen
         : null;
     _earlierMayBeOpen = false;
+    // The tab now follows this person's session: a later change of the key
+    // away from it, to empty included, is news (CS9e).
+    _lastSessionValue = handle;
     _setAccess(AccessSignedIn(person, generation, notice: notice));
     _armCheck();
   }
@@ -741,8 +749,11 @@ final class ConsoleSession extends ChangeNotifier {
           _block();
           return;
         }
-        if (session == _lastSessionValue || session == handle) return;
+        final known = session == _lastSessionValue || session == handle;
+        // What the tab follows is what it last saw, its own handle included,
+        // so a later empty key is news (CS9e).
         _lastSessionValue = session;
+        if (known) return;
         _reset();
         _setAccess(const AccessChecking());
         unawaited(_identify(_generation));
@@ -791,6 +802,7 @@ final class ConsoleSession extends ChangeNotifier {
 
   void _startRound() {
     if (_disposed || _blocked || _round != null) return;
+    if (!_reconcileOwned()) return;
     final members = _owned.values.where(_eligible).toList()
       ..sort((a, b) {
         final time = a.writtenAt!.compareTo(b.writtenAt!);
@@ -854,15 +866,18 @@ final class ConsoleSession extends ChangeNotifier {
   }
 
   _Pending? _nextToSend(List<String> round) {
-    for (final pending in _waitingForAddress) {
-      if (!pending.needsAddress || pending.addressTried) {
-        _waitingForAddress.remove(pending);
-        return pending;
-      }
+    while (true) {
+      final ready = _waitingForAddress
+          .where((p) => !p.needsAddress || p.addressTried)
+          .firstOrNull;
+      if (ready == null) break;
+      _waitingForAddress.remove(ready);
+      if (_stillPending(ready)) return ready;
     }
     while (_roundNext < round.length) {
       final pending = _owned[round[_roundNext++]];
       if (pending == null || pending.damaged || pending.inFlight) continue;
+      if (!_stillPending(pending)) continue;
       if (pending.needsAddress) {
         pending.addressTried = false;
         _waitingForAddress.add(pending);
@@ -934,6 +949,48 @@ final class ConsoleSession extends ChangeNotifier {
         ),
       );
     }
+  }
+
+  /// Drops the stored sign-outs another page settled since this page took
+  /// them: their keys are gone. Memory-only sign-outs and sends under way
+  /// stay. False when storage cannot be read.
+  bool _reconcileOwned() {
+    try {
+      for (final pending in _owned.values.toList()) {
+        _stillPending(pending, read: true);
+      }
+    } on Object {
+      _block();
+      return false;
+    }
+    return true;
+  }
+
+  /// Whether [pending] is still this page's to send; forgets it when its
+  /// stored key was removed by another page. With [read] a storage error is
+  /// thrown; otherwise it blocks the tab.
+  bool _stillPending(_Pending pending, {bool read = false}) {
+    if (pending.memoryOnly || pending.inFlight) return true;
+    final String? raw;
+    try {
+      raw = storage.read(pendingSignOutKey(pending.handle));
+    } on Object {
+      if (read) rethrow;
+      _block();
+      return false;
+    }
+    if (raw != null) return true;
+    _owned.remove(pending.handle);
+    _waitingForAddress.remove(pending);
+    // A signed-out page whose last unconfirmed key was settled elsewhere
+    // drops its note.
+    if (_access case AccessSignedOut(
+      stoppedFor: null,
+      notice: SessionNotice.notConfirmed,
+    ) when !_anyUnconfirmed) {
+      _setAccess(const AccessSignedOut());
+    }
+    return false;
   }
 
   /// Whether a sign-out this page sends had an answer that left it open.

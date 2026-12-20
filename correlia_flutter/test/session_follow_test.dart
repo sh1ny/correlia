@@ -214,18 +214,34 @@ void main() {
 
   testWidgets('CS9k the shown list waits when the other list\'s stream ends '
       'first', (tester) async {
-    final tab = await signedIn(tester, s);
+    final tab = await signedIn(tester, s, path: '/alerts');
     expect(find.text('Live'), findsWidgets);
-    tab.alerts.streams.single.addError(
+    // A read of the shown list is out when the other list's stream ends.
+    final held = Completer<FeedPage>();
+    tab.alerts.pending = held;
+    tab.alerts.streams.single.add(FeedWakeUp());
+    await tab.settle(tester);
+    expect(tab.alerts.cursors, hasLength(1), reason: 'read in flight');
+    tab.incidents.streams.single.addError(
       AccessUnavailable(reason: AccessUnavailableReason.starting),
     );
     await tab.settle(tester);
     expect(find.text('Live'), findsNothing);
     expect(find.textContaining('Reconnecting'), findsWidgets);
-    // A read that was out when the stream ended does not restore Live.
-    await tab.advance(tester, const Duration(seconds: 9));
+    await tab.advance(tester, const Duration(seconds: 10));
+    expect(tab.session.whoAmICalls, hasLength(2));
+    expect(tab.session.openWho, 1);
+
+    // The read answers with a change while whoAmI is still out: it
+    // changes neither the rows nor the connection state.
+    held.complete(page([alertView(2, summary: 'Late alert')]));
+    await tab.settle(tester);
+    expect(find.text('Late alert'), findsNothing);
+    expect(find.text('Disk full'), findsOneWidget);
     expect(find.text('Live'), findsNothing);
-    await tab.advance(tester, const Duration(seconds: 1));
+    expect(find.textContaining('Reconnecting'), findsWidgets);
+
+    tab.alerts.pending = null;
     await tab.answerWho(tester, who(s));
     expect(find.text('Live'), findsWidgets);
   });

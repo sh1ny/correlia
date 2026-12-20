@@ -322,35 +322,42 @@ List<TabRequest> listReads(Iterable<TabRequest> requests) => [
     if (request.endpoint case 'alertConsole' || 'incidentConsole') request,
 ];
 
-/// A secret one submission may carry: [value] as the [field] argument of
-/// the call at [path], such as `/firstAdmin/enterCode`.
-typedef AllowedSecret = ({String path, String field, String value});
+/// A secret one recorded request may carry: [value] as its [field]
+/// argument, for the request with Chrome's id [requestId].
+typedef AllowedSecret = ({String requestId, String field, String value});
 
-/// The first-admin claim's submissions: each token as the `token` of both
-/// calls, and each code as the `code` of the entry.
-List<AllowedSecret> firstAdminSubmissions({
-  required List<String> tokens,
-  List<String> codes = const [],
-}) => [
-  for (final token in tokens) ...[
-    (path: '/firstAdmin/requestCode', field: 'token', value: token),
-    (path: '/firstAdmin/enterCode', field: 'token', value: token),
-  ],
-  for (final code in codes)
-    (path: '/firstAdmin/enterCode', field: 'code', value: code),
-];
-
-/// The sign-in entries: each code as the `code` of `/signIn/enterCode`.
-List<AllowedSecret> signInSubmissions(List<String> codes) => [
-  for (final code in codes)
-    (path: '/signIn/enterCode', field: 'code', value: code),
-];
-
-/// The secret values a tab may hold only in its fields and in the one
-/// argument of each submission that [allowed] names.
+/// Runs [submit], which makes one intended submission to [path] and waits
+/// for its answer, and returns the secrets its requests may carry: each
+/// value of [fields] as that argument of each POST to [path] that [tab]
+/// sent meanwhile, Chrome's own resends included.
 ///
-/// Every other part of a submission's body, and every other request, is
-/// scanned like the rest of the page.
+/// Fails when the submission sent no such request. A later request, such
+/// as one a Back or reload sends, gets no exemption.
+Future<List<AllowedSecret>> submission(
+  ChromeTab tab,
+  String path,
+  Map<String, String> fields,
+  Future<void> Function() submit,
+) async {
+  final before = tab.requests.length;
+  await submit();
+  final sent = [
+    for (final request in tab.requests.skip(before))
+      if (request.method == 'POST' && request.url.path == path) request,
+  ];
+  expect(sent, isNotEmpty, reason: 'the submission sent no $path request');
+  return [
+    for (final request in sent)
+      for (final MapEntry(key: field, :value) in fields.entries)
+        (requestId: request.id, field: field, value: value),
+  ];
+}
+
+/// The secret values a tab may hold only in its fields and in the
+/// arguments [allowed] names, each on its own recorded request.
+///
+/// Every other part of those requests' bodies, and every other request,
+/// is scanned like the rest of the page.
 Future<void> holdsNoSecret(
   ChromeTab tab,
   List<String> secrets, {
@@ -385,12 +392,13 @@ Future<void> holdsNoSecret(
   }
 }
 
-/// [request]'s body without the arguments [allowed] permits it to carry.
+/// [request]'s body without the arguments [allowed] permits this request
+/// to carry.
 String _withoutAllowed(TabRequest request, List<AllowedSecret> allowed) {
   final body = request.body ?? '';
   final mine = [
     for (final entry in allowed)
-      if (request.method == 'POST' && request.url.path == entry.path) entry,
+      if (entry.requestId == request.id) entry,
   ];
   if (mine.isEmpty) return body;
   final Object? decoded;

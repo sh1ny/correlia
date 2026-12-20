@@ -228,6 +228,50 @@ void main() {
         }
       });
 
+      group('CS9j a sign-out answered unavailable, then retried', () {
+        for (final fault in CommitFault.values) {
+          final applied = fault == CommitFault.applied;
+          test(
+            applied
+                ? 'the end committed and its acknowledgement was lost'
+                : 'the end rolled back',
+            () async {
+              final s = await bench.signIn(ana, _ana);
+              final handle = await bench.handleOf(s.sessionId);
+              final armed = ArmedTransact(bench.transact(), fault);
+              final first = await signOut(
+                s.secret,
+                handle,
+                through: bench.signOuts(
+                  transact: armed.transact,
+                  probe: (step) async => armed.arm(),
+                ),
+              );
+              expect(armed.hits, 1);
+              expect(first, isA<SignOutUnavailable>());
+              expect(
+                await sessionState(s.sessionId),
+                applied ? 'ended:signed out' : 'live',
+              );
+              // The page's retry, with the same cookie and handle.
+              expect(
+                await signOut(s.secret, handle),
+                _answered(
+                  applied ? SignOutAnswer.notSignedIn : SignOutAnswer.signedOut,
+                ),
+              );
+              expect(await sessionState(s.sessionId), 'ended:signed out');
+              expect(
+                (await bench.events(s.sessionId)).where(
+                  (e) => e.kind == 'session_ended',
+                ),
+                hasLength(1),
+              );
+            },
+          );
+        }
+      });
+
       test('SI19 signing out without a session', () async {
         final s = await bench.signIn(ana, _ana);
         final handle = await bench.handleOf(s.sessionId);

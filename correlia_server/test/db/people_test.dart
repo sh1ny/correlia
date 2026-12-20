@@ -504,6 +504,15 @@ void main() {
           ('ana@exa\u009fmple.org', 'viewer', null),
           ('ana@', 'viewer', null),
           ('ana', 'viewer', null),
+          ('.mira@example.org', 'viewer', null),
+          ('mira.@example.org', 'viewer', null),
+          ('mira..smith@example.org', 'viewer', null),
+          ('"mira"@example.org', 'viewer', null),
+          ('mi(ra)@example.org', 'viewer', null),
+          ('mi[ra]@example.org', 'viewer', null),
+          ('mi;ra@example.org', 'viewer', null),
+          ('mi:ra@example.org', 'viewer', null),
+          ('mi\\ra@example.org', 'viewer', null),
           ('$local@example.org', 'viewer', null),
           ('ana@example.org', 'viewer', 'N' * 101),
           ('ana@example.org', 'viewer', 'Ana\u0007'),
@@ -519,6 +528,17 @@ void main() {
           parseInvitation('ana@example.org', 'viewer', 'N' * 100),
           isNotNull,
         );
+        for (final address in [
+          'mira.smith@example.org',
+          "o'neil+ops@example.org",
+          'a_b-c!#\$%&*/=?^`{|}~@example.org',
+        ]) {
+          expect(
+            parseInvitation(address, 'viewer', null),
+            isNotNull,
+            reason: address,
+          );
+        }
         final before = await world();
         for (final address in [
           'ivy@example.org',

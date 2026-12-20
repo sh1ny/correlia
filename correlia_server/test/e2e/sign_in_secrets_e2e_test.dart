@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:correlia_server/src/access/sign_in_mail.dart' show mailSenders;
 import 'package:postgres/postgres.dart';
 import 'package:test/test.dart';
 
@@ -35,6 +36,7 @@ const _ben = 'ben-si25@example.test';
 const _cara = 'cara-si25@example.test';
 const _dan = 'dan-si25@example.test';
 const _eve = 'eve-si25@example.test';
+const _fay = 'fay-si25@example.test';
 
 /// The stored-log endpoints the access methods use; none may be stored.
 const _quietEndpoints = {'signIn', 'firstAdmin', 'me', 'sessions', 'people'};
@@ -662,11 +664,42 @@ void main() {
         }, cookie: anaCookie)).status,
         200,
       );
+      // Every sender holds a connection that never answers, so one more
+      // known-code mail stays queued until the shutdown drops it.
       smtp.behaviour = SmtpBehaviour.hang;
       final connections = smtp.connections.length;
-      await call('queued', 'signIn', 'requestCode', {'address': _dan});
-      await smtp.until(() => smtp.connections.length > connections);
-      await api.closeStdin();
+      final holders = [
+        _dan,
+        for (var i = 1; i < mailSenders; i++) 'holder$i-si25@example.test',
+      ];
+      for (final address in holders.skip(1)) {
+        await seedInvitedWithCode(
+          pg,
+          address,
+          '000000',
+          secret: _serviceSecret,
+        );
+      }
+      final fay = await seedInvitedWithCode(
+        pg,
+        _fay,
+        '000000',
+        secret: _serviceSecret,
+      );
+      for (final address in holders) {
+        await call('held', 'signIn', 'requestCode', {'address': address});
+      }
+      await smtp.until(
+        () => smtp.connections.length == connections + mailSenders,
+      );
+      await call('queued', 'signIn', 'requestCode', {'address': _fay});
+      final queuedCode = await storedCode(pg, fay, secret: _serviceSecret);
+      expect(await api.closeStdin(), anyOf(0, 143), reason: api.output);
+      expect(
+        api.fullLog,
+        contains('Sign-in mail queue closed: 1 queued mails dropped'),
+      );
+      expect(smtp.connections, hasLength(connections + mailSenders));
       outputs.add(('api', api.fullLog));
 
       // A start that fails on a bad mail setting.
@@ -733,6 +766,7 @@ void main() {
         'wrong code': _wrongCode,
         'mailed code': benCode,
         'failed-send code': caraCode,
+        'queued code': queuedCode,
         'session secret': sessionSecret,
         'claim token': claimToken,
         'claim code': claimCode,

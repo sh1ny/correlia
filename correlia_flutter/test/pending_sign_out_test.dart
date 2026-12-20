@@ -165,11 +165,20 @@ void main() {
       () async {
         final a = tab();
         await a.signedInAs(s);
-        String? keyAtSend;
+        // What storage holds as the request enters the API.
+        final atSend = <String?>[];
+        a.api.onSignOut = (handle) => atSend
+          ..add(origin.values[pendingSignOutKey(handle)])
+          ..add(origin.values[sessionStorageKey]);
         a.api.log.clear();
         a.session.signOut();
-        keyAtSend = origin.values[pendingSignOutKey(s)];
-        expect(keyAtSend, isNotNull);
+        expect(atSend, hasLength(2));
+        expect(atSend.first, isNotNull, reason: 'the key is written first');
+        expect(
+          jsonDecode(atSend.first!),
+          containsPair('installation', '0123456789abcdef0123456789abcdef'),
+        );
+        expect(atSend.last, '', reason: 'the session key is emptied first');
         expect(a.api.signOuts.single.handle, s);
         expect(a.access, isA<AccessSignedOut>());
         expect(origin.values[sessionStorageKey], '');
@@ -1065,5 +1074,104 @@ void main() {
       await flush();
       expect(a.access, isA<AccessSignedOut>());
     });
+  });
+
+  group('following the session key', () {
+    test('CS9e a tab admitted while the key changed follows the next '
+        'sign-out', () async {
+      // The key is empty: an earlier session of this browser ended.
+      origin.values[sessionStorageKey] = '';
+      final a = tab()..session.start();
+      await flush();
+      // Another tab signs in as T while this tab's whoAmI is out.
+      final b = tab();
+      b.session.entered(personWith(t, id: 8));
+      await flush();
+      b.api.answerWho(personWith(t, id: 8));
+      await flush();
+      a.api.answerWho(personWith(t, id: 8));
+      await flush();
+      expect(a.session.handle, t);
+
+      // T signs out in the other tab, and its sign-out settles before this
+      // tab hears of either key.
+      a.storage.dropEvents = true;
+      b.session.signOut();
+      b.api.signOuts.single.reply.complete(SignOutOutcome.signedOut);
+      await flush();
+      expect(origin.values.containsKey(pendingSignOutKey(t)), isFalse);
+      expect(origin.values[sessionStorageKey], '');
+      a.storage.dropEvents = false;
+      final asked = a.api.whoAmICalls.length;
+      a.storage.deliver(sessionStorageKey);
+      await flush();
+      expect(a.session.handle, isNull);
+      expect(a.access, isA<AccessChecking>());
+      expect(a.api.whoAmICalls, hasLength(asked + 1));
+    });
+
+    test(
+      'CS9e an event naming the current handle moves the baseline',
+      () async {
+        // The key was empty when the page loaded.
+        origin.values[sessionStorageKey] = '';
+        final a = tab();
+        await a.signedInAs(s);
+        // The other tab announces S, then an empty key after S's sign-out
+        // settled elsewhere: the empty key is news.
+        origin.values[sessionStorageKey] = s;
+        a.storage.deliver(sessionStorageKey);
+        await flush();
+        expect(a.session.handle, s);
+        origin.values[sessionStorageKey] = '';
+        a.storage.deliver(sessionStorageKey);
+        await flush();
+        expect(a.session.handle, isNull);
+        expect(a.api.openWho, 1);
+      },
+    );
+  });
+
+  test('CS9p a sign-out another page settled is not sent again', () async {
+    final a = tab();
+    await a.signedInAs(s);
+    a.session.signOut();
+    a.api.signOuts.single.reply.completeError(
+      ServerpodClientNetworkException('down'),
+    );
+    await flush();
+    await failFetches(a.api);
+    expect((a.access as AccessSignedOut).notice, SessionNotice.notConfirmed);
+
+    // A page loaded meanwhile sends S's key and settles it.
+    final c = tab()..session.start();
+    await flush();
+    c.api.signOuts.single.reply.complete(SignOutOutcome.notSignedIn);
+    await flush();
+    expect(origin.values.containsKey(pendingSignOutKey(s)), isFalse);
+
+    await clock.advance(const Duration(seconds: 70), settle: flush);
+    await failFetches(a.api);
+    expect(a.api.signOuts, hasLength(1), reason: 'S is not sent again');
+    expect(a.session.rounds.expand((r) => r), [s]);
+  });
+
+  test('CS9k a recheck that confirms the session shows its new role', () async {
+    final a = tab();
+    await a.signedInAs(s);
+    var resumed = 0;
+    a.session.onResumeLists = () => resumed++;
+    final generation = a.session.generation;
+    a.session.startingAnswer(generation);
+    await clock.advance(const Duration(seconds: 10));
+    // The person was raised from viewer to operator meanwhile.
+    a.api.answerWho(personWith(s, role: 'operator'));
+    await flush();
+    expect(resumed, 1);
+    expect(a.session.generation, generation);
+    expect(a.session.current(generation), isTrue);
+    final shown = a.access as AccessSignedIn;
+    expect(shown.person.role, 'operator');
+    expect(shown.person.sessionHandle, s);
   });
 }

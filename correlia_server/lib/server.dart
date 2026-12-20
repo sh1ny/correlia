@@ -462,6 +462,8 @@ Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
       '/assets/assets/config.json',
     );
   }
+  // The web listener's port when it is not the origin's port (D14).
+  int? movedWebPort;
   final bindGuard = LoopbackBindGuard(
     ports: {
       ListenerKind.api: pod.config.apiServer.port,
@@ -480,9 +482,28 @@ Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
     log,
   );
 
+  // One cleanup for both shutdown paths: Serverpod's own SIGTERM handling
+  // runs it as the last subsystem to stop, and the stdin-lease path calls
+  // it around `pod.shutdown` (D16, D28). Each step runs once.
+  var accessWorkStopped = false;
+  void stopAccessWork() {
+    if (accessWorkStopped) return;
+    accessWorkStopped = true;
+    access.detach();
+    queueTrace?.cancel();
+    mailQueue?.close();
+  }
+
+  Future<void>? poolsClosed;
+  Future<void> closePools() => poolsClosed ??= pools?.close() ?? Future.value();
+
   final runtime = RoleRuntime(
     role: options.role,
     registry: [
+      _AccessCleanupSubsystem(() async {
+        stopAccessWork();
+        await closePools();
+      }),
       ...buildSubsystemRegistry(
         pod: pod,
         role: options.role,
@@ -492,7 +513,23 @@ Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
         log: log,
       ),
       if (subsystemGate != null) _TestStartGate(subsystemGate),
-      if (keyWatch case final watch?) _KeyWatchSubsystem(watch, startup),
+      if (keyWatch case final watch?)
+        _KeyWatchSubsystem(
+          watch,
+          startup,
+          onHeld: () async => log(
+            _movedWebPortLine(
+              consoleOrigin!,
+              movedWebPort,
+              await _recordedOrigin(
+                pools!.transact(
+                  PlaceKind.keyCheck,
+                  otherwise: const Duration(seconds: 2),
+                ),
+              ),
+            ),
+          ),
+        ),
       if (keyWatch != null)
         _AccessSweepSubsystem(
           AccessSweepSchedule(
@@ -516,6 +553,7 @@ Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
           bindGuard,
           servesWeb: pod.config.webServer != null,
           startup: startup,
+          onMovedWebPort: (port) => movedWebPort = port,
           log: log,
         ),
         null => null,
@@ -556,13 +594,11 @@ Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
       status = ExitCodes.failure;
     }
   }
-  access.detach();
-  queueTrace?.cancel();
-  mailQueue?.close();
+  stopAccessWork();
   Object? shutdownError;
   try {
     await pod.shutdown(exitProcess: false);
-    await pools?.close();
+    await closePools();
   } catch (error) {
     shutdownError = error;
     stderr.writeln(
@@ -731,10 +767,13 @@ final class _FailingKeyReads implements KeyStore {
 /// start check that holds the process (a moved web listener) keeps it from
 /// reading at all.
 final class _KeyWatchSubsystem extends Subsystem {
-  const _KeyWatchSubsystem(this._watch, this._startup);
+  const _KeyWatchSubsystem(this._watch, this._startup, {required this.onHeld});
 
   final KeyWatch _watch;
   final StartupState _startup;
+
+  /// Logs why a start check holds the process, once, in place of the read.
+  final Future<void> Function() onHeld;
 
   @override
   String get name => 'access-key';
@@ -745,11 +784,35 @@ final class _KeyWatchSubsystem extends Subsystem {
   @override
   Future<void> start() async {
     // A moved web listener writes no key-check row (D14).
-    if (_startup.blockedBy == null) await _watch.start();
+    if (_startup.blockedBy == null) {
+      await _watch.start();
+    } else {
+      await onHeld();
+    }
   }
 
   @override
   Future<void> stop() => _watch.stop();
+}
+
+/// Stops access work and closes the access pools; registered first, so it
+/// stops last, after every subsystem that uses them.
+final class _AccessCleanupSubsystem extends Subsystem {
+  const _AccessCleanupSubsystem(this._cleanup);
+
+  final Future<void> Function() _cleanup;
+
+  @override
+  String get name => 'access-cleanup';
+
+  @override
+  Set<ProcessRole> get roles => ProcessRole.values.toSet();
+
+  @override
+  Future<void> start() async {}
+
+  @override
+  Future<void> stop() => _cleanup();
 }
 
 /// Sweeps sessions and codes every 15 minutes in an api or all process
@@ -870,6 +933,7 @@ void _checkConsoleListeners(
   LoopbackBindGuard guard, {
   required bool servesWeb,
   required StartupState startup,
+  required void Function(int? port) onMovedWebPort,
   required void Function(String line) log,
 }) {
   final needed = switch (origin.host) {
@@ -892,14 +956,37 @@ void _checkConsoleListeners(
   }
   final webPort = guard.boundPorts[ListenerKind.web];
   if (servesWeb && webPort != origin.port) {
+    // The access-key subsystem logs it once it has read the recorded
+    // origin, which it never writes while the port differs.
     startup.blockedBy = 'console_origin_port';
-    log(
-      'console_origin_port: the web listener is bound on port $webPort, '
-      'the configured console origin is ${origin.origin}; stop the other '
-      'runner that holds port ${origin.port}, or change the origin',
-    );
+    onMovedWebPort(webPort);
   }
 }
+
+/// The installation's recorded console origin, read without writing:
+/// `none yet` before the first start recorded one, or `unknown` when the
+/// read failed.
+Future<String> _recordedOrigin(Transact transact) async {
+  final read = await transact(
+    (tx) => tx.query(
+      'SELECT "consoleOrigin" FROM access_key_check WHERE slot = 1',
+    ),
+  );
+  return switch (read) {
+    TxCommitted(value: [[final String origin], ...]) => origin,
+    TxCommitted() => 'none yet',
+    _ => 'unknown (the read failed)',
+  };
+}
+
+/// The one log line of a web listener bound on [webPort] instead of
+/// [origin]'s port, naming the [recorded] origin and the fix (D14).
+String _movedWebPortLine(ConsoleOrigin origin, int? webPort, String recorded) =>
+    'console_origin_port: the web listener is bound on port $webPort, '
+    'the configured console origin is ${origin.origin}, the recorded '
+    'console origin is $recorded; stop the other runner that holds port '
+    '${origin.port}, or change the origin with access end-all-sessions '
+    '--accept-new-console-origin';
 
 /// A start check refused the process's settings; [check] names it.
 final class ConsoleStartRefused implements Exception {

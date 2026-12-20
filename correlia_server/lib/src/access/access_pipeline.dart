@@ -2,6 +2,8 @@
 library;
 
 import '../runtime/process_options.dart';
+import 'access_pool.dart' show CallDeadline;
+import 'access_pools.dart' show CallDeadlines, processNow;
 import 'access_check.dart';
 import 'access_rules.dart';
 
@@ -339,13 +341,7 @@ Future<AccessOutcome> judgeCall(
         case Refused(:final reason):
           return Refusal(AccessAnswer.forbidden, 'rule', reason);
         case Allowed(:final scope):
-          if (found.touchDue) {
-            try {
-              await lookup.touch(found);
-            } on Object {
-              // A use is recorded best effort; the call still runs.
-            }
-          }
+          if (found.touchDue) await _touch(lookup, found);
           return Proceed(caller, scope);
       }
   }
@@ -358,5 +354,30 @@ Future<SessionLookupResult> _find(SessionLookup lookup, String secret) async {
     return await lookup.find(secret);
   } on Object catch (error) {
     return LookupFailed('lookup_failed: ${error.runtimeType}');
+  }
+}
+
+/// The call deadline a due use needs left before it is written (D3).
+const touchMargin = Duration(milliseconds: 500);
+
+/// How long the whole write of a use may take, from asking for a
+/// connection to settling its commit (D3).
+const touchWindow = Duration(milliseconds: 250);
+
+/// Records a due use of [found] best effort (D3): only with at least
+/// [touchMargin] of the call's deadline left, under a deadline of its own of
+/// [touchWindow], so the place connection's limits bound the whole write and
+/// an unsettled connection is discarded. A failed write never fails the call.
+Future<void> _touch(SessionLookup lookup, FoundSession found) async {
+  final call = CallDeadlines.current;
+  final clock = call?.clock ?? processNow;
+  if (call != null && call.remaining < touchMargin) return;
+  try {
+    await CallDeadlines.run(
+      CallDeadline(clock, touchWindow),
+      () => lookup.touch(found),
+    );
+  } on Object {
+    // A use is recorded best effort; the call still runs.
   }
 }

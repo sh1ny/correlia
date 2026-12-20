@@ -5,6 +5,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:correlia_client/correlia_client.dart'
     show
@@ -16,6 +17,7 @@ import 'package:correlia_server/src/access/access_pool.dart';
 import 'package:correlia_server/src/access/key_check.dart';
 import 'package:correlia_server/src/access/key_watch.dart';
 import 'package:correlia_server/src/access/pg_places.dart';
+import 'package:crypto/crypto.dart';
 import 'package:postgres/postgres.dart';
 import 'package:serverpod/serverpod.dart' show OpenMethodStreamResponseType;
 import 'package:test/test.dart';
@@ -668,6 +670,22 @@ void main() {
         expect(a.took, lessThan(const Duration(milliseconds: 1500)));
       }
       expect(_lines(api, RegExp('place accountRead busy')), 50);
+      // An invitation answers from its own transaction, not from an
+      // account read, so the held reads do not turn it into a 503.
+      final invited = await _call(api, admin, 'people', 'invite', const {
+        'address': 'MA20h@Example.org',
+        'role': 'viewer',
+      });
+      expect(invited.status, 200, reason: invited.body);
+      expect(jsonDecode(invited.body), {
+        '__className__': 'PersonSummary',
+        'personId': isA<int>(),
+        'email': 'ma20h@example.org',
+        'role': 'viewer',
+        'state': 'invited',
+        'invitedAt': isA<String>(),
+      });
+      expect(_lines(api, RegExp('place accountRead busy')), 50);
       final ingest = Stopwatch()..start();
       await postAlert(api, 'ma20h');
       expect(ingest.elapsed, lessThan(const Duration(seconds: 2)));
@@ -859,6 +877,98 @@ void main() {
       printOnFailure('notes ceiling ${ceiling}ms, installed ${installed}ms');
       expect(ceiling, lessThanOrEqualTo(3000));
       expect(installed, lessThan(ceiling));
+    }),
+  );
+
+  test(
+    'MA7 a sign-in that ends the oldest session at the session limit '
+    'rechecks that session\'s stream at once',
+    () => withOperatorProcess((p) async {
+      // Every periodic tick waits at its gate, so only the recheck that
+      // the sign-in starts can end the stream.
+      final tickGate = '${p.environment['TEST_GATE_PATH']}-ma7-limit-tick';
+      final lock = File(tickGate).openSync(mode: FileMode.write);
+      addTearDown(lock.closeSync);
+      await lock.lock(FileLock.blockingExclusive);
+      final api = await p.startAccess(
+        overrides: {
+          'CORRELIA_TEST_STREAM_TICK_GATE': tickGate,
+          'CORRELIA_TEST_STREAM_TRACE': '1',
+        },
+      );
+      final pg = await p.connect();
+      final oldest = await seedPerson(pg, 'viewer');
+      for (var i = 1; i < 20; i++) {
+        await seedSession(pg, oldest.personId);
+      }
+      final stream = await openAccessStream(
+        api,
+        'alertConsole',
+        'wakeUps',
+        {'expectedSession': oldest.handle},
+        origin: consoleOrigin(api),
+        cookie: sessionCookie(oldest),
+      );
+      addTearDown(stream.close);
+      expect(stream.response, OpenMethodStreamResponseType.success);
+      final ended = streamEnd(stream);
+      // The stream's session is the least recently used of the twenty.
+      await pg.execute(
+        Sql.named('''
+          UPDATE person_session
+          SET "lastUsedAt" = "lastUsedAt" - interval '1 minute'
+          WHERE id = @id
+        '''),
+        parameters: {'id': oldest.sessionId},
+      );
+      const code = '424242';
+      await pg.execute(
+        Sql.named('UPDATE person SET "codeChallenge" = 1 WHERE id = @id'),
+        parameters: {'id': oldest.personId},
+      );
+      await pg.execute(
+        Sql.named('''
+          INSERT INTO sign_in_code ("personId", challenge, "codeHmac",
+            "expiresAt", "wrongTries")
+          VALUES (@id, 1, @digest,
+            (correlia_now() AT TIME ZONE 'UTC') + interval '10 minutes', 0)
+        '''),
+        parameters: {
+          'id': oldest.personId,
+          'digest': Uint8List.fromList(
+            Hmac(
+              sha256,
+              derivedAccessKey(),
+            ).convert(utf8.encode('sign-in:${oldest.personId}:1:$code')).bytes,
+          ),
+        },
+      );
+
+      final entry = await accessRpc(api, 'signIn', 'enterCode', {
+        'address': oldest.email,
+        'code': code,
+      }, origin: consoleOrigin(api));
+      expect(entry.status, 200, reason: entry.body);
+      final rows = await pg.execute(
+        Sql.named(
+          'SELECT "endReason" FROM person_session WHERE id = @id',
+        ),
+        parameters: {'id': oldest.sessionId},
+      );
+      expect(rows.single[0], 'limit');
+      final end = await ended.timeout(
+        const Duration(seconds: 5),
+        onTimeout: () => fail('no recheck ended the stream: ${api.output}'),
+      );
+      expect(
+        end,
+        isA<AccessRefused>().having(
+          (e) => e.reason,
+          'reason',
+          AccessRefusedReason.signedOut,
+        ),
+      );
+      expect(api.fullLog, isNot(contains('stream tick gate: passed')));
     }),
   );
 }

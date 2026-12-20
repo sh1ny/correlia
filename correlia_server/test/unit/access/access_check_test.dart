@@ -1,4 +1,7 @@
 import 'package:correlia_server/src/access/access.dart';
+import 'package:correlia_server/src/access/access_pool.dart' show CallDeadline;
+import 'package:correlia_server/src/access/access_pools.dart'
+    show CallDeadlines;
 import 'package:correlia_server/src/console/console_access_policy.dart';
 import 'package:correlia_server/src/runtime/process_options.dart';
 import 'package:test/test.dart';
@@ -11,6 +14,9 @@ final class _Lookup implements SessionLookup {
   final finds = <String>[];
   final touches = <int>[];
 
+  /// The deadline each touch ran under: what was left of it when it began.
+  final touchWindows = <Duration?>[];
+
   @override
   Future<SessionLookupResult> find(String cookieSecret) async {
     finds.add(cookieSecret);
@@ -18,8 +24,10 @@ final class _Lookup implements SessionLookup {
   }
 
   @override
-  Future<void> touch(FoundSession session) async =>
-      touches.add(session.sessionId);
+  Future<void> touch(FoundSession session) async {
+    touches.add(session.sessionId);
+    touchWindows.add(CallDeadlines.current?.remaining);
+  }
 }
 
 final class _Machines implements MachineCredentials {
@@ -205,6 +213,53 @@ void main() {
         AccessAnswer.unauthorized,
       ),
     );
+  });
+
+  group('D3 a due use is recorded only with time to spare', () {
+    /// Judges an allowed call under a call deadline with [left] remaining
+    /// on a clock that stands still.
+    Future<(AccessOutcome, _Lookup)> judgeWith(Duration left) async {
+      final lookup = _Lookup(_found('viewer'));
+      const now = Duration(minutes: 3);
+      final outcome = await CallDeadlines.run(
+        CallDeadline(() => now, left),
+        () => judgeCall(
+          _facts('me.whoAmI', cookie: 'v'),
+          lookup: lookup,
+          machines: const _Machines(),
+          check: const RuleAccessCheck(),
+        ),
+      );
+      return (outcome, lookup);
+    }
+
+    test(
+      'with under 500 ms left the call runs and no use is written',
+      () async {
+        for (final left in const [
+          Duration(milliseconds: 499),
+          Duration(milliseconds: 100),
+        ]) {
+          final (outcome, lookup) = await judgeWith(left);
+          expect(outcome, isA<Proceed>(), reason: '$left');
+          expect(lookup.touches, isEmpty, reason: '$left');
+        }
+      },
+    );
+
+    test('with 500 ms or more left the write has its own 250 ms', () async {
+      for (final left in const [
+        Duration(milliseconds: 500),
+        Duration(seconds: 5),
+      ]) {
+        final (outcome, lookup) = await judgeWith(left);
+        expect(outcome, isA<Proceed>(), reason: '$left');
+        expect(lookup.touches, [70], reason: '$left');
+        expect(lookup.touchWindows, [
+          const Duration(milliseconds: 250),
+        ], reason: '$left');
+      }
+    });
   });
 
   test('MA5 a check that refuses everything', () async {

@@ -119,7 +119,7 @@ final class AccessSweep {
     final candidates = await tx.query(
       '''
       WITH $clockSampleSql
-      SELECT s.id FROM person_session s, t
+      SELECT s.id, s."personId" FROM person_session s, t
       WHERE s."endedAt" IS NULL AND (
         s."lastUsedAt" <= t.now - make_interval(hours => 12)
         OR s."createdAt" <= t.now - make_interval(days => 7))
@@ -128,40 +128,56 @@ final class AccessSweep {
       {'n': batch},
     );
     final ids = [for (final row in candidates) row[0]! as int];
+    final people = {for (final row in candidates) row[1]! as int}.toList();
     var expired = 0;
     if (ids.isNotEmpty) {
       await probe?.call(SessionStep.sweepCandidatesRead);
-      // Lock first, then sample the clock once in the update, which
-      // re-checks every deadline at its own statement (D11).
-      await tx.query(
+      // People first, then their sessions, skipping whatever is busy (D18);
+      // then one clock sample in the update, which re-checks every deadline
+      // at its own statement (D11).
+      final lockedPeople = await tx.query(
+        '''
+        SELECT id FROM person WHERE id = ANY(@people)
+        ORDER BY id FOR UPDATE SKIP LOCKED
+        ''',
+        {'people': people},
+      );
+      final lockedSessions = await tx.query(
         '''
         SELECT id FROM person_session
-        WHERE id = ANY(@ids) AND "endedAt" IS NULL
-        ORDER BY id FOR UPDATE
+        WHERE id = ANY(@ids) AND "personId" = ANY(@people)
+          AND "endedAt" IS NULL
+        ORDER BY id FOR UPDATE SKIP LOCKED
         ''',
-        {'ids': ids},
+        {
+          'ids': ids,
+          'people': [for (final row in lockedPeople) row[0]! as int],
+        },
       );
-      final ended = await tx.query(
-        '''
-        WITH $clockSampleSql,
-        ended AS (
-          UPDATE person_session s
-          SET "endedAt" = $sessionDeadlineSql, "endReason" = 'expired'
-          FROM t
-          WHERE s.id = ANY(@ids) AND s."endedAt" IS NULL
-            AND $sessionDeadlineSql <= t.now
-          RETURNING s.id, s."personId", s."endedAt"),
-        events AS (
-          INSERT INTO access_event ("occurredAt", kind, "actorRef",
-            "subjectPersonId", "subjectSessionId", "eventCount", detail)
-          SELECT "endedAt", '$sessionEndedEventKind', '$serverActor',
-            "personId", id, 1, 'expired'
-          FROM ended)
-        SELECT count(*) FROM ended
-        ''',
-        {'ids': ids},
-      );
-      expired = ended.single[0]! as int;
+      final locked = [for (final row in lockedSessions) row[0]! as int];
+      if (locked.isNotEmpty) {
+        final ended = await tx.query(
+          '''
+          WITH $clockSampleSql,
+          ended AS (
+            UPDATE person_session s
+            SET "endedAt" = $sessionDeadlineSql, "endReason" = 'expired'
+            FROM t
+            WHERE s.id = ANY(@ids) AND s."endedAt" IS NULL
+              AND $sessionDeadlineSql <= t.now
+            RETURNING s.id, s."personId", s."endedAt"),
+          events AS (
+            INSERT INTO access_event ("occurredAt", kind, "actorRef",
+              "subjectPersonId", "subjectSessionId", "eventCount", detail)
+            SELECT "endedAt", '$sessionEndedEventKind', '$serverActor',
+              "personId", id, 1, 'expired'
+            FROM ended)
+          SELECT count(*) FROM ended
+          ''',
+          {'ids': locked},
+        );
+        expired = ended.single[0]! as int;
+      }
     }
     final sessions = await tx.query(
       '''
@@ -202,8 +218,10 @@ final class AccessSweep {
     return _Batch(
       expired: expired,
       deleted: deletedSessions + deletedCodes,
+      // A full batch that ended nothing found only busy or refreshed rows:
+      // the next sweep takes them, so this one does not spin on them.
       full:
-          ids.length == batch ||
+          (ids.length == batch && expired > 0) ||
           deletedSessions == batch ||
           deletedCodes == batch,
     );

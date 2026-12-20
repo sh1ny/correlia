@@ -311,14 +311,14 @@ Future<CommandOutcome> runAccessCommand(
             '`access first-admin-token`. Nothing changed.',
           );
         }
-        final id = await insertInvitation(
+        final invited = await insertInvitation(
           tx,
           address: invitation.address,
           role: invitation.role,
           displayName: invitation.displayName,
           actor: commandActor,
         );
-        if (id == null) {
+        if (invited == null) {
           throw const _Refused(
             'The address belongs to an invited or active person already. '
             'Nothing changed.',
@@ -748,8 +748,9 @@ Future<int?> runAccessCommandLine(
 
 /// Checks, by the rows [identity] reads, that the database behind the
 /// embedded socket is the cluster at [dataDir], reached over the socket.
-/// Gives up once [left] has passed, without waiting for the reply.
-/// Returns null when it is, else the refusal to print.
+/// Gives up once [left] has passed, without waiting for the reply, and
+/// refuses when the query fails. Returns null when it is, else the refusal
+/// to print.
 Future<String?> checkEmbeddedIdentity(
   Future<List<List<Object?>>> Function() identity,
   String dataDir,
@@ -760,9 +761,14 @@ Future<String?> checkEmbeddedIdentity(
   if (left <= Duration.zero) return tooLong;
   final List<List<Object?>> rows;
   try {
-    rows = await identity().timeout(left);
+    rows = await Future.sync(identity).timeout(left);
   } on TimeoutException {
     return tooLong;
+  } on Object {
+    // The cluster stopped or refused the query after the connection was
+    // made: the same refusal as any other failed check, and no detail.
+    return 'Refused: the database checks could not read the database '
+        'behind the socket. Nothing changed.';
   }
   return switch (rows) {
     [[final directory, true]] when directory == dataDir => null,

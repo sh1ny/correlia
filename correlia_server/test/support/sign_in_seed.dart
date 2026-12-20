@@ -44,3 +44,30 @@ Future<int> seedInvitedWithCode(
   );
   return personId;
 }
+
+/// The live code [personId] holds now, found from its stored digest by
+/// trying every six-digit code under the key derived from [secret]: how a
+/// test learns a code that was never mailed.
+Future<String> storedCode(
+  Connection pg,
+  int personId, {
+  String secret = testServiceSecret,
+}) async {
+  final row = (await pg.execute(
+    Sql.named(
+      'SELECT challenge, "codeHmac" FROM sign_in_code WHERE "personId" = @id',
+    ),
+    parameters: {'id': personId},
+  )).single;
+  final challenge = row[0]! as int;
+  final stored = Digest(row[1]! as List<int>);
+  final hmac = Hmac(sha256, derivedAccessKey(secret));
+  for (var n = 0; n < 1000000; n++) {
+    final code = n.toString().padLeft(6, '0');
+    if (hmac.convert(utf8.encode('sign-in:$personId:$challenge:$code')) ==
+        stored) {
+      return code;
+    }
+  }
+  throw StateError('no six-digit code matches the stored digest');
+}

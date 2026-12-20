@@ -55,10 +55,14 @@ class SignInEndpoint extends Endpoint {
       userAgent: session.request?.headers['user-agent']?.firstOrNull,
     );
     switch (answer) {
-      case EntrySignedIn(:final secret):
+      case EntrySignedIn(:final secret, :final endedOthers):
         final cookie = session.serverpod.config.authCookie;
         if (cookie != null) {
           session.setResponseCookie(cookie.buildSetCookieHeader(secret));
+        }
+        // Sessions the limit ended lose their streams now, not at a tick.
+        if (endedOthers) {
+          unawaited(SessionWatch.of(session.serverpod)?.recheck());
         }
         return SignedInPerson(
           personId: answer.personId,

@@ -194,6 +194,7 @@ final class EntrySignedIn extends EntryAnswer {
     required this.handle,
     required this.installationId,
     required this.secret,
+    this.endedOthers = false,
   });
 
   /// The person.
@@ -213,6 +214,10 @@ final class EntrySignedIn extends EntryAnswer {
 
   /// The new session's secret, for the cookie only.
   final String secret;
+
+  /// Whether the sign-in ended the person's least recently used sessions
+  /// to stay within [sessionsPerPerson], so their streams need a recheck.
+  final bool endedOthers;
 }
 
 /// `code_refused`, for every failure after the first key read (D5, D22).
@@ -242,12 +247,9 @@ final class EntryTokenRefused extends EntryAnswer {
 
 /// Why a transaction is rolled back on purpose.
 final class _Rollback implements Exception {
-  const _Rollback(this.reason, {this.firstRead = false});
+  const _Rollback(this.reason);
 
   final String reason;
-
-  /// Whether the first, lock-free key read decided it.
-  final bool firstRead;
 
   @override
   String toString() => reason;
@@ -319,8 +321,10 @@ final class SignInService {
     final started = _clock();
     MailSlot? slot;
     String? code;
+    var keyChecked = false;
     final result = await transact<void>((tx) async {
       await _firstKeyRead(tx, started);
+      keyChecked = true;
       slot = queue.reserve();
       if (slot == null) throw const _Rollback('mail_queue_full');
       code = await _request(tx, address, started);
@@ -332,11 +336,10 @@ final class SignInService {
       case TxCommitted():
         slot?.release();
         return const RequestAnswered();
-      case TxRolledBack(error: _Rollback(firstRead: true, :final reason)):
-        slot?.release();
-        log('Sign-in code request refused: $reason');
-        return const RequestUnavailable();
-      case TxRolledBack(:final error) when notAdmitted(error):
+      // Until the first key read has passed, every failure (admission, a
+      // refused connection, the read itself) is 503 (D5).
+      case TxRolledBack(:final error) || TxUnknown(:final error)
+          when !keyChecked || notAdmitted(error):
         slot?.release();
         log('Sign-in code request refused: ${_class(error)}');
         return const RequestUnavailable();
@@ -375,17 +378,18 @@ final class SignInService {
     if (address == null) return const EntryInvalid();
     final code = rawCode.trim();
     final started = _clock();
+    var keyChecked = false;
     final result = await transact<EntryAnswer>((tx) async {
       await _firstKeyRead(tx, started);
+      keyChecked = true;
       return _entry(tx, address, code, userAgent, started);
     });
     switch (result) {
       case TxCommitted(:final value):
         return value;
-      case TxRolledBack(error: _Rollback(firstRead: true, :final reason)):
-        log('Sign-in code entry refused: $reason');
-        return const EntryUnavailable();
-      case TxRolledBack(:final error) when notAdmitted(error):
+      // Until the first key read has passed, every failure is 503 (D5).
+      case TxRolledBack(:final error) || TxUnknown(:final error)
+          when !keyChecked || notAdmitted(error):
         log('Sign-in code entry refused: ${_class(error)}');
         return const EntryUnavailable();
       case TxRolledBack(error: _Rollback(reason: 'budget_spent')):
@@ -514,34 +518,28 @@ final class SignInService {
     try {
       await _step(SignInStep.keyRead, tx, started);
       final row = await readKeyCheck(tx);
-      _compare(row, firstRead: true);
+      _compare(row);
     } on _Rollback {
       rethrow;
     } on Object catch (error) {
-      throw _Rollback(
-        'key_read_failed: ${accessErrorClass(error)}',
-        firstRead: true,
-      );
+      throw _Rollback('key_read_failed: ${accessErrorClass(error)}');
     }
   }
 
   /// The key check under its `FOR SHARE` lock (D18).
   Future<KeyCheckRow> _lockedKeyRead(SqlTx tx, Duration started) async {
     await _step(SignInStep.keyLock, tx, started);
-    return _compare(
-      await readKeyCheck(tx, lock: 'FOR SHARE'),
-      firstRead: false,
-    );
+    return _compare(await readKeyCheck(tx, lock: 'FOR SHARE'));
   }
 
-  KeyCheckRow _compare(KeyCheckRow? row, {required bool firstRead}) {
+  KeyCheckRow _compare(KeyCheckRow? row) {
     if (row == null || row.keyDiffers(keys)) {
       onMismatch?.call(origin: false);
-      throw _Rollback('key_mismatch', firstRead: firstRead);
+      throw const _Rollback('key_mismatch');
     }
     if (row.originDiffers(keys)) {
       onMismatch?.call(origin: true, recorded: row.origin);
-      throw _Rollback('origin_mismatch', firstRead: firstRead);
+      throw const _Rollback('origin_mismatch');
     }
     return row;
   }
@@ -1021,7 +1019,8 @@ final class SignInService {
               {'id': personId, 'now': now},
             )).single[0]!
             as int;
-    if (live >= sessionsPerPerson) {
+    final endsOthers = live >= sessionsPerPerson;
+    if (endsOthers) {
       await tx.query(
         '''
         WITH ended AS (
@@ -1063,6 +1062,7 @@ final class SignInService {
       handle: handle,
       installationId: row.installationId,
       secret: secret,
+      endedOthers: endsOthers,
     );
   }
 

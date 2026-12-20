@@ -47,11 +47,14 @@ final class SessionsEnded extends SessionChange {
 
 /// An invitation committed: [personId] is the new person.
 final class PersonInvited extends SessionChange {
-  /// The invited person.
-  const PersonInvited(this.personId);
+  /// The invited person, as the invitation's transaction stored it.
+  const PersonInvited(this.personId, this.invitedAt);
 
   /// The new person's id.
   final int personId;
+
+  /// When the invitation's transaction stored the person.
+  final DateTime invitedAt;
 }
 
 /// Why a session change was refused; nothing changed.
@@ -208,15 +211,15 @@ final class SessionManager {
     String? displayName,
   }) => _run('Invitation', (tx) async {
     await _lockAdmin(tx, adminId: adminId, adminSessionId: adminSessionId);
-    final id = await insertInvitation(
+    final invited = await insertInvitation(
       tx,
       address: address,
       role: role,
       displayName: displayName,
       actor: 'person:$adminId',
     );
-    if (id == null) throw const _Refused(SessionRefusal.personExists);
-    return PersonInvited(id);
+    if (invited == null) throw const _Refused(SessionRefusal.personExists);
+    return PersonInvited(invited.id, invited.invitedAt);
   });
 
   /// Gives [targetId] the role [role], for the admin [adminId] calling from
@@ -419,7 +422,7 @@ Uint8List sortKey(String text) =>
 /// [role] named [displayName], with its access event naming [actor], in the
 /// caller's transaction; returns the new person's id, or null when the
 /// address belongs to an invited or active person already.
-Future<int?> insertInvitation(
+Future<({int id, DateTime invitedAt})?> insertInvitation(
   SqlTx tx, {
   required String address,
   required PersonRole role,
@@ -448,7 +451,7 @@ Future<int?> insertInvitation(
       SELECT "invitedAt", '$personInvitedEventKind', @actor, id, NULL, 1,
         @role
       FROM invited)
-    SELECT id FROM invited
+    SELECT id, "invitedAt" FROM invited
     ''',
     {
       'address': address,
@@ -459,5 +462,8 @@ Future<int?> insertInvitation(
       'actor': actor,
     },
   );
-  return rows.single[0]! as int;
+  return (
+    id: rows.single[0]! as int,
+    invitedAt: rows.single[1]! as DateTime,
+  );
 }

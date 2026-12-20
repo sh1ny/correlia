@@ -239,6 +239,69 @@ void main() {
         });
       }
 
+      for (final held in ['person', 'session']) {
+        test(
+          'SI40d a busy $held row is skipped and the rest is swept',
+          () async {
+            await bench.setClock(benchStart.add(const Duration(days: 90)));
+            final ben = await bench.person('ben@example.test', state: 'active');
+            final ana = await bench.person(_ana, state: 'active');
+            final stale = bench.now.subtract(const Duration(days: 1));
+            // Ben's expired sessions come first in id order.
+            await sessions(ben, from: 1, count: 2, used: stale);
+            await sessions(ana, from: 3, count: 3, used: stale);
+            final benFirst = (await sessionWithToken(1))!;
+
+            // Another transaction holds Ben's row until the sweeps are done.
+            final locked = Completer<void>();
+            final release = Completer<void>();
+            final holder = bench.transact()<void>((tx) async {
+              await tx.query(
+                switch (held) {
+                  'person' => 'SELECT id FROM person WHERE id = @id FOR UPDATE',
+                  _ =>
+                    'SELECT id FROM person_session WHERE id = @id FOR UPDATE',
+                },
+                {'id': held == 'person' ? ben : benFirst},
+              );
+              locked.complete();
+              await release.future;
+            });
+            await locked.future;
+
+            final writes = await bench.placesTransact();
+            final outcome = await AccessSweep(
+              transact: writes,
+              log: bench.lines.add,
+            ).run();
+            // A batch whose every candidate is busy ends the run.
+            final onlyBusy = await AccessSweep(
+              transact: writes,
+              log: bench.lines.add,
+              batch: 1,
+            ).run();
+            release.complete();
+            expect(await holder, isA<TxCommitted<void>>());
+
+            expect(outcome, isA<SweepFinished>());
+            expect(onlyBusy, isA<SweepFinished>());
+            final live = await bench.session.db.unsafeQuery(
+              'SELECT "personId", count(*) FROM person_session '
+              'WHERE "endedAt" IS NULL GROUP BY "personId"',
+            );
+            expect(
+              {for (final r in live) r[0]! as int: r[1]! as int},
+              {
+                ben: held == 'person' ? 2 : 1,
+              },
+            );
+            expect(outcome.expired, held == 'person' ? 3 : 4);
+            expect(onlyBusy.expired, 0);
+            expect(bench.lines, isEmpty);
+          },
+        );
+      }
+
       for (final fault in ['stopped', 'acknowledgement lost']) {
         test(
           'SI40b a sweep across several batches, interrupted ($fault)',

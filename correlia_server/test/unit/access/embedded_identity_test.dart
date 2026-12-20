@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:correlia_server/src/access/access_command.dart';
 import 'package:test/test.dart';
@@ -44,6 +45,24 @@ void main() {
       );
       expect(asked, 0);
       expect(refusal, contains('took longer than 5 seconds'));
+    });
+
+    test('a failed query is refused with nothing changed', () async {
+      for (final failing in <Future<List<List<Object?>>> Function()>[
+        () async => throw const SocketException('the cluster went away'),
+        () => throw StateError('the query was rejected'),
+      ]) {
+        final refusal = await checkEmbeddedIdentity(
+          failing,
+          _dataDir,
+          const Duration(seconds: 1),
+        );
+        expect(
+          refusal,
+          'Refused: the database checks could not read the database behind '
+          'the socket. Nothing changed.',
+        );
+      }
     });
 
     test('the cluster at the data path over the socket passes', () async {

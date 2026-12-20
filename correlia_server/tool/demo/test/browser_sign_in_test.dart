@@ -61,12 +61,41 @@ Future<String> _handleOf(Site site, int personId) async {
   return base64Url.encode(rows.single[0]! as List<int>).replaceAll('=', '');
 }
 
-/// The stream opens [tab] sent on its open connections that name [handle].
-int _streamsUnder(ChromeTab tab, String handle) => [
+/// One method stream of a tab: its connection and Serverpod's stream id.
+typedef _Stream = ({TabSocket socket, String cid});
+
+/// The live streams [tab] opened under [handle]: an open on an open
+/// connection that names it, answered `success` for its own stream id,
+/// with no close or stream exception for that id since.
+List<_Stream> _liveStreamsUnder(ChromeTab tab, String handle) => [
   for (final socket in tab.openSockets)
     for (final open in socket.messages('omsc', sent: true))
-      if (jsonEncode(open).contains(handle)) open,
-].length;
+      if (open['data'] case {'cid': final String cid}
+          when jsonEncode(open).contains(handle) &&
+              _ofStream(socket.messages('omsr', sent: false), cid).any(
+                (answer) => answer['res'] == 'success',
+              ) &&
+              _ofStream([
+                ...socket.messages('cmsc'),
+                ...socket.messages('msse', sent: false),
+              ], cid).isEmpty)
+        (socket: socket, cid: cid),
+];
+
+/// The data of each of [messages] that belongs to stream [cid].
+List<Map<String, Object?>> _ofStream(
+  List<Map<String, Object?>> messages,
+  String cid,
+) => [
+  for (final message in messages)
+    if (message['data'] case final Map<String, Object?> data
+        when data['cid'] == cid)
+      data,
+];
+
+/// How many messages [stream] has received.
+int _received(_Stream stream) =>
+    _ofStream(stream.socket.messages('msm', sent: false), stream.cid).length;
 
 /// The config fetches [tab] made, in order.
 List<TabRequest> _configFetches(ChromeTab tab) => [
@@ -109,9 +138,10 @@ void main() {
       await consoleAs(b, w.email);
       final wHandle = await _handleOf(site, w.personId);
       await until(
-        () => _streamsUnder(a, wHandle) >= 2,
-        describe: () async => 'tab A streams under W',
+        () => _liveStreamsUnder(a, wHandle).length >= 2,
+        describe: () async => 'tab A live streams under W',
       );
+      final wStreams = _liveStreamsUnder(a, wHandle);
       // The old connection closes once the new one carries W's streams.
       await until(
         () => vSockets.every((s) => s.closed),
@@ -120,14 +150,24 @@ void main() {
             'open: ${[for (final s in a.openSockets) '${s.url} ${s.frames.length}']}',
       );
       expect(a.openSockets.toSet().intersection(vSockets.toSet()), isEmpty);
+      final before = [for (final stream in wStreams) _received(stream)];
       await site.alert('si18f-wake');
 
       await a.waitFor('si18f-wake');
       await consoleAs(a, w.email);
-      final received = [
-        for (final socket in a.openSockets) ...socket.messages('msm'),
-      ];
-      expect(received, isNotEmpty);
+      // The wake-up came on one of W's own streams, not only through a
+      // safety pull, and both streams are still live.
+      await until(
+        () => [
+          for (final (i, stream) in wStreams.indexed)
+            _received(stream) - before[i],
+        ].any((count) => count > 0),
+        describe: () async => 'a wake-up on a stream under W',
+      );
+      expect(
+        {for (final s in _liveStreamsUnder(a, wHandle)) s.cid},
+        containsAll({for (final s in wStreams) s.cid}),
+      );
       for (var i = 0; i < 5; i++) {
         await a.frames();
         expect(await a.shows(v.email), isFalse);
@@ -547,11 +587,34 @@ void main() {
 
       await tab.type(tokenField, token);
       await tab.type('Your email address', address);
-      await tab.press('Send me a code');
-      final code = await site.codeFor(address);
+      late final String code;
+      final submitted = [
+        ...await submission(
+          tab,
+          '/firstAdmin/requestCode',
+          {
+            'token': token,
+          },
+          () async {
+            await tab.press('Send me a code');
+            code = await site.codeFor(address);
+          },
+        ),
+      ];
       await tab.type('Code', '000000');
-      await tab.press('Create the admin');
-      await tab.waitFor('This code is wrong');
+      submitted.addAll(
+        await submission(
+          tab,
+          '/firstAdmin/enterCode',
+          {
+            'token': token,
+          },
+          () async {
+            await tab.press('Create the admin');
+            await tab.waitFor('This code is wrong');
+          },
+        ),
+      );
       expect(await tab.valueOf('Code'), isEmpty);
 
       await tab.reload();
@@ -572,16 +635,37 @@ void main() {
       );
       await tab.type(tokenField, token);
       await tab.type('Your email address', address);
-      await tab.press('Send me a code');
-      final second = await site.codeFor(address);
+      late final String second;
+      submitted.addAll(
+        await submission(
+          tab,
+          '/firstAdmin/requestCode',
+          {
+            'token': token,
+          },
+          () async {
+            await tab.press('Send me a code');
+            second = await site.codeFor(address);
+          },
+        ),
+      );
       await tab.type('Code', second);
-      await tab.press('Create the admin');
-      await consoleAs(tab, address);
+      submitted.addAll(
+        await submission(
+          tab,
+          '/firstAdmin/enterCode',
+          {'token': token, 'code': second},
+          () async {
+            await tab.press('Create the admin');
+            await consoleAs(tab, address);
+          },
+        ),
+      );
 
       await holdsNoSecret(
         tab,
         [token, wrongToken, code, second],
-        allowed: firstAdminSubmissions(tokens: [token], codes: [second]),
+        allowed: submitted,
       );
       for (final request in tab.requests) {
         if (request.endpoint != 'firstAdmin') continue;

@@ -11,12 +11,20 @@ const addressMaxBytes = 254;
 final _forbidden = RegExp(r'[\x00-\x20\x7f-\x9f,<>]');
 final _label = RegExp(r'^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$');
 
+/// A local part: dot-separated runs of characters other than the address
+/// specials, with no dot at either end and no two dots together.
+final _local = RegExp(
+  r'^[^\x00-\x20\x7f-\x9f"(),.:;<>@\[\\\]]+'
+  r'(?:\.[^\x00-\x20\x7f-\x9f"(),.:;<>@\[\\\]]+)*$',
+);
+
 final _spaceEdges = RegExp(r'^ +| +$');
 
 /// The stored form of [raw]: without surrounding spaces and in lower case,
 /// or null when it is not an address.
 ///
-/// An address has one `@`, a local part of at least one character and a
+/// An address has one `@`, a local part of dot-separated runs (no dot at
+/// either end, no two dots together, none of `"(),:;<>@[\]`) and a
 /// domain of dot-separated labels of letters, digits and inner hyphens. It
 /// holds no control character (C0, DEL or C1), space, comma or angle
 /// bracket, and has at most [addressMaxBytes] bytes. Only plain spaces
@@ -32,6 +40,7 @@ String? parseAddress(String raw) {
   }
   final at = address.indexOf('@');
   if (at < 1 || at != address.lastIndexOf('@')) return null;
+  if (!_local.hasMatch(address.substring(0, at))) return null;
   final domain = address.substring(at + 1);
   final labels = domain.split('.');
   if (labels.length < 2 || !labels.every(_label.hasMatch)) return null;

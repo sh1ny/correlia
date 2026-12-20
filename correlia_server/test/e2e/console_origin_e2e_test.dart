@@ -106,69 +106,121 @@ void main() {
   );
 
   test(
-    'MA10i a web port that is not the origin port blocks readiness',
+    'MA10i the runner moves the web port',
     () => withOperatorProcess((p) async {
       final pg = await p.connect();
-      final origin = 'http://localhost:${await _unusedPort()}';
+      // Seeded once the first child has migrated the database.
+      SeededPerson? seeded;
 
-      final moved = await p.startAccess(
-        wait: false,
-        overrides: {'SERVERPOD_ALLOWED_ORIGINS': origin},
-      );
-      await moved.waitForOutput(
-        RegExp('Not ready: console_origin_port'),
-        timeout: const Duration(minutes: 2),
-      );
-      final viewer = await seedPerson(pg, 'viewer');
-      for (final probe in ['/startupz', '/readyz']) {
-        final answer = await moved.fetch(probe);
-        expect(answer?.status, 503, reason: probe);
-        expect(answer?.body, 'not ready: console_origin_port', reason: probe);
-      }
-      expect(_occurrences(moved.output, 'console_origin_port: '), 1);
-      expect(
-        moved.output,
-        contains(
-          'console_origin_port: the web listener is bound on port '
-          '${moved.webPort}, the configured console origin is $origin',
-        ),
-      );
-      final read = await accessRpc(
-        moved,
-        'alertConsole',
-        'snapshot',
-        const {},
-        origin: origin,
-        cookie: sessionCookie(viewer),
-        handle: viewer.handle,
-      );
-      expect(read.status, 503);
-      expect(read.body, isEmpty);
-      final open = await openAccessStream(
-        moved,
-        'alertConsole',
-        'wakeUps',
-        {'expectedSession': viewer.handle},
-        origin: origin,
-        cookie: sessionCookie(viewer),
-      );
-      try {
-        expect(open.response, OpenMethodStreamResponseType.success);
+      /// Checks that [moved], held by `console_origin_port`, refuses every
+      /// call, logs its bound web port and both origins once, and signs no
+      /// one in from its bound port.
+      Future<void> expectHeld(
+        ChildServer moved, {
+        required String origin,
+        required int webPort,
+        required String recorded,
+      }) async {
+        await moved.waitForOutput(
+          RegExp('Not ready: console_origin_port'),
+          timeout: const Duration(minutes: 2),
+        );
+        final viewer = seeded ??= await seedPerson(pg, 'viewer');
+        expect(moved.webPort, webPort);
+        expect(await listeningAddresses(webPort), isNotEmpty);
+        for (final probe in ['/startupz', '/readyz']) {
+          final answer = await moved.fetch(probe);
+          expect(answer?.status, 503, reason: probe);
+          expect(answer?.body, 'not ready: console_origin_port', reason: probe);
+        }
+        await moved.waitForOutput(RegExp('console_origin_port: the web'));
+        expect(_occurrences(moved.output, 'console_origin_port: '), 1);
         expect(
-          await streamEnd(open),
-          isA<AccessUnavailable>().having(
-            (e) => e.reason,
-            'reason',
-            AccessUnavailableReason.starting,
+          moved.output,
+          contains(
+            'console_origin_port: the web listener is bound on port '
+            '$webPort, the configured console origin is $origin, the '
+            'recorded console origin is $recorded; stop the other runner',
           ),
         );
-      } finally {
-        await open.close();
+        final read = await accessRpc(
+          moved,
+          'alertConsole',
+          'snapshot',
+          const {},
+          origin: origin,
+          cookie: sessionCookie(viewer),
+          handle: viewer.handle,
+        );
+        expect(read.status, 503);
+        expect(read.body, isEmpty);
+        final open = await openAccessStream(
+          moved,
+          'alertConsole',
+          'wakeUps',
+          {'expectedSession': viewer.handle},
+          origin: origin,
+          cookie: sessionCookie(viewer),
+        );
+        try {
+          expect(open.response, OpenMethodStreamResponseType.success);
+          expect(
+            await streamEnd(open),
+            isA<AccessUnavailable>().having(
+              (e) => e.reason,
+              'reason',
+              AccessUnavailableReason.starting,
+            ),
+          );
+        } finally {
+          await open.close();
+        }
+        // A browser on the bound port sends that port's origin, which is
+        // not listed; on the configured origin the process is not ready.
+        final page = await moved.fetch('/', web: true);
+        expect(page?.status, isNotNull);
+        for (final (from, status) in [
+          ('http://localhost:$webPort', 403),
+          (origin, 503),
+        ]) {
+          final code = await accessRpc(
+            moved,
+            'signIn',
+            'requestCode',
+            {'address': viewer.email},
+            origin: from,
+          );
+          expect(code.status, status, reason: from);
+          expect(code.body, isEmpty, reason: from);
+        }
+        expect(await countRows(pg, 'sign_in_code'), 0);
       }
+
+      // Third run first: the database has no key-check row yet, and the
+      // runner moved the web listener off the configured origin's port.
+      final unrecorded = 'http://localhost:${await _unusedPort()}';
+      final early = await _unusedPort();
+      final first = await p.startAccess(
+        wait: false,
+        overrides: {
+          'SERVERPOD_ALLOWED_ORIGINS': unrecorded,
+          'SERVERPOD_WEB_SERVER_PORT': '$early',
+          'SERVERPOD_WEB_SERVER_PUBLIC_PORT': '$early',
+        },
+      );
+      await expectHeld(
+        first,
+        origin: unrecorded,
+        webPort: early,
+        recorded: 'none yet',
+      );
+      expect(await countRows(pg, 'access_key_check'), 0);
+      expect(await first.closeStdin(), 0, reason: first.output);
       expect(await countRows(pg, 'access_key_check'), 0);
 
-      // Only the API port moved: the web port is the origin's.
+      // Second run: only the API port moved; the web port is the origin's.
       final ready = await p.startAccess();
+      final origin = originOf(ready);
       final config = await ready.fetch(
         '/assets/assets/config.json',
         web: true,
@@ -178,6 +230,37 @@ void main() {
         'apiUrl': 'http://localhost:${ready.apiPort}/',
       });
       expect(ready.output, isNot(contains('console_origin_port')));
+      expect(
+        (await pg.execute(
+          'SELECT "consoleOrigin" FROM access_key_check',
+        )).single.single,
+        origin,
+      );
+      expect(await ready.closeStdin(), 0, reason: ready.output);
+
+      // First run: the origin is recorded, and the runner moved the web
+      // listener while the configured origin stayed the recorded one.
+      final elsewhere = await _unusedPort();
+      final moved = await p.startAccess(
+        wait: false,
+        overrides: {
+          'SERVERPOD_WEB_SERVER_PORT': '$elsewhere',
+          'SERVERPOD_WEB_SERVER_PUBLIC_PORT': '$elsewhere',
+        },
+      );
+      expect(originOf(moved), origin);
+      await expectHeld(
+        moved,
+        origin: origin,
+        webPort: elsewhere,
+        recorded: origin,
+      );
+      expect(
+        (await pg.execute(
+          'SELECT "consoleOrigin" FROM access_key_check',
+        )).single.single,
+        origin,
+      );
     }),
   );
 

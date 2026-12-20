@@ -131,12 +131,13 @@
 | method-access → Access work has its own admission and one deadline | MA20h account reads with a busy main pool | `correlia_server/test/e2e/access_admission_e2e_test.dart` | `MA20h account reads with a busy main pool` | green |
 | method-access → Access work has its own admission and one deadline | MA20c the write places and a late connection | `correlia_server/test/e2e/access_admission_e2e_test.dart` | `MA20c the write places and a late connection` | green |
 | method-access → Access work has its own admission and one deadline | MA20e stalls and commits on both pools | `correlia_server/test/db/access_admission_test.dart` | `MA20e stalls and commits on both pools` | green |
+| method-access → Access work has its own admission and one deadline | MA20i a discard before and after `COMMIT` is sent | `correlia_server/test/db/access_places_test.dart`, `correlia_server/test/db/access_admission_test.dart` | `a deadline passed before COMMIT rolls back by discard`; `MA20e stalls and commits on both pools a COMMIT that applies while its answer is withheld` | green |
 | method-access → Access work has its own admission and one deadline | MA20f the lock cutoff and its boundary | `correlia_server/test/db/access_admission_test.dart` | `MA20f the lock cutoff and its boundary` | green |
 | method-access → Access work has its own admission and one deadline | MA20g public sign-in traffic does not reach the key-check place | `correlia_server/test/e2e/access_admission_e2e_test.dart` | `MA20g public sign-in traffic does not reach the key-check place` | green |
 | method-access → Access work has its own admission and one deadline | MA20b an operator call's deadline includes the lookup | `correlia_server/test/e2e/access_admission_e2e_test.dart` | `MA20b an operator call's deadline includes the lookup` | green |
 | method-access → Access work has its own admission and one deadline | MA20d the notes timeout inside the call's deadline | `correlia_server/test/e2e/access_admission_e2e_test.dart` | `MA20d the notes timeout inside the call's deadline` | green |
-| method-access → Every listener answers only on loopback | MA9 another machine cannot connect | `correlia_server/test/unit/access/loopback_bind_test.dart` | `MA9 another machine cannot connect` | green |
-| method-access → Every listener answers only on loopback | MA9b a listener configured for another address | `correlia_server/test/unit/access/loopback_bind_test.dart` | `MA9b a listener configured for another address` | green |
+| method-access → Every listener answers only on loopback | MA9 another machine cannot connect | `correlia_server/test/e2e/loopback_bind_e2e_test.dart` | `MA9 another machine cannot connect to an api, all or worker process` | green |
+| method-access → Every listener answers only on loopback | MA9b a listener configured for another address | `correlia_server/test/e2e/loopback_bind_e2e_test.dart` | `MA9b a listener configured for another address stops the start` | green |
 | method-access → Requests name a local host and an allowed origin | MA10 a page on another origin or host | `correlia_server/test/e2e/host_origin_e2e_test.dart` | `MA10 a page on another origin or host` | green |
 | method-access → Requests name a local host and an allowed origin | MA10d another origin cannot set or clear the session | `correlia_server/tool/demo/test/browser_access_test.dart` | `MA10d another origin cannot set or clear the session` | green |
 | method-access → Requests name a local host and an allowed origin | MA10b reloading a console page | `correlia_server/test/e2e/host_origin_e2e_test.dart` | `MA10b reloading a console page` | green |
@@ -144,7 +145,7 @@
 | method-access → Requests name a local host and an allowed origin | MA10e a preflight | `correlia_server/test/e2e/host_origin_e2e_test.dart` | `MA10e a preflight` | green |
 | method-access → Console origins are configured and checked at start | MA10f a bad origin list | `correlia_server/test/e2e/console_origin_e2e_test.dart` | `MA10f a bad origin list` | green |
 | method-access → Console origins are configured and checked at start | MA10h each shipped origin list works | `correlia_server/tool/demo/test/browser_access_test.dart` | `MA10h each shipped origin list works`: native, bundle, demo (the demo row runs the demo's own server and sink) | green |
-| method-access → Console origins are configured and checked at start | MA10i the runner moves the web port | `correlia_server/test/e2e/console_origin_e2e_test.dart` | `MA10i a web port that is not the origin port blocks readiness` | green |
+| method-access → Console origins are configured and checked at start | MA10i the runner moves the web port | `correlia_server/test/e2e/console_origin_e2e_test.dart` | `MA10i the runner moves the web port` | green |
 | method-access → Console origins are configured and checked at start | MA10j the console's API address follows the origin's host | `correlia_server/tool/demo/test/browser_access_test.dart` | `MA10j the console's API address follows the origin's host` | green |
 | method-access → Console origins are configured and checked at start | MA10k an IPv6 console origin | `correlia_server/tool/demo/test/browser_access_test.dart` | `MA10k an IPv6 console origin` | green |
 | method-access → Console origins are configured and checked at start | MA10g local tools need a listed origin | `correlia_server/test/e2e/console_origin_e2e_test.dart` | `MA10g a loopback origin that is not listed gets an empty 403` | green |
@@ -268,6 +269,7 @@
 | people-accounts → The commands check the database first | AC21c the running embedded database | `correlia_server/test/e2e/people_commands_database_e2e_test.dart` | `AC21c the running embedded database` | green |
 | people-accounts → The commands check the database first | AC21d no valid socket and no fallback | `correlia_server/test/e2e/people_commands_database_e2e_test.dart` | `AC21d no valid socket and no fallback` | green |
 | people-accounts → The commands check the database first | AC21f a valid socket wins over a TCP listener | `correlia_server/test/e2e/people_commands_database_e2e_test.dart` | `AC21f a valid socket wins over a TCP listener` | green |
+| people-accounts → The commands check the database first | AC21r the checks make no promise against the service user | n/a: states a limit of the checks; AC21d and AC21f test the checks themselves | AC21d, AC21f | n/a |
 | people-accounts → The commands check the database first | AC21e ending every session after a restore | `correlia_server/test/e2e/people_commands_database_e2e_test.dart` | `AC21e ending every session after a restore` | green |
 | people-accounts → The commands check the database first | AC21g a reset before the first admin | `correlia_server/test/e2e/people_commands_database_e2e_test.dart` | `AC21g a reset before the first admin` | green |
 | people-accounts → The commands check the database first | AC21h an admin's change that commits before a reset | `correlia_server/test/e2e/people_commands_database_e2e_test.dart` | `AC21h an admin's change that commits before a reset` | green |
@@ -545,16 +547,23 @@ Each task settles one assumption before the first task that relies on it. A disp
 
 ## Pre-ship review follow-ups
 
-Non-blocking (P2) findings of the pre-ship review, left open under the owner's rule for this review (fix blocking findings only). Each goes to a follow-up issue when the PR opens.
+The pre-ship review stopped at round 3 (owner, 2026-12-20). Its eleven non-blocking (P2) findings stay open; each goes to a follow-up issue when the PR opens.
 
-- The mail queue keeps a shutdown listener for every send (`sign_in_mail.dart`; round 2 S1-F4).
-- ADR 0045 says sessions are resolved by an authentication handler, which accepts nobody (round 2 S1-F11).
-- `docs/console-feed.md` on session lifetime leaves out the seven-day absolute expiry (round 2 S1-F12).
-- In `docs/runbooks/alertmanager-compatibility.md` the check for an existing mail config does not stop the append after it (round 2 S1-F13).
+- The mail queue keeps a shutdown listener for every send (`sign_in_mail.dart`; round 3 S1-F11, round 2 S1-F4).
+- `docs/console-feed.md` on ending a session leaves out the seven-day absolute expiry and that an open console's stream checks keep recording use (round 3 S1-F12, round 2 S1-F12).
+- The bundle README's inbox-password recovery contradicts its setup steps for an existing data volume (round 3 S1-F13).
+- The architecture and ADR 0045 say sessions are resolved by Serverpod's authentication handler, which accepts nobody (round 3 S1-F14, round 2 S1-F11).
+- In `docs/runbooks/alertmanager-compatibility.md` the check for an existing mail setting does not stop the append after it (round 3 S1-F15, round 2 S1-F13).
+- A feed whose stream reopened on a quiet server keeps showing "Reconnecting" until the next wake-up (`alert_feed_controller.dart`; round 3 S2-F4).
+- The backend-exit helper of `access_places_test.dart` checks the activity view inside one statement instead of polling (round 3 S2-F9).
+- The admission tests leave their `PgPlaces` pools open (`access_admission_test.dart`; round 3 S2-F10).
+- MA20c sends the overflow request before it shows that 64 calls wait (round 3 S3-F6, rounds 1 and 2).
+- The permission-denied fixture of `child_server_harness_e2e_test.dart` depends on the host's port privileges (round 3 S3-F7, round 2 S3-F14).
+- SI27c's deliberately wrong code can equal the issued code (round 3 S3-F8, round 2 S3-F15).
+
+Round 2 P2 findings that round 3 did not raise again, still open:
+
 - The bundle README's upgrade steps still describe a two-port bundle (round 2 S1-F14).
 - The statement-discard test in `access_places_test.dart` moves its clock without first showing that the statement started (round 2 S2-F10).
 - On narrow screens a long email address hides the signed-in role (`main.dart`; round 2 S2-F11).
 - A production `ConsoleSession` keeps every sign-out recovery round it ran (round 1 S2-F15, round 2 S2-F12).
-- MA20c sends the overflow request before it shows that 64 calls wait (round 1 S3-F6, round 2 S3-F13).
-- The permission-denied fixture of `child_server_harness_e2e_test.dart` depends on the host's port privileges (round 2 S3-F14).
-- SI27c's deliberately wrong code can equal the issued code (round 2 S3-F15).

@@ -373,14 +373,33 @@ void main() {
 
       /// Runs the next call on [pool] and shows the abandoned [pid] is
       /// never checked out again.
+      /// Takes both of [pool]'s places at once, so the slot that held the
+      /// abandoned backend [pid] is checked out too, and shows neither
+      /// serves it.
       Future<void> neverReused(_Pool pool, int pid) async {
         final from = pool.events.length;
-        final next = await pool.places.run(
+        final bothIn = Completer<void>();
+        final release = Completer<void>();
+        var inside = 0;
+        Future<TxResult<int>> take() => pool.places.run(
           CallDeadline(clock.call, _ms(5000)),
-          (tx) => tx.query('SELECT pg_backend_pid()'),
+          (tx) async {
+            final rows = await tx.query('SELECT pg_backend_pid()');
+            if (++inside == 2) bothIn.complete();
+            await release.future;
+            return rows.single[0]! as int;
+          },
         );
-        final rows = (next as TxCommitted<List<List<Object?>>>).value;
-        expect(rows.single[0], isNot(pid));
+        final calls = [take(), take()];
+        await bothIn.future;
+        release.complete();
+        final served = [
+          for (final result in await Future.wait(calls))
+            (result as TxCommitted<int>).value,
+        ];
+        expect(served.toSet(), hasLength(2), reason: 'both places served');
+        expect(served, isNot(contains(pid)));
+        expect(pool.checkoutsSince(from), hasLength(2));
         expect(pool.checkoutsSince(from), isNot(contains(pid)));
       }
 

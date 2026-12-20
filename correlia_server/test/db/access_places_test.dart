@@ -207,7 +207,7 @@ void main() {
               expect(error.code, '57014');
             }
           });
-          expect(result, isA<TxRolledBack>());
+          expect(result, isA<TxRolledBack<void>>());
           expect(events.map((e) => e.$1), ['open', 'checkout', 'discard']);
           expect(await backendGone(events.first.$2), isTrue);
         },

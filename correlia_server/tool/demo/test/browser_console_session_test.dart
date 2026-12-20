@@ -917,8 +917,20 @@ void main() {
       final tab = await site.open(chrome, '/first-admin');
       await tab.type('Token from the server log', token);
       await tab.type('Your email address', address);
-      await tab.press('Send me a code');
-      final code = await site.codeFor(address);
+      late final String code;
+      final submitted = [
+        ...await submission(
+          tab,
+          '/firstAdmin/requestCode',
+          {
+            'token': token,
+          },
+          () async {
+            await tab.press('Send me a code');
+            code = await site.codeFor(address);
+          },
+        ),
+      ];
       // Chrome resends a POST by itself when a reused connection closes
       // before any reply byte, and the page never sees that retry. The
       // rule drops the retry's reply too, so the page sees the loss.
@@ -929,8 +941,19 @@ void main() {
       );
 
       await tab.type('Code', code);
-      await tab.key('Enter');
-      await tab.waitFor('Correlia did not answer. Try again in a moment.');
+      submitted.addAll(
+        await submission(
+          tab,
+          '/firstAdmin/enterCode',
+          {'token': token, 'code': code},
+          () async {
+            await tab.key('Enter');
+            await tab.waitFor(
+              'Correlia did not answer. Try again in a moment.',
+            );
+          },
+        ),
+      );
       dropped.count = 0;
       expect(await tab.valueOf('Code'), isEmpty);
       expect(await tab.shows('This code is wrong'), isFalse);
@@ -950,9 +973,18 @@ void main() {
       await tab.key('Tab', modifiers: 8);
       expect(await tab.focused(), 'Code');
       await tab.send('Input.insertText', {'text': code});
-      await tab.key('Enter');
       const refused = 'This token is wrong, or somebody has already used it.';
-      await tab.waitFor(refused);
+      submitted.addAll(
+        await submission(
+          tab,
+          '/firstAdmin/enterCode',
+          {'token': token, 'code': code},
+          () async {
+            await tab.key('Enter');
+            await tab.waitFor(refused);
+          },
+        ),
+      );
       final second = site.proxy.requests.where(_isEnterCode).last;
       expect(dropped.taken, isNot(contains(same(second))));
       expect(second.body, contains(token));
@@ -962,11 +994,7 @@ void main() {
       expect(await tab.valueOf('Your email address'), isEmpty);
       expect(await tab.focused(), refused);
 
-      await holdsNoSecret(
-        tab,
-        [token, code],
-        allowed: firstAdminSubmissions(tokens: [token], codes: [code]),
-      );
+      await holdsNoSecret(tab, [token, code], allowed: submitted);
       await tab.press('Sign in');
       await tab.waitFor(signInStep);
       await site.signIn(tab, address);
@@ -998,8 +1026,22 @@ void main() {
       await tab.type('Token from the server log', token);
       await tab.type('Your email address', address);
       expect((await focusedInput(tab))['autocomplete'], 'email');
-      await tab.press('Send me a code');
-      final code = await site.codeFor(address);
+      // Each value is allowed only as its own argument of the requests that
+      // submitted it; the mailed codes and the token anywhere else fail.
+      late final String code;
+      final submitted = [
+        ...await submission(
+          tab,
+          '/firstAdmin/requestCode',
+          {
+            'token': token,
+          },
+          () async {
+            await tab.press('Send me a code');
+            code = await site.codeFor(address);
+          },
+        ),
+      ];
       // A wrong code that is not the mailed one, scanned like the others.
       final wrong = _otherCode(code);
       await tab.waitFor('Code', exact: true);
@@ -1014,8 +1056,17 @@ void main() {
             '$focused ${await tab.evaluate("JSON.stringify([...document.querySelectorAll('input')].map(e => [e.id, e.getAttribute('aria-label'), e.autocomplete, e.value, e === document.activeElement]))")}',
       );
       expect(focused['inputmode'], 'numeric');
-      await tab.key('Enter');
-      await tab.waitFor('This code is wrong');
+      submitted.addAll(
+        await submission(
+          tab,
+          '/firstAdmin/enterCode',
+          {'token': token, 'code': wrong},
+          () async {
+            await tab.key('Enter');
+            await tab.waitFor('This code is wrong');
+          },
+        ),
+      );
       expect(await tab.valueOf('Code'), isEmpty);
       // Focus moves to the error a frame after it shows.
       await until(
@@ -1025,11 +1076,6 @@ void main() {
       final field = (await tab.nodes()).singleWhere((n) => n.name == 'Code');
       expect(field.description, contains('This code is wrong'));
 
-      // Each value is allowed only as its own argument of the call that
-      // submitted it; the mailed codes and the token anywhere else fail.
-      final submitted = <AllowedSecret>[
-        ...firstAdminSubmissions(tokens: [token], codes: [wrong]),
-      ];
       await tab.back();
       await tab.waitFor(signInStep);
       await holdsNoSecret(tab, [token, code, wrong], allowed: submitted);
@@ -1045,12 +1091,32 @@ void main() {
       await tab.type('Your email address', address);
       // Enter in the address field sends the claim. It goes to the focused
       // field, so nothing the browser draws over the button can take it.
-      await tab.key('Enter');
-      final second = await site.codeFor(address);
+      late final String second;
+      submitted.addAll(
+        await submission(
+          tab,
+          '/firstAdmin/requestCode',
+          {
+            'token': token,
+          },
+          () async {
+            await tab.key('Enter');
+            second = await site.codeFor(address);
+          },
+        ),
+      );
       await tab.type('Code', second);
-      await tab.key('Enter');
-      await consoleAs(tab, address);
-      submitted.addAll(firstAdminSubmissions(tokens: [], codes: [second]));
+      submitted.addAll(
+        await submission(
+          tab,
+          '/firstAdmin/enterCode',
+          {'token': token, 'code': second},
+          () async {
+            await tab.key('Enter');
+            await consoleAs(tab, address);
+          },
+        ),
+      );
       await holdsNoSecret(
         tab,
         [token, code, wrong, second],
@@ -1071,11 +1137,19 @@ void main() {
       await tab.waitFor('Code', exact: true);
       await _checkTabOrder(tab);
       await tab.type('Code', wrongAgain);
-      await tab.key('Enter');
-      await tab.waitFor('This code is wrong');
+      submitted.addAll(
+        await submission(
+          tab,
+          '/signIn/enterCode',
+          {'code': wrongAgain},
+          () async {
+            await tab.key('Enter');
+            await tab.waitFor('This code is wrong');
+          },
+        ),
+      );
       expect(await tab.valueOf('Code'), isEmpty);
       await tab.back();
-      submitted.addAll(signInSubmissions([wrongAgain]));
       await holdsNoSecret(
         tab,
         [token, code, wrong, second, third, wrongAgain],
@@ -1096,11 +1170,14 @@ void main() {
       await tab.waitFor(signInStep);
       await site.askCode(tab, address);
       final fourth = await site.codeFor(address);
-      await site.enterCode(tab, fourth);
-      await consoleAs(tab, address);
+      submitted.addAll(
+        await submission(tab, '/signIn/enterCode', {'code': fourth}, () async {
+          await site.enterCode(tab, fourth);
+          await consoleAs(tab, address);
+        }),
+      );
       await tab.back();
       await consoleAs(tab, address);
-      submitted.addAll(signInSubmissions([fourth]));
       await holdsNoSecret(
         tab,
         [token, code, wrong, second, third, wrongAgain, fourth],

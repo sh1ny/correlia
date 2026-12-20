@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:correlia_server/src/access/access_check.dart';
 import 'package:correlia_server/src/access/access_pipeline.dart';
@@ -249,6 +250,45 @@ void main() {
 
         test('the commit applied', () => run(committed: true));
         test('the commit failed', () => run(committed: false));
+      });
+
+      group('SI1e a failure before the first key read answers 503', () {
+        /// A transaction that fails before its body runs, as a refused
+        /// connection does, with [outcome] for [error].
+        Transact failing(TxResult<Never> Function(Object error) outcome) =>
+            <T>(body) async =>
+                outcome(const SocketException('connection refused'))
+                    as TxResult<T>;
+
+        for (final (name, outcome) in [
+          ('rolled back', (Object e) => TxRolledBack<Never>(e)),
+          ('unknown', (Object e) => TxUnknown<Never>(e)),
+        ]) {
+          test('the connection is refused ($name)', () async {
+            await bench.person(_ana);
+            final mails = queue.mails.length;
+            final refused = bench.service(
+              queue: queue,
+              codes: codes,
+              transact: failing(outcome),
+            );
+            for (final address in [_ana, _nobody]) {
+              expect(
+                await refused.requestCode(address),
+                same(const RequestUnavailable()),
+                reason: address,
+              );
+              expect(
+                await refused.enterCode(address, '123456'),
+                same(const EntryUnavailable()),
+                reason: address,
+              );
+            }
+            expect(queue.mails, hasLength(mails));
+            expect(bench.lines, everyElement(contains('refused')));
+            bench.expectNoSecretsLogged([_ana, _nobody]);
+          });
+        }
       });
 
       group('SI1d a key rotation and an unknown address', () {
