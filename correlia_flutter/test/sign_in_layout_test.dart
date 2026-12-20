@@ -184,6 +184,34 @@ void main() {
     expect(claimCode.keyboardType, TextInputType.number);
   });
 
+  for (final (width, height) in _sizes.take(2)) {
+    final control = width < 700 ? 44.0 : 32.0;
+    for (final page in _Page.values) {
+      testWidgets(
+        'CS10 ${page.name} code step matches the design at ${width.toInt()} px',
+        (tester) async {
+          await tester.binding.setSurfaceSize(Size(width, height));
+          addTearDown(() => tester.binding.setSurfaceSize(null));
+          await show(tester, page, Brightness.light, codeStep: true);
+          // Sign-in shows a large code field; first-admin a plain one.
+          final field = tester.getRect(
+            find.byWidget(signInTextField(tester, 'Code')),
+          );
+          expect(field.height, page == _Page.signIn ? 44 : control);
+          // The quiet button is one control high, 12 px under the primary
+          // button, as the design's stack spacing gives it.
+          final primary = tester.getRect(find.byType(FilledButton));
+          final quiet = tester.getRect(
+            find.widgetWithText(TextButton, 'Use another address'),
+          );
+          expect(primary.height, control);
+          expect(quiet.height, control);
+          expect(quiet.top - primary.bottom, 12);
+        },
+      );
+    }
+  }
+
   for (final page in _Page.values) {
     testWidgets(
       'both steps of ${page.name} fit 320 px at twice the text size',

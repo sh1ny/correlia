@@ -529,6 +529,7 @@ final class _FirstAdminPageState extends State<FirstAdminPage> {
               error: _codeError,
               errorFocus: _errorFocus,
               onSubmitted: _enter,
+              large: false,
             ),
             _FormError(_formError, focusNode: _errorFocus),
             _PrimaryButton('Create the admin', onPressed: _enter),
@@ -957,7 +958,8 @@ final class _FreshInputState extends State<_FreshInput> {
   Widget build(BuildContext context) => widget.builder(_key);
 }
 
-/// The six-digit code field: digits, one-time-code autofill, large text.
+/// The six-digit code field: digits and one-time-code autofill, with large
+/// text when [large] (sign-in) or as a plain field (first-admin).
 final class _CodeField extends StatelessWidget {
   const _CodeField({
     required this.controller,
@@ -965,12 +967,16 @@ final class _CodeField extends StatelessWidget {
     required this.error,
     required this.errorFocus,
     required this.onSubmitted,
+    this.large = true,
   });
 
   final TextEditingController controller;
   final FocusNode focusNode, errorFocus;
   final String? error;
   final VoidCallback onSubmitted;
+
+  /// Whether the field shows 20 px text in a 44 px control.
+  final bool large;
 
   @override
   Widget build(BuildContext context) {
@@ -987,8 +993,10 @@ final class _CodeField extends StatelessWidget {
         FilteringTextInputFormatter.allow(RegExp('[0-9 ]')),
         LengthLimitingTextInputFormatter(7),
       ],
-      style: const TextStyle(fontSize: 20, height: 28 / 20, letterSpacing: 4),
-      height: 44,
+      style: large
+          ? const TextStyle(fontSize: 20, height: 28 / 20, letterSpacing: 4)
+          : null,
+      height: large ? 44 : null,
       onSubmitted: onSubmitted,
     );
   }
@@ -1034,7 +1042,10 @@ final class _QuietButton extends StatelessWidget {
         onPressed: onPressed,
         style: TextButton.styleFrom(
           minimumSize: Size(0, _control(context)),
+          padding: const EdgeInsets.symmetric(horizontal: 8),
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          // A compact density would take 8 px off the control height.
+          visualDensity: VisualDensity.standard,
           textStyle: consoleActionText(Theme.of(context).textTheme.bodyMedium!),
         ),
         child: Text(label),

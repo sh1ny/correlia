@@ -38,11 +38,9 @@ final class PodFixture {
         ),
         _ => config,
       },
-      healthConfig: HealthConfig(
-        // No caching, so a probe right after a state change sees the change.
-        cacheTtl: Duration.zero,
-        additionalStartupIndicators: [CorreliaStartupIndicator(startup)],
-      ),
+      // The production checks, so the fixture's probes answer as a real
+      // process does.
+      healthConfig: correliaHealthConfig(startup: startup),
     );
     final runtime = RoleRuntime(
       role: role,

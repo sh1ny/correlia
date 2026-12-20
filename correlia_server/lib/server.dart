@@ -250,35 +250,23 @@ Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
       headers.accessControlAllowMethods =
           AccessControlAllowMethodsHeader.methods([Method.post]);
     }),
-    healthConfig: HealthConfig(
-      additionalStartupIndicators: [
-        CorreliaStartupIndicator(startup),
-        if (options.role != ProcessRole.worker)
-          CorreliaAccessIndicator(
-            () => accessUnmet(),
-          ),
-      ],
-      additionalReadinessIndicators: [
-        // A start check that holds the process also holds readiness (D14).
-        CorreliaStartupIndicator(startup),
-        if (options.role != ProcessRole.worker)
-          CorreliaAccessIndicator(
-            () => accessUnmet(),
-          ),
-        if (options.role != ProcessRole.worker)
-          CorreliaStorageIndicator(() async {
-            final session = await pod.createSession(enableLogging: false);
-            try {
-              final rows = await session.db.unsafeQuery(
-                'SELECT correlia_disk_pressure()',
-                timeoutInSeconds: 2,
-              );
-              return rows.single[0]! as bool;
-            } finally {
-              await session.close();
-            }
-          }),
-      ],
+    healthConfig: correliaHealthConfig(
+      startup: startup,
+      access: options.role == ProcessRole.worker ? null : accessUnmet,
+      underPressure: options.role == ProcessRole.worker
+          ? null
+          : () async {
+              final session = await pod.createSession(enableLogging: false);
+              try {
+                final rows = await session.db.unsafeQuery(
+                  'SELECT correlia_disk_pressure()',
+                  timeoutInSeconds: 2,
+                );
+                return rows.single[0]! as bool;
+              } finally {
+                await session.close();
+              }
+            },
     ),
   );
   if (stop != null) {

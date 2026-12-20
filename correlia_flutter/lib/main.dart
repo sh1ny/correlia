@@ -601,6 +601,7 @@ final class _Shell extends StatelessWidget {
                   fontSize: phone ? 14 : 15,
                 );
                 final state = Row(
+                  key: const ValueKey('connection-state'),
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     if (phase.warns || phase == ConsolePhase.delayed)
@@ -620,7 +621,43 @@ final class _Shell extends StatelessWidget {
                 );
                 final development =
                     '${person.email} · ${_roleName(person.role)}';
-                final dev = Text(development, style: devStyle, softWrap: false);
+                // On a phone the address gives way to an ellipsis, so the
+                // bar keeps one row as the design's phone header does; the
+                // role and the whole text stay.
+                // On a phone the address gives way to an ellipsis, so the
+                // bar keeps one row as the design's phone header does; the
+                // role and the whole text stay.
+                final dev = phone
+                    ? Semantics(
+                        key: const ValueKey('signed-in-person'),
+                        label: development,
+                        child: ExcludeSemantics(
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  person.email,
+                                  style: devStyle,
+                                  softWrap: false,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              Text(
+                                ' · ${_roleName(person.role)}',
+                                style: devStyle,
+                                softWrap: false,
+                              ),
+                            ],
+                          ),
+                        ),
+                      )
+                    : Text(
+                        development,
+                        key: const ValueKey('signed-in-person'),
+                        style: devStyle,
+                        softWrap: false,
+                      );
                 final signOut = TextButton(
                   key: const ValueKey('sign-out'),
                   onPressed: onSignOut,
@@ -646,7 +683,13 @@ final class _Shell extends StatelessWidget {
                             ) +
                             consoleTextWidth(
                               context,
-                              development,
+                              ' · ${_roleName(person.role)}',
+                              baseStyle.merge(devStyle),
+                            ) +
+                            // The shortest address shown before an ellipsis.
+                            consoleTextWidth(
+                              context,
+                              'ada@ex…',
                               baseStyle.merge(devStyle),
                             ) +
                             consoleTextWidth(
@@ -709,18 +752,32 @@ final class _Shell extends StatelessWidget {
                                           child: caption,
                                         ),
                                         if (!phone) ...tabs,
-                                        Expanded(
-                                          child: Align(
-                                            alignment: Alignment.centerRight,
-                                            child: Wrap(
-                                              spacing: phone ? 14 : 20,
-                                              alignment: WrapAlignment.end,
-                                              crossAxisAlignment:
-                                                  WrapCrossAlignment.center,
-                                              children: [dev, signOut, state],
+                                        if (phone)
+                                          Expanded(
+                                            child: Row(
+                                              mainAxisAlignment:
+                                                  MainAxisAlignment.end,
+                                              spacing: 14,
+                                              children: [
+                                                Flexible(child: dev),
+                                                signOut,
+                                                state,
+                                              ],
+                                            ),
+                                          )
+                                        else
+                                          Expanded(
+                                            child: Align(
+                                              alignment: Alignment.centerRight,
+                                              child: Wrap(
+                                                spacing: phone ? 14 : 20,
+                                                alignment: WrapAlignment.end,
+                                                crossAxisAlignment:
+                                                    WrapCrossAlignment.center,
+                                                children: [dev, signOut, state],
+                                              ),
                                             ),
                                           ),
-                                        ),
                                       ],
                                     ),
                             ),

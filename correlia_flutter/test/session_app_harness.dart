@@ -36,10 +36,14 @@ final class AppTab {
 
   /// Opens the console at [path]; the session's first whoAmI stays open.
   ///
-  /// The window is 1440 by 900: the test font draws each glyph a full em
+  /// The window is [size], by default 1440 by 900: the test font draws each glyph a full em
   /// wide, so state words such as Reconnecting need a desktop width.
-  Future<void> open(WidgetTester tester, {String path = '/incidents'}) async {
-    await tester.binding.setSurfaceSize(const Size(1440, 900));
+  Future<void> open(
+    WidgetTester tester, {
+    String path = '/incidents',
+    Size size = const Size(1440, 900),
+  }) async {
+    await tester.binding.setSurfaceSize(size);
     addTearDown(() => tester.binding.setSurfaceSize(null));
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       SystemChannels.navigation,

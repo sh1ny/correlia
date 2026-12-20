@@ -96,3 +96,29 @@ final class CorreliaAccessIndicator extends HealthIndicator<bool> {
     final check => fail(observedValue: false, output: check),
   };
 }
+
+/// The health checks of a Correlia process: the startup state, and for an
+/// api or all process the access checks ([access], the unmet access check)
+/// and the storage watermark ([underPressure]).
+///
+/// Serverpod keeps each indicator's result for `cacheTtl` by its name. A
+/// probe just before the process logs "Ready to serve" would then answer
+/// the next probe with the old failure, so nothing is kept: every probe
+/// reads the state as it is. A probe in flight is still shared.
+HealthConfig correliaHealthConfig({
+  required StartupState startup,
+  String? Function()? access,
+  Future<bool> Function()? underPressure,
+}) => HealthConfig(
+  cacheTtl: Duration.zero,
+  additionalStartupIndicators: [
+    CorreliaStartupIndicator(startup),
+    if (access != null) CorreliaAccessIndicator(access),
+  ],
+  additionalReadinessIndicators: [
+    // A start check that holds the process also holds readiness (D14).
+    CorreliaStartupIndicator(startup),
+    if (access != null) CorreliaAccessIndicator(access),
+    if (underPressure != null) CorreliaStorageIndicator(underPressure),
+  ],
+);

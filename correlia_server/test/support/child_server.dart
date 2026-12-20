@@ -637,7 +637,7 @@ final class ChildServer {
     try {
       final request = await client.get('localhost', apiPort, '/startupz');
       final response = await request.close();
-      await response.drain<void>();
+      final body = await utf8.decodeStream(response);
       final status = response.statusCode;
       final replaced = !identical(process, _process);
       final exited = hasExited;
@@ -647,7 +647,8 @@ final class ChildServer {
           : _apiListenerOwnership();
       if (status != HttpStatus.ok || ownership?.owned != true) {
         final failures = [
-          if (status != HttpStatus.ok) '/startupz returned HTTP $status',
+          if (status != HttpStatus.ok)
+            '/startupz returned HTTP $status (${body.trim()})',
           if (replaced) 'attempt replaced',
           if (exited) 'child exited',
           if (stopping) 'child stopping',

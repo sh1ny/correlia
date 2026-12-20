@@ -192,6 +192,7 @@
 | operator-console → First-admin page | CS7c the first admin's reply is lost | `correlia_server/tool/demo/test/browser_console_session_test.dart` | `CS7c the first admin's reply is lost` | green |
 | operator-console → A pending sign-out stops every tab | CS9m an open tab misses the pending sign-out | `correlia_server/tool/demo/test/browser_console_session_test.dart` | `CS9m an open tab misses the pending sign-out` | green |
 | operator-console → Signed-in bar and sign-out | CS8 sign out | `correlia_flutter/test/session_bar_test.dart` | `CS8 sign out` | green |
+| operator-console → Signed-in bar and sign-out | CS8 sign out | `correlia_flutter/test/session_bar_layout_test.dart` | `CS8 at 390 px the signed-in top bar is one row` | green |
 | operator-console → Signed-in bar and sign-out | CS9 sign-out while offline | `correlia_flutter/test/session_bar_test.dart` | `CS9 sign-out while offline` | green |
 | operator-console → Signed-in bar and sign-out | CS9b another account signs in between the check and the sign-out | `correlia_flutter/test/session_bar_test.dart` | `CS9b another account signs in between the check and the sign-out` | green |
 | operator-console → Signed-in bar and sign-out | CS9j a sign-out the server answers unavailable | `correlia_flutter/test/session_bar_test.dart` | `CS9j a sign-out the server answers unavailable` | green |
