@@ -456,14 +456,25 @@ final class ConsoleSession extends ChangeNotifier {
       }
       if (signedOutAnswerFrom(error)) {
         _identityFailures = 0;
-        final notice = switch (_access) {
-          AccessSignedIn(:final notice) => notice,
-          AccessSignedOut(:final notice) => notice,
-          _ => null,
+        final (notice, stoppedFor) = switch (_access) {
+          AccessSignedIn(:final notice) => (notice, null),
+          AccessSignedOut(:final notice, :final stoppedFor) => (
+            notice,
+            stoppedFor,
+          ),
+          _ => (null, null),
         };
+        // A tab leaving the stopped state drops the note; a page whose own
+        // sends of an earlier page's keys are unconfirmed keeps it.
+        final keep = stoppedFor == null && _anyUnconfirmed;
         _setAccess(
           AccessSignedOut(
-            notice: notice == SessionNotice.notConfirmed ? null : notice,
+            notice: switch (notice) {
+              SessionNotice.notConfirmed ||
+              null when keep => SessionNotice.notConfirmed,
+              SessionNotice.notConfirmed => null,
+              _ => notice,
+            },
           ),
         );
       } else if (forbiddenAnswerFrom(error)) {
@@ -818,14 +829,22 @@ final class ConsoleSession extends ChangeNotifier {
 
   void _unconfirmed(String handle) {
     final current = _access;
+    // The tab stopped for this handle, or a signed-out page that sends an
+    // earlier page's key, shows that the sign-out is not confirmed.
     if (current is AccessSignedOut &&
-        current.stoppedFor == handle &&
+        (current.stoppedFor == handle || current.stoppedFor == null) &&
         current.notice == null) {
       _setAccess(
-        AccessSignedOut(stoppedFor: handle, notice: SessionNotice.notConfirmed),
+        AccessSignedOut(
+          stoppedFor: current.stoppedFor,
+          notice: SessionNotice.notConfirmed,
+        ),
       );
     }
   }
+
+  /// Whether a sign-out this page sends had an answer that left it open.
+  bool get _anyUnconfirmed => _owned.values.any((p) => p.failures > 0);
 
   void _settle(_Pending pending, SignOutOutcome outcome) {
     final handle = pending.handle;
@@ -848,6 +867,17 @@ final class ConsoleSession extends ChangeNotifier {
           ),
         );
         _leaveStopped(handle);
+      case AccessSignedOut(
+            stoppedFor: null,
+            notice: SessionNotice.notConfirmed,
+          )
+          when !_anyUnconfirmed:
+        // The last unconfirmed key of an earlier page is settled.
+        _setAccess(
+          AccessSignedOut(
+            notice: changed ? SessionNotice.mayStillBeOpen : null,
+          ),
+        );
       case AccessSignedOut(:final stoppedFor, notice: null) when changed:
         // The tab already left the stopped state, for example on another
         // tab's sign-in: the note still belongs on what it shows next.

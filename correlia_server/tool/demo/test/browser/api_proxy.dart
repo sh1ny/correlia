@@ -70,11 +70,19 @@ final class ProxiedRequest {
 /// A rule the test arms: the next [count] requests [matches] accepts get
 /// [action].
 final class ProxyRule {
-  ProxyRule(this.matches, this.action, {this.count = 1});
+  ProxyRule(
+    this.matches,
+    this.action, {
+    this.count = 1,
+    this.preflights = false,
+  });
 
   final bool Function(ProxiedRequest request) matches;
   final ProxyAction action;
   int count;
+
+  /// Whether this rule also acts on CORS preflights, which otherwise pass.
+  final bool preflights;
 
   /// The requests this rule took.
   final taken = <ProxiedRequest>[];
@@ -112,8 +120,14 @@ final class ApiProxy {
     bool Function(ProxiedRequest request) matches,
     ProxyAction action, {
     int count = 1,
+    bool preflights = false,
   }) {
-    final rule = ProxyRule(matches, action, count: count);
+    final rule = ProxyRule(
+      matches,
+      action,
+      count: count,
+      preflights: preflights,
+    );
     rules.add(rule);
     return rule;
   }
@@ -222,10 +236,14 @@ final class ApiProxy {
         buffer.add(bytes.sublist(length));
         final whole = Uint8List.fromList(bytes.sublist(0, length));
         requests.add(request);
-        // Rules act on calls; a preflight always passes untouched.
-        final rule = request.isPreflight
-            ? const <ProxyRule>[]
-            : rules.where((r) => r.count > 0 && r.matches(request));
+        // Rules act on calls; a preflight passes untouched unless a rule
+        // asks for preflights.
+        final rule = rules.where(
+          (r) =>
+              r.count > 0 &&
+              (!request.isPreflight || r.preflights) &&
+              r.matches(request),
+        );
         final action = rule.isEmpty ? null : rule.first.action;
         if (rule.isNotEmpty) {
           rule.first

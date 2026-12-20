@@ -31,6 +31,8 @@ const (
 	queueBearer   = "Authorization: Bearer "
 	secretRef     = "evaluation-alertmanager"
 	maxImport     = 512 * 1024
+	inboxName     = "inbox.password"
+	inboxUser     = "evaluation"
 )
 
 type passwords struct {
@@ -125,7 +127,69 @@ func parseYAML(data []byte, target any, strict bool) bool {
 	return decoder.Decode(&trailing) == io.EOF
 }
 
+// validateCredentials checks every private input that start needs,
+// the inbox password included.
 func validateCredentials(root string) error {
+	if err := validateBase(root); err != nil {
+		return err
+	}
+	uid, err := inputUID(root)
+	if err != nil {
+		return err
+	}
+	return validateInbox(filepath.Join(root, ".private"), uid)
+}
+
+// validateInbox checks the mail catcher's inbox password. Only setup
+// writes it, so every refusal names setup as the remedy.
+func validateInbox(dir string, uid uint32) error {
+	refused := errors.New(inboxName + ": missing, unreadable or not a real evaluation credential; " +
+		"remove it if it exists, then run ./setup to add a new one")
+	data, err := readPrivate(dir, inboxName, uid, int64(len(inboxUser)+45))
+	if err != nil {
+		return refused
+	}
+	user, password, found := strings.Cut(strings.TrimSuffix(string(data), "\n"), ":")
+	if !found || user != inboxUser || !validSecret(password) {
+		return refused
+	}
+	return nil
+}
+
+func inboxLine() []byte {
+	return []byte(inboxUser + ":" + secret() + "\n")
+}
+
+// addInbox writes a missing inbox password through a temporary file and a
+// rename that never replaces an existing file. The caller holds setup's lock.
+func addInbox(root string) error {
+	dir := filepath.Join(root, ".private")
+	uid, err := inputUID(root)
+	if err != nil {
+		return err
+	}
+	if _, err := os.Lstat(filepath.Join(dir, inboxName)); !errors.Is(err, os.ErrNotExist) {
+		return validateInbox(dir, uid)
+	}
+	file, err := os.CreateTemp(dir, ".inbox-")
+	if err != nil {
+		return errors.New("could not stage " + inboxName)
+	}
+	staged := file.Name()
+	defer os.Remove(staged)
+	_, writeErr := file.Write(inboxLine())
+	syncErr := file.Sync()
+	closeErr := file.Close()
+	if writeErr != nil || syncErr != nil || closeErr != nil || os.Chmod(staged, 0600) != nil {
+		return errors.New("could not stage " + inboxName)
+	}
+	if err := unix.Renameat2(unix.AT_FDCWD, staged, unix.AT_FDCWD, filepath.Join(dir, inboxName), unix.RENAME_NOREPLACE); err != nil {
+		return errors.New("could not install " + inboxName + " without replacing an existing file")
+	}
+	return nil
+}
+
+func validateBase(root string) error {
 	if info, err := os.Lstat(filepath.Join(root, "ingest.yaml")); err != nil || !info.Mode().IsRegular() {
 		return errors.New("ingest.yaml: missing or not a regular file; recover the existing installation files")
 	}
@@ -291,7 +355,12 @@ func writeInstall(root string, config []byte, dataExists bool) error {
 		return errors.New("found ingest.yaml without .private and no data volumes; move ingest.yaml aside, remove any .setup- scratch directories from this installation, and rerun ./setup")
 	}
 	if !errors.Is(privateErr, os.ErrNotExist) || !errors.Is(publicErr, os.ErrNotExist) {
-		return validateCredentials(root)
+		// No data volume depends on the inbox password, so setup adds a
+		// missing one once every other input is valid (C24).
+		if err := validateBase(root); err != nil {
+			return err
+		}
+		return addInbox(root)
 	}
 	if dataExists {
 		return errors.New("existing data volume requires the matching ingest.yaml and .private files; recover them before starting")
@@ -310,7 +379,7 @@ func writeInstall(root string, config []byte, dataExists bool) error {
 	for name, data := range map[string][]byte{
 		passwordsName: fmt.Appendf(nil, "development:\n  database: %q\n  serviceSecret: %q\n", database, service),
 		dbPassword:    []byte(database + "\n"), bearerName: []byte(bearer + "\n"),
-		secretsName: secrets, keyName: []byte(key + "\n"),
+		secretsName: secrets, keyName: []byte(key + "\n"), inboxName: inboxLine(),
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), data, 0600); err != nil {
 			return fmt.Errorf("could not stage %s", name)

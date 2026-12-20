@@ -19,3 +19,13 @@ allowedOrigins:
 sessionLogs:
   persistentEnabled: false
   consoleEnabled: false
+# The bundle gets the first-admin token through `access first-admin-token`,
+# whose output stays out of the container log.
+firstAdmin:
+  printTokenAtStart: false
+# Codes go to the mail catcher in Correlia's own network namespace.
+signInMail:
+  host: 127.0.0.1
+  port: 1025
+  sender: correlia@evaluation.invalid
+  security: none

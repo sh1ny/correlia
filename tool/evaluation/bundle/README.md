@@ -17,6 +17,33 @@ docker compose up --wait
 
 Open `http://127.0.0.1:18082/incidents`. If the first Windows request fails, check that the Linux stack is ready and retry: WSL may not have registered the IPv4 port yet. Do not forward the ports to another machine.
 
+## Sign in
+
+The console asks you to sign in with a code sent by mail. The bundle runs its own mail catcher, so codes never leave this computer and the stack keeps no mail after it stops.
+
+1. Get a first-admin token. The command's output stays out of the container log:
+   ```sh
+   docker compose exec -T correlia /opt/correlia/bin/main access first-admin-token --mode development
+   ```
+2. Open the printed address, enter the token and your mail address, and ask for a code.
+3. Read the code in the inbox at `http://localhost:18025`. Sign in to the inbox as `evaluation` with the password after `evaluation:` in `.private/inbox.password`. Use `localhost` for the inbox and `127.0.0.1` for the console: the browser then never sends the console's session cookie to the inbox.
+4. Enter the code. You are now the first admin. Invite other people from the console's people page; they sign in the same way with their own address.
+
+Setup writes the inbox password with the other private files and never prints it. If the file is missing, Compose stops the start before any container runs, with `bind source path does not exist` and the path of `.private/inbox.password`. If the file is unreadable, the start stops in its preflight, which names the file. In either case, remove the file if it exists and run `./setup`: it adds a new inbox password and changes no other file or volume.
+
+The evaluation host is for one person. Any program on this computer that receives a session cookie can use it until the session ends, and any program that can read `.private/` can read the mail and the service secret:
+
+| A local program holding | Can |
+|---|---|
+| nothing | reach the console and the inbox's sign-in prompts on loopback, and read nothing |
+| an unused code | sign in as its address while the code is live |
+| the first-admin token, while no admin exists | ask for a first-admin code for any mailbox |
+| a session cookie | act as that session until it ends |
+| the inbox password | read every code in the inbox |
+| the service secret or the files in `.private/` | verify codes, read the inbox and act as the server |
+
+Sessions end after 12 hours without use, at sign-out, or when an admin ends them from the people page.
+
 Use the bundle's `correlia-eval` project. Leave `COMPOSE_PROJECT_NAME` unset and do not pass `-p` to Compose. Run setup as the install folder's owner with access to Docker. Do not run `sudo ./setup` in a folder owned by your normal account. Keep `.private/` and `ingest.yaml` in that folder. Setup will not rotate credentials or replace missing credentials for an existing data volume. Restore the matching files from backup if they are missing.
 
 If a first setup was interrupted and setup reports `ingest.yaml` without `.private/` or any data volumes, move `ingest.yaml` aside and remove any `.setup-*` scratch directories from this install folder. They may contain unused credentials. Then rerun `./setup`.
@@ -92,7 +119,7 @@ Use the existing installation folder and the fixed `correlia-eval` project. Stag
 
    If queue setup was interrupted and reports an incomplete pair, stop Correlia. Remove only `.private/queue-auth.json` and `.private/queue-authorization.header`, then rerun `./setup queue-ops`. This replaces the maintenance token, not the database password, webhook bearer or storage key.
 3. Stop and verify the exit of **every** old Correlia process sharing this database. For this stack, run `docker compose stop host-relay inside-relay correlia` and inspect `docker compose ps -a`. Rerun the same drain check while PostgreSQL is still running. Record the current revision and snapshot ID. Keep old writers stopped. The new image checks again before migration, but it does not support a mixed-version upgrade.
-4. Save the two stopped data volumes as described below. Then run `docker compose down` without `-v`. Replace only shipped bundle files in the original installation. If the plugin checksum changed, set the output definition's `sha256` in the retained `ingest.yaml` to `digest`, set the next revision, and use the recorded snapshot ID as its guard. Run `docker compose up --wait` without the queue-tools override. The new image applies migrations before opening the two local ports. Step 0026 rejects the old writer markers. It does not prevent an old process from starting, so never start an old binary against migrated volumes.
+4. Save the two stopped data volumes as described below. Then run `docker compose down` without `-v`. Replace only shipped bundle files in the original installation, then run `./setup`: an install made before sign-in gains its inbox password, and setup changes no other file or volume. If the plugin checksum changed, set the output definition's `sha256` in the retained `ingest.yaml` to `digest`, set the next revision, and use the recorded snapshot ID as its guard. Run `docker compose up --wait` without the queue-tools override. The new image applies migrations before opening the two local ports. Step 0026 rejects the old writer markers. It does not prevent an old process from starting, so never start an old binary against migrated volumes.
 
 ### Back up the stopped volumes
 
@@ -167,3 +194,23 @@ This replaces both current data volumes with the saved pair, not just the databa
    docker compose up --wait
    ```
    Verify the pre-upgrade incident and retained delivery. If extraction or startup fails, leave Correlia stopped and keep all the archives.
+
+### Restore a backup taken with this bundle
+
+A restore brings back the backup's people and roles as they were when the backup was made. A person removed or given a lower role after the backup is back as they were then, and can ask for a code again. Ending sessions does not change that. A later restore change will bring people and roles in line with changes made after the backup. Until then, check the people page after a restore.
+
+Which steps to follow depends on the backup:
+
+- **Rolling back to the previous bundle** with its pre-upgrade backup, image and private files: follow the steps above. That bundle has no sign-in, and no session reset runs.
+- **A backup from before sign-in, restored onto this bundle:** restore the volumes with this bundle's files in place, then `docker compose up --wait`. The start adds the people tables. Create the first admin with a new token, as in [Sign in](#sign-in).
+- **A backup taken with this bundle, restored onto it:** restore the volumes with the backup's `ingest.yaml` and `.private/`, then start only PostgreSQL and end every restored session before anything else runs:
+  ```sh
+  docker compose up --wait postgres
+  docker compose run --rm --no-deps --entrypoint /bin/sh correlia /install/reset-sessions
+  docker compose up --wait
+  ```
+  Run the last command only if `reset-sessions` exits 0. The script ends every session and voids every sign-in code and first-admin claim in the restored database. It runs no migration and no server, and needs neither NATS nor the mail catcher.
+
+  If it refuses and says nothing changed, fix what it names and run it again. A key-check refusal means the private files do not belong to this backup: restore the matching `.private/`.
+
+  If it says the outcome is unknown, no Correlia process has run since the volumes were restored, so the sessions in the database are still the backup's. Choose one: restore the volumes again, or end every session that exists now with `reset-sessions`.

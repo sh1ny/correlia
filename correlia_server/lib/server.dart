@@ -158,7 +158,7 @@ Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
   }
 
   final configPath =
-      '${demo?.serverDirectory ?? '.'}/config/${options.runMode}.yaml';
+      '${demo?.serverDirectory.path ?? '.'}/config/${options.runMode}.yaml';
   final startup = StartupState();
   final testHooks =
       const bool.fromEnvironment('correlia.testHooks') &&

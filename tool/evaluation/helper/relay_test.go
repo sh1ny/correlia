@@ -131,3 +131,22 @@ func TestSecondBindFailureClosesTheFirstListener(t *testing.T) {
 	}
 	listener.Close()
 }
+
+func TestRelaysForwardTheInboxButCheckOnlyApiAndWeb(t *testing.T) {
+	forwarded := map[string]bool{}
+	checked := map[string]bool{}
+	for _, route := range routes {
+		forwarded[route.address] = true
+		if route.path != "" {
+			checked[route.address] = true
+		}
+	}
+	for _, address := range []string{"127.0.0.1:18080", "127.0.0.1:18082", "127.0.0.1:18025"} {
+		if !forwarded[address] {
+			t.Fatalf("no route for %s", address)
+		}
+	}
+	if len(checked) != 2 || !checked["127.0.0.1:18080"] || !checked["127.0.0.1:18082"] {
+		t.Fatalf("health covers %v, not only the API and web routes", checked)
+	}
+}

@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
 import 'package:postgres/postgres.dart';
 import 'package:test/test.dart';
 
+import '../../tool/demo/mail_sink.dart';
 import '../../tool/demo/private_server.dart';
 import '../../tool/demo/run_directory.dart';
 
@@ -344,7 +345,7 @@ finally:
   }, timeout: const Timeout(Duration(minutes: 2)));
 
   test(
-    'Readiness retries an occupied web port without sending HTTP to it',
+    'A lost web port fails the phase without sending HTTP to it',
     () async {
       final thief = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
       var thiefBytes = 0;
@@ -369,25 +370,33 @@ finally:
       File(
         p.join(bundle.path, 'assets', 'assets', 'config.json'),
       ).createSync(recursive: true);
+      // The run keeps one console origin (D26): a lost web port is not
+      // replaced by another.
       var selections = 0;
-      final ready = await server.startReady(
-        'web-collision',
-        ProcessRole.api,
-        consoleDirectory: bundle,
-        checkMode: true,
-        pickPortsForTest: () async => (
-          api: await _port(),
-          web: ++selections == 1 ? thief.port : await _port(),
-          insights: await _port(),
+      await expectLater(
+        server.startReady(
+          'web-collision',
+          ProcessRole.api,
+          consoleDirectory: bundle,
+          checkMode: true,
+          pickPortsForTest: () async => (
+            api: await _port(),
+            web: ++selections == 1 ? thief.port : await _port(),
+            insights: await _port(),
+          ),
+        ),
+        throwsA(
+          isA<StateError>().having(
+            (error) => error.message,
+            'message',
+            contains('lost its web port ${thief.port}'),
+          ),
         ),
       );
-      children.add(ready.child);
-      expect(selections, 2);
-      expect(ready.web.port, isNot(thief.port));
+      expect(selections, 1);
+      expect(server.consoleOrigin, 'http://localhost:${thief.port}');
       expect(record('web-collision-a1', 'stop').existsSync(), isTrue);
-      expect(record('web-collision-a1', 'rollback').existsSync(), isFalse);
-      expect((await ready.rpc.alertConsole.snapshot()).alerts, isEmpty);
-      expect(await ready.stop(), 0);
+      expect(record('web-collision-a2', 'start').existsSync(), isFalse);
       expect(thiefBytes, 0);
     },
     timeout: const Timeout(Duration(minutes: 2)),
@@ -419,6 +428,9 @@ finally:
             ..writeAsStringSync('{"apiUrl":"http://127.0.0.1:42/"}');
       final web = await _port();
       final insights = await _port();
+      final sink = await DemoMailSink.start();
+      addTearDown(sink.close);
+      server.mailSink = sink;
       var selected = 0;
       final ready = await server.startReady(
         'retry',
@@ -434,10 +446,16 @@ finally:
       children.add(ready.child);
       expect(ready.api.port, isNot(thief.port));
       expect((ready.api.host, ready.web.host), ('127.0.0.1', '127.0.0.1'));
-      expect(jsonDecode(config.readAsStringSync()), {
+      // The server answers the asset itself; the bundle's file is unchanged.
+      expect(config.readAsStringSync(), '{"apiUrl":"http://127.0.0.1:42/"}');
+      final served = await ready.http.get(
+        ready.web.resolve('assets/assets/config.json'),
+      );
+      expect(jsonDecode(served.body), {
         'apiUrl': 'http://localhost:${ready.api.port}/',
       });
       expect(record('retry-a1', 'verified').existsSync(), isTrue);
+      await server.claimFirstAdmin(ready);
       final snapshot = await ready.rpc.alertConsole.snapshot();
       expect(snapshot.alerts, isEmpty);
       expect(await ready.stop(), 0);
@@ -453,14 +471,11 @@ finally:
     ('IPv4-only on the correct port', null),
   ]) {
     test(
-      'Readiness rejects a served asset that is $kind',
+      'Served asset does not identify the owned API: $kind',
       () async {
         final bundle = Directory(p.join(run.directory.path, 'console'))
           ..createSync();
         File(p.join(bundle.path, 'index.html')).writeAsStringSync('demo');
-        final config = File(
-          p.join(bundle.path, 'assets', 'assets', 'config.json'),
-        )..createSync(recursive: true);
         await expectLater(
           server
               .startReady(
@@ -468,22 +483,17 @@ finally:
                 ProcessRole.api,
                 consoleDirectory: bundle,
                 checkMode: true,
-                beforeConsoleProbeForTest: () {
+                // The server answers the asset itself, so the test
+                // replaces what arrived.
+                servedAssetForTest: (served) {
                   if (kind == 'IPv4-only on the correct port') {
-                    final asset =
-                        jsonDecode(config.readAsStringSync())
-                            as Map<String, Object?>;
+                    final asset = jsonDecode(served) as Map<String, Object?>;
                     final url = Uri.parse(asset['apiUrl']! as String);
-                    config.writeAsStringSync(
-                      jsonEncode({
-                        'apiUrl': '${url.replace(host: '127.0.0.1')}',
-                      }),
-                    );
-                  } else if (contents == null) {
-                    config.deleteSync();
-                  } else {
-                    config.writeAsStringSync(contents);
+                    return jsonEncode({
+                      'apiUrl': '${url.replace(host: '127.0.0.1')}',
+                    });
                   }
+                  return contents;
                 },
               )
               .then((session) {

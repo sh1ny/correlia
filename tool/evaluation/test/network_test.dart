@@ -2,13 +2,14 @@ import 'dart:io';
 
 import 'package:test/test.dart';
 
+import '../../../correlia_server/tool/demo/test/browser/chrome.dart';
 import 'install.dart';
 
 const _hangGuard = Timeout(Duration(minutes: 8));
 final _probe = File('evaluation/test/network_probe.py').absolute.path;
 
 void main() {
-  test('separate_peer_cannot_dial_any_listener', () async {
+  test('PK4 A separate peer cannot dial the stack', () async {
     final install = await EvaluationInstall.create();
     await install.start();
     final probe = await install.execute('python3', [
@@ -22,7 +23,7 @@ void main() {
     stdout.write(probe.stdout);
   }, timeout: _hangGuard);
 
-  test('private_dependencies_leave_host_decoys_untouched', () async {
+  test('PK18 Internal output works without an outbound path', () async {
     expect(
       Platform.environment['RUNNER_ENVIRONMENT'],
       'github-hosted',
@@ -32,7 +33,8 @@ void main() {
     final install = await EvaluationInstall.create();
     final decoys = <ServerSocket>[];
     final connections = <int, int>{};
-    for (final port in [5432, 4222]) {
+    // The database, the broker and the mail catcher's SMTP port.
+    for (final port in [5432, 4222, 1025]) {
       final decoy = await ServerSocket.bind(InternetAddress.loopbackIPv4, port);
       decoys.add(decoy);
       addTearDown(decoy.close);
@@ -44,6 +46,8 @@ void main() {
       });
     }
     await install.start();
+    // The code reaches the catcher inside the private namespace.
+    await install.signIn();
     expect(
       (await install.http(
         18080,
@@ -65,12 +69,21 @@ void main() {
         socket.destroy();
       }
     }
-    expect(connections, {5432: 1, 4222: 1});
+    expect(connections, {5432: 1, 4222: 1, 1025: 1});
   }, timeout: _hangGuard);
 
-  test('forwarding_never_bypasses_console_guard', () async {
+  test('PK5 Native and container console policy stays strict', () async {
     final install = await EvaluationInstall.create();
     await install.start();
+    final anonymous = await install.http(
+      18080,
+      '/incidentConsole/snapshot',
+      payload: {},
+      origin: 'http://127.0.0.1:18082',
+    );
+    expect(anonymous.status, 401);
+    expect(anonymous.body, isEmpty);
+    await install.signIn();
     final allowed = await install.http(
       18080,
       '/incidentConsole/snapshot',
@@ -80,7 +93,8 @@ void main() {
     expect(allowed.status, 200);
     for (final (host, origin) in [
       ('not-loopback.invalid', 'http://127.0.0.1:18082'),
-      ('127.0.0.1:18080', 'https://not-loopback.invalid'),
+      // HttpClient appends the port, so the host is named without one.
+      ('127.0.0.1', 'https://not-loopback.invalid'),
     ]) {
       final blocked = await install.http(
         18080,
@@ -89,14 +103,14 @@ void main() {
         host: host,
         origin: origin,
       );
-      expect(blocked.status, isNot(200));
-      expect(blocked.body, isNot(contains('openTotal')));
+      expect(blocked.status, 403);
+      expect(blocked.body, isEmpty);
     }
   }, timeout: _hangGuard);
 
-  for (final busy in [18080, 18082]) {
+  for (final busy in [18080, 18082, 18025]) {
     test(
-      'either_port_collision_fails_without_partial_listener ($busy)',
+      'PK20 An occupied port prevents the local relay from starting ($busy)',
       () async {
         final install = await EvaluationInstall.create();
         expect((await install.setup()).exitCode, 0);
@@ -112,19 +126,71 @@ void main() {
           contains('127.0.0.1:$busy'),
         );
         expect(owner.port, busy);
-        final free = busy == 18080 ? 18082 : 18080;
-        await expectLater(
-          Socket.connect(InternetAddress.loopbackIPv4, free),
-          throwsA(
-            isA<SocketException>().having(
-              (e) => e.osError?.errorCode,
-              'errno',
-              111,
+        for (final free in {18080, 18082, 18025}..remove(busy)) {
+          await expectLater(
+            Socket.connect(InternetAddress.loopbackIPv4, free),
+            throwsA(
+              isA<SocketException>().having(
+                (e) => e.osError?.errorCode,
+                'errno',
+                111,
+              ),
             ),
-          ),
-        );
+            reason: '$free',
+          );
+        }
       },
       timeout: _hangGuard,
     );
   }
+
+  test('PK3 Console reads and streams work from the host', () async {
+    final install = await EvaluationInstall.create();
+    await install.start();
+    final chrome = await Chrome.open(install.directory);
+    addTearDown(chrome.close);
+
+    // Before sign-in the console reads no list.
+    final before = await chrome.tab('http://127.0.0.1:18082/incidents');
+    await before.waitFor('Sign in');
+    expect(
+      before.requests.where((r) => r.endpoint == 'incidentConsole'),
+      isEmpty,
+    );
+
+    final token = await install.firstAdminToken();
+    const address = 'pk3-admin@evaluation.invalid';
+    final console = await chrome.tab('http://127.0.0.1:18082/first-admin');
+    await console.waitFor('Create the first admin');
+    await console.type('Token from the server log', token);
+    await console.type('Your email address', address);
+    await console.press('Send me a code');
+    await console.type('Code', await install.codeFor(address));
+    await console.press('Create the admin');
+    await console.waitFor('Sign out');
+
+    final signedIn = await chrome.tab('http://127.0.0.1:18082/incidents');
+    await until(
+      () async => signedIn.requests.any(
+        (r) =>
+            r.url.port == 18080 &&
+            r.url.path == '/incidentConsole/snapshot' &&
+            r.status == 200,
+      ),
+    );
+    await until(
+      () async => signedIn.sockets.any(
+        (socket) =>
+            socket.url.host == '127.0.0.1' &&
+            socket.url.port == 18080 &&
+            socket.frames.any((frame) => !frame.$1),
+      ),
+    );
+    for (final socket in signedIn.sockets) {
+      for (final (_, payload) in socket.frames) {
+        expect(payload, isNot(contains('ConsoleAccess')));
+        expect(payload, isNot(contains('AccessRefused')));
+      }
+    }
+  }, timeout: _hangGuard);
 }

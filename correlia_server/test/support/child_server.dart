@@ -38,6 +38,7 @@ final class ChildServer {
     required Duration readyTimeout,
     required DateTime Function() readyClock,
     required this._portPicker,
+    required this._keepOrigin,
     required this._logDirectory,
     required this._deleteLogDirectory,
   }) : _args = List.of(args),
@@ -107,6 +108,7 @@ final class ChildServer {
     @visibleForTesting DateTime Function() readyClock = DateTime.now,
     Directory? logs,
     @visibleForTesting Future<int> Function()? portPicker,
+    @visibleForTesting bool keepOrigin = false,
   }) => _spawn(
     serverDir: serverDir,
     args: args,
@@ -115,6 +117,7 @@ final class ChildServer {
     readyTimeout: readyTimeout,
     readyClock: readyClock,
     portPicker: portPicker,
+    keepOrigin: keepOrigin,
     logs: logs,
     environment: {
       // Every serving process on one database must run under one service
@@ -137,6 +140,7 @@ final class ChildServer {
     DateTime Function() readyClock = DateTime.now,
     required Map<String, String> environment,
     Future<int> Function()? portPicker,
+    bool keepOrigin = false,
     Directory? logs,
   }) async {
     final logDirectory = logs ?? Directory.systemTemp.createTempSync('child_');
@@ -150,6 +154,7 @@ final class ChildServer {
       readyTimeout: readyTimeout,
       readyClock: readyClock,
       portPicker: portPicker ?? _freePort,
+      keepOrigin: keepOrigin,
       logDirectory: logDirectory,
       deleteLogDirectory: logs == null,
     );
@@ -262,7 +267,8 @@ final class ChildServer {
         !_stopping &&
         _attempts < 3 &&
         _hasStartupBudget &&
-        isBindFailure(output)) {
+        isBindFailure(output) &&
+        !_lostRecordedWebPort) {
       final lost = 'api=$_apiPort web=$_webPort insights=$_insightsPort';
       _lostPorts.add(lost);
       final failed = _portInUse.firstMatch(output)?.group(0);
@@ -329,6 +335,18 @@ final class ChildServer {
     return at >= 0 && at + 1 < _args.length && _args[at + 1] == 'worker';
   }
 
+  /// Whether this attempt lost the web port of a database that already
+  /// recorded its console origin: another web port would not match the
+  /// recorded origin, so the start fails instead of retrying.
+  bool get _lostRecordedWebPort =>
+      output.contains('listener bind failed: web port') &&
+      _recordedOrigins.contains(_databaseKey);
+
+  /// The databases known to have recorded their console origin: a child on
+  /// them became ready, or a cluster root kept its web port from an earlier
+  /// harness process.
+  static final _recordedOrigins = <String>{};
+
   /// The web port of each database's children, by [_databaseKey].
   static final _webPorts = <String, int>{};
 
@@ -342,6 +360,7 @@ final class ChildServer {
     final file = File(p.join(p.dirname(key.substring(5)), 'web-port'));
     if (file.existsSync()) {
       if (int.tryParse(file.readAsStringSync().trim()) case final int port) {
+        _recordedOrigins.add(key);
         return port;
       }
     }
@@ -352,9 +371,11 @@ final class ChildServer {
   }
 
   /// The database this child serves, or null when a test injects its own
-  /// port picker and so chooses every port itself.
+  /// port picker and so chooses every port itself. With [_keepOrigin] the
+  /// injected picker chooses the API and Insights ports and the database
+  /// keeps its web port.
   String? get _databaseKey {
-    if (_portPicker != _freePort) return null;
+    if (_portPicker != _freePort && !_keepOrigin) return null;
     final name = _environment['SERVERPOD_DATABASE_NAME'];
     final data = _environment['SERVERPOD_DATABASE_DATA_PATH'];
     return switch ((name, data)) {
@@ -402,6 +423,7 @@ final class ChildServer {
   final DateTime Function() _readyClock;
   DateTime _deadline;
   final Future<int> Function() _portPicker;
+  final bool _keepOrigin;
   final Directory _logDirectory;
   final bool _deleteLogDirectory;
   late Process _process;
@@ -582,7 +604,7 @@ final class ChildServer {
           !_stopping &&
           _apiListenerOwnership().owned &&
           _hasStartupBudget) {
-        _ready = true;
+        _markReady();
         return;
       }
       await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -591,6 +613,11 @@ final class ChildServer {
         ? 'exited with ${await exitCode}'
         : 'not ready in $limit';
     throw StateError('Server (pid $pid) $why. Output:\n$output');
+  }
+
+  void _markReady() {
+    _ready = true;
+    if (_databaseKey case final key?) _recordedOrigins.add(key);
   }
 
   /// Waits for the current Correlia attempt's startup event, then checks it once.
@@ -629,7 +656,7 @@ final class ChildServer {
           '(pid ${process.pid}): ${failures.join('; ')}\n$output',
         );
       }
-      _ready = true;
+      _markReady();
     } finally {
       client.close(force: true);
     }

@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 import '../inputs.dart';
+import '../mail_sink.dart';
 import '../observations.dart';
 import '../private_server.dart';
 import '../run_directory.dart';
@@ -51,6 +52,9 @@ void main() {
       final config = File(p.join(run.directory.path, 'fixture.yaml'))
         ..writeAsStringSync(jsonEncode(_config));
       final server = DemoServer(run, checkout);
+      final sink = await DemoMailSink.start();
+      addTearDown(sink.close);
+      server.mailSink = sink;
       Future<DemoServerSession> start(
         String phase, {
         Future<DemoPorts> Function()? select,
@@ -68,9 +72,22 @@ void main() {
       );
       final initial = await start('first');
       addTearDown(initial.stop);
+      // The lists need a session (D26): the browser holds the one the
+      // run claimed, as a sign-in would leave it.
+      await server.claimFirstAdmin(initial);
+      final (:cookie, handle: _) = server.credential!;
+      final separator = cookie.indexOf('=');
 
       final chromium = await _Chrome.open(run);
       addTearDown(chromium.close);
+      await chromium.send('Network.setCookie', {
+        'name': cookie.substring(0, separator),
+        'value': cookie.substring(separator + 1),
+        'url': 'http://localhost/',
+        'path': '/',
+        'httpOnly': true,
+        'sameSite': 'Strict',
+      });
       final web = Uri.http('localhost:${initial.web.port}', '/');
       await chromium.send('Page.navigate', {'url': '$web'});
       await _until(
@@ -176,7 +193,8 @@ void main() {
         () => chromium.rendered('Live', exact: true),
         diagnostic: () => chromium.diagnostic,
       );
-      expect(await chromium.rendered('Development only', exact: true), isTrue);
+      // The console runs under the demo's first admin.
+      expect(await chromium.rendered('$demoAdminAddress · '), isTrue);
       expect(chromium.mainNavigations, navigations);
       expect(foreign, isEmpty);
     },

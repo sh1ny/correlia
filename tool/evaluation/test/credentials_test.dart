@@ -20,6 +20,7 @@ void main() {
         'secrets.json',
         'alertmanager.bearer',
         'storage.key',
+        inboxPasswordName,
       ]),
     );
     for (final name in initial.keys) {
@@ -117,77 +118,111 @@ void main() {
     }
   }, timeout: const Timeout(Duration(minutes: 4)));
 
-  test('missing_invalid_sample_or_mismatched_files_stop_before_init', () async {
+  test('PK9 Missing or invalid credentials fail closed', () async {
     final install = await EvaluationInstall.create();
     final generated = await install.setup();
     expect(generated.exitCode, 0, reason: '${generated.stderr}');
     final image = install.file('image-reference').readAsStringSync().trim();
-    final password = install.file('.private/postgres.password');
-    final backup = password.readAsBytesSync();
-    final path = password.path;
     final sample = base64UrlEncode(List.filled(32, 0)).replaceAll('=', '');
     final other = base64UrlEncode(
       List.generate(32, (i) => i + 1),
     ).replaceAll('=', '');
-    final edits = <Future<void> Function()>[
-      () => password.delete(),
-      () => password.writeAsString('not a complete credential'),
-      () => password.writeAsString(sample),
-      () => password.writeAsString(other),
-      () async {
-        await install.execute('chmod', ['644', path]);
-      },
-      () async {
-        final moved = await password.rename('$path.original');
-        await Link(path).create(moved.path);
-      },
-    ];
-    for (final edit in edits) {
-      await edit();
-      final up = await install.compose(['up', '--wait']);
-      expect(up.exitCode, isNot(0));
-      final logs = await install.checked([
-        'logs',
-        '--no-log-prefix',
-        'preflight',
-      ]);
-      // An absent bind source can be rejected by Docker before preflight runs.
-      final diagnosis = '${up.stderr}\n$logs';
-      expect(diagnosis, contains('postgres.password'));
-      expect(diagnosis.contains(other), isFalse);
-      final volume = '${install.project}_postgres-data';
-      final volumes = await install.execute('docker', [
-        'volume',
-        'ls',
-        '-q',
-        '--filter',
-        'name=^$volume\$',
-      ]);
-      expect(volumes.exitCode, 0);
-      if ('${volumes.stdout}'.trim() == volume) {
-        final initialized = await install.execute('docker', [
-          'run',
-          '--rm',
-          '--pull',
-          'never',
-          '--network',
-          'none',
-          '--mount',
-          'type=volume,source=$volume,target=/state,readonly',
-          '--entrypoint',
-          '/usr/bin/test',
-          image,
-          '-f',
-          '/state/PG_VERSION',
+    final passwords = install.file('.private/passwords.yaml');
+    final short = (await passwords.readAsString()).replaceFirst(
+      RegExp(r'serviceSecret: "[^"]+"'),
+      'serviceSecret: "${other.substring(0, 31)}"',
+    );
+    for (final (name, prefix) in [
+      ('postgres.password', ''),
+      (inboxPasswordName, 'evaluation:'),
+      ('passwords.yaml', null),
+    ]) {
+      final file = install.file('.private/$name');
+      final backup = file.readAsBytesSync();
+      final path = file.path;
+      final edits = <Future<void> Function()>[
+        if (prefix == null)
+          () => file.writeAsString(short)
+        else ...[
+          () => file.delete(),
+          () => file.writeAsString('not a complete credential'),
+          () => file.writeAsString('$prefix$sample'),
+          // Only the database password has a counterpart to disagree with;
+          // any well-formed inbox password is valid.
+          if (name != inboxPasswordName)
+            () => file.writeAsString('$prefix$other'),
+          () async {
+            await install.execute('chmod', ['644', path]);
+          },
+          () async {
+            final moved = await file.rename('$path.original');
+            await Link(path).create(moved.path);
+          },
+        ],
+      ];
+      for (final (index, edit) in edits.indexed) {
+        await edit();
+        final up = await install.compose(['up', '--wait']);
+        expect(up.exitCode, isNot(0), reason: '$name edit $index');
+        final logs = await install.checked([
+          'logs',
+          '--no-log-prefix',
+          'preflight',
         ]);
-        expect(initialized.exitCode, 1, reason: '${initialized.stderr}');
+        // An absent bind source can be rejected by Docker before preflight runs.
+        final diagnosis = '${up.stderr}\n$logs';
+        expect(diagnosis, contains(name));
+        if (name == inboxPasswordName) {
+          // A missing file stops at Compose's mount check (D33); every
+          // other inbox fault stops in the preflight, which names setup.
+          if (file.existsSync()) {
+            expect(diagnosis, contains('./setup'));
+          } else {
+            await install.expectStoppedAtInboxMount(up);
+          }
+        }
+        expect(diagnosis.contains(other), isFalse);
+        final services = await install.services();
+        for (final service in ['correlia', 'mailpit']) {
+          expect(services[service]?['State'], isNot('running'));
+        }
+        final volume = '${install.project}_postgres-data';
+        final volumes = await install.execute('docker', [
+          'volume',
+          'ls',
+          '-q',
+          '--filter',
+          'name=^$volume\$',
+        ]);
+        expect(volumes.exitCode, 0);
+        if ('${volumes.stdout}'.trim() == volume) {
+          final initialized = await install.execute('docker', [
+            'run',
+            '--rm',
+            '--pull',
+            'never',
+            '--network',
+            'none',
+            '--mount',
+            'type=volume,source=$volume,target=/state,readonly',
+            '--entrypoint',
+            '/usr/bin/test',
+            image,
+            '-f',
+            '/state/PG_VERSION',
+          ]);
+          expect(initialized.exitCode, 1, reason: '${initialized.stderr}');
+        }
+        if (FileSystemEntity.isLinkSync(path)) await Link(path).delete();
+        if (File('$path.original').existsSync()) {
+          await File('$path.original').delete();
+        }
+        await file.writeAsBytes(backup);
+        expect((await install.execute('chmod', ['600', path])).exitCode, 0);
+        await install.checked(['down', '-v']);
       }
-      if (FileSystemEntity.isLinkSync(path)) await Link(path).delete();
-      await password.writeAsBytes(backup);
-      expect((await install.execute('chmod', ['600', path])).exitCode, 0);
-      await install.checked(['down', '-v']);
     }
-  }, timeout: const Timeout(Duration(minutes: 10)));
+  }, timeout: const Timeout(Duration(minutes: 16)));
 
   test('interrupted_setup_does_not_replace_credentials', () async {
     final install = await EvaluationInstall.create();

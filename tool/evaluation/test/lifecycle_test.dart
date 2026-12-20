@@ -25,6 +25,17 @@ Future<void> _revise(
   await path.writeAsString(jsonEncode(config));
 }
 
+/// The project's data volumes with their creation times.
+Future<String> _volumes(EvaluationInstall install) async {
+  final result = await install.execute('bash', [
+    '-ec',
+    r'docker volume inspect --format "{{.Name}} {{.CreatedAt}}" '
+        r'"${COMPOSE_PROJECT_NAME}_postgres-data" "${COMPOSE_PROJECT_NAME}_nats-data"',
+  ]);
+  expect(result.exitCode, 0, reason: '${result.stderr}');
+  return '${result.stdout}';
+}
+
 void main() {
   test('fixed_project_selects_the_same_volumes_outside_the_checkout', () async {
     final install = await EvaluationInstall.create();
@@ -104,6 +115,14 @@ void main() {
       expect(web.body, contains('flutter_bootstrap.js'));
       final startup = await install.http(18080, '/startupz');
       expect(startup.status, 200);
+      final anonymous = await install.http(
+        18080,
+        '/incidentConsole/snapshot',
+        payload: {},
+      );
+      expect(anonymous.status, 401);
+      expect(anonymous.body, isEmpty);
+      await install.signIn();
       final snapshot = await install.http(
         18080,
         '/incidentConsole/snapshot',
@@ -181,6 +200,7 @@ services:
       await install.sql('SELECT max(version) FROM correlia_schema_versions'),
       '26',
     );
+    await install.signIn();
     expect(
       (await install.http(
         18080,
@@ -328,6 +348,7 @@ services:
   test('under_pressure_console_reads_and_webhook_reports_retry', () async {
     final install = await EvaluationInstall.create();
     await install.start();
+    await install.signIn();
     const webhook = '/hooks/alertmanager/a63282a7-6aa6-4d61-97c3-66ff84362db1';
     const name = 'StoredBeforePressure';
     final bearer =
@@ -578,5 +599,71 @@ services:
     await install.checked(['down']);
     await install.checked(['up', '--wait']);
     expect((await install.http(18080, '/startupz')).status, 200);
+  }, timeout: _hangGuard);
+
+  test(
+    'PK28 Replacing bundle artifacts preserves an existing installation',
+    () async {
+      final install = await EvaluationInstall.create();
+      await install.start();
+      await install.signIn();
+      final volumes = await _volumes(install);
+      final ingest = await install.file('ingest.yaml').readAsString();
+      final inbox = install.file('.private/$inboxPasswordName');
+      await inbox.delete();
+      final files = install.privateFiles();
+      await install.checked(['down']);
+      final bundle = Platform.environment['CORRELIA_EVAL_TEST_BUNDLE']!;
+      await install.copyBundle(bundle);
+      final setup = await install.setup();
+      expect(setup.exitCode, 0, reason: '${setup.stderr}');
+      final after = install.privateFiles();
+      expect(after.keys.toSet().difference(files.keys.toSet()), {
+        inboxPasswordName,
+      });
+      for (final entry in files.entries) {
+        expect(after[entry.key], entry.value, reason: entry.key);
+      }
+      expect(await install.file('ingest.yaml').readAsString(), ingest);
+      await install.checked(['up', '--wait']);
+      expect(await _volumes(install), volumes);
+      // The same database still holds the session made before the swap.
+      expect(
+        (await install.http(
+          18080,
+          '/incidentConsole/snapshot',
+          payload: {},
+        )).status,
+        200,
+      );
+    },
+    timeout: _hangGuard,
+  );
+
+  test('PK29 Existing data cannot silently acquire new credentials', () async {
+    final install = await EvaluationInstall.create();
+    await install.start();
+    await install.checked(['down']);
+    final volumes = await _volumes(install);
+    final private = Directory('${install.directory.path}/.private');
+    final aside = Directory('${install.directory.path}/private-aside');
+    await private.rename(aside.path);
+    final refused = await install.setup();
+    expect(refused.exitCode, isNot(0));
+    expect('${refused.stderr}', contains('Recover the matching .private'));
+    expect(private.existsSync(), isFalse);
+    expect(await _volumes(install), volumes);
+    await aside.rename(private.path);
+    final files = install.privateFiles();
+    await install.file('.private/$inboxPasswordName').delete();
+    final added = await install.setup();
+    expect(added.exitCode, 0, reason: '${added.stderr}');
+    final after = install.privateFiles();
+    for (final entry in files.entries) {
+      if (entry.key == inboxPasswordName) continue;
+      expect(after[entry.key], entry.value, reason: entry.key);
+    }
+    expect(after[inboxPasswordName], isNot(files[inboxPasswordName]));
+    expect(await _volumes(install), volumes);
   }, timeout: _hangGuard);
 }

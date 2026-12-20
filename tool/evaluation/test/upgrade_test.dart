@@ -197,6 +197,43 @@ done
   image,
 ]);
 
+Future<void> _setup(EvaluationInstall install) async {
+  final result = await install.setup();
+  expect(result.exitCode, 0, reason: '${result.stderr}');
+}
+
+/// The private files and volumes an upgrade must keep.
+Future<(Map<String, String>, String)> _kept(
+  EvaluationInstall install,
+) async => (
+  install.privateFiles(),
+  '${(await install.execute('docker', ['volume', 'ls', '-q', '--filter', 'label=com.docker.compose.project=${install.project}'])).stdout}',
+);
+
+/// Starts an install made before sign-in on this bundle: the start stops at
+/// Compose's mount check naming the inbox password file (D33) and changes
+/// nothing, setup adds only the inbox password, and then the stack starts.
+Future<void> _gainInboxPassword(EvaluationInstall install) async {
+  final (files, volumes) = await _kept(install);
+  expect(files.keys, isNot(contains(inboxPasswordName)));
+  await install.expectStoppedAtInboxMount(
+    await install.compose(['up', '--wait']),
+  );
+  final (filesNow, volumesNow) = await _kept(install);
+  expect(filesNow, files);
+  expect(volumesNow, volumes);
+  await _setup(install);
+  final (after, volumesAfter) = await _kept(install);
+  expect(after.keys.toSet().difference(files.keys.toSet()), {
+    inboxPasswordName,
+  });
+  for (final entry in files.entries) {
+    expect(after[entry.key], entry.value, reason: entry.key);
+  }
+  expect(volumesAfter, volumes);
+  await install.checked(['up', '--wait']);
+}
+
 void main() {
   test('offline_0026_upgrade_keeps_incident_and_restores_physical_state', () async {
     final install = await EvaluationInstall.create();
@@ -261,7 +298,16 @@ void main() {
     final files = install.privateFiles();
     await install.checked(['down']);
     await install.copyBundle(_currentBundle);
-    await install.checked(['up', '--wait']);
+    await _gainInboxPassword(install);
+    final anonymous = await install.http(
+      18080,
+      '/incidentConsole/snapshot',
+      payload: {},
+      anonymous: true,
+    );
+    expect(anonymous.status, 401);
+    expect(anonymous.body, isEmpty);
+    await install.signIn();
     expect(
       await install.sql(
         'SELECT count(*) FROM correlia_schema_versions WHERE version=26',
@@ -458,6 +504,8 @@ void main() {
     await install.checked(['down']);
     await install.copyBundle(_currentBundle);
     await install.checked(['up', '--wait']);
+    // The restored volumes predate accounts, so the earlier session is gone.
+    await install.signIn(address: 'restored-admin@evaluation.invalid');
     final state = await install.http(
       18080,
       '/incidentConsole/snapshot',
@@ -509,6 +557,7 @@ void main() {
     );
     await install.checked(['down']);
     await install.copyBundle(_currentBundle);
+    await _setup(install);
     final failed = await install.compose(['up', '--wait']);
     expect(failed.exitCode, isNot(0));
     final logs = await install.checked(['logs', 'correlia']);
@@ -601,6 +650,7 @@ void main() {
         .replaceFirst(oldPin, newPin);
     await install.checked(['down']);
     await install.copyBundle(_currentBundle);
+    await _setup(install);
     await config.writeAsString(updated);
     final refused = await install.compose(['up', '--wait']);
     expect(refused.exitCode, isNot(0));
@@ -671,6 +721,7 @@ void main() {
     await _archive(install, 'postgres-data', 'postgres-before.tar', old);
     await _archive(install, 'nats-data', 'nats-before.tar', old);
     await install.copyBundle(_currentBundle);
+    await _setup(install);
     await install.file('ingest.yaml').writeAsString(updated);
     await install.checked(['up', '--wait']);
     expect(
@@ -816,6 +867,84 @@ void main() {
     expect(
       await install.checked(['logs', 'preflight']),
       contains('plugin pin does not match'),
+    );
+  }, timeout: _guard);
+
+  test('PK36 upgrading an install made before this change', () async {
+    final install = await EvaluationInstall.create();
+    await install.copyBundle(_oldBundle('same-plugin'));
+    await install.start();
+    await install.checked(['down']);
+    await install.copyBundle(_currentBundle);
+    await _gainInboxPassword(install);
+    await install.signIn();
+    expect(
+      (await install.http(
+        18080,
+        '/incidentConsole/snapshot',
+        payload: {},
+      )).status,
+      200,
+    );
+  }, timeout: _guard);
+
+  test('PK36b start before setup, interruption and races', () async {
+    final install = await EvaluationInstall.create();
+    await install.start();
+    final inbox = install.file('.private/$inboxPasswordName');
+    final (files, volumes) = await _kept(install);
+    await install.checked(['down']);
+
+    // A setup killed before its rename leaves only its scratch file, and
+    // start stops at Compose's mount check naming the missing file (D33).
+    await inbox.delete();
+    final scratch = install.file('.private/.inbox-interrupted');
+    await scratch.writeAsString('evaluation:');
+    await install.execute('chmod', ['600', scratch.path]);
+    await install.expectStoppedAtInboxMount(
+      await install.compose(['up', '--wait']),
+    );
+    await scratch.delete();
+
+    // Two setups at once write exactly one value, and both succeed.
+    final racing = await Future.wait([install.setup(), install.setup()]);
+    for (final result in racing) {
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+    }
+    final first = await inbox.readAsString();
+    expect(first, matches(RegExp(r'^evaluation:[A-Za-z0-9_-]{43}\n$')));
+    expect((await _kept(install)).$1, {
+      ...files,
+      inboxPasswordName: base64Encode(utf8.encode(first)),
+    });
+
+    // A deleted inbox password is replaced by a new one and nothing else.
+    await inbox.delete();
+    await _setup(install);
+    final second = await inbox.readAsString();
+    expect(second, isNot(first));
+    final (after, volumesAfter) = await _kept(install);
+    expect(after, {
+      ...files,
+      inboxPasswordName: base64Encode(utf8.encode(second)),
+    });
+    expect(volumesAfter, volumes);
+    await install.checked(['up', '--wait']);
+    await install.signIn();
+  }, timeout: _guard);
+
+  test('PK36c another credential is missing too', () async {
+    final install = await EvaluationInstall.create();
+    await install.start();
+    await install.checked(['down']);
+    await install.file('.private/$inboxPasswordName').delete();
+    await install.file('.private/postgres.password').delete();
+    final refused = await install.setup();
+    expect(refused.exitCode, isNot(0));
+    expect('${refused.stderr}', contains('postgres.password'));
+    expect(
+      install.file('.private/$inboxPasswordName').existsSync(),
+      isFalse,
     );
   }, timeout: _guard);
 }

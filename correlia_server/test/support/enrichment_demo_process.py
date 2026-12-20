@@ -154,6 +154,63 @@ def foreground(starting):
             require_stopped(8080, 8081, 8082, terminal.broker_port)
 
 
+def secret_free(root, secrets):
+    """No secret appears in any text file of the run, outside its database."""
+    for directory, names, files in os.walk(root, followlinks=False):
+        names[:] = [n for n in names if n not in ('pgdata', 'console')]
+        for name in files:
+            path = pathlib.Path(directory) / name
+            if path.is_symlink() or not path.is_file():
+                continue
+            data = path.read_bytes()
+            if b'\0' in data:
+                continue
+            for secret in secrets:
+                assert secret.encode() not in data, f'{path} holds a sign-in secret'
+
+
+def interactive_sign_in():
+    """WT2: the interactive demo says how to sign in through its sink."""
+    with Terminal() as terminal:
+        terminal.until(PROMPT)
+        text = terminal.text
+        assert terminal.console_port == 8082
+        line = re.search(
+            r'^Sign in as you@demo\.invalid\. Read the code in the demo mail sink '
+            r'at http://127\.0\.0\.1:(\d+)/ or http://\[::1\]:(\d+)/; it has no '
+            r'password, so every local program can read it\.$',
+            text,
+            re.M,
+        )
+        assert line is not None, 'demo did not say how to sign in'
+        assert line[1] == line[2], 'the two sink addresses name different ports'
+        port = int(line[1])
+        for host in ('127.0.0.1', '::1'):
+            family = socket.AF_INET if host == '127.0.0.1' else socket.AF_INET6
+            with socket.socket(family) as client:
+                client.settimeout(5)
+                client.connect((host, port))
+                client.sendall(b'GET /messages HTTP/1.0\r\nHost: sink\r\n\r\n')
+                reply = b''
+                while chunk := client.recv(65536):
+                    reply += chunk
+            head, _, body = reply.partition(b'\r\n\r\n')
+            assert head.split(b' ', 2)[1] == b'200', head
+            mails = __import__('json').loads(body)
+            codes = [
+                re.search(r'sign-in code is (\d{6})', m['text'])[1]
+                for m in mails
+                if 'admin@demo.invalid' in m['to']
+            ]
+            assert len(codes) == 1, 'a local client without a cookie reads the demo mail'
+        assert 'First-admin token' not in text
+        assert codes[0] not in text
+        secret_free(terminal.run, ['First-admin token', codes[0]])
+        terminal.send(b'\x03')
+        assert terminal.join() in (0, 130)
+        released(terminal)
+
+
 def interrupt_check(interrupt):
     LOCKS.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (LOCKS / 'flutter.lock').open('ab') as build_lock:
@@ -326,6 +383,8 @@ if __name__ == '__main__':
         fixed_collision()
     elif scenario == 'parent-killed':
         parent_dies()
+    elif scenario == 'interactive-sign-in':
+        interactive_sign_in()
     elif scenario == 'concurrent-checks':
         concurrent_checks()
     elif scenario == 'broker-loss-on-enter':

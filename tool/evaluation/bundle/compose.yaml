@@ -112,6 +112,25 @@ services:
       test: [CMD, /opt/correlia/evaluation, healthy]
     stop_grace_period: 120s
 
+  mailpit:
+    <<: *service
+    image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+    network_mode: service:postgres
+    depends_on:
+      postgres: {condition: service_healthy}
+    command: [--smtp, '127.0.0.1:1025', --listen, '127.0.0.1:18025', --ui-auth-file, /run/input/inbox.password]
+    volumes:
+      - type: bind
+        source: ./.private/inbox.password
+        target: /run/input/inbox.password
+        read_only: true
+        bind: {create_host_path: false}
+    tmpfs: [/tmp]
+    healthcheck:
+      <<: *healthcheck
+      test: [CMD-SHELL, "wget -q -S --spider http://127.0.0.1:18025/ 2>&1 | grep -q ' 401 '"]
+    stop_grace_period: 10s
+
   inside-relay:
     <<: [*app-image, *service]
     network_mode: service:postgres

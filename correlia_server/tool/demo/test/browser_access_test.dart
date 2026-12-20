@@ -1,12 +1,21 @@
 @Timeout(Duration(minutes: 20))
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:correlia_server/src/runtime/config_file.dart';
+import 'package:correlia_server/src/runtime/process_options.dart';
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+import 'package:yaml/yaml.dart';
 
+import '../../../test/support/shared_cluster.dart' show socketHostFor;
 import '../../../test/support/sign_in_seed.dart';
+import '../mail_sink.dart';
+import '../private_server.dart';
+import '../run_directory.dart';
 import 'browser/site.dart';
 
 /// The console config [webPort] serves on [host].
@@ -48,6 +57,208 @@ Future<void> _signInAt(
   await tab.waitFor(signInStep);
   await site.signIn(tab, email);
   await consoleAs(tab, email);
+}
+
+/// Whether [url] answers 200 to a GET.
+Future<bool> _answers200(Uri url) async {
+  final http = HttpClient();
+  try {
+    final response = await (await http.getUrl(url)).close();
+    await response.drain<void>();
+    return response.statusCode == 200;
+  } on IOException {
+    return false;
+  } finally {
+    http.close(force: true);
+  }
+}
+
+/// A server of [op]'s database started in development mode from a copy
+/// of the shipped config at [shipped]: its origin list and web server as
+/// shipped, its database pointed at the test's own and its `signInMail`
+/// at [smtp], in a folder under `.serverpod/test-ma10h/`, so the socket
+/// path stays short. Returns the console origin the config lists and the
+/// bound API port.
+Future<({String origin, int apiPort})> _shippedConfigServer(
+  OperatorProcess op,
+  String shipped,
+  TestSmtpServer smtp,
+  Directory bundle,
+) async {
+  final serverRoot = Directory.current.absolute.path;
+  final origins = allowedOriginsAsWritten(const {}, shipped);
+  expect(origins, hasLength(1), reason: '$shipped lists one console origin');
+  final origin = origins!.single;
+  final root = Directory(
+    p.join(
+      serverRoot,
+      '.serverpod',
+      'test-ma10h',
+      '$pid-${DateTime.now().microsecondsSinceEpoch}',
+    ),
+  )..createSync(recursive: true);
+  addTearDown(() => root.parent.deleteSync(recursive: true));
+  final database = op.database;
+  final host = socketHostFor(
+    database.socketPath,
+    workingDirectory: root.path,
+  );
+  final config = {
+    for (final MapEntry(:key, :value)
+        in (loadYaml(File(shipped).readAsStringSync()) as YamlMap).entries)
+      '$key': value,
+    // Never the shipped database: it may be another Postgres.
+    'database': {
+      'host': host,
+      'port': database.port,
+      'name': database.name,
+      'user': 'postgres',
+      'isUnixSocket': true,
+    },
+    'signInMail': {
+      'host': '127.0.0.1',
+      'port': smtp.port,
+      'sender': 'correlia@example.test',
+      'security': 'none',
+    },
+  };
+  Directory(p.join(root.path, 'config')).createSync();
+  // JSON is YAML.
+  File(
+    p.join(root.path, 'config', 'development.yaml'),
+  ).writeAsStringSync(jsonEncode(config));
+  for (final name in ['migrations', 'schema']) {
+    Link(p.join(root.path, name)).createSync(p.join(serverRoot, name));
+  }
+  Directory(p.join(root.path, 'web')).createSync();
+  Link(p.join(root.path, 'web', 'app')).createSync(bundle.absolute.path);
+  final passwords =
+      loadYaml(
+            File(
+              p.join(serverRoot, 'config', 'passwords.yaml'),
+            ).readAsStringSync(),
+          )
+          as YamlMap;
+  final apiPort = await _freePort();
+  final log = File(p.join(root.path, 'server.log'));
+  final process = await Process.start(
+    '/bin/sh',
+    [
+      '-c',
+      r'log=$1; shift; exec "$@" >"$log" 2>&1',
+      'sh',
+      log.path,
+      Platform.resolvedExecutable,
+      '--packages=${p.join(serverRoot, '..', '.dart_tool', 'package_config.json')}',
+      p.join(serverRoot, 'bin', 'main.dart'),
+      '--mode',
+      'development',
+      '--apply-migrations',
+      '--process-role',
+      'all',
+    ],
+    workingDirectory: root.path,
+    environment:
+        {
+          ...op.environment,
+          ...database.environment,
+          'SERVERPOD_DATABASE_HOST': host,
+      if (op.environment.containsKey('CORRELIA_INGEST_CONFIG') &&
+          !op.environment.containsKey('CORRELIA_SECRET_KEY_FILE'))
+        'CORRELIA_SECRET_KEY_FILE': database.secretKeyFile,
+          'SERVERPOD_DATABASE_PASSWORD':
+              '${(passwords['test'] as YamlMap)['database']}',
+          'SERVERPOD_SERVICE_SECRET': testServiceSecret,
+          'SERVERPOD_API_SERVER_PORT': '$apiPort',
+          if (config.containsKey('insightsServer'))
+            'SERVERPOD_INSIGHTS_SERVER_PORT': '${await _freePort()}',
+          'CORRELIA_EXIT_ON_STDIN_CLOSE': '1',
+        }..removeWhere(
+          (key, value) => value.isEmpty || key == 'SERVERPOD_ALLOWED_ORIGINS',
+        ),
+  );
+  unawaited(process.stdout.drain<void>());
+  unawaited(process.stderr.drain<void>());
+  var exited = false;
+  unawaited(process.exitCode.then((_) => exited = true));
+  addTearDown(() async {
+    await process.stdin.close();
+    await process.exitCode.timeout(
+      const Duration(seconds: 30),
+      onTimeout: () {
+        process.kill(ProcessSignal.sigkill);
+        return process.exitCode;
+      },
+    );
+  });
+  await until(
+    () async {
+      if (exited) fail('The server exited: ${log.readAsStringSync()}');
+      return _answers200(Uri.parse('http://127.0.0.1:$apiPort/startupz'));
+    },
+    limit: const Duration(minutes: 3),
+    describe: () async => log.readAsStringSync(),
+  );
+  return (origin: origin, apiPort: apiPort);
+}
+
+/// A loopback port nothing listens on once this returns.
+Future<int> _freePort() async {
+  final socket = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+  final port = socket.port;
+  await socket.close();
+  return port;
+}
+
+/// Signs [address] in on [origin]'s sign-in page in a new tab of [chrome]
+/// with the code [code] reads, opens the incident list and waits until
+/// its read answered; every API call the tab made once signed in
+/// succeeded.
+Future<void> _signInAndReadIncidents(
+  Chrome chrome,
+  String origin,
+  String address,
+  Future<String> Function() code,
+) async {
+  final tab = await chrome.tab('$origin/sign-in');
+  await tab.waitFor(signInStep);
+  await tab.type('Email address', address);
+  await tab.press('Send me a code');
+  await tab.waitFor('Code', exact: true);
+  await tab.type('Code', await code());
+  await tab.press('Sign in');
+  await consoleAs(tab, address);
+  // Before the sign-in the console's first who-am-I answers 401 by design.
+  final signedIn = tab.requests.length;
+  await tab.open('$origin/incidents');
+  await consoleAs(tab, address);
+  await until(
+    () => tab.to('incidentConsole').any((r) => r.status == 200),
+    describe: () async => '${tab.requests}',
+  );
+  final calls = [
+    for (final request in tab.requests.skip(signedIn))
+      if (request.url.origin != origin) request,
+  ];
+  expect(calls, isNotEmpty);
+  for (final call in calls) {
+    expect(call.failure, isNull, reason: '$call');
+    expect(call.status, inInclusiveRange(200, 299), reason: '$call');
+  }
+}
+
+/// The next code [smtp] received for [address].
+Future<String> _smtpCode(TestSmtpServer smtp, String address) async {
+  String? code;
+  await until(() {
+    for (final mail in smtp.mails.reversed) {
+      if (!mail.to.any((to) => to.contains(address))) continue;
+      code = RegExp(r'sign-in code is (\d{6})').firstMatch(mail.text)?[1];
+      if (code != null) return true;
+    }
+    return false;
+  }, describe: () async => 'a code for $address');
+  return code!;
 }
 
 void main() {
@@ -271,5 +482,80 @@ void main() {
         }),
       );
     }
+  });
+  group('MA10h each shipped origin list works', () {
+    for (final (name, shipped) in [
+      ('native', 'config/development.yaml'),
+      ('bundle', '../tool/evaluation/development.yaml'),
+    ]) {
+      test(
+        name,
+        () => withOperatorProcess((op) async {
+          final smtp = await TestSmtpServer.start();
+          addTearDown(smtp.close);
+          final server = await _shippedConfigServer(
+            op,
+            shipped,
+            smtp,
+            await consoleBundle(),
+          );
+          final config = await _config(
+            Uri.parse(server.origin).host,
+            Uri.parse(server.origin).port,
+          );
+          expect(
+            config['apiUrl'],
+            'http://${Uri.parse(server.origin).host}:${server.apiPort}/',
+          );
+          final person = await seedAccount(await op.connect(), 'viewer');
+          final files = Directory.systemTemp.createTempSync('ma10h-chrome-');
+          addTearDown(() => files.deleteSync(recursive: true));
+          final chrome = await Chrome.open(files);
+          addTearDown(chrome.close);
+          await _signInAndReadIncidents(
+            chrome,
+            server.origin,
+            person.email,
+            () => _smtpCode(smtp, person.email),
+          );
+        }),
+      );
+    }
+
+    test('demo', () async {
+      final serverRoot = Directory.current.absolute;
+      final checkout = Directory.systemTemp.createTempSync('ma10h-demo-');
+      final run = await DemoRun.reserve(
+        checkout,
+        helper: File(p.join(serverRoot.path, 'tool', 'demo', 'demo_os.py')),
+      );
+      addTearDown(() async {
+        await run.release();
+        checkout.deleteSync(recursive: true);
+      });
+      final sink = await DemoMailSink.start();
+      addTearDown(sink.close);
+      final server = DemoServer(run, serverRoot)..mailSink = sink;
+      final ready = await server.startReady(
+        'ma10h',
+        ProcessRole.api,
+        consoleDirectory: await consoleBundle(),
+        checkMode: true,
+      );
+      addTearDown(ready.stop);
+      await server.claimFirstAdmin(ready);
+      const person = 'ma10h@demo.invalid';
+      await ready.rpc.people.invite(person, 'viewer');
+      final files = Directory(p.join(checkout.path, 'chrome'))..createSync();
+      final chrome = await Chrome.open(files);
+      addTearDown(chrome.close);
+      final before = sink.mails.length;
+      await _signInAndReadIncidents(
+        chrome,
+        server.consoleOrigin,
+        person,
+        () => sink.codeFor(person, after: before),
+      );
+    });
   });
 }

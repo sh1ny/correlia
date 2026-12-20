@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 
+import 'mail_sink.dart';
 import 'owned_http.dart';
 import 'run_directory.dart';
 
@@ -18,6 +19,15 @@ typedef DemoPorts = ({int api, int web, int insights});
 const _interactivePorts = (api: 8080, web: 8082, insights: 8081);
 const _startupLimit = Duration(seconds: 60);
 const _consoleConfigPath = 'assets/assets/config.json';
+
+/// The address the demo claims its first admin with.
+const demoAdminAddress = 'admin@demo.invalid';
+
+/// The session the demo keeps after it claimed its first admin (D26).
+///
+/// It is sent only by [DemoServerSession.rpc], whose transport connects
+/// only to sockets the run's own server accepted.
+typedef DemoCredential = ({String cookie, String handle});
 
 /// An interruption before the current phase was ready.
 final class DemoStartCancelled implements Exception {
@@ -42,6 +52,20 @@ final class DemoServer {
   final Map<String, String> _parentEnvironment;
   ({String name, DemoPorts ports, DemoChild? child})? _attempt;
   bool _prepared = false;
+  int? _webPort;
+
+  /// The run's mail sink; when set, every server mails its codes there.
+  DemoMailSink? mailSink;
+
+  /// The first admin's session, once [claimFirstAdmin] has run.
+  DemoCredential? credential;
+
+  /// The run's one console origin, fixed by the first phase's web port.
+  String get consoleOrigin {
+    final port = _webPort;
+    if (port == null) throw StateError('No demo phase has started');
+    return 'http://localhost:$port';
+  }
 
   static const _toolchainEnvironment = {
     'HOME',
@@ -69,7 +93,7 @@ final class DemoServer {
     Directory? pluginDirectory,
     bool Function()? stopRequested,
     @visibleForTesting Future<DemoPorts> Function()? pickPortsForTest,
-    @visibleForTesting void Function()? beforeConsoleProbeForTest,
+    @visibleForTesting String? Function(String served)? servedAssetForTest,
   }) async {
     final clock = Stopwatch()..start();
     final attempts = checkMode ? 3 : 1;
@@ -79,8 +103,11 @@ final class DemoServer {
       final remaining = _startupLimit - clock.elapsed;
       if (remaining <= Duration.zero) break;
       final ports = checkMode
-          ? await (pickPortsForTest ?? _ephemeralPorts)().timeout(remaining)
+          ? await _keptWeb(
+              (pickPortsForTest ?? _ephemeralPorts),
+            ).timeout(remaining)
           : _interactivePorts;
+      _webPort ??= ports.web;
       if (stopRequested?.call() == true) throw const DemoStartCancelled();
       final name = '$phase-a$attempt';
       final api = _origin(ports.api);
@@ -112,7 +139,7 @@ final class DemoServer {
           ports,
           clock,
           stopRequested,
-          beforeConsoleProbeForTest,
+          servedAssetForTest,
         )) {
           return session;
         }
@@ -133,6 +160,15 @@ final class DemoServer {
       final proof = await verifyStopped(name, child);
       if (proof.bindPort case final int port) {
         lostPorts.add(port);
+        // A new web port would need a new console origin, which ends the
+        // session the run keeps (D26): the phase fails instead. The
+        // interactive demo's ports are all fixed, so it names the port.
+        if (checkMode && port == _webPort) {
+          throw StateError(
+            'Demo server $name lost its web port $port; the run keeps one '
+            'console origin, so it does not choose another',
+          );
+        }
         if (checkMode) continue;
         throw StateError('The fixed demo port $port is already in use');
       }
@@ -141,6 +177,79 @@ final class DemoServer {
     throw StateError(
       'Demo server $phase did not reach readiness; lost ports: $lostPorts',
     );
+  }
+
+  /// Fresh api and insights ports from [pick], with the run's kept web
+  /// port once the first phase chose it.
+  Future<DemoPorts> _keptWeb(Future<DemoPorts> Function() pick) async {
+    final web = _webPort;
+    for (var tries = 0; tries < 8; tries++) {
+      final ports = await pick();
+      if (web == null) return ports;
+      if (ports.api != web && ports.insights != web) {
+        return (api: ports.api, web: web, insights: ports.insights);
+      }
+    }
+    throw StateError('No fresh demo ports apart from the web port $web');
+  }
+
+  /// Claims the first admin of [session]'s fresh installation and keeps
+  /// its session (D26).
+  ///
+  /// The token comes from the token command run against the run's own
+  /// data path; the code from the run's [mailSink]. Neither is printed.
+  Future<void> claimFirstAdmin(
+    DemoServerSession session, {
+    @visibleForTesting Future<void> Function(String step)? beforeStepForTest,
+  }) async {
+    final sink = mailSink;
+    if (sink == null) throw StateError('The demo has no mail sink');
+    final token = await _firstAdminToken();
+    final before = sink.mails.length;
+    await beforeStepForTest?.call('requestCode');
+    await session.rpc.firstAdmin.requestCode(token, demoAdminAddress);
+    final code = await sink.codeFor(demoAdminAddress, after: before);
+    await beforeStepForTest?.call('enterCode');
+    final person = await session.rpc.firstAdmin.enterCode(
+      token,
+      demoAdminAddress,
+      code,
+    );
+    final cookie = session._signedIn.lastSessionCookie;
+    if (cookie == null) {
+      throw StateError('The first-admin sign-in set no session cookie');
+    }
+    credential = (cookie: cookie, handle: person.sessionHandle);
+    await beforeStepForTest?.call('read');
+  }
+
+  Future<String> _firstAdminToken() async {
+    final result = await Process.run(
+      Platform.resolvedExecutable,
+      _dartArgsFor(p.join(_serverRoot.absolute.path, 'bin', 'main.dart'), [
+        'access',
+        'first-admin-token',
+        '--mode',
+        'development',
+      ]),
+      workingDirectory: _run.directory.path,
+      environment: {
+        for (final entry in _parentEnvironment.entries)
+          if (_toolchainEnvironment.contains(entry.key)) entry.key: entry.value,
+        'SERVERPOD_ALLOWED_ORIGINS': consoleOrigin,
+      },
+      includeParentEnvironment: false,
+    ).timeout(_startupLimit);
+    final token = RegExp(
+      r'First-admin token: (\S+)',
+    ).firstMatch('${result.stdout}')?.group(1);
+    if (result.exitCode != 0 || token == null) {
+      // Its output can hold the token: report only the status.
+      throw StateError(
+        'The first-admin token command exited ${result.exitCode}',
+      );
+    }
+    return token;
   }
 
   Future<StateError> _startupFailure(
@@ -168,7 +277,7 @@ final class DemoServer {
     DemoPorts ports,
     Stopwatch clock,
     bool Function()? stopRequested,
-    void Function()? beforeConsoleProbe,
+    String? Function(String served)? servedAsset,
   ) async {
     bool ownsListeners() =>
         session.owner.ownsListener(ports.api) &&
@@ -191,14 +300,11 @@ final class DemoServer {
         }
         if (status == HttpStatus.ok && !session._exited) {
           if (stopRequested?.call() == true) throw const DemoStartCancelled();
-          beforeConsoleProbe?.call();
-          await session._verifyConsoleAsset().timeout(
-            _startupLimit - clock.elapsed,
-          );
-          if (stopRequested?.call() == true) throw const DemoStartCancelled();
-          await session.rpc.alertConsole.snapshot().timeout(
-            _startupLimit - clock.elapsed,
-          );
+          await session
+              ._verifyConsoleAsset(servedAsset)
+              .timeout(
+                _startupLimit - clock.elapsed,
+              );
           if (stopRequested?.call() == true) throw const DemoStartCancelled();
           if (!session._exited && ownsListeners()) return true;
           throw StateError('The server lost its listeners during readiness');
@@ -209,9 +315,14 @@ final class DemoServer {
     return false;
   }
 
-  List<String> _dartArgs(String entry, List<String> args) => [
-    '--packages=${p.join(_serverRoot.absolute.path, '..', '.dart_tool', 'package_config.json')}',
+  List<String> _dartArgs(String entry, List<String> args) => _dartArgsFor(
     p.join(_serverRoot.absolute.path, 'tool', 'demo', entry),
+    args,
+  );
+
+  List<String> _dartArgsFor(String script, List<String> args) => [
+    '--packages=${p.join(_serverRoot.absolute.path, '..', '.dart_tool', 'package_config.json')}',
+    script,
     ...args,
   ];
 
@@ -235,6 +346,7 @@ final class DemoServer {
       throw StateError('The previous demo server has no verified stop');
     }
     _attempt = (name: name, ports: ports, child: null);
+    _webPort ??= ports.web;
     final directory = _run.directory;
     final config = Directory(p.join(directory.path, 'config'));
     if (!_prepared) {
@@ -270,6 +382,15 @@ final class DemoServer {
       'maxRequestSize': 2621440,
       'redis': {'enabled': false},
       'sessionLogs': {'persistentEnabled': false, 'consoleEnabled': false},
+      // The demo claims its first admin itself (D26).
+      'firstAdmin': {'printTokenAtStart': false},
+      if (mailSink case final DemoMailSink sink)
+        'signInMail': {
+          'host': '127.0.0.1',
+          'port': sink.smtpPort,
+          'sender': 'correlia@demo.invalid',
+          'security': 'none',
+        },
     });
     final child = await _run.launch(
       name,
@@ -290,11 +411,7 @@ final class DemoServer {
         'CORRELIA_EXIT_ON_STDIN_CLOSE': '1',
         // The run's one console origin (D14, D26); the server answers the
         // console's config.json from it.
-        'SERVERPOD_ALLOWED_ORIGINS': '${_browserOrigin(ports.web)}'
-            .replaceFirst(
-              RegExp(r'/$'),
-              '',
-            ),
+        'SERVERPOD_ALLOWED_ORIGINS': consoleOrigin,
         if (consoleDirectory != null)
           'CORRELIA_DEMO_CONSOLE_DIR': consoleDirectory.absolute.path,
         if (ingestConfig != null)
@@ -344,7 +461,8 @@ final class DemoServerSession {
     this.api,
     this.web,
   ) : http = OwnedHttpClient(owner, {api, web}) {
-    rpc = Client('$api', httpClientOverride: http);
+    _signedIn = _SessionClient(http, _server);
+    rpc = Client('$api', httpClientOverride: _signedIn);
     unawaited(
       child.exited.then((_) {
         _exited = true;
@@ -378,19 +496,27 @@ final class DemoServerSession {
   final OwnedHttpClient http;
 
   /// Client for generated Serverpod RPCs on the same verified transport.
+  ///
+  /// It sends the console origin, and the run's session once claimed.
   late final Client rpc;
+  late final _SessionClient _signedIn;
 
   /// Confirms the runtime asset served by the owned web process names this API.
-  Future<void> _verifyConsoleAsset() async {
+  ///
+  /// [served], in tests, replaces the body that arrived; null stands for
+  /// an asset that is missing.
+  Future<void> _verifyConsoleAsset(String? Function(String)? served) async {
     final asset = await http.get(web.resolve(_consoleConfigPath));
+    final body = served == null ? asset.body : served(asset.body);
+    final status = body == null ? HttpStatus.notFound : asset.statusCode;
     final Object? document;
     try {
-      document = jsonDecode(asset.body);
+      document = jsonDecode(body ?? '{}');
     } on FormatException {
       throw StateError('The served console asset is not valid JSON');
     }
     final browserApi = _browserOrigin(api.port);
-    if (asset.statusCode != HttpStatus.ok ||
+    if (status != HttpStatus.ok ||
         document is! Map<String, Object?> ||
         document.length != 1 ||
         document['apiUrl'] != '$browserApi') {
@@ -448,6 +574,40 @@ final class DemoServerSession {
     rpc.close();
     http.close();
   }
+}
+
+/// Adds the console origin and the run's session to each RPC on the
+/// verified [_owned] transport, and keeps the last session cookie set.
+final class _SessionClient extends http.BaseClient {
+  _SessionClient(this._owned, this._server);
+
+  final OwnedHttpClient _owned;
+  final DemoServer _server;
+
+  /// The `name=value` of the last session cookie a response set.
+  String? lastSessionCookie;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    request.headers['origin'] = _server.consoleOrigin;
+    if (_server.credential case (:final cookie, :final handle)) {
+      // Serverpod reads the session cookie only under its cookie mode
+      // marker, which the console's client sends too.
+      request.headers['x-serverpod-auth-mode'] = 'cookie';
+      request.headers['cookie'] = cookie;
+      request.headers['correlia-session'] = handle;
+    }
+    final response = await _owned.send(request);
+    final set = response.headers['set-cookie'];
+    if (set != null && set.isNotEmpty) {
+      final pair = set.split(';').first.trim();
+      if (pair.contains('=') && !pair.endsWith('=')) lastSessionCookie = pair;
+    }
+    return response;
+  }
+
+  @override
+  void close() => _owned.close();
 }
 
 Uri _origin(int port) => Uri.http('127.0.0.1:$port', '/');

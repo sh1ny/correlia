@@ -12,6 +12,7 @@ import 'package:path/path.dart' as p;
 import 'evidence.dart';
 import 'inputs.dart';
 import 'loopbacks.dart';
+import 'mail_sink.dart';
 import 'observations.dart';
 import 'owned_http.dart';
 import 'private_database.dart';
@@ -23,6 +24,9 @@ const _buildLimit = Duration(minutes: 5);
 const _verified =
     'Verified all eight delivered observations. The live console is clear.';
 const _brokerName = 'jetstream';
+
+/// The address the interactive demo invites for the person at the browser.
+const demoOwnerAddress = 'you@demo.invalid';
 
 /// Runs the simulated M2 integration exercise, never reaching live feeds.
 Future<void> main(List<String> args) => runEnrichmentDemo(args);
@@ -182,6 +186,7 @@ final class _Demo {
   bool _stoppingBroker = false;
   bool _verifiedForCheck = false;
   DemoLoopbacks? _fixtures;
+  DemoMailSink? _sink;
   late final Uri _nats;
   late final String _natsTrustRoot;
   late final String _pluginDigest;
@@ -245,10 +250,18 @@ final class _Demo {
     _cancel.check();
     await inputs.prepare();
     _fixtures = await DemoLoopbacks.start(inputs.signingKey);
+    _server.mailSink = _sink = await DemoMailSink.start();
     await _startBroker();
 
     final rev1 = await _revision(1, null);
     await _start('storage', rev1, ProcessRole.api);
+    // The lists need a session (D26): claim the first admin, then show
+    // that the same read without it is refused.
+    await _server.claimFirstAdmin(_ready);
+    await _requireSessionForReads();
+    if (!check) {
+      await _ready.rpc.people.invite(demoOwnerAddress, 'admin');
+    }
     final time = DateTime.now().toUtc().subtract(const Duration(seconds: 1));
     final firing = [
       for (final source in DemoSource.values) DemoObservation(source, time),
@@ -447,6 +460,14 @@ final class _Demo {
     await _checkLive(firing);
     _table(firing);
     stdout.writeln('Console: ${_ready.consoleUrl}');
+    if (!check) {
+      final sink = _sink!;
+      stdout.writeln(
+        'Sign in as $demoOwnerAddress. Read the code in the demo mail sink '
+        'at ${sink.pageV4} or ${sink.pageV6}; it has no password, so every '
+        'local program can read it.',
+      );
+    }
     stdout.writeln(
       'Inspect JetStream: ${_quote(_natsdev)} consume --url ${_quote('$_nats')} --tls-ca ${_quote(_natsCA.path)}',
     );
@@ -769,6 +790,19 @@ final class _Demo {
     );
   }
 
+  /// Reads the alert list once without the session: HTTP 401.
+  Future<void> _requireSessionForReads() async {
+    final response = await _ready.http.post(
+      _ready.api.resolve('alertConsole/snapshot'),
+      headers: {
+        'origin': _server.consoleOrigin,
+        'content-type': 'application/json',
+      },
+      body: '{}',
+    );
+    requireDemo(response.statusCode, 401, 'console', 'read without session');
+  }
+
   Future<void> _checkLive(List<DemoObservation> expected) async {
     final snapshot = await _ready.rpc.alertConsole.snapshot();
     requireDemo(snapshot.omittedCount, 0, 'console', 'omissions');
@@ -890,6 +924,9 @@ final class _Demo {
     }
     if (_fixtures case final fixtures?) {
       await stop('loopback fixtures', fixtures.close);
+    }
+    if (_sink case final sink?) {
+      await stop('mail sink', sink.close);
     }
     if (_broker case final broker?) {
       await stop('JetStream', () async {

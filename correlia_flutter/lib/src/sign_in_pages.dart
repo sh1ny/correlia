@@ -563,7 +563,11 @@ final class _FirstAdminPageState extends State<FirstAdminPage> {
                       padding: const EdgeInsets.symmetric(horizontal: 4),
                       minimumSize: Size(0, _control(context)),
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      textStyle: _small(context),
+                      // A link inside a sentence is underlined, so its
+                      // colour is not the only thing that marks it.
+                      textStyle: _small(context).copyWith(
+                        decoration: TextDecoration.underline,
+                      ),
                     ),
                     child: const Text('Sign in'),
                   ),
@@ -844,6 +848,9 @@ final class _SignInField extends StatelessWidget {
               onSubmitted: (_) => onSubmitted(),
               decoration: InputDecoration(
                 isDense: true,
+                // The padding below sets the height; a compact desktop
+                // density would shrink it and leave the outline short.
+                visualDensity: VisualDensity.standard,
                 filled: true,
                 fillColor: colors.surface,
                 constraints: BoxConstraints(minHeight: control),

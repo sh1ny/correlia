@@ -65,5 +65,6 @@ sessionLogs:
 #  #domain: example.com # Defaults to host-only; set to share across subdomains
 #  #path: / # Defaults to "/"
 #  #sameSite: lax # Defaults to "lax", options are "strict" or "none"
-#allowedOrigins:
-#  - http://localhost:8082 # The origin serving your Flutter web app
+# The one console origin, which the web server above serves.
+allowedOrigins:
+  - http://localhost:8082

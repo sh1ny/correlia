@@ -111,6 +111,20 @@ void main() {
         tester.getSize(find.byWidget(input)).height,
         greaterThanOrEqualTo(phone ? 44 : 32),
       );
+      // The outline is drawn around the padded text, so the text must sit
+      // in the middle of the field's box for the outline to fill it.
+      final box = tester.getRect(find.byWidget(input));
+      final text = tester.getRect(
+        find.descendant(
+          of: find.byWidget(input),
+          matching: find.byType(EditableText),
+        ),
+      );
+      expect(
+        ((text.top - box.top) - (box.bottom - text.bottom)).abs(),
+        lessThan(1),
+        reason: 'text $text in field $box',
+      );
     }
   }
 
@@ -132,6 +146,19 @@ void main() {
       }
     }
   }
+
+  testWidgets('CS10 the link inside the first-admin note is underlined', (
+    tester,
+  ) async {
+    await show(tester, _Page.firstAdmin, Brightness.light, codeStep: false);
+    final link = tester.widget<RichText>(
+      find.descendant(
+        of: find.widgetWithText(TextButton, 'Sign in'),
+        matching: find.byType(RichText),
+      ),
+    );
+    expect(link.text.style?.decoration, TextDecoration.underline);
+  });
 
   testWidgets('CS10 fields ask for email and one-time-code autofill', (
     tester,

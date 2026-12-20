@@ -2,9 +2,12 @@
 set -euo pipefail
 
 # Build the pre-0026 runtime from its reviewed revision, without changing
-# either the source checkout or the new image's tag.
+# either the source checkout or the new image's tag. That revision predates
+# the packaging tools, so it is packaged with the tools of the last release
+# before sign-in: newer tools build and configure a mail sender it lacks.
 root=$(git rev-parse --show-toplevel)
 previous=4bd6800423232893443e8c060116cbc0504aaccd
+tooling=b73e80cd76e023a11eda10dbc52ccdddffda0d73
 out=$(realpath -m -- "$1")
 current=$(realpath -- "$2")
 scratch=$(mktemp -d "${RUNNER_TEMP:-/tmp}/correlia-m3c6-previous.XXXXXXXX")
@@ -12,7 +15,7 @@ trap 'rm -rf -- "$scratch"' EXIT
 old=$scratch/checkout
 git clone --quiet --shared --no-tags "$root" "$old"
 git -C "$old" switch --quiet --detach "$previous"
-cp -a -- "$root/tool/evaluation" "$old/tool/evaluation"
+git -C "$old" checkout --quiet "$tooling" -- tool/evaluation
 mkdir -- "$out"
 (cd "$old" && MISE_TRUSTED_CONFIG_PATHS="$old" mise exec -- bash tool/evaluation/build.sh "$out/different-plugin")
 

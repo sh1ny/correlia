@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:correlia_server/event.dart';
@@ -51,6 +52,46 @@ Future<Map<int, ({String fingerprint, int version})>> consoleFingerprints(
     for (final row in rows)
       row[0]! as int: (fingerprint: row[1]! as String, version: row[2]! as int),
   };
+});
+
+/// The console origin and rotation the key-check row records, and the
+/// number of live sessions, read from the run's own database.
+Future<({String origin, int rotation, int live})> demoAccessState(
+  DemoRun run,
+  DemoServerSession server,
+) => _readPrivate(run, server, 'access state', (tx) async {
+  final key = await tx.execute(
+    'SELECT "consoleOrigin", rotation FROM access_key_check WHERE slot = 1',
+  );
+  final live = await tx.execute(
+    'SELECT count(*)::int FROM person_session WHERE "endedAt" IS NULL',
+  );
+  return (
+    origin: key.single[0]! as String,
+    rotation: key.single[1]! as int,
+    live: live.single[0]! as int,
+  );
+});
+
+/// The public handles of [address]'s live sessions, as the browser
+/// carries them (base64url without padding).
+Future<List<String>> demoSessionHandles(
+  DemoRun run,
+  DemoServerSession server,
+  String address,
+) => _readPrivate(run, server, 'session handles', (tx) async {
+  final rows = await tx.execute(
+    Sql.named(
+      'SELECT s.handle FROM person_session s JOIN person p '
+      'ON p.id = s."personId" WHERE p.email = @address '
+      'AND s."endedAt" IS NULL',
+    ),
+    parameters: {'address': address},
+  );
+  return [
+    for (final row in rows)
+      base64Url.encode(row[0]! as List<int>).replaceAll('=', ''),
+  ];
 });
 
 Future<T> _readPrivate<T>(

@@ -50,7 +50,8 @@ const _commands = {
       'tool/demo/test/browser_enrichment_demo_test.dart '
       'tool/demo/test/browser_access_test.dart '
       'tool/demo/test/browser_sign_in_test.dart '
-      'tool/demo/test/browser_console_session_test.dart'
+      'tool/demo/test/browser_console_session_test.dart '
+      'tool/demo/test/demo_sign_in_test.dart'
       '$_receiptArg',
 };
 
@@ -403,5 +404,45 @@ void main() {
       _map(browserTests['env'])['CORRELIA_BROWSER_CONSOLE'],
       r'${{ runner.temp }}/browser-console',
     );
+  });
+
+  test('every evaluation test file runs in exactly one evaluation job', () {
+    final file = File(
+      '${Directory.current.parent.path}/.github/workflows/evaluation-verify.yml',
+    );
+    final workflow = _map(_plain(loadYaml(file.readAsStringSync())));
+    final jobs = _map(workflow['jobs']);
+    expect(jobs.keys, unorderedEquals(['verify', 'sign_in']));
+    final run = <String, List<String>>{};
+    for (final MapEntry(key: id, :value) in jobs.entries) {
+      final job = _map(value);
+      expect(job['timeout-minutes'], 45, reason: id);
+      final step = [
+        for (final step in job['steps']! as List<Object?>) _map(step),
+      ].singleWhere((step) => step['id'] == 'verified');
+      for (final match in RegExp(
+        r'evaluation/test/\w+_test\.dart',
+      ).allMatches('${step['run']}')) {
+        (run[match.group(0)!] ??= []).add(id);
+      }
+    }
+    final files = [
+      for (final entity in Directory('evaluation/test').listSync())
+        if (entity.path.endsWith('_test.dart'))
+          'evaluation/test/${entity.uri.pathSegments.last}',
+    ];
+    // The bundle's own build test runs in the build workflow.
+    files.remove('evaluation/test/bundle_test.dart');
+    for (final name in files) {
+      expect(run[name], hasLength(1), reason: name);
+    }
+    expect(run.keys.toSet(), files.toSet());
+    final output = _map(
+      _map(_map(workflow['on'])['workflow_call'])['outputs'],
+    );
+    final verified = '${_map(output['verified'])['value']}';
+    for (final id in jobs.keys) {
+      expect(verified, contains("jobs.$id.outputs.verified == 'success'"));
+    }
   });
 }

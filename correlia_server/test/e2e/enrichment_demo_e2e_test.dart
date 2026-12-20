@@ -122,6 +122,10 @@ void main() {
       'Broker loss before intentional stop prevents the check-mode pass',
     ),
     ('concurrent-checks', 'concurrent mise checks use independent stacks'),
+    (
+      'interactive-sign-in',
+      'WT2 the interactive demo signs you in through its mail sink',
+    ),
   ]) {
     test(title, () async {
       final files = Directory.systemTemp.createTempSync('demo-terminal-');

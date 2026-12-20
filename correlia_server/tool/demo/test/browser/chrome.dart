@@ -298,6 +298,10 @@ final class ChromeTab {
 
   /// Fulfils matching requests itself, before they leave the browser.
   final _fulfil = <bool Function(Uri url), String Function(Uri url)>{};
+
+  /// The user name and password [answerAuth] gives to HTTP authentication
+  /// challenges; with none, a challenge is cancelled.
+  (String, String)? _login;
   final _sentEarly = <String, Map<String, String>>{};
 
   Future<CdpMessage> send(String method, [CdpMessage params = const {}]) =>
@@ -399,6 +403,8 @@ final class ChromeTab {
         },
       ):
         _socketsById[id]?.frames.add((false, data));
+      case ('Fetch.authRequired', {'requestId': final String id}):
+        unawaited(_answerAuth(id));
       case (
         'Fetch.requestPaused',
         {'requestId': final String id, 'request': {'url': final String url}},
@@ -448,6 +454,37 @@ final class ChromeTab {
       }
     }
     await send('Fetch.continueRequest', {'requestId': id});
+  }
+
+  Future<void> _answerAuth(String id) async {
+    try {
+      await send('Fetch.continueWithAuth', {
+        'requestId': id,
+        'authChallengeResponse': switch (_login) {
+          (final user, final password) => {
+            'response': 'ProvideCredentials',
+            'username': user,
+            'password': password,
+          },
+          null => {'response': 'CancelAuth'},
+        },
+      });
+    } on StateError catch (error) {
+      if (!'$error'.contains('Invalid InterceptionId')) rethrow;
+    }
+  }
+
+  /// Answers every HTTP authentication challenge on this tab with [user]
+  /// and [password], as a person typing them into the browser's prompt.
+  /// Every request of the tab then passes through the interception.
+  Future<void> answerAuth(String user, String password) async {
+    _login = (user, password);
+    await send('Fetch.enable', {
+      'handleAuthRequests': true,
+      'patterns': [
+        {'urlPattern': '*', 'requestStage': 'Request'},
+      ],
+    });
   }
 
   /// Answers the console's config request with [apiUrl], so the console

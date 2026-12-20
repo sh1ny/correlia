@@ -170,11 +170,11 @@ jobs:
       - name: Build the console for the browser tests
         working-directory: correlia_flutter
         run: mise exec -- flutter build web --base-href / --output "$RUNNER_TEMP/browser-console" --dart-define=SERVER_URL= --no-web-resources-cdn
-      - name: Enrichment demo, sign-in and session tests in Chrome
+      - name: Enrichment demo, sign-in, demo sign-in and session tests in Chrome
         working-directory: correlia_server
         env:
           CORRELIA_BROWSER_CONSOLE: ${{ runner.temp }}/browser-console
-        run: mise exec -- dart test --concurrency=1 tool/demo/test/browser_enrichment_demo_test.dart tool/demo/test/browser_access_test.dart tool/demo/test/browser_sign_in_test.dart tool/demo/test/browser_console_session_test.dart --file-reporter "json:$RUNNER_TEMP/ci-tests.json"
+        run: mise exec -- dart test --concurrency=1 tool/demo/test/browser_enrichment_demo_test.dart tool/demo/test/browser_access_test.dart tool/demo/test/browser_sign_in_test.dart tool/demo/test/browser_console_session_test.dart tool/demo/test/demo_sign_in_test.dart --file-reporter "json:$RUNNER_TEMP/ci-tests.json"
       - *verify-test
 
   evaluation-build:

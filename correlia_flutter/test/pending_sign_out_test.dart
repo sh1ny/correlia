@@ -312,6 +312,64 @@ void main() {
     );
   });
 
+  group('SI19k a page load whose pending sign-out is unconfirmed', () {
+    for (final whoFirst in [true, false]) {
+      test(
+        'shows the sign-in page with the note '
+        '(${whoFirst ? 'whoAmI' : 'sign-out'} answered first)',
+        () async {
+          origin.values[pendingSignOutKey(s)] = pendingValue(1);
+          final a = tab()..session.start();
+          Future<void> who() async {
+            a.api.failWho(ServerpodClientUnauthorized());
+            await flush();
+          }
+
+          Future<void> other() async {
+            a.api.signOuts.single.reply.complete(
+              SignOutOutcome.otherInstallation,
+            );
+            await flush();
+          }
+
+          if (whoFirst) {
+            await who();
+            await other();
+          } else {
+            await other();
+            await who();
+          }
+          expect(origin.values, contains(pendingSignOutKey(s)));
+          expect(
+            a.access,
+            isA<AccessSignedOut>().having(
+              (access) => access.notice,
+              'notice',
+              SessionNotice.notConfirmed,
+            ),
+          );
+
+          // Its own installation settles it later: the note goes.
+          await clock.advance(const Duration(seconds: 10));
+          a.api.addressFetches.last.reply.complete();
+          await flush();
+          expect(a.api.signOuts, hasLength(2));
+          a.api.signOuts.last.reply.complete(SignOutOutcome.signedOut);
+          await flush();
+          expect(origin.values, isNot(contains(pendingSignOutKey(s))));
+          expect(
+            a.access,
+            isA<AccessSignedOut>().having(
+              (access) => access.notice,
+              'notice',
+              isNull,
+            ),
+          );
+        },
+      );
+    }
+  });
+
   group('rounds', () {
     test('CS9p at most 2 sends in flight, in writtenAt order', () async {
       final writes = {'h6': 6, 'h1': 1, 'h4': 4, 'h2': 2, 'h5': 5, 'h3': 3};

@@ -1,0 +1,8 @@
+#!/bin/sh
+# Ends every session and voids every sign-in code and first-admin claim in
+# a restored database, before any other Correlia process starts. Run it in
+# a one-off container, as the restore steps in README.md show.
+set -eu
+umask 077
+/opt/correlia/evaluation stage /install /run/evaluation
+exec /opt/correlia/bin/main access end-all-sessions --mode development

@@ -52,7 +52,7 @@ sha256sum < "$runtime/plugins/output-nats" | cut -d ' ' -f 1 > "$runtime/evaluat
 
 bundle_dir=tool/evaluation/bundle
 install -m 0644 -- "$bundle_dir"/{README.md,alertmanager.yaml,compose.alertmanager.yaml,compose.queue-ops.yaml,compose.yaml,ingest.example.yaml,nats.conf,pg-hba.conf,upgrade-check.sql} "$bundle/"
-install -m 0755 -- "$bundle_dir"/{pg-ready,send-example,setup,start-correlia} "$bundle/"
+install -m 0755 -- "$bundle_dir"/{pg-ready,reset-sessions,send-example,setup,start-correlia} "$bundle/"
 sed -i -- "s|@CORRELIA_IMAGE@|$image|g" "$bundle/compose.yaml"
 printf '%s\n' "$image" > "$bundle/image-reference"
 docker build --platform linux/amd64 --tag "$image" "$context"

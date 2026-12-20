@@ -11,12 +11,18 @@ final _chromeProbe = File('evaluation/test/browser.mjs').absolute.path;
 const _demo = 'CorreliaEvaluation';
 const _source = 'a63282a7-6aa6-4d61-97c3-66ff84362db1';
 
+/// Opens the console in Chrome with the install's session cookie, which
+/// the probe reads from its environment rather than its arguments.
 Future<void> _chrome(EvaluationInstall install, [String? expected]) async {
-  final chrome = await install.execute('node', [
-    _chromeProbe,
-    '${install.directory.path}/chrome-${DateTime.now().microsecondsSinceEpoch}',
-    ?expected,
-  ]);
+  final chrome = await install.execute(
+    'node',
+    [
+      _chromeProbe,
+      '${install.directory.path}/chrome-${DateTime.now().microsecondsSinceEpoch}',
+      ?expected,
+    ],
+    environment: {'CORRELIA_SESSION_COOKIE': install.session!},
+  );
   expect(chrome.exitCode, 0, reason: '${chrome.stderr}');
   expect('${chrome.stdout}', contains('upgraded the local wake-up WebSocket'));
 }
@@ -28,6 +34,7 @@ void main() {
   test('chrome_reads_and_opens_local_stream', () async {
     final install = await EvaluationInstall.create();
     await install.start();
+    await install.signIn();
     await _chrome(install);
   }, timeout: _browserGuard);
 
@@ -36,6 +43,7 @@ void main() {
     () async {
       final install = await EvaluationInstall.create();
       await install.start();
+      await install.signIn();
       expect(
         (await install.execute('chmod', ['700', 'send-example'])).exitCode,
         0,

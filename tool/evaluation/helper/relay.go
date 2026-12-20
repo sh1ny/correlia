@@ -19,9 +19,13 @@ import (
 
 const socketRoot = "/run/correlia-relay"
 
+// routes are the forwarded listeners. A route with a health path is part of
+// the relays' health check; the inbox has none, so a stopped mail catcher
+// never makes a relay unhealthy.
 var routes = [...]struct{ address, socket, path string }{
 	{"127.0.0.1:18080", filepath.Join(socketRoot, "api.sock"), "/startupz"},
 	{"127.0.0.1:18082", filepath.Join(socketRoot, "web.sock"), "/incidents"},
+	{"127.0.0.1:18025", filepath.Join(socketRoot, "inbox.sock"), ""},
 }
 
 type mapping struct {
@@ -174,6 +178,9 @@ func bridge(ctx context.Context, client net.Conn, network, destination string) e
 
 func healthy(useSocket bool) error {
 	for _, route := range routes {
+		if route.path == "" {
+			continue
+		}
 		dialer := net.Dialer{Timeout: 3 * time.Second}
 		transport := &http.Transport{
 			DisableKeepAlives: true,

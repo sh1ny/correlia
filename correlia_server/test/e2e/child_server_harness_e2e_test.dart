@@ -7,8 +7,12 @@ import 'dart:io';
 
 import 'package:test/test.dart';
 
+import '../support/access_calls.dart';
+import '../support/access_process.dart';
 import '../support/child_server.dart';
+import '../support/incident_operator_process.dart';
 import '../support/shared_cluster.dart';
+import '../support/sign_in_seed.dart';
 
 const _timeout = Timeout(Duration(minutes: 4));
 
@@ -301,5 +305,164 @@ void main() {
     } finally {
       await held.close();
     }
+  }, timeout: _timeout);
+
+  test('Port taken between pick and bind: web', () async {
+    final held = await ServerSocket.bind(InternetAddress.anyIPv6, 0);
+    try {
+      await _withDatabase((db, children, logs) async {
+        // Each attempt picks the API, web and Insights ports in that order;
+        // the first attempt's web port is taken.
+        var picks = 0;
+        final child = await ChildServer.startOnSharedCluster(
+          serverDir: Directory.current,
+          database: db,
+          readyTimeout: const Duration(seconds: 120),
+          portPicker: () async => picks++ == 1 ? held.port : await _freePort(),
+        );
+        children.add(child);
+        await child.waitUntilReady();
+        expect(child.attempts, 2);
+        expect(child.webPort, isNot(held.port));
+        expect(await child.statusOf('/startupz'), 200);
+      });
+    } finally {
+      await held.close();
+    }
+  }, timeout: _timeout);
+
+  test('Ports lost after the origin is recorded', () async {
+    await withOperatorProcess((p) async {
+      final pg = await p.connect();
+      Future<List<String>> recorded() async => [
+        for (final row in await pg.execute(
+          'SELECT "consoleOrigin" FROM access_key_check',
+        ))
+          row[0]! as String,
+      ];
+      // The installation records its console origin at its first start.
+      final first = await p.startAccess();
+      final web = first.webPort;
+      final origin = 'http://localhost:$web';
+      expect(await recorded(), [origin]);
+      await first.stop();
+
+      // First run: another process takes the API port. The retry keeps
+      // web port `web` and picks new API and Insights ports.
+      final heldApi = await ServerSocket.bind(InternetAddress.anyIPv6, 0);
+      final picked = <int>[];
+      try {
+        final second = await ChildServer.startOnSharedCluster(
+          serverDir: Directory.current,
+          database: p.database,
+          args: const [
+            '--mode',
+            'test',
+            '--apply-migrations',
+            '--process-role',
+            'api',
+          ],
+          vmArgs: const ['-Dcorrelia.testHooks=true'],
+          environment: {
+            ...p.environment,
+            ...accessEnvironment,
+          }..removeWhere((_, value) => value.isEmpty),
+          readyTimeout: const Duration(seconds: 120),
+          keepOrigin: true,
+          portPicker: () async {
+            final port = picked.isEmpty ? heldApi.port : await _freePort();
+            picked.add(port);
+            return port;
+          },
+        );
+        p.children.add(second);
+        await second.waitForReadyEvent();
+        expect(second.attempts, 2);
+        // Each attempt picks its API port, then its Insights port.
+        expect(picked, hasLength(4));
+        expect(second.webPort, web);
+        expect(second.allowedOrigin, origin);
+        expect(second.apiPort, picked[2]);
+        expect(second.apiPort, isNot(heldApi.port));
+        expect(second.insightsPort, picked[3]);
+        expect(await recorded(), [origin]);
+        await second.stop();
+      } finally {
+        await heldApi.close();
+      }
+
+      // Second run: another process takes web port `web`. The start fails
+      // with the bind line, and no other web port is tried.
+      final heldWeb = await ServerSocket.bind(InternetAddress.anyIPv6, web);
+      try {
+        final third = await p.startAccess(wait: false);
+        expect(await third.exitCode, isNot(0));
+        expect(third.attempts, 1);
+        expect(third.webPort, web);
+        expect(
+          third.output,
+          contains('listener bind failed: web port $web address_in_use'),
+        );
+        expect(third.output, isNot(contains('Ready to serve')));
+        expect(await recorded(), [origin]);
+      } finally {
+        await heldWeb.close();
+      }
+
+      // Third run: the harness kept the port, so the next process serves
+      // `web` again, and a second api process joins with its web server off.
+      final serving = await p.startAccess();
+      expect(serving.webPort, web);
+      final joining = await p.startAccess(webServer: false);
+      expect(joining.allowedOrigin, origin);
+      expect(joining.webPort, isNot(web));
+      expect(await listeningAddresses(joining.webPort), isEmpty);
+      expect(await listeningAddresses(web), isNotEmpty);
+      expect(joining.output, isNot(contains('console_origin_bind')));
+
+      // A session made through the serving process is served by the other.
+      const address = 'joining@example.test';
+      const code = '482913';
+      await seedInvitedWithCode(pg, address, code);
+      final entered = await accessRpc(serving, 'signIn', 'enterCode', const {
+        'address': address,
+        'code': code,
+      }, origin: origin);
+      expect(entered.status, 200, reason: entered.body);
+      final handle =
+          (jsonDecode(entered.body) as Map<String, Object?>)['sessionHandle']!
+              as String;
+      final served = await accessRpc(
+        joining,
+        'me',
+        'whoAmI',
+        const {},
+        origin: origin,
+        cookie: entered.setCookie!.split(';').first,
+        handle: handle,
+      );
+      expect(served.status, 200, reason: served.body);
+      expect(served.body, contains(address));
+    });
+  }, timeout: _timeout);
+
+  test('Startup fails for another reason: permission_denied', () async {
+    await _withDatabase((db, children, logs) async {
+      // Ports below 1024 need privileges the test runner does not have.
+      var picks = 0;
+      final child = await ChildServer.startOnSharedCluster(
+        serverDir: Directory.current,
+        database: db,
+        portPicker: () async => picks++ == 0 ? 1 : await _freePort(),
+      );
+      children.add(child);
+      expect(await child.exitCode, isNot(0));
+      expect(child.attempts, 1);
+      expect(
+        child.output,
+        contains('listener bind failed: api port 1 permission_denied'),
+      );
+      expect(child.output, isNot(contains('Ready to serve')));
+    });
   }, timeout: _timeout);
 }

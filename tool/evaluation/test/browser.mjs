@@ -36,11 +36,10 @@ try {
   let id = 0;
   const replies = new Map();
   const send = (method, params = {}) => new Promise((resolve, reject) => {
-    replies.set(++id, { resolve, reject });
+    replies.set(++id, { resolve, reject: error => reject(Error(`${method}: ${error.message}`)) });
     socket.send(JSON.stringify({ id, method, params }));
   });
   const sockets = new Set();
-  const snapshots = new Set();
   const snapshot = Promise.withResolvers();
   const upgrade = Promise.withResolvers();
   const loading = Promise.withResolvers();
@@ -68,19 +67,34 @@ try {
     if (method === 'Network.webSocketHandshakeResponseReceived' && sockets.has(params.requestId) && params.response.status === 101) {
       upgrade.resolve();
     }
-    if (method === 'Network.responseReceived' && params.response.url === 'http://127.0.0.1:18080/incidentConsole/snapshot' && params.response.status === 200) {
-      snapshots.add(params.requestId);
+    // The snapshot's body is read while Chrome holds the response: the
+    // Network domain keeps no body for it.
+    if (method === 'Fetch.requestPaused') {
+      const { requestId, request, responseStatusCode } = params;
+      const read = request.method === 'POST' && responseStatusCode === 200
+        ? send('Fetch.getResponseBody', { requestId })
+        : null;
+      if (read) snapshot.resolve(read);
+      Promise.allSettled([read]).then(() => send('Fetch.continueRequest', { requestId })).catch(() => {});
     }
-    if (method === 'Network.loadingFinished' && snapshots.delete(params.requestId)) snapshot.resolve(params.requestId);
     if (method === 'Page.loadEventFired') loading.resolve();
   });
   await send('Network.enable');
+  await send('Fetch.enable', {
+    patterns: [{ urlPattern: 'http://127.0.0.1:18080/incidentConsole/snapshot*', requestStage: 'Response' }],
+  });
+  const session = process.env.CORRELIA_SESSION_COOKIE;
+  if (!session) throw Error('Set CORRELIA_SESSION_COOKIE to a signed-in session cookie');
+  const split = session.indexOf('=');
+  await send('Network.setCookie', {
+    name: session.slice(0, split), value: session.slice(split + 1), domain: '127.0.0.1', path: '/',
+    httpOnly: true, sameSite: 'Strict',
+  });
   await send('Page.enable');
   await send('Accessibility.enable');
   await send('Page.navigate', { url: 'http://127.0.0.1:18082/incidents' });
-  const [snapshotRequest] = await connected;
+  const [{ body, base64Encoded }] = await connected;
   if (expected) {
-    const { body, base64Encoded } = await send('Network.getResponseBody', { requestId: snapshotRequest });
     const data = base64Encoded ? Buffer.from(body, 'base64').toString() : body;
     if (!data.includes(expected)) throw Error('Chrome received a snapshot without the fixture incident');
     let activated = false;
