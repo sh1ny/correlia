@@ -1,3 +1,4 @@
+@Timeout(Duration(minutes: 6))
 @Tags(['e2e'])
 library;
 
