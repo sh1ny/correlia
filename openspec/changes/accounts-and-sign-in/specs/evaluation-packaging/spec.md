@@ -38,7 +38,7 @@ One setup command SHALL create private passwords, a webhook credential, a storag
 
 #### Scenario: PK9 Missing or invalid credentials fail closed
 - **WHEN** the passwords file, the inbox password or a required secret is missing, malformed, still contains a sample value or disagrees with the corresponding database password file
-- **THEN** startup fails with a remedy that identifies the file or field, reveals no value, does not bring up Correlia and does not initialize PostgreSQL with the rejected credential
+- **THEN** startup fails with a remedy that identifies the file or field, reveals no value, does not bring up Correlia and does not initialize PostgreSQL with the rejected credential; a missing inbox password file stops the start at Compose's mount check, which names the file, before any container starts
 
 #### Scenario: PK10 Known runtime values do not leave private files
 - **WHEN** the test supplies unique credential values, builds and saves the image, and exercises successful and failed starts
@@ -94,7 +94,7 @@ The bundle SHALL turn off printing the first-admin token at start, and its docs 
 
 #### Scenario: PK35b a failed start keeps private inputs out of the logs
 - **WHEN** the bundle starts with an inbox password file that is unreadable, and in a second run with the catcher's password file missing
-- **THEN** each start fails in its preflight, naming the file and setup as the remedy, no PostgreSQL, Correlia, relay or catcher container starts, and no container log holds a private value
+- **THEN** the first start fails in its preflight, naming the file and setup as the remedy; the second stops at Compose's mount check, naming the missing file, before any container starts; in neither run does a PostgreSQL, Correlia, relay or catcher container start, and no container log holds a private value
 
 #### Scenario: PK35c a service secret that does not match the key check
 - **WHEN** the bundle starts cold with a service secret that differs from the database's recorded key check, and in a second run a running, healthy stack's key check is replaced by the flagged reset run with another secret in a one-off container
@@ -102,7 +102,7 @@ The bundle SHALL turn off printing the first-admin token at start, and its docs 
 
 ### Requirement: Existing installs gain the inbox password
 
-Only setup SHALL write the inbox password. No data volume depends on it, so setup SHALL add a missing one to any install, under its lock, through a temporary file and a rename, without changing another file or volume. Start SHALL NOT write it; a missing or unreadable inbox password SHALL make start fail before Correlia starts and name setup as the remedy. The code key SHALL come from the existing service secret, so the passwords file keeps its format.
+Only setup SHALL write the inbox password. No data volume depends on it, so setup SHALL add a missing one to any install, under its lock, through a temporary file and a rename, without changing another file or volume. Start SHALL NOT write it. An unreadable inbox password SHALL make start fail in its preflight, before Correlia starts, naming setup as the remedy; a missing one SHALL stop the start at Compose's mount check, naming the file, before any container starts, and the bundle docs SHALL name setup as the remedy for that message. The code key SHALL come from the existing service secret, so the passwords file keeps its format.
 
 #### Scenario: PK36 upgrading an install made before this change
 - **WHEN** an install made by the previous bundle, with its data volumes and private files, gets this bundle's files, runs setup and starts
@@ -110,7 +110,7 @@ Only setup SHALL write the inbox password. No data volume depends on it, so setu
 
 #### Scenario: PK36b start before setup, interruption and races
 - **WHEN** the upgraded install starts before setup runs, setup is killed before and after its rename, two setups run at once, and the inbox password file is later deleted
-- **THEN** the early start fails naming setup and changes nothing, every interrupted run leaves either no inbox password or a whole one, exactly one value is written by the two setups, and a later setup adds a new one while every other file and volume stays as it was
+- **THEN** the early start stops before any container starts, naming the missing inbox password file, and changes nothing, every interrupted run leaves either no inbox password or a whole one, exactly one value is written by the two setups, and a later setup adds a new one while every other file and volume stays as it was
 
 #### Scenario: PK36c another credential is missing too
 - **WHEN** an existing install with data volumes lacks both its inbox password and its database password file, and setup runs
