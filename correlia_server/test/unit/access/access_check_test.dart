@@ -1,4 +1,5 @@
 import 'package:correlia_server/src/access/access.dart';
+import 'package:correlia_server/src/console/console_access_policy.dart';
 import 'package:correlia_server/src/runtime/process_options.dart';
 import 'package:test/test.dart';
 
@@ -147,6 +148,41 @@ void main() {
       'people.list': ['admin'],
       'incidentOperator.acknowledge': ['operator', 'admin', 'machine'],
     });
+  });
+
+  test('CF2 an absent request context', () async {
+    // With no request, the guard has no authorization header, no session
+    // header and no cookie of its own; the session's key is the only
+    // secret, and an internal session has none.
+    for (final mode in ['development', 'test', 'production']) {
+      expect(ConsoleAccessPolicy.allows(mode, ProcessRole.api, null), isFalse);
+    }
+    for (final method in [
+      'incidentConsole.snapshot',
+      'incidentConsole.feed',
+      'incidentConsole.members',
+      'incidentConsole.refresh',
+      'alertConsole.snapshot',
+      'alertConsole.feed',
+    ]) {
+      final lookup = _Lookup(_found('admin'));
+      final outcome = await judgeCall(
+        _facts(method, local: false),
+        lookup: lookup,
+        machines: const _Machines(),
+        check: const RuleAccessCheck(),
+      );
+      expect(
+        outcome,
+        isA<Refusal>().having(
+          (r) => r.answer,
+          'answer',
+          AccessAnswer.unauthorized,
+        ),
+        reason: method,
+      );
+      expect(lookup.finds, isEmpty, reason: method);
+    }
   });
 
   test('MA6 a machine credential is not a session', () async {

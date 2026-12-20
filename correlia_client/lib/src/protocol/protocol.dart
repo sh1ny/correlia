@@ -23,6 +23,7 @@ import 'alert_snapshot.dart' as _iz3t21fy;
 import 'alert_view.dart' as _i897ft9c;
 import 'condition_trace.dart' as _i0ehnxud;
 import 'console_access_denied_exception.dart' as _i25sduw2;
+import 'console_actor.dart' as _idc37fao;
 import 'console_incident_change.dart' as _ig74vgso;
 import 'console_incident_feed.dart' as _i6cg2w3j;
 import 'console_incident_member.dart' as _irvacncc;
@@ -83,6 +84,7 @@ export 'alert_snapshot.dart';
 export 'alert_view.dart';
 export 'condition_trace.dart';
 export 'console_access_denied_exception.dart';
+export 'console_actor.dart';
 export 'console_incident_change.dart';
 export 'console_incident_feed.dart';
 export 'console_incident_member.dart';
@@ -158,6 +160,7 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_i897ft9c.AlertView>,
           _isc.getType<_i0ehnxud.ConditionTrace>,
           _isc.getType<_i25sduw2.ConsoleAccessDeniedException>,
+          _isc.getType<_idc37fao.ConsoleActor>,
           _isc.getType<_ig74vgso.ConsoleIncidentChange>,
           _isc.getType<_i6cg2w3j.ConsoleIncidentFeed>,
           _isc.getType<_irvacncc.ConsoleIncidentMember>,
@@ -218,6 +221,7 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_i897ft9c.AlertView?>,
           _isc.getType<_i0ehnxud.ConditionTrace?>,
           _isc.getType<_i25sduw2.ConsoleAccessDeniedException?>,
+          _isc.getType<_idc37fao.ConsoleActor?>,
           _isc.getType<_ig74vgso.ConsoleIncidentChange?>,
           _isc.getType<_i6cg2w3j.ConsoleIncidentFeed?>,
           _isc.getType<_irvacncc.ConsoleIncidentMember?>,
@@ -312,6 +316,7 @@ class Protocol extends _isc.SerializationManager
           'AlertView',
           'ConditionTrace',
           'ConsoleAccessDeniedException',
+          'ConsoleActor',
           'ConsoleIncidentChange',
           'ConsoleIncidentFeed',
           'ConsoleIncidentMember',
@@ -418,6 +423,9 @@ class Protocol extends _isc.SerializationManager
     }
     if (t == _i25sduw2.ConsoleAccessDeniedException) {
       return _i25sduw2.ConsoleAccessDeniedException.fromJson(data) as T;
+    }
+    if (t == _idc37fao.ConsoleActor) {
+      return _idc37fao.ConsoleActor.fromJson(data) as T;
     }
     if (t == _ig74vgso.ConsoleIncidentChange) {
       return _ig74vgso.ConsoleIncidentChange.fromJson(data) as T;
@@ -614,6 +622,9 @@ class Protocol extends _isc.SerializationManager
               ? _i25sduw2.ConsoleAccessDeniedException.fromJson(data)
               : null)
           as T;
+    }
+    if (t == _isc.getType<_idc37fao.ConsoleActor?>()) {
+      return (data != null ? _idc37fao.ConsoleActor.fromJson(data) : null) as T;
     }
     if (t == _isc.getType<_ig74vgso.ConsoleIncidentChange?>()) {
       return (data != null
@@ -1064,6 +1075,7 @@ class Protocol extends _isc.SerializationManager
       _i897ft9c.AlertView => 'AlertView',
       _i0ehnxud.ConditionTrace => 'ConditionTrace',
       _i25sduw2.ConsoleAccessDeniedException => 'ConsoleAccessDeniedException',
+      _idc37fao.ConsoleActor => 'ConsoleActor',
       _ig74vgso.ConsoleIncidentChange => 'ConsoleIncidentChange',
       _i6cg2w3j.ConsoleIncidentFeed => 'ConsoleIncidentFeed',
       _irvacncc.ConsoleIncidentMember => 'ConsoleIncidentMember',
@@ -1149,6 +1161,8 @@ class Protocol extends _isc.SerializationManager
         return 'ConditionTrace';
       case _i25sduw2.ConsoleAccessDeniedException():
         return 'ConsoleAccessDeniedException';
+      case _idc37fao.ConsoleActor():
+        return 'ConsoleActor';
       case _ig74vgso.ConsoleIncidentChange():
         return 'ConsoleIncidentChange';
       case _i6cg2w3j.ConsoleIncidentFeed():
@@ -1288,6 +1302,9 @@ class Protocol extends _isc.SerializationManager
     }
     if (dataClassName == 'ConsoleAccessDeniedException') {
       return deserialize<_i25sduw2.ConsoleAccessDeniedException>(data['data']);
+    }
+    if (dataClassName == 'ConsoleActor') {
+      return deserialize<_idc37fao.ConsoleActor>(data['data']);
     }
     if (dataClassName == 'ConsoleIncidentChange') {
       return deserialize<_ig74vgso.ConsoleIncidentChange>(data['data']);

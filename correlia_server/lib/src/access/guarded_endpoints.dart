@@ -78,6 +78,7 @@ final class AccessRuntime {
     required this.ready,
     required this.log,
     this.environment = const {},
+    this.check = const RuleAccessCheck(),
   }) : testHooks =
            runMode == 'test' &&
            const bool.fromEnvironment('correlia.testHooks');
@@ -99,6 +100,9 @@ final class AccessRuntime {
 
   /// The process environment, read only for the test hooks.
   final Map<String, String> environment;
+
+  /// The check every call is judged by (D9).
+  final AccessCheck check;
   final _unknownRoles = <int>{};
   late final Serverpod _pod;
 
@@ -147,6 +151,7 @@ final class AccessRuntime {
           origin: consoleOrigin,
         ),
         rules: rule,
+        check: check,
         time: switch (keyWatch) {
           final key? => ClockWatchTime(key.now),
           null => ClockWatchTime.started(),
@@ -486,7 +491,7 @@ final class AccessRuntime {
       ),
       lookup: lookup,
       machines: _Machines(_pod),
-      check: const RuleAccessCheck(),
+      check: check,
       rules: rule,
     );
     final mark = request == null ? null : _marks[request];

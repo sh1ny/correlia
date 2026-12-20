@@ -655,6 +655,55 @@ void main() {
   );
 
   test(
+    'CF25 competing reads get a bounded busy result',
+    () => withOperatorProcess((p) async {
+      final reads = _Holds('${p.environment['TEST_GATE_PATH']}-cf25');
+      final api = await p.startAccess(
+        overrides: {
+          'CORRELIA_TEST_PLACE_HOLD': 'incidentRead:2:${reads.gate}',
+          'CORRELIA_TEST_PLACE_TRACE': '1',
+        },
+      );
+      final pg = await p.connect();
+      final viewer = await seedPerson(pg, 'viewer');
+      await reads.arm('1');
+      final held = [
+        for (var i = 0; i < 2; i++)
+          _timed(_call(api, viewer, 'incidentConsole', 'snapshot')),
+      ];
+      await reads.held('1', 2);
+      final lookups = _lines(api, RegExp('place lookup checkout'));
+      final third = await _call(api, viewer, 'incidentConsole', 'snapshot');
+      // The third read passed its access lookup and was refused before it
+      // asked the incident reader's pool for a place.
+      expect(third.stage, 'method');
+      expect(third.status, 400, reason: third.body);
+      expect(accessErrorCode(third), 'console_read_busy');
+      expect(_lines(api, RegExp('place lookup checkout')), lookups + 1);
+      expect(_lines(api, RegExp('place incidentRead busy')), 0);
+      expect(_lines(api, RegExp('place incidentRead late')), 0);
+      // A read without a session is answered by the access step first.
+      final anonymous = await accessRpc(
+        api,
+        'incidentConsole',
+        'snapshot',
+        const {},
+        origin: consoleOrigin(api),
+      );
+      expect(anonymous.status, 401);
+      expect(anonymous.body, isEmpty);
+      await reads.release('1');
+      // Neither held read was cancelled.
+      for (final a in await Future.wait(held)) {
+        expect(a.reply.status, 200, reason: a.reply.body);
+      }
+      await reads.disarm();
+      final fresh = await _call(api, viewer, 'incidentConsole', 'snapshot');
+      expect(fresh.status, 200, reason: fresh.body);
+    }),
+  );
+
+  test(
     "MA20b an operator call's deadline includes the lookup",
     () => withOperatorProcess((p) async {
       final api = await p.startAccess(

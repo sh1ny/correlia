@@ -72,14 +72,14 @@ flowchart LR
 | Component | Responsibility | Owns (state) | Talks to via (contract) |
 |---|---|---|---|
 | Webhook routes (api) | Authenticate the source instance, bound the body size, store raw input and return 202. Return 503 for shared pressure and Alertmanager rate limits; other source rate limits return 429. | nothing (writes `raw_inbox`) | HTTP: per-source formats; DB |
-| Endpoints + streams (api) | Console and automation API; live change feed | sessions (Serverpod auth) | Serverpod protocol (generated client); DB |
+| Endpoints + streams (api) | Console and automation API; live change feed; every method checked at dispatch against the caller, action and resource (ADR 0046) | people's accounts, emailed sign-in codes and sessions, run by Correlia on Serverpod's authentication handler (ADR 0045) | Serverpod protocol (generated client) with a session cookie; DB |
 | Pipeline stages (worker) | Raw → canonical events: decode, split, normalize, enrich, classify, route | stage cursors and claims | In-process plugin interfaces; DB |
 | Correlation engine (worker) and incident writer | Apply fenced alert changes, operator actions, incident membership, first-crossing work and delivery intents | `alerts`, `incidents`, `incident_alerts`, `incident_hosts`, `incident_links`, `incident_notification_intents`, `activity` | DB: one transaction per raw batch or operator action (ADRs 0039, 0040, 0042) |
 | Outbox relays (worker) | Deliver routed events and notifications per output, with retry, backlog budget and dead letters | `outbox` delivery state, `delivery_attempts` | Output plugin interface; DB |
 | Plugin host (worker) | Spawn, handshake, configure, health-check and restart external plugins; adapt them to the Dart interfaces | plugin runtime state (memory) and plugin status rows | go-plugin handshake + Correlia plugin protocol v1 (gRPC) |
 | Scheduler (worker) | Pull sources, incident expiry, reminders, retention, partition maintenance | job rows (Serverpod future calls) | DB. Future calls run in every Serverpod monolith, so the api role sets `futureCall.executionEnabled: false` (present in Serverpod 4.1.0's config); the first change that adds a future call applies it |
 | External plugins | Source, decoder, enricher or output in any language | their own | Correlia plugin protocol v1 |
-| Flutter web console | Operators' and engineers' UI | client-side view state only | Generated Serverpod client + streams |
+| Flutter web console | Operators' and engineers' UI; shows nothing before a person signs in | client-side view state only | Generated Serverpod client + streams, with the session cookie |
 | PostgreSQL | System of record | everything durable | SQL (Serverpod ORM + raw SQL for claims) |
 
 **Roles.** Every role runs Serverpod as a monolith (bootstrap-workspace D11), so Serverpod's own services
@@ -93,7 +93,9 @@ run in every role unless they are switched off:
 
 The evaluation image runs the `all` role with PostgreSQL 16 and NATS JetStream in a shared private
 loopback namespace. Two fixed host IPv4 loopback ports forward through private Unix sockets. The
-console's access policy stays unchanged, Insights is off, and there is no outbound route. This is the
+console requires a signed-in person (ADRs 0045 and 0046), every listener stays on the local machine,
+Insights is off, and there is no outbound route. An api or all process of an earlier build has no access
+layer and serves anonymous reads for as long as it runs, so no old process may run beside a new one. This is the
 evaluation-only exception to the embedded development and test services. One fixed Compose project
 keeps both data volumes. Stop all old processes, drain work pinned to a replaced plugin and take a
 stopped-volume backup before upgrade. See [ADR 0044](../docs/adr/0044-local-container-evaluation.md).
@@ -261,7 +263,7 @@ stopped-volume backup before upgrade. See [ADR 0044](../docs/adr/0044-local-cont
 | Output storage | Per output: 500k rows / 1 GiB, queued, delivering and dead combined | `discard_new` (default) skips excess intents; `block_ingest` defers the raw transaction and returns 503 on new ingress | Other outputs still receive their intents under `discard_new` | Ledger, routed overflow notice, protected queue status |
 | Observation dedup | `observation_keys` kept until max(first seen, source time) + 7 d + 5 min; source time at most 24 h ahead | Pruned by retention; later retries are `late`; far-future observations quarantined `future_dated` | n/a | `duplicate_observation` and `future_dated` counters |
 | Dead letters | Retention 14 d (configurable) | Expired without replay: discarded, count written to the ledger | n/a | Ledger and protected dead-letter RPC |
-| Change feed | Watermark lag bounded by the transaction timeout | Feed waits for the watermark; wake-up pushed when it advances; 10 s safety pull | `cursor_expired` beyond feed retention, client re-snapshots | Metric: feed lag |
+| Change feed | Watermark lag bounded by the transaction timeout; for access work it is limited by the installed statement, lock and idle limits once a batch reaches PostgreSQL, and is measured, not bounded in time | Feed waits for the watermark; wake-up pushed when it advances; 10 s safety pull | `cursor_expired` beyond feed retention, client re-snapshots | Metric: feed lag |
 | Ingest dedup | Window 10 min | Older retries are new deliveries; event ids still dedupe them downstream (ADR 0024) | n/a | M1 process-local duplicate counter, reset at restart |
 | Outbox per output | At most 20 started attempts per allowance, exponential backoff capped at 300 s | Intent becomes dead in `outbox` | Durable attempt record with error class | Protected dead-letter RPC; byte-identical replay |
 | Plugin process | 16 starting/ready per worker, 4 per output; 10 s start, 5 s health interval / 2 s deadline; 3 failed checks count as a crash | Keyset round-robin; 60 s idle release and rotation in the blocking scope after the current ≤ 27 s batch; unfinished probes protected through startup and 60 s readiness | 1–60 s exponential backoff; > 5 failures / 10 min opens degraded circuit; 5 min probes; 5 s shutdown grace | SQL status with 15 s heartbeat / 60 s staleness; degraded/recovered activity; console page later |

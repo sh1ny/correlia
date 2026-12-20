@@ -109,13 +109,14 @@ void main() {
       await fixOperatorClock(pg);
       final id = await operatorIncident(pg);
       final worker = await p.start(role: 'worker');
-      final disabled = await p.start(enabled: false);
+      final disabled = await p.start(enabled: false, webServer: false);
       final path = '${p.environment['TEST_GATE_PATH']}-unready';
       final gate = File(path).openSync(mode: FileMode.write);
       await gate.lock();
       try {
         final unready = await p.start(
           wait: false,
+          webServer: false,
           overrides: {'CORRELIA_TEST_SUBSYSTEM_START_GATE': path},
         );
         await unready.waitForOutput(
@@ -428,6 +429,7 @@ void main() {
         },
       );
       final second = await p.start(
+        webServer: false,
         overrides: {'CORRELIA_TEST_INCIDENT_RACE': 'true'},
       );
       final pg = await p.connect();

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Run a local Correlia evaluation with durable storage and a real Alertmanager sender, without a development checkout or network access to the unauthenticated console from other machines.
+Run a local Correlia evaluation with durable storage and a real Alertmanager sender, without a development checkout. The console requires a signed-in person, and every listener stays on the local machine.
 
 ## Requirements
 

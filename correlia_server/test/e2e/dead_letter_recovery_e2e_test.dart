@@ -24,12 +24,16 @@ Future<ChildServer> _start(
   Map<String, String> env,
   List<ChildServer> children, {
   required String role,
+  bool webServer = true,
 }) async {
   final child = await ChildServer.startOnSharedCluster(
     serverDir: Directory.current,
     database: db,
     args: ['--mode', 'test', '--apply-migrations', '--process-role', role],
-    environment: env,
+    // One process per installation serves the console (D29); another
+    // api process beside it runs with its web server off.
+    environment: {...env, if (!webServer) 'CORRELIA_TEST_WEB_SERVER': 'off'},
+    vmArgs: webServer ? const [] : const ['-Dcorrelia.testHooks=true'],
   );
   children.add(child);
   await child.waitForReadyEvent();
@@ -226,6 +230,7 @@ void main() {
           {...opts, 'CORRELIA_INGEST_CONFIG': rotation.path},
           children,
           role: 'api',
+          webServer: false,
         );
         expect(
           (await pg.execute('''

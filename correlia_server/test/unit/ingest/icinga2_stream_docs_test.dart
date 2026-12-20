@@ -165,8 +165,21 @@ void main() {
     );
     _has(
       setup,
-      r'(local|development|test).{0,100}status|status.{0,100}(local|development|test)',
-      'Local development/test status access',
+      r'status.{0,120}signed-in.{0,40}viewer|signed-in.{0,40}viewer.{0,120}status',
+      'Status needs a signed-in viewer',
+    );
+    expect(
+      setup,
+      isNot(
+        matches(
+          RegExp(
+            r'(local|development|test).{0,60}status.{0,80}(same policy as|open|without a session)',
+            caseSensitive: false,
+            dotAll: true,
+          ),
+        ),
+      ),
+      reason: 'No claim of open status access in development or test',
     );
     _has(setup, r'404', 'Object-query 404');
     _has(

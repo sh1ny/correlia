@@ -129,6 +129,7 @@ final class OperatorProcess {
     String role = 'api',
     bool enabled = true,
     bool wait = true,
+    bool webServer = true,
     Map<String, String> overrides = const {},
   }) async {
     final child = await ChildServer.startOnSharedCluster(
@@ -139,6 +140,8 @@ final class OperatorProcess {
       environment: {
         ...environment,
         if (!enabled) 'CORRELIA_INCIDENT_OPERATOR_CREDENTIALS_FILE': '',
+        // One process per installation serves the console (D29).
+        if (!webServer) 'CORRELIA_TEST_WEB_SERVER': 'off',
         ...overrides,
       }..removeWhere((_, value) => value.isEmpty),
     );

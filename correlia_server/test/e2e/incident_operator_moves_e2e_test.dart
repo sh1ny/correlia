@@ -862,6 +862,14 @@ void main() {
       await _pair(f, source, target, 2, link: true),
     );
     final merged = await f.action('merge', await _pair(f, source, target, 3));
+    final moved =
+        (await f.p.rows(
+              'SELECT alert_id FROM incident_alerts WHERE incident_id=$target '
+              'AND active ORDER BY alert_id',
+            )).first['alert_id']!
+            as int;
+    final split = await f.action('split', await _split(f, target, moved, 4));
+    final child = int.parse(split.relatedIncidentId!);
     final effects = await f.ledger();
     expect(effects.map((e) => e['occurred_at']), everyElement(f.p.now));
     expect(effects.first['entity_version'].toString(), note.noteId);
@@ -888,7 +896,15 @@ void main() {
       ]..sort()).map((id) => (id, 'linked', id == source ? target : source)),
       (source, 'merged_out', target),
       (target, 'merged_in', source),
+      (target, 'split_out', child),
+      (child, 'split_opened', target),
     ]);
+    expect(
+      effects
+          .singleWhere((e) => e['change_kind'] == 'split_out')['entity_version']
+          .toString(),
+      split.version,
+    );
   });
 
   test('Private notes stay with their incident', () async {

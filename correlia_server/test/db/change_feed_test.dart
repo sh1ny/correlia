@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:correlia_server/src/access/access_check.dart';
 import 'package:correlia_server/src/feed/feed_reader.dart';
 import 'package:correlia_server/src/generated/protocol.dart';
 import 'package:serverpod/serverpod.dart';
@@ -70,7 +71,7 @@ void main() {
       test('ui_3a_late_committing_transaction_never_skipped', () async {
         final a = builder.build();
         final b = builder.build();
-        final reader = FeedReader(builder.build());
+        final reader = FeedReader(builder.build(), ResourceScope.all);
         final firstId = await _alert(a, 'a');
         final secondId = await _alert(b, 'b');
         final initial = await reader.snapshot();
@@ -99,7 +100,7 @@ void main() {
 
       test('page_limit', () async {
         final session = builder.build();
-        final reader = FeedReader(session);
+        final reader = FeedReader(session, ResourceScope.all);
         final cursor = (await reader.snapshot()).cursor;
         final ids = <int>[];
         for (var i = 0; i < 3; i++) {
@@ -117,7 +118,7 @@ void main() {
       });
 
       test('malformed_cursor', () async {
-        final reader = FeedReader(builder.build());
+        final reader = FeedReader(builder.build(), ResourceScope.all);
         await expectLater(
           reader.feed('bad', 10),
           throwsA(isA<InvalidCursorException>()),
@@ -130,7 +131,7 @@ void main() {
 
       test('snapshot_cursor_on_empty_ledger', () async {
         final session = builder.build();
-        final reader = FeedReader(session);
+        final reader = FeedReader(session, ResourceScope.all);
         final snapshot = await reader.snapshot();
         await session.db.unsafeExecute('SELECT pg_current_xact_id()');
         final page = await reader.feed(snapshot.cursor, 10);
@@ -140,7 +141,7 @@ void main() {
 
       test('change_committed_during_snapshot', () async {
         final session = builder.build();
-        final reader = FeedReader(builder.build());
+        final reader = FeedReader(builder.build(), ResourceScope.all);
         final id = await _alert(session, 'during');
         final written = Completer<void>();
         final release = Completer<void>();
@@ -171,7 +172,7 @@ void main() {
       test('repeated_change_in_snapshot_and_feed', () async {
         final blocker = builder.build();
         final writer = builder.build();
-        final reader = FeedReader(builder.build());
+        final reader = FeedReader(builder.build(), ResourceScope.all);
         final started = Completer<void>();
         final release = Completer<void>();
         final pending = blocker.db.transaction((tx) async {
@@ -216,7 +217,10 @@ void main() {
             severity: i == 500 ? 'critical' : 'warning',
           );
         }
-        final snapshot = await FeedReader(session).snapshot();
+        final snapshot = await FeedReader(
+          session,
+          ResourceScope.all,
+        ).snapshot();
         expect(snapshot.alerts, hasLength(500));
         expect(snapshot.omittedCount, 1);
         expect(snapshot.alerts.first.severity, 'critical');

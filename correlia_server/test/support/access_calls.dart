@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:correlia_client/correlia_client.dart' show Protocol;
+import 'package:correlia_client/correlia_client.dart' show Client, Protocol;
+import 'package:http/http.dart' as http;
 import 'package:serverpod/serverpod.dart'
     show
         CloseMethodStreamCommand,
@@ -18,6 +19,7 @@ import 'package:serverpod/serverpod.dart'
 import 'package:uuid/uuid.dart';
 
 import 'child_server.dart';
+import 'person_access.dart';
 
 /// The header a test-mode server with test hooks sets on every RPC answer,
 /// naming the last access stage the call reached.
@@ -37,7 +39,7 @@ typedef AccessReply = ({
 });
 
 /// The console origin a child server lists, the same form a browser sends.
-String consoleOrigin(ChildServer child) => 'http://localhost:${child.webPort}';
+String consoleOrigin(ChildServer child) => child.allowedOrigin;
 
 /// Calls `/<endpoint>/<method>` over HTTP the way a browser or tool would;
 /// an empty [method] posts to `/<endpoint>`, so the body must name it.
@@ -46,6 +48,7 @@ String consoleOrigin(ChildServer child) => 'http://localhost:${child.webPort}';
 /// [origins] sends several. [bearer] sends an `Authorization` header and
 /// [handle] a `Correlia-Session` header. [authorization] sends each raw
 /// `Authorization` value as given, for malformed and repeated headers.
+/// [headers] adds any other header as given.
 Future<AccessReply> accessRpc(
   ChildServer child,
   String endpoint,
@@ -63,6 +66,7 @@ Future<AccessReply> accessRpc(
   Map<String, String>? query,
   String? rawBody,
   bool web = false,
+  Map<String, String> headers = const {},
 }) async {
   final http = HttpClient();
   try {
@@ -90,6 +94,7 @@ Future<AccessReply> accessRpc(
       request.headers.add('authorization', value);
     }
     if (handle != null) request.headers.set('correlia-session', handle);
+    headers.forEach(request.headers.set);
     if (rawBody != null || httpMethod != 'GET') {
       request.write(rawBody ?? jsonEncode(arguments));
     }
@@ -261,3 +266,41 @@ Future<SerializableException?> streamEnd(
       (m) => m is MethodStreamSerializableException ? m.exception : null,
     )
     .timeout(timeout);
+
+/// An HTTP client that sends [person]'s session the way the console does:
+/// the cookie in cookie mode, the console origin and the session handle.
+final class _PersonHttp extends http.BaseClient {
+  _PersonHttp(this._cookie, this._origin, this._handle);
+
+  final String _cookie;
+  final String _origin;
+  final String _handle;
+  final _inner = http.Client();
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) {
+    request.headers
+      ..['cookie'] = _cookie
+      ..['x-serverpod-auth-mode'] = 'cookie'
+      ..['origin'] = _origin
+      ..['correlia-session'] = _handle;
+    return _inner.send(request);
+  }
+
+  @override
+  void close() => _inner.close();
+}
+
+/// The generated client, signed in as [person] on [child]'s API.
+///
+/// Its RPCs carry the person's session cookie, the console origin and the
+/// session handle. Its streams do not: a stream from a test opens through
+/// [openAccessStream] with the cookie, as a browser's upgrade carries it.
+Client personClient(ChildServer child, SeededPerson person) => Client(
+  'http://127.0.0.1:${child.apiPort}/',
+  httpClientOverride: _PersonHttp(
+    sessionCookie(person),
+    consoleOrigin(child),
+    person.handle,
+  ),
+);

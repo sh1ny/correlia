@@ -131,6 +131,20 @@ void main() {
     semantics.dispose();
   });
 
+  testWidgets('CS11 focus follows the step', (tester) async {
+    await open(tester);
+    expect(fieldFocused(tester, 'Email address'), isTrue);
+    await reachCodeStep(tester);
+    expect(fieldFocused(tester, 'Code'), isTrue);
+    await typeInto(tester, 'Code', '654321');
+    await press(tester, 'Sign in');
+    api.fail(AccessInputException(code: 'code_refused'));
+    await tester.pump();
+    await tester.pump();
+    expect(fieldFocused(tester, 'Code'), isFalse);
+    expect(textFocused(tester, _wrongCode), isTrue);
+  });
+
   testWidgets('CS5 mail is not set up', (tester) async {
     await open(tester);
     await typeInto(tester, 'Email address', 'ada@example.org');

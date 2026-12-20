@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Show operators, in the Flutter web console, a live list of alerts that follows the change feed without a reload, and define who may read that list before the console has access control.
+Show signed-in people, in the Flutter web console, a live list of alerts that follows the change feed without a reload. The console requires a session, and its listeners stay on the local machine.
 
 ## Requirements
 

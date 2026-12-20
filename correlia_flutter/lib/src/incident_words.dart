@@ -75,7 +75,7 @@ IncidentStatusText incidentExplanation(
   }
 
   if (row.mergedInto case final target?) {
-    final actor = row.closedBy;
+    final actor = actorName(row.closedBy);
     final at = row.closedAt;
     final moved = switch (row.mergedMembers) {
       null => 'The alerts that were firing moved there.',
@@ -93,7 +93,7 @@ IncidentStatusText incidentExplanation(
     );
   }
   if (row.status == 'closed') {
-    final who = row.closedBy;
+    final who = actorName(row.closedBy);
     final when = row.closedAt;
     final firing = switch (row.firingAtClose) {
       null => '',
@@ -127,7 +127,7 @@ IncidentStatusText incidentExplanation(
     );
   }
   if (row.splitFrom case final predecessor?) {
-    final who = row.splitBy;
+    final who = actorName(row.splitBy);
     final at = related
         .where(
           (r) =>
@@ -233,3 +233,14 @@ String hiddenGroups(int count, {required bool open, required bool hasRows}) {
       ? "$label $verb below ${count == 1 ? 'its' : 'their'} rule's threshold and not listed."
       : "$label resolved below ${count == 1 ? 'its' : 'their'} rule's threshold and $verb not listed.";
 }
+
+/// An actor's label and kind, as every incident page writes it (D13): a
+/// person's name or address marked as a person, and removed when removed;
+/// a machine's name marked as a machine.
+String? actorName(ConsoleActor? actor) => switch (actor) {
+  null => null,
+  ConsoleActor(kind: 'person', :final label, removed: true) =>
+    '$label (person, removed)',
+  ConsoleActor(kind: 'person', :final label) => '$label (person)',
+  ConsoleActor(:final label) => '$label (machine)',
+};

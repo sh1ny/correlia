@@ -314,7 +314,10 @@ void main() {
           environment: {
             'CORRELIA_DEAD_LETTER_CREDENTIALS_FILE': file.path,
             'CORRELIA_SECRET_KEY_FILE': db.secretKeyFile,
+            // The publisher serves the installation's web port.
+            'CORRELIA_TEST_WEB_SERVER': 'off',
           },
+          vmArgs: const ['-Dcorrelia.testHooks=true'],
         );
         children.add(child);
         await child.waitForReadyEvent();

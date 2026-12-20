@@ -393,13 +393,48 @@ void main() {
     );
   }
 
+  testWidgets('CF29 each owner is shown with its kind', (tester) async {
+    final rows = [
+      incident('1').copyWith(
+        owner: ConsoleActor(kind: 'person', label: 'ops', removed: false),
+      ),
+      incident('2').copyWith(owner: _machine('ops')),
+      incident('3').copyWith(
+        owner: ConsoleActor(
+          kind: 'person',
+          label: 'ana@example.test',
+          removed: true,
+        ),
+      ),
+    ];
+    await show(tester, window(rows));
+    for (final (id, shown) in [
+      ('1', 'ops (person)'),
+      ('2', 'ops (machine)'),
+      ('3', 'ana@example.test (person, removed)'),
+    ]) {
+      expect(
+        find.descendant(of: row(id), matching: find.text(shown)),
+        findsOneWidget,
+        reason: id,
+      );
+      expect(
+        find.bySemanticsLabel(
+          RegExp('Acknowledged by ${RegExp.escape(shown)}\\.'),
+        ),
+        findsOneWidget,
+        reason: id,
+      );
+    }
+  });
+
   testWidgets('ui9_ownership_and_severity_are_separate_from_status', (
     tester,
   ) async {
     final unknown = incident('1').copyWith(
       currentSeverity: 'unknown',
       peakSeverity: 'error',
-      owner: 'relay',
+      owner: _machine('relay'),
     );
     await show(
       tester,
@@ -410,7 +445,7 @@ void main() {
       findsOneWidget,
     );
     expect(
-      find.descendant(of: row('1'), matching: find.text('relay')),
+      find.descendant(of: row('1'), matching: find.text('relay (machine)')),
       findsOneWidget,
     );
     expect(
@@ -486,17 +521,29 @@ void main() {
         incident(
           '1',
           status: 'closed',
-        ).copyWith(closedAt: testNow, closedBy: 'closer', firingAtClose: 2),
+        ).copyWith(
+          closedAt: testNow,
+          closedBy: _machine('closer'),
+          firingAtClose: 2,
+        ),
         incident(
           '2',
           status: 'closed',
           firing: 0,
-        ).copyWith(closedAt: testNow, closedBy: 'closer', firingAtClose: 0),
+        ).copyWith(
+          closedAt: testNow,
+          closedBy: _machine('closer'),
+          firingAtClose: 0,
+        ),
         incident(
           '3',
           status: 'closed',
           firing: 0,
-        ).copyWith(closedAt: testNow, closedBy: 'merger', mergedInto: '1'),
+        ).copyWith(
+          closedAt: testNow,
+          closedBy: _machine('merger'),
+          mergedInto: '1',
+        ),
       ]),
     );
     await expand(tester, '1');
@@ -656,7 +703,7 @@ void main() {
         final merged = incident('1', status: 'closed', firing: 0).copyWith(
           mergedInto: '2',
           mergedMembers: 2,
-          closedBy: 'bridge',
+          closedBy: _machine('bridge'),
           closedAt: testNow,
         );
         api.details.add(
@@ -692,7 +739,9 @@ void main() {
     (tester) async {
       final semantics = tester.ensureSemantics();
       try {
-        final split = incident('1').copyWith(splitFrom: '2', splitBy: 'bridge');
+        final split = incident(
+          '1',
+        ).copyWith(splitFrom: '2', splitBy: _machine('bridge'));
         api.details.add(
           () async => members([], related: [relation('2', 'split')]),
         );
@@ -1251,9 +1300,14 @@ void main() {
   testWidgets(
     'ui14_rule_changes_keep_the_opening_policy_and_combine_with_status',
     (tester) async {
-      final split = incident(
-        '1',
-      ).copyWith(ruleState: 'removed', splitFrom: '9', splitBy: 'operator');
+      final split =
+          incident(
+            '1',
+          ).copyWith(
+            ruleState: 'removed',
+            splitFrom: '9',
+            splitBy: _machine('operator'),
+          );
       await show(tester, window([split]));
       await expand(tester, '1');
       expect(
@@ -2062,7 +2116,7 @@ void main() {
       tester,
       window([
         incident('1'),
-        changed.copyWith(version: '2', owner: 'operator'),
+        changed.copyWith(version: '2', owner: _machine('operator')),
         incident('3', status: 'resolved'),
       ]),
     );
@@ -2626,3 +2680,6 @@ void main() {
     semantics.dispose();
   });
 }
+
+ConsoleActor _machine(String name) =>
+    ConsoleActor(kind: 'machine', label: name, removed: false);

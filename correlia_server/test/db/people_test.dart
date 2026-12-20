@@ -652,6 +652,7 @@ void main() {
           final version = (await h.incident(incident))['version'] as int;
           var ran = false;
           await IncidentOperatorRepository(bench.session).mutate(
+            inputs: [incident],
             actor,
             requestId,
             ['acknowledge', incident, version],

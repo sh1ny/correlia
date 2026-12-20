@@ -2,10 +2,12 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:path/path.dart' as p;
 import 'package:meta/meta.dart';
 
+import 'person_access.dart' show testServiceSecret;
 import 'shared_cluster.dart';
 
 /// How many output lines a [ChildServer] keeps for failure messages.
@@ -115,6 +117,9 @@ final class ChildServer {
     portPicker: portPicker,
     logs: logs,
     environment: {
+      // Every serving process on one database must run under one service
+      // secret (D29), and the tests derive cookie names from this one.
+      'SERVERPOD_SERVICE_SECRET': testServiceSecret,
       ...database.environment,
       if (environment.containsKey('CORRELIA_INGEST_CONFIG') &&
           !environment.containsKey('CORRELIA_SECRET_KEY_FILE'))
@@ -159,7 +164,37 @@ final class ChildServer {
 
   Future<void> _startAttempt() async {
     final apiPort = await _portPicker();
-    final webPort = await _portPicker();
+    // Every serving process of one database must list the console origin
+    // the database recorded, on the port its web listener binds (D29), so
+    // children on one database share one web port; a second api process
+    // beside a running one starts with its web server off.
+    final key = _databaseKey;
+    final originPort = key == null
+        ? await _portPicker()
+        : _webPorts[key] ??= await _recordedPort(key);
+    // A process with its web server off binds no web listener, and a
+    // worker serves no console, so each takes a port of its own and keeps
+    // the database's origin.
+    final servesWeb =
+        _environment['CORRELIA_TEST_WEB_SERVER'] != 'off' && !_isWorker;
+    final webPort = servesWeb ? originPort : await _portPicker();
+    if (servesWeb && key != null) {
+      final holder = _webHolders[key];
+      // Only a ready holder serves the console; starts that are meant to
+      // be refused, or that wait unready, may share the database.
+      if (holder != null &&
+          !identical(holder, this) &&
+          holder._ready &&
+          !holder.hasExited &&
+          !holder._stopping) {
+        throw StateError(
+          'A second web-serving process on database $key: one process per '
+          'installation serves the console (D29); start this one with '
+          "CORRELIA_TEST_WEB_SERVER: 'off' and the correlia.testHooks define.",
+        );
+      }
+      _webHolders[key] = this;
+    }
     final insightsPort = await _portPicker();
     if (_stopping || (_attempts > 0 && !_hasStartupBudget)) {
       return;
@@ -170,6 +205,19 @@ final class ChildServer {
         'child-${_logCounter++}-${DateTime.now().microsecondsSinceEpoch}.log',
       ),
     )..createSync();
+    final environment = {
+      // An api or all process needs one console origin (D14); a test's
+      // own value replaces this one.
+      'SERVERPOD_ALLOWED_ORIGINS': 'http://localhost:$originPort',
+      // `{webPort}` in a value names the port of this database's console
+      // origin, so a test can list the origin before the port is picked.
+      for (final MapEntry(:key, :value) in _environment.entries)
+        key: value.replaceAll('{webPort}', '$originPort'),
+      'SERVERPOD_API_SERVER_PORT': '$apiPort',
+      'SERVERPOD_WEB_SERVER_PORT': '$webPort',
+      'SERVERPOD_INSIGHTS_SERVER_PORT': '$insightsPort',
+      'CORRELIA_EXIT_ON_STDIN_CLOSE': '1',
+    };
     final process = await Process.start(
       '/bin/sh',
       [
@@ -187,24 +235,16 @@ final class ChildServer {
         ..._args,
       ],
       workingDirectory: _serverDir.path,
-      environment: {
-        // An api or all process needs one console origin (D14); a test's
-        // own value replaces this one.
-        'SERVERPOD_ALLOWED_ORIGINS': 'http://localhost:$webPort',
-        // `{webPort}` in a value names this attempt's web port, so a test can
-        // list the console origin before the port is picked.
-        for (final MapEntry(:key, :value) in _environment.entries)
-          key: value.replaceAll('{webPort}', '$webPort'),
-        'SERVERPOD_API_SERVER_PORT': '$apiPort',
-        'SERVERPOD_WEB_SERVER_PORT': '$webPort',
-        'SERVERPOD_INSIGHTS_SERVER_PORT': '$insightsPort',
-        'CORRELIA_EXIT_ON_STDIN_CLOSE': '1',
-      },
+      environment: environment,
     );
     _attempts++;
     _process = process;
     _apiPort = apiPort;
     _webPort = webPort;
+    _allowedOrigin = environment['SERVERPOD_ALLOWED_ORIGINS']!
+        .split(',')
+        .first
+        .trim();
     _insightsPort = insightsPort;
     _output.clear();
     _all.clear();
@@ -225,9 +265,25 @@ final class ChildServer {
         isBindFailure(output)) {
       final lost = 'api=$_apiPort web=$_webPort insights=$_insightsPort';
       _lostPorts.add(lost);
+      final failed = _portInUse.firstMatch(output)?.group(0);
       final line =
-          'ChildServer lost-port retry after attempt $_attempts ($lost)';
+          'ChildServer lost-port retry after attempt $_attempts ($lost; '
+          '$failed)';
       stdout.writeln(line);
+      // Another program took the shared web port: the next attempt picks a
+      // new one, which a database that already recorded its origin refuses
+      // by name.
+      if (output.contains('listener bind failed: web port')) {
+        if (_databaseKey case final key?) {
+          _webPorts.remove(key);
+          if (key.startsWith('data:')) {
+            final file = File(
+              p.join(p.dirname(key.substring(5)), 'web-port'),
+            );
+            if (file.existsSync()) file.deleteSync();
+          }
+        }
+      }
       final spawning = _startAttempt();
       _spawning = spawning;
       try {
@@ -246,6 +302,9 @@ final class ChildServer {
 
   void _finishExit({int? code, Object? error, StackTrace? stack}) {
     if (_exit.isCompleted) return;
+    if (_databaseKey case final key? when identical(_webHolders[key], this)) {
+      _webHolders.remove(key);
+    }
     _cleanLogs();
     if (error != null) {
       _exit.completeError(error, stack);
@@ -263,6 +322,70 @@ final class ChildServer {
   // Port 0 is released before compilation; only the exit handler retries a
   // lost reservation. Parsing logs cannot supply a port before startup.
   static int _logCounter = 0;
+
+  /// Whether the arguments start a worker process.
+  bool get _isWorker {
+    final at = _args.indexOf('--process-role');
+    return at >= 0 && at + 1 < _args.length && _args[at + 1] == 'worker';
+  }
+
+  /// The web port of each database's children, by [_databaseKey].
+  static final _webPorts = <String, int>{};
+
+  /// The live child serving each database's web port, by [_databaseKey].
+  static final _webHolders = <String, ChildServer>{};
+
+  /// The web port a cluster root recorded, so a harness started again in a
+  /// new process keeps the console origin its database already recorded.
+  static Future<int> _recordedPort(String key) async {
+    if (!key.startsWith('data:')) return _stablePort();
+    final file = File(p.join(p.dirname(key.substring(5)), 'web-port'));
+    if (file.existsSync()) {
+      if (int.tryParse(file.readAsStringSync().trim()) case final int port) {
+        return port;
+      }
+    }
+    final port = await _stablePort();
+    file.parent.createSync(recursive: true);
+    file.writeAsStringSync('$port');
+    return port;
+  }
+
+  /// The database this child serves, or null when a test injects its own
+  /// port picker and so chooses every port itself.
+  String? get _databaseKey {
+    if (_portPicker != _freePort) return null;
+    final name = _environment['SERVERPOD_DATABASE_NAME'];
+    final data = _environment['SERVERPOD_DATABASE_DATA_PATH'];
+    return switch ((name, data)) {
+      (final String name, _) when name.isNotEmpty => 'name:$name',
+      (_, final String data) when data.isNotEmpty => 'data:$data',
+      _ => null,
+    };
+  }
+
+  /// A free loopback port below the kernel's ephemeral range (32768 and
+  /// up on Linux), so no outgoing connection of the test process takes it
+  /// as its local port between two starts on one database.
+  static Future<int> _stablePort() async {
+    for (var tries = 0; tries < 100; tries++) {
+      final port = 20000 + _random.nextInt(12768);
+      try {
+        final socket = await ServerSocket.bind(
+          InternetAddress.loopbackIPv4,
+          port,
+        );
+        await socket.close();
+        return port;
+      } on SocketException {
+        continue;
+      }
+    }
+    throw StateError('no free loopback port in 20000-32767');
+  }
+
+  static final _random = Random();
+
   static Future<int> _freePort() async {
     final socket = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
     final port = socket.port;
@@ -284,6 +407,7 @@ final class ChildServer {
   late Process _process;
   late int _apiPort;
   late int _webPort;
+  late String _allowedOrigin;
   late int _insightsPort;
   int _attempts = 0;
   bool _ready = false;
@@ -302,6 +426,9 @@ final class ChildServer {
 
   /// The web port of the current attempt, stable after [waitUntilReady].
   int get webPort => _webPort;
+
+  /// The first console origin the current attempt lists.
+  String get allowedOrigin => _allowedOrigin;
 
   /// The Insights port of the current attempt, stable after [waitUntilReady].
   int get insightsPort => _insightsPort;

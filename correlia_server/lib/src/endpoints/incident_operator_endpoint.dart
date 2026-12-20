@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:serverpod/serverpod.dart';
 
+import '../access/access_check.dart';
 import '../generated/protocol.dart';
 import '../incident/incident_operator_repository.dart';
 import '../incident/incident_writer.dart';
@@ -129,12 +130,12 @@ class IncidentOperatorEndpoint extends Endpoint {
     String? afterVersion,
     int? limit,
   }) {
-    OperatorRuntime.authorizeIncident(session);
+    final (_, _, scope) = OperatorRuntime.authorizeIncident(session);
     final take = limit ?? 25;
     if (take < 1 || take > 100) {
       throw IncidentOperatorException(code: 'invalid_input');
     }
-    return IncidentOperatorRepository(session).listNotes(
+    return IncidentOperatorRepository(session, scope: scope).listNotes(
       operatorId(incidentId),
       afterVersion == null ? 0 : operatorId(afterVersion),
       take,
@@ -149,7 +150,7 @@ class IncidentOperatorEndpoint extends Endpoint {
     String requestId, {
     String? body,
   }) {
-    final (actor, runtime) = OperatorRuntime.authorizeIncident(session);
+    final (actor, runtime, scope) = OperatorRuntime.authorizeIncident(session);
     final id = operatorId(incidentId), version = operatorId(expectedVersion);
     final key = operatorRequestId(requestId);
     if (body != null) {
@@ -164,7 +165,8 @@ class IncidentOperatorEndpoint extends Endpoint {
     final probe = _probe(session, runtime);
     // `add_note` is the receipt kind, independent of the Dart method name.
     final name = action == _Scalar.note ? 'add_note' : action.name;
-    return _repository(session, runtime).mutate(
+    return _repository(session, runtime, scope).mutate(
+      inputs: [id],
       actor,
       key,
       [name, id, version, ?body],
@@ -236,7 +238,7 @@ class IncidentOperatorEndpoint extends Endpoint {
     String requestId,
     MembershipAction Function(OperatorIncident) parse,
   ) {
-    final (actor, runtime) = OperatorRuntime.authorizeIncident(session);
+    final (actor, runtime, scope) = OperatorRuntime.authorizeIncident(session);
     final source = (
       id: operatorId(incidentId),
       version: operatorId(expectedVersion),
@@ -267,32 +269,35 @@ class IncidentOperatorEndpoint extends Endpoint {
             : ['link', target.id, target.version, source.id, source.version],
     };
     final probe = _probe(session, runtime);
-    return _repository(session, runtime).mutate(actor, key, normalized, (
-      sql,
-      now,
-    ) async {
-      final writer = IncidentWriter(
-        session,
-        beforeQuery: sql.beforeQuery,
-        lockHangGuardForTest: session.serverpod.runMode == 'test'
-            ? runtime.incidentBudgetForTest
-            : null,
-      );
-      final result = await writer.changeMembership(
-        sql.tx,
-        action,
-        actor: OperatorActor(actor),
-        now: now,
-        probe: probe,
-      );
-      await publishOperatorIncidents(sql, now, result.effects, probe: probe);
-      return IncidentActionResult(
-        incidentId: '${result.source.id}',
-        version: '${result.source.version}',
-        relatedIncidentId: '${result.target.id}',
-        relatedVersion: '${result.target.version}',
-      );
-    });
+    return _repository(session, runtime, scope).mutate(
+      inputs: [source.id, ?target?.id],
+      actor,
+      key,
+      normalized,
+      (sql, now) async {
+        final writer = IncidentWriter(
+          session,
+          beforeQuery: sql.beforeQuery,
+          lockHangGuardForTest: session.serverpod.runMode == 'test'
+              ? runtime.incidentBudgetForTest
+              : null,
+        );
+        final result = await writer.changeMembership(
+          sql.tx,
+          action,
+          actor: OperatorActor(actor),
+          now: now,
+          probe: probe,
+        );
+        await publishOperatorIncidents(sql, now, result.effects, probe: probe);
+        return IncidentActionResult(
+          incidentId: '${result.source.id}',
+          version: '${result.source.version}',
+          relatedIncidentId: '${result.target.id}',
+          relatedVersion: '${result.target.version}',
+        );
+      },
+    );
   }
 
   IncidentOperatorProbe? _probe(Session session, OperatorRuntime runtime) =>
@@ -301,6 +306,7 @@ class IncidentOperatorEndpoint extends Endpoint {
   IncidentOperatorRepository _repository(
     Session session,
     OperatorRuntime runtime,
+    ResourceScope scope,
   ) {
     final test = session.serverpod.runMode == 'test';
     final gate = test ? runtime.afterIncidentWriteGateForTest : null;
@@ -308,6 +314,8 @@ class IncidentOperatorEndpoint extends Endpoint {
     var expired = false;
     return IncidentOperatorRepository(
       session,
+      scope: scope,
+      receiptProbeForTest: test ? runtime.receiptProbeForTest : null,
       limitForTest: limitForTest,
       afterWriteForTest: gate == null
           ? null

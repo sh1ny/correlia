@@ -13,8 +13,10 @@ import 'package:postgres/postgres.dart';
 import 'package:test/test.dart';
 
 import '../plugin/support/plugin_fixture_support.dart';
+import '../support/access_calls.dart';
 import '../support/child_server.dart';
 import '../support/output_process.dart';
+import '../support/person_access.dart';
 import '../support/shared_cluster.dart';
 
 const _namespace = 'legacy-source-namespace';
@@ -616,19 +618,41 @@ void main() {
         final next = notification.moveNext();
         final child = await fixture.start(plugins: executable.parent);
         await child.waitUntilReady();
-        final api = Client('http://127.0.0.1:${child.apiPort}/');
+        final viewer = await seedPerson(db, 'viewer');
+        final api = personClient(child, viewer);
         try {
           final before = await api.alertConsole.snapshot();
-          final wakeUps = StreamIterator(api.alertConsole.wakeUps(''));
+          final open = await openAccessStream(
+            child,
+            'alertConsole',
+            'wakeUps',
+            {'expectedSession': viewer.handle},
+            origin: consoleOrigin(child),
+            cookie: sessionCookie(viewer),
+          );
+          expect(open.response, OpenMethodStreamResponseType.success);
+          final wakeUps = StreamIterator(
+            open.messages
+                .where((m) => m is MethodStreamMessage)
+                .cast<MethodStreamMessage>(),
+          );
           try {
             final wake = wakeUps.moveNext();
             await postOutputAlert(child);
             expect(await next.timeout(_awaitEvent), isTrue);
             expect(notification.current.payload, 'sanitized');
             expect(await wake.timeout(_awaitEvent), isTrue);
-            _absent(jsonEncode(wakeUps.current.toJson()), forbidden, 'wakeUps');
+            _absent(
+              jsonEncode(switch (wakeUps.current.object) {
+                final FeedWakeUp wake => wake.toJson(),
+                final other => fail('not a wake-up: $other'),
+              }),
+              forbidden,
+              'wakeUps',
+            );
           } finally {
             await wakeUps.cancel();
+            await open.close();
           }
           final snapshot = await api.alertConsole.snapshot();
           final page = await api.alertConsole.feed(before.cursor, 100);

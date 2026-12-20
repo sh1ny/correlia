@@ -1,15 +1,21 @@
 import 'package:serverpod/serverpod.dart';
 
+import '../access/access_check.dart';
 import '../generated/protocol.dart';
 import 'feed_cursor.dart';
 
 /// Reads a consistent alert snapshot and the durable activity feed.
 final class FeedReader {
-  /// Creates a reader for the request's database session.
-  FeedReader(this.session);
+  /// Creates a reader for the request's database session and the caller's
+  /// [scope].
+  FeedReader(this.session, this.scope);
 
   /// The request session used for each transaction.
   final Session session;
+
+  /// What the caller may see. Any scope but all reads as an empty ledger:
+  /// no alerts, no entries, and a cursor at the watermark (D9).
+  final ResourceScope scope;
 
   Future<BigInt> _watermark(Transaction tx) async {
     final rows = await session.db.unsafeQuery(
@@ -38,6 +44,13 @@ final class FeedReader {
       transaction: tx,
     );
     final watermark = await _watermark(tx);
+    if (readsAsEmpty(scope)) {
+      return AlertSnapshot(
+        alerts: const [],
+        omittedCount: 0,
+        cursor: FeedCursor(watermark, BigInt.zero).encode(),
+      );
+    }
     final rows = await session.db.unsafeQuery('''
 SELECT id, version, status, severity, summary, "sourceInstance", "firingSince",
        "lastObservedAt", "generatorUrl", count(*) OVER() AS total
@@ -72,6 +85,15 @@ LIMIT 500
       final watermark = await _watermark(tx);
       if (position.txid > watermark) {
         throw InvalidCursorException(message: 'Invalid feed cursor');
+      }
+      if (readsAsEmpty(scope)) {
+        return FeedPage(
+          entries: const [],
+          alerts: const [],
+          nextCursor: FeedCursor(watermark, BigInt.zero).encode(),
+          more: false,
+          heldBack: false,
+        );
       }
       final rows = await session.db.unsafeQuery(
         '''

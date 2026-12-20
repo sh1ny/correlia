@@ -7,6 +7,7 @@ import 'package:serverpod/serverpod.dart';
 
 import 'package:postgres/postgres.dart' as pg;
 
+import '../access/access_check.dart';
 import '../access/access_pool.dart';
 import '../access/access_pools.dart';
 import '../access/key_watch.dart';
@@ -17,6 +18,25 @@ import '../generated/protocol.dart';
 import 'incident_writer.dart';
 
 const _workLimit = Duration(seconds: 10);
+
+/// A path of an incident action that reads its committed receipt or the
+/// shared storage sample, in the order a call can take them.
+enum OperatorReceiptPath {
+  /// The first receipt lookup.
+  lookup,
+
+  /// The shared storage sample, after a lookup that missed.
+  sample,
+
+  /// The receipt lookup after a full sample.
+  relookup,
+
+  /// The receipt read after the request's insert met another's.
+  insertConflict,
+}
+
+/// A test probe that runs as an incident action reaches a receipt path.
+typedef OperatorReceiptProbe = Future<void> Function(OperatorReceiptPath path);
 
 final class _Budget {
   _Budget(this.hangGuardForTest, this.elapsedForTest, [this.deadline]);
@@ -107,12 +127,20 @@ final class OperatorTransaction {
 final class IncidentOperatorRepository {
   IncidentOperatorRepository(
     this.session, {
+    this.scope = ResourceScope.all,
+    this.receiptProbeForTest,
     this.afterWriteForTest,
     this.elapsedForTest,
     this.limitForTest,
   });
 
   final Session session;
+
+  /// The incidents the caller may see and act on (D9).
+  final ResourceScope scope;
+
+  /// A test probe at each receipt path, before its query.
+  final OperatorReceiptProbe? receiptProbeForTest;
 
   /// A test barrier after all mutation work but before commit admission.
   final Future<void> Function(OperatorTransaction sql)? afterWriteForTest;
@@ -124,13 +152,22 @@ final class IncidentOperatorRepository {
   final Duration? limitForTest;
 
   /// Reserves [requestId] for [actor] and executes [apply] on a receipt miss.
+  ///
+  /// An incident of [inputs] outside the [scope] answers `not_found` before
+  /// any receipt lookup or storage sample; a committed receipt whose result
+  /// names an incident outside it answers `not_found` before it is replayed
+  /// or compared.
   Future<IncidentActionResult> mutate(
     String actor,
     String requestId,
     List<Object?> normalized,
     Future<IncidentActionResult> Function(OperatorTransaction sql, DateTime now)
-    apply,
-  ) async {
+    apply, {
+    required Iterable<int> inputs,
+  }) async {
+    if (!inputCovered(scope, inputs)) {
+      throw IncidentOperatorException(code: 'not_found');
+    }
     final budget = _Budget(
       limitForTest,
       elapsedForTest,
@@ -147,15 +184,25 @@ final class IncidentOperatorRepository {
           // Commit a refreshed sample even on refusal. Never hold its locks
           // while reserving a request or locking incidents.
           final (recorded, full) = await _transaction(budget, (sql) async {
-            final receipt = await _receipt(sql, match);
+            final receipt = await _receipt(
+              sql,
+              match,
+              OperatorReceiptPath.lookup,
+            );
             if (receipt != null) return (receipt, false);
+            await _reach(OperatorReceiptPath.sample);
             final full =
                 (await sql.query(
                   'SELECT correlia_disk_pressure()',
                 )).single[0] ==
                 true;
             // Another replica may have committed the receipt during sampling.
-            return (full ? await _receipt(sql, match) : null, full);
+            return (
+              full
+                  ? await _receipt(sql, match, OperatorReceiptPath.relookup)
+                  : null,
+              full,
+            );
           });
           if (recorded != null) return recorded;
           if (full) throw IncidentOperatorException(code: 'storage_capacity');
@@ -177,7 +224,11 @@ final class IncidentOperatorRepository {
           if (claimed.isEmpty) {
             // READ COMMITTED gives this statement a new view after an in-flight
             // duplicate commits. Never evaluate current incident state on replay.
-            return (await _receipt(sql, match))!;
+            return (await _receipt(
+              sql,
+              match,
+              OperatorReceiptPath.insertConflict,
+            ))!;
           }
           final result = await apply(sql, now);
           await sql.query(
@@ -228,22 +279,56 @@ final class IncidentOperatorRepository {
     }
   }
 
+  Future<void> _reach(OperatorReceiptPath path) async {
+    AccessTestHooks.trace?.call('operator receipt ${path.name}');
+    await receiptProbeForTest?.call(path);
+  }
+
+  /// The committed receipt of [match], judged against [scope] before its
+  /// result is replayed or its request hash compared.
   Future<IncidentActionResult?> _receipt(
     OperatorTransaction sql,
     Map<String, Object?> match,
+    OperatorReceiptPath path,
   ) async {
+    await _reach(path);
     final rows = await sql.query('''
       SELECT request_hash=@hash,result::text FROM incident_operator_requests
       WHERE actor_ref=@actor AND request_id=@request::uuid
     ''', match);
     if (rows.isEmpty) return null;
-    final receipt = rows.single;
-    if (receipt[0] != true) {
-      throw IncidentOperatorException(code: 'idempotency_conflict');
-    }
-    return IncidentActionResult.fromJson(
-      jsonDecode(receipt[1] as String) as Map<String, Object?>,
-    );
+    final [matches, stored] = rows.single;
+    final result = switch (stored) {
+      final String json => IncidentActionResult.fromJson(
+        jsonDecode(json) as Map<String, Object?>,
+      ),
+      _ => null,
+    };
+    // A receipt without a result names nothing the scope can be checked
+    // against: only the scope all may compare it.
+    final named = switch (result) {
+      IncidentActionResult(:final incidentId, :final relatedIncidentId) => [
+        int.parse(incidentId),
+        if (relatedIncidentId != null) int.parse(relatedIncidentId),
+      ],
+      null => null,
+    };
+    final verdict = named == null && !scope.isAll
+        ? ReceiptVerdict.notFound
+        : judgeReceipt(
+            scope,
+            named: named ?? const [],
+            hashMatches: matches == true,
+          );
+    return switch (verdict) {
+      ReceiptVerdict.notFound => throw IncidentOperatorException(
+        code: 'not_found',
+      ),
+      ReceiptVerdict.conflict => throw IncidentOperatorException(
+        code: 'idempotency_conflict',
+      ),
+      ReceiptVerdict.replay => result,
+    };
   }
 
   Future<T> _transaction<T>(
@@ -336,6 +421,10 @@ final class IncidentOperatorRepository {
     int after,
     int limit,
   ) async {
+    // Notes belong to their incident: any scope but all finds none (D9).
+    if (readsAsEmpty(scope)) {
+      throw IncidentOperatorException(code: 'not_found');
+    }
     const notesSql = '''
         SELECT n.note_version,n.actor_ref,n.created_at,n.body
         FROM incidents i LEFT JOIN LATERAL (

@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../access/access_check.dart';
 import '../correlation/correlation_document.dart';
 import '../feed/feed_cursor.dart';
 import '../access/access_pool.dart';
@@ -23,10 +24,16 @@ const _latestVisible = '''SELECT occurred_at FROM activity
 
 /// Reads the bounded incident list and durable changes from one view.
 final class IncidentConsoleReader {
-  /// Uses the admitted read's short, read-only transaction.
-  IncidentConsoleReader(this._sql);
+  /// Uses the admitted read's short, read-only transaction, within the
+  /// caller's [scope].
+  IncidentConsoleReader(this._sql, this.scope);
 
   final IncidentReadSql _sql;
+
+  /// What the caller may see. Any scope but all reads no rows and zero
+  /// totals, with the cursor at the watermark (D9); whether rules exist is
+  /// global and stays.
+  final ResourceScope scope;
 
   Future<BigInt> _watermark() async => BigInt.parse(
     (await _sql.query(
@@ -38,7 +45,26 @@ final class IncidentConsoleReader {
   /// Returns an exact current window and the handover cursor.
   Future<ConsoleIncidentSnapshot> snapshot() async {
     final xmin = await _watermark();
+    if (readsAsEmpty(scope)) return _empty(FeedCursor(xmin, BigInt.zero));
     return (await _view(FeedCursor(xmin, BigInt.zero), const [])).$1;
+  }
+
+  Future<ConsoleIncidentSnapshot> _empty(FeedCursor cursor) async {
+    final active = await _sql.query('''
+      SELECT (c."publicJson"::jsonb->'correlation')::text
+      FROM ingest_active_config a JOIN ingest_config_snapshot c
+        ON c."snapshotId"=a."snapshotId"
+      WHERE a.singleton=1
+    ''');
+    return ConsoleIncidentSnapshot(
+      rows: const [],
+      openTotal: 0,
+      endedTotal: 0,
+      hiddenOpen: 0,
+      hiddenResolved: 0,
+      hasRules: active.any((row) => _definitions(row[0] as String?).isNotEmpty),
+      cursor: cursor.encode(),
+    );
   }
 
   /// Pages readable activity and includes the exact current window.
@@ -47,6 +73,15 @@ final class IncidentConsoleReader {
     if (position.txid > xmin ||
         (position.txid == xmin && position.id != BigInt.zero)) {
       throw InvalidCursorException(message: 'Invalid feed cursor');
+    }
+    if (readsAsEmpty(scope)) {
+      return ConsoleIncidentFeed(
+        window: await _empty(FeedCursor(xmin, BigInt.zero)),
+        entries: const [],
+        updates: const [],
+        more: false,
+        heldBack: false,
+      );
     }
     final rows = await _sql.query(
       '''
@@ -234,6 +269,11 @@ final class IncidentConsoleReader {
       opening[row[0] as String] = definitions;
       if (row[2] == true) active = definitions;
     }
+    final actors = await actorLabels(_sql, [
+      for (final row in rowMaps)
+        for (final column in const ['owner_ref', 'closed_by', 'split_by'])
+          ?row[column] as String?,
+    ]);
     final current = <int, ConsoleIncidentView>{};
     for (final row in rowMaps) {
       final id = row['id'] as int;
@@ -247,7 +287,7 @@ final class IncidentConsoleReader {
           : actual == original
           ? 'unchanged'
           : 'edited';
-      current[id] = _project(row, ruleId, ruleState);
+      current[id] = _project(row, ruleId, ruleState, actors);
     }
     return (
       ConsoleIncidentSnapshot(
@@ -289,48 +329,105 @@ Map<String, String> _definitions(String? source) {
   };
 }
 
-ConsoleIncidentView _project(_Row row, String ruleId, String? ruleState) =>
-    ConsoleIncidentView(
-      id: '${row['id']}',
-      version: '${row['version']}',
-      status: row['status'] as String,
-      ruleId: ruleId,
-      ruleState: ruleState,
-      namespace: row['group_namespace'] as String?,
-      parts: [
-        for (final part
-            in (jsonDecode(row['display_parts'] as String) as List<Object?>)
-                .cast<_Row>())
-          ConsoleIncidentPart(
-            selector: part['selector'] as String,
-            value: part['value'] as String?,
-            shortened: part['truncated'] as bool,
-            hashed: part['digest'] as bool,
-          ),
-      ],
-      currentSeverity: row['current_severity'] as String?,
-      peakSeverity: row['peak_severity'] as String?,
-      owner: row['owner_ref'] as String?,
-      acknowledgedAt: row['acknowledged_at'] as DateTime?,
-      firing: row['active_members'] as int,
-      // An active member of a manually closed incident was firing at close.
-      // Later clears keep the original evidence in left_after_close.
-      firingAtClose: row['firing_at_close'] as int?,
-      members: row['members'] as int,
-      openedAt: _time(row, 'opened')!,
-      resolvedAt: _time(row, 'resolved'),
-      closedAt: row['closed_at'] as DateTime?,
-      closedBy: row['closed_by'] as String?,
-      lastChange: row['last_change'] as DateTime?,
-      reopenedAt: _time(row, 'reopened'),
-      previousResolveAt: _time(row, 'prior_resolved'),
-      wasReopened: row['was_reopened'] as bool,
-      reopenSeconds: row['reopen_seconds'] as int,
-      canReopen: row['can_reopen'] as bool,
-      capSeconds: row['max_open_seconds'] as int?,
-      admissionEnd: row['admission_end'] as String?,
-      splitFrom: _decimal(row['split_from_id']),
-      splitBy: row['split_by'] as String?,
-      mergedInto: _decimal(row['merged_into_id']),
-      mergedMembers: row['merged_member_count'] as int?,
-    );
+/// Labels each actor reference of [references] with its kind (D13): a
+/// person's name, or their address when they have none, marked removed
+/// when removed; a machine's name.
+Future<Map<String, ConsoleActor>> actorLabels(
+  IncidentReadSql sql,
+  Iterable<String> references,
+) async {
+  final people = <int>{
+    for (final reference in references)
+      if (reference.startsWith(_personPrefix))
+        ?int.tryParse(reference.substring(_personPrefix.length)),
+  };
+  final found = people.isEmpty
+      ? const <SqlRow>[]
+      : await sql.query(
+          '''
+          SELECT id,"displayName",email,state='removed' FROM person
+          WHERE id=ANY(@ids::bigint[])
+        ''',
+          {'ids': people.toList()},
+        );
+  final labels = {
+    for (final row in found)
+      if (row case [
+        final int id,
+        final String? name,
+        final String email,
+        final bool removed,
+      ])
+        '$_personPrefix$id': ConsoleActor(
+          kind: 'person',
+          label: name ?? email,
+          removed: removed,
+        ),
+  };
+  return {
+    for (final reference in references)
+      reference:
+          labels[reference] ??
+          (reference.startsWith(_personPrefix)
+              // A person reference names a row that is never deleted;
+              // without one, show the reference as a removed person.
+              ? ConsoleActor(kind: 'person', label: reference, removed: true)
+              : ConsoleActor(
+                  kind: 'machine',
+                  label: reference,
+                  removed: false,
+                )),
+  };
+}
+
+const _personPrefix = 'person:';
+
+ConsoleIncidentView _project(
+  _Row row,
+  String ruleId,
+  String? ruleState,
+  Map<String, ConsoleActor> actors,
+) => ConsoleIncidentView(
+  id: '${row['id']}',
+  version: '${row['version']}',
+  status: row['status'] as String,
+  ruleId: ruleId,
+  ruleState: ruleState,
+  namespace: row['group_namespace'] as String?,
+  parts: [
+    for (final part
+        in (jsonDecode(row['display_parts'] as String) as List<Object?>)
+            .cast<_Row>())
+      ConsoleIncidentPart(
+        selector: part['selector'] as String,
+        value: part['value'] as String?,
+        shortened: part['truncated'] as bool,
+        hashed: part['digest'] as bool,
+      ),
+  ],
+  currentSeverity: row['current_severity'] as String?,
+  peakSeverity: row['peak_severity'] as String?,
+  owner: actors[row['owner_ref']],
+  acknowledgedAt: row['acknowledged_at'] as DateTime?,
+  firing: row['active_members'] as int,
+  // An active member of a manually closed incident was firing at close.
+  // Later clears keep the original evidence in left_after_close.
+  firingAtClose: row['firing_at_close'] as int?,
+  members: row['members'] as int,
+  openedAt: _time(row, 'opened')!,
+  resolvedAt: _time(row, 'resolved'),
+  closedAt: row['closed_at'] as DateTime?,
+  closedBy: actors[row['closed_by']],
+  lastChange: row['last_change'] as DateTime?,
+  reopenedAt: _time(row, 'reopened'),
+  previousResolveAt: _time(row, 'prior_resolved'),
+  wasReopened: row['was_reopened'] as bool,
+  reopenSeconds: row['reopen_seconds'] as int,
+  canReopen: row['can_reopen'] as bool,
+  capSeconds: row['max_open_seconds'] as int?,
+  admissionEnd: row['admission_end'] as String?,
+  splitFrom: _decimal(row['split_from_id']),
+  splitBy: actors[row['split_by']],
+  mergedInto: _decimal(row['merged_into_id']),
+  mergedMembers: row['merged_member_count'] as int?,
+);

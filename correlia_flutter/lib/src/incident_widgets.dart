@@ -454,7 +454,7 @@ final class IncidentRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = ConsoleColors.of(context);
     final lifecycle = incidentStatus(row);
-    final owner = row.owner;
+    final owner = actorName(row.owner);
     final acknowledged = owner ?? 'Not acknowledged';
     final namespace = row.namespace;
     final id = namespace != null && isSourceNamespace(namespace)
@@ -1476,7 +1476,7 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
       Text(
         row.owner == null
             ? (row.status == 'open' ? 'Nobody yet' : 'Nobody')
-            : '${row.owner}${row.acknowledgedAt == null ? '' : ' at ${incidentDetailTime(row.acknowledgedAt!, now)}'}',
+            : '${actorName(row.owner)}${row.acknowledgedAt == null ? '' : ' at ${incidentDetailTime(row.acknowledgedAt!, now)}'}',
       ),
     ),
     _fact('Opened', Text(consoleExactTime(row.openedAt))),

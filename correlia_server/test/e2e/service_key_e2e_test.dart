@@ -118,6 +118,7 @@ void main() {
 
       final second = await p.startAccess(
         wait: false,
+        webServer: false,
         overrides: {
           ...steppedKeyCheck,
           'SERVERPOD_SERVICE_SECRET': _otherSecret,
@@ -260,14 +261,29 @@ void main() {
             'CORRELIA_TEST_WEB_SERVER': 'off',
           },
         );
+        // The key verdict, not the startup line, decides readiness (D24).
         await second.waitForOutput(
           RegExp(
-            r'\[correlia\] Ready to serve$|'
+            r'\[correlia\] Key check matches$|'
             'Not ready: the service secret does not match',
           ),
           timeout: null,
         );
-        final ready = second.output.contains('Ready to serve');
+        final ready = second.output.contains('Key check matches');
+        if (ready) {
+          // The other access checks settle within the verdict bound.
+          final settled = Stopwatch()..start();
+          while (await second.statusOf('/readyz') != 200 &&
+              settled.elapsed < const Duration(seconds: 12)) {
+            await second
+                .waitForOutput(
+                  RegExp(r'\[correlia\] '),
+                  onlyNew: true,
+                  timeout: const Duration(seconds: 1),
+                )
+                .catchError((Object _) {});
+          }
+        }
         expect(await second.statusOf('/readyz'), ready ? 200 : 503);
 
         final invite = await runAccessCommand(

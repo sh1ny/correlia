@@ -10,6 +10,8 @@ import 'package:serverpod/src/server/serverpod.dart'
 import 'package:serverpod/serverpod.dart' as sp show Serverpod;
 
 import 'src/ingest/ingest_test_gates.dart';
+import 'src/access/access_check.dart'
+    show RuleAccessCheck, SwitchedAccessCheck, TestCheckMode;
 import 'src/access/embedded_socket.dart';
 import 'src/access/access_command.dart';
 import 'src/access/access_sweep.dart';
@@ -182,6 +184,12 @@ Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
         (options.role == ProcessRole.worker || (keyWatch?.ready ?? false)),
     log: log,
     environment: environment,
+    check: switch (testHooks ? environment['CORRELIA_TEST_CHECK'] : null) {
+      final String path when path.isNotEmpty => SwitchedAccessCheck(
+        () => _testCheckMode(File(path)),
+      ),
+      _ => const RuleAccessCheck(),
+    },
   );
   // The console origin is checked as written, before Serverpod's loader
   // lowercases it and drops a trailing slash (D14, D27).
@@ -1034,4 +1042,16 @@ void _accessTestHooks(
         in (environment['CORRELIA_TEST_LOOKUP_ADVANCE_MS'] ?? '').split(','))
       if (value.isNotEmpty) Duration(milliseconds: int.parse(value)),
   ];
+}
+
+/// The mode a test check file names: absent means the rules, `refuse`
+/// refuses every call, any other content narrows every allow to none.
+TestCheckMode _testCheckMode(File file) {
+  try {
+    return file.readAsStringSync().trim() == 'refuse'
+        ? TestCheckMode.refuse
+        : TestCheckMode.none;
+  } on FileSystemException {
+    return TestCheckMode.rules;
+  }
 }

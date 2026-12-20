@@ -303,6 +303,7 @@ final class SessionWatch {
     required this.rules,
     required this.time,
     int limit = defaultStreamLimit,
+    this.check = const RuleAccessCheck(),
     this.keyCheck,
     this.keyValidUntil,
     this.onOriginMismatch,
@@ -330,6 +331,9 @@ final class SessionWatch {
 
   /// The process clock and its timers.
   final WatchTime time;
+
+  /// The check each re-read is judged by, the same one calls use (D9).
+  final AccessCheck check;
 
   /// The key read that runs first in each tick, when this watch drives it.
   final Future<void> Function()? keyCheck;
@@ -617,7 +621,7 @@ final class SessionWatch {
       handle: base64UrlNoPad(Uint8List(0)),
       role: role,
     );
-    return switch (const RuleAccessCheck().decide(
+    return switch (check.decide(
       caller,
       AccessAction(stream.method, rule),
       const AccessResource.method(),

@@ -8,6 +8,8 @@ import '../access/access_check.dart';
 import '../access/access_grant.dart';
 import '../access/access_rules.dart';
 import '../generated/protocol.dart';
+import '../incident/incident_operator_repository.dart'
+    show OperatorReceiptProbe;
 import '../incident/incident_writer.dart' show IncidentOperatorProbe;
 import '../ingest/admission.dart' show constantTimeDigestEquals;
 import '../ingest/bootstrap.dart' show readBootstrapFile;
@@ -51,6 +53,9 @@ final class OperatorRuntime extends Subsystem {
 
   /// Supplies the elapsed request time for deterministic expiry tests.
   Duration? Function()? incidentElapsedForTest;
+
+  /// A test probe on each receipt path of an incident action.
+  OperatorReceiptProbe? receiptProbeForTest;
 
   Map<String, String> _queueCredentials = const {};
   Map<String, String> _incidentCredentials = const {};
@@ -212,9 +217,12 @@ final class OperatorRuntime extends Subsystem {
     throw QueueOperatorException(code: 'operator_access_denied');
   }
 
-  /// Returns the incident actor the access step allowed and the role-owned
-  /// runtime: the machine's name, or `person:<id>` for a person (D19).
-  static (String, OperatorRuntime) authorizeIncident(Session session) {
+  /// Returns the incident actor the access step allowed, the role-owned
+  /// runtime and the call's scope: the machine's name, or `person:<id>` for
+  /// a person (D19).
+  static (String, OperatorRuntime, ResourceScope) authorizeIncident(
+    Session session,
+  ) {
     final runtime = _instances[session.serverpod];
     if (runtime != null && runtime.ready()) {
       final actor = switch (AccessGrant.of(session)) {
@@ -226,7 +234,7 @@ final class OperatorRuntime extends Subsystem {
         AccessGrant() => null,
         null => _actor(session, runtime._incidentCredentials),
       };
-      if (actor != null) return (actor, runtime);
+      if (actor != null) return (actor, runtime, scopeOf(session));
     }
     throw IncidentOperatorException(code: 'operator_access_denied');
   }

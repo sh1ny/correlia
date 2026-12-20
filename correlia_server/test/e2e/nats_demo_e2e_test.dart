@@ -9,8 +9,10 @@ import 'package:correlia_client/correlia_client.dart';
 import 'package:test/test.dart';
 
 import '../plugin/support/plugin_process_identity.dart';
+import '../support/access_calls.dart';
 import '../support/nats_process.dart';
 import '../support/output_process.dart';
+import '../support/person_access.dart';
 import '../unit/ingest/alertmanager_decoder_test.dart' as fixture;
 
 void main() {
@@ -21,6 +23,7 @@ void main() {
     StreamIterator<String>? lines;
     Future<void>? stderrDone;
     Client? client;
+    StreamOpen? stream;
     try {
       subscriber = await Process.start(
         '${Directory.current.parent.path}/build/plugins/natsdev',
@@ -41,9 +44,25 @@ void main() {
         throw StateError('NATS subscriber did not become ready');
       }
       final child = await setup.startChild();
-      client = Client('http://127.0.0.1:${child.apiPort}/');
+      final pg = await outputConnection(setup.database);
+      final SeededPerson viewer;
+      try {
+        viewer = await seedPerson(pg, 'viewer');
+      } finally {
+        await pg.close();
+      }
+      client = personClient(child, viewer);
       final snapshot = await client.alertConsole.snapshot();
-      final wake = client.alertConsole.wakeUps('').first;
+      final open = stream = await openAccessStream(
+        child,
+        'alertConsole',
+        'wakeUps',
+        {'expectedSession': viewer.handle},
+        origin: consoleOrigin(child),
+        cookie: sessionCookie(viewer),
+      );
+      expect(open.response, OpenMethodStreamResponseType.success);
+      final wake = open.messages.firstWhere((m) => m is MethodStreamMessage);
       final body = fixture.groupOf([
         fixture.alert(
           labels: {'alertname': 'DemoNatsAlert', 'severity': 'warning'},
@@ -87,6 +106,7 @@ void main() {
         'Demo CLI: mise run nats:dev; mise run nats:stream -- --url ${setup.nats.url}; mise run run; mise run nats:sub -- --url ${setup.nats.url}',
       );
     } finally {
+      await stream?.close();
       client?.close();
       if (identity != null) {
         identity.signalIfExact(ProcessSignal.sigterm);

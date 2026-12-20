@@ -3,10 +3,11 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:correlia_client/correlia_client.dart';
-import 'package:postgres/postgres.dart' show Sql;
+import 'package:postgres/postgres.dart' show Connection, Sql;
 import 'package:test/test.dart';
 
 import '../support/access_calls.dart';
@@ -309,6 +310,47 @@ Future<Map<_Rule, _Answer>> _probe(
     ),
 };
 
+/// A digest of each incident, alert, note, dead-letter, person and session
+/// table, every column included (MA5).
+Future<Map<String, String>> _world(Connection pg) async {
+  final tables = await pg.execute('''
+    SELECT table_name::text FROM information_schema.tables
+    WHERE table_schema='public' AND table_type='BASE TABLE'
+      AND (table_name ~ '^(incident|alert|person)' OR table_name ~ 'note'
+        OR table_name='pipeline_failures')
+    ORDER BY 1
+  ''');
+  return {
+    for (final name in [for (final row in tables) row[0]! as String])
+      name:
+          (await pg.execute(
+                'SELECT md5(coalesce(string_agg(t::text, \',\' ORDER BY t::text), \'\')) '
+                'FROM "$name" t',
+              )).single[0]!
+              as String,
+  };
+}
+
+/// The check file of the running test, absent until a test writes it.
+File _checkFile(OperatorProcess p) {
+  final file = File('${p.environment['TEST_GATE_PATH']}-check');
+  if (file.existsSync()) file.deleteSync();
+  addTearDown(() {
+    if (file.existsSync()) file.deleteSync();
+  });
+  return file;
+}
+
+/// The decoded body of an answered call.
+Object? _answer(AccessReply reply) {
+  expect([reply.status, reply.stage], [200, 'method'], reason: reply.body);
+  return jsonDecode(reply.body);
+}
+
+/// [_answer] of a call that answers an object.
+Map<String, Object?> _body(AccessReply reply) =>
+    _answer(reply)! as Map<String, Object?>;
+
 void main() {
   test(
     'MA1 the access test covers the generated protocol',
@@ -565,6 +607,7 @@ void main() {
       try {
         final unready = await p.startAccess(
           wait: false,
+          webServer: false,
           overrides: {'CORRELIA_TEST_SUBSYSTEM_START_GATE': path},
         );
         await unready.waitForOutput(
@@ -713,6 +756,7 @@ void main() {
       try {
         final unready = await p.startAccess(
           wait: false,
+          webServer: false,
           overrides: {
             ...unlisted,
             'CORRELIA_TEST_SUBSYSTEM_START_GATE': path,
@@ -873,6 +917,282 @@ void main() {
         handle: operator.handle,
       );
       expect([asOperator.status, asOperator.body], [403, '']);
+    }),
+  );
+
+  test(
+    'MA5 a check that refuses everything',
+    () => withOperatorProcess((p) async {
+      final check = _checkFile(p)..writeAsStringSync('refuse');
+      final api = await p.startAccess(
+        overrides: {'CORRELIA_TEST_CHECK': check.path},
+      );
+      final generated = _generatedMethods();
+      final pg = await p.connect();
+      _installation = await installationIdOf(pg);
+      final admin = await seedPerson(pg, 'admin');
+      // A use is due, so a call the check let through would record one.
+      await pg.execute(
+        Sql.named(
+          'UPDATE person_session SET "lastUsedAt"="lastUsedAt"-interval '
+          "'10 minutes' WHERE id=@id",
+        ),
+        parameters: {'id': admin.sessionId},
+      );
+      final incident = await operatorIncident(pg);
+      final origin = consoleOrigin(api);
+      Map<String, Object?> arguments(String method) => switch (method) {
+        'incidentOperator.acknowledge' => actionArgs(incident, 1, 1),
+        'incidentOperator.addNote' => {
+          ...actionArgs(incident, 1, 2),
+          'body': 'n',
+        },
+        'incidentOperator.listNotes' ||
+        'incidentConsole.members' => {'incidentId': '$incident'},
+        _ => _arguments(method),
+      };
+      Future<AccessReply> call(String method, _Caller caller) {
+        final [endpoint, name] = method.split('.');
+        final person = caller == _Caller.admin;
+        return accessRpc(
+          api,
+          endpoint,
+          name,
+          arguments(method),
+          cookie: person ? sessionCookie(admin) : null,
+          origin: person ? origin : null,
+          handle: person ? admin.handle : null,
+          bearer: switch (caller) {
+            _Caller.incident => alphaToken,
+            _Caller.deadLetter => operatorToken,
+            _ => null,
+          },
+        );
+      }
+
+      final before = await _world(pg);
+      expect(
+        before.keys,
+        containsAll(['alerts', 'incidents', 'person', 'person_session']),
+      );
+      final answers = <String>[];
+      var calls = 0;
+      for (final MapEntry(key: method, value: rule) in _fixture.entries) {
+        if (rule == _Rule.public || rule == _Rule.signOut) continue;
+        if (generated[method] ?? false) {
+          final [endpoint, name] = method.split('.');
+          final open = await openAccessStream(
+            api,
+            endpoint,
+            name,
+            {'expectedSession': admin.handle},
+            cookie: sessionCookie(admin),
+            origin: origin,
+          );
+          await open.close();
+          calls++;
+          answers.add('$method admin ${open.response?.name}');
+          continue;
+        }
+        final callers = switch (rule) {
+          _Rule.deadLetter => [_Caller.deadLetter],
+          _Rule.personOrIncident => [_Caller.admin, _Caller.incident],
+          _Rule.local => [_Caller.none],
+          _ => [_Caller.admin],
+        };
+        for (final caller in callers) {
+          final reply = await call(method, caller);
+          calls++;
+          answers.add('$method ${caller.name} ${_classifyOrNull(reply)}');
+        }
+      }
+      expect(calls, greaterThan(30));
+      final refused = answers
+          .where(
+            (a) =>
+                !a.endsWith(' _Answer.forbidden') &&
+                !a.endsWith(' _Answer.operatorDenied') &&
+                !a.endsWith(' _Answer.consoleDenied') &&
+                !a.endsWith(' authorizationDeclined'),
+          )
+          .toList();
+      expect(refused, isEmpty, reason: 'every call is refused');
+      expect(await _world(pg), before);
+
+      // Control: with the rules back, the same acknowledgement and a
+      // session read change what the refusals left alone.
+      check.deleteSync();
+      expect(
+        (await call('incidentOperator.acknowledge', _Caller.admin)).stage,
+        'method',
+      );
+      final after = await _world(pg);
+      expect(after['incidents'], isNot(before['incidents']));
+      expect(after['person_session'], isNot(before['person_session']));
+    }),
+  );
+
+  test(
+    'MA5b a check that allows nothing in scope',
+    () => withOperatorProcess((p) async {
+      final check = _checkFile(p);
+      final api = await p.startAccess(
+        overrides: {'CORRELIA_TEST_CHECK': check.path},
+      );
+      // The worker turns the posted alert into a row the readers show.
+      await p.startAccess(
+        role: 'worker',
+        overrides: {'CORRELIA_TEST_CHECK': check.path},
+      );
+      final pg = await p.connect();
+      _installation = await installationIdOf(pg);
+      final admin = await seedPerson(pg, 'admin');
+      final a = await operatorIncident(pg);
+      final b = await operatorIncident(pg, group: 'b');
+      // Crossed, so the console shows them.
+      await pg.execute(
+        'UPDATE incidents SET crossed_version=1, crossed_seconds=0, '
+        'crossed_nanos=0',
+      );
+      final origin = consoleOrigin(api);
+      Future<AccessReply> call(
+        String method,
+        Map<String, Object?> args, {
+        bool machine = false,
+      }) {
+        final [endpoint, name] = method.split('.');
+        return accessRpc(
+          api,
+          endpoint,
+          name,
+          args,
+          cookie: machine ? null : sessionCookie(admin),
+          origin: machine ? null : origin,
+          handle: machine ? null : admin.handle,
+          bearer: switch (method) {
+            'deadLetter.list' => operatorToken,
+            _ when machine => alphaToken,
+            _ => null,
+          },
+        );
+      }
+
+      // Under the rules the readers see the data.
+      await postAlert(api, 'ma5b');
+      final deadline = DateTime.now().add(const Duration(seconds: 30));
+      while ((_body(await call('alertConsole.snapshot', const {}))['alerts']!
+              as List)
+          .isEmpty) {
+        if (DateTime.now().isAfter(deadline)) fail('no alert became visible');
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      final shown = _body(await call('incidentConsole.snapshot', const {}));
+      expect(shown['rows'], isNotEmpty);
+      const unscoped = {
+        'people.list': {'limit': 10},
+        'sessions.listMine': <String, Object?>{},
+        'deadLetter.list': {
+          'filter': {'kind': 'raw'},
+          'limit': 10,
+        },
+      };
+      final plain = {
+        for (final MapEntry(:key, :value) in unscoped.entries)
+          key: _answer(await call(key, value)),
+      };
+
+      check.writeAsStringSync('none');
+      final before = await _world(pg);
+      final alerts = _body(await call('alertConsole.snapshot', const {}));
+      expect([alerts['alerts'], alerts['omittedCount']], [isEmpty, 0]);
+      final alertPage = _body(
+        await call('alertConsole.feed', {
+          'cursor': alerts['cursor'],
+          'limit': 100,
+        }),
+      );
+      expect(
+        [
+          alertPage['entries'],
+          alertPage['alerts'],
+          alertPage['more'],
+          alertPage['heldBack'],
+        ],
+        [isEmpty, isEmpty, false, false],
+      );
+      Matcher emptyWindow() => allOf(
+        containsPair('rows', isEmpty),
+        containsPair('openTotal', 0),
+        containsPair('endedTotal', 0),
+        containsPair('hiddenOpen', 0),
+        containsPair('hiddenResolved', 0),
+        containsPair('hasRules', shown['hasRules']),
+      );
+      final incidents = _body(await call('incidentConsole.snapshot', const {}));
+      expect(incidents, emptyWindow());
+      final incidentPage = _body(
+        await call('incidentConsole.feed', {
+          'cursor': incidents['cursor'],
+          'limit': 100,
+        }),
+      );
+      expect(incidentPage['window'], emptyWindow());
+      expect(
+        [
+          incidentPage['entries'],
+          incidentPage['updates'],
+          incidentPage['more'],
+          incidentPage['heldBack'],
+        ],
+        [isEmpty, isEmpty, false, false],
+      );
+
+      final named = <String, Map<String, Object?>>{
+        'incidentConsole.members': {'incidentId': '$a'},
+        'incidentConsole.refresh': {
+          'incidentId': '$a',
+          'alertIds': <String>[],
+          'includeRelated': true,
+        },
+        'incidentOperator.listNotes': {'incidentId': '$a'},
+        'incidentOperator.acknowledge': actionArgs(a, 1, 11),
+        'incidentOperator.unacknowledge': actionArgs(a, 1, 12),
+        'incidentOperator.close': actionArgs(a, 1, 13),
+        'incidentOperator.merge': {
+          ...actionArgs(a, 1, 14),
+          'targetIncidentId': '$b',
+          'targetExpectedVersion': '1',
+        },
+        'incidentOperator.split': {...actionArgs(a, 1, 15), 'alertId': '1'},
+        'incidentOperator.link': {
+          ...actionArgs(a, 1, 16),
+          'relatedIncidentId': '$b',
+          'relatedExpectedVersion': '1',
+        },
+        'incidentOperator.addNote': {...actionArgs(a, 1, 17), 'body': 'n'},
+      };
+      final answers = <String>[];
+      for (final MapEntry(key: method, value: args) in named.entries) {
+        answers.add(
+          '$method admin ${accessErrorCode(await call(method, args))}',
+        );
+        if (method.startsWith('incidentOperator.')) {
+          answers.add(
+            '$method machine '
+            '${accessErrorCode(await call(method, args, machine: true))}',
+          );
+        }
+      }
+      expect(answers, hasLength(18));
+      expect(
+        answers.where((a) => !a.endsWith(' not_found')),
+        isEmpty,
+        reason: answers.join('\n'),
+      );
+      expect(await _world(pg), before);
+      for (final MapEntry(:key, :value) in unscoped.entries) {
+        expect(_answer(await call(key, value)), plain[key], reason: key);
+      }
     }),
   );
 }

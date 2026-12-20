@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:correlia_server/src/access/access_check.dart';
 import 'package:correlia_server/src/access/access.dart';
 import 'package:correlia_server/src/access/key_watch.dart' show Transact;
 import 'package:correlia_server/src/access/people_list.dart';
@@ -185,8 +186,14 @@ void main() {
           elapsedForTest: () => Duration.zero,
         );
         Future<T> read<T>(Future<T> Function(IncidentConsoleReader) run) =>
-            incidents.run(session, (sql) => run(IncidentConsoleReader(sql)));
-        final alertCursor = (await FeedReader(session).snapshot()).cursor;
+            incidents.run(
+              session,
+              (sql) => run(IncidentConsoleReader(sql, ResourceScope.all)),
+            );
+        final alertCursor = (await FeedReader(
+          session,
+          ResourceScope.all,
+        ).snapshot()).cursor;
         final incidentCursor = (await read((r) => r.snapshot())).cursor;
         final lastActivity = (await rows(
           'SELECT coalesce(max(id), 0) FROM activity',
@@ -219,7 +226,10 @@ void main() {
           (await rows('SELECT coalesce(max(id), 0) FROM activity')).single[0],
           lastActivity,
         );
-        final alerts = await FeedReader(session).feed(alertCursor, 100);
+        final alerts = await FeedReader(
+          session,
+          ResourceScope.all,
+        ).feed(alertCursor, 100);
         expect(alerts.entries, isEmpty);
         final changes = await read(
           (r) => r.feed(FeedCursor.parse(incidentCursor), 100),

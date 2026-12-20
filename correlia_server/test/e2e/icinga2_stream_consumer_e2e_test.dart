@@ -9,6 +9,7 @@ import 'package:correlia_server/src/ingest/icinga2/stream/batcher.dart'
     show streamLineLimit;
 import 'package:test/test.dart';
 
+import '../support/access_calls.dart';
 import '../support/child_server.dart';
 import '../support/icinga2_consumer_loopback.dart';
 import '../support/icinga2_stream_child.dart';
@@ -16,6 +17,7 @@ import '../support/icinga2_pipeline.dart';
 import '../support/icinga2_delivery.dart';
 import '../support/icinga2_stream_fixture.dart';
 import '../support/icinga2_stream_pipeline.dart';
+import '../support/person_access.dart';
 
 const _source = icinga2DbSourceId;
 const _timeout = Timeout(Duration(minutes: 4));
@@ -91,10 +93,11 @@ void main() {
     }, timeout: _timeout);
   }
 
-  test('status_read_locally', () async {
+  test('Status read locally', () async {
     final child = await scenario.start(revision: 1, mode: 'development');
     await scenario.waitState('connected');
-    final (status, body) = await _status(child);
+    final viewer = await seedPerson(scenario.db, 'viewer');
+    final (status, body) = await _status(child, viewer);
     expect(status, HttpStatus.ok, reason: body);
     final data = jsonDecode(body) as Map<String, Object?>;
     expect(data, containsPair('sourceId', _source));
@@ -104,15 +107,20 @@ void main() {
     expect(body, isNot(contains('fixture password')));
     expect(body, isNot(contains('BEGIN CERTIFICATE')));
     expect(body, isNot(contains('commitment')));
+    // Outside production too, a call without a session is signed out.
+    final (anonymous, empty) = await _status(child);
+    expect(anonymous, HttpStatus.unauthorized, reason: child.output);
+    expect(empty, isEmpty);
     expect(await child.stop(deadline: null), 0, reason: child.output);
   }, timeout: _timeout);
 
-  test('status_method_in_production', () async {
+  test('Status method in production', () async {
     final child = await scenario.start(revision: 1, mode: 'production');
     await scenario.waitState('connected');
+    // Without a session the status read is signed out, with no body.
     final (code, body) = await _status(child);
-    expect(code, isNot(HttpStatus.ok));
-    expect(body, contains('Console access denied'));
+    expect(code, HttpStatus.unauthorized, reason: child.output);
+    expect(body, isEmpty);
     await child.waitForOutput(_connectedLine, timeout: null);
     expect(await child.stop(deadline: null), 0, reason: child.output);
   }, timeout: _timeout);
@@ -140,7 +148,8 @@ void main() {
     final before = await scenario.db.execute(
       'SELECT row_to_json(s)::text FROM icinga2_stream_status s',
     );
-    final (status, body) = await _status(api);
+    final viewer = await seedPerson(scenario.db, 'viewer');
+    final (status, body) = await _status(api, viewer);
     expect(status, 200, reason: body);
     expect((jsonDecode(body) as Map<String, Object?>)['state'], 'stale');
     final docs = File('../docs/ingest-pipeline.md').readAsStringSync();
@@ -414,19 +423,17 @@ void main() {
   );
 }
 
-Future<(int, String)> _status(ChildServer child) async {
-  final client = HttpClient();
-  try {
-    final request = await client.post(
-      '127.0.0.1',
-      child.apiPort,
-      '/icinga2Stream/status',
-    );
-    request.headers.contentType = ContentType.json;
-    request.write(jsonEncode({'sourceId': _source}));
-    final response = await request.close();
-    return (response.statusCode, await response.transform(utf8.decoder).join());
-  } finally {
-    client.close(force: true);
-  }
+/// Reads the stream status from the console's origin, signed in as
+/// [person] when one is given.
+Future<(int, String)> _status(ChildServer child, [SeededPerson? person]) async {
+  final reply = await accessRpc(
+    child,
+    'icinga2Stream',
+    'status',
+    {'sourceId': _source},
+    origin: consoleOrigin(child),
+    cookie: person == null ? null : sessionCookie(person),
+    handle: person?.handle,
+  );
+  return (reply.status, reply.body);
 }

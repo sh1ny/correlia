@@ -63,10 +63,12 @@ void main() {
       SessionWatch watch({
         Future<void> Function()? keyCheck,
         Duration? Function()? keyValidUntil,
+        AccessCheck check = const RuleAccessCheck(),
       }) => SessionWatch(
         store: store,
         rules: tableRule,
         time: time,
+        check: check,
         keyCheck: keyCheck,
         keyValidUntil: keyValidUntil,
       );
@@ -109,6 +111,24 @@ void main() {
         expect(open.events, [1, 2]);
         expect(open.refused(AccessRefusedReason.signedOut), isTrue);
         expect(open.endedAt! - signedOutAt, lessThanOrEqualTo(secs(30)));
+        expect(w.openStreams, 0);
+      });
+
+      test('a re-read is judged by the same check as calls', () async {
+        final s = await bench.signIn(ana, _ana);
+        var mode = TestCheckMode.rules;
+        final w = watch(check: SwitchedAccessCheck(() => mode));
+        final open = openStream(w, ana, s.sessionId);
+        await tickAt(w, 10);
+        open.source.add(1);
+        await pumpEventQueue();
+        expect(open.events, [1]);
+        mode = TestCheckMode.refuse;
+        await tickAt(w, 20);
+        open.source.add(2);
+        await pumpEventQueue();
+        expect(open.events, [1]);
+        expect(open.refused(AccessRefusedReason.forbidden), isTrue);
         expect(w.openStreams, 0);
       });
 

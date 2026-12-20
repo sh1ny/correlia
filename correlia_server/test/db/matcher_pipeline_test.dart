@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:isolate';
 import 'dart:typed_data';
 
+import 'package:correlia_server/src/access/access_check.dart';
 import 'package:correlia_server/event.dart';
 import 'package:correlia_server/src/feed/feed_reader.dart';
 import 'package:correlia_server/src/ingest/bootstrap.dart';
@@ -290,7 +291,7 @@ FROM raw_inbox WHERE outcome_json::jsonb->>'duplicate_quarantine' = '1'
                 0,
               );
             }
-            final reader = FeedReader(session);
+            final reader = FeedReader(session, ResourceScope.all);
             final cursor = (await reader.snapshot()).cursor;
             final count = cutoff ? 1 : 2;
             final workers = <MatcherRegexWorker>[];

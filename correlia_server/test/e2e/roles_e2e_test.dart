@@ -1,7 +1,6 @@
 @Tags(['e2e'])
 library;
 
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
@@ -208,18 +207,18 @@ void main() {
   test('api_role_does_not_start_a_configured_stream', () async {
     final scenario = await Icinga2StreamChild.create();
     final child = await scenario.start(role: 'api', revision: 1);
-    final http = HttpClient();
-    addTearDown(() => http.close(force: true));
-    final request = await http.post(
-      '127.0.0.1',
-      child.apiPort,
-      '/icinga2Stream/status',
+    final viewer = await seedPerson(scenario.db, 'viewer');
+    final status = await accessRpc(
+      child,
+      'icinga2Stream',
+      'status',
+      {'sourceId': icinga2DbSourceId},
+      origin: consoleOrigin(child),
+      cookie: sessionCookie(viewer),
+      handle: viewer.handle,
     );
-    request.headers.contentType = ContentType.json;
-    request.write(jsonEncode({'sourceId': icinga2DbSourceId}));
-    final response = await request.close();
-    expect(response.statusCode, HttpStatus.ok);
-    expect(await utf8.decoder.bind(response).join(), 'null');
+    expect(status.status, HttpStatus.ok, reason: child.output);
+    expect(status.body, 'null');
     expect(await scenario.count('icinga2_stream_lease'), 0);
     expect(scenario.upstream.eventRequests, isEmpty);
     expect(child.output, isNot(contains('icinga2-stream source=')));

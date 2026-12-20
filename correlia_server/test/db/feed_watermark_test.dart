@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 
+import 'package:correlia_server/src/access/access_check.dart';
 import 'package:correlia_server/src/feed/feed_reader.dart';
 import 'package:correlia_server/src/feed/feed_watermark_subsystem.dart';
 import 'package:correlia_server/src/generated/protocol.dart';
@@ -20,7 +21,7 @@ void main() {
         final writer = builder.build();
         await initializeIngestSchema(writer);
         await writer.db.unsafeExecute('DELETE FROM activity');
-        final reader = FeedReader(builder.build());
+        final reader = FeedReader(builder.build(), ResourceScope.all);
         final cursor = (await reader.snapshot()).cursor;
         final started = Completer<void>();
         final release = Completer<void>();
@@ -70,7 +71,7 @@ VALUES (now(), 'alert', 1, 1, 'created', 'pipeline')
         final writer = builder.build();
         await initializeIngestSchema(writer);
         await writer.db.unsafeExecute('DELETE FROM activity');
-        final reader = FeedReader(builder.build());
+        final reader = FeedReader(builder.build(), ResourceScope.all);
         final cursor = (await reader.snapshot()).cursor;
         final wake = Completer<void>();
         final poller = FeedWatermarkSubsystem(

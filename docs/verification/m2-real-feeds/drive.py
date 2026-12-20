@@ -1,4 +1,10 @@
-"""Send passive check results or change the lab metric. Never prints credentials."""
+"""Send passive check results or change the lab metric. Never prints credentials.
+
+`status` and `snapshot` need a signed-in person. Run `sign-in <address>` once
+first: the address must be invited (`access invite <address> viewer`), and the
+server must have a `signInMail` block. The command asks for the emailed code
+and keeps the session cookie in `$LAB/session`, readable by its owner only.
+"""
 
 import argparse
 import base64
@@ -19,14 +25,16 @@ WEB = 'http://127.0.0.1:18082'
 SOURCE = '11111111-1111-4111-8111-11111111111'
 
 
-def post(url, data, authorization=None, context=None):
+def post(url, data, authorization=None, context=None, cookie=None, cookies=None):
     headers = {'Content-Type': 'application/json', 'Accept': 'application/json'}
     if authorization:
         headers['Authorization'] = authorization
-    return request_json(url, headers, json.dumps(data).encode(), context)
+    if cookie:
+        headers['Cookie'] = cookie
+    return request_json(url, headers, json.dumps(data).encode(), context, cookies)
 
 
-def request_json(url, headers, data=None, context=None):
+def request_json(url, headers, data=None, context=None, cookies=None):
     request = urllib.request.Request(url, data, headers)
     try:
         response = urllib.request.urlopen(request, context=context, timeout=10)
@@ -34,7 +42,37 @@ def request_json(url, headers, data=None, context=None):
         response = error
     with response:
         body = response.read().decode()
+        if cookies is not None:
+            cookies.extend(response.headers.get_all('Set-Cookie') or [])
         return response.status, response.headers.get('Retry-After'), body
+
+
+def sign_in(lab, address):
+    status, _, text = post(f'{API}/signIn/requestCode', {'address': address})
+    if status != 200:
+        raise SystemExit(f'code request: HTTP {status} {text}')
+    code = input('Code from the email: ').strip()
+    cookies = []
+    status, _, text = post(f'{API}/signIn/enterCode', {'address': address, 'code': code},
+                           cookies=cookies)
+    if status != 200 or not cookies:
+        raise SystemExit(f'code entry: HTTP {status} {text}')
+    session = lab / 'session'
+    session.unlink(missing_ok=True)
+    fd = os.open(session, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, 'w') as file:
+        file.write(cookies[0].split(';', 1)[0])
+    print('signed in')
+
+
+def signed_in(lab, path, data):
+    session = lab / 'session'
+    if not session.exists():
+        raise SystemExit('not signed in: run sign-in <address> first')
+    status, _, text = post(f'{API}/{path}', data, cookie=session.read_text())
+    if status != 200:
+        raise SystemExit(f'{path}: HTTP {status} {text}')
+    return text
 
 
 def icinga_credentials(lab):
@@ -85,6 +123,8 @@ def main():
     inspect.add_argument('target', choices=['host', 'disk', 'flap', 'gap'])
     metric = sub.add_parser('metric')
     metric.add_argument('value', type=int)
+    sign = sub.add_parser('sign-in')
+    sign.add_argument('address')
     for name in ('ack', 'clear-ack', 'downtime', 'end-downtime', 'flap', 'rate', 'queue', 'probe',
                  'dead', 'dead-list', 'status', 'snapshot'):
         sub.add_parser(name)
@@ -147,10 +187,12 @@ def main():
             if status != 200:
                 raise SystemExit(f'dead-letter list: HTTP {status} {text}')
             print(text)
+        case 'sign-in':
+            sign_in(lab, args.address)
         case 'status':
-            print(post(f'{API}/icinga2Stream/status', {'sourceId': SOURCE + '2'})[2])
+            print(signed_in(lab, 'icinga2Stream/status', {'sourceId': SOURCE + '2'}))
         case 'snapshot':
-            print(post(f'{API}/alertConsole/snapshot', {})[2])
+            print(signed_in(lab, 'alertConsole/snapshot', {}))
 
 
 if __name__ == '__main__':

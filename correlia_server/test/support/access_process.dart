@@ -21,10 +21,12 @@ extension AccessProcess on OperatorProcess {
   Future<ChildServer> startAccess({
     String role = 'api',
     bool wait = true,
+    bool webServer = true,
     Map<String, String> overrides = const {},
   }) => start(
     role: role,
     wait: wait,
+    webServer: webServer,
     overrides: {...accessEnvironment, ...overrides},
   );
 }
@@ -123,7 +125,7 @@ Future<ProcessResult> runAccessCommand(
 );
 
 /// The console origin [child] was started with.
-String originOf(ChildServer child) => 'http://localhost:${child.webPort}';
+String originOf(ChildServer child) => child.allowedOrigin;
 
 /// Steps [child]'s key-check clock one interval and starts one read; the
 /// child runs with `CORRELIA_TEST_KEY_CHECK_STEPS=1`.

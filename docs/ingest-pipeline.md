@@ -107,8 +107,9 @@ current before migrating a notification-only source.
 First sync reads projected host and service results. A 403 indicates a refused
 request; a 404 is ambiguous and fails sync even for an empty collection. Populate
 the instance and verify both object query grants rather than treating 404 as an
-empty successful sync. Local development/test status uses the same policy as
-the console; production operators can read database status and state-change logs.
+empty successful sync. The status method needs a signed-in viewer (or a higher
+role) in every run mode; without a session, read the database status and the
+state-change logs.
 
 The verified Event Streams releases are 2.13.14, 2.14.10, 2.15.7 and 2.16.6
 on Linux x64. Older releases and unlisted releases are not covered by the
@@ -182,9 +183,10 @@ can create a new alert.
 
 ### Read Icinga 2 Event Streams status
 
-From a local development or test `api` or `all` process, call
-`icinga2Stream.status(sourceId)`. The endpoint is read-only and uses the same
-console access policy as the alert console. For production, use the
+Sign in as a person with at least the viewer role, then call
+`icinga2Stream.status(sourceId)` on an `api` or `all` process in any run mode.
+The method is read-only. A call without a session gets HTTP 401 with an empty
+body in every run mode, and a worker answers 404. Without a session, use the
 `icinga2-stream` state-change logs or run this read-only query in PostgreSQL:
 
 ```sql
@@ -406,6 +408,23 @@ Stop every Correlia process and take a PostgreSQL backup before applying step
 reject old binaries after the upgrade. Do not mix versions or downgrade.
 Older incidents keep only the history they already recorded; the upgrade does
 not backfill missing times or departure facts.
+
+### Upgrade for people's sign-in
+
+An `api` or `all` process of an earlier build has no access layer. It serves
+anonymous console reads for as long as it runs, whatever the migrated database
+says. Running old and new serving processes together is not supported, and
+there is no rolling upgrade. Before you migrate, stop every `api` and `all`
+process of the old build and confirm it in two ways: the process list shows no
+process of the old build, and `ss -ltnp` shows nothing listening on the old
+build's API, web or Insights ports. Do not take a finished migration or a ready
+new process as proof. Only then migrate and start the new build. The new build
+refuses to start without a `serviceSecret` in the passwords file and exactly one
+console origin in `allowedOrigins`; without a `signInMail` block it starts, but
+nobody can get a sign-in code. `mise run setup` never rewrites an existing
+passwords file: when the file lacks `serviceSecret`, setup names the section and
+the key, and you add the key yourself. A rollback works the same way in reverse: stop every new
+process, confirm it with the same two checks, and only then start an old one.
 
 ## Repair migrations
 
@@ -856,8 +875,9 @@ step 23. Restore prior rules with the current release instead.
 ### Simulate rules against an event
 
 The rule simulator shows what the matcher rules would do to one event, rule by rule and condition by condition,
-and changes nothing. It is the `ruleSimulator.simulate` endpoint and follows the console access policy: outside
-the local console it throws the access error. Its calls write no session log.
+and changes nothing. It is the `ruleSimulator.simulate` endpoint, a local tool that needs no session: only a
+development or test `api` or `all` process serves it, and every other process or run mode throws the access error.
+A request with a Host or Origin the console would refuse gets HTTP 403 first. Its calls write no session log.
 
 The request names the event in exactly one way:
 
@@ -1600,8 +1620,10 @@ The `incidentOperator` RPC is off by default. To enable it on a ready `api` or `
 process, set `CORRELIA_INCIDENT_OPERATOR_CREDENTIALS_FILE` to an owner-only file
 (`chmod 600`). Use the credential format below with different tokens. A credential for
 one RPC has no access to the other. A digest in both files stops startup. The machine
-name in this file, not a value supplied by the caller, is the actor in history. M4 will
-replace these machine credentials with authenticated users and scoped automation.
+name in this file, not a value supplied by the caller, is the actor in history. A person
+signed in with the operator or admin role can make the same calls without a credential
+file; the person is then the actor. A request with an `Authorization` header is judged
+only as a machine, and a request with neither a credential nor a session gets HTTP 401.
 
 Use `Client.incidentOperator`. Supply each incident ID and expected version as a positive
 decimal string, and each mutation's `requestId` as a lowercase, non-nil UUID. Store the

@@ -1,5 +1,6 @@
 import 'package:serverpod/serverpod.dart';
 
+import '../access/access_grant.dart';
 import '../console/incident_console_reader.dart';
 import '../console/incident_member_reader.dart';
 import '../console/incident_read_budget.dart';
@@ -12,7 +13,10 @@ class IncidentConsoleEndpoint extends Endpoint {
 
   /// Returns the current incident list, exact counts and durable cursor.
   Future<ConsoleIncidentSnapshot> snapshot(Session session) async {
-    return _budget.run(session, (sql) => IncidentConsoleReader(sql).snapshot());
+    return _budget.run(
+      session,
+      (sql) => IncidentConsoleReader(sql, scopeOf(session)).snapshot(),
+    );
   }
 
   /// Returns the next activity page with the current incident list and counts.
@@ -30,7 +34,10 @@ class IncidentConsoleEndpoint extends Endpoint {
     }
     return _budget.run(
       session,
-      (sql) => IncidentConsoleReader(sql).feed(position, limit.clamp(1, 1000)),
+      (sql) => IncidentConsoleReader(
+        sql,
+        scopeOf(session),
+      ).feed(position, limit.clamp(1, 1000)),
     );
   }
 
@@ -54,7 +61,7 @@ class IncidentConsoleEndpoint extends Endpoint {
     );
     return _budget.run(
       session,
-      (sql) => IncidentMemberReader(sql).page(request),
+      (sql) => IncidentMemberReader(sql, scopeOf(session)).page(request),
     );
   }
 
@@ -71,6 +78,7 @@ class IncidentConsoleEndpoint extends Endpoint {
       session,
       (sql) => IncidentMemberReader(
         sql,
+        scopeOf(session),
       ).refresh(id, ids, includeRelated: includeRelated),
     );
   }

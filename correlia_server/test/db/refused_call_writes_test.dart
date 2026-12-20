@@ -133,27 +133,33 @@ void main() {
             afterWriteForTest: afterWrite,
             elapsedForTest: elapsed,
             limitForTest: limit,
-          ).mutate(actor, requestId, ['acknowledge', incident, at], (
-            sql,
-            now,
-          ) async {
-            final writer = IncidentWriter(
-              bench.session,
-              beforeQuery: sql.beforeQuery,
-            );
-            await writer.lockOperatorIncident(sql.tx, incident);
-            await writer.acknowledge(
-              sql.tx,
-              incident,
-              expectedVersion: at,
-              actor: OperatorActor(actor),
-              now: now,
-            );
-            return IncidentActionResult(
-              incidentId: '$incident',
-              version: '${at + 1}',
-            );
-          });
+          ).mutate(
+            inputs: [incident],
+            actor,
+            requestId,
+            ['acknowledge', incident, at],
+            (
+              sql,
+              now,
+            ) async {
+              final writer = IncidentWriter(
+                bench.session,
+                beforeQuery: sql.beforeQuery,
+              );
+              await writer.lockOperatorIncident(sql.tx, incident);
+              await writer.acknowledge(
+                sql.tx,
+                incident,
+                expectedVersion: at,
+                actor: OperatorActor(actor),
+                now: now,
+              );
+              return IncidentActionResult(
+                incidentId: '$incident',
+                version: '${at + 1}',
+              );
+            },
+          );
         } on IncidentOperatorException catch (error) {
           return error.code;
         }
@@ -487,27 +493,33 @@ void main() {
             bench.session,
             afterWriteForTest: afterWrite,
             limitForTest: const Duration(seconds: 2),
-          ).mutate(actor, requestId, ['acknowledge', incident, version], (
-            sql,
-            now,
-          ) async {
-            final writer = IncidentWriter(
-              bench.session,
-              beforeQuery: sql.beforeQuery,
-            );
-            await writer.lockOperatorIncident(sql.tx, incident);
-            await writer.acknowledge(
-              sql.tx,
-              incident,
-              expectedVersion: version,
-              actor: OperatorActor(actor),
-              now: now,
-            );
-            return IncidentActionResult(
-              incidentId: '$incident',
-              version: '${version + 1}',
-            );
-          });
+          ).mutate(
+            inputs: [incident],
+            actor,
+            requestId,
+            ['acknowledge', incident, version],
+            (
+              sql,
+              now,
+            ) async {
+              final writer = IncidentWriter(
+                bench.session,
+                beforeQuery: sql.beforeQuery,
+              );
+              await writer.lockOperatorIncident(sql.tx, incident);
+              await writer.acknowledge(
+                sql.tx,
+                incident,
+                expectedVersion: version,
+                actor: OperatorActor(actor),
+                now: now,
+              );
+              return IncidentActionResult(
+                incidentId: '$incident',
+                version: '${version + 1}',
+              );
+            },
+          );
         } on IncidentOperatorException catch (error) {
           return error.code;
         }

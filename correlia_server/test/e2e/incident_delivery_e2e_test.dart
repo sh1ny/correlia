@@ -269,7 +269,7 @@ void main() {
             'test',
             '--apply-migrations',
             '--process-role',
-            first ? 'all' : 'api',
+            'all',
           ],
           environment: {
             ...env,
@@ -332,7 +332,7 @@ void main() {
         await r.response.close();
       });
       final first = await launch(1, null);
-      final client = operatorClient(first);
+      var client = operatorClient(first);
       final pg = await outputConnection(db);
       final changes = StreamIterator(
         pg.channels.all.where((e) => e.channel == 'incident_delivery'),
@@ -368,7 +368,12 @@ void main() {
         String signature(String key, List<int> body) =>
             'sha256=${Hmac(sha256, base64Url.decode(base64Url.normalize(key))).convert(body)}';
         expect(original.signature, signature(outputKey, original.bytes));
+        // One process serves an installation's web port, so the revision 2
+        // process replaces the first one and replays with the saved snapshot.
+        client.close();
+        await first.stop();
         final next = await launch(2, saved[3] as String);
+        client = operatorClient(next);
         await post(next, 'b');
         await terminal();
         expect(calls.last.path, '/new');

@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 
+import 'package:correlia_server/src/access/access_check.dart';
 import 'package:correlia_server/event.dart';
 import 'package:correlia_server/src/db/sql_tx.dart';
 import 'package:correlia_server/src/console/incident_member_reader.dart';
@@ -52,7 +53,7 @@ void main() {
         List<String>? exclude,
       }) => budget.run(
         session,
-        (sql) => IncidentMemberReader(sql).page(
+        (sql) => IncidentMemberReader(sql, ResourceScope.all).page(
           IncidentMemberRequest.parse(
             '$id',
             cursor: cursor,

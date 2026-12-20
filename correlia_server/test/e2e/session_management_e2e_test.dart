@@ -12,6 +12,7 @@ import '../support/access_process.dart';
 import '../support/child_server.dart';
 import '../support/incident_operator_process.dart';
 import '../support/person_access.dart';
+import '../support/sign_in_bench.dart' show expectedDigest;
 
 /// Every access event, to show a call recorded none.
 Future<List<String>> _events(Connection pg) async => [
@@ -44,7 +45,111 @@ Future<DateTime> _age(Connection pg, int sessionId) async {
   return lastUse(pg, sessionId);
 }
 
+/// Gives [personId] the live sign-in [code] under a new challenge, as a
+/// code request would have stored it.
+Future<void> _seedCode(Connection pg, int personId, String code) async {
+  final challenge =
+      (await pg.execute(
+            Sql.named(
+              'UPDATE person SET "codeChallenge" = "codeChallenge" + 1 '
+              'WHERE id = @id RETURNING "codeChallenge"',
+            ),
+            parameters: {'id': personId},
+          )).single[0]!
+          as int;
+  await pg.execute(
+    Sql.named('''
+      INSERT INTO sign_in_code ("personId", challenge, "codeHmac", "expiresAt",
+        "wrongTries")
+      VALUES (@id, @c, decode(@digest, 'hex'),
+        (correlia_now() AT TIME ZONE 'UTC') + interval '10 minutes', 0)
+      '''),
+    parameters: {
+      'id': personId,
+      'c': challenge,
+      'digest': expectedDigest(personId, challenge, code),
+    },
+  );
+}
+
+/// Every row of [table] as JSON, to search stored values.
+Future<String> _rows(Connection pg, String table) async => [
+  for (final row in await pg.execute(
+    'SELECT to_jsonb(t)::text FROM $table t ORDER BY 1',
+  ))
+    row[0]! as String,
+].join('\n');
+
 void main() {
+  test(
+    'SI20b the browser label is derived',
+    () => withOperatorProcess((p) async {
+      final api = await p.startAccess();
+      final pg = await p.connect();
+      await fixOperatorClock(pg);
+      final person = await seedPerson(pg, 'viewer');
+      const sentinel = 'zq-sentinel-7781';
+      final answers = <String>[];
+      final labels = <String>[];
+      for (final agent in [
+        'Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 '
+            'Firefox/140.0 $sentinel',
+        'curl/8.5.0 $sentinel',
+      ]) {
+        await _seedCode(pg, person.personId, '424242');
+        final entry = await accessRpc(
+          api,
+          'signIn',
+          'enterCode',
+          {'address': person.email, 'code': '424242'},
+          origin: consoleOrigin(api),
+          headers: {'User-Agent': agent},
+        );
+        expect(entry.status, 200, reason: entry.body);
+        answers.add('${entry.body}\n${entry.setCookie}');
+        final cookie = entry.setCookie!.split(';').first;
+        final list = await accessRpc(
+          api,
+          'sessions',
+          'listMine',
+          const {},
+          cookie: cookie,
+          origin: consoleOrigin(api),
+          headers: {'User-Agent': agent},
+        );
+        expect(list.status, 200, reason: list.body);
+        answers.add(list.body);
+        labels.add(
+          [
+            for (final row in jsonDecode(list.body) as List<Object?>)
+              if (row case {'current': true, 'browser': final String label})
+                label,
+          ].single,
+        );
+      }
+      expect(labels, ['Firefox on Linux', 'Other on Other']);
+      // A refused entry's error carries no header either.
+      final refused = await accessRpc(
+        api,
+        'signIn',
+        'enterCode',
+        {'address': person.email, 'code': '000000'},
+        origin: consoleOrigin(api),
+        headers: {'User-Agent': 'curl/8.5.0 $sentinel'},
+      );
+      expect(refused.status, isNot(200));
+      answers.add(refused.body);
+      for (final text in [
+        ...answers,
+        api.fullLog,
+        await _rows(pg, 'person_session'),
+        await _rows(pg, 'access_event'),
+      ]) {
+        expect(text, isNot(contains(sentinel)));
+      }
+    }),
+  );
+
   test(
     'SI20 end another browser over HTTP',
     () => withOperatorProcess((p) async {

@@ -1,3 +1,4 @@
+import '../access/access_check.dart';
 import '../generated/protocol.dart';
 import 'incident_console_reader.dart';
 import 'incident_read_budget.dart';
@@ -187,12 +188,19 @@ _Anchor _key(_Row row) => (
 
 /// Pages member identities before fetching details or related incident numbers.
 final class IncidentMemberReader {
-  /// Uses the same admitted view for membership, alert details and links.
-  IncidentMemberReader(this._sql);
+  /// Uses the same admitted view for membership, alert details and links,
+  /// within the caller's [scope].
+  IncidentMemberReader(this._sql, this.scope);
 
   final IncidentReadSql _sql;
 
+  /// What the caller may see. Any scope but all finds no incident (D9).
+  final ResourceScope scope;
+
   Future<(int, int, int)> _incident(int id) async {
+    if (readsAsEmpty(scope)) {
+      throw IncidentConsoleException(code: 'not_found');
+    }
     final rows = await _sql.query(
       '''
       SELECT version,coalesce(member_reorder_version,0),active_members
@@ -271,7 +279,7 @@ final class IncidentMemberReader {
         .map((r) => r.toColumnMap())
         .toList();
     final related = cursor == null && lower == null
-        ? await IncidentConsoleReader(_sql).related(request.id)
+        ? await IncidentConsoleReader(_sql, scope).related(request.id)
         : null;
     return ConsoleIncidentMembers(
       rows: await _project(request.id, members, related?.length ?? 0),
@@ -310,7 +318,7 @@ final class IncidentMemberReader {
             {'id': id, 'alerts': alertIds},
           )).map((r) => r.toColumnMap()).toList();
     final related = includeRelated
-        ? await IncidentConsoleReader(_sql).related(id)
+        ? await IncidentConsoleReader(_sql, scope).related(id)
         : null;
     return ConsoleIncidentMemberRefresh(
       rows: await _project(id, rows, related?.length ?? 0),

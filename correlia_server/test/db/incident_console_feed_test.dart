@@ -2,12 +2,15 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:correlia_server/event.dart';
+import 'package:correlia_server/src/access/access_check.dart';
 import 'package:correlia_server/src/db/sql_tx.dart';
 import 'package:correlia_server/src/console/incident_console_reader.dart';
 import 'package:correlia_server/src/console/incident_read_budget.dart';
 import 'package:correlia_server/src/feed/feed_cursor.dart';
+import 'package:correlia_server/src/feed/feed_reader.dart';
 import 'package:correlia_server/src/generated/protocol.dart';
 import 'package:correlia_server/src/incident/incident_writer.dart';
 import 'package:serverpod/serverpod.dart';
@@ -16,11 +19,12 @@ import 'package:test/test.dart';
 import '../integration/test_tools/serverpod_test_tools.dart';
 import '../support/incident_fixture.dart';
 import '../support/incident_pipeline.dart';
+import '../support/scope_double.dart';
 
 void main() {
   withServerpod(
     'incident console feed',
-    (builder, _) {
+    (builder, endpoints) {
       late Session session;
       late IncidentPipeline p;
       late IncidentHarness h;
@@ -35,11 +39,67 @@ void main() {
         reader = IncidentReadBudget(elapsedForTest: () => Duration.zero);
       });
 
-      Future<T> read<T>(Future<T> Function(IncidentConsoleReader) run) =>
-          reader.run(session, (sql) => run(IncidentConsoleReader(sql)));
-      Future<ConsoleIncidentSnapshot> snapshot() => read((r) => r.snapshot());
-      Future<ConsoleIncidentFeed> feed(String cursor, {int limit = 100}) =>
-          read((r) => r.feed(FeedCursor.parse(cursor), limit));
+      Future<T> read<T>(
+        Future<T> Function(IncidentConsoleReader) run, {
+        ResourceScope scope = ResourceScope.all,
+      }) => reader.run(
+        session,
+        (sql) => run(IncidentConsoleReader(sql, scope)),
+      );
+      Future<ConsoleIncidentSnapshot> snapshot({
+        ResourceScope scope = ResourceScope.all,
+      }) => read((r) => r.snapshot(), scope: scope);
+      Future<ConsoleIncidentFeed> feed(
+        String cursor, {
+        int limit = 100,
+        ResourceScope scope = ResourceScope.all,
+      }) => read((r) => r.feed(FeedCursor.parse(cursor), limit), scope: scope);
+
+      // Holds the watermark with an open transaction that wrote nothing;
+      // returns its transaction id and the release.
+      Future<(BigInt, Future<void> Function())> hold() async {
+        final blocked = builder.build();
+        final started = Completer<BigInt>();
+        final release = Completer<void>();
+        final holding = blocked.db.transaction((tx) async {
+          final xid = await blocked.db.unsafeQuery(
+            'SELECT pg_current_xact_id()::text',
+            transaction: tx,
+          );
+          started.complete(BigInt.parse(xid.single[0] as String));
+          await release.future;
+        });
+        final xid = await Future.any([
+          started.future,
+          holding.then<BigInt>((_) => throw StateError('blocker ended')),
+        ]);
+        return (
+          xid,
+          () async {
+            release.complete();
+            await holding;
+            await blocked.close();
+          },
+        );
+      }
+
+      Future<BigInt> xmin() async => BigInt.parse(
+        (await session.db.unsafeQuery(
+              'SELECT pg_snapshot_xmin(pg_current_snapshot())::text',
+            )).single[0]
+            as String,
+      );
+
+      // A cursor at a watermark the reader took between [before] and the
+      // blocker [held] that still holds it.
+      FeedCursor atWatermark(String cursor, BigInt before, BigInt held) {
+        final parsed = FeedCursor.parse(cursor);
+        expect(parsed.id, BigInt.zero);
+        expect(parsed.txid, greaterThanOrEqualTo(before));
+        expect(parsed.txid, lessThanOrEqualTo(held));
+        return parsed;
+      }
+
       Future<OperatorIncident> ref(int id) async =>
           (id: id, version: (await h.incident(id))['version'] as int);
       Future<MembershipActionResult> action(
@@ -104,7 +164,7 @@ void main() {
       Iterable<String> ids(ConsoleIncidentSnapshot s) =>
           s.rows.map((r) => r.id);
 
-      test('cf4_both_sides_of_the_500_boundary', () async {
+      test('CF4 both sides of the 500 boundary', () async {
         await session.db.unsafeExecute('''
           INSERT INTO incidents(id,tenant,rule_id,group_digest,lock_key,display_parts,status,
             admission_open,opened_seconds,opened_nanos,snapshot_id,threshold_unit,threshold_count,reopen_seconds,
@@ -179,7 +239,7 @@ void main() {
         ]);
       });
 
-      test('cf6_hidden_groups_are_not_omitted_rows', () async {
+      test('CF6 hidden groups are not omitted rows', () async {
         h.publish([incidentRule('r', count: 2)]);
         await h.fire('first', t: 1, labels: {'grp': 'listed'});
         await h.fire('second', t: 2, labels: {'grp': 'listed'});
@@ -319,12 +379,27 @@ void main() {
         expect(page.updates.map((i) => i.id), ['2']);
       });
 
-      test('cf11_cursor_rejection_and_stopped_watermark', () async {
+      test('CF11 cursor rejection and stopped watermark', () async {
         final current = await snapshot();
-        await expectLater(
-          feed('v1.18446744073709551615.0'),
-          throwsA(isA<InvalidCursorException>()),
-        );
+        // A malformed or ahead cursor gets the invalid-cursor failure and
+        // no page, from the endpoint and from the reader alike.
+        for (final malformed in ['garbage', 'v1.1', 'v1.-1.0', 'x' * 300]) {
+          await expectLater(
+            endpoints.incidentConsole.feed(builder, malformed, 10),
+            throwsA(isA<InvalidCursorException>()),
+            reason: malformed,
+          );
+        }
+        for (final ahead in ['v1.18446744073709551615.0']) {
+          await expectLater(
+            endpoints.incidentConsole.feed(builder, ahead, 10),
+            throwsA(isA<InvalidCursorException>()),
+          );
+          await expectLater(
+            feed(ahead),
+            throwsA(isA<InvalidCursorException>()),
+          );
+        }
         final blocked = builder.build();
         addTearDown(blocked.close);
         final started = Completer<void>();
@@ -476,6 +551,166 @@ void main() {
             true,
           );
           expect(await ref(predecessorId), link.source);
+        },
+      );
+
+      test('CF31 a scope that leaves every entry out', () async {
+        for (var n = 1; n <= 3; n++) {
+          await activity(n, 1, 'opened');
+        }
+        await waitForSetupActivity();
+        final (held, release) = await hold();
+        try {
+          // Committed above the watermark: held back under `all`.
+          await activity(4, 1, 'opened');
+          final alerts = FeedReader(session, ResourceScope.all);
+          final all = await alerts.feed('v1.0.0', 2);
+          expect(all.entries, hasLength(2));
+          expect((all.more, all.heldBack), (true, true));
+          for (final scope in [
+            grantedScope(
+              const ScopeCheck(ResourceScope.none),
+              'alertConsole.feed',
+            ),
+            grantedScope(
+              const ScopeCheck(SetScope({1, 2, 3, 4})),
+              'alertConsole.feed',
+            ),
+          ]) {
+            final before = await xmin();
+            final page = await FeedReader(session, scope).feed('v1.0.0', 2);
+            final at = atWatermark(page.nextCursor, before, held);
+            final empty = FeedPage(
+              entries: [],
+              alerts: [],
+              nextCursor: at.encode(),
+              more: false,
+              heldBack: false,
+            );
+            expect(jsonEncode(page.toJson()), jsonEncode(empty.toJson()));
+            final later = await FeedReader(
+              session,
+              scope,
+            ).feed(page.nextCursor, 2);
+            expect(later.entries, isEmpty);
+            expect((later.more, later.heldBack), (false, false));
+            final incidents = await feed('v1.0.0', limit: 2, scope: scope);
+            expect(incidents.entries, isEmpty);
+            expect(incidents.updates, isEmpty);
+            expect((incidents.more, incidents.heldBack), (false, false));
+            atWatermark(incidents.window.cursor, before, held);
+          }
+        } finally {
+          await release();
+        }
+      });
+
+      test('Handover under a scope that allows nothing', () async {
+        h.publish([incidentRule('r', count: 1)]);
+        await h.fire('first', t: 1);
+        await h.fire('second', t: 2);
+        await waitForSetupActivity();
+        final none = grantedScope(
+          const ScopeCheck(ResourceScope.none),
+          'alertConsole.snapshot',
+        );
+        final hidden = await FeedReader(session, none).snapshot();
+        expect(hidden.alerts, isEmpty);
+        expect(hidden.omittedCount, 0);
+        final watermark = FeedCursor.parse(hidden.cursor);
+        expect(watermark.id, BigInt.zero);
+        final visible = await FeedReader(session, ResourceScope.all).snapshot();
+        expect(visible.alerts, hasLength(2));
+        await h.clear('first', t: 3);
+        await waitForSetupActivity();
+        final before = await xmin();
+        final page = await FeedReader(session, none).feed(hidden.cursor, 100);
+        final at = FeedCursor.parse(page.nextCursor);
+        expect(at.id, BigInt.zero);
+        expect(at.txid, greaterThanOrEqualTo(before));
+        expect(at.txid, greaterThan(watermark.txid));
+        expect(page.entries, isEmpty);
+        expect(page.alerts, isEmpty);
+        expect((page.more, page.heldBack), (false, false));
+        for (final answer in [hidden.toJson(), page.toJson()]) {
+          for (final alert in visible.alerts) {
+            expect(jsonEncode(answer), isNot(contains('"id":${alert.id}')));
+          }
+        }
+        // Under `all` the same cursor returns the change.
+        final changed = await FeedReader(
+          session,
+          ResourceScope.all,
+        ).feed(hidden.cursor, 100);
+        expect(changed.entries, isNotEmpty);
+      });
+
+      test(
+        'CF4b a scope that allows nothing sees no window and no totals',
+        () async {
+          await session.db.unsafeExecute('''
+            INSERT INTO incidents(id,tenant,rule_id,group_digest,lock_key,display_parts,status,
+              admission_open,opened_seconds,opened_nanos,snapshot_id,threshold_unit,threshold_count,reopen_seconds,
+              version,crossed_version,crossed_seconds,crossed_nanos,current_severity,created_at,updated_at)
+            SELECT g,'default','r',g::text,g,'[]',
+              CASE WHEN g<=600 OR g>920 THEN 'open' ELSE 'resolved' END,
+              true,0,0,'legacy','observations',1,0,1,
+              CASE WHEN g<=900 THEN 1 END,CASE WHEN g<=900 THEN 0 END,CASE WHEN g<=900 THEN 0 END,
+              'warning',@time,@time
+            FROM generate_series(1,940) g
+          ''', parameters: QueryParameters.named({'time': h.now}));
+          await activity(1, 1, 'opened');
+          await waitForSetupActivity();
+          final all = await snapshot();
+          expect(
+            (all.openTotal, all.endedTotal, all.hiddenOpen, all.hiddenResolved),
+            (600, 300, 20, 20),
+          );
+          final none = grantedScope(
+            const ScopeCheck(ResourceScope.none),
+            'incidentConsole.snapshot',
+          );
+          final before = await xmin();
+          final hidden = await snapshot(scope: none);
+          expect(hidden.rows, isEmpty);
+          expect(
+            (
+              hidden.openTotal,
+              hidden.endedTotal,
+              hidden.hiddenOpen,
+              hidden.hiddenResolved,
+            ),
+            (0, 0, 0, 0),
+          );
+          expect(hidden.hasRules, all.hasRules);
+          final cursor = FeedCursor.parse(hidden.cursor);
+          expect(cursor.id, BigInt.zero);
+          expect(cursor.txid, greaterThanOrEqualTo(before));
+          await activity(2, 2, 'acknowledged');
+          await waitForSetupActivity();
+          final page = await feed(hidden.cursor, scope: none);
+          expect(page.entries, isEmpty);
+          expect(page.updates, isEmpty);
+          expect(page.window.rows, isEmpty);
+          expect(
+            (
+              page.window.openTotal,
+              page.window.endedTotal,
+              page.window.hiddenOpen,
+              page.window.hiddenResolved,
+            ),
+            (0, 0, 0, 0),
+          );
+          expect((page.more, page.heldBack), (false, false));
+          expect(
+            FeedCursor.parse(page.window.cursor).txid,
+            greaterThan(cursor.txid),
+          );
+          for (final answer in [hidden.toJson(), page.toJson()]) {
+            expect(jsonEncode(answer), isNot(contains('"id":"')));
+          }
+          // Under `all` the caller takes a new snapshot and sees the rows.
+          expect((await snapshot()).rows, hasLength(500));
         },
       );
     },

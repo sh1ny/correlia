@@ -1,13 +1,34 @@
 # Console change feed
 
-The console read API is a development-only, unauthenticated interface. It is **not
-for production use**; authentication and production exposure belong to M4. In
-`development` or `test` mode, only the `api` and `all` roles accept requests.
-Every snapshot, feed and wake-up request must come from a loopback TCP peer,
-including IPv4-mapped IPv6 loopback peers; forwarded-address headers are never trusted. The Host must name `localhost`,
-`127.0.0.1` or `[::1]`. If present, Origin must be an HTTP origin with one of
-those hosts. These checks also apply to WebSocket streams. Worker processes and
-all other modes refuse console access; webhook ingress is unaffected.
+Every console read and stream needs a signed-in person (see
+[Sign-in and sessions](#sign-in-and-sessions)). Only the `api` and `all` roles
+serve them; a worker answers 404 to a call and `endpointNotFound` to a stream.
+A call without a session gets HTTP 401 with an empty body. The API, web and
+Insights listeners stay on the local machine. A request whose Host does not
+name `localhost`, `127.0.0.1` or `[::1]`, or whose Origin is present and is not
+the one configured console origin, gets HTTP 403 with an empty body before any
+method runs. These checks also apply to WebSocket
+streams, and forwarded-address headers are never trusted. Webhook ingress is
+unaffected.
+
+## Sign-in and sessions
+
+A person signs in with an emailed code: `signIn.requestCode(address)`, then
+`signIn.enterCode(address, code)`, whose reply sets the session cookie. Only
+invited addresses get a code. The first admin claims the installation with a
+one-time token from `access first-admin-token` (or from the server log when
+`firstAdmin.printTokenAtStart` is on) and a code sent to their address. An
+admin invites others in the console or with `access invite <address> <role>`.
+The server sends codes through the `signInMail` block of the run-mode config;
+without it, a code request answers `mail_not_configured`.
+
+A session ends at sign-out, 12 hours after its last use, or when it is ended.
+If an earlier session may still be live (after a `session_changed` answer, a
+lost sign-in reply or a lost sign-out), a person who can call the API lists
+their sessions with `sessions.listMine` and ends one with `sessions.end`. A
+person who cannot asks an admin to run `people.endSessions` for them, which
+ends every session they have, or waits 12 hours. The console gains a sessions
+screen in M4b.
 
 ## Alerts
 

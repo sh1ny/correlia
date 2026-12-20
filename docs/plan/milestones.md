@@ -205,8 +205,8 @@ activate them. A person reads and acts only on incidents of their teams.
 
 **Features:**
 - **Auth:**
-  - Serverpod email OTP sign-in for invited addresses, with its own mail setting (mail channels come in
-    M6);
+  - sign-in by an emailed code, run by Correlia itself, for invited addresses, with its own mail setting
+    (mail channels come in M6);
   - the first admin through a one-time token from the server log or a command;
   - sessions that expire and end at sign-out; people see and end their own, and admins can end all
     sessions of a person;

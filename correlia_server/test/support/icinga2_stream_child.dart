@@ -9,6 +9,7 @@ import 'icinga2_consumer_loopback.dart';
 import 'icinga2_test_db_changes.dart';
 import 'icinga2_pipeline.dart';
 import 'icinga2_stream_fixture.dart';
+import 'person_access.dart';
 import 'shared_cluster.dart';
 
 const _source = icinga2DbSourceId;
@@ -80,6 +81,7 @@ final class Icinga2StreamChild {
         serverDir: Directory.current,
         database: cluster,
         args: ['--mode', 'test', '--apply-migrations', '--process-role', 'api'],
+        environment: const {'SERVERPOD_SERVICE_SECRET': testServiceSecret},
       );
       children.add(bootstrap);
       await bootstrap.waitForReadyEvent();
@@ -95,11 +97,17 @@ final class Icinga2StreamChild {
       );
     }
     final env = {
+      // Every serving process on one database runs under one service secret
+      // (D29), whatever its run mode's own config would give it.
+      'SERVERPOD_SERVICE_SECRET': testServiceSecret,
       'CORRELIA_SECRET_KEY_FILE': cluster.secretKeyFile,
       'SERVERPOD_DATABASE_REQUIRE_SSL': 'false',
       // Production config requires a value even on our test-owned Unix socket.
-      if (mode == 'production')
+      if (mode == 'production') ...{
         'SERVERPOD_PASSWORD_database': 'unused-test-unix-socket-password',
+        // The console's API address must share the console origin's host.
+        'SERVERPOD_API_SERVER_PUBLIC_HOST': 'localhost',
+      },
     };
     if (revision != null) {
       final config = File('${files.path}/config-$revision.json')

@@ -12,6 +12,7 @@
 // ignore_for_file: no_leading_underscores_for_library_prefixes
 import 'package:correlia_server/src/generated/protocol.dart' as _i4dbeo9h;
 import 'package:serverpod/serverpod.dart' as _is;
+import 'console_actor.dart' as _idc37fao;
 import 'console_incident_part.dart' as _il98gud7;
 
 abstract class ConsoleIncidentView
@@ -59,7 +60,7 @@ abstract class ConsoleIncidentView
     required List<_il98gud7.ConsoleIncidentPart> parts,
     String? currentSeverity,
     String? peakSeverity,
-    String? owner,
+    _idc37fao.ConsoleActor? owner,
     DateTime? acknowledgedAt,
     required int firing,
     int? firingAtClose,
@@ -67,7 +68,7 @@ abstract class ConsoleIncidentView
     required DateTime openedAt,
     DateTime? resolvedAt,
     DateTime? closedAt,
-    String? closedBy,
+    _idc37fao.ConsoleActor? closedBy,
     DateTime? lastChange,
     DateTime? reopenedAt,
     DateTime? previousResolveAt,
@@ -77,7 +78,7 @@ abstract class ConsoleIncidentView
     int? capSeconds,
     String? admissionEnd,
     String? splitFrom,
-    String? splitBy,
+    _idc37fao.ConsoleActor? splitBy,
     String? mergedInto,
     int? mergedMembers,
   }) = _ConsoleIncidentViewImpl;
@@ -96,7 +97,11 @@ abstract class ConsoleIncidentView
           ),
       currentSeverity: jsonSerialization['currentSeverity'] as String?,
       peakSeverity: jsonSerialization['peakSeverity'] as String?,
-      owner: jsonSerialization['owner'] as String?,
+      owner: jsonSerialization['owner'] == null
+          ? null
+          : _i4dbeo9h.Protocol().deserialize<_idc37fao.ConsoleActor>(
+              jsonSerialization['owner'],
+            ),
       acknowledgedAt: jsonSerialization['acknowledgedAt'] == null
           ? null
           : _is.DateTimeJsonExtension.fromJson(
@@ -114,7 +119,11 @@ abstract class ConsoleIncidentView
       closedAt: jsonSerialization['closedAt'] == null
           ? null
           : _is.DateTimeJsonExtension.fromJson(jsonSerialization['closedAt']),
-      closedBy: jsonSerialization['closedBy'] as String?,
+      closedBy: jsonSerialization['closedBy'] == null
+          ? null
+          : _i4dbeo9h.Protocol().deserialize<_idc37fao.ConsoleActor>(
+              jsonSerialization['closedBy'],
+            ),
       lastChange: jsonSerialization['lastChange'] == null
           ? null
           : _is.DateTimeJsonExtension.fromJson(jsonSerialization['lastChange']),
@@ -134,7 +143,11 @@ abstract class ConsoleIncidentView
       capSeconds: jsonSerialization['capSeconds'] as int?,
       admissionEnd: jsonSerialization['admissionEnd'] as String?,
       splitFrom: jsonSerialization['splitFrom'] as String?,
-      splitBy: jsonSerialization['splitBy'] as String?,
+      splitBy: jsonSerialization['splitBy'] == null
+          ? null
+          : _i4dbeo9h.Protocol().deserialize<_idc37fao.ConsoleActor>(
+              jsonSerialization['splitBy'],
+            ),
       mergedInto: jsonSerialization['mergedInto'] as String?,
       mergedMembers: jsonSerialization['mergedMembers'] as int?,
     );
@@ -158,7 +171,7 @@ abstract class ConsoleIncidentView
 
   String? peakSeverity;
 
-  String? owner;
+  _idc37fao.ConsoleActor? owner;
 
   DateTime? acknowledgedAt;
 
@@ -174,7 +187,7 @@ abstract class ConsoleIncidentView
 
   DateTime? closedAt;
 
-  String? closedBy;
+  _idc37fao.ConsoleActor? closedBy;
 
   DateTime? lastChange;
 
@@ -194,7 +207,7 @@ abstract class ConsoleIncidentView
 
   String? splitFrom;
 
-  String? splitBy;
+  _idc37fao.ConsoleActor? splitBy;
 
   String? mergedInto;
 
@@ -213,7 +226,7 @@ abstract class ConsoleIncidentView
     List<_il98gud7.ConsoleIncidentPart>? parts,
     String? currentSeverity,
     String? peakSeverity,
-    String? owner,
+    _idc37fao.ConsoleActor? owner = const _UndefinedConsoleIncidentView$owner(),
     DateTime? acknowledgedAt = const _is.$UndefinedDateTime(),
     int? firing,
     int? firingAtClose,
@@ -221,7 +234,8 @@ abstract class ConsoleIncidentView
     DateTime? openedAt,
     DateTime? resolvedAt = const _is.$UndefinedDateTime(),
     DateTime? closedAt = const _is.$UndefinedDateTime(),
-    String? closedBy,
+    _idc37fao.ConsoleActor? closedBy =
+        const _UndefinedConsoleIncidentView$owner(),
     DateTime? lastChange = const _is.$UndefinedDateTime(),
     DateTime? reopenedAt = const _is.$UndefinedDateTime(),
     DateTime? previousResolveAt = const _is.$UndefinedDateTime(),
@@ -231,7 +245,8 @@ abstract class ConsoleIncidentView
     int? capSeconds,
     String? admissionEnd,
     String? splitFrom,
-    String? splitBy,
+    _idc37fao.ConsoleActor? splitBy =
+        const _UndefinedConsoleIncidentView$owner(),
     String? mergedInto,
     int? mergedMembers,
   });
@@ -248,7 +263,7 @@ abstract class ConsoleIncidentView
       'parts': parts.toJson(valueToJson: (v) => v.toJson()),
       if (currentSeverity != null) 'currentSeverity': currentSeverity,
       if (peakSeverity != null) 'peakSeverity': peakSeverity,
-      if (owner != null) 'owner': owner,
+      if (owner != null) 'owner': owner?.toJson(),
       if (acknowledgedAt != null) 'acknowledgedAt': acknowledgedAt?.toJson(),
       'firing': firing,
       if (firingAtClose != null) 'firingAtClose': firingAtClose,
@@ -256,7 +271,7 @@ abstract class ConsoleIncidentView
       'openedAt': openedAt.toJson(),
       if (resolvedAt != null) 'resolvedAt': resolvedAt?.toJson(),
       if (closedAt != null) 'closedAt': closedAt?.toJson(),
-      if (closedBy != null) 'closedBy': closedBy,
+      if (closedBy != null) 'closedBy': closedBy?.toJson(),
       if (lastChange != null) 'lastChange': lastChange?.toJson(),
       if (reopenedAt != null) 'reopenedAt': reopenedAt?.toJson(),
       if (previousResolveAt != null)
@@ -267,7 +282,7 @@ abstract class ConsoleIncidentView
       if (capSeconds != null) 'capSeconds': capSeconds,
       if (admissionEnd != null) 'admissionEnd': admissionEnd,
       if (splitFrom != null) 'splitFrom': splitFrom,
-      if (splitBy != null) 'splitBy': splitBy,
+      if (splitBy != null) 'splitBy': splitBy?.toJson(),
       if (mergedInto != null) 'mergedInto': mergedInto,
       if (mergedMembers != null) 'mergedMembers': mergedMembers,
     };
@@ -286,7 +301,7 @@ abstract class ConsoleIncidentView
       'parts': parts.toJson(valueToJson: (v) => v.toJsonForProtocol()),
       if (currentSeverity != null) 'currentSeverity': currentSeverity,
       if (peakSeverity != null) 'peakSeverity': peakSeverity,
-      if (owner != null) 'owner': owner,
+      if (owner != null) 'owner': owner?.toJsonForProtocol(),
       if (acknowledgedAt != null) 'acknowledgedAt': acknowledgedAt?.toJson(),
       'firing': firing,
       if (firingAtClose != null) 'firingAtClose': firingAtClose,
@@ -294,7 +309,7 @@ abstract class ConsoleIncidentView
       'openedAt': openedAt.toJson(),
       if (resolvedAt != null) 'resolvedAt': resolvedAt?.toJson(),
       if (closedAt != null) 'closedAt': closedAt?.toJson(),
-      if (closedBy != null) 'closedBy': closedBy,
+      if (closedBy != null) 'closedBy': closedBy?.toJsonForProtocol(),
       if (lastChange != null) 'lastChange': lastChange?.toJson(),
       if (reopenedAt != null) 'reopenedAt': reopenedAt?.toJson(),
       if (previousResolveAt != null)
@@ -305,7 +320,7 @@ abstract class ConsoleIncidentView
       if (capSeconds != null) 'capSeconds': capSeconds,
       if (admissionEnd != null) 'admissionEnd': admissionEnd,
       if (splitFrom != null) 'splitFrom': splitFrom,
-      if (splitBy != null) 'splitBy': splitBy,
+      if (splitBy != null) 'splitBy': splitBy?.toJsonForProtocol(),
       if (mergedInto != null) 'mergedInto': mergedInto,
       if (mergedMembers != null) 'mergedMembers': mergedMembers,
     };
@@ -319,6 +334,11 @@ abstract class ConsoleIncidentView
 
 class _Undefined {}
 
+class _UndefinedConsoleIncidentView$owner extends _is.UndefinedSentinel
+    implements _idc37fao.ConsoleActor {
+  const _UndefinedConsoleIncidentView$owner();
+}
+
 class _ConsoleIncidentViewImpl extends ConsoleIncidentView {
   _ConsoleIncidentViewImpl({
     required String id,
@@ -330,7 +350,7 @@ class _ConsoleIncidentViewImpl extends ConsoleIncidentView {
     required List<_il98gud7.ConsoleIncidentPart> parts,
     String? currentSeverity,
     String? peakSeverity,
-    String? owner,
+    _idc37fao.ConsoleActor? owner,
     DateTime? acknowledgedAt,
     required int firing,
     int? firingAtClose,
@@ -338,7 +358,7 @@ class _ConsoleIncidentViewImpl extends ConsoleIncidentView {
     required DateTime openedAt,
     DateTime? resolvedAt,
     DateTime? closedAt,
-    String? closedBy,
+    _idc37fao.ConsoleActor? closedBy,
     DateTime? lastChange,
     DateTime? reopenedAt,
     DateTime? previousResolveAt,
@@ -348,7 +368,7 @@ class _ConsoleIncidentViewImpl extends ConsoleIncidentView {
     int? capSeconds,
     String? admissionEnd,
     String? splitFrom,
-    String? splitBy,
+    _idc37fao.ConsoleActor? splitBy,
     String? mergedInto,
     int? mergedMembers,
   }) : super._(
@@ -398,7 +418,7 @@ class _ConsoleIncidentViewImpl extends ConsoleIncidentView {
     List<_il98gud7.ConsoleIncidentPart>? parts,
     Object? currentSeverity = _Undefined,
     Object? peakSeverity = _Undefined,
-    Object? owner = _Undefined,
+    _idc37fao.ConsoleActor? owner = const _UndefinedConsoleIncidentView$owner(),
     DateTime? acknowledgedAt = const _is.$UndefinedDateTime(),
     int? firing,
     Object? firingAtClose = _Undefined,
@@ -406,7 +426,8 @@ class _ConsoleIncidentViewImpl extends ConsoleIncidentView {
     DateTime? openedAt,
     DateTime? resolvedAt = const _is.$UndefinedDateTime(),
     DateTime? closedAt = const _is.$UndefinedDateTime(),
-    Object? closedBy = _Undefined,
+    _idc37fao.ConsoleActor? closedBy =
+        const _UndefinedConsoleIncidentView$owner(),
     DateTime? lastChange = const _is.$UndefinedDateTime(),
     DateTime? reopenedAt = const _is.$UndefinedDateTime(),
     DateTime? previousResolveAt = const _is.$UndefinedDateTime(),
@@ -416,7 +437,8 @@ class _ConsoleIncidentViewImpl extends ConsoleIncidentView {
     Object? capSeconds = _Undefined,
     Object? admissionEnd = _Undefined,
     Object? splitFrom = _Undefined,
-    Object? splitBy = _Undefined,
+    _idc37fao.ConsoleActor? splitBy =
+        const _UndefinedConsoleIncidentView$owner(),
     Object? mergedInto = _Undefined,
     Object? mergedMembers = _Undefined,
   }) {
@@ -432,7 +454,7 @@ class _ConsoleIncidentViewImpl extends ConsoleIncidentView {
           ? currentSeverity
           : this.currentSeverity,
       peakSeverity: peakSeverity is String? ? peakSeverity : this.peakSeverity,
-      owner: owner is String? ? owner : this.owner,
+      owner: owner is _is.UndefinedSentinel ? this.owner?.copyWith() : owner,
       acknowledgedAt: acknowledgedAt is _is.UndefinedSentinel
           ? this.acknowledgedAt
           : acknowledgedAt,
@@ -444,7 +466,9 @@ class _ConsoleIncidentViewImpl extends ConsoleIncidentView {
           ? this.resolvedAt
           : resolvedAt,
       closedAt: closedAt is _is.UndefinedSentinel ? this.closedAt : closedAt,
-      closedBy: closedBy is String? ? closedBy : this.closedBy,
+      closedBy: closedBy is _is.UndefinedSentinel
+          ? this.closedBy?.copyWith()
+          : closedBy,
       lastChange: lastChange is _is.UndefinedSentinel
           ? this.lastChange
           : lastChange,
@@ -460,7 +484,9 @@ class _ConsoleIncidentViewImpl extends ConsoleIncidentView {
       capSeconds: capSeconds is int? ? capSeconds : this.capSeconds,
       admissionEnd: admissionEnd is String? ? admissionEnd : this.admissionEnd,
       splitFrom: splitFrom is String? ? splitFrom : this.splitFrom,
-      splitBy: splitBy is String? ? splitBy : this.splitBy,
+      splitBy: splitBy is _is.UndefinedSentinel
+          ? this.splitBy?.copyWith()
+          : splitBy,
       mergedInto: mergedInto is String? ? mergedInto : this.mergedInto,
       mergedMembers: mergedMembers is int? ? mergedMembers : this.mergedMembers,
     );

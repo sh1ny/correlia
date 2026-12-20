@@ -9,7 +9,7 @@ fields:
   parts: List<ConsoleIncidentPart>
   currentSeverity: String?
   peakSeverity: String?
-  owner: String?
+  owner: ConsoleActor?
   acknowledgedAt: DateTime?
   firing: int
   firingAtClose: int?
@@ -17,7 +17,7 @@ fields:
   openedAt: DateTime
   resolvedAt: DateTime?
   closedAt: DateTime?
-  closedBy: String?
+  closedBy: ConsoleActor?
   lastChange: DateTime?
   reopenedAt: DateTime?
   previousResolveAt: DateTime?
@@ -27,6 +27,6 @@ fields:
   capSeconds: int?
   admissionEnd: String?
   splitFrom: String?
-  splitBy: String?
+  splitBy: ConsoleActor?
   mergedInto: String?
   mergedMembers: int?

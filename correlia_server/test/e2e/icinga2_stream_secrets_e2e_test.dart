@@ -9,11 +9,13 @@ import 'package:correlia_client/correlia_client.dart';
 import 'package:postgres/postgres.dart';
 import 'package:test/test.dart';
 
+import '../support/access_calls.dart';
 import '../support/child_server.dart';
 import '../support/icinga2_stream_decode_fixture.dart';
 import '../support/icinga2_stream_fixture.dart';
 import '../support/icinga2_stream_pipeline.dart';
 import '../support/output_process.dart';
+import '../support/person_access.dart';
 import '../support/shared_cluster.dart';
 
 const _source = '33333333-3333-4333-8333-333333333333';
@@ -144,6 +146,7 @@ final class _Fixture {
   final children = <ChildServer>[];
   late ChildServer child;
   late String initialCursor;
+  late SeededPerson viewer;
 
   Future<void> start() async {
     final source = streamSource(_source);
@@ -179,12 +182,14 @@ final class _Fixture {
         'CORRELIA_INGEST_CONFIG': config.path,
         'CORRELIA_INGEST_SECRETS': secrets.path,
         'CORRELIA_SECRET_KEY_FILE': db.secretKeyFile,
+        'SERVERPOD_SERVICE_SECRET': testServiceSecret,
       },
     );
     children.add(child);
     await child.waitForReadyEvent();
     await upstream.connected.future;
-    final api = Client('http://127.0.0.1:${child.apiPort}/');
+    viewer = await seedPerson(connection, 'viewer');
+    final api = personClient(child, viewer);
     try {
       initialCursor = (await api.alertConsole.snapshot()).cursor;
     } finally {
@@ -231,7 +236,7 @@ final class _Fixture {
       }
     }
 
-    final api = Client('http://127.0.0.1:${child.apiPort}/');
+    final api = personClient(child, viewer);
     try {
       final snapshot = await api.alertConsole.snapshot();
       absent(jsonEncode(snapshot.toJson()), 'snapshot');
@@ -246,20 +251,27 @@ final class _Fixture {
     } finally {
       api.close();
     }
-    final http = HttpClient();
-    try {
-      final request = await http.postUrl(
-        Uri.parse('http://127.0.0.1:${child.apiPort}/icinga2Stream/status'),
-      );
-      request.headers.contentType = ContentType.json;
-      request.write(jsonEncode({'sourceId': _source}));
-      final response = await request.close();
-      final body = await utf8.decoder.bind(response).join();
-      expect(response.statusCode, 200);
-      absent(body, 'stream status response');
-    } finally {
-      http.close(force: true);
-    }
+    final status = await accessRpc(
+      child,
+      'icinga2Stream',
+      'status',
+      {'sourceId': _source},
+      origin: consoleOrigin(child),
+      cookie: sessionCookie(viewer),
+      handle: viewer.handle,
+    );
+    expect(status.status, 200, reason: child.output);
+    absent(status.body, 'stream status response');
+    // Without a session the same read is signed out, with no body.
+    final anonymous = await accessRpc(
+      child,
+      'icinga2Stream',
+      'status',
+      {'sourceId': _source},
+      origin: consoleOrigin(child),
+    );
+    expect(anonymous.status, 401);
+    expect(anonymous.body, isEmpty);
     for (final path in ['/livez', '/readyz', '/startupz']) {
       for (final web in [false, true]) {
         final response = await child.fetch(

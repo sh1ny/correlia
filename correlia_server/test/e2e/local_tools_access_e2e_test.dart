@@ -31,7 +31,98 @@ Matcher get _filtered => isA<AccessReply>()
 Matcher get _evaluated =>
     isA<AccessReply>().having((r) => r.stage, 'stage', 'method');
 
+/// Starts a production-mode api process on [p]'s database; the database's
+/// console process must have stopped first (D29).
+Future<ChildServer> _production(OperatorProcess p) async {
+  final production = await ChildServer.startOnSharedCluster(
+    serverDir: Directory.current,
+    database: p.database,
+    args: const ['--mode', 'production', '--process-role', 'api'],
+    vmArgs: const ['-Dcorrelia.testHooks=true'],
+    environment: {
+      // Production refuses the test's loopback output; this process
+      // needs no ingest config to answer a call.
+      for (final MapEntry(:key, :value) in p.environment.entries)
+        if (!key.startsWith('CORRELIA_INGEST_')) key: value,
+      ...accessEnvironment,
+      'SERVERPOD_API_SERVER_PUBLIC_HOST': 'localhost',
+      'SERVERPOD_DATABASE_REQUIRE_SSL': 'false',
+      // The shared cluster trusts its own socket; production config
+      // still requires a value.
+      'SERVERPOD_PASSWORD_database': 'socket-trust',
+    },
+  );
+  p.children.add(production);
+  await production.waitForReadyEvent();
+  return production;
+}
+
+/// A simulation on [child] from loopback with its console Origin, as a
+/// signed-in [person] when given.
+Future<AccessReply> _simulateOn(
+  ChildServer child, {
+  SeededPerson? person,
+  String? origin,
+  String? host,
+}) => accessRpc(
+  child,
+  'ruleSimulator',
+  'simulate',
+  _simulate,
+  origin: origin ?? consoleOrigin(child),
+  hostHeader: host,
+  cookie: person == null ? null : sessionCookie(person),
+  handle: person?.handle,
+);
+
 void main() {
+  test(
+    'Refused outside the local console policy',
+    () => withOperatorProcess((p) async {
+      final dev = await p.startAccess();
+      final pg = await p.connect();
+      final admin = await seedPerson(pg, 'admin');
+      // The control: in development on an api process it evaluates.
+      expect(await _simulateOn(dev, person: admin), _evaluated);
+      final worker = await p.startAccess(role: 'worker');
+      for (final person in [null, admin]) {
+        final reply = await _simulateOn(worker, person: person);
+        expect(reply, _consoleDenied, reason: '$person');
+        expect(reply.stage, isNot('method'));
+      }
+      await dev.stop();
+      final production = await _production(p);
+      for (final person in [null, admin]) {
+        final reply = await _simulateOn(production, person: person);
+        expect(reply, _consoleDenied, reason: '$person');
+        expect(reply.stage, isNot('method'));
+      }
+    }),
+  );
+
+  test(
+    'RS1 an unlisted Origin is refused before the local rule',
+    () => withOperatorProcess((p) async {
+      final dev = await p.startAccess();
+      // The transport filter answers both with an empty 403; the local
+      // rule, which would allow this development api process, never runs.
+      final unlisted = await _simulateOn(dev, origin: 'http://localhost:1');
+      expect(unlisted, _filtered);
+      final foreignHost = await _simulateOn(dev, host: 'bad.example');
+      expect(foreignHost, _filtered);
+      expect(await _simulateOn(dev), _evaluated);
+      final worker = await p.startAccess(role: 'worker');
+      final onWorker = await _simulateOn(worker);
+      expect(onWorker, _consoleDenied);
+      expect(onWorker.stage, isNot('method'));
+      await dev.stop();
+      final production = await _production(p);
+      final inProduction = await _simulateOn(production);
+      expect(inProduction, _consoleDenied);
+      expect(inProduction.stage, isNot('method'));
+    }),
+  );
+
   test(
     'MA13 local tool in development',
     () => withOperatorProcess((p) async {
@@ -108,26 +199,17 @@ void main() {
       final pg = await p.connect();
       await fixOperatorClock(pg);
       final admin = await seedPerson(pg, 'admin');
-      final production = await ChildServer.startOnSharedCluster(
-        serverDir: Directory.current,
-        database: p.database,
-        args: const ['--mode', 'production', '--process-role', 'api'],
-        vmArgs: const ['-Dcorrelia.testHooks=true'],
-        environment: {
-          // Production refuses the test's loopback output; this process
-          // needs no ingest config to answer a call.
-          for (final MapEntry(:key, :value) in p.environment.entries)
-            if (!key.startsWith('CORRELIA_INGEST_')) key: value,
-          ...accessEnvironment,
-          'SERVERPOD_API_SERVER_PUBLIC_HOST': 'localhost',
-          'SERVERPOD_DATABASE_REQUIRE_SSL': 'false',
-          // The shared cluster trusts its own socket; production config
-          // still requires a value.
-          'SERVERPOD_PASSWORD_database': 'socket-trust',
-        },
+      final list = await accessRpc(
+        dev,
+        'incidentConsole',
+        'snapshot',
+        const {},
       );
-      p.children.add(production);
-      await production.waitForReadyEvent();
+      expect(list.status, 401);
+      expect(list.body, isEmpty);
+      // One process per installation serves the console (D29).
+      await dev.stop();
+      final production = await _production(p);
       final preview = await accessRpc(
         production,
         'mappingPreview',
@@ -139,15 +221,6 @@ void main() {
       );
       expect(preview, _consoleDenied);
       expect(preview.stage, isNot('method'));
-
-      final list = await accessRpc(
-        dev,
-        'incidentConsole',
-        'snapshot',
-        const {},
-      );
-      expect(list.status, 401);
-      expect(list.body, isEmpty);
     }),
   );
 }

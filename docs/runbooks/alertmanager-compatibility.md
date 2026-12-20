@@ -61,7 +61,7 @@ The script removes its own `amcap-*` container and temporary files on normal exi
 
 ## Isolated real-Alertmanager check
 
-This is a local development-only demonstration, not a production deployment. It uses a private test-mode embedded PostgreSQL, loopback-only Alertmanager, an unauthenticated loopback NATS server and test credentials. It does not use PostgreSQL port 5432 or existing Correlia listeners. Commands below are run from the repository root in one Bash session. Pick unused ports before starting; these examples use 18080–18082 and 19093. Build the console into this demo's private directory, not the running server's web directory.
+This is a local development-only demonstration, not a production deployment. It uses a private test-mode embedded PostgreSQL, loopback-only Alertmanager, an unauthenticated loopback NATS server and test credentials. It does not use PostgreSQL port 5432 or existing Correlia listeners. Commands below are run from the repository root in one Bash session. Pick unused ports before starting; these examples use 18080–18082, 19093, and 19025–19026 for a local mail catcher that receives the sign-in codes. Build the console into this demo's private directory, not the running server's web directory.
 
 ```bash
 mise run setup
@@ -77,6 +77,9 @@ export CORRELIA_PLUGIN_DIR="$DEMO_DIR/plugins"
 export CORRELIA_INGEST_CONFIG="$DEMO_DIR/ingest.json"
 export CORRELIA_INGEST_SECRETS="$DEMO_DIR/secrets.json"
 export AM_CONTAINER="am-e2e-${DEMO_DIR##*-}"
+export MAIL_CONTAINER="mail-e2e-${DEMO_DIR##*-}"
+docker run -d --name "$MAIL_CONTAINER" --network host axllent/mailpit:v1.35.1 \
+  --smtp 127.0.0.1:19025 --listen 127.0.0.1:19026
 # Keep natsdev stdin open; it shuts down when stdin reaches EOF.
 mkfifo "$DEMO_DIR/nats.stdin"
 exec 9<>"$DEMO_DIR/nats.stdin"
@@ -93,6 +96,18 @@ test -n "$NATS_URL" || { echo 'NATS is not ready yet'; false; }
 "$CORRELIA_PLUGIN_DIR/natsdev" stream --url "$NATS_URL"
 "$CORRELIA_PLUGIN_DIR/natsdev" sub --url "$NATS_URL" 9>&- >"$DEMO_DIR/sub.log" 2>&1 &
 SUB_PID=$!
+```
+
+The server sends sign-in codes through a `signInMail` block in its run-mode config. Add one for this check to the test config; teardown restores the file. Do not commit it.
+
+```bash
+cat >> correlia_server/config/test.yaml <<'EOF'
+signInMail:
+  host: 127.0.0.1
+  port: 19025
+  sender: correlia@localhost
+  security: none
+EOF
 ```
 
 Wait for `ready` in `"$DEMO_DIR/sub.log"` before sending alerts: the subscriber is live-only. Create a source token and a separate encryption key for this private database. The token file is mounted read-only into Alertmanager. Keep both files and the secret import out of Git and logs.
@@ -133,6 +148,7 @@ export CORRELIA_SECRET_KEY_FILE="$DEMO_DIR/correlia-secret.key"
 export SERVERPOD_API_SERVER_PORT=18080 SERVERPOD_INSIGHTS_SERVER_PORT=18081
 export SERVERPOD_WEB_SERVER_PORT=18082 SERVERPOD_DATABASE_PORT=0
 export SERVERPOD_DATABASE_DATA_PATH="$DEMO_DIR/pgdata"
+export SERVERPOD_ALLOWED_ORIGINS=http://localhost:18082
 export CORRELIA_TEST_CONSOLE_DIR="$DEMO_DIR/web"
 (cd correlia_server && mise exec -- dart bin/main.dart --mode test --apply-migrations) >"$DEMO_DIR/server.log" 2>&1
 ```
@@ -176,7 +192,18 @@ print(json.dumps([{'labels': {'alertname': 'CompatibilityDemo', 'instance': 'dem
 PY
 ```
 
-Open <http://localhost:18082/> in a local browser. Confirm the `compatibility demo` summary appears in the firing alert list, and `"$DEMO_DIR/sub.log"` contains its `correlia.v1.ev...` canonical CloudEvent. A 202 from ingress alone is not proof of processing. The release-specific instance label prevents the preceding release's resolved fence from making a quick second run's firing evidence stale. Resolve the same alert and confirm a resolved event reaches the subscriber and the firing alert disappears from the console:
+Sign in before you read the console: every console read needs a signed-in person. In the first terminal, ask the new installation for its one-time first-admin token. It prints `First-admin token: <token>`; keep the token out of evidence and logs.
+
+```bash
+(cd correlia_server && SERVERPOD_DATABASE_PORT=0 \
+  SERVERPOD_DATABASE_DATA_PATH="$DEMO_DIR/pgdata" \
+  SERVERPOD_ALLOWED_ORIGINS=http://localhost:18082 \
+  mise exec -- dart bin/main.dart access first-admin-token --mode test)
+```
+
+Open <http://localhost:18082/> in a local browser. The console shows the first-admin page: enter the token and an address of your choice, then read the code from the mail catcher at <http://127.0.0.1:19026/> and enter it. Open the catcher only at that `127.0.0.1` address, so the console's `localhost` cookie never reaches it. The console then shows the incident list, signed in as the first admin. If a sign-in reply is lost or the console reports a changed session, see [Sign-in and sessions](../console-feed.md#sign-in-and-sessions).
+
+Confirm the `compatibility demo` summary appears in the firing alert list, and `"$DEMO_DIR/sub.log"` contains its `correlia.v1.ev...` canonical CloudEvent. A 202 from ingress alone is not proof of processing. The release-specific instance label prevents the preceding release's resolved fence from making a quick second run's firing evidence stale. Resolve the same alert and confirm a resolved event reaches the subscriber and the firing alert disappears from the console:
 
 ```bash
 export ENDS_AT="$(date -u -d '1 second ago' +%Y-%m-%dT%H:%M:%SZ)"
@@ -210,12 +237,13 @@ Remove the container (`docker rm -f "$AM_CONTAINER"`), set `AM_VERSION=v0.27.0`,
 
 ## Teardown
 
-Stop the server in its terminal with Ctrl-C and wait for it and its embedded PostgreSQL to exit before deleting its data. In the first terminal, remove only this demo's container and images, stop the subscriber and close natsdev's stdin, and remove its private directory:
+Stop the server in its terminal with Ctrl-C and wait for it and its embedded PostgreSQL to exit before deleting its data. In the first terminal, remove only this demo's containers and images, restore the test config, stop the subscriber and close natsdev's stdin, and remove its private directory:
 
 ```bash
-docker rm -f "$AM_CONTAINER" 2>/dev/null || true
+docker rm -f "$AM_CONTAINER" "$MAIL_CONTAINER" 2>/dev/null || true
+git restore correlia_server/config/test.yaml
 # Remove only images pulled by this check and not needed by other users:
-# docker image rm prom/alertmanager:v0.35.0 prom/alertmanager:v0.27.0
+# docker image rm prom/alertmanager:v0.35.0 prom/alertmanager:v0.27.0 axllent/mailpit:v1.35.1
 kill "$SUB_PID" 2>/dev/null || true
 wait "$SUB_PID" 2>/dev/null || true
 exec 9>&-

@@ -219,3 +219,40 @@ ReceiptVerdict judgeReceipt(
   if (!inputCovered(scope, named)) return ReceiptVerdict.notFound;
   return hashMatches ? ReceiptVerdict.replay : ReceiptVerdict.conflict;
 }
+
+/// How a [SwitchedAccessCheck] judges a call right now.
+enum TestCheckMode {
+  /// As [RuleAccessCheck] decides.
+  rules,
+
+  /// As [RuleAccessCheck] decides, with every allow narrowed to
+  /// [ResourceScope.none].
+  none,
+
+  /// Every call refused.
+  refuse,
+}
+
+/// A test check (MA5, MA5b): [RuleAccessCheck], changed by [mode], which is
+/// read on every decision.
+final class SwitchedAccessCheck implements AccessCheck {
+  /// A check that judges each call as [mode] says at that moment.
+  const SwitchedAccessCheck(this.mode);
+
+  /// The mode in force, read on every decision.
+  final TestCheckMode Function() mode;
+
+  @override
+  AccessDecision decide(
+    Caller caller,
+    AccessAction action,
+    AccessResource resource,
+  ) => switch ((
+    mode(),
+    const RuleAccessCheck().decide(caller, action, resource),
+  )) {
+    (TestCheckMode.refuse, _) => const Refused('test_refuse'),
+    (TestCheckMode.none, Allowed()) => const Allowed(ResourceScope.none),
+    (_, final decision) => decision,
+  };
+}

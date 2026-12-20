@@ -154,6 +154,7 @@ Future<ChildServer> startOutputChild(
   Map<String, String> env,
   List<ChildServer> children, {
   bool gated = false,
+  Map<String, String> hooks = const {},
 }) async {
   final child = await ChildServer.startOnSharedCluster(
     serverDir: Directory.current,
@@ -162,7 +163,9 @@ Future<ChildServer> startOutputChild(
       'CORRELIA_INGEST_CONFIG': env['CORRELIA_INGEST_CONFIG']!,
       'CORRELIA_INGEST_SECRETS': env['CORRELIA_INGEST_SECRETS']!,
       if (gated) 'CORRELIA_TEST_RELAY_ACQUIRE_GATE': env['TEST_GATE_PATH']!,
+      ...hooks,
     },
+    vmArgs: [if (hooks.isNotEmpty) '-Dcorrelia.testHooks=true'],
   );
   children.add(child);
   await child.waitUntilReady();

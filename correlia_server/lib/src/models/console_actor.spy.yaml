@@ -1,0 +1,9 @@
+### Who took an incident action, as the console shows it (D13).
+class: ConsoleActor
+fields:
+  ### `person` or `machine`.
+  kind: String
+  ### A person's name, or their address when they have none; a machine's name.
+  label: String
+  ### Whether the person was removed; always false for a machine.
+  removed: bool
