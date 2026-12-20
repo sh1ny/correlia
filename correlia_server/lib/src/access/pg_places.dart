@@ -278,6 +278,12 @@ final class PgPlaces {
       await tx._abandon();
       return TxRolledBack(error);
     }
+    if (tx._failure case final failure?) {
+      // A statement failed and the body went on: the transaction is
+      // aborted on the server, so it rolls back whatever the body returned.
+      await tx._abandon();
+      return TxRolledBack(failure);
+    }
     if (!tx._begun) {
       _returned(index, slot);
       return TxCommitted(value);
@@ -357,6 +363,11 @@ final class PgPlaces {
   }
 }
 
+/// The SQLSTATEs of the limits each batch sets: `query_canceled`
+/// (statement), `lock_not_available` (lock) and
+/// `idle_in_transaction_session_timeout` (idle).
+const _limitCodes = {'57014', '55P03', '25P03'};
+
 /// One transaction's statements on a [PgPlaces] connection.
 final class _PgTx implements SqlTx {
   _PgTx(this._places, this._index, this._slot, this._deadline, this._lock);
@@ -368,6 +379,13 @@ final class _PgTx implements SqlTx {
   final Duration Function()? _lock;
   var _begun = false;
   var _failed = false;
+
+  /// The error of the statement that failed, once one has.
+  Object? _failure;
+
+  /// Whether a database limit (statement, lock or idle) ended the
+  /// transaction; its connection never returns to a pool (D28).
+  var _limitEnded = false;
   var _discarded = false;
   var _inStatement = false;
   var _lateInStatement = false;
@@ -392,6 +410,7 @@ final class _PgTx implements SqlTx {
     if (limits == null) {
       // Nothing of this batch is sent (D28).
       _failed = true;
+      _failure = const DeadlineReached('limits');
       throw const DeadlineReached('limits');
     }
     final batch =
@@ -419,8 +438,14 @@ final class _PgTx implements SqlTx {
         },
         stage: 'statement',
       );
-    } on Object {
+    } on Object catch (error) {
       _failed = true;
+      _failure = error;
+      if (error case pg.ServerException(
+        :final code,
+      ) when _limitCodes.contains(code)) {
+        _limitEnded = true;
+      }
       rethrow;
     } finally {
       _inStatement = false;
@@ -448,7 +473,7 @@ final class _PgTx implements SqlTx {
       _places._returned(_index, _slot);
       return;
     }
-    if (_deadline.passed || !_slot.connection.isOpen) {
+    if (_limitEnded || _deadline.passed || !_slot.connection.isOpen) {
       _places._discard(_index, _slot);
       return;
     }

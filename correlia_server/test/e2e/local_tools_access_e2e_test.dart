@@ -2,6 +2,8 @@
 @Timeout(Duration(minutes: 6))
 library;
 
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:test/test.dart';
@@ -30,6 +32,53 @@ Matcher get _filtered => isA<AccessReply>()
 /// Whether [reply] reached the tool: it ran and gave its own answer.
 Matcher get _evaluated =>
     isA<AccessReply>().having((r) => r.stage, 'stage', 'method');
+
+/// Whether [reply] is a successful simulation of a stored event: the tool
+/// ran, answered 200 and read the event's stored labels. A development-mode
+/// process sends no stage trace, so the method's own result is the evidence.
+Matcher get _simulated => isA<AccessReply>()
+    .having((r) => r.status, 'status', 200)
+    .having(
+      (r) => (jsonDecode(r.body) as Map)['__className__'],
+      'result class',
+      'RuleSimulationResult',
+    )
+    .having((r) => (jsonDecode(r.body) as Map)['error'], 'error', isNull)
+    .having(
+      (r) => (jsonDecode(r.body) as Map)['storedLabels'],
+      'storedLabels',
+      isA<List<Object?>>(),
+    );
+
+/// Starts a development-mode `all` process on [p]'s database, has it store
+/// one alert, and returns it with that event's simulation input.
+Future<(ChildServer, Map<String, String>)> _developmentWithEvent(
+  OperatorProcess p,
+) async {
+  final delivered = Completer<void>();
+  p.receiver.listen((request) async {
+    await request.drain<void>();
+    request.response.statusCode = HttpStatus.ok;
+    await request.response.close();
+    if (!delivered.isCompleted) delivered.complete();
+  });
+  final all = await p.startAccess(role: 'all', mode: 'development');
+  expect(all.output, contains('Run mode: development'));
+  await postAlert(all, 'ma13');
+  await delivered.future.timeout(const Duration(seconds: 60));
+  final pg = await p.connect();
+  final [id, observed] = (await pg.execute(
+    'SELECT event_id::text, observed_at FROM events '
+    'ORDER BY observed_at DESC LIMIT 1',
+  )).single.toList();
+  return (
+    all,
+    {
+      'eventId': id! as String,
+      'observedAt': (observed! as DateTime).toUtc().toIso8601String(),
+    },
+  );
+}
 
 /// Starts a production-mode api process on [p]'s database; the database's
 /// console process must have stopped first (D29).
@@ -126,23 +175,23 @@ void main() {
   test(
     'MA13 local tool in development',
     () => withOperatorProcess((p) async {
-      final api = await p.startAccess();
+      final (all, stored) = await _developmentWithEvent(p);
       final reply = await accessRpc(
-        api,
+        all,
         'ruleSimulator',
         'simulate',
-        _simulate,
+        stored,
+        origins: const [],
       );
-      expect(reply, _evaluated);
-      expect(accessErrorCode(reply), isNot('ConsoleAccessDeniedException'));
+      expect(reply, _simulated);
     }),
   );
 
   test(
     'MA13b local tool Origin cases',
     () => withOperatorProcess((p) async {
-      final api = await p.startAccess();
-      final origin = consoleOrigin(api);
+      final (all, stored) = await _developmentWithEvent(p);
+      final origin = consoleOrigin(all);
       final replies = [
         for (final origins in [
           const <String>[],
@@ -151,14 +200,19 @@ void main() {
           [origin, origin],
         ])
           await accessRpc(
-            api,
+            all,
             'ruleSimulator',
             'simulate',
-            _simulate,
+            stored,
             origins: origins,
           ),
       ];
-      expect(replies, [_evaluated, _evaluated, _filtered, _filtered]);
+      // A development-mode process sends no stage trace; the filter's
+      // refusal is its empty 403.
+      final refused = isA<AccessReply>()
+          .having((r) => r.status, 'status', 403)
+          .having((r) => r.body, 'body', isEmpty);
+      expect(replies, [_simulated, _simulated, refused, refused]);
     }),
   );
 

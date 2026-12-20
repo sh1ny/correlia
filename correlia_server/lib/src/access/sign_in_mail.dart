@@ -316,7 +316,11 @@ final class SmtpSignInMailer implements SignInMailer {
     );
     unawaited(
       deadline.then((_) {
-        if (!result.isCompleted) result.complete(const MailAbandoned());
+        if (result.isCompleted) return;
+        result.complete(const MailAbandoned());
+        // Killed here, not after the input is written: a child that never
+        // reads would otherwise hold the write, and the sender, forever.
+        process.kill(ProcessSignal.sigkill);
       }),
     );
     try {
@@ -334,12 +338,12 @@ final class SmtpSignInMailer implements SignInMailer {
           trust: testTrust,
         )),
       );
-      await process.stdin.close();
+      unawaited(process.stdin.close().catchError((Object _) {}));
     } on Object {
       // A process that is already gone shows in its exit.
     }
+    unawaited(process.stdin.done.catchError((Object _) {}));
     final outcome = await result.future;
-    if (outcome is MailAbandoned) process.kill(ProcessSignal.sigkill);
     // The process is gone, and with it its connection, before the sender
     // moves on.
     await process.exitCode;

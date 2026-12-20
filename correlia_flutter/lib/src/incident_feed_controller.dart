@@ -271,6 +271,13 @@ final class IncidentFeedController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Holds the list while the session is uncertain: drops the stream and
+  /// shows that it waits, until [resume] or a new generation (CS9k).
+  void hold() {
+    if (!_enabled || !_started) return;
+    _streamEnded(const SessionStopped());
+  }
+
   /// Reopens the stream and reads once, after the session proved unchanged.
   void resume() {
     if (!_enabled || !_started) return;

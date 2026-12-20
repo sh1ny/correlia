@@ -542,3 +542,19 @@ Each task settles one assumption before the first task that relies on it. A disp
 - The owner gives the build OK through Ormy before group 1 starts.
 - Pre-ship review, then the PR with the review requests the project's rules require.
 - Archive on the branch before the PR is reported ready. The owner merges.
+
+## Pre-ship review follow-ups
+
+Non-blocking (P2) findings of the pre-ship review, left open under the owner's rule for this review (fix blocking findings only). Each goes to a follow-up issue when the PR opens.
+
+- The mail queue keeps a shutdown listener for every send (`sign_in_mail.dart`; round 2 S1-F4).
+- ADR 0045 says sessions are resolved by an authentication handler, which accepts nobody (round 2 S1-F11).
+- `docs/console-feed.md` on session lifetime leaves out the seven-day absolute expiry (round 2 S1-F12).
+- In `docs/runbooks/alertmanager-compatibility.md` the check for an existing mail config does not stop the append after it (round 2 S1-F13).
+- The bundle README's upgrade steps still describe a two-port bundle (round 2 S1-F14).
+- The statement-discard test in `access_places_test.dart` moves its clock without first showing that the statement started (round 2 S2-F10).
+- On narrow screens a long email address hides the signed-in role (`main.dart`; round 2 S2-F11).
+- A production `ConsoleSession` keeps every sign-out recovery round it ran (round 1 S2-F15, round 2 S2-F12).
+- MA20c sends the overflow request before it shows that 64 calls wait (round 1 S3-F6, round 2 S3-F13).
+- The permission-denied fixture of `child_server_harness_e2e_test.dart` depends on the host's port privileges (round 2 S3-F14).
+- SI27c's deliberately wrong code can equal the issued code (round 2 S3-F15).

@@ -42,5 +42,6 @@ after observation. Later commands keep this rule.
 
 ## Consequences
 
-- Partial scopes and teams (M4 change 2) build on the person identity and the per-call role.
+- Partial scopes and teams (M4 change 2) build on the person identity and the per-call role. Change 2 adds
+  team scopes as query conditions on the scope that the method-access check returns.
 - The private access log needs a retention rule; it is decided with the M4b audit log.

@@ -760,6 +760,12 @@ void main() {
           'cookies of $what #$n': reply.cookies.join('\n'),
         },
         for (final (n, answer) in rawAnswers.indexed) 'raw answer $n': answer,
+        // The token commands' own streams: each stdout may hold only its
+        // own token; neither stderr may hold anything secret.
+        'stdout of the token command': '${tokenRun.stdout}',
+        'stderr of the token command': '${tokenRun.stderr}',
+        'stdout of the claim token command': '${claimRun.stdout}',
+        'stderr of the claim token command': '${claimRun.stderr}',
       };
       for (final (n, mail) in [...smtp.mails, ...smtp.refused].indexed) {
         places['mail $n'] = '${mail.data}\n${mail.text}';
@@ -772,17 +778,19 @@ void main() {
             rawAnswers.length +
             smtp.mails.length +
             smtp.refused.length +
-            2,
+            6,
         reason: 'every reply and output is scanned',
       );
       final found = <String>[];
       for (final MapEntry(key: place, value: text) in places.entries) {
         for (final MapEntry(key: name, value: secret) in sentinels.entries) {
           if (!_holds(text, secret)) continue;
-          // The token command's output is not among the places; the
-          // session secret may be in the entry's cookie, a code in its
-          // own mail.
+          // A token command's stdout may hold its own token, the session
+          // secret the entry's cookie, a code its own mail.
           final allowed =
+              (name == 'token' && place == 'stdout of the token command') ||
+              (name == 'claim token' &&
+                  place == 'stdout of the claim token command') ||
               (name == 'session secret' &&
                   place.startsWith('cookies of entry #')) ||
               (name == 'claim session secret' &&
@@ -791,7 +799,7 @@ void main() {
           if (!allowed) found.add('$name in $place');
         }
       }
-      // The token command's own output, apart from the searched places.
+      // Each token command printed its token where it may.
       expect('${tokenRun.stdout}', contains(token));
       expect('${claimRun.stdout}', contains(claimToken));
       expect(found, isEmpty);

@@ -40,7 +40,7 @@ The evaluation host is for one person. Loopback does not separate the users of t
 
 | A local program holding | Can |
 |---|---|
-| nothing | reach the console and the inbox's sign-in prompt, ask for a code for any address, and spend the shared wrong-entry budget |
+| nothing | reach the console and the inbox's sign-in prompt, ask for a code for any address, spend the shared wrong-entry budget, and, until a later change gives them roles, run the rule simulator (which shows a stored event's labels and diagnostics) and the mapping preview |
 | an unused code | sign in its own address while the code is live |
 | the first-admin token, while no admin exists | start the first-admin claim with any mailbox |
 | a session cookie | act as that session until it ends |

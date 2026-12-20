@@ -600,13 +600,34 @@ void main() {
           1,
         ]);
 
+        // The original request, sent as the endpoint dispatches it: the
+        // call is judged first, and only a call that may proceed reaches
+        // the receipt path, as the caller it judged.
+        var reachedBody = 0;
+        Future<Object> dispatch() async {
+          switch (await bench.call(
+            bench.lookup(),
+            operator.secret,
+            method: 'incidentOperator.acknowledge',
+          )) {
+            case Refusal() && final refusal:
+              return refusal;
+            case Proceed(caller: PersonCaller(:final personId)):
+              reachedBody++;
+              return acknowledge(
+                incident,
+                'person:$personId',
+                request,
+                version,
+              );
+            case final other:
+              fail('unexpected outcome $other');
+          }
+        }
+
         // The same operator repeats it: the original receipt, nothing new.
-        final repeat = await acknowledge(
-          incident,
-          'person:$otto',
-          request,
-          version,
-        );
+        final repeat = await dispatch();
+        expect(reachedBody, 1);
         expect(
           repeat,
           isA<IncidentActionResult>().having(
@@ -625,19 +646,17 @@ void main() {
         );
         expect(await committed(), once);
 
-        // Lowered to viewer, the first operator's repeat is refused by its
-        // rule and gets no receipt.
+        // Lowered to viewer, the first operator's repeat of the original
+        // request is refused by its rule: it never reaches the receipt, so
+        // it gets no stored result, and nothing changes.
         await bench.session.db.unsafeExecute(
           "UPDATE person SET role = 'viewer' WHERE id = $otto",
         );
         expect(
-          await bench.call(
-            bench.lookup(),
-            operator.secret,
-            method: 'incidentOperator.acknowledge',
-          ),
-          isA<Refusal>(),
+          await dispatch(),
+          isA<Refusal>().having((r) => r.stage, 'stage', 'rule'),
         );
+        expect(reachedBody, 1);
         expect(await committed(), once);
       });
     },

@@ -110,6 +110,10 @@ class _CorreliaAppState extends State<CorreliaApp> {
         _lists?.alerts.resume();
         _lists?.incidents.resume();
       }
+      ..onHoldLists = () {
+        _lists?.alerts.hold();
+        _lists?.incidents.hold();
+      }
       ..addListener(_sessionChanged);
     if (widget.storage == null) watchPageResume(_session.resumed);
     _session.start();
@@ -296,7 +300,14 @@ final class _ConsoleRouter extends RouterDelegate<_Place> with ChangeNotifier {
         _place = _SignInPlace(_signingOut || !known ? null : route);
       case (AccessSignedOut(), _FirstAdminPlace()) when _otherAddress:
         _place = const _SignInPlace();
-      case (AccessSignedOut(notice: != null), _FirstAdminPlace()):
+      // A notice about this tab's own session, or blocked storage, shows on
+      // the sign-in page. An earlier page's sign-out that is still being
+      // retried does not concern the setup form, which keeps its fields.
+      case (
+        AccessSignedOut(stoppedFor: _?) ||
+            AccessSignedOut(notice: SessionNotice.storageBlocked),
+        _FirstAdminPlace(),
+      ):
         _place = const _SignInPlace();
       case _:
         break;
@@ -365,7 +376,10 @@ final class _ConsoleRouter extends RouterDelegate<_Place> with ChangeNotifier {
           onTyping: (typing) => session.typing = typing,
         ),
       },
-      AccessSignedIn(:final person) => _Shell(
+      // Each generation gets its own shell, so a replaced session keeps
+      // none of the previous one's page state, such as a filter.
+      AccessSignedIn(:final person, :final generation) => _Shell(
+        key: ValueKey(('shell', generation)),
         route: switch (place) {
           _ConsolePlace(:final route) => route,
           _ => _ConsoleRoute.incidents,
@@ -511,6 +525,7 @@ final class _StandalonePageState extends State<_StandalonePage> {
 
 final class _Shell extends StatelessWidget {
   const _Shell({
+    super.key,
     required this.route,
     required this.person,
     required this.lists,

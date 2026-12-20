@@ -49,7 +49,7 @@ final class _Proc {
     watch = KeyWatch(
       keys: keys,
       store: store,
-      clock: () => now,
+      clock: () => clock,
       log: logged.add,
       periodic: false,
       onTokenWrite: (token, write) => writes.add((token, write)),
@@ -61,6 +61,7 @@ final class _Proc {
         log: logged.add,
       ),
     );
+    store.clock = () => clock;
     service = SignInService(
       keys: keys,
       codeKey: derivedAccessKey(secret),
@@ -80,8 +81,15 @@ final class _Proc {
   /// Runs inside setup once it holds both locks (a test hook).
   Future<void> Function(SqlTx tx)? afterSetupLocks;
 
-  /// The process clock.
+  /// The process clock between ticks: each [step] moves it by its interval
+  /// and then by the wall-clock time the tick's work took.
   Duration now = Duration.zero;
+
+  /// Times the running tick's work, so the process clock moves during it.
+  Stopwatch? _working;
+
+  /// The process clock now, the running tick's work included.
+  Duration get clock => now + (_working?.elapsed ?? Duration.zero);
 
   /// Standard error, the log and the committed token writes.
   final printed = <String>[];
@@ -100,10 +108,18 @@ final class _Proc {
 
   Future<void> start() => watch.start();
 
-  /// Moves the clock one interval on and reads.
+  /// Moves the clock one interval on and reads; the clock also moves by
+  /// the time the read and any setup after it take.
   Future<void> step([Duration by = _tick]) async {
     now += by;
-    await watch.tick();
+    final work = Stopwatch()..start();
+    _working = work;
+    try {
+      await watch.tick();
+    } finally {
+      _working = null;
+      now += work.elapsed;
+    }
   }
 
   /// A claim request through this process: null (HTTP 503) while it is not
@@ -122,15 +138,25 @@ final class _Store implements KeyStore {
 
   final KeyStore inner;
   var failReads = false;
+
+  /// The owning process's clock.
+  Duration Function() clock = () => Duration.zero;
+
+  /// The process clock when each key read returned.
+  final readsDoneAt = <Duration>[];
   Future<void>? beforeSetup;
 
   /// How long each setup took on the wall clock.
   final setupTimes = <Duration>[];
 
   @override
-  Future<TxResult<KeyRead>> read(Duration limit) async => failReads
-      ? TxRolledBack(StateError('test key read failure'))
-      : inner.read(limit);
+  Future<TxResult<KeyRead>> read(Duration limit) async {
+    final result = failReads
+        ? TxRolledBack<KeyRead>(StateError('test key read failure'))
+        : await inner.read(limit);
+    readsDoneAt.add(clock());
+    return result;
+  }
 
   @override
   Future<(TxResult<GuardedSetup>, TokenWrite?)> setup(
@@ -701,10 +727,11 @@ void main() {
               transaction: tx,
             );
           });
-          // Ticks at 10 and 20 s meet the held guard.
+          // Ticks at 10 and 20 s meet the held guard. The key verdict,
+          // not the setup that waits for the guard, comes within 12 s.
           await b.step();
           expect(
-            b.now - resetAt,
+            b.store.readsDoneAt.last - resetAt,
             lessThanOrEqualTo(const Duration(seconds: 12)),
           );
           expect(b.watch.unmetCheck, AccessCheckName.firstAdminSetup);

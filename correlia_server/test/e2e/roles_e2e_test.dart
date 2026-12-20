@@ -28,11 +28,28 @@ const _background = [
 ];
 
 /// The subsystem list a child logged at start.
-String _subsystems(String output) =>
-    RegExp(
-      r'Process role: \w+; subsystems: (.*)',
-    ).firstMatch(output)?.group(1) ??
-    '';
+/// The subsystem names the process logged at start; fails when the start
+/// line is missing, so an empty list never passes for one.
+List<String> _subsystems(String output) {
+  final line = RegExp(
+    r'Process role: \w+; subsystems: (.*)',
+  ).firstMatch(output)?.group(1);
+  if (line == null) fail('no start line in:\n$output');
+  return [
+    for (final name in line.split(',')) ?_named(name.trim()),
+  ];
+}
+
+String? _named(String name) => name.isEmpty ? null : name;
+
+/// Checks that [output]'s start line names no background subsystem.
+void _expectNoBackground(String output) {
+  final started = _subsystems(output);
+  expect(started, isNotEmpty, reason: output);
+  for (final name in _background) {
+    expect(started, isNot(contains(name)), reason: name);
+  }
+}
 
 void main() {
   final serverDir = Directory.current;
@@ -139,7 +156,7 @@ void main() {
       expect(page?.status, 200, reason: api.output);
       expect(page?.body, contains('fixture console'));
       await postAlert(api, 'api-role');
-      expect(_subsystems(api.output), isNot(contains(anyOf(_background))));
+      _expectNoBackground(api.output);
     });
   }, timeout: _timeout);
 
@@ -196,10 +213,7 @@ void main() {
       }
       await postAlert(first, 'beside-a-second-api');
       for (final child in [first, second]) {
-        expect(
-          _subsystems(child.output),
-          isNot(contains(anyOf(_background))),
-        );
+        _expectNoBackground(child.output);
       }
     });
   }, timeout: _timeout);

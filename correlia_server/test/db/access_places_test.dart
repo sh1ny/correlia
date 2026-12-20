@@ -156,7 +156,7 @@ void main() {
       );
 
       test(
-        'a lock wait ends at its limit and the connection is kept',
+        'a lock wait ends at its limit and the connection is discarded',
         () async {
           await observer.execute('BEGIN');
           await observer.execute(
@@ -174,6 +174,8 @@ void main() {
           } finally {
             await observer.execute('ROLLBACK');
           }
+          // D28: a connection whose transaction a limit ended never
+          // returns to the pool, so the next call opens another backend.
           final again = await places.run(
             CallDeadline(clock.call, _ms(1000)),
             (tx) => tx.query('SELECT 1'),
@@ -182,11 +184,32 @@ void main() {
           expect(events.map((e) => e.$1), [
             'open',
             'checkout',
-            'return',
+            'discard',
+            'open',
             'checkout',
             'return',
           ]);
-          expect({for (final (_, pid) in events) pid}, hasLength(1));
+          expect({for (final (_, pid) in events) pid}, hasLength(2));
+          expect(await backendGone(events.first.$2), isTrue);
+        },
+      );
+
+      test(
+        'a statement that its limit ends discards the connection, even when '
+        'the body goes on',
+        () async {
+          final deadline = CallDeadline(clock.call, _ms(1000));
+          final result = await places.run(deadline, (tx) async {
+            try {
+              // The statement limit (about 700 ms here) ends it first.
+              await tx.query('SELECT pg_sleep(5)');
+            } on pg.ServerException catch (error) {
+              expect(error.code, '57014');
+            }
+          });
+          expect(result, isA<TxRolledBack>());
+          expect(events.map((e) => e.$1), ['open', 'checkout', 'discard']);
+          expect(await backendGone(events.first.$2), isTrue);
         },
       );
 

@@ -612,6 +612,15 @@ void main() {
           final a = watch(benchKeys, aTokens);
           await a.start();
           expect(a.ready, isTrue);
+          // A's first setup replaced the command's token: the live one is
+          // the token A announced.
+          final aToken = aTokens.whereType<FirstAdminToken>().single.text;
+          expect(aToken, isNot(token));
+          Future<Object?> digest() async => (await rows(
+            'SELECT encode("tokenDigest", \'hex\') FROM first_admin',
+          )).single[0];
+          final aDigest = await digest();
+          expect(aDigest, isNotNull);
           final b = watch(_otherOrigin, bTokens);
           await b.start();
           expect(b.ready, isFalse);
@@ -626,15 +635,19 @@ void main() {
           )).single[0];
           expect((await guard()).token, isTrue);
           expect((await guard()).rotation, rotation);
+          expect(await digest(), aDigest, reason: "the reset kept A's token");
 
           await b.tick();
           expect(b.ready, isTrue);
           final t2 = bTokens.whereType<FirstAdminToken>().single.text;
-          expect(t2, isNot(token));
-          expect(
-            await bService.requestClaim(token, _jonas),
-            isA<RequestTokenRefused>(),
-          );
+          expect(t2, isNot(aToken));
+          expect(await digest(), isNot(aDigest));
+          for (final old in [aToken, token]) {
+            expect(
+              await bService.requestClaim(old, _jonas),
+              isA<RequestTokenRefused>(),
+            );
+          }
           final next = await claim(bService, queue, t2, _jonas);
 
           await a.tick();

@@ -212,6 +212,51 @@ void main() {
     }
   });
 
+  testWidgets('CS9k the shown list waits when the other list\'s stream ends '
+      'first', (tester) async {
+    final tab = await signedIn(tester, s);
+    expect(find.text('Live'), findsWidgets);
+    tab.alerts.streams.single.addError(
+      AccessUnavailable(reason: AccessUnavailableReason.starting),
+    );
+    await tab.settle(tester);
+    expect(find.text('Live'), findsNothing);
+    expect(find.textContaining('Reconnecting'), findsWidgets);
+    // A read that was out when the stream ended does not restore Live.
+    await tab.advance(tester, const Duration(seconds: 9));
+    expect(find.text('Live'), findsNothing);
+    await tab.advance(tester, const Duration(seconds: 1));
+    await tab.answerWho(tester, who(s));
+    expect(find.text('Live'), findsWidgets);
+  });
+
+  testWidgets('CS9k a replaced session starts with an empty alert filter', (
+    tester,
+  ) async {
+    final tab = await signedIn(tester, s, path: '/alerts');
+    await tester.enterText(find.byType(TextField), 'disk');
+    await tester.pump();
+    tab.alerts.initial = AlertSnapshot(
+      alerts: [
+        alertView(1),
+        alertView(2, summary: 'Grace alert'),
+      ],
+      omittedCount: 0,
+      cursor: 'v1.2.0',
+    );
+    tab.alerts.streams.single.addError(
+      AccessUnavailable(reason: AccessUnavailableReason.starting),
+    );
+    await tab.settle(tester);
+    await tab.advance(tester, const Duration(seconds: 10));
+    await tab.answerWho(tester, grace());
+    expect(find.text('Grace alert'), findsOneWidget);
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller?.text ?? '',
+      isEmpty,
+    );
+  });
+
   group('CS9e another tab signs out', () {
     for (final first in ['storage event', 'stream end', 'read 401']) {
       for (final keyPresent in [true, false]) {

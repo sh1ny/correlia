@@ -235,6 +235,9 @@ final class TabRequest {
   Map<String, String> responseHeaders = {};
   String? failure;
 
+  /// Whether Chrome received the whole response.
+  bool finished = false;
+
   String get endpoint =>
       url.pathSegments.where((s) => s.isNotEmpty).firstOrNull ?? '';
 
@@ -444,6 +447,8 @@ final class ChromeTab {
         {'requestId': final String id, 'errorText': final String text},
       ):
         _byId[id]?.failure = text;
+      case ('Network.loadingFinished', {'requestId': final String id}):
+        _byId[id]?.finished = true;
       case (
         'Network.webSocketCreated',
         {'requestId': final String id, 'url': final String url},
@@ -911,6 +916,20 @@ final class ChromeTab {
       if (node['ignored'] != true) return AxNode(node).name;
     }
     return '';
+  }
+
+  /// The body of [request]'s response, once Chrome received all of it.
+  Future<String> responseBody(TabRequest request) async {
+    if (!request.finished) {
+      throw StateError('$request has not finished loading');
+    }
+    final reply = await send('Network.getResponseBody', {
+      'requestId': request.id,
+    });
+    final body = reply['body']! as String;
+    return reply['base64Encoded'] == true
+        ? utf8.decode(base64.decode(body))
+        : body;
   }
 
   /// Requests this tab sent to [endpoint] (and [method], when given).

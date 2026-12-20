@@ -98,6 +98,10 @@ final class AccessRuntime {
   /// Whether the test hooks are on: test run mode and the build flag.
   final bool testHooks;
 
+  /// Calls whose access step found the process ready, ever. Tests read it
+  /// to tell which calls passed the readiness gate before it closed.
+  int readyPasses = 0;
+
   /// The process environment, read only for the test hooks.
   final Map<String, String> environment;
 
@@ -479,11 +483,13 @@ final class AccessRuntime {
               onOriginMismatch?.call(recorded);
             },
           );
+    final isReady = ready();
+    if (isReady) readyPasses++;
     final outcome = await judgeCall(
       CallFacts(
         method: method,
         role: role,
-        ready: ready(),
+        ready: isReady,
         authorization: authorization,
         cookieSecret: cookieSecret,
         sessionHeader: named,

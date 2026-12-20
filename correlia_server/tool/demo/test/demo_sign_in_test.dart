@@ -258,14 +258,47 @@ void main() {
       await tab.waitFor('$person · ');
       final handles = await demoSessionHandles(run, ready, person);
       expect(handles, hasLength(1));
+      // The wake-up stream opened for this session: the server answered
+      // its open with success, and has not ended it.
+      bool opened() {
+        for (final socket in tab.openSockets) {
+          for (final open in socket.messages('omsc', sent: true)) {
+            if (!jsonEncode(open).contains('wakeUps') ||
+                !jsonEncode(open).contains(handles.single)) {
+              continue;
+            }
+            final cid = (open['data'] as Map?)?['cid'];
+            final answered = socket
+                .messages('omsr', sent: false)
+                .any(
+                  (m) => switch (m['data']) {
+                    {'cid': final Object id, 'res': 'success'} => id == cid,
+                    _ => false,
+                  },
+                );
+            final ended = [
+              ...socket.messages('msse'),
+              ...socket.messages('cmsc'),
+            ].any((m) => (m['data'] as Map?)?['cid'] == cid);
+            if (answered && !ended) return true;
+          }
+        }
+        return false;
+      }
+
+      await until(opened);
+      // And the signed-in alert list loaded: a complete, successful
+      // snapshot read.
       await until(
-        () => [
-          for (final socket in tab.openSockets)
-            for (final open in socket.messages('omsc', sent: true))
-              if (jsonEncode(open).contains('wakeUps') &&
-                  jsonEncode(open).contains(handles.single))
-                open,
-        ].isNotEmpty,
+        () => tab.requests.any(
+          (r) =>
+              r.endpoint == 'alertConsole' &&
+              r.method == 'POST' &&
+              r.url.path.endsWith('/snapshot') &&
+              r.status == 200 &&
+              r.finished,
+        ),
+        describe: () async => '${tab.to('alertConsole')}',
       );
     });
 

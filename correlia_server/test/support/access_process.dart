@@ -20,11 +20,13 @@ extension AccessProcess on OperatorProcess {
   /// Starts a child with the access settings and any [overrides].
   Future<ChildServer> startAccess({
     String role = 'api',
+    String mode = 'test',
     bool wait = true,
     bool webServer = true,
     Map<String, String> overrides = const {},
   }) => start(
     role: role,
+    mode: mode,
     wait: wait,
     webServer: webServer,
     overrides: {...accessEnvironment, ...overrides},

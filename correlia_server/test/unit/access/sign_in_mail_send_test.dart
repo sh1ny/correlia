@@ -88,6 +88,26 @@ void main() {
     }
   });
 
+  test('the deadline kills a child that never reads its input', () async {
+    final smtp = await TestSmtpServer.start();
+    addTearDown(smtp.close);
+    // A job far larger than a pipe holds, so writing it blocks until the
+    // child reads, which this child never does.
+    final mailer = SmtpSignInMailer(
+      _config(smtp, MailSecurity.none, user: 'u' * (1 << 20)),
+      command: ['sleep', '300'],
+    );
+    final deadline = Completer<void>();
+    final sending = mailer.send(_address, _code, deadline.future);
+    // Let the process start and the write fill its pipe.
+    await pumpEventQueue(times: 50);
+    deadline.complete();
+    expect(
+      await sending.timeout(_closeBound, onTimeout: () => const MailSent()),
+      isA<MailAbandoned>(),
+    );
+  });
+
   test('the password reaches the process only on its input', () async {
     final smtp = await TestSmtpServer.start();
     addTearDown(smtp.close);

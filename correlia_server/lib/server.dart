@@ -327,7 +327,7 @@ Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
           log(
             'place queue write takes=${queue.takes} '
             'waits=${queue.admittedWaits} busy=${queue.busyRefusals} '
-            'waiting=${queue.waiting}',
+            'waiting=${queue.waiting} gate=${access.readyPasses}',
           );
         })
       : null;
@@ -340,9 +340,19 @@ Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
       AccessKeys.fromSecret(pod.config.serviceSecret!, consoleOrigin.origin),
       configPath: configPath,
       environment: testHooks ? environment : const {},
-      onUnready: () => access.watch?.endAll(
-        AccessUnavailable(reason: AccessUnavailableReason.starting),
-      ),
+      onUnready: () {
+        // The counters at the moment the readiness gate closed.
+        if (queueTrace != null) {
+          final queue = pools.places(PlaceKind.write).queue;
+          log(
+            'place unready takes=${queue.takes} '
+            'gate=${access.readyPasses}',
+          );
+        }
+        access.watch?.endAll(
+          AccessUnavailable(reason: AccessUnavailableReason.starting),
+        );
+      },
       log: log,
     );
     access

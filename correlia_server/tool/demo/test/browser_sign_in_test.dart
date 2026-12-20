@@ -391,27 +391,33 @@ void main() {
               final expected = variant == 'the old port answers 503'
                   ? 503
                   : 200;
+              // The held sign-out POST itself, not its preflight, gets B's
+              // answer.
+              bool isAnswer(TabRequest r) =>
+                  r.endpoint == 'signIn' &&
+                  r.method == 'POST' &&
+                  r.url.path.endsWith('/signOut') &&
+                  r.url.port == site.proxy.port &&
+                  r.status == expected &&
+                  r.finished;
               await until(
-                () => page.requests.any(
-                  (r) =>
-                      r.endpoint == 'signIn' &&
-                      r.url.port == site.proxy.port &&
-                      r.status == expected,
-                ),
+                () => page.requests.any(isAnswer),
                 describe: () async => [
                   for (final r in page.requests)
                     if (r.endpoint == 'signIn')
-                      '${r.method} :${r.url.port} ${r.status} ${r.failure}',
+                      '${r.method} ${r.url.path} :${r.url.port} '
+                          '${r.status} ${r.failure}',
                 ].join('; '),
               );
               if (expected == 200) {
-                final answer = page.requests.lastWhere(
-                  (r) =>
-                      r.endpoint == 'signIn' && r.url.port == site.proxy.port,
-                );
+                final answer = page.requests.lastWhere(isAnswer);
                 expect(
                   answer.responseHeaders.keys,
                   isNot(contains('set-cookie')),
+                );
+                expect(
+                  await page.responseBody(answer),
+                  contains('otherInstallation'),
                 );
               }
               expect((await page.storage())[key], contains(installation));

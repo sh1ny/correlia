@@ -11,6 +11,9 @@ final class FakeOrigin {
   final values = <String, String>{};
   final tabs = <FakeTabStorage>[];
 
+  /// Every write and removal, as `write:<key>` or `remove:<key>`.
+  final changes = <String>[];
+
   /// When true, every read and write throws.
   bool blocked = false;
 
@@ -53,6 +56,7 @@ final class FakeTabStorage implements ConsoleStorage {
     _check();
     if (origin.refuseWrites) throw StateError('quota');
     origin.values[key] = value;
+    origin.changes.add('write:$key');
     origin._changed(this, key);
   }
 
@@ -60,7 +64,10 @@ final class FakeTabStorage implements ConsoleStorage {
   void remove(String key) {
     _check();
     if (origin.refuseWrites) throw StateError('quota');
-    origin.values.remove(key);
+    // As in a browser, removing an absent key changes nothing and fires no
+    // storage event.
+    if (origin.values.remove(key) == null) return;
+    origin.changes.add('remove:$key');
     origin._changed(this, key);
   }
 

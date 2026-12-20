@@ -32,6 +32,58 @@ person who cannot asks an admin to run `people.endSessions` for them, which
 ends every session they have, or waits 12 hours. The console gains a sessions
 screen in M4b.
 
+### Setting up sign-in on a native install
+
+1. Set `serviceSecret` (at least 32 characters) in the run mode's section of
+   `config/passwords.yaml`, or through `SERVERPOD_SERVICE_SECRET`. Every `api`
+   and `all` process and every `access` command needs the same value. A missing
+   or short secret stops startup with a message naming the key.
+2. Set one console origin in `allowedOrigins` of the run-mode config, the same
+   in every `api` and `all` process.
+3. Add a `signInMail` block to the run-mode config:
+
+   ```yaml
+   signInMail:
+     host: mail.example.org
+     port: 587
+     sender: correlia@example.org
+     security: starttls   # starttls, tls, or none (none only for a loopback host)
+     user: correlia       # optional; only with starttls or tls
+     maxPerHour: 2000     # optional; the default is 2000
+   ```
+
+   When `user` is set, put its password under `signInMailPassword` in the same
+   section of `config/passwords.yaml`. An unknown key, a bad value, or a
+   password without a `user` stops startup with a message naming the key,
+   never the password.
+4. Start the server. While no admin exists it prints one line on standard
+   error with the first-admin page and a one-time token. With
+   `firstAdmin.printTokenAtStart: false` it logs only that no admin exists;
+   run `access first-admin-token` as the service user to get a new token. The
+   token is a secret: whoever reads it first can start the claim with any
+   mailbox. Keep it out of shared logs, and run `access first-admin-token`
+   again to replace a token that may have leaked.
+5. Open the first-admin page, enter the token and your address, and enter the
+   code that arrives. You are then the admin, and the token stops working.
+
+**Changing the service secret.** Change it everywhere and restart every
+process. Each then waits as not ready (`/startupz` names the check) and refuses
+calls. Run `access end-all-sessions --accept-new-service-secret` once with the
+new secret. It ends every session, voids every pending code and first-admin
+claim, and voids the first-admin token. Every process becomes ready within
+about 12 seconds; while no admin exists, it then writes a new token. Without the
+flag the command refuses a different secret and changes nothing. Do this when
+the secret may have leaked: a stolen secret together with a copy of the
+database lets someone test codes offline.
+
+**Changing the console origin.** Change `allowedOrigins` everywhere and restart
+every process, which then waits as not ready. Run
+`access end-all-sessions --accept-new-console-origin` once. It ends every
+session, voids every code and the claim, and records the new origin; it keeps
+the first-admin token. The two flags combine. A plain
+`access end-all-sessions` ends every session and voids every code without
+changing the secret or the origin.
+
 ### The single-user host
 
 Until M10 a native run is for one person. Loopback does not separate the users
@@ -39,7 +91,7 @@ of one host. This is what a local program can do with each thing it may hold:
 
 | A local program holding | Can |
 |---|---|
-| no session | ask for a code for any address and spend the shared wrong-entry budget |
+| no session | ask for a code for any address and spend the shared wrong-entry budget; in development or test mode, until M4 change 5 gives them roles, also run the rule simulator, which shows a stored event's labels and diagnostics, and the mapping preview (both answer only on an `api` or `all` process, to a loopback caller with no `Origin` or the console origin) |
 | an unused code | sign in its own address while the code is live |
 | the first-admin token, while no admin exists | start the first-admin claim with any mailbox |
 | a session cookie or session secret | act as that session until it ends |
@@ -61,6 +113,11 @@ These conditions also apply:
   stop the local program that sends wrong codes.
 - A code request gives the same answer for every address, but not in the same
   time.
+- Correlia writes a code or token into only four outputs: the code mail, the
+  sign-in `Set-Cookie` header, the output of `access first-admin-token` and
+  the native start's token line. Mail readers, the browser's cookie transport
+  and test harness files are outside these four and keep what they receive
+  under their own rules.
 - A mail sink without a password, such as the demo's, shows every code to
   every local caller.
 - Raising a person's role also raises their live sessions and any pending

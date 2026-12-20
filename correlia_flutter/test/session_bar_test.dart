@@ -165,71 +165,92 @@ void main() {
     expect(tab.session.signOuts, hasLength(1));
   });
 
-  testWidgets('CS9j a sign-out the server answers unavailable', (
-    tester,
-  ) async {
-    final a = await signedIn(tester, s);
-    // Tab B is open beside A for the same session.
-    final b = FakeSessionApi();
-    final other = ConsoleSession(
-      api: b,
-      storage: origin.tab(),
-      clock: clock.call,
-      timerFactory: clock.timer,
-    )..start();
-    await a.settle(tester);
-    b.answerWho(personWith(s));
-    await a.settle(tester);
+  for (final loadedFirst in [true, false]) {
+    testWidgets('CS9j a sign-out the server answers unavailable '
+        '(${loadedFirst ? 'the new page' : 'A'} settles first)', (
+      tester,
+    ) async {
+      final a = await signedIn(tester, s);
+      // Tab B is open beside A for the same session.
+      final b = FakeSessionApi();
+      final other = ConsoleSession(
+        api: b,
+        storage: origin.tab(),
+        clock: clock.call,
+        timerFactory: clock.timer,
+      )..start();
+      await a.settle(tester);
+      b.answerWho(personWith(s));
+      await a.settle(tester);
 
-    await pressSignOut(tester, a);
-    final sends = <Duration>[];
-    final started = clock.now;
-    var answered = 0;
-    while (clock.now.difference(started) < const Duration(minutes: 1)) {
-      for (final call in a.session.openSignOuts.toList()) {
-        sends.add(clock.now.difference(started));
-        call.reply.completeError(
-          ServerpodClientUnknownHttpException('', 503),
-        );
-        answered++;
+      await pressSignOut(tester, a);
+      final sends = <Duration>[];
+      final started = clock.now;
+      var answered = 0;
+      while (clock.now.difference(started) < const Duration(minutes: 1)) {
+        for (final call in a.session.openSignOuts.toList()) {
+          sends.add(clock.now.difference(started));
+          call.reply.completeError(
+            ServerpodClientUnknownHttpException('', 503),
+          );
+          answered++;
+        }
+        await answerFetches(tester, a);
+        await a.advance(tester, const Duration(seconds: 1));
       }
-      await answerFetches(tester, a);
-      await a.advance(tester, const Duration(seconds: 1));
-    }
-    expect(answered, greaterThan(1));
-    expect(sends, [
-      Duration.zero,
-      const Duration(seconds: 10),
-      const Duration(seconds: 30),
-    ]);
-    expect(b.signOuts, isEmpty);
-    expect(remembered(s), isTrue);
-    expect(find.text(notConfirmed), findsOneWidget);
-    expect(other.access, isA<AccessSignedOut>());
+      expect(answered, greaterThan(1));
+      expect(sends, [
+        Duration.zero,
+        const Duration(seconds: 10),
+        const Duration(seconds: 30),
+      ]);
+      expect(b.signOuts, isEmpty);
+      expect(remembered(s), isTrue);
+      expect(find.text(notConfirmed), findsOneWidget);
+      expect(other.access, isA<AccessSignedOut>());
 
-    // A's next retry is in flight when the page reloads.
-    while (a.session.openSignOuts.isEmpty) {
-      await answerFetches(tester, a);
-      await a.advance(tester, const Duration(seconds: 1));
-    }
-    final retry = a.session.openSignOuts.single;
-    expect(clock.now.difference(started), const Duration(seconds: 70));
+      // A's next retry is in flight when the page reloads.
+      while (a.session.openSignOuts.isEmpty) {
+        await answerFetches(tester, a);
+        await a.advance(tester, const Duration(seconds: 1));
+      }
+      final retry = a.session.openSignOuts.single;
+      expect(clock.now.difference(started), const Duration(seconds: 70));
 
-    // A reload treats a whoAmI that returns S as signed out.
-    final again = await reload(tester);
-    await again.answerWho(tester, who(s));
-    expect(again.listCalls, 0);
-    expect(showsSignIn(), isTrue);
-    // The reloading tab's send and A's retry both get notSignedIn: the
-    // first removes the key, the second removes nothing and writes nothing.
-    again.session.signOuts.single.reply.complete(SignOutOutcome.notSignedIn);
-    await again.settle(tester);
-    expect(remembered(s), isFalse);
-    retry.reply.complete(SignOutOutcome.notSignedIn);
-    await again.settle(tester);
-    expect(remembered(s), isFalse);
-    other.dispose();
-  });
+      // Another page loads beside A, which stays open: it treats a whoAmI
+      // that returns S as signed out and sends the remembered sign-out too.
+      final c = FakeSessionApi();
+      final loaded = ConsoleSession(
+        api: c,
+        storage: origin.tab(),
+        clock: clock.call,
+        timerFactory: clock.timer,
+      )..start();
+      await a.settle(tester);
+      c.answerWho(personWith(s));
+      await a.settle(tester);
+      expect(loaded.access, isA<AccessSignedOut>());
+      final loadedSend = c.signOuts.single;
+      expect(loadedSend.handle, s);
+      expect(retry.reply.isCompleted, isFalse);
+      // Both live sends get notSignedIn, in either order: the first removes
+      // the key, the second removes nothing and neither writes it again.
+      final key = pendingSignOutKey(s);
+      final before = origin.changes.length;
+      final order = loadedFirst ? [loadedSend, retry] : [retry, loadedSend];
+      for (final call in order) {
+        call.reply.complete(SignOutOutcome.notSignedIn);
+        await a.settle(tester);
+        expect(remembered(s), isFalse);
+      }
+      final changes = origin.changes.sublist(before);
+      expect(changes.where((change) => change == 'remove:$key'), hasLength(1));
+      expect(changes, isNot(contains('write:$key')));
+      expect(find.text(notConfirmed), findsNothing);
+      loaded.dispose();
+      other.dispose();
+    });
+  }
 
   testWidgets('CS9p many pending sign-outs on one page load', (tester) async {
     for (var i = 1; i <= 5; i++) {

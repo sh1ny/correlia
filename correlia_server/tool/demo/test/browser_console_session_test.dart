@@ -561,12 +561,14 @@ void main() {
       }
       await fifth.press('Incidents', prefix: true);
       await fifth.waitFor('cs9h-incident');
-      final rows = await fifth.texts();
-      expect(
-        rows.where((n) => n.contains('cs9h-incident')).toSet(),
-        hasLength(1),
-        reason: 'one incident row, not a repeat',
-      );
+      // Each incident row is one button node; a repeated row would be a
+      // second node with the same label.
+      final rows = [
+        for (final node in await fifth.nodes())
+          if (node.role == 'button' && node.name.contains('cs9h-incident'))
+            node.name,
+      ];
+      expect(rows, hasLength(1), reason: 'one incident row, not a repeat');
       // One stream per list and no duplicate subscription: nothing opened
       // again after the two that the freed place took.
       expect(_liveStreams(fifth), hasLength(2));
@@ -754,7 +756,7 @@ void main() {
       final v = await seedPerson(site.pg, 'viewer');
       final w = await seedAccount(site.pg, 'viewer');
       final held = site.proxy.arm(
-        (r) => r.endpoint == 'incidentConsole',
+        (r) => r.endpoint == 'incidentConsole' && r.method == 'POST',
         ProxyAction.hold,
       );
       // Tab B reaches W's code step while the browser has no session; a
@@ -765,6 +767,14 @@ void main() {
       final a = await site.open(chrome, '/incidents');
       await consoleAs(a, v.email);
       await until(() => held.taken.isNotEmpty);
+      // The browser's side of the held read: V's incident list request.
+      final heldPath = held.taken.single.path;
+      final heldRead = a.requests.lastWhere(
+        (r) =>
+            r.method == held.taken.single.method &&
+            r.url.path == heldPath &&
+            r.status == null,
+      );
 
       await site.enterCode(b, await site.codeFor(w.email));
       await consoleAs(a, w.email);
@@ -783,7 +793,15 @@ void main() {
         parameters: {'id': late},
       );
       held.taken.single.release!();
-      await until(() => held.taken.single.answered);
+      // V's late read completes in the browser with a successful answer
+      // that holds the new incident; the console must drop it.
+      await until(
+        () => heldRead.finished || heldRead.failure != null,
+        describe: () async => '$heldRead',
+      );
+      expect(heldRead.failure, isNull);
+      expect(heldRead.status, 200);
+      expect(await a.responseBody(heldRead), contains('si18h-late'));
       await a.frames();
 
       expect(await a.shows('si18h-late'), isFalse);

@@ -127,6 +127,7 @@ final class OperatorProcess {
   /// Starts an API, worker or all role with explicitly isolated credential files.
   Future<ChildServer> start({
     String role = 'api',
+    String mode = 'test',
     bool enabled = true,
     bool wait = true,
     bool webServer = true,
@@ -135,7 +136,7 @@ final class OperatorProcess {
     final child = await ChildServer.startOnSharedCluster(
       serverDir: Directory.current,
       database: database,
-      args: ['--mode', 'test', '--apply-migrations', '--process-role', role],
+      args: ['--mode', mode, '--apply-migrations', '--process-role', role],
       vmArgs: const ['-Dcorrelia.testHooks=true'],
       environment: {
         ...environment,

@@ -178,6 +178,16 @@ List<int> _queueCounter(String log, String name) => [
     ),
 ];
 
+/// The write queue's takes and the readiness gate's passes in each counter
+/// line of [log], in order.
+List<({int takes, int gate})> _gateSamples(String log) => [
+  for (final m in RegExp(
+    r'place queue write takes=(\d+) waits=\d+ busy=\d+ waiting=\d+ '
+    r'gate=(\d+)',
+  ).allMatches(log))
+    (takes: int.parse(m[1]!), gate: int.parse(m[2]!)),
+];
+
 /// Polls [child]'s readiness until it answers 503; null if it never does
 /// within [limit].
 Future<Duration?> _notReadyWithin(
@@ -416,11 +426,37 @@ Future<void> _ma20g(OperatorProcess p, _Ma20g run) async {
     expect(o.took, lessThan(const Duration(milliseconds: 6500)));
   }
 
+  // Every take comes from a call that passed the readiness gate, at most
+  // one take per call, so the takes never run ahead of the gate count.
+  final samples = _gateSamples(log);
+  expect(samples, isNotEmpty);
+  for (final (:takes, :gate) in samples) {
+    expect(takes, lessThanOrEqualTo(gate), reason: '$samples');
+  }
+  final closed = RegExp(
+    r'place unready takes=(\d+) gate=(\d+)',
+  ).allMatches(log).toList();
+
   if (run == _Ma20g.unchanged) {
     expect(await api.statusOf('/readyz'), 200);
     expect(log, isNot(contains('Not ready')));
+    expect(closed, isEmpty);
     expect(end, isNull, reason: 'the stream stays open');
   } else {
+    // The counters when the gate closed, logged in the same step.
+    expect(closed, hasLength(1), reason: api.output);
+    final at = closed.single;
+    final takesAt = int.parse(at[1]!);
+    final gateAt = int.parse(at[2]!);
+    final after = _gateSamples(log.substring(at.end));
+    expect(after, isNotEmpty);
+    for (final (:takes, :gate) in after) {
+      // No call passed the gate after it closed.
+      expect(gate, gateAt, reason: '$after');
+      // Only calls already through it reached the queue: at most one take
+      // each for the gateAt - takesAt calls that had not taken yet.
+      expect(takes, inInclusiveRange(takesAt, gateAt), reason: '$after');
+    }
     // Once not ready, no new call entered the write queue.
     final takes = _queueCounter(log.substring(settled), 'takes');
     expect(takes.toSet(), hasLength(1), reason: '$takes');

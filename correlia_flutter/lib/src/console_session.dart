@@ -203,6 +203,10 @@ final class ConsoleSession extends ChangeNotifier {
   int _identifyFlight = 0;
   bool _identifying = false;
 
+  /// The `whoAmI` flight a stopped tab started on its own to follow the
+  /// session key, which typing cancels.
+  int? _followFlight;
+
   /// Handles whose sign-out settled while the current `whoAmI` was out,
   /// and whether one of those replies cleared the browser's cookie.
   final _settledInFlight = <String>{};
@@ -239,6 +243,11 @@ final class ConsoleSession extends ChangeNotifier {
   /// Called when the lists of the current generation must reopen their
   /// streams and read once, after an uncertain identity proved unchanged.
   VoidCallback? onResumeLists;
+
+  /// Called when a stream of the current generation ended because the
+  /// server is starting: every list stops and shows that it waits, until
+  /// [onResumeLists] or a new generation.
+  VoidCallback? onHoldLists;
 
   /// What the console shows now.
   ConsoleAccess get access => _access;
@@ -291,7 +300,13 @@ final class ConsoleSession extends ChangeNotifier {
       return false;
     }
     _blocked = false;
-    _startRound();
+    // A round that blocked storage interrupted resumes where it stopped;
+    // its sends and fetch may have ended meanwhile (CS9p).
+    if (_round != null) {
+      _pump();
+    } else {
+      _startRound();
+    }
     return true;
   }
 
@@ -305,8 +320,13 @@ final class ConsoleSession extends ChangeNotifier {
   }
 
   /// Whether a reply of [generation] may still change what the tab shows.
+  /// False while a starting answer leaves the session uncertain, so no
+  /// reply restores a list before `whoAmI` confirms the session (CS9k).
   bool current(int generation) =>
-      !_disposed && generation == _generation && _access is AccessSignedIn;
+      !_disposed &&
+      generation == _generation &&
+      !_uncertain &&
+      _access is AccessSignedIn;
 
   /// A list request or stream of [generation] was answered as signed out.
   void signedOutAnswer(int generation) {
@@ -326,6 +346,7 @@ final class ConsoleSession extends ChangeNotifier {
     if (_access is! AccessSignedIn) return;
     _uncertain = true;
     _identityFailures = 0;
+    onHoldLists?.call();
     _scheduleUncertainCheck();
   }
 
@@ -375,7 +396,16 @@ final class ConsoleSession extends ChangeNotifier {
   }
 
   /// The sign-in page reports whether the person has typed anything.
-  set typing(bool value) => _typing = value;
+  /// Typing that starts while an automatic follow check is out cancels
+  /// it, so the person keeps their step and text (CS9i).
+  set typing(bool value) {
+    _typing = value;
+    if (value && _followFlight == _identifyFlight && _identifying) {
+      _identifyFlight++;
+      _identifying = false;
+      _followFlight = null;
+    }
+  }
 
   /// A sign-in or first-admin entry signed [person] in. The tab announces
   /// the new handle and then asks `whoAmI`, because the browser keeps
@@ -484,12 +514,17 @@ final class ConsoleSession extends ChangeNotifier {
   // ---------------------------------------------------------------------
   // Identity
 
-  Future<void> _identify(int generation, {bool quiet = false}) async {
+  Future<void> _identify(
+    int generation, {
+    bool quiet = false,
+    bool follow = false,
+  }) async {
     if (_disposed || _blocked) return;
     if (_identifying) return;
     _identifying = true;
     _identityRetry?.cancel();
     final flight = ++_identifyFlight;
+    _followFlight = follow ? flight : null;
     _settledInFlight.clear();
     _clearedInFlight = false;
     try {
@@ -501,7 +536,7 @@ final class ConsoleSession extends ChangeNotifier {
         // The answer may predate a sign-out that settled while it was out,
         // or a reply that cleared the cookie: it proves nothing now (CS9q).
         _identifying = false;
-        await _identify(generation, quiet: quiet);
+        await _identify(generation, quiet: quiet, follow: follow);
         return;
       }
       _admit(person, generation);
@@ -679,6 +714,9 @@ final class ConsoleSession extends ChangeNotifier {
     }
     final other = session != null && session.isNotEmpty && session != handle;
     if (!other && pending != null) return;
+    // What the tab follows is what it last saw: a later change of the key,
+    // to empty included, is news (CS9e).
+    _lastSessionValue = session;
     final notice = switch (_access) {
       AccessSignedOut(notice: SessionNotice.mayStillBeOpen) =>
         SessionNotice.mayStillBeOpen,
@@ -686,7 +724,7 @@ final class ConsoleSession extends ChangeNotifier {
     };
     _generation++;
     _setAccess(AccessSignedOut(notice: notice));
-    unawaited(_identify(_generation));
+    unawaited(_identify(_generation, follow: true));
   }
 
   void _storageChanged(String? key) {
@@ -948,6 +986,14 @@ final class ConsoleSession extends ChangeNotifier {
             notice: SessionNotice.mayStillBeOpen,
           ),
         );
+      case AccessSignedIn(:final person) when person.sessionHandle != handle:
+        // The browser's cookie is not the settled session: it may hold
+        // none, or another one. Ask who is signed in, dropping every reply
+        // of the session shown now; a session_changed note carries over.
+        if (changed) _earlierMayBeOpen = true;
+        _reset();
+        _setAccess(const AccessChecking());
+        unawaited(_identify(_generation));
       case AccessSignedIn(:final person, :final generation) when changed:
         _setAccess(
           AccessSignedIn(

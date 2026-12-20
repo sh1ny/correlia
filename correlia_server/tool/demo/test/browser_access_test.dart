@@ -97,7 +97,8 @@ Future<({String origin, int apiPort})> _shippedConfigServer(
       '$pid-${DateTime.now().microsecondsSinceEpoch}',
     ),
   )..createSync(recursive: true);
-  addTearDown(() => root.parent.deleteSync(recursive: true));
+  // Only this run's own root: another run may use the same parent.
+  addTearDown(() => root.deleteSync(recursive: true));
   final database = op.database;
   final host = socketHostFor(
     database.socketPath,
@@ -240,7 +241,13 @@ Future<void> _signInAndReadIncidents(
   // judged once it has an answer.
   await until(
     () =>
-        tab.to('incidentConsole').any((r) => r.status == 200) &&
+        calls().any(
+          (r) =>
+              r.endpoint == 'incidentConsole' &&
+              r.method == 'POST' &&
+              r.status == 200 &&
+              r.finished,
+        ) &&
         calls().every((r) => r.status != null || r.failure != null),
     describe: () async => '${tab.requests}',
   );
@@ -434,18 +441,25 @@ void main() {
         final chrome = await openChrome(site);
         final tab = await chrome.tab();
         await _signInAt(site, tab, origin, viewer.email);
+        final navigated = tab.requests.length;
         await tab.open('$origin/incidents');
         await consoleAs(tab, viewer.email);
-        final reads = [
-          for (final request in tab.requests)
-            if (request.endpoint == 'incidentConsole') request,
-        ];
+        // The incident list loaded over IPv6 after this navigation: a
+        // complete, successful snapshot POST to the API on ::1.
         await until(
-          () =>
-              reads.isNotEmpty ||
-              tab.requests.any(
-                (r) => r.endpoint == 'incidentConsole' && r.status == 200,
+          () => tab.requests
+              .skip(navigated)
+              .any(
+                (r) =>
+                    r.endpoint == 'incidentConsole' &&
+                    r.method == 'POST' &&
+                    r.url.host == '::1' &&
+                    r.url.port == site.api.apiPort &&
+                    r.status == 200 &&
+                    r.failure == null &&
+                    r.finished,
               ),
+          describe: () async => '${tab.requests.skip(navigated)}',
         );
         for (final request in tab.requests) {
           if (request.url.port == site.api.apiPort) {

@@ -11,16 +11,21 @@ const addressMaxBytes = 254;
 final _forbidden = RegExp(r'[\x00-\x20\x7f-\x9f,<>]');
 final _label = RegExp(r'^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$');
 
-/// The stored form of [raw]: trimmed and in lower case, or null when it is
-/// not an address.
+final _spaceEdges = RegExp(r'^ +| +$');
+
+/// The stored form of [raw]: without surrounding spaces and in lower case,
+/// or null when it is not an address.
 ///
 /// An address has one `@`, a local part of at least one character and a
 /// domain of dot-separated labels of letters, digits and inner hyphens. It
 /// holds no control character (C0, DEL or C1), space, comma or angle
-/// bracket, and has at most [addressMaxBytes] bytes.
+/// bracket, and has at most [addressMaxBytes] bytes. Only plain spaces
+/// around it are removed: a line break, tab or other white space anywhere
+/// in [raw], its ends included, refuses it.
 String? parseAddress(String raw) {
-  final address = raw.trim().toLowerCase();
+  final address = raw.replaceAll(_spaceEdges, '').toLowerCase();
   if (address.isEmpty ||
+      address.runes.any(_unusualSpace) ||
       utf8.encode(address).length > addressMaxBytes ||
       _forbidden.hasMatch(address)) {
     return null;
@@ -32,6 +37,11 @@ String? parseAddress(String raw) {
   if (labels.length < 2 || !labels.every(_label.hasMatch)) return null;
   return address;
 }
+
+/// Whether [rune] is white space beyond the ASCII range that [_forbidden]
+/// does not already refuse, such as no-break space or a line separator.
+bool _unusualSpace(int rune) =>
+    rune > 0x9f && String.fromCharCode(rune).trim().isEmpty;
 
 /// The most characters a display name may have.
 const displayNameMax = 100;

@@ -705,6 +705,60 @@ void main() {
       expect(b.api.openWho, 0);
     });
 
+    test('CS9e a tab that followed T sees the next sign-out even when the '
+        'pending key is gone', () async {
+      final a = tab();
+      final b = tab();
+      await a.signedInAs(s);
+      await b.signedInAs(s);
+      // B signs out S itself: the session key it last wrote is empty.
+      b.session.signOut();
+      a.session.entered(personWith(t, id: 8));
+      a.api.answerWho(personWith(t, id: 8));
+      expect(b.api.openWho, 1);
+      b.api.answerWho(personWith(t, id: 8));
+      await flush();
+      expect(a.session.handle, t);
+      expect(b.session.handle, t);
+      // A signs out T while B misses the events; the reply settles first.
+      b.storage.dropEvents = true;
+      a.session.signOut();
+      a.api.signOuts.last.reply.complete(SignOutOutcome.signedOut);
+      await flush();
+      expect(origin.values, isNot(contains(pendingSignOutKey(t))));
+      expect(origin.values[sessionStorageKey], '');
+      final asked = b.api.whoAmICalls.length;
+      b.storage.deliver(sessionStorageKey);
+      expect(b.access, isA<AccessChecking>());
+      expect(b.api.whoAmICalls, hasLength(asked + 1));
+    });
+
+    for (final ending in ['answer', 'failure']) {
+      test('CS9i typing that starts while the follow check is out keeps the '
+          'form ($ending)', () async {
+        final a = tab();
+        final b = tab();
+        await a.signedInAs(s);
+        await b.signedInAs(s);
+        a.session.signOut();
+        origin.values[sessionStorageKey] = t;
+        b.storage.deliver(sessionStorageKey);
+        expect(b.api.openWho, 1);
+        b.session.typing = true;
+        if (ending == 'answer') {
+          b.api.answerWho(personWith(t, id: 8));
+        } else {
+          b.api.failWho(ServerpodClientUnknownHttpException('', 503));
+        }
+        await flush();
+        expect(b.access, isA<AccessSignedOut>());
+        expect(b.session.handle, isNull);
+        await clock.advance(const Duration(seconds: 60));
+        expect(b.access, isA<AccessSignedOut>());
+        expect(b.api.openWho, 0);
+      });
+    }
+
     test('CS9c another tab signs in as T: this tab loads T', () async {
       final a = tab();
       final b = tab();
@@ -721,6 +775,28 @@ void main() {
   });
 
   group('storage and keys', () {
+    test('CS9p a round that storage interrupted resumes once storage '
+        'is readable again', () async {
+      origin.values[pendingSignOutKey(t)] = pendingValue(1);
+      final a = tab()..session.start();
+      expect(a.api.signOuts.single.handle, t);
+      origin.blocked = true;
+      a.api.answerWho(personWith(s));
+      await flush();
+      expect(
+        (a.access as AccessSignedOut).notice,
+        SessionNotice.storageBlocked,
+      );
+      a.api.signOuts.single.reply.complete(SignOutOutcome.otherInstallation);
+      await flush();
+      await failFetches(a.api);
+      origin.blocked = false;
+      a.session.entered(personWith(s));
+      await clock.advance(const Duration(seconds: 10));
+      await failFetches(a.api);
+      expect(a.api.signOuts.where((call) => call.handle == t), hasLength(2));
+    });
+
     test('CS9o storage that cannot be read stops the tab', () async {
       final a = tab();
       await a.signedInAs(s);
@@ -903,6 +979,38 @@ void main() {
     );
   });
 
+  group('a remembered sign-out settles while another session shows', () {
+    for (final outcome in [
+      SignOutOutcome.notSignedIn,
+      SignOutOutcome.sessionChanged,
+    ]) {
+      test('D21 ${outcome.name} asks who is signed in', () async {
+        origin.values[pendingSignOutKey(s)] = pendingValue(1);
+        final a = tab()..session.start();
+        a.api.answerWho(personWith(t, id: 8));
+        await flush();
+        expect(a.session.handle, t);
+        final old = a.session.generation;
+        final closed = a.api.closedStreams;
+        a.api.signOuts.single.reply.complete(outcome);
+        await flush();
+        expect(a.access, isA<AccessChecking>());
+        expect(a.session.current(old), isFalse);
+        expect(a.api.closedStreams, closed + 1);
+        expect(a.api.openWho, 1);
+        a.api.answerWho(personWith(t, id: 8));
+        await flush();
+        expect(a.session.handle, t);
+        expect(
+          (a.access as AccessSignedIn).notice,
+          outcome == SignOutOutcome.sessionChanged
+              ? SessionNotice.mayStillBeOpen
+              : null,
+        );
+      });
+    }
+  });
+
   group('a server that is starting', () {
     test('CS9k S still live resumes the lists after whoAmI', () async {
       final a = tab();
@@ -926,6 +1034,22 @@ void main() {
       expect(a.session.generation, generation);
       expect(a.session.permits(generation), isTrue);
     });
+
+    test(
+      'CS9k the lists are held and no reply counts while uncertain',
+      () async {
+        final a = tab();
+        await a.signedInAs(s);
+        var held = 0;
+        a.session.onHoldLists = () => held++;
+        final generation = a.session.generation;
+        a.session.startingAnswer(generation);
+        expect(held, 1);
+        expect(a.session.current(generation), isFalse);
+        a.session.startingAnswer(generation);
+        expect(held, 1);
+      },
+    );
 
     test('CS9k S ended shows sign-in; T loads T', () async {
       final a = tab();

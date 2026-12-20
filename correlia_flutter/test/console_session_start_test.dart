@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:correlia_client/correlia_client.dart';
+import 'package:correlia_flutter/src/console_session.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -105,6 +107,26 @@ void main() {
     await tab.settle(tester);
     await signInThroughPage(tester, tab);
     expect(tab.address, '/alerts');
+  });
+
+  testWidgets('CS2b an earlier page\'s unconfirmed sign-out keeps the '
+      'first-admin form', (tester) async {
+    origin.values[pendingSignOutKey('s_old')] = jsonEncode({
+      'installation': '0123456789abcdef0123456789abcdef',
+      'writtenAt': 1,
+    });
+    final tab = AppTab(origin, clock);
+    await tab.open(tester, path: '/first-admin');
+    await tab.failWho(tester, ServerpodClientUnauthorized());
+    expect(find.text('Create the first admin'), findsOneWidget);
+    await typeInto(tester, 'Token from the server log', testToken);
+    tab.session.signOuts.single.reply.complete(
+      SignOutOutcome.otherInstallation,
+    );
+    await tab.settle(tester);
+    expect(tab.address, '/first-admin');
+    expect(find.text('Create the first admin'), findsOneWidget);
+    expect(find.text(testToken), findsOneWidget);
   });
 
   testWidgets('CS2b the first-admin page shows again after a reload', (
