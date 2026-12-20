@@ -163,9 +163,9 @@ Future<({String origin, int apiPort})> _shippedConfigServer(
           ...op.environment,
           ...database.environment,
           'SERVERPOD_DATABASE_HOST': host,
-      if (op.environment.containsKey('CORRELIA_INGEST_CONFIG') &&
-          !op.environment.containsKey('CORRELIA_SECRET_KEY_FILE'))
-        'CORRELIA_SECRET_KEY_FILE': database.secretKeyFile,
+          if (op.environment.containsKey('CORRELIA_INGEST_CONFIG') &&
+              !op.environment.containsKey('CORRELIA_SECRET_KEY_FILE'))
+            'CORRELIA_SECRET_KEY_FILE': database.secretKeyFile,
           'SERVERPOD_DATABASE_PASSWORD':
               '${(passwords['test'] as YamlMap)['database']}',
           'SERVERPOD_SERVICE_SECRET': testServiceSecret,
@@ -232,16 +232,21 @@ Future<void> _signInAndReadIncidents(
   final signedIn = tab.requests.length;
   await tab.open('$origin/incidents');
   await consoleAs(tab, address);
-  await until(
-    () => tab.to('incidentConsole').any((r) => r.status == 200),
-    describe: () async => '${tab.requests}',
-  );
-  final calls = [
+  List<TabRequest> calls() => [
     for (final request in tab.requests.skip(signedIn))
       if (request.url.origin != origin) request,
   ];
-  expect(calls, isNotEmpty);
-  for (final call in calls) {
+  // The console reads alerts and incidents side by side; each call is
+  // judged once it has an answer.
+  await until(
+    () =>
+        tab.to('incidentConsole').any((r) => r.status == 200) &&
+        calls().every((r) => r.status != null || r.failure != null),
+    describe: () async => '${tab.requests}',
+  );
+  final answered = calls();
+  expect(answered, isNotEmpty);
+  for (final call in answered) {
     expect(call.failure, isNull, reason: '$call');
     expect(call.status, inInclusiveRange(200, 299), reason: '$call');
   }

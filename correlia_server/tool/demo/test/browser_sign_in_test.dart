@@ -3,6 +3,7 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:correlia_server/src/runtime/process_options.dart';
 import 'package:path/path.dart' as p;
@@ -66,6 +67,18 @@ int _streamsUnder(ChromeTab tab, String handle) => [
     for (final open in socket.messages('omsc', sent: true))
       if (jsonEncode(open).contains(handle)) open,
 ].length;
+
+/// The config fetches [tab] made, in order.
+List<TabRequest> _configFetches(ChromeTab tab) => [
+  for (final request in tab.requests)
+    if (request.url.path.endsWith('/config.json')) request,
+];
+
+/// How long the page waits for a config fetch before giving it up.
+const _configAbort = Duration(seconds: 5);
+
+/// The service secret of the second installation in the further runs.
+const _otherSecret = 'si19k-other-install-service-secret-0123456789';
 
 void main() {
   tearDownAll(deleteConsoleBundle);
@@ -144,7 +157,18 @@ void main() {
       final used = await lastUse(site.pg, viewer.sessionId);
       final events = await countRows(site.pg, 'access_event');
 
-      final restarted = await site.restart(wait: false);
+      // The only api process restarts configured with another console
+      // origin, on that origin's port.
+      final free = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final moved = free.port;
+      await free.close();
+      final restarted = await site.restart(
+        wait: false,
+        overrides: {
+          'SERVERPOD_WEB_SERVER_PORT': '$moved',
+          'SERVERPOD_ALLOWED_ORIGINS': 'http://localhost:$moved',
+        },
+      );
       await restarted.waitForOutput(RegExp('Not ready: allowedOrigins'));
       expect(await restarted.statusOf('/readyz'), isNot(200));
       final before = site.proxy.requests.length;
@@ -295,6 +319,160 @@ void main() {
             );
           }
         }),
+      );
+    }
+  });
+
+  group('SI19k further runs: A returns on another API port', () {
+    for (final variant in [
+      'the old port refuses',
+      'the old port answers otherInstallation',
+      'the old port answers 503',
+      'the first config refetch stalls',
+    ]) {
+      test(
+        variant,
+        () => withOperatorProcess(
+          (p) => withOperatorProcess((other) async {
+            final site = await Site.start(p);
+            final chrome = await openChrome(site);
+            final viewer = await seedPerson(site.pg, 'viewer');
+            final installation = await installationIdOf(site.pg);
+            final key = 'pendingSignOut:${viewer.handle}';
+            final page = await openAs(site, chrome, viewer);
+            // Another installation, B, will hold the old port; it accepts
+            // A's console origin and serves no console of its own. It
+            // starts first, so the held sign-out is released to it before
+            // the page gives the request up.
+            final b = switch (variant) {
+              'the old port answers otherInstallation' ||
+              'the old port answers 503' => await other.startAccess(
+                webServer: false,
+                overrides: {
+                  'SERVERPOD_SERVICE_SECRET': _otherSecret,
+                  'SERVERPOD_ALLOWED_ORIGINS': site.origin,
+                },
+              ),
+              _ => null,
+            };
+            if (variant == 'the old port answers 503') {
+              final pg = await other.connect();
+              await pg.execute(
+                Sql.named('UPDATE access_key_check SET "checkHmac" = @v'),
+                parameters: {'v': Uint8List.fromList(List.filled(32, 7))},
+              );
+            }
+            final held = site.proxy.arm(
+              (r) => r.endpoint == 'signIn',
+              ProxyAction.hold,
+            );
+            await page.press('Sign out');
+            await until(() => held.taken.isNotEmpty);
+            await page.waitFor(signInStep);
+
+            // A stops and returns with the same console origin on a new
+            // API port; the page's old one, the proxy, is held.
+            await site.api.stop();
+            final api = await site.restart();
+            final newApi = 'http://localhost:${api.apiPort}/';
+            await page.pointApiAt(newApi);
+            expect((await page.storage())[key], contains(installation));
+
+            final configsBefore = _configFetches(page).length;
+            final stalls = variant == 'the first config refetch stalls';
+            if (stalls) page.holdConfigFetches = 1;
+            if (variant
+                case 'the old port refuses' ||
+                    'the first config refetch stalls') {
+              await site.proxy.close();
+            } else {
+              site.proxy.target = b!.apiPort;
+              held.taken.single.release!();
+              final expected = variant == 'the old port answers 503'
+                  ? 503
+                  : 200;
+              await until(
+                () => page.requests.any(
+                  (r) =>
+                      r.endpoint == 'signIn' &&
+                      r.url.port == site.proxy.port &&
+                      r.status == expected,
+                ),
+                describe: () async => [
+                  for (final r in page.requests)
+                    if (r.endpoint == 'signIn')
+                      '${r.method} :${r.url.port} ${r.status} ${r.failure}',
+                ].join('; '),
+              );
+              if (expected == 200) {
+                final answer = page.requests.lastWhere(
+                  (r) =>
+                      r.endpoint == 'signIn' && r.url.port == site.proxy.port,
+                );
+                expect(
+                  answer.responseHeaders.keys,
+                  isNot(contains('set-cookie')),
+                );
+              }
+              expect((await page.storage())[key], contains(installation));
+              expect(await site.sessionState(viewer.sessionId), 'live');
+            }
+
+            if (stalls) {
+              // The first refetch never finishes: the page gives it up
+              // after 5 seconds and keeps the key and the old address.
+              final stalled = Stopwatch()..start();
+              await until(() => page.heldConfigFetches.isNotEmpty);
+              await until(
+                () => _configFetches(
+                  page,
+                ).skip(configsBefore).any((r) => r.failure != null),
+              );
+              expect(stalled.elapsed, greaterThanOrEqualTo(_configAbort));
+              expect((await page.storage())[key], contains(installation));
+              expect(await site.sessionState(viewer.sessionId), 'live');
+            }
+
+            // The page fetches the config again, finds A's new address
+            // and sends the sign-out there with A's installation id.
+            await until(
+              () async =>
+                  await site.sessionState(viewer.sessionId) ==
+                  'ended:signed out',
+            );
+            await until(
+              () async => !(await page.storage()).containsKey(key),
+            );
+            final sent = page.requests.where(
+              (r) =>
+                  r.endpoint == 'signIn' &&
+                  r.method == 'POST' &&
+                  r.url.port == api.apiPort,
+            );
+            expect(sent, isNotEmpty);
+            for (final request in sent) {
+              expect(request.body, contains(installation));
+            }
+            expect(
+              _configFetches(page).length,
+              greaterThan(configsBefore),
+              reason: 'the address was fetched again',
+            );
+
+            if (stalls) {
+              // The stalled fetch finishes late with the old address; the
+              // page keeps the new one: its next call reaches A.
+              await page.answerHeldConfig(
+                page.heldConfigFetches.single,
+                site.proxiedApi,
+              );
+              await page.waitFor(signInStep);
+              await page.type('Email address', viewer.email);
+              await page.press('Send me a code');
+              await site.codeFor(viewer.email);
+            }
+          }),
+        ),
       );
     }
   });

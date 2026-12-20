@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:correlia_server/src/access/access_check.dart';
 import 'package:correlia_server/src/access/access.dart';
 import 'package:correlia_server/src/access/key_watch.dart' show Transact;
 import 'package:correlia_server/src/access/people_list.dart';

@@ -645,6 +645,20 @@ void main() {
         );
         expect(await sessionState(s.sessionId), 'live');
       });
+
+      test('SI19k a plain and a flagged reset keep the installation id, '
+          'read on an independent connection', () async {
+        final installation = await bench.installationId();
+        expect(installation, matches(RegExp(r'^[0-9a-f]{32}$')));
+        await _reset(bench, benchKeys, const ResetFlags());
+        expect(await bench.installationId(), installation);
+        await _reset(
+          bench,
+          AccessKeys.fromSecret(_otherSecret, 'http://localhost:9'),
+          const ResetFlags(newServiceSecret: true, newConsoleOrigin: true),
+        );
+        expect(await bench.installationId(), installation);
+      });
     },
     rollbackDatabase: RollbackDatabase.disabled,
     testGroupTagsOverride: ['db'],

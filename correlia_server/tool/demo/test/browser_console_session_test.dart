@@ -464,6 +464,9 @@ void main() {
       expect(await lastUse(site.pg, viewer.sessionId), used);
       expect(await site.cookie(chrome), cookie);
 
+      // One process per installation serves the console (D29): the site's
+      // stops before the one with both origins starts.
+      await site.api.stop();
       final both = await p.startAccess(
         wait: false,
         overrides: {
@@ -915,7 +918,9 @@ void main() {
       await tab.waitFor('Token from the server log');
       await tab.type('Token from the server log', token);
       await tab.type('Your email address', address);
-      await tab.press('Send me a code');
+      // Enter in the address field sends the claim. It goes to the focused
+      // field, so nothing the browser draws over the button can take it.
+      await tab.key('Enter');
       final second = await site.codeFor(address);
       await tab.type('Code', second);
       await tab.key('Enter');

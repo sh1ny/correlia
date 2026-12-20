@@ -174,10 +174,17 @@ void main() {
         earlier.webPort,
       );
       final occupier = await port;
+      // The listener moves to a free port of its own.
+      final free = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final movedPort = free.port;
+      await free.close();
       try {
         final moved = await p.startAccess(
           wait: false,
-          overrides: {'SERVERPOD_ALLOWED_ORIGINS': recorded},
+          overrides: {
+            'SERVERPOD_ALLOWED_ORIGINS': recorded,
+            'SERVERPOD_WEB_SERVER_PORT': '$movedPort',
+          },
         );
         await moved.waitForOutput(
           RegExp('Not ready: console_origin_port'),

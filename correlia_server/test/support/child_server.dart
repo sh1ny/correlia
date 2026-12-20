@@ -182,7 +182,14 @@ final class ChildServer {
     // the database's origin.
     final servesWeb =
         _environment['CORRELIA_TEST_WEB_SERVER'] != 'off' && !_isWorker;
-    final webPort = servesWeb ? originPort : await _portPicker();
+    // A test that moves the web listener away from the recorded origin
+    // names the port it binds instead.
+    final requestedWeb = int.tryParse(
+      _environment['SERVERPOD_WEB_SERVER_PORT'] ?? '',
+    );
+    final webPort = servesWeb
+        ? requestedWeb ?? originPort
+        : await _portPicker();
     if (servesWeb && key != null) {
       final holder = _webHolders[key];
       // Only a ready holder serves the console; starts that are meant to

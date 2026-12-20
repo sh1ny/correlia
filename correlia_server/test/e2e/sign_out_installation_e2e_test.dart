@@ -2,7 +2,9 @@
 @Timeout(Duration(minutes: 6))
 library;
 
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:correlia_client/correlia_client.dart';
@@ -57,15 +59,42 @@ String _other(String installation) =>
     '${installation.substring(0, 31)}'
     '${installation.endsWith('0') ? '1' : '0'}';
 
+/// Waits, by watching their directory, until `<prefix><n>` exists for every
+/// n from 1 to the count of each prefix of [prefixes].
+Future<void> _held(List<String> prefixes, List<int> counts) async {
+  final paths = [
+    for (final (i, prefix) in prefixes.indexed)
+      for (var n = 1; n <= counts[i]; n++) '$prefix$n',
+  ];
+  final events = StreamIterator(File(paths.first).parent.watch());
+  try {
+    while (!paths.every((path) => File(path).existsSync())) {
+      if (!await events.moveNext().timeout(const Duration(minutes: 1))) {
+        fail('Watch ended before $paths existed');
+      }
+    }
+  } finally {
+    await events.cancel();
+  }
+}
+
 void main() {
   test(
     'a malformed installation id is refused before any database work',
     () => withOperatorProcess((p) async {
-      final api = await p.startAccess();
+      final gate = p.environment['TEST_GATE_PATH']!;
+      final lookups = '$gate-shape-lookup';
+      final writes = '$gate-shape-write';
+      final api = await p.startAccess(
+        overrides: {
+          'CORRELIA_TEST_PLACE_HOLD': 'lookup:3:$lookups;write:2:$writes',
+        },
+      );
       final pg = await p.connect();
       await fixOperatorClock(pg);
       final live = await seedPerson(pg, 'viewer');
       final expired = await seedPerson(pg, 'viewer');
+      final holder = await seedPerson(pg, 'viewer');
       await _expire(pg, expired.sessionId);
       final installation = await installationIdOf(pg);
       final before = await _snapshot(pg);
@@ -93,6 +122,55 @@ void main() {
       }
       expect(await _snapshot(pg), before);
       expect(await sessionStateOf(pg, expired.sessionId), 'live');
+
+      // Every lookup and write place held by the test hooks: three lookups
+      // and two well-formed sign-outs without a cookie wait in them.
+      await signalOperatorGate('$lookups.arm', '1');
+      await signalOperatorGate('$writes.arm', '1');
+      final holders = [
+        for (var i = 0; i < 3; i++)
+          accessRpc(
+            api,
+            'me',
+            'whoAmI',
+            const {},
+            origin: consoleOrigin(api),
+            cookie: sessionCookie(holder),
+          ),
+        for (var i = 0; i < 2; i++)
+          _signOut(
+            api,
+            null,
+            handle: holder.handle,
+            installation: installation,
+          ),
+      ];
+      await _held(['$lookups.1.held.', '$writes.1.held.'], [3, 2]);
+      final heldBefore = await _snapshot(pg);
+      for (final MapEntry(key: label, value: value) in shapes.entries) {
+        final reason = '$label, places held';
+        final reply = await _signOut(
+          api,
+          live,
+          handle: live.handle,
+          installation: value,
+        );
+        expect(reply.status, 400, reason: reason);
+        expect(accessErrorCode(reply), 'invalid_input', reason: reason);
+        expect(reply.lookup, 'none', reason: reason);
+        expect(reply.setCookie, isNull, reason: reason);
+      }
+      // A call that needed a place would wait for a held one and answer 503
+      // by its deadline; these answered 400 while every place was held.
+      expect(await _snapshot(pg), heldBefore);
+      await signalOperatorGate('$lookups.1', 'go');
+      await signalOperatorGate('$writes.1', 'go');
+      // The holders waited past their deadline: each answers, by 200 or
+      // by the deadline's 503.
+      for (final reply in await Future.wait(holders)) {
+        expect(reply.status, anyOf(200, 503), reason: reply.body);
+      }
+      expect(await sessionStateOf(pg, live.sessionId), 'live');
     }),
   );
 

@@ -299,6 +299,34 @@ final class ChromeTab {
   /// Fulfils matching requests itself, before they leave the browser.
   final _fulfil = <bool Function(Uri url), String Function(Uri url)>{};
 
+  /// The API address [pointApiAt] gives config fetches.
+  String? _apiUrl;
+
+  /// How many of the next config fetches [pointApiAt] answers are held
+  /// instead, unanswered, until [answerHeldConfig].
+  int holdConfigFetches = 0;
+
+  /// The interception ids of the held config fetches, in order.
+  final heldConfigFetches = <String>[];
+
+  /// Answers the held config fetch [id] late, naming [apiUrl]; a fetch the
+  /// page has given up is gone, which is not an error.
+  Future<void> answerHeldConfig(String id, String apiUrl) async {
+    try {
+      await send('Fetch.fulfillRequest', {
+        'requestId': id,
+        'responseCode': 200,
+        'responseHeaders': [
+          {'name': 'content-type', 'value': 'application/json'},
+          {'name': 'cache-control', 'value': 'no-store'},
+        ],
+        'body': base64.encode(utf8.encode(jsonEncode({'apiUrl': apiUrl}))),
+      });
+    } on StateError catch (error) {
+      if (!'$error'.contains('Invalid InterceptionId')) rethrow;
+    }
+  }
+
   /// The user name and password [answerAuth] gives to HTTP authentication
   /// challenges; with none, a challenge is cancelled.
   (String, String)? _login;
@@ -439,6 +467,11 @@ final class ChromeTab {
   }
 
   Future<void> _answerPaused(String id, Uri url) async {
+    if (holdConfigFetches > 0 && url.path.endsWith('/config.json')) {
+      holdConfigFetches--;
+      heldConfigFetches.add(id);
+      return;
+    }
     for (final MapEntry(key: matches, value: body) in _fulfil.entries) {
       if (matches(url)) {
         await send('Fetch.fulfillRequest', {
@@ -489,9 +522,14 @@ final class ChromeTab {
 
   /// Answers the console's config request with [apiUrl], so the console
   /// talks to the test's proxy.
+  ///
+  /// A later call changes the address the next config fetches are told.
   Future<void> pointApiAt(String apiUrl) async {
+    final first = _apiUrl == null;
+    _apiUrl = apiUrl;
+    if (!first) return;
     _fulfil[(url) => url.path.endsWith('/config.json')] = (_) =>
-        jsonEncode({'apiUrl': apiUrl});
+        jsonEncode({'apiUrl': _apiUrl});
     await send('Fetch.enable', {
       'patterns': [
         {'urlPattern': '*config.json*', 'requestStage': 'Request'},
@@ -716,15 +754,28 @@ final class ChromeTab {
   Future<void> type(String label, String text) async {
     // A page still settling its layout can move the field between finding
     // it and clicking it, so the click repeats until the field has focus.
+    // A field a rebuild just replaced has no box yet: the next try finds
+    // its successor. A page that is still swapping routes can also replace
+    // the field after the text went in, so the typing repeats until the
+    // field holds the text.
     await until(() async {
-      final node = await _node(label, roles: {'textbox', 'searchbox'});
-      await _clickNode(node);
+      await until(() async {
+        final node = await _node(label, roles: {'textbox', 'searchbox'});
+        try {
+          await _clickNode(node);
+        } on StateError catch (error) {
+          if ('$error'.contains('Could not compute box model')) return false;
+          rethrow;
+        }
+        await frames();
+        return await focused() == label;
+      }, describe: () async => 'focus in $label, not in ${await focused()}');
+      await key('a', modifiers: 2);
+      await key('Backspace');
+      await send('Input.insertText', {'text': text});
       await frames();
-      return await focused() == label;
-    }, describe: () async => 'focus in $label, not in ${await focused()}');
-    await key('a', modifiers: 2);
-    await key('Backspace');
-    await send('Input.insertText', {'text': text});
+      return await valueOf(label) == text;
+    }, describe: () async => 'the typed text in $label');
   }
 
   /// The value of the field labelled [label].
