@@ -64,7 +64,7 @@ The provided Compose project SHALL have a fixed name and reuse its volumes acros
 
 ### Requirement: Sign-in codes reach a local mail catcher
 
-The bundle SHALL run a pinned Mailpit mail catcher that shares Correlia's private network namespace, so Correlia sends to it on loopback. Its inbox SHALL be readable only from the Docker host's loopback and only with a password kept in the bundle's private files. Its stored mail SHALL be lost when the stack stops, and no mail SHALL leave the machine. The docs SHALL say the evaluation host is for one person, because any local program that receives the cookie can replay it.
+The bundle SHALL run a pinned Mailpit catcher in Correlia's network namespace. Its inbox SHALL open only on the host's loopback, with a password in the private files; its mail SHALL vanish when the stack stops and never leave the machine. The docs SHALL say the host is for one person: a local program given the cookie can replay it; one that reads the private files or runs as the service account has the inbox password and service secret; one that only reaches the inbox port gets no mail.
 
 #### Scenario: PK32 the first admin's code arrives in the catcher
 - **WHEN** an operator starts the bundle, gets a first-admin token with the first-admin token command and asks for a code

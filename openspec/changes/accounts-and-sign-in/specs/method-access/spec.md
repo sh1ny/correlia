@@ -240,7 +240,7 @@ Access work SHALL use connections no other work can take, with fixed places and 
 
 ### Requirement: Every listener answers only on loopback
 
-Until encryption arrives in M10, every Correlia listener (API, web and Insights) on every process role SHALL accept connections only on a loopback address. A bind to a wildcard address SHALL become `127.0.0.1`, and a bind to any other non-loopback address SHALL be refused before the socket listens; the process SHALL then exit with status 1 and name the listener. This SHALL hold natively and inside the evaluation bundle.
+Until encryption arrives in M10, every Correlia listener (API, web and Insights) on every process role SHALL accept connections only on a loopback address. A bind to a wildcard address SHALL become `127.0.0.1`, and a bind to any other non-loopback address SHALL be refused before the socket listens; the process SHALL then exit with status 1 and name the listener. This SHALL hold natively and inside the evaluation bundle. M10 SHALL replace this rule, not drop it.
 
 #### Scenario: MA9 another machine cannot connect
 - **WHEN** an api, an all and a worker process start in development mode, and a client connects to each listener's port through a non-loopback address of the same host
@@ -252,7 +252,7 @@ Until encryption arrives in M10, every Correlia listener (API, web and Insights)
 
 ### Requirement: Requests name a local host and an allowed origin
 
-Every API or web request SHALL carry exactly one `Host` naming `localhost`, `127.0.0.1` or `[::1]`; Insights keeps its own check. On an api or all process an RPC or stream request SHALL carry at most one `Origin`, from the configured list, and one when the cookie would authenticate it. A worker SHALL check only the Host and a single `Origin`. Page and asset requests SHALL need no `Origin` and SHALL NOT depend on the cookie. A refusal SHALL be HTTP 403, empty, before any session read or upgrade.
+Every API or web request SHALL carry one `Host` naming `localhost`, `127.0.0.1` or `[::1]`; Insights keeps its own. On an api or all process an RPC or stream SHALL carry at most one listed `Origin`, and one if the cookie authenticates it. A worker checks only Host and one `Origin`. Pages and assets need no `Origin` or cookie. A refusal SHALL be an empty 403 before any session read or upgrade. These checks replace a CSRF token: M10, or any transport change, SHALL keep them and reconsider that.
 
 #### Scenario: MA10 a page on another origin or host
 - **WHEN** an RPC with a valid cookie has an `Origin` outside the configured list, no `Origin`, or two `Origin` headers, a sign-in code request without a cookie has an `Origin` outside the list, a stream upgrade has a foreign `Origin`, and a request has a `Host` that is not a loopback name
