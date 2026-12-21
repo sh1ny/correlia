@@ -444,8 +444,8 @@ The test name is the scenario name unless the row says otherwise. Browser tests 
 
 ## 1. Decision records
 
-- [x] 1.1 Write ADR 0045 (people's accounts and sessions; supersedes 0009 in part) and carry C4, C5, C6, C10 and C31 in it. Verify: the file exists, the ADR index in `openspec/architecture.md` lists it as in force, and each of the five facts is stated in the ADR's own words.
-- [x] 1.2 Write ADR 0046 (method access; supersedes 0044 in part) and carry C1, C12, C13, C24, C30 and C33 to C37 in it. C12's table of what a local program can do with each thing it holds goes into the ADR and the sign-in and bundle docs. Verify: the file exists, the index lists it, each fact is stated, and `mise exec -- openspec validate --strict` passes.
+- [x] 1.1 Write ADR 0046 (people's accounts and sessions; supersedes 0009 in part) and carry C4, C5, C6, C10 and C31 in it. Verify: the file exists, the ADR index in `openspec/architecture.md` lists it as in force, and each of the five facts is stated in the ADR's own words.
+- [x] 1.2 Write ADR 0047 (method access; supersedes 0044 in part) and carry C1, C12, C13, C24, C30 and C33 to C37 in it. C12's table of what a local program can do with each thing it holds goes into the ADR and the sign-in and bundle docs. Verify: the file exists, the index lists it, each fact is stated, and `mise exec -- openspec validate --strict` passes.
 
 ## 2. Assumption checks
 
@@ -553,7 +553,7 @@ The pre-ship review stopped at round 3 (owner, 2026-12-20). Its eleven non-block
 - The mail queue keeps a shutdown listener for every send (`sign_in_mail.dart`; round 3 S1-F11, round 2 S1-F4).
 - `docs/console-feed.md` on ending a session leaves out the seven-day absolute expiry and that an open console's stream checks keep recording use (round 3 S1-F12, round 2 S1-F12).
 - The bundle README's inbox-password recovery contradicts its setup steps for an existing data volume (round 3 S1-F13).
-- The architecture and ADR 0045 say sessions are resolved by Serverpod's authentication handler, which accepts nobody (round 3 S1-F14, round 2 S1-F11).
+- The architecture and ADR 0046 say sessions are resolved by Serverpod's authentication handler, which accepts nobody (round 3 S1-F14, round 2 S1-F11).
 - In `docs/runbooks/alertmanager-compatibility.md` the check for an existing mail setting does not stop the append after it (round 3 S1-F15, round 2 S1-F13).
 - A feed whose stream reopened on a quiet server keeps showing "Reconnecting" until the next wake-up (`alert_feed_controller.dart`; round 3 S2-F4).
 - The backend-exit helper of `access_places_test.dart` checks the activity view inside one statement instead of polling (round 3 S2-F9).
@@ -566,5 +566,6 @@ Round 2 P2 findings that round 3 did not raise again, still open:
 
 - The bundle README's upgrade steps still describe a two-port bundle (round 2 S1-F14).
 - The statement-discard test in `access_places_test.dart` moves its clock without first showing that the statement started (round 2 S2-F10).
-- On narrow screens a long email address hides the signed-in role (`main.dart`; round 2 S2-F11).
 - A production `ConsoleSession` keeps every sign-out recovery round it ran (round 1 S2-F15, round 2 S2-F12).
+
+Fixed since: on narrow screens a long email address hid the signed-in role (`main.dart`; round 2 S2-F11). The 390 px top bar now cuts the address and keeps the role (owner, 2026-12-21).

@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'plugin_process_identity.dart';
+import 'launch_gate.dart';
+import 'plugin_fixture_suite.dart';
 
 /// A failure to start the test-owned NATS server.
 final class NatsStartupException implements Exception {
@@ -16,24 +17,19 @@ final class NatsStartupException implements Exception {
   String toString() => 'NATS startup: $message';
 }
 
-/// A test-owned embedded NATS server and its private scratch directory.
-final class NatsTestServer {
-  NatsTestServer._(
-    this._process,
-    this._identity,
-    this.scratch,
-    this.url,
-    this._stderrDone,
-  );
+typedef NatsDeadline = Future<void> Function(String stage, Duration limit);
+String _flag(Duration limit) => '${limit.inMicroseconds}us';
 
-  /// Starts an isolated loopback server with private storage.
-  ///
-  /// [storePath] overrides the storage path for startup failure tests. The
-  /// caller owns that path; only this server's private scratch is removed.
-  /// Specify [port] to exercise replacement of a particular listener.
-  /// Set [tls] to generate a private test CA alongside the broker's storage.
-  /// [advertiseAlternate] starts the TLS test topology instead of a standalone
-  /// broker, so an ordinary route announces that alternate TCP endpoint.
+/// A test-owned embedded NATS server. Pass the broker token to both children
+/// through their environments, never argv: other local users can read argv.
+final class NatsTestServer {
+  NatsTestServer._(this._server, this.scratch, this.url);
+  final _Managed _server;
+  final Directory scratch;
+  final Uri url;
+  bool _closed = false;
+  int get pid => _server.gate.child.pid;
+  File get rootCertificate => File('${scratch.path}/root.pem');
   static Future<NatsTestServer> start({
     String? storePath,
     String? token,
@@ -41,20 +37,19 @@ final class NatsTestServer {
     int port = 0,
     bool tls = false,
     String? advertiseAlternate,
+    Duration? readyLimit,
+    Duration? stopLimit,
+    LaunchGate? gate,
+    NatsDeadline? deadline,
+    void Function()? afterReady,
   }) async {
-    final created = Process.runSync('mktemp', [
-      '-d',
-      '${Directory.systemTemp.path}/correlia-nats-XXXXXXXX',
-    ]);
-    if (created.exitCode != 0) {
-      throw NatsStartupException('cannot create scratch: ${created.stderr}');
-    }
-    final scratch = Directory((created.stdout as String).trim());
-    Process? process;
-    PluginProcessIdentity? identity;
-    var exited = false;
-    final stderrBytes = <int>[];
-    final stderrDone = Completer<void>();
+    final scratch = Directory.systemTemp.createTempSync('correlia-nats-');
+    final diagnostics = BoundedDiagnostics(pluginDiagnosticTailBytes);
+    final managed = _Managed(
+      gate ?? LaunchGate(),
+      stopLimit ?? const Duration(seconds: 5),
+      deadline,
+    );
     try {
       final checkout = Directory.current.parent.path;
       final clustered = advertiseAlternate != null;
@@ -80,7 +75,7 @@ final class NatsTestServer {
           );
         }
       }
-      process = await Process.start(
+      await managed.start(
         binary,
         clustered
             ? [r'-test.run=^TestNatsDevTopologyFixture$']
@@ -90,108 +85,155 @@ final class NatsTestServer {
                 '$port',
                 '--store',
                 storePath ?? '${scratch.path}/store',
-                if (token != null) ...['--token', token],
+                if (readyLimit != null) ...['--ready-limit', _flag(readyLimit)],
+                if (stopLimit != null) ...['--stop-limit', _flag(stopLimit)],
                 if (maxPayload != null) ...['--max-payload', '$maxPayload'],
                 if (tls) ...['--demo-tls-ca', '${scratch.path}/root.pem'],
               ],
-        environment: {
+        {
+          'CORRELIA_NATSDEV_TOKEN': ?token,
           if (advertiseAlternate case final alternate?) ...{
             'CORRELIA_NATSDEV_TEST_ALTERNATE': alternate,
             'CORRELIA_NATSDEV_TEST_PORT': '$port',
             'CORRELIA_NATSDEV_TEST_ROOT': scratch.path,
           },
         },
-        includeParentEnvironment: false,
+        diagnostics: diagnostics,
       );
-      process.stderr.listen(
-        (chunk) {
-          final remaining = 64 * 1024 - stderrBytes.length;
-          if (remaining > 0) stderrBytes.addAll(chunk.take(remaining));
-        },
-        onDone: stderrDone.complete,
-        onError: (Object error, StackTrace stack) {
-          stderrDone.completeError(error, stack);
-        },
+      final line = await managed.wait(
+        'ready',
+        readyLimit ?? Duration(seconds: clustered ? 90 : 15),
+        managed.first.future,
       );
-      identity = PluginProcessIdentity.read(process.pid);
-      if (identity == null) {
-        await process.exitCode;
-        exited = true;
-        throw const FormatException(
-          'server exited before its identity was captured',
-        );
-      }
-      final line = await process.stdout
-          .transform(utf8.decoder)
-          .transform(const LineSplitter())
-          .first
-          .timeout(Duration(seconds: clustered ? 90 : 15));
       if (!line.startsWith('ready ')) {
-        throw FormatException('unexpected readiness line: $line');
+        throw const FormatException('unexpected readiness line');
       }
       final url = Uri.parse(line.substring(6));
       if (url.scheme != (tls ? 'tls' : 'nats') ||
           url.host != '127.0.0.1' ||
           !url.hasPort ||
           url.port == 0) {
-        throw FormatException('server returned a non-loopback URL: $url');
+        throw const FormatException('invalid loopback URL');
       }
-      return NatsTestServer._(
-        process,
-        identity,
-        scratch,
-        url,
-        stderrDone.future,
-      );
+      afterReady?.call();
+      return NatsTestServer._(managed, scratch, url);
     } on Object catch (error) {
-      if (process != null) {
-        if (!exited) {
-          if (identity == null) {
-            process.kill(ProcessSignal.sigkill);
-          } else {
-            identity.signalIfExact(ProcessSignal.sigkill);
-          }
-          await process.exitCode;
-        }
-        await stderrDone.future;
-      }
+      await managed.close();
       if (scratch.existsSync()) scratch.deleteSync(recursive: true);
-      final diagnostic = utf8.decode(stderrBytes, allowMalformed: true).trim();
+      final reason = switch (error) {
+        StateError(:final message) ||
+        NatsStartupException(:final message) => message,
+        _ => 'broker failed to start',
+      };
+      final tail = diagnostics.text.trim();
+      final message = tail.isEmpty ? reason : '$reason: $tail';
       throw NatsStartupException(
-        '$error${diagnostic.isEmpty ? '' : ': $diagnostic'}',
+        token == null || token.isEmpty
+            ? message
+            : message.replaceAll(token, '[redacted]'),
       );
     }
   }
 
-  final Process _process;
-  final PluginProcessIdentity _identity;
-  final Future<void> _stderrDone;
-  bool _closed = false;
+  /// Holds stdin until stream creation finishes. On cancellation, close the
+  /// lease before using a second guard to bound reaping.
+  Future<void> createStream({
+    String? token,
+    Duration? setupLimit,
+    String? barrier,
+    LaunchGate? gate,
+  }) async {
+    final limit = setupLimit ?? const Duration(seconds: 10);
+    final managed = _Managed(gate ?? LaunchGate(), limit, _server.deadline);
+    try {
+      await managed.start(
+        '${Directory.current.parent.path}/build/plugins/natsdev',
+        [
+          'stream',
+          '--url',
+          url.toString(),
+          '--exit-on-stdin-close',
+          if (setupLimit != null) ...['--setup-limit', _flag(limit)],
+          if (barrier != null) ...['--hold-before-setup', barrier],
+          if (url.scheme == 'tls') ...['--tls-ca', rootCertificate.path],
+        ],
+        {'CORRELIA_NATSDEV_TOKEN': ?token},
+      );
+      await managed.wait('setup', limit, () async {
+        if (await managed.first.future != 'stream CORRELIA_EVENTS' ||
+            await managed.gate.reaped != 0) {
+          throw const FormatException('stream setup');
+        }
+      }());
+    } on Object {
+      throw NatsStartupException('stream setup failed');
+    } finally {
+      await managed.close();
+    }
+  }
 
-  /// The server's loopback URL.
-  final Uri url;
-
-  /// The owner-only scratch directory, removed on close.
-  final Directory scratch;
-
-  /// The exact server process id.
-  int get pid => _process.pid;
-
-  /// The public CA written when this broker was started with TLS enabled.
-  File get rootCertificate => File('${scratch.path}/root.pem');
-
-  /// Stops the owned server and removes its scratch directory.
   Future<void> close() async {
     if (_closed) return;
     _closed = true;
-    await _process.stdin.close();
     try {
-      await _process.exitCode.timeout(const Duration(seconds: 5));
-    } on TimeoutException {
-      _identity.signalIfExact(ProcessSignal.sigkill);
-      await _process.exitCode.timeout(const Duration(seconds: 5));
+      await _server.close();
+    } finally {
+      if (scratch.existsSync()) scratch.deleteSync(recursive: true);
     }
-    await _stderrDone;
-    if (scratch.existsSync()) scratch.deleteSync(recursive: true);
+  }
+}
+
+final class _Managed {
+  _Managed(this.gate, this.stopLimit, this.deadline);
+  final LaunchGate gate;
+  final Duration stopLimit;
+  final NatsDeadline? deadline;
+  final first = Completer<String>();
+  Future<void>? drained;
+  Future<void> start(
+    String executable,
+    List<String> args,
+    Map<String, String> environment, {
+    BoundedDiagnostics? diagnostics,
+  }) async {
+    final child = await gate.start(executable, args, environment);
+    final output = child.stdout
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())
+        .forEach((line) {
+          if (!first.isCompleted) first.complete(line);
+        })
+        .whenComplete(() {
+          if (!first.isCompleted) first.complete('');
+        });
+    drained = Future.wait([
+      output,
+      diagnostics?.consume(child.stderr) ?? child.stderr.drain<void>(),
+    ]);
+  }
+
+  Future<T> wait<T>(String stage, Duration limit, Future<T> value) {
+    final trigger = deadline?.call(stage, limit);
+    if (trigger == null) return value.timeout(limit);
+    return Future.any([
+      value,
+      trigger.then<T>((_) => throw TimeoutException(stage)),
+    ]);
+  }
+
+  Future<void> close() async {
+    if (drained == null) return;
+    try {
+      await gate.child.stdin.close();
+    } on IOException {
+      /* Exited before cleanup. */
+    }
+    try {
+      await wait('stop', stopLimit, gate.reaped);
+    } on TimeoutException {
+      gate.forceStop();
+    }
+    await gate.reaped;
+    await drained;
   }
 }

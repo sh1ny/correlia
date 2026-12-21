@@ -1,4 +1,4 @@
-# 0046. Every method has an access rule, checked at dispatch
+# 0047. Every method has an access rule, checked at dispatch
 
 - Status: accepted (2026-12-18)
 - Supersedes in part: [0044](0044-local-container-evaluation.md) (console access policy, published ports, the rule against new credentials for existing volumes, restore).

@@ -3,17 +3,28 @@ import 'dart:io';
 import 'package:correlia_tool/correlia_tool.dart';
 import 'package:test/test.dart';
 
-/// Copies the repository (tracked and unignored files, so no `.dart_tool`,
-/// `build` or passwords) into a fresh git repository under [parent] and
-/// commits it, so `git status` of the copy shows what a run changed.
+/// Copies generator inputs and expected outputs into a disposable repository.
 Future<Directory> _copyOfRepository(Directory parent) async {
   final root = Directory.current.parent;
   final files = await Process.run('git', [
     'ls-files',
     '-z',
     '--cached',
-    '--others',
-    '--exclude-standard',
+    '--',
+    'mise.toml',
+    'pubspec.yaml',
+    'pubspec.lock',
+    'analysis_options.yaml',
+    'tool/pubspec.yaml',
+    for (final package in ['correlia_client', 'correlia_server']) ...[
+      '$package/pubspec.yaml',
+      '$package/analysis_options.yaml',
+      '$package/lib/',
+    ],
+    'correlia_server/config/generator.yaml',
+    'correlia_server/test/integration/test_tools/',
+    ':!*.md',
+    ':!**/README*',
   ], workingDirectory: root.path);
   expect(files.exitCode, 0, reason: '${files.stderr}');
   final copy = Directory('${parent.path}/repo')..createSync();

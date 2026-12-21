@@ -28,6 +28,7 @@ import '../support/incident_pipeline.dart';
 import '../support/jetstream_inspector.dart';
 import '../support/output_process.dart' show outputId, secondOutputId;
 import '../support/postgres_lock_witness.dart' show ContentionGate;
+import '../support/private_flat_plugin.dart';
 import '../support/secret_fixture.dart';
 import '../support/storage_budget.dart';
 
@@ -541,7 +542,8 @@ void main() {
     final nats = await NatsTestServer.start();
     addTearDown(nats.close);
     final bin = '${Directory.current.parent.path}/build/plugins';
-    final executable = File('$bin/output-nats');
+    final copy = await privateFlatPluginCopy();
+    addTearDown(() => copy.directory.delete(recursive: true));
     final configured = await Process.run('$bin/natsdev', [
       'stream',
       '--url',
@@ -562,8 +564,6 @@ void main() {
       r.response.statusCode = 204;
       await r.response.close();
     });
-    final checksum = (await sha256.bind(executable.openRead()).first)
-        .toString();
     for (final resolved in [false, true]) {
       final f = await _fixture(
         outputs: [
@@ -571,7 +571,7 @@ void main() {
             'id': outputId,
             'kind': 'plugin',
             'plugin': 'output-nats',
-            'sha256': checksum,
+            'sha256': copy.digest,
             'config': {
               'server': nats.url.toString(),
               'stream': 'CORRELIA_EVENTS',
@@ -618,7 +618,7 @@ void main() {
           .cast<Fields>()
           .singleWhere((o) => o['id'] == outputId);
       final plugin = await OutputPluginConnection.start(
-        executable: executable.path,
+        executable: copy.executable.path,
         configJson: utf8.encode(jsonEncode(definition['config'])),
         secrets: const {},
       );

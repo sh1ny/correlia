@@ -8,10 +8,14 @@ Future<void> main(List<String> args) async {
   if (args.single == 'failure') {
     final root = Directory.systemTemp.createTempSync('natsdev_failure_');
     try {
-      final notDirectory = File('${root.path}/not-a-directory')
+      const token = 'broker-private-canary';
+      final notDirectory = File('${root.path}/not-a-directory-$token')
         ..writeAsStringSync('x');
       try {
-        final server = await NatsTestServer.start(storePath: notDirectory.path);
+        final server = await NatsTestServer.start(
+          storePath: notDirectory.path,
+          token: token,
+        );
         await server.close();
         throw StateError('NATS unexpectedly started with invalid storage');
       } on NatsStartupException catch (error) {
@@ -33,13 +37,7 @@ Future<void> main(List<String> args) async {
   }
   final storage = server.scratch.path;
   try {
-    final stream = await Process.run(
-      '${Directory.current.parent.path}/build/plugins/natsdev',
-      ['stream', '--url', uri.toString()],
-    );
-    if (stream.exitCode != 0) {
-      throw StateError('stream creation failed: ${stream.stderr}');
-    }
+    await server.createStream();
     final socket = await Socket.connect(uri.host, uri.port);
     try {
       const subject = 'correlia.v1.ev.tenant.alert.source.info';

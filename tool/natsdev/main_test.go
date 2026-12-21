@@ -600,7 +600,7 @@ func TestManagedStreamDecidesBeforeReporting(t *testing.T) {
 		defer input.Close()
 		defer lease.Close()
 		var output bytes.Buffer
-		must(t, streamWithLease(input, &output, func(ctx context.Context) error {
+		must(t, streamWithLease(input, &output, 10*time.Second, func(ctx context.Context) error {
 			must(t, lease.Close())
 			<-ctx.Done()
 			if !errors.Is(ctx.Err(), context.Canceled) {
@@ -628,7 +628,7 @@ func TestManagedStreamDecidesBeforeReporting(t *testing.T) {
 				synctest.Wait() // The watcher observes EOF before any bytes are written.
 				errAtWrite = setupCtx.Err()
 				return output.Write(p)
-			}), func(ctx context.Context) error {
+			}), 10*time.Second, func(ctx context.Context) error {
 				setupCtx = ctx
 				return nil
 			})

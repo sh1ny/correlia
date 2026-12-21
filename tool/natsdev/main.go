@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -52,7 +53,9 @@ func serve(args []string) error {
 	flags := flag.NewFlagSet("serve", flag.ContinueOnError)
 	port := flags.Int("port", 0, "loopback port (0 selects a free port)")
 	store := flags.String("store", "", "private JetStream storage directory")
-	token := flags.String("token", "", "test-server authentication token")
+	token := flags.String("token", os.Getenv("CORRELIA_NATSDEV_TOKEN"), "test-server authentication token")
+	ready := flags.Duration("ready-limit", brokerReadyLimit, "broker startup guard")
+	stop := flags.Duration("stop-limit", brokerStopLimit, "broker shutdown guard")
 	maxPayload := flags.Int("max-payload", 0, "test-server payload limit (0 uses the server default)")
 	maxStore := flags.Int64("max-store", 1<<30, "maximum JetStream file storage in bytes")
 	stopFile := flags.String("shutdown-receipt", "", "private demo receipt path")
@@ -62,7 +65,7 @@ func serve(args []string) error {
 		return err
 	}
 	if flags.NArg() != 0 || *store == "" || *port < 0 || *port > 65535 ||
-		*maxPayload < 0 || int64(*maxPayload) > 1<<31-1 || *maxStore <= 0 ||
+		*maxPayload < 0 || int64(*maxPayload) > 1<<31-1 || *maxStore <= 0 || *ready <= 0 || *stop <= 0 ||
 		(*stopFile == "") != (*attempt == "") {
 		return errors.New("serve requires --store, valid limits, and both or neither demo receipt options")
 	}
@@ -101,7 +104,7 @@ func serve(args []string) error {
 		return fmt.Errorf("NATS startup: %w", err)
 	}
 	s.ConfigureLogger()
-	return serveBroker(lease, s, os.Stdout, *stopFile, *attempt, &intentional, brokerReadyLimit, brokerStopLimit)
+	return serveBroker(lease, s, os.Stdout, *stopFile, *attempt, &intentional, *ready, *stop)
 }
 
 func serveBroker(lease context.Context, s *server.Server, stdout io.Writer, stopFile, attempt string, intentional *atomic.Bool, readyLimit, stopLimit time.Duration) error {
@@ -218,27 +221,41 @@ func stream(args []string) error {
 	url := flags.String("url", "", "NATS server URL")
 	caFile := flags.String("tls-ca", "", "public CA file for this TLS server")
 	managed := flags.Bool("exit-on-stdin-close", false, "cancel setup when stdin closes")
+	limit := flags.Duration("setup-limit", 10*time.Second, "stream setup guard")
+	hold := flags.String("hold-before-setup", "", "test setup barrier (managed only)")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	if *url == "" || flags.NArg() != 0 {
-		return errors.New("stream requires --url")
+	if *url == "" || flags.NArg() != 0 || *limit <= 0 || (*hold != "" && !*managed) {
+		return errors.New("stream requires --url, a positive limit and a managed barrier")
 	}
 	if !*managed {
-		nc, err := connectNats(*url, *caFile, nats.Timeout(5*time.Second))
+		nc, err := connectNats(*url, *caFile, nats.Timeout(5*time.Second), nats.Token(os.Getenv("CORRELIA_NATSDEV_TOKEN")))
 		if err != nil {
 			return err
 		}
 		defer nc.Close()
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), *limit)
 		defer cancel()
 		if err := setupStream(ctx, nc); err != nil {
 			return err
 		}
 		return reportStream(ctx, os.Stdout)
 	}
-	return streamWithLease(os.Stdin, os.Stdout, func(ctx context.Context) error {
-		nc, err := connectWithin(ctx, *url, *caFile)
+	return streamWithLease(os.Stdin, os.Stdout, *limit, func(ctx context.Context) error {
+		if *hold != "" {
+			barrier, err := (&net.Dialer{}).DialContext(ctx, "unix", *hold)
+			if err != nil {
+				return err
+			}
+			defer barrier.Close()
+			stop := context.AfterFunc(ctx, func() { barrier.Close() })
+			defer stop()
+			if _, err = io.ReadFull(barrier, make([]byte, 1)); err != nil {
+				return err
+			}
+		}
+		nc, err := connectWithin(ctx, *url, *caFile, nats.Token(os.Getenv("CORRELIA_NATSDEV_TOKEN")))
 		if err != nil {
 			return err
 		}
@@ -247,8 +264,8 @@ func stream(args []string) error {
 	})
 }
 
-func streamWithLease(input io.Reader, stdout io.Writer, setup func(context.Context) error) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func streamWithLease(input io.Reader, stdout io.Writer, limit time.Duration, setup func(context.Context) error) error {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	var decided atomic.Bool
 	watchEOF(input, func() {

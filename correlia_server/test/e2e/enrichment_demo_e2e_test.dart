@@ -6,18 +6,27 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+import '../support/demo_checkout.dart';
 
 void main() {
+  late Directory checkout;
+  setUpAll(() async {
+    checkout = await demoCheckout();
+  });
+  Map<String, String> environment() => {
+    'MISE_TRUSTED_CONFIG_PATHS': checkout.parent.path,
+  };
   test(
     'mise check verifies all eight delivered observations and releases its run',
     () async {
-      final checkout = Directory.current.absolute;
       final installedAsset = File(
         p.join(checkout.path, 'web', 'app', 'assets', 'assets', 'config.json'),
       );
-      final originalAsset = installedAsset.existsSync()
-          ? installedAsset.readAsBytesSync()
-          : null;
+      final originalAsset =
+          '{"serverUrl":"http://untouched.invalid"}'.codeUnits;
+      installedAsset
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(originalAsset);
       final files = Directory.systemTemp.createTempSync('demo-command-');
       addTearDown(() => files.deleteSync(recursive: true));
       final output = File(p.join(files.path, 'demo.log'));
@@ -34,6 +43,7 @@ void main() {
           '--check',
         ],
         workingDirectory: checkout.parent.path,
+        environment: environment(),
       );
       final int status;
       try {
@@ -131,15 +141,20 @@ void main() {
       final files = Directory.systemTemp.createTempSync('demo-terminal-');
       addTearDown(() => files.deleteSync(recursive: true));
       final log = File(p.join(files.path, 'terminal.log'));
-      final process = await Process.start('/bin/sh', [
-        '-c',
-        r'log=$1; shift; exec "$@" </dev/null >"$log" 2>&1',
-        'sh',
-        log.path,
-        '/usr/bin/python3',
-        'test/support/enrichment_demo_process.py',
-        scenario,
-      ]);
+      final process = await Process.start(
+        '/bin/sh',
+        [
+          '-c',
+          r'log=$1; shift; exec "$@" </dev/null >"$log" 2>&1',
+          'sh',
+          log.path,
+          '/usr/bin/python3',
+          'test/support/enrichment_demo_process.py',
+          scenario,
+        ],
+        workingDirectory: checkout.path,
+        environment: environment(),
+      );
       final int status;
       try {
         status = await process.exitCode.timeout(const Duration(minutes: 9));

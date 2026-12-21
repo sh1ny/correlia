@@ -1,4 +1,4 @@
-# 0045. People's accounts, codes and sessions are Correlia's own
+# 0046. People's accounts, codes and sessions are Correlia's own
 
 - Status: accepted (2026-12-18)
 - Supersedes in part: [0009](0009-identity-and-access.md) (how people sign in and where account changes are recorded).

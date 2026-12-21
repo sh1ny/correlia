@@ -70,14 +70,15 @@ final class NoLongerGenerated extends GeneratedDifference {
 /// what the pinned generator produces from the models and endpoints (D5).
 ///
 /// It never writes the checkout. It builds a self-contained temporary
-/// workspace of `correlia_server` and `correlia_client` holding only the
-/// generator inputs, resolves it with `dart pub get --offline`, runs the
+/// workspace holding only the generator inputs and dependency manifests,
+/// resolves it with `dart pub get --offline`, runs the
 /// pinned `serverpod_cli generate` there and compares its output with the
 /// checkout.
 ///
-/// Inputs copied: the root `pubspec.yaml` (workspace list replaced by the two
-/// packages), the root `pubspec.lock` and `analysis_options.yaml`; for each
-/// package its `pubspec.yaml`, `analysis_options.yaml` and `lib/` without the
+/// Inputs copied: the root `pubspec.yaml` (workspace limited to the server,
+/// client and tool), the root `pubspec.lock` and `analysis_options.yaml`;
+/// `tool/pubspec.yaml` for the server's test dependency; for the server and
+/// client their `pubspec.yaml`, `analysis_options.yaml` and `lib/` without the
 /// generated directory; and `correlia_server/config/generator.yaml`. Never
 /// `.dart_tool/`, `build/`, `passwords.yaml` or a package configuration.
 ///
@@ -201,9 +202,13 @@ class GeneratedCommand extends Command<int> {
     final text = rootPubspec.readAsStringSync();
     final header = text.substring(0, text.indexOf('workspace:'));
     File('${workspace.path}/pubspec.yaml').writeAsStringSync(
-      '${header}workspace:\n${_packages.map((p) => '  - $p\n').join()}',
+      '${header}workspace:\n${_packages.map((p) => '  - $p\n').join()}  - tool\n',
     );
-    for (final file in ['pubspec.lock', 'analysis_options.yaml']) {
+    for (final file in [
+      'pubspec.lock',
+      'analysis_options.yaml',
+      'tool/pubspec.yaml',
+    ]) {
       _copy(File('${repoRoot.path}/$file'), workspace, file);
     }
     for (final package in _packages) {
@@ -277,7 +282,7 @@ class GeneratedCommand extends Command<int> {
   }
 
   /// Lines naming each package in [resolved] whose version is not the one in
-  /// [pinned]. Pub drops lock entries the two-package workspace does not need;
+  /// [pinned]. Pub drops lock entries the temporary workspace does not need;
   /// it must never choose another version.
   static List<String> _lockDrift(File pinned, File resolved) {
     final before = _versions(pinned.readAsStringSync());

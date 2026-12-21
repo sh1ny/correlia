@@ -6,6 +6,7 @@ import 'package:correlia_server/src/runtime/process_options.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
+import '../../../test/support/demo_checkout.dart';
 import '../inputs.dart';
 import '../mail_sink.dart';
 import '../observations.dart';
@@ -16,11 +17,18 @@ void main() {
   test(
     'Real Flutter app uses localhost after an API retry and clears a live alert',
     () async {
-      final checkout = Directory.current.absolute;
-      final files = Directory.systemTemp.createTempSync('demo-chrome-');
-      addTearDown(() => files.deleteSync(recursive: true));
+      final checkout = await demoCheckout();
       final helper = File(p.join(checkout.path, 'tool', 'demo', 'demo_os.py'));
-      final run = await DemoRun.reserve(files, helper: helper);
+      final run = await DemoRun.reserve(checkout, helper: helper);
+      expect(
+        run.directory.path,
+        p.join(checkout.path, '.serverpod', 'demo', run.id),
+      );
+      expect(
+        run.lockFile.path,
+        p.join(checkout.path, '.serverpod', 'demo-locks', '${run.id}.lock'),
+      );
+      expect(run.lockFile.existsSync(), isTrue);
       addTearDown(run.release);
       final bundle = Directory(p.join(run.directory.path, 'console'));
       final build = await run.launch(
@@ -46,6 +54,12 @@ void main() {
         await build.exited.timeout(const Duration(minutes: 5)),
         0,
         reason: build.stderrFile.readAsStringSync(),
+      );
+      expect(
+        File(
+          p.join(bundle.path, 'assets', 'assets', 'config.json'),
+        ).existsSync(),
+        isTrue,
       );
       final inputs = DemoInputs(run.directory);
       await inputs.prepare();

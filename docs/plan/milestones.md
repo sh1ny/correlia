@@ -2,7 +2,8 @@
 
 `openspec/roadmap.md` is the Specwright roadmap: short, and it splits into changes only the current
 milestone and a Next milestone whose split the owner agreed. The current milestone is M4, and Next is
-M4b. The owner agreed the splits of both on 2026-12-18. This document is the long form behind it.
+M4b. The owner agreed the splits of both on 2026-12-18. The M10 foundations run as a parallel lane next to
+M4, also split into changes in the roadmap (owner, 2026-12-18). This document is the long form behind it.
 It lists every feature planned for each milestone up to a stable 1.0, so nothing discussed is
 lost. When a milestone becomes Now, `specwright-roadmap close`/`next`
 splits its features into changes. The split may move features between milestones, and this file is updated
@@ -28,7 +29,23 @@ The owner accepted the follow-up decisions D32-D36 on 2026-11-23 (`open-decision
 **Owner's M4 split, 2026-12-18.** M4 keeps sign-in, teams, the incident list and page, and the grouping
 rules with the reopen-window comparison. The other console features move to a new milestone, M4b, which
 comes right after M4 and before M5. M5 keeps its number. The incident "reopen" action leaves the plan,
-because a closed incident stays closed.
+because a closed incident stays closed. (Since the push to 1.0 below, M9 follows M4b and M5 is in 1.x.)
+
+**Owner's push to 1.0, 2026-12-18.** Until the new year Correlia goes as close to a production-ready 1.0
+as it can. Four decisions changed this plan:
+1. The 1.0 bar is the console (M4 and M4b), the static CMDB import (M9) and the hardening (M10). M5, M6,
+   M7 and the rest of M9 (the NetBox enricher, the service model, topology-aware correlation and context
+   panels) move after 1.0, [into 1.x](#1x-milestones-moved-after-10), with their features kept.
+2. M10 is split into the foundations, run as a parallel lane next to M4, and a final pass that comes last,
+   after every 1.0 feature is in ([M10](#m10-hardening-for-10)).
+3. The static CMDB import stays in 1.0 as a small milestone of its own after M4b
+   ([M9](#m9-static-cmdb-import)).
+4. Sign-in is built in two layers: an identity mapping layer and generic OIDC on top, so the owner's
+   company sign-in can be added after 1.0 as a small adapter (D13).
+
+1.0 order: M4 (Now), then M4b, then M9, then the M10 final pass. The M10 foundations lane runs beside
+them from now on; it does not hold back M4b or M9, and it must be done, with its exit criteria passing,
+before the final pass starts.
 
 ---
 
@@ -258,7 +275,7 @@ activate them. A person reads and acts only on incidents of their teams.
 
 **Exit criteria:** in [the roadmap](../../openspec/roadmap.md). Every listener stays unreachable from other
 machines through M4 and M4b; access from other machines comes with encryption in M10 (owner,
-2026-12-18).
+2026-12-18), in its final pass.
 
 ---
 
@@ -289,7 +306,187 @@ enrichment rules, source setup and the REST API.
 
 ---
 
-## M5: Noise control
+## M8: Moved after 1.0
+
+The owner moved this milestone, the integration wave and the plugin SDKs, after 1.0 on 2026-11-22. Its
+features are in [1.x: integration wave and plugin SDKs](#1x-integration-wave-and-plugin-sdks). The number is
+retired so that M9 and M10 keep their names.
+
+---
+
+## M9: Static CMDB import
+
+The owner kept only this part of M9 in 1.0 on 2026-12-18. The owner has no NetBox at work, so the NetBox
+enricher, the service model, topology-aware correlation and the context panels move after 1.0, into
+[1.x: topology and context](#1x-topology-and-context-the-rest-of-m9). The milestone keeps its number, so
+references to M9 stay right.
+
+**Why a milestone of its own:** the import is a feature with its own owner check, not hardening, so it
+does not belong in M10, and the M10 final pass must come after it. M4b's split is agreed and is console
+work; adding the import there would amend that split. A small milestone after M4b keeps both plans as
+they are.
+
+**Outcome:** Incidents carry host and service context from the company's own inventory file, for teams
+with no NetBox.
+
+**Features:**
+- **Static CMDB import:** CSV or YAML. In 1.0 the imported records feed enrichment only; the service model
+  that could also use them comes in 1.x.
+
+**Exit criteria:**
+- [agent] Import and enrichment specs pass for a CSV file and a YAML file.
+- [user] The owner imports a file of their hosts and sees its context on real incidents.
+
+---
+
+## M10: Hardening for 1.0
+
+**Outcome:** Correlia is safe to run in production, upgrade and recover.
+
+**Split (owner, 2026-12-18):** M10 has two parts. The **foundations** are the hardening that the
+remaining 1.0 features (M4, M4b, M9) build on but do not change; they run as a parallel lane next to M4.
+The **final pass** is the hardening those features would change; it comes last, after every 1.0 feature
+is in, so nothing in it is done twice. The lane's changes, in order with their prerequisites, are in
+[the roadmap](../../openspec/roadmap.md), section "Parallel lane: M10 foundations". Specwright's `next`
+does not read that section yet ([specwright#381](https://github.com/sh1ny/specwright/issues/381)), so each
+lane change starts by hand.
+
+### M10 foundations (parallel lane)
+
+**Features:**
+- **Plugins** (kept from M8, D33): the plugin install directory layout; a plugin lockfile with checksums;
+  a protocol conformance suite that the first-party external plugins (`output-nats`) pass. *Why here:* 1.0
+  freezes only the output part of `correlia.plugin.v1` (D36), and M4, M4b and M9 add no external plugin.
+- **Packaging:** the production container image and docker compose, hardening M3's minimal ones; systemd
+  unit for a single binary; versioned releases with changelogs. *Why here:* the image packages the binary,
+  the console build and the plugins; later features change what is built, not how it is packaged. Every
+  listener stays unreachable from other machines until the final pass.
+- **Observability:** OpenTelemetry traces and metrics for the pipeline, relays and plugins; Prometheus
+  metrics endpoint; structured logs; Correlia monitors itself (heartbeat alerts). *Why here:* the
+  pipeline, relays and plugin host are done, and later features add their metrics through the same setup.
+- **Data:**
+  - backup and restore guide with a tested drill (UPG-2). *Why here:* it covers the whole database, so
+    tables that M4, M4b and M9 add are covered without new work. It follows D31 (owner, 2026-12-18):
+    the key stays outside the database and the drill checks that a restore needs it;
+  - partition maintenance for every growing table, through one registry that a later table joins by
+    declaring itself. *Why here:* the mechanism does not change when a table is added;
+  - [incident operator storage limits](https://github.com/sh1ny/correlia/issues/120) to protect alert
+    intake: a storage share, the accounting and the retention for notes, committed request receipts and
+    the incident activity ledger. *Why here:* M4 change 4 settles the operator writes, and the retention
+    is what partitioning carries out for those tables, so it is one change with partition maintenance.
+- **Identity** (D13, owner, 2026-12-18): sign-in in two layers.
+  - An identity mapping layer: an outside identity becomes a Correlia account on first sign-in, the
+    outside groups map to teams (D38), and the layer owns sessions and sign-out. Who may sign in this way
+    follows the invite-only admission of D21 unless the owner decides otherwise when the change is
+    designed. The change also decides how an OIDC identity links to an account that already exists from
+    the emailed code (for example a verified email claim that matches the invited address) and tests it.
+  - Generic OIDC provider on top, with automated tests against Keycloak and Authentik containers (Entra ID
+    best-effort); session hardening.
+  - The owner's company has its own sign-in, to be connected after 1.0, and what it speaks is not known
+    yet. A custom adapter for it is then a small 1.x change on the same mapping layer.
+  - ADR 0009 is accepted and says only that OIDC is a custom identity provider. The change records the two
+    layers in a new ADR that supersedes it.
+  - *Why here:* it builds on M4's accounts (change 1) and teams (change 2), and M4b and M9 do not change
+    sign-in.
+
+**Exit criteria:** in [the roadmap](../../openspec/roadmap.md), section "Parallel lane: M10 foundations".
+
+### M10 final pass
+
+**Features:**
+- **Scale:**
+  - multi-instance api and worker (Redis for Serverpod streams where needed). *Why last:* M4 and M4b add
+    the streams, the change feed and M4b's once-a-minute queue sample, which must run on one instance;
+  - the Helm chart (D12), with multi-instance, so it is written once for more than one replica;
+  - a request limit per operator credential across replicas, if the foundations change for issue #120
+    finds it needed. *Why last:* it needs multi-instance and M4b's API keys;
+  - the 10k/60s storm target with p95 < 5 s on the reference node (COR-6);
+  - long-running soak tests. *Why last:* they qualify the finished 1.0 feature set.
+- **Data:**
+  - retention settings in the console. *Why last:* they extend M4b's read-only retention panel;
+  - migration tests on populated databases (UPG-1). *Why last:* they run on the final 1.0 schema;
+  - a check that every growing table is registered for partition maintenance.
+- **Identity:** API key rotation. *Why last:* API keys come in M4b.
+- **Security** (*why last:* the review and the audit cover the finished code, and CSP and rate limits
+  cover every screen and sign-in path that M4, M4b and the foundations add):
+  - security review;
+  - dependency audit;
+  - least-privilege DB roles;
+  - TLS everywhere: on every connection, including the database and NATS, and with access from other
+    machines. *Why last:* M4b's API keys must first replace the machine credential files (owner,
+    2026-12-18: access from other machines comes with encryption in M10);
+  - CSP for the console;
+  - rate limits on auth.
+- **Docs:** operator guide, integration guides, plugin author guide, API reference, upgrade notes,
+  architecture overview. *Why last:* they describe what 1.0 ships.
+- **Licence:** chosen and applied (D10).
+- **1.0 declaration:** the release candidate run below, then the stable contracts declared.
+
+**Exit criteria:**
+- [agent] Load, soak, upgrade and restore runs pass and are recorded.
+- [agent] Every scenario in `acceptance-scenarios.md` whose "First in" milestone is part of 1.0 passes
+  (scenarios first in M5, M6, M7 or the rest of M9 pass when that milestone ships in 1.x).
+- [agent] The protocol conformance suite passes for every first-party external plugin.
+- [user] The owner runs a release candidate on real traffic for two weeks without a data-loss or
+  wrong-state bug.
+
+---
+
+## 1.0 release
+
+1.0 means (owner, 2026-11-03, D27; narrowed by the owner on 2026-12-18):
+- every P0 integration;
+- the console (M4 and M4b), the static CMDB import (M9) and the hardening (M10). Noise control (M5),
+  notifications and routing (M6), workflows and ticketing (M7) and the rest of M9 ship in 1.x;
+- a public API, canonical event and plugin protocol declared stable under semver; for the plugin protocol
+  that is the subprocess handshake, `PluginService` (`GetMetadata`, `Configure`, `CheckHealth`) and
+  `OutputService` (`Deliver`); the other plugin kinds join `correlia.plugin.v1` as additive minor versions in 1.x (D36);
+- every acceptance scenario of a 1.0 milestone green;
+- documented upgrade and restore.
+
+The P1 integrations and the plugin SDKs are not 1.0 blockers, except M9's static CMDB import, which is
+part of 1.0 (owner, 2026-12-18). The other P1 integrations ship in 1.x point releases, apart from M2's
+basic Prometheus/Thanos query enricher, already shipped. "Every P0 integration" means their capabilities
+that 1.0 milestones deliver; the Icinga2 sync and action capabilities and the notify and action
+capabilities of webhook out come with M5, M6 and M7, in 1.x (`integrations.md`). The former M8 wave and
+the SDKs ship in 1.x (owner, 2026-11-22). Each ships when it meets the definition of done in
+`integrations.md`.
+
+From 1.0 on, breaking changes to `correlia.event.v1`, `correlia.plugin.v1` or `/api/v1/` need a new major
+version.
+
+## 1.x: integration wave and plugin SDKs
+
+Moved from M8 by the owner on 2026-11-22. Planned after 1.0, in 1.x point releases. The plugin install
+layout, the lockfile and a protocol conformance suite stay in M10 (D33).
+The source, decoder and enricher services join `correlia.plugin.v1` here, as additive minor versions (D36).
+
+**Outcome:** The P1 monitoring sources work, and third parties can write plugins in Go or Python.
+
+**Features:**
+- **P1 sources:** Grafana, Zabbix, Nagios, Checkmk, Uptime Kuma, VictoriaMetrics, Datadog, Elastic/Kibana,
+  Loki, Sentry, CloudWatch, Azure Monitor, GCP Monitoring, Kubernetes events, syslog, SNMP traps, IMAP
+  email-in.
+- **Event bus:** Kafka output and consume; NATS consume.
+- **Plugin SDKs:**
+  - Go (stock go-plugin) and Python, with docs, templates and a conformance test suite that every plugin
+    must pass, extending M10's protocol conformance suite;
+  - a signed-manifest option.
+- **Plugin catalog page:** installed plugins, capabilities, versions and docs links.
+
+**Exit criteria:**
+- [agent] Each integration meets the definition of done in `integrations.md`; the conformance suite passes
+  for all first-party external plugins.
+- [user] The owner writes or reviews a toy Python plugin from the SDK docs.
+
+## 1.x: milestones moved after 1.0
+
+The owner moved M5, M6, M7 and the rest of M9 after 1.0 on 2026-12-18, so that 1.0 is the console, the
+static CMDB import and the hardening. Their features and exit criteria are kept below as planned. They keep
+their numbers, so ADRs and archived changes that name them stay right. A custom sign-in adapter for the
+owner's company also comes in 1.x, on the identity mapping layer of the M10 foundations.
+
+### M5: Noise control
 
 **Outcome:** Operators can silence, schedule maintenance and suppress flapping, and see how much noise
 Correlia removes.
@@ -315,7 +512,7 @@ Correlia removes.
 
 ---
 
-## M6: Notifications and routing
+### M6: Notifications and routing
 
 **Outcome:** The right people get told, once, through their channel, with retries and visible delivery
 state.
@@ -344,7 +541,7 @@ state.
 
 ---
 
-## M7: Workflows and ticketing
+### M7: Workflows and ticketing
 
 **Outcome:** Incidents can open and update tickets, and simple automations run safely.
 
@@ -370,116 +567,24 @@ state.
 
 ---
 
-## M8: Moved after 1.0
+### 1.x: topology and context (the rest of M9)
 
-The owner moved this milestone, the integration wave and the plugin SDKs, after 1.0 on 2026-11-22. Its
-features are in [1.x: integration wave and plugin SDKs](#1x-integration-wave-and-plugin-sdks). The number is
-retired so that M9 and M10 keep their names.
-
----
-
-## M9: Topology and context
+Moved after 1.0 by the owner on 2026-12-18; the static CMDB import stays in 1.0 as M9.
 
 **Outcome:** Incidents carry context about what is affected, and correlation can use dependencies.
 
 **Features:**
 - **NetBox enricher:** device, site, tenant, role and owner by hostname or IP; cached with a TTL.
-- **Static CMDB import:** CSV or YAML.
-- **Service model:** services, components and dependencies (manual plus imported).
+- **Service model:** services, components and dependencies (manual plus imported, including M9's
+  static CMDB import).
 - **Topology-aware correlation:** group by service; suppress symptoms downstream of a known root cause
-  (suggested, not automatic, in 1.0).
+  (suggested, not automatic, in its first release).
 - **Context panels:** Prometheus graphs, Loki logs around the incident time, recent changes from webhook
   sources (deploy events).
 
 **Exit criteria:**
 - [agent] Enrichment cache and topology correlation specs pass.
 - [user] The owner's NetBox enriches real incidents.
-
----
-
-## M10: Hardening for 1.0
-
-**Outcome:** Correlia is safe to run in production, upgrade and recover.
-
-**Features:**
-- **Scale:**
-  - multi-instance api and worker (Redis for Serverpod streams where needed);
-  - the 10k/60s storm target with p95 < 5 s on the reference node;
-  - long-running soak tests.
-- **Data:**
-  - partition maintenance for every growing table;
-  - retention settings in the console;
-  - backup and restore guide with a tested drill (UPG-2);
-  - migration tests on populated databases (UPG-1).
-- **Identity:** generic OIDC provider (D13), with automated tests against Keycloak and Authentik
-  containers (Entra ID best-effort); session hardening; API key rotation.
-- **Observability:** OpenTelemetry traces and metrics for the pipeline, relays and plugins; Prometheus
-  metrics endpoint; structured logs; Correlia monitors itself (heartbeat alerts).
-- **Packaging:** the production container image and docker compose, hardening M3's minimal ones; systemd
-  unit for a single binary; Helm chart (D12); versioned releases with changelogs.
-- **Plugins** (kept from M8, D33): the plugin install directory layout; a plugin lockfile with checksums;
-  a protocol conformance suite that the first-party external plugins (`output-nats`) pass.
-- **Security:**
-  - security review;
-  - dependency audit;
-  - least-privilege DB roles;
-  - TLS everywhere;
-  - CSP for the console;
-  - rate limits on auth.
-- **Docs:** operator guide, integration guides, plugin author guide, API reference, upgrade notes,
-  architecture overview.
-- **Licence:** chosen and applied (D10).
-
-**Exit criteria:**
-- [agent] Load, soak, upgrade and restore runs pass and are recorded.
-- [agent] Every scenario in `acceptance-scenarios.md` passes.
-- [agent] The protocol conformance suite passes for every first-party external plugin.
-- [user] The owner runs a release candidate on real traffic for two weeks without a data-loss or
-  wrong-state bug.
-
----
-
-## 1.0 release
-
-1.0 means (owner, 2026-11-03, D27):
-- every P0 integration;
-- a public API, canonical event and plugin protocol declared stable under semver; for the plugin protocol
-  that is the subprocess handshake, `PluginService` (`GetMetadata`, `Configure`, `CheckHealth`) and
-  `OutputService` (`Deliver`); the other plugin kinds join `correlia.plugin.v1` as additive minor versions in 1.x (D36);
-- every acceptance scenario green;
-- documented upgrade and restore.
-
-P1 integrations and the plugin SDKs are not 1.0 blockers. The P1 integrations planned in M2, M6, M7 and M9
-ship there or in 1.x point releases (M2's is the basic Prometheus/Thanos query enricher); the former M8 wave
-and the SDKs ship in 1.x (owner, 2026-11-22). Each ships when it
-meets the definition of done in `integrations.md`.
-
-From 1.0 on, breaking changes to `correlia.event.v1`, `correlia.plugin.v1` or `/api/v1/` need a new major
-version.
-
-## 1.x: integration wave and plugin SDKs
-
-Moved from M8 by the owner on 2026-11-22. Planned after 1.0, in 1.x point releases. The plugin install
-layout, the lockfile and a protocol conformance suite stay in M10 (D33).
-The source, decoder and enricher services join `correlia.plugin.v1` here, as additive minor versions (D36).
-
-**Outcome:** The P1 monitoring sources work, and third parties can write plugins in Go or Python.
-
-**Features:**
-- **P1 sources:** Grafana, Zabbix, Nagios, Checkmk, Uptime Kuma, VictoriaMetrics, Datadog, Elastic/Kibana,
-  Loki, Sentry, CloudWatch, Azure Monitor, GCP Monitoring, Kubernetes events, syslog, SNMP traps, IMAP
-  email-in.
-- **Event bus:** Kafka output and consume; NATS consume.
-- **Plugin SDKs:**
-  - Go (stock go-plugin) and Python, with docs, templates and a conformance test suite that every plugin
-    must pass, extending M10's protocol conformance suite;
-  - a signed-manifest option.
-- **Plugin catalog page:** installed plugins, capabilities, versions and docs links.
-
-**Exit criteria:**
-- [agent] Each integration meets the definition of done in `integrations.md`; the conformance suite passes
-  for all first-party external plugins.
-- [user] The owner writes or reviews a toy Python plugin from the SDK docs.
 
 ## After 1.0 (not planned in detail)
 

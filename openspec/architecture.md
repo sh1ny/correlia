@@ -72,7 +72,7 @@ flowchart LR
 | Component | Responsibility | Owns (state) | Talks to via (contract) |
 |---|---|---|---|
 | Webhook routes (api) | Authenticate the source instance, bound the body size, store raw input and return 202. Return 503 for shared pressure and Alertmanager rate limits; other source rate limits return 429. | nothing (writes `raw_inbox`) | HTTP: per-source formats; DB |
-| Endpoints + streams (api) | Console and automation API; live change feed; every method checked at dispatch against the caller, action and resource (ADR 0046) | people's accounts, emailed sign-in codes and sessions, run by Correlia on Serverpod's authentication handler (ADR 0045) | Serverpod protocol (generated client) with a session cookie; DB |
+| Endpoints + streams (api) | Console and automation API; live change feed; every method checked at dispatch against the caller, action and resource (ADR 0047) | people's accounts, emailed sign-in codes and sessions, run by Correlia on Serverpod's authentication handler (ADR 0046) | Serverpod protocol (generated client) with a session cookie; DB |
 | Pipeline stages (worker) | Raw → canonical events: decode, split, normalize, enrich, classify, route | stage cursors and claims | In-process plugin interfaces; DB |
 | Correlation engine (worker) and incident writer | Apply fenced alert changes, operator actions, incident membership, first-crossing work and delivery intents | `alerts`, `incidents`, `incident_alerts`, `incident_hosts`, `incident_links`, `incident_notification_intents`, `activity` | DB: one transaction per raw batch or operator action (ADRs 0039, 0040, 0042) |
 | Outbox relays (worker) | Deliver routed events and notifications per output, with retry, backlog budget and dead letters | `outbox` delivery state, `delivery_attempts` | Output plugin interface; DB |
@@ -93,7 +93,7 @@ run in every role unless they are switched off:
 
 The evaluation image runs the `all` role with PostgreSQL 16 and NATS JetStream in a shared private
 loopback namespace. Two fixed host IPv4 loopback ports forward through private Unix sockets. The
-console requires a signed-in person (ADRs 0045 and 0046), every listener stays on the local machine,
+console requires a signed-in person (ADRs 0046 and 0047), every listener stays on the local machine,
 Insights is off, and there is no outbound route. An api or all process of an earlier build has no access
 layer and serves anonymous reads for as long as it runs, so no old process may run beside a new one. This is the
 evaluation-only exception to the embedded development and test services. One fixed Compose project
@@ -310,8 +310,8 @@ Accepted ADRs only.
 | [0004](../docs/adr/0004-canonical-event-format.md) | Canonical event: CloudEvents envelope + `correlia.event.v1` protobuf; one bounds contract | none |
 | [0016](../docs/adr/0016-durable-staged-pipeline.md) | Durable staged pipeline, transactional outboxes, retention by state, storage budgets, replay vs reprocess; no processing order; replay uses current config; short batch transactions | [0005](../docs/adr/0005-durable-staged-pipeline.md) |
 | [0020](../docs/adr/0020-plugin-architecture.md) | Hybrid plugins: built-ins in process, external over go-plugin-compatible gRPC; spike gate on Linux with stdin-EOF exit and Unix-socket fallback | [0015](../docs/adr/0015-plugin-architecture-linux.md) |
-| [0017](../docs/adr/0017-alert-and-incident-state-model.md) | Authoritative alert state with ordering fences and `last_observed_at`; one StateMutationService lock protocol; `(txid, id)` change feed | [0007](../docs/adr/0007-alert-and-incident-state-model.md); qualified in part by [0046](../docs/adr/0046-method-access.md) on wake-up delivery and watermark release |
-| [0009](../docs/adr/0009-identity-and-access.md) | Scoped tokens for machines; redaction (people's sign-in superseded in part by 0045) | none |
+| [0017](../docs/adr/0017-alert-and-incident-state-model.md) | Authoritative alert state with ordering fences and `last_observed_at`; one StateMutationService lock protocol; `(txid, id)` change feed | [0007](../docs/adr/0007-alert-and-incident-state-model.md); qualified in part by [0047](../docs/adr/0047-method-access.md) on wake-up delivery and watermark release |
+| [0009](../docs/adr/0009-identity-and-access.md) | Scoped tokens for machines; redaction (people's sign-in superseded in part by 0046) | none |
 | [0018](../docs/adr/0018-nats-output-as-go-plugin.md) | NATS output as the first external plugin, in Go; exits on stdin close; no delivery order per alert | [0011](../docs/adr/0011-nats-output-as-go-plugin.md) |
 | [0024](../docs/adr/0024-identities-and-upstream-evidence.md) | Four identities and durable observation dedup; upstream fingerprint is extension evidence | [0019](../docs/adr/0019-identities.md) |
 | [0014](../docs/adr/0014-linux-first-platform.md) | Linux-first platform (owner, 2026-11-03): develop and test in WSL, CI on Linux, Windows not a target; embedded Postgres in tiers; never touch another Postgres | [0013](../docs/adr/0013-develop-and-test-in-wsl.md) |
@@ -337,8 +337,9 @@ Accepted ADRs only.
 | [0042](../docs/adr/0042-incident-operator-actions.md) | Atomic manual incident actions, deadline, retry receipts, private notes and subscriber copies | One-incident operator limit in 0039 and 0040; fulfils the deadline handoff in 0039 |
 | [0043](../docs/adr/0043-incident-console-history.md) | Exact prospective console history, activity visibility and member page ordering | none (extends 0017, 0039, 0040 and 0042) |
 | [0044](../docs/adr/0044-local-container-evaluation.md) | Local-only evaluation containers, stable volumes and offline upgrades with physical backup and restore | none (evaluation-only exception to 0014; extends 0035 and 0043) |
-| [0045](../docs/adr/0045-people-accounts-and-sessions.md) | Correlia's own accounts, codes and sessions; `person:<id>` per invitation; role read per call; private access log; unknown-commit reporting | 0009 people's sign-in and where account changes are recorded |
-| [0046](../docs/adr/0046-method-access.md) | Every method wrapped at dispatch with one `(caller, action, resource)` check; loopback listeners until M10; single-user host; partial scopes for change 2 | 0044 console access policy, published ports, the credential rule for existing volumes and restore; qualifies 0017 and 0042 |
+| [0045](../docs/adr/0045-plugin-install-layout-lockfile-and-config-format-3.md) | Versioned plugin installs, a shared checksum lockfile and config format 3 with pinned platform checksums | none (extends 0020) |
+| [0046](../docs/adr/0046-people-accounts-and-sessions.md) | Correlia's own accounts, codes and sessions; `person:<id>` per invitation; role read per call; private access log; unknown-commit reporting | 0009 people's sign-in and where account changes are recorded |
+| [0047](../docs/adr/0047-method-access.md) | Every method wrapped at dispatch with one `(caller, action, resource)` check; loopback listeners until M10; single-user host; partial scopes for change 2 | 0044 console access policy, published ports, the credential rule for existing volumes and restore; qualifies 0017 and 0042 |
 
 ### Superseded ADRs
 
