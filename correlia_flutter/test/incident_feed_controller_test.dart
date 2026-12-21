@@ -107,6 +107,31 @@ void main() {
     );
   });
 
+  test(
+    'CS9q a member refresh held during an identity check runs on resume',
+    () async {
+      api.initial = window([incident('1')]);
+      await controller.start();
+      api.details.add(() async => members([member('10')]));
+      await controller.open('1');
+      api.pendingRefreshes.add(() async => throw const SessionStopped());
+      api.pages.add(() async => changes(window([incident('1', version: 2)])));
+      await controller.pull();
+      expect(api.refreshes, hasLength(1));
+      api.pendingRefreshes.add(
+        () async => ConsoleIncidentMemberRefresh(
+          rows: [member('10', active: false, departure: 'cleared')],
+        ),
+      );
+      api.pages.add(() async => changes(window([incident('1', version: 2)])));
+      controller.resume();
+      await flush();
+      expect(api.refreshes, hasLength(2));
+      expect(api.refreshes.last.ids, ['10']);
+      expect(controller.panel('1')!.rows.single.active, isFalse);
+    },
+  );
+
   test('ui25 a failed retry never claims the connection returned', () async {
     api.initial = window([incident('1')]);
     await controller.start();

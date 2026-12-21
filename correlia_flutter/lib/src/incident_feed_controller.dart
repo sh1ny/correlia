@@ -130,6 +130,7 @@ final class IncidentFeedController extends ChangeNotifier {
   /// resume sends them, a refusal or dispose ends them.
   final _heldDetails = <_DetailJob>[];
   final _refresh = <IncidentPanel>{};
+  final _heldRefresh = <IncidentPanel>{};
   StreamSubscription<FeedWakeUp>? _stream;
   Timer? _safety;
   Timer? _retry;
@@ -284,6 +285,8 @@ final class IncidentFeedController extends ChangeNotifier {
     _connect();
     _details.addAll(_heldDetails);
     _heldDetails.clear();
+    _refresh.addAll(_heldRefresh);
+    _heldRefresh.clear();
     unawaited(pull());
   }
 
@@ -803,7 +806,9 @@ final class IncidentFeedController extends ChangeNotifier {
         return;
       }
       if (error is SessionStopped) {
-        // Nothing was sent; the session decides what happens next.
+        // Nothing was sent: the refresh waits for the session's resume, as
+        // the list has already taken the incident's new version.
+        _heldRefresh.add(panel);
       } else if (consoleDenied(error)) {
         _access.value = true;
       } else if (error is IncidentConsoleException &&
@@ -843,6 +848,7 @@ final class IncidentFeedController extends ChangeNotifier {
       _details.clear();
       _heldDetails.clear();
       _refresh.clear();
+      _heldRefresh.clear();
       _panels.clear();
       _collapsedStale.clear();
       sourceIds.clearSeen();
@@ -877,6 +883,8 @@ final class IncidentFeedController extends ChangeNotifier {
     }
     _details.clear();
     _heldDetails.clear();
+    _refresh.clear();
+    _heldRefresh.clear();
     _access.removeListener(_accessChanged);
     if (_ownsAccess) _access.dispose();
     if (_ownsSourceIds) sourceIds.dispose();
