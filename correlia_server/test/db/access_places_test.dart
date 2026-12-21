@@ -221,13 +221,17 @@ void main() {
           deadline,
           (tx) => tx.query('SELECT pg_sleep(3600)'),
         );
+        var finished = false;
+        unawaited(result.whenComplete(() => finished = true));
         // The statement is on the server once its backend shows it; the
-        // check repeats until then, with no bound of its own.
-        while ((await observer.execute('''
+        // check repeats until then, with no bound of its own, unless the
+        // call ends first and the checks below show why.
+        while (!finished &&
+            (await observer.execute('''
           SELECT count(*) FROM pg_stat_activity
           WHERE query LIKE '%pg_sleep(3600)%' AND pid <> pg_backend_pid()
         ''')).single[0] ==
-            0) {
+                0) {
           await observer.execute('SELECT pg_sleep(0.05)');
         }
         clock.advance(_ms(3600000));

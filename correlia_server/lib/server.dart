@@ -322,11 +322,18 @@ Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
   access.pools = pools;
   if (pools != null) SignInRuntime.attachPools(pod, pools);
   if (consoleOrigin != null) {
-    // A test that holds a stream tick at its gate stops the key watch's
-    // clock while it holds it, so the verdict cannot lapse however long the
-    // test's own commands take.
+    // A test that holds a stream tick at its gate may ask for the key
+    // watch's clock to stop while the gate holds the tick, so the verdict
+    // cannot lapse however long the test's own commands take. A stepped
+    // clock keeps its own rules.
     final gatedClock =
-        testHooks && environment.containsKey('CORRELIA_TEST_STREAM_TICK_GATE')
+        testHooks &&
+            environment.containsKey('CORRELIA_TEST_STREAM_TICK_GATE') &&
+            environment['CORRELIA_TEST_STREAM_TICK_GATE_HOLDS_CLOCK'] == '1' &&
+            !const {
+              '1',
+              'frozen',
+            }.contains(environment['CORRELIA_TEST_KEY_CHECK_STEPS'])
         ? (Stopwatch()..start())
         : null;
     access.heldWhileGated = gatedClock;
@@ -647,8 +654,8 @@ Future<void> _waitForTestGate(String path) async {
 /// Builds the key watch of an api or all process (D17, D29). In test mode
 /// with test hooks, [environment] may shorten its interval, step its clock
 /// on SIGUSR1, log each read, hold setup inside its locks and copy written
-/// tokens to a sink file. A test that gates stream ticks passes
-/// [gatedClock], which then is the watch's clock.
+/// tokens to a sink file. A test whose stream tick gate holds the clock
+/// passes [gatedClock], which then is the watch's clock.
 KeyWatch _keyWatch(
   sp.Serverpod pod,
   AccessPools pools,
