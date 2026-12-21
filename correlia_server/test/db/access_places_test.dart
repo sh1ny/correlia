@@ -214,21 +214,23 @@ void main() {
       );
 
       test('the deadline discards a connection in a statement', () async {
-        final deadline = CallDeadline(clock.call, _ms(60000));
+        // An hour, so neither the statement nor its limit ends on its own
+        // however slowly the backend starts.
+        final deadline = CallDeadline(clock.call, _ms(3600000));
         final result = places.run(
           deadline,
-          (tx) => tx.query('SELECT pg_sleep(30)'),
+          (tx) => tx.query('SELECT pg_sleep(3600)'),
         );
-        // The statement is on the server once its backend shows it.
-        await observer.execute('''
-          SELECT 1 FROM generate_series(1, 100) n,
-            LATERAL (SELECT pg_sleep(0.05)) wait
-          WHERE EXISTS (SELECT 1 FROM pg_stat_activity
-            WHERE query LIKE '%pg_sleep(30)%' AND pid <> pg_backend_pid()
-              AND n > 0)
-          LIMIT 1
-        ''');
-        clock.advance(_ms(60000));
+        // The statement is on the server once its backend shows it; the
+        // check repeats until then, with no bound of its own.
+        while ((await observer.execute('''
+          SELECT count(*) FROM pg_stat_activity
+          WHERE query LIKE '%pg_sleep(3600)%' AND pid <> pg_backend_pid()
+        ''')).single[0] ==
+            0) {
+          await observer.execute('SELECT pg_sleep(0.05)');
+        }
+        clock.advance(_ms(3600000));
         final error = (await result as TxRolledBack).error;
         expect(error, isA<DeadlineReached>());
         expect((error as DeadlineReached).stage, 'statement');
