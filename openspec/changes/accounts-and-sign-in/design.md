@@ -1088,4 +1088,4 @@ The access change breaks callers that relied on anonymous reads or on the old re
 ## Open Questions
 
 - Retention for `access_event` is decided with the audit log of M4b change 1. It changes no spec or task here.
-- The approved first-admin page says the token is in the server log. With printing off, as in the bundle, it comes from the token command instead; the bundle docs say so, and the page text stays as approved (operator-console CS6b).
+- The first-admin page names both places the token comes from: the server log, and the first-admin token command, which is the only place when printing is off, as in the bundle. Its field is "First-admin token" and an empty token gets "Paste the first-admin token." (owner, 2026-12-21, after the PR review; it replaces the approved text that named only the server log; operator-console CS6b, CS7).

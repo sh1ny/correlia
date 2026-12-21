@@ -118,7 +118,7 @@ When the console cannot learn who is signed in, it SHALL show the offline or ser
 
 ### Requirement: First-admin page
 
-`/first-admin` SHALL stand outside the console frame: the heading "Create the first admin", a note that the server wrote a one-time token to its log, fields for the token and the address, "Send me a code" and a link to sign in. The second step SHALL say the code works for 10 minutes and that entering it makes the person admin and ends the token, and SHALL offer "Create the admin", "Use another address" and a note that without mail the token still works.
+`/first-admin` SHALL stand outside the console frame: the heading "Create the first admin", a note naming where the operator gets the one-time token (CS6b), a "First-admin token" field and an address field, "Send me a code" and a link to sign in. The second step SHALL say the code works for 10 minutes and that entering it makes the person admin and ends the token, and SHALL offer "Create the admin", "Use another address" and a note that without mail the token still works.
 
 #### Scenario: CS6 create the first admin
 - **WHEN** a person pastes the token, enters their address, presses "Send me a code", enters the mailed code on the second step and presses "Create the admin"
@@ -126,11 +126,11 @@ When the console cannot learn who is signed in, it SHALL show the offline or ser
 
 #### Scenario: CS6b a token from the command
 - **WHEN** the server runs with token printing turned off, as the bundle does, and a person pastes the token printed by the first-admin token command and completes both steps
-- **THEN** the console shows Incidents with their name and "Sign out", and each step shows the text the First-admin page requirement names
+- **THEN** the first step says "This Correlia has no admin yet. Its operator gets a one-time token from the server log or the first-admin token command." over the "First-admin token" field, each step shows the text the First-admin page requirement names, and the console then shows Incidents with their name and "Sign out"
 
 #### Scenario: CS7 a wrong or used token
 - **WHEN** a person leaves the token empty, then sends a token the server refuses
-- **THEN** the page says "Paste the token from the server log.", then "This token is wrong, or somebody has already used it.", tied to the token field, and stays on the first step
+- **THEN** the page says "Paste the first-admin token.", then "This token is wrong, or somebody has already used it.", tied to the token field, and stays on the first step
 
 #### Scenario: CS7b a refused code or a replaced token on the second step
 - **WHEN** a person on the second step enters a code the server refuses, and in a second run enters the right code after the server restarted and replaced the token
