@@ -132,6 +132,29 @@ void main() {
     },
   );
 
+  test(
+    'CS9q a held member refresh of a panel frozen meanwhile stays dropped',
+    () async {
+      api.initial = window([incident('1')]);
+      await controller.start();
+      api.details.add(() async => members([member('10')]));
+      await controller.open('1');
+      api.pendingRefreshes.add(() async => throw const SessionStopped());
+      api.pages.add(() async => changes(window([incident('1', version: 2)])));
+      await controller.pull();
+      expect(api.refreshes, hasLength(1));
+      // The window drops incident 1 before the identity check ends.
+      api.pages.add(() async => changes(window([])));
+      await controller.pull();
+      expect(controller.panel('1')!.frozenAt, isNotNull);
+      api.pages.add(() async => changes(window([])));
+      controller.resume();
+      await flush();
+      expect(api.refreshes, hasLength(1));
+      expect(controller.panel('1')!.rows.single.active, isTrue);
+    },
+  );
+
   test('ui25 a failed retry never claims the connection returned', () async {
     api.initial = window([incident('1')]);
     await controller.start();

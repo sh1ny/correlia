@@ -56,7 +56,8 @@ abstract interface class WatchTimer {
 /// A [WatchTime] over a clock function and real timers.
 final class ClockWatchTime implements WatchTime {
   /// Time read from [clock].
-  ClockWatchTime(Duration Function() clock) : _clock = clock;
+  ClockWatchTime(Duration Function() clock, {this.followsClock = false})
+    : _clock = clock;
 
   /// Time read from a stopwatch started now.
   factory ClockWatchTime.started() {
@@ -66,23 +67,38 @@ final class ClockWatchTime implements WatchTime {
 
   final Duration Function() _clock;
 
+  /// Whether a timer whose real wait ends before the clock reaches its due
+  /// time waits again, for a clock that a test stops (test hook). Otherwise
+  /// a timer fires after its real wait.
+  final bool followsClock;
+
   @override
   Duration now() => _clock();
 
   @override
   WatchTimer at(Duration due, void Function() fire) {
-    final wait = due - _clock();
-    return _RealTimer(Timer(wait.isNegative ? Duration.zero : wait, fire));
+    final timer = _RealTimer();
+    void arm() {
+      final wait = due - _clock();
+      timer._timer = Timer(wait.isNegative ? Duration.zero : wait, () {
+        if (followsClock && _clock() < due) {
+          arm();
+        } else {
+          fire();
+        }
+      });
+    }
+
+    arm();
+    return timer;
   }
 }
 
 final class _RealTimer implements WatchTimer {
-  const _RealTimer(this._timer);
-
-  final Timer _timer;
+  Timer? _timer;
 
   @override
-  void cancel() => _timer.cancel();
+  void cancel() => _timer?.cancel();
 }
 
 /// What one stream-check read found for one session.

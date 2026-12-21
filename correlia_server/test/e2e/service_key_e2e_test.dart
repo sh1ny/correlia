@@ -185,7 +185,14 @@ void main() {
   test(
     'SI28f a code entry inside the check interval',
     () => withOperatorProcess((p) async {
-      final api = await p.startAccess(overrides: steppedKeyCheck);
+      // The clock is frozen, so the verdict holds however long the reset
+      // command takes.
+      final api = await p.startAccess(
+        overrides: {
+          ...steppedKeyCheck,
+          'CORRELIA_TEST_KEY_CHECK_STEPS': 'frozen',
+        },
+      );
       await api.waitForOutput(RegExp('First-admin setup committed'));
       final pg = await p.connect();
       await seedInvitedWithCode(pg, _address, _code);

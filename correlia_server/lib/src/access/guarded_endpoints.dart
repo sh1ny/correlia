@@ -124,6 +124,10 @@ final class AccessRuntime {
   /// deadline-bound reads and actions (D28); null on a worker.
   AccessPools? pools;
 
+  /// The key watch's clock in a test that gates stream ticks; it stops
+  /// while the gate holds a tick (test hooks only).
+  Stopwatch? heldWhileGated;
+
   String? _hook(String name) => testHooks ? environment[name] : null;
 
   /// Whether the unlisted probe methods are registered (test hook).
@@ -157,7 +161,10 @@ final class AccessRuntime {
         rules: rule,
         check: check,
         time: switch (keyWatch) {
-          final key? => ClockWatchTime(key.now),
+          final key? => ClockWatchTime(
+            key.now,
+            followsClock: heldWhileGated != null,
+          ),
           null => ClockWatchTime.started(),
         },
         limit: limit,
@@ -187,14 +194,16 @@ final class AccessRuntime {
   }
 
   /// Holds a tick after its key read while a test holds the lock on
-  /// [path].
+  /// [path]; the key watch's clock stops meanwhile.
   Future<void> _tickGate(String path) async {
+    heldWhileGated?.stop();
     log('stream tick gate: waiting');
     final file = await File(path).open(mode: FileMode.append);
     try {
       await file.lock(FileLock.blockingExclusive);
     } finally {
       await file.close();
+      heldWhileGated?.start();
     }
     log('stream tick gate: passed');
   }

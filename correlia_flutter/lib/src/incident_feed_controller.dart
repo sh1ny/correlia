@@ -446,6 +446,7 @@ final class IncidentFeedController extends ChangeNotifier {
             panel._refreshAgain = false;
           }
           _refresh.remove(panel);
+          _heldRefresh.remove(panel);
         } else {
           final wasFrozen = panel._frozenAt != null;
           panel._frozenAt = null;

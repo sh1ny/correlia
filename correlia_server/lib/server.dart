@@ -322,12 +322,21 @@ Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
   access.pools = pools;
   if (pools != null) SignInRuntime.attachPools(pod, pools);
   if (consoleOrigin != null) {
+    // A test that holds a stream tick at its gate stops the key watch's
+    // clock while it holds it, so the verdict cannot lapse however long the
+    // test's own commands take.
+    final gatedClock =
+        testHooks && environment.containsKey('CORRELIA_TEST_STREAM_TICK_GATE')
+        ? (Stopwatch()..start())
+        : null;
+    access.heldWhileGated = gatedClock;
     keyWatch = _keyWatch(
       pod,
       pools!,
       AccessKeys.fromSecret(pod.config.serviceSecret!, consoleOrigin.origin),
       configPath: configPath,
       environment: testHooks ? environment : const {},
+      gatedClock: gatedClock,
       onUnready: () {
         // The counters at the moment the readiness gate closed.
         if (queueTrace != null) {
@@ -638,13 +647,15 @@ Future<void> _waitForTestGate(String path) async {
 /// Builds the key watch of an api or all process (D17, D29). In test mode
 /// with test hooks, [environment] may shorten its interval, step its clock
 /// on SIGUSR1, log each read, hold setup inside its locks and copy written
-/// tokens to a sink file.
+/// tokens to a sink file. A test that gates stream ticks passes
+/// [gatedClock], which then is the watch's clock.
 KeyWatch _keyWatch(
   sp.Serverpod pod,
   AccessPools pools,
   AccessKeys keys, {
   required String configPath,
   required Map<String, String> environment,
+  Stopwatch? gatedClock,
   required void Function() onUnready,
   required LogSink log,
 }) {
@@ -668,7 +679,10 @@ KeyWatch _keyWatch(
     clock: switch ((stepped, frozen)) {
       (true, true) => () => offset,
       (true, false) => () => offset + elapsed.elapsed,
-      _ => null,
+      _ => switch (gatedClock) {
+        final clock? => () => clock.elapsed,
+        null => null,
+      },
     },
     // The stream watch's ticks drive the reads unless a test steps them.
     periodic: false,

@@ -678,8 +678,8 @@ Future<void> _oldOrigin(
       if (batch) ...{
         'CORRELIA_TEST_STREAM_TICK_GATE': gatePath,
         'CORRELIA_TEST_STREAM_TRACE': '1',
-        // The last verdict before the gated tick is one interval old, so
-        // the reset command has 18 s before it lapses.
+        // A's clock stops while the gate holds the tick, so the last
+        // verdict holds however long the reset command takes.
         'CORRELIA_TEST_KEY_CHECK_INTERVAL_MS': '2000',
       } else
         // A's verdict holds on its frozen clock until a call reads the row.
