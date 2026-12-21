@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'sign_in_fakes.dart';
 
-const _tokenLabel = 'Token from the server log';
+const _tokenLabel = 'First-admin token';
 const _addressLabel = 'Your email address';
 const _badToken = 'This token is wrong, or somebody has already used it.';
 const _noAnswer = 'Correlia did not answer. Try again in a moment.';
@@ -56,7 +56,7 @@ void main() {
     expect(find.text('Create the first admin'), findsOneWidget);
     expect(
       find.text(
-        'This Correlia has no admin yet. On its first start it wrote a token to the server log. The token works once.',
+        'This Correlia has no admin yet. Its operator gets a one-time token from the server log or the first-admin token command.',
       ),
       findsOneWidget,
     );
@@ -108,7 +108,7 @@ void main() {
     await typeInto(tester, _addressLabel, 'ada@example.org');
     await press(tester, 'Send me a code');
     expect(api.calls, isEmpty);
-    expect(find.text('Paste the token from the server log.'), findsOneWidget);
+    expect(find.text('Paste the first-admin token.'), findsOneWidget);
     expect(
       tester
           .getSemantics(
@@ -118,7 +118,7 @@ void main() {
             ),
           )
           .hint,
-      'Paste the token from the server log.',
+      'Paste the first-admin token.',
     );
 
     await typeInto(tester, _tokenLabel, testToken);
@@ -126,7 +126,7 @@ void main() {
     api.fail(AccessInputException(code: 'token_refused'));
     await tester.pump();
     await tester.pump();
-    expect(find.text('Paste the token from the server log.'), findsNothing);
+    expect(find.text('Paste the first-admin token.'), findsNothing);
     expect(find.text(_badToken), findsOneWidget);
     expect(
       tester

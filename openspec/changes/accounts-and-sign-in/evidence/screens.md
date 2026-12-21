@@ -38,4 +38,8 @@ Each screen sits next to the matching screen of the approved design in an image 
 12. **Where the first admin lands** (owner decision S6). The design ends the first-admin flow on a first-use page, "No sources yet". The built console opens Incidents. With no correlation rule, Incidents shows its existing empty state, "No correlation rules are configured".
 13. **The Incidents page itself.** The design's Incidents page has a heading, saved views, filters and a sample of 25 incidents. The built page is the existing console from earlier milestones and has no incidents yet. That page is not part of this change.
 
-The wording, field labels, button labels, card widths (400 px for sign-in, 440 px for first admin), colours in both themes and the line breaks of the fixed texts match the design in every other shot.
+### Text changed by the owner
+
+14. **First-admin text** (owner, 2026-12-21, after the PR review). The design's note says the token was written to the server log, and its field is "Token from the server log". With printing off, as in the evaluation bundle, the token comes only from the first-admin token command. The owner chose new text: the note reads "This Correlia has no admin yet. Its operator gets a one-time token from the server log or the first-admin token command.", the field is "First-admin token", and an empty token gets "Paste the first-admin token.". The first-admin shots were retaken with this text. The longer note wraps to three lines wide and stays at three lines narrow.
+
+Apart from the first-admin text, the wording, field labels, button labels, card widths (400 px for sign-in, 440 px for first admin), colours in both themes and the line breaks of the fixed texts match the design in every other shot.

@@ -106,7 +106,7 @@ final class Site {
     final smtp = await TestSmtpServer.start();
     addTearDown(smtp.close);
     final files = Directory.systemTemp.createTempSync('correlia-site-');
-    addTearDown(() => _deleteFolder(files));
+    addTearDown(() => files.deleteSync(recursive: true));
     final pg = await operator.connect();
     final proxy = await ApiProxy.start(0);
     addTearDown(proxy.close);
@@ -464,18 +464,4 @@ Future<String> firstAdminToken(Site site) async {
   return RegExp(
     r'First-admin token: (\S+)',
   ).firstMatch('${result.stdout}')!.group(1)!;
-}
-
-/// Deletes [folder], retrying while Chrome's helper processes, which
-/// outlive the browser process by a moment, still write to its profile.
-Future<void> _deleteFolder(Directory folder) async {
-  for (var attempt = 0; ; attempt++) {
-    try {
-      if (folder.existsSync()) folder.deleteSync(recursive: true);
-      return;
-    } on FileSystemException {
-      if (attempt == 100) rethrow;
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-    }
-  }
 }

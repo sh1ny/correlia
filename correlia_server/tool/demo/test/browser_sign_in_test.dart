@@ -6,6 +6,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:correlia_server/src/runtime/process_options.dart';
+import 'package:correlia_tool/correlia_tool.dart' show createPrivateTree;
 import 'package:path/path.dart' as p;
 import 'package:postgres/postgres.dart';
 import 'package:test/test.dart';
@@ -27,7 +28,7 @@ Future<int> _port() async {
 /// console on [webPort]; stopped and released at teardown.
 Future<({DemoServerSession server, DemoRun run})> _demoOn(int webPort) async {
   final serverRoot = Directory.current.absolute;
-  final checkout = Directory.systemTemp.createTempSync('si19k-demo-');
+  final checkout = createPrivateTree();
   final run = await DemoRun.reserve(
     checkout,
     helper: File(p.join(serverRoot.path, 'tool', 'demo', 'demo_os.py')),
@@ -537,8 +538,8 @@ void main() {
       final tab = await site.open(chrome, '/first-admin');
       for (final text in [
         'Create the first admin',
-        'wrote a token to the server log',
-        'Token from the server log',
+        'from the server log or the first-admin token command',
+        'First-admin token',
         'Your email address',
         'Send me a code',
         'Is there an admin already?',
@@ -546,7 +547,7 @@ void main() {
       ]) {
         await tab.waitFor(text);
       }
-      await tab.type('Token from the server log', token);
+      await tab.type('First-admin token', token);
       await tab.type('Your email address', address);
       await tab.press('Send me a code');
       final code = await site.codeFor(address);
@@ -577,7 +578,7 @@ void main() {
       const wrongToken = 'not-the-token-SI27c-0123456789';
       const address = 'si27c-admin@example.test';
       final tab = await site.open(chrome, '/first-admin');
-      const tokenField = 'Token from the server log';
+      const tokenField = 'First-admin token';
 
       await tab.type(tokenField, wrongToken);
       await tab.type('Your email address', address);

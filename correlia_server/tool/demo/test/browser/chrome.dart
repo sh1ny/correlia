@@ -48,10 +48,34 @@ const _testSwitches = r'''
 })();
 ''';
 
+/// The processes other than this one that hold a file or working directory
+/// under [folder], or name it on their command line, read from `/proc`.
+List<int> processesUsing(Directory folder) {
+  final root = folder.absolute.path;
+  bool under(String path) => path == root || p.isWithin(root, path);
+  final found = <int>[];
+  for (final entry in Directory('/proc').listSync()) {
+    final id = int.tryParse(p.basename(entry.path));
+    if (id == null || id == pid) continue;
+    try {
+      final cmdline = File('/proc/$id/cmdline').readAsStringSync();
+      final links = [
+        Link('/proc/$id/cwd').targetSync(),
+        for (final fd in Directory('/proc/$id/fd').listSync())
+          if (fd is Link) fd.targetSync(),
+      ];
+      if (cmdline.contains(root) || links.any(under)) found.add(id);
+    } on FileSystemException {
+      // The process exited, or belongs to another user.
+    }
+  }
+  return found;
+}
+
 /// One headless Chrome with its own profile, driven over the DevTools
 /// protocol. Each tab is a target with its own flattened session.
 final class Chrome {
-  Chrome._(this._process, this._socket) {
+  Chrome._(this._process, this._socket, this._directory) {
     _socket.listen(_message, onDone: () => _closed = true);
   }
 
@@ -90,13 +114,17 @@ final class Chrome {
     final socket = await WebSocket.connect(
       'ws://127.0.0.1:${lines[0]}${lines[1]}',
     );
-    final chrome = Chrome._(process, socket);
+    final chrome = Chrome._(process, socket, directory);
     await chrome._send('Target.setDiscoverTargets', {'discover': true});
     return chrome;
   }
 
   final Process _process;
   final WebSocket _socket;
+  final Directory _directory;
+
+  /// The process ID of the browser process itself.
+  int get browserPid => _process.pid;
   final _pending = <int, Completer<CdpMessage>>{};
   final _tabs = <String, ChromeTab>{};
   var _next = 0;
@@ -216,6 +244,24 @@ final class Chrome {
         return -1;
       },
     );
+    // Chrome's helper processes can outlive the browser process and still
+    // write to the profile. Wait until none uses the folder, so the caller
+    // can delete it; a helper still there after a while is killed.
+    final clock = Stopwatch()..start();
+    var killed = false;
+    for (
+      var helpers = processesUsing(_directory);
+      helpers.isNotEmpty;
+      helpers = processesUsing(_directory)
+    ) {
+      if (!killed && clock.elapsed > const Duration(seconds: 10)) {
+        for (final helper in helpers) {
+          Process.killPid(helper, ProcessSignal.sigkill);
+        }
+        killed = true;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+    }
   }
 }
 

@@ -853,7 +853,7 @@ void main() {
         await other.waitFor(signInStep);
         final tab = await site.open(chrome, '/first-admin');
         const address = 'cs7d-admin@example.test';
-        await tab.type('Token from the server log', token);
+        await tab.type('First-admin token', token);
         await tab.type('Your email address', address);
         await tab.press('Send me a code');
         final code = await site.codeFor(address);
@@ -915,7 +915,7 @@ void main() {
       final token = await firstAdminToken(site);
       const address = 'cs7c-admin@example.test';
       final tab = await site.open(chrome, '/first-admin');
-      await tab.type('Token from the server log', token);
+      await tab.type('First-admin token', token);
       await tab.type('Your email address', address);
       late final String code;
       final submitted = [
@@ -990,7 +990,7 @@ void main() {
       expect(second.body, contains(token));
       expect(second.body, contains(address));
       expect(second.body, contains(code));
-      expect(await tab.valueOf('Token from the server log'), isEmpty);
+      expect(await tab.valueOf('First-admin token'), isEmpty);
       expect(await tab.valueOf('Your email address'), isEmpty);
       expect(await tab.focused(), refused);
 
@@ -1019,11 +1019,11 @@ void main() {
       await tab.open(site.page('/sign-in'));
       await tab.waitFor(signInStep);
       await tab.open(site.page('/first-admin'));
-      await tab.waitFor('Token from the server log');
+      await tab.waitFor('First-admin token');
 
       await _checkTabOrder(tab);
       await _fitsWidth(tab);
-      await tab.type('Token from the server log', token);
+      await tab.type('First-admin token', token);
       await tab.type('Your email address', address);
       expect((await focusedInput(tab))['autocomplete'], 'email');
       // Each value is allowed only as its own argument of the requests that
@@ -1086,8 +1086,8 @@ void main() {
         '"claimLastAt" - make_interval(secs => 61) WHERE slot = 1',
       );
       await tab.open(site.page('/first-admin'));
-      await tab.waitFor('Token from the server log');
-      await tab.type('Token from the server log', token);
+      await tab.waitFor('First-admin token');
+      await tab.type('First-admin token', token);
       await tab.type('Your email address', address);
       // Enter in the address field sends the claim. It goes to the focused
       // field, so nothing the browser draws over the button can take it.

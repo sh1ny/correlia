@@ -119,7 +119,7 @@ void main() {
     await tab.open(tester, path: '/first-admin');
     await tab.failWho(tester, ServerpodClientUnauthorized());
     expect(find.text('Create the first admin'), findsOneWidget);
-    await typeInto(tester, 'Token from the server log', testToken);
+    await typeInto(tester, 'First-admin token', testToken);
     tab.session.signOuts.single.reply.complete(
       SignOutOutcome.otherInstallation,
     );

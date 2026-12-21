@@ -45,7 +45,7 @@ void main() {
     await tester.pump();
     if (!codeStep) return;
     if (page == _Page.firstAdmin) {
-      await typeInto(tester, 'Token from the server log', testToken);
+      await typeInto(tester, 'First-admin token', testToken);
       await typeInto(tester, 'Your email address', 'ada@example.org');
     } else {
       await typeInto(tester, 'Email address', 'ada@example.org');
@@ -175,7 +175,7 @@ void main() {
     await show(tester, _Page.firstAdmin, Brightness.light, codeStep: false);
     final claimAddress = signInTextField(tester, 'Your email address');
     expect(claimAddress.autofillHints, contains(AutofillHints.email));
-    final token = signInTextField(tester, 'Token from the server log');
+    final token = signInTextField(tester, 'First-admin token');
     expect(token.autofillHints, isEmpty);
     expect(token.autocorrect, isFalse);
     await show(tester, _Page.firstAdmin, Brightness.light, codeStep: true);

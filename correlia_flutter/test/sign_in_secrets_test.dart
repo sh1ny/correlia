@@ -8,7 +8,7 @@ import 'session_app_harness.dart';
 import 'session_fakes.dart';
 import 'sign_in_fakes.dart';
 
-const _tokenLabel = 'Token from the server log';
+const _tokenLabel = 'First-admin token';
 const _addressLabel = 'Your email address';
 const _code = '482913';
 

@@ -58,7 +58,7 @@ const _wrongCode =
 const _noMail =
     'Correlia cannot send mail yet. The person who runs Correlia must set up sign-in mail.';
 const _noAnswer = 'Correlia did not answer. Try again in a moment.';
-const _pasteToken = 'Paste the token from the server log.';
+const _pasteToken = 'Paste the first-admin token.';
 const _badToken = 'This token is wrong, or somebody has already used it.';
 
 final _addressShape = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$');
@@ -132,7 +132,7 @@ final class SignInPage extends StatefulWidget {
 }
 
 /// The labels of the fields that take a typed secret.
-const _secretLabels = {'Token from the server log', 'Code'};
+const _secretLabels = {'First-admin token', 'Code'};
 
 final class _SignInPageState extends State<SignInPage> {
   final _address = TextEditingController();
@@ -541,10 +541,10 @@ final class _FirstAdminPageState extends State<FirstAdminPage> {
         : [
             const _Heading('Create the first admin'),
             const Text(
-              'This Correlia has no admin yet. On its first start it wrote a token to the server log. The token works once.',
+              'This Correlia has no admin yet. Its operator gets a one-time token from the server log or the first-admin token command.',
             ),
             _SignInField(
-              label: 'Token from the server log',
+              label: 'First-admin token',
               controller: _token,
               focusNode: _tokenFocus,
               error: _tokenError,

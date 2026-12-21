@@ -7,6 +7,7 @@ import 'dart:io';
 
 import 'package:correlia_server/src/runtime/config_file.dart';
 import 'package:correlia_server/src/runtime/process_options.dart';
+import 'package:correlia_tool/correlia_tool.dart' show createPrivateTree;
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:yaml/yaml.dart';
@@ -276,6 +277,26 @@ Future<String> _smtpCode(TestSmtpServer smtp, String address) async {
 void main() {
   tearDownAll(deleteConsoleBundle);
 
+  group('a closed Chrome leaves no process in its folder', () {
+    for (final killFirst in [false, true]) {
+      test(
+        killFirst ? 'after its browser process was killed' : 'closed',
+        () async {
+          final files = Directory.systemTemp.createTempSync('chrome-close-');
+          addTearDown(() => files.deleteSync(recursive: true));
+          final chrome = await Chrome.open(files);
+          await chrome.tab('data:text/html,<p>open</p>');
+          if (killFirst) {
+            // As close() does when the browser does not answer.
+            Process.killPid(chrome.browserPid, ProcessSignal.sigkill);
+          }
+          await chrome.close();
+          expect(processesUsing(files), isEmpty);
+        },
+      );
+    }
+  });
+
   test(
     'MA10d another origin cannot set or clear the session',
     () => withOperatorProcess((p) async {
@@ -543,7 +564,7 @@ void main() {
 
     test('demo', () async {
       final serverRoot = Directory.current.absolute;
-      final checkout = Directory.systemTemp.createTempSync('ma10h-demo-');
+      final checkout = createPrivateTree();
       final run = await DemoRun.reserve(
         checkout,
         helper: File(p.join(serverRoot.path, 'tool', 'demo', 'demo_os.py')),

@@ -37,7 +37,7 @@ Future<(int, String)> _refusedStart(
     wait: false,
     overrides: overrides,
   );
-  final code = await child.exitCode.timeout(const Duration(minutes: 2));
+  final code = await child.exitCode;
   return (code, child.output);
 }
 
@@ -72,12 +72,14 @@ void main() {
         for (final origins in general) (origins, 'api', null),
         ('http://localhost:{webPort},http://localhost:9082', 'all', null),
       ];
-      final results = await Future.wait([
+      // One at a time: each child compiles the server, and fourteen at once
+      // only compete for the runner's cores.
+      final results = [
         for (final (origins, role, _) in starts)
-          _refusedStart(p, {
+          await _refusedStart(p, {
             'SERVERPOD_ALLOWED_ORIGINS': origins,
           }, role: role),
-      ]);
+      ];
       for (final (index, (origins, role, text)) in starts.indexed) {
         final (code, output) = results[index];
         final reason = '$role "$origins"';

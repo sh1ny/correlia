@@ -162,7 +162,7 @@ void main() {
     const address = 'pk3-admin@evaluation.invalid';
     final console = await chrome.tab('http://127.0.0.1:18082/first-admin');
     await console.waitFor('Create the first admin');
-    await console.type('Token from the server log', token);
+    await console.type('First-admin token', token);
     await console.type('Your email address', address);
     await console.press('Send me a code');
     await console.type('Code', await install.codeFor(address));

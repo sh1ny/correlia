@@ -126,13 +126,14 @@ void main() {
 
     test('a negative number cannot join a minus before it', () {
       expect(
-        inlineSql('SELECT x-@n, x-@d, x-@b, @ids', {
+        inlineSql('SELECT x-@n, x-@d, x-@z, x-@b, @ids', {
           'n': -5,
           'd': -0.5,
+          'z': -0.0,
           'b': BigInt.from(-7),
           'ids': [-1, 2],
         }),
-        'SELECT x-(-5), x-(-0.5), x-(-7), ARRAY[(-1),2]::int8[]',
+        'SELECT x-(-5), x-(-0.5), x-(-0.0), x-(-7), ARRAY[(-1),2]::int8[]',
       );
     });
 

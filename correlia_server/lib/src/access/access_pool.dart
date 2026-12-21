@@ -166,7 +166,7 @@ String sqlLiteral(Object? value) => switch (value) {
   // `--`, which would start a comment.
   final int v when v < 0 => '($v)',
   final int v => '$v',
-  final double v when v.isFinite && v < 0 => '($v)',
+  final double v when v.isFinite && v.isNegative => '($v)',
   final double v when v.isFinite => '$v',
   final String v => _quoted(v),
   final Uint8List v => "'\\x${[for (final b in v) _hex[b]].join()}'::bytea",
