@@ -162,7 +162,7 @@ void main() {
     const original =
         'development:\n'
         '  database: "dev-database-value"\n'
-        '  serviceSecret: "dev-secret-value"\n'
+        '  serviceSecret: "dev-secret-value-0123456789abcdef"\n'
         '\n'
         'test:\n'
         '  database: "test-database-value"\n';

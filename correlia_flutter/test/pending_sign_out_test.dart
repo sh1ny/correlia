@@ -714,6 +714,21 @@ void main() {
       expect(b.api.openWho, 0);
     });
 
+    test('CS9i text typed before signing in does not hold the next blank '
+        'form', () async {
+      final a = tab();
+      final b = tab();
+      // B's form reported typing, then B signed in, so the form went away
+      // without reporting that it was empty.
+      b.session.typing = true;
+      await a.signedInAs(s);
+      await b.signedInAs(s);
+      a.session.signOut();
+      origin.values[sessionStorageKey] = t;
+      await clock.advance(const Duration(seconds: 4));
+      expect(b.api.openWho, 1);
+    });
+
     test('CS9e a tab that followed T sees the next sign-out even when the '
         'pending key is gone', () async {
       final a = tab();

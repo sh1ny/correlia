@@ -101,7 +101,7 @@ void main() {
             'at': DateTime.utc(2026, 12, 19, 10, 5, 6, 7),
           },
         ),
-        "SELECT NULL, TRUE, -42, 1.5, 'it''s', '\\x000fff'::bytea, "
+        "SELECT NULL, TRUE, (-42), 1.5, 'it''s', '\\x000fff'::bytea, "
         "ARRAY[3,1]::int8[], ARRAY['a','b''c']::text[], "
         "'2026-12-19T10:05:06.007'::timestamp",
       );
@@ -121,6 +121,28 @@ void main() {
           {'a': 1},
         ),
         "SELECT '@a', \"@a\", x::int, 1 -- @a\n, 1",
+      );
+    });
+
+    test('a negative number cannot join a minus before it', () {
+      expect(
+        inlineSql('SELECT x-@n, x-@d, x-@b, @ids', {
+          'n': -5,
+          'd': -0.5,
+          'b': BigInt.from(-7),
+          'ids': [-1, 2],
+        }),
+        'SELECT x-(-5), x-(-0.5), x-(-7), ARRAY[(-1),2]::int8[]',
+      );
+    });
+
+    test('names inside block comments and dollar quotes are left alone', () {
+      expect(
+        inlineSql(
+          r'SELECT @a /* @a */, $$ @a $$, $q$ @a $$ @a $q$, @a',
+          {'a': 1},
+        ),
+        r'SELECT 1 /* @a */, $$ @a $$, $q$ @a $$ @a $q$, 1',
       );
     });
 

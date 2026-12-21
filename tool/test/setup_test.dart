@@ -58,8 +58,8 @@ void main() {
   test('never overwrites an existing complete file', () async {
     passwords.parent.createSync(recursive: true);
     const original =
-        'development:\n  database: "mine"\n  serviceSecret: "s"\n'
-        'test:\n  database: "x"\n  serviceSecret: "t"\n';
+        'development:\n  database: "mine"\n  serviceSecret: "development-secret-0123456789abcdef"\n'
+        'test:\n  database: "x"\n  serviceSecret: "test-secret-0123456789abcdef-012345"\n';
     passwords.writeAsStringSync(original);
 
     final code = await runSetup();
@@ -73,7 +73,7 @@ void main() {
     () async {
       passwords.parent.createSync(recursive: true);
       const original =
-          'development:\n  database: "mine"\n  serviceSecret: "s"\n';
+          'development:\n  database: "mine"\n  serviceSecret: "development-secret-0123456789abcdef"\n';
       passwords.writeAsStringSync(original);
 
       final code = await runSetup();
@@ -81,6 +81,33 @@ void main() {
       expect(code, isNot(0));
       expect(err.toString(), contains(passwords.path));
       expect(err.toString(), contains('test'));
+      expect(passwords.readAsStringSync(), original);
+    },
+  );
+
+  test(
+    'a service secret shorter than 32 characters fails naming file, '
+    'section and key, unchanged',
+    () async {
+      passwords.parent.createSync(recursive: true);
+      const original =
+          'development:\n  database: "mine"\n'
+          '  serviceSecret: "development-secret-0123456789abcdef"\n'
+          'test:\n  database: "x"\n  serviceSecret: "short-secret-value"\n';
+      passwords.writeAsStringSync(original);
+
+      final code = await runSetup();
+
+      expect(code, isNot(0));
+      expect(err.toString(), contains(passwords.path));
+      expect(
+        err.toString(),
+        contains(
+          'the `serviceSecret` key in the `test` section is shorter than '
+          '32 characters',
+        ),
+      );
+      expect(err.toString(), isNot(contains('short-secret-value')));
       expect(passwords.readAsStringSync(), original);
     },
   );
@@ -94,8 +121,8 @@ void main() {
 
     test('a section heading with a comment is a section', () async {
       const original =
-          'development: # local\n  database: "mine"\n  serviceSecret: "s"\n'
-          'test:   # tests\n  database: "x"\n  serviceSecret: "t"\n';
+          'development: # local\n  database: "mine"\n  serviceSecret: "development-secret-0123456789abcdef"\n'
+          'test:   # tests\n  database: "x"\n  serviceSecret: "test-secret-0123456789abcdef-012345"\n';
       expect(await check(original), 0, reason: err.toString());
       expect(passwords.readAsStringSync(), original);
     });
@@ -104,7 +131,7 @@ void main() {
       const original =
           'development:\n  database: "mine"\n  other:\n'
           '    serviceSecret: "nested-value"\n'
-          'test:\n  database: "x"\n  serviceSecret: "t"\n';
+          'test:\n  database: "x"\n  serviceSecret: "test-secret-0123456789abcdef-012345"\n';
       expect(await check(original), isNot(0));
       expect(
         err.toString(),
@@ -132,7 +159,7 @@ void main() {
     test('a section that is not a mapping is named', () async {
       const original =
           'development: "flat-value"\n'
-          'test:\n  database: "x"\n  serviceSecret: "t"\n';
+          'test:\n  database: "x"\n  serviceSecret: "test-secret-0123456789abcdef-012345"\n';
       expect(await check(original), isNot(0));
       expect(err.toString(), contains('`development`'));
       expect(err.toString(), isNot(contains('flat-value')));

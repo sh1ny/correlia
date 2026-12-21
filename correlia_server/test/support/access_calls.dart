@@ -142,6 +142,8 @@ final _protocol = Protocol();
 ///
 /// [cookie] travels on the upgrade, with the cookie-mode marker in the open
 /// command; [bearer] travels in-band as the generated client sends it.
+/// [upgradeAuthorization] is an `Authorization` header on the upgrade
+/// itself, which authenticates nothing.
 Future<StreamOpen> openAccessStream(
   ChildServer child,
   String endpoint,
@@ -151,6 +153,7 @@ Future<StreamOpen> openAccessStream(
   String? origin,
   List<String>? origins,
   String? bearer,
+  String? upgradeAuthorization,
 }) async {
   final http = HttpClient();
   final WebSocket socket;
@@ -165,6 +168,9 @@ Future<StreamOpen> openAccessStream(
       ..set('sec-websocket-version', '13')
       ..set('sec-websocket-key', key);
     if (cookie != null) request.headers.set('cookie', cookie);
+    if (upgradeAuthorization != null) {
+      request.headers.set('authorization', upgradeAuthorization);
+    }
     for (final value in [?origin, ...?origins]) {
       request.headers.add('origin', value);
     }

@@ -42,6 +42,10 @@ class SetupCommand extends Command<int> {
   /// Keys every section needs.
   static const requiredKeys = ['database', 'serviceSecret'];
 
+  /// The fewest characters a service secret may have; the server refuses
+  /// to start with a shorter one.
+  static const serviceSecretMinLength = 32;
+
   /// The passwords file (`correlia_server/config/passwords.yaml`).
   final File passwordsFile;
 
@@ -133,10 +137,14 @@ class SetupCommand extends Command<int> {
             'missing the `$section` section',
           ],
           YamlMap(:final nodes) => switch (nodes[section]) {
-            YamlMap(:final keys) => [
+            YamlMap(:final keys) && final values => [
               for (final key in requiredKeys)
                 if (!keys.contains(key))
                   'missing the `$key` key in the `$section` section',
+              if (values['serviceSecret'] case final Object secret
+                  when '$secret'.length < serviceSecretMinLength)
+                'the `serviceSecret` key in the `$section` section is '
+                    'shorter than $serviceSecretMinLength characters',
             ],
             _ => ['the `$section` section is not a mapping of keys'],
           },
@@ -147,7 +155,7 @@ class SetupCommand extends Command<int> {
       for (final failure in failures) {
         err.writeln(
           'FAIL ${passwordsFile.path}: $failure '
-          '(the file is left unchanged; add it by hand)',
+          '(the file is left unchanged; add or fix it by hand)',
         );
       }
       return 1;

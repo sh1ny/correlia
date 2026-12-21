@@ -167,6 +167,8 @@ jobs:
       - *mise
       - *flutter
       - *doctor
+      - name: Prepare server test configuration
+        run: mise run setup
       - name: Allow Chrome to create its sandbox namespaces
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Build the console for the browser tests

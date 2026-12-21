@@ -426,7 +426,16 @@ final class AccessRuntime {
     final hasAuthorization =
         request.headers['authorization']?.isNotEmpty ?? false;
     final cookies = request.headers['cookie']?.isNotEmpty ?? false;
-    if (origins.isEmpty && !hasAuthorization && (cookieMode || cookies)) {
+    // A stream takes its credential in-band, and its open command may ask
+    // for the upgrade's cookie: an `Authorization` header on the upgrade
+    // authenticates nothing, so it never stands in for the Origin.
+    final upgrade =
+        request.headers['upgrade']?.any(
+          (value) => value.toLowerCase().contains('websocket'),
+        ) ??
+        false;
+    final headerAuthenticates = hasAuthorization && !upgrade;
+    if (origins.isEmpty && !headerAuthenticates && (cookieMode || cookies)) {
       return 'origin';
     }
     return null;

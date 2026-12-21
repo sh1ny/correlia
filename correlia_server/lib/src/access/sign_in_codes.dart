@@ -1133,9 +1133,11 @@ final class SignInService {
 String browserLabel(String? userAgent) {
   final agent = userAgent ?? '';
   final browser = switch (agent) {
-    _ when agent.contains('Edg/') => 'Edge',
-    _ when agent.contains('Firefox/') => 'Firefox',
-    _ when agent.contains('Chrome/') => 'Chrome',
+    // On iOS every browser names Safari; Chrome, Edge and Firefox add
+    // their own token, as Edge does on Android.
+    _ when RegExp('Edg/|EdgA/|EdgiOS/').hasMatch(agent) => 'Edge',
+    _ when RegExp('Firefox/|FxiOS/').hasMatch(agent) => 'Firefox',
+    _ when RegExp('Chrome/|CriOS/').hasMatch(agent) => 'Chrome',
     _ when agent.contains('Safari/') => 'Safari',
     _ => 'Other',
   };

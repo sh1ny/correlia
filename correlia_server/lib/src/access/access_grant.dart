@@ -33,14 +33,24 @@ final class AccessGrant {
   final ResourceScope scope;
 }
 
-/// The scope of [session]'s call: its grant's, or for a call that did not
-/// pass the guarded dispatch, which is judged as before, the scope all.
-///
-/// In the test run mode, such a call takes [AccessGrant.fallbackForTest]
-/// when a test set it.
+/// The scope of [session]'s call: its grant's, or [scopeWithoutGrant] for
+/// a call that did not pass the guarded dispatch.
 ResourceScope scopeOf(Session session) =>
     AccessGrant.of(session)?.scope ??
-    (session.serverpod.runMode == 'test'
-        ? AccessGrant.fallbackForTest
-        : null) ??
-    ResourceScope.all;
+    scopeWithoutGrant(
+      session.serverpod.runMode,
+      fallbackForTest: AccessGrant.fallbackForTest,
+    );
+
+/// The scope of a call that did not pass the guarded dispatch.
+///
+/// Outside the test run mode no such call exists, since every method is
+/// wrapped at dispatch, so a route that skipped it gets no scope. In the
+/// test run mode an in-process test that builds the endpoints directly
+/// gets [fallbackForTest], or the scope all when it set none.
+ResourceScope scopeWithoutGrant(
+  String runMode, {
+  ResourceScope? fallbackForTest,
+}) => runMode == 'test'
+    ? fallbackForTest ?? ResourceScope.all
+    : ResourceScope.none;

@@ -90,6 +90,7 @@
 | incident-operator-api → Notes are private and append-only | Note paging and denied reads | `correlia_server/test/e2e/incident_operator_person_e2e_test.dart` | `Note paging and denied reads` | green |
 | incident-operator-api → Notes are private and append-only | Invalid note list parameters do not expose notes | `correlia_server/test/e2e/incident_operator_e2e_test.dart` | `Invalid note list parameters do not expose notes` | green |
 | method-access → Every method declares who may call it | MA1 the access test covers the generated protocol | `correlia_server/test/e2e/method_access_fixture_e2e_test.dart` | `MA1 the access test covers the generated protocol` | green |
+| method-access → Every method declares who may call it | MA1 the access test covers the generated protocol | `correlia_server/test/unit/access/access_grant_test.dart` | `MA1 gets no scope outside the test run mode` | green |
 | method-access → Every method declares who may call it | MA1b the access test covers the exceptional cases | `correlia_server/test/e2e/method_access_fixture_e2e_test.dart` | `MA1b the access test covers the exceptional cases` | green |
 | method-access → Every method declares who may call it | MA2 a new method without an entry is refused | `correlia_server/test/e2e/method_access_fixture_e2e_test.dart` | `MA2 a new method without an entry is refused` | green |
 | method-access → Every method declares who may call it | MA2b a method without an entry before startup and on a worker | `correlia_server/test/e2e/method_access_fixture_e2e_test.dart` | `MA2b a method without an entry before startup and on a worker` | green |
@@ -142,6 +143,7 @@
 | method-access → Requests name a local host and an allowed origin | MA10d another origin cannot set or clear the session | `correlia_server/tool/demo/test/browser_access_test.dart` | `MA10d another origin cannot set or clear the session` | green |
 | method-access → Requests name a local host and an allowed origin | MA10b reloading a console page | `correlia_server/test/e2e/host_origin_e2e_test.dart` | `MA10b reloading a console page` | green |
 | method-access → Requests name a local host and an allowed origin | MA10c a machine header with a cookie and no Origin | `correlia_server/test/e2e/host_origin_e2e_test.dart` | `MA10c a machine header with a cookie and no Origin` | green |
+| method-access → Requests name a local host and an allowed origin | MA10c a machine header with a cookie and no Origin | `correlia_server/test/e2e/host_origin_e2e_test.dart` | `MA10c a machine header with a cookie and no Origin` (a stream upgrade with a cookie and a header but no Origin gets 403) | green |
 | method-access → Requests name a local host and an allowed origin | MA10e a preflight | `correlia_server/test/e2e/host_origin_e2e_test.dart` | `MA10e a preflight` | green |
 | method-access → Console origins are configured and checked at start | MA10f a bad origin list | `correlia_server/test/e2e/console_origin_e2e_test.dart` | `MA10f a bad origin list` | green |
 | method-access → Console origins are configured and checked at start | MA10h each shipped origin list works | `correlia_server/tool/demo/test/browser_access_test.dart` | `MA10h each shipped origin list works`: native, bundle, demo (the demo row runs the demo's own server and sink) | green |
@@ -209,6 +211,7 @@
 | operator-console → A tab follows the browser's session | CS9e another tab signs out | `correlia_flutter/test/session_follow_test.dart` | `CS9e another tab signs out` | green |
 | operator-console → A tab follows the browser's session | CS9c a late identity answer | `correlia_flutter/test/session_follow_test.dart` | `CS9c a late identity answer` | green |
 | operator-console → A tab follows the browser's session | CS9i an offline sign-out with another tab open | `correlia_flutter/test/session_follow_test.dart` | `CS9i an offline sign-out with another tab open` | green |
+| operator-console → A tab follows the browser's session | CS9i an offline sign-out with another tab open | `correlia_flutter/test/pending_sign_out_test.dart` | `CS9i text typed before signing in does not hold the next blank form` | green |
 | operator-console → A tab follows the browser's session | CS9f a tab that missed the other tab's sign-in | `correlia_flutter/test/session_follow_test.dart` | `CS9f a tab that missed the other tab's sign-in` | green |
 | operator-console → Sign-in pages work at every width and theme | CS10 desktop and phone, light and dark | `correlia_flutter/test/sign_in_layout_test.dart` | `CS10` | green |
 | operator-console → Sign-in pages work at every width and theme | CS11 focus follows the step | `correlia_flutter/test/sign_in_page_test.dart` | `CS11 focus follows the step` | green |
@@ -388,6 +391,7 @@
 | sign-in-sessions → People manage their own sessions | SI20 end another browser | `correlia_server/test/db/session_management_test.dart` | `SI20 end another browser` | green |
 | sign-in-sessions → People manage their own sessions | SI21 end all others | `correlia_server/test/db/session_management_test.dart` | `SI21 end all others` | green |
 | sign-in-sessions → People manage their own sessions | SI20b the browser label is derived | `correlia_server/test/e2e/session_management_e2e_test.dart` | `SI20b the browser label is derived` | green |
+| sign-in-sessions → People manage their own sessions | SI20b the browser label is derived | `correlia_server/test/unit/access/browser_label_test.dart` | `SI20b the browser label is derived` | green |
 | sign-in-sessions → People manage their own sessions | SI22b the caller's session ends while the call waits | `correlia_server/test/db/session_management_test.dart` | `SI22b the caller's session ends while the call waits` | green |
 | sign-in-sessions → People manage their own sessions | SI22 someone else's session | `correlia_server/test/db/session_management_test.dart` | `SI22 someone else's session` | green |
 | sign-in-sessions → Admins end a person's sessions | SI23 an admin ends a person's sessions | `correlia_server/test/db/session_management_test.dart` | `SI23 an admin ends a person's sessions` | green |
@@ -423,6 +427,7 @@
 | workspace-tooling → Local passwords on a fresh clone | WT4 an interrupted or competing setup | `correlia_server/test/unit/tool/setup_passwords_test.dart` | `WT4 an interrupted or competing setup` | green |
 | workspace-tooling → Local passwords on a fresh clone | Existing file without a test section | tool/test/setup_test.dart | `a file without a test section fails naming file and section, unchanged` | green |
 | workspace-tooling → Local passwords on a fresh clone | Existing file without a test service secret | `correlia_server/test/unit/tool/setup_passwords_test.dart` | `Existing file without a test service secret` | green |
+| workspace-tooling → Local passwords on a fresh clone | Existing file without a test service secret | tool/test/setup_test.dart | `a service secret shorter than 32 characters fails naming file, section and key, unchanged` | green |
 | workspace-tooling → Child server startup survives a lost port | Port taken between pick and bind | `correlia_server/test/e2e/child_server_harness_e2e_test.dart` | `lost_api_port_is_retried_on_fresh_ports`; `Port taken between pick and bind: web` || green |
 | workspace-tooling → Child server startup survives a lost port | Ports lost after the origin is recorded | `correlia_server/test/e2e/child_server_harness_e2e_test.dart` | `Ports lost after the origin is recorded` || green |
 | workspace-tooling → Child server startup survives a lost port | Port lost on every attempt | `correlia_server/test/e2e/child_server_harness_e2e_test.dart` | `port_lost_on_every_attempt_fails_after_three` | green |

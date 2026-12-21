@@ -404,6 +404,11 @@ void main() {
       'sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0',
     );
     expect(sandbox, lessThan(_indexOfRun(chrome, _commands['chrome']!)));
+    // The browser tests start servers that read the local passwords file.
+    expect(
+      _indexOfRun(chrome, 'mise run setup'),
+      lessThan(_indexOfRun(chrome, _commands['chrome']!)),
+    );
     final build = _indexOfRun(chrome, _consoleBuild);
     expect(chrome[build]['working-directory'], 'correlia_flutter');
     expect(build, lessThan(_indexOfRun(chrome, _commands['chrome']!)));

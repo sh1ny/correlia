@@ -592,6 +592,9 @@ final class ConsoleSession extends ChangeNotifier {
   }
 
   void _admit(SignedInPerson person, int generation) {
+    // A signed-in tab shows no form, and a form going away does not report
+    // that it is empty: what it typed must not hold the next blank form.
+    _typing = false;
     final handle = person.sessionHandle;
     final _Pending? pending;
     try {

@@ -231,6 +231,19 @@ void main() {
       expect(foreign.body, isEmpty);
       expect(foreign.stage, 'filter');
       expect(await _version(pg, incident), 2);
+
+      // A stream takes its credential in-band, so a header on the upgrade
+      // authenticates nothing and the cookie still needs an Origin.
+      final stream = await openAccessStream(
+        api,
+        'alertConsole',
+        'wakeUps',
+        {'expectedSession': viewer.handle},
+        cookie: sessionCookie(viewer),
+        upgradeAuthorization: 'Bearer $alphaToken',
+      );
+      expect(stream.upgradeStatus, 403);
+      expect(stream.response, isNull);
     }),
   );
 

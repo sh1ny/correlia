@@ -81,7 +81,7 @@ final _hex = [
   for (var i = 0; i < 256; i++) i.toRadixString(16).padLeft(2, '0'),
 ];
 
-/// [sql] with each `@name` outside quotes and comments replaced by the SQL
+/// [sql] with each `@name` outside quotes, dollar quotes and comments replaced by the SQL
 /// literal of [parameters]' value, so the statement can travel in one
 /// simple-protocol batch with its limits.
 ///
@@ -101,6 +101,17 @@ String inlineSql(String sql, Map<String, Object?> parameters) {
     } else if (c == '-' && sql.startsWith('--', i)) {
       final end = sql.indexOf('\n', i);
       final stop = end < 0 ? sql.length : end;
+      out.write(sql.substring(i, stop));
+      i = stop;
+    } else if (c == '/' && sql.startsWith('/*', i)) {
+      final end = sql.indexOf('*/', i + 2);
+      final stop = end < 0 ? sql.length : end + 2;
+      out.write(sql.substring(i, stop));
+      i = stop;
+    } else if (c == r'$' && _dollarTag.matchAsPrefix(sql, i) != null) {
+      final tag = _dollarTag.matchAsPrefix(sql, i)![0]!;
+      final end = sql.indexOf(tag, i + tag.length);
+      final stop = end < 0 ? sql.length : end + tag.length;
       out.write(sql.substring(i, stop));
       i = stop;
     } else if (c == '@' &&
@@ -142,6 +153,7 @@ String inlineSql(String sql, Map<String, Object?> parameters) {
   return out.toString();
 }
 
+final _dollarTag = RegExp(r'\$([A-Za-z_]\w*)?\$');
 final _wordStart = RegExp('[A-Za-z_]');
 final _word = RegExp(r'\w');
 
@@ -150,14 +162,19 @@ String sqlLiteral(Object? value) => switch (value) {
   null => 'NULL',
   true => 'TRUE',
   false => 'FALSE',
+  // A negative number is parenthesised, so a minus before it never makes
+  // `--`, which would start a comment.
+  final int v when v < 0 => '($v)',
   final int v => '$v',
+  final double v when v.isFinite && v < 0 => '($v)',
   final double v when v.isFinite => '$v',
   final String v => _quoted(v),
   final Uint8List v => "'\\x${[for (final b in v) _hex[b]].join()}'::bytea",
   final List<int> v when v.isEmpty => "'{}'::int8[]",
-  final List<int> v => 'ARRAY[${v.join(',')}]::int8[]',
+  final List<int> v => 'ARRAY[${v.map(sqlLiteral).join(',')}]::int8[]',
   final List<String> v when v.isEmpty => "'{}'::text[]",
   final List<String> v => 'ARRAY[${v.map(_quoted).join(',')}]::text[]',
+  final BigInt v when v.isNegative => '($v)',
   final BigInt v => '$v',
   final List<Object?> v when v.isEmpty => "'{}'",
   final List<Object?> v => 'ARRAY[${v.map(sqlLiteral).join(',')}]',
