@@ -107,6 +107,13 @@ List<TabRequest> _configFetches(ChromeTab tab) => [
 /// How long the page waits for a config fetch before giving it up.
 const _configAbort = Duration(seconds: 5);
 
+/// A bound above the longest gap between two sign-out attempts of one key:
+/// its 60-second backoff, the 15-second send abort and the 5-second config
+/// abort. A wait for the page's next attempt uses it, because how many
+/// attempts failed while A restarted, and so the backoff, depends on how
+/// long the restart took.
+const _nextAttempt = Duration(minutes: 3);
+
 /// The service secret of the second installation in the further runs.
 const _otherSecret = 'si19k-other-install-service-secret-0123456789';
 
@@ -469,7 +476,10 @@ void main() {
               // The first refetch never finishes: the page gives it up
               // after 5 seconds and keeps the key and the old address.
               final stalled = Stopwatch()..start();
-              await until(() => page.heldConfigFetches.isNotEmpty);
+              await until(
+                () => page.heldConfigFetches.isNotEmpty,
+                limit: _nextAttempt,
+              );
               await until(
                 () => _configFetches(
                   page,
@@ -486,6 +496,7 @@ void main() {
               () async =>
                   await site.sessionState(viewer.sessionId) ==
                   'ended:signed out',
+              limit: _nextAttempt,
             );
             await until(
               () async => !(await page.storage()).containsKey(key),
