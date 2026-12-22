@@ -1,6 +1,6 @@
 # Picture comparison (CS3)
 
-Captured on 2026-12-22 in Chromium 161.0.8219.4. The owner has not judged the pictures yet. That is task 4.5.
+Captured on 2026-12-22 in Chromium 161.0.8219.4. The owner accepted the pictures of commit `7d3153ce` on 2026-12-22 (task 4.5): the small differences on the two forms, the address, role and "Sign out" in the top bar for now, and the new states with their sentences.
 
 ## Sources
 
@@ -23,12 +23,12 @@ Desktop pictures are 1280 pixels wide and phone pictures 390. Both sides of a pa
 | Seven reworded sentences, with other line breaks and card heights as a result | both forms | Owner approved the wording on 2026-12-22 |
 | Corrected refusal text | both lists | Owner approved the wording on 2026-12-22 |
 | Link underline was darker and closer to the text | both forms | Fixed in `7d3153ce` |
-| Text cursor is visible in the active field | both forms | For the owner to accept |
-| Letter edges are smoothed in gray, so text looks slightly finer | both forms | For the owner to accept |
-| 13 pixel lines sit about one pixel lower. With the browser's default text settings they were level | both forms | For the owner to accept |
-| The first field, or the field with an error, is active at once | both forms | For the owner to accept |
-| Person and "Sign out" are in the top bar, not in a sidebar. Name, teams and "Your sessions" are missing | both lists | For the owner to accept |
-| States without a drawing, with their new sentences | marked "new" below | For the owner to accept |
+| Text cursor is visible in the active field | both forms | Owner accepted on 2026-12-22 |
+| Letter edges are smoothed in gray, so text looks slightly finer | both forms | Owner accepted on 2026-12-22 |
+| 13 pixel lines sit about one pixel lower. With the browser's default text settings they were level | both forms | Owner accepted on 2026-12-22 |
+| The first field, or the field with an error, is active at once | both forms | Owner accepted on 2026-12-22 |
+| Person and "Sign out" are in the top bar, not in a sidebar. Name, teams and "Your sessions" are missing | both lists | Owner accepted on 2026-12-22 |
+| States without a drawing, with their new sentences | marked "new" below | Owner accepted on 2026-12-22 |
 
 ## Pictures
 
