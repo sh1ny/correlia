@@ -20,6 +20,7 @@ import 'package:correlia_client/src/protocol/console_incident_members.dart'
     as _in11s3mw;
 import 'package:correlia_client/src/protocol/console_incident_snapshot.dart'
     as _idamnoci;
+import 'package:correlia_client/src/protocol/current_person.dart' as _iayg33a8;
 import 'package:correlia_client/src/protocol/feed_page.dart' as _ic2oo2k5;
 import 'package:correlia_client/src/protocol/feed_wake_up.dart' as _in8k0z4e;
 import 'package:correlia_client/src/protocol/icinga2_consumer_status.dart'
@@ -30,6 +31,7 @@ import 'package:correlia_client/src/protocol/incident_operator_notes_page.dart'
     as _i7tgk3sz;
 import 'package:correlia_client/src/protocol/mapping_preview_result.dart'
     as _ioulm4x4;
+import 'package:correlia_client/src/protocol/person_role.dart' as _i6wpe16v;
 import 'package:correlia_client/src/protocol/queue/queue_failure_filter.dart'
     as _ih5r8qrd;
 import 'package:correlia_client/src/protocol/queue/queue_failure_kind.dart'
@@ -92,6 +94,38 @@ class EndpointAlertConsole extends _isc.EndpointRef {
       );
 }
 
+/// Signs invited people in with an emailed code.
+/// {@category Endpoint}
+class EndpointCodeSignIn extends _isc.EndpointRef {
+  EndpointCodeSignIn(_isc.EndpointCaller caller) : super(caller);
+
+  @override
+  String get name => 'codeSignIn';
+
+  /// Asks for a sign-in code.
+  ///
+  /// The answer is the same whether or not the address was invited.
+  _ida.Future<void> requestCode(String email) =>
+      caller.callServerEndpoint<void>(
+        'codeSignIn',
+        'requestCode',
+        {'email': email},
+      );
+
+  /// Signs in with the newest code sent to [email].
+  _ida.Future<_iacc.AuthSuccess> signIn(
+    String email,
+    String code,
+  ) => caller.callServerEndpoint<_iacc.AuthSuccess>(
+    'codeSignIn',
+    'signIn',
+    {
+      'email': email,
+      'code': code,
+    },
+  );
+}
+
 /// Dedicated opt-in operator calls, separate from ingest and console access.
 /// {@category Endpoint}
 class EndpointDeadLetter extends _isc.EndpointRef {
@@ -150,6 +184,43 @@ class EndpointDeadLetter extends _isc.EndpointRef {
         'status',
         {},
       );
+}
+
+/// Lets the installer become the first admin.
+/// {@category Endpoint}
+class EndpointFirstAdmin extends _isc.EndpointRef {
+  EndpointFirstAdmin(_isc.EndpointCaller caller) : super(caller);
+
+  @override
+  String get name => 'firstAdmin';
+
+  /// Asks for a code for [email], with the token from the server log.
+  _ida.Future<void> requestCode(
+    String token,
+    String email,
+  ) => caller.callServerEndpoint<void>(
+    'firstAdmin',
+    'requestCode',
+    {
+      'token': token,
+      'email': email,
+    },
+  );
+
+  /// Becomes the first admin with the same token and the emailed [code].
+  _ida.Future<_iacc.AuthSuccess> claim(
+    String token,
+    String email,
+    String code,
+  ) => caller.callServerEndpoint<_iacc.AuthSuccess>(
+    'firstAdmin',
+    'claim',
+    {
+      'token': token,
+      'email': email,
+      'code': code,
+    },
+  );
 }
 
 /// Local operator status for Icinga2 Event Streams.
@@ -401,6 +472,65 @@ class EndpointMappingPreview extends _isc.EndpointRef {
   );
 }
 
+/// Tells signed-in people who they are.
+/// {@category Endpoint}
+class EndpointMe extends _isc.EndpointRef {
+  EndpointMe(_isc.EndpointCaller caller) : super(caller);
+
+  @override
+  String get name => 'me';
+
+  /// Returns the caller's own address and current role.
+  _ida.Future<_iayg33a8.CurrentPerson> get() =>
+      caller.callServerEndpoint<_iayg33a8.CurrentPerson>(
+        'me',
+        'get',
+        {},
+      );
+}
+
+/// Lets admins manage who can sign in and with which role.
+/// {@category Endpoint}
+class EndpointPeople extends _isc.EndpointRef {
+  EndpointPeople(_isc.EndpointCaller caller) : super(caller);
+
+  @override
+  String get name => 'people';
+
+  /// Lets [email] sign in as [role].
+  _ida.Future<void> invite(
+    String email,
+    _i6wpe16v.PersonRole role,
+  ) => caller.callServerEndpoint<void>(
+    'people',
+    'invite',
+    {
+      'email': email,
+      'role': role,
+    },
+  );
+
+  /// Gives the person with [email] another [role].
+  _ida.Future<void> changeRole(
+    String email,
+    _i6wpe16v.PersonRole role,
+  ) => caller.callServerEndpoint<void>(
+    'people',
+    'changeRole',
+    {
+      'email': email,
+      'role': role,
+    },
+  );
+
+  /// Ends the access of the person with [email].
+  _ida.Future<void> remove(String email) => caller.callServerEndpoint<void>(
+    'people',
+    'remove',
+    {'email': email},
+  );
+}
+
 /// Read-only simulation of one event, with an opt-in correlation preview.
 /// {@category Endpoint}
 class EndpointRuleSimulator extends _isc.EndpointRef {
@@ -483,18 +613,26 @@ class Client extends _isc.ServerpodClientShared {
          httpClientOverride: httpClientOverride,
        ) {
     alertConsole = EndpointAlertConsole(this);
+    codeSignIn = EndpointCodeSignIn(this);
     deadLetter = EndpointDeadLetter(this);
+    firstAdmin = EndpointFirstAdmin(this);
     icinga2Stream = EndpointIcinga2Stream(this);
     incidentConsole = EndpointIncidentConsole(this);
     incidentOperator = EndpointIncidentOperator(this);
     mappingPreview = EndpointMappingPreview(this);
+    me = EndpointMe(this);
+    people = EndpointPeople(this);
     ruleSimulator = EndpointRuleSimulator(this);
     modules = Modules(this);
   }
 
   late final EndpointAlertConsole alertConsole;
 
+  late final EndpointCodeSignIn codeSignIn;
+
   late final EndpointDeadLetter deadLetter;
+
+  late final EndpointFirstAdmin firstAdmin;
 
   late final EndpointIcinga2Stream icinga2Stream;
 
@@ -504,6 +642,10 @@ class Client extends _isc.ServerpodClientShared {
 
   late final EndpointMappingPreview mappingPreview;
 
+  late final EndpointMe me;
+
+  late final EndpointPeople people;
+
   late final EndpointRuleSimulator ruleSimulator;
 
   late final Modules modules;
@@ -511,11 +653,15 @@ class Client extends _isc.ServerpodClientShared {
   @override
   Map<String, _isc.EndpointRef> get endpointRefLookup => {
     'alertConsole': alertConsole,
+    'codeSignIn': codeSignIn,
     'deadLetter': deadLetter,
+    'firstAdmin': firstAdmin,
     'icinga2Stream': icinga2Stream,
     'incidentConsole': incidentConsole,
     'incidentOperator': incidentOperator,
     'mappingPreview': mappingPreview,
+    'me': me,
+    'people': people,
     'ruleSimulator': ruleSimulator,
   };
 

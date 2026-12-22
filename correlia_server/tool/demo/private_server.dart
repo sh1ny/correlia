@@ -289,6 +289,11 @@ final class DemoServer {
         'dataPath': 'pgdata',
       },
       'maxRequestSize': 2621440,
+      'authCookie': {'secure': false},
+      'allowedOrigins': [
+        'http://localhost:${ports.web}',
+        'http://127.0.0.1:${ports.web}',
+      ],
       'redis': {'enabled': false},
       'sessionLogs': {'persistentEnabled': false, 'consoleEnabled': false},
     });

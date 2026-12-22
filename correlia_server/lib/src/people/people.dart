@@ -1,0 +1,183 @@
+import 'package:serverpod/serverpod.dart';
+import 'package:serverpod_auth_idp_server/core.dart';
+import 'package:serverpod_auth_idp_server/providers/email.dart';
+
+import '../generated/protocol.dart';
+import 'sign_in_runtime.dart';
+
+/// The invited people and their roles.
+///
+/// Roles live only here. A session says who is calling, never what they may do.
+abstract final class People {
+  /// The active person behind the session, or null.
+  static Future<PersonRow?> current(
+    Session session, {
+    Transaction? transaction,
+  }) async {
+    final caller = session.authenticated;
+    if (caller == null) return null;
+    return PersonRow.db.findFirstRow(
+      session,
+      where: (t) =>
+          t.authUserId.equals(caller.authUserId) & t.active.equals(true),
+      transaction: transaction,
+    );
+  }
+
+  /// The active person behind the session. Anyone else is answered as if they
+  /// were not signed in.
+  static Future<PersonRow> require(Session session) async =>
+      await current(session) ??
+      (throw NotAuthorizedException(
+        reason: AuthenticationFailureReason.unauthenticated,
+      ));
+
+  /// Lets [email] sign in with [role].
+  ///
+  /// Inviting a removed person again gives them the new role, never the old
+  /// one.
+  static Future<void> invite(
+    Session session,
+    String email,
+    PersonRole role,
+  ) async {
+    try {
+      await _asAdmin(session, email, (tx, address, person, _) async {
+        if (person == null) {
+          await create(session, tx, address, role);
+        } else if (person.active) {
+          throw PeopleException(reason: PeopleRefusal.alreadyInvited);
+        } else {
+          await PersonRow.db.updateRow(
+            session,
+            person.copyWith(role: role, active: true),
+            transaction: tx,
+          );
+        }
+      });
+    } on DatabaseQueryException catch (error) {
+      // Another admin invited the same address at the same time.
+      if (error.code != '23505') rethrow;
+      throw PeopleException(reason: PeopleRefusal.alreadyInvited);
+    }
+  }
+
+  /// Gives the active person with [email] another [role], from their next call.
+  static Future<void> changeRole(
+    Session session,
+    String email,
+    PersonRole role,
+  ) => _asAdmin(session, email, (tx, _, person, admins) async {
+    final target = _activePerson(person);
+    if (role != PersonRole.admin) _keepAnAdmin(target, admins);
+    await PersonRow.db.updateRow(
+      session,
+      target.copyWith(role: role),
+      transaction: tx,
+    );
+  });
+
+  /// Ends the access of the active person with [email]: their role, every
+  /// session and any unused code.
+  static Future<void> remove(Session session, String email) =>
+      _asAdmin(session, email, (tx, address, person, admins) async {
+        final target = _activePerson(person);
+        _keepAnAdmin(target, admins);
+        await PersonRow.db.updateRow(
+          session,
+          target.copyWith(active: false),
+          transaction: tx,
+        );
+        await EmailAccountOtpLoginRequest.db.deleteWhere(
+          session,
+          where: (t) => t.email.equals(address),
+          transaction: tx,
+        );
+        await AuthServices.instance.tokenManager.revokeAllTokens(
+          session,
+          authUserId: target.authUserId,
+          transaction: tx,
+        );
+      });
+
+  /// Adds a person who can sign in with [address] and has no password.
+  static Future<PersonRow> create(
+    Session session,
+    Transaction tx,
+    String address,
+    PersonRole role,
+  ) async {
+    final user = await AuthServices.instance.authUsers.create(
+      session,
+      transaction: tx,
+    );
+    await AuthServices.instance.emailIdp.admin.createEmailAuthentication(
+      session,
+      authUserId: user.id,
+      email: address,
+      password: null,
+      transaction: tx,
+    );
+    return PersonRow.db.insertRow(
+      session,
+      PersonRow(authUserId: user.id, email: address, role: role, active: true),
+      transaction: tx,
+    );
+  }
+
+  /// Runs [change] in one transaction for an admin caller, with the locked
+  /// person who has [email], if any, and every locked active admin.
+  static Future<void> _asAdmin(
+    Session session,
+    String email,
+    Future<void> Function(
+      Transaction tx,
+      String address,
+      PersonRow? person,
+      List<PersonRow> admins,
+    )
+    change,
+  ) => session.db.transaction((tx) async {
+    // Checked before the lock, so people without authority never wait for it
+    // while they hold a database connection.
+    final actor = await current(session, transaction: tx);
+    if (actor?.role != PersonRole.admin) {
+      throw PeopleException(reason: PeopleRefusal.notAdmin);
+    }
+    final address = signInAddress(email);
+    if (address == null) {
+      throw PeopleException(reason: PeopleRefusal.invalidEmail);
+    }
+    // All admins, in one order. Two admins who each step down change different
+    // rows, so locking only those rows would let both leave.
+    final locked = await PersonRow.db.find(
+      session,
+      where: (t) =>
+          (t.active.equals(true) & t.role.equals(PersonRole.admin)) |
+          t.email.equals(address),
+      orderBy: (t) => t.id,
+      transaction: tx,
+      lockMode: LockMode.forUpdate,
+    );
+    final admins = [
+      for (final person in locked)
+        if (person.active && person.role == PersonRole.admin) person,
+    ];
+    if (!admins.any((admin) => admin.id == actor!.id)) {
+      throw PeopleException(reason: PeopleRefusal.notAdmin);
+    }
+    final person = locked.where((person) => person.email == address);
+    await change(tx, address, person.firstOrNull, admins);
+  });
+
+  static PersonRow _activePerson(PersonRow? person) =>
+      person != null && person.active
+      ? person
+      : throw PeopleException(reason: PeopleRefusal.notFound);
+
+  static void _keepAnAdmin(PersonRow leaving, List<PersonRow> admins) {
+    if (admins.every((admin) => admin.id == leaving.id)) {
+      throw PeopleException(reason: PeopleRefusal.lastAdmin);
+    }
+  }
+}

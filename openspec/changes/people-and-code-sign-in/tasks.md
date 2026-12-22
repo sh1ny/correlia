@@ -16,11 +16,11 @@
 | code-sign-in → Private email admission | E1 Same reply, different mail | correlia_server/test/e2e/code_sign_in_test.dart | only invited mailbox receives a code | red |
 | code-sign-in → Private email admission | E2 Delivery fails | correlia_server/test/e2e/code_sign_in_test.dart | mail failure hides membership and body | red |
 | code-sign-in → Private email admission | E3 No other admission route | correlia_server/test/e2e/people_rpc_test.dart | no provider or account discovery route | red |
-| code-sign-in → Code limits | E4 Use a code once | correlia_server/test/db/code_limits_test.dart | fifth try after two minutes works once | red |
-| code-sign-in → Code limits | E5 Exhaust or expire | correlia_server/test/db/code_limits_test.dart | wrong attempts and expiry exhaust proof | red |
-| code-sign-in → Code limits | E6 Request limit | correlia_server/test/db/code_limits_test.dart | address shares budget until success or expiry | red |
+| code-sign-in → Code limits | E4 Use a code once | correlia_server/test/db/code_limits_test.dart | fifth try after two minutes works once | green |
+| code-sign-in → Code limits | E5 Exhaust or expire | correlia_server/test/db/code_limits_test.dart | wrong attempts and expiry exhaust proof | green |
+| code-sign-in → Code limits | E6 Request limit | correlia_server/test/db/code_limits_test.dart | address shares budget until success or expiry | green |
 | code-sign-in → Browser sessions | E7 Reload and sign out | tool/evaluation/test/browser.mjs | cookie survives reload but not sign-out | red |
-| code-sign-in → Browser sessions | E8 Idle and absolute expiry | correlia_server/test/db/session_limits_test.dart | idle and absolute boundaries apply independently | red |
+| code-sign-in → Browser sessions | E8 Idle and absolute expiry | correlia_server/test/db/session_limits_test.dart | idle and absolute boundaries apply independently | green |
 | code-sign-in → Browser sessions | E9 Missing proof | correlia_server/test/e2e/people_rpc_test.dart | unauthorized callers cannot read or change people | red |
 | code-sign-in → Staged access | E10 Existing clients | correlia_server/test/e2e/people_rpc_test.dart | enabling auth preserves existing reads and operators | red |
 | code-sign-in → Staged access | E11 Existing restrictions | correlia_server/test/e2e/people_rpc_test.dart | worker startup and machine restrictions hold | red |
@@ -44,10 +44,10 @@ Use fixtures in the test tree or shipped executables, templates, schemas and set
 
 ## 3. Prove the module and send mail
 
-- [ ] 3.1 Verify A1 and A2 before depending on them. Use 4.1.0 on embedded PostgreSQL to test callback invocation for known and unknown addresses, null-password account creation between verify and finish, rollback of claim and session issuance, independent attempt recording, revocation notifications and cancellation. Check expired records without invoking cleanup and inspect startup for scheduled cleanup. Stop on contrary results.
-- [ ] 3.2 Write E4 to E6 and E8 against the actual module. Prove the real generator emits six digits. Use controlled distinct codes for replacement cases. Check defaults fail the target limits where they differ. Drive two callers, mixed case, the fifth and sixth requests, reset, rolling expiry, last-use write granularity, eleven and thirteen idle hours and hourly activity past day seven. Check that opening a call or stream validates expiry and an already open stream does not reauthenticate itself.
-- [ ] 3.3 Initialize auth services before serving, set the six controls in A1 and the local cookie policy. Verify E4 to E6 and E8 pass, including wrong attempts surviving a rolled-back request. Preserve process startup and health checks. Document the settings and the native hashing health gap.
-- [ ] 3.4 Test the sender first with a private SMTP fixture and explicit rejection and timeout signals. Implement one awaited delivery with bounded connection and send operations, no body logging and no send to an address lacking admission. Verify A3's private receiver path in the evaluation namespace, document the runnable local recipe and carry C5 to the evaluation requirement. Check exact recipient, code and sanitized diagnostics. E1 and E2 still need HTTP proof.
+- [x] 3.1 Verify A1 and A2 before depending on them. Use 4.1.0 on embedded PostgreSQL to test callback invocation for known and unknown addresses, null-password account creation between verify and finish, rollback of claim and session issuance, independent attempt recording, revocation notifications and cancellation. Check expired records without invoking cleanup and inspect startup for scheduled cleanup. Stop on contrary results.
+- [x] 3.2 Write E4 to E6 and E8 against the actual module. Prove the real generator emits six digits. Use controlled distinct codes for replacement cases. Check defaults fail the target limits where they differ. Drive two callers, mixed case, the fifth and sixth requests, reset, rolling expiry, last-use write granularity, eleven and thirteen idle hours and hourly activity past day seven. Check that opening a call or stream validates expiry and an already open stream does not reauthenticate itself.
+- [x] 3.3 Initialize auth services before serving, set the six controls in A1 and the local cookie policy. Verify E4 to E6 and E8 pass, including wrong attempts surviving a rolled-back request. Preserve process startup and health checks. Document the settings and the native hashing health gap.
+- [x] 3.4 Test the sender first with a private SMTP fixture and explicit rejection and timeout signals. Implement one awaited delivery with bounded connection and send operations, no body logging and no send to an address lacking admission. Verify A3's private receiver path in the evaluation namespace, document the runnable local recipe and carry C5 to the evaluation requirement. Check exact recipient, code and sanitized diagnostics. E1 and E2 still need HTTP proof.
 
 ## 4. People and first admin
 

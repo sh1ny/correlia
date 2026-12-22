@@ -1,0 +1,19 @@
+services:
+  mail:
+    image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+    # Shares the private network. The mailbox opens no port on this computer.
+    network_mode: service:postgres
+    restart: 'no'
+    depends_on:
+      postgres: {condition: service_healthy}
+    environment:
+      MP_SMTP_BIND_ADDR: 127.0.0.1:1025
+      MP_UI_BIND_ADDR: 127.0.0.1:8025
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, 'http://127.0.0.1:8025/readyz']
+      interval: 2s
+      timeout: 10s
+      retries: 90
+    logging:
+      driver: json-file
+      options: {max-size: '5m', max-file: '2'}

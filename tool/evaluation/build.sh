@@ -48,7 +48,7 @@ chmod 0700 -- "$runtime/plugins" "$runtime/plugins/output-nats"
 sha256sum < "$runtime/plugins/output-nats" | cut -d ' ' -f 1 > "$runtime/evaluation-inputs/output-nats.sha256"
 
 bundle_dir=tool/evaluation/bundle
-install -m 0644 -- "$bundle_dir"/{README.md,alertmanager.yaml,compose.alertmanager.yaml,compose.queue-ops.yaml,compose.yaml,ingest.example.yaml,nats.conf,pg-hba.conf,upgrade-check.sql} "$bundle/"
+install -m 0644 -- "$bundle_dir"/{README.md,alertmanager.yaml,compose.alertmanager.yaml,compose.mail.yaml,compose.queue-ops.yaml,compose.yaml,ingest.example.yaml,nats.conf,pg-hba.conf,upgrade-check.sql} "$bundle/"
 install -m 0755 -- "$bundle_dir"/{pg-ready,send-example,setup,start-correlia} "$bundle/"
 sed -i -- "s|@CORRELIA_IMAGE@|$image|g" "$bundle/compose.yaml"
 printf '%s\n' "$image" > "$bundle/image-reference"

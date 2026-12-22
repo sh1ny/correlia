@@ -105,6 +105,8 @@ services:
       CORRELIA_INGEST_SECRETS: /run/evaluation/secrets.json
       CORRELIA_SECRET_KEY_FILE: /run/evaluation/storage.key
       CORRELIA_PLUGIN_DIR: /opt/correlia/plugins
+      CORRELIA_SMTP_PORT: '${CORRELIA_SMTP_PORT:-1025}'
+      CORRELIA_SMTP_SENDER: '${CORRELIA_SMTP_SENDER:-correlia@localhost}'
     volumes: [*install]
     tmpfs: [/run/evaluation:mode=0700]
     healthcheck:

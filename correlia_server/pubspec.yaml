@@ -10,11 +10,14 @@ resolution: workspace
 
 dependencies:
   args: ^2.7.0
+  clock: 1.1.3
   crypto: 3.0.8
+  email_validator: 3.0.0
   ffi: 2.2.0
   fixnum: 1.1.1
   grpc: 5.2.0
   http2: 2.3.1
+  mailer: 7.3.1
   meta: 1.19.0
   path: ^1.9.0
   postgres: 3.5.20
@@ -74,3 +77,5 @@ serverpod:
       displayName: "Correlia app"
       auto_launch: true
       target: lib/driver.dart
+      # Listed in config/development.yaml allowedOrigins.
+      web-port: 8083

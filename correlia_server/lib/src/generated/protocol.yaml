@@ -2,11 +2,17 @@ alertConsole:
   - snapshot:
   - feed:
   - wakeUps:
+codeSignIn:
+  - requestCode:
+  - signIn:
 deadLetter:
   - list:
   - replay:
   - replayBatch:
   - status:
+firstAdmin:
+  - requestCode:
+  - claim:
 icinga2Stream:
   - status:
 incidentConsole:
@@ -25,5 +31,11 @@ incidentOperator:
   - listNotes:
 mappingPreview:
   - preview:
+me:
+  - get:
+people:
+  - invite:
+  - changeRole:
+  - remove:
 ruleSimulator:
   - simulate:
