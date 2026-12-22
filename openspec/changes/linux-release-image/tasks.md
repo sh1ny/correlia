@@ -6,7 +6,7 @@
 |---|---|---|---|---|
 | linux-image: Complete native runtime | LI1 Run the matching binaries | `tool/packaging/test/native_image.py` | `test_native_runtime_serves_built_console` | red |
 | linux-image: Complete native runtime | LI2 Check the built CPU types | `tool/packaging/test/image_inputs.py` | `test_built_elf_machines_match_targets` | green |
-| linux-image: Complete native runtime | LI3 Exclude local secrets | `tool/packaging/test/image_inputs.py` | `test_canaries_absent_from_context_and_layers` | red |
+| linux-image: Complete native runtime | LI3 Exclude local secrets | `tool/packaging/test/image_inputs.py` | `test_canaries_absent_from_context_and_layers` | green |
 | linux-image: One installed plugin identity | LI4 Match both platform pins | `tool/packaging/test/native_image.py` | `test_published_pins_match_staged_lock` | red |
 | linux-image: One installed plugin identity | LI5 Detect a changed executable | `tool/packaging/test/image_inputs.py` | `test_verify_rejects_changed_installed_file` | green |
 | linux-image: Restricted server execution | LI6 Deliver under the restricted user | `tool/packaging/test/native_image.py` | `test_restricted_plugin_delivers_event_and_incident` | red |
@@ -28,8 +28,8 @@
 
 ## 3. Build the restricted runtime
 
-- [ ] 3.1 Add the LI1 runtime inventory and LI3 layer checks. Prove the archive check rejects a nested index, an extra provenance manifest and a wrong CPU. Detect a missing library, an absent migration and a canary deleted by a later layer. Include the C3 restrictions in the launch fixture.
-- [ ] 3.2 Build each native child with Buildx `--provenance=false` for one platform. Before loading each saved OCI archive, check that `index.json` points directly to exactly one image manifest and its config matches the job's `linux/amd64` or `linux/arm64` target. Reject conflicting platform metadata. Check the trusted plugin path, layers, history, effective IDs, capabilities, no-new-privileges, read-only mounts and private `/tmp` tmpfs. Run LI3 and the inventory part of LI1. Describe the private mounts. LI6 proves the plugin can use scratch.
+- [x] 3.1 Add the LI1 runtime inventory and LI3 layer checks. Prove the archive check rejects a nested index, an extra provenance manifest and a wrong CPU. Detect a missing library, an absent migration and a canary deleted by a later layer. Include the C3 restrictions in the launch fixture.
+- [x] 3.2 Build each native child with Buildx `--provenance=false` for one platform. Before loading each saved OCI archive, check that `index.json` points directly to exactly one image manifest and its config matches the job's `linux/amd64` or `linux/arm64` target. Reject conflicting platform metadata. Check the trusted plugin path, layers, history, effective IDs, capabilities, no-new-privileges, read-only mounts and private `/tmp` tmpfs. Run LI3 and the inventory part of LI1. Describe the private mounts. LI6 proves the plugin can use scratch.
 
 ## 4. Exercise the packaged server
 

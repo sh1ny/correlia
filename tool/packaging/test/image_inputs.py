@@ -4,6 +4,7 @@ The real build runs in a disposable clone that holds private test values where a
 developer's checkout keeps private or ignored files.
 """
 
+import gzip
 import hashlib
 import io
 import json
@@ -151,6 +152,116 @@ class BrokenPlugins(Scratch):
         self.rejects_tree('must have mode 0700')
 
 
+def tar_layer(entries):
+    """Returns a layer holding (name, data, mode, owner, link target) entries. No data means a directory."""
+    output = io.BytesIO()
+    with tarfile.open(fileobj=output, mode='w') as layer:
+        for name, data, mode, owner, link in entries:
+            entry = tarfile.TarInfo(name)
+            entry.mode, entry.uid, entry.gid = mode, owner, owner
+            if link:
+                entry.type, entry.linkname = tarfile.SYMTYPE, link
+            elif data is None:
+                entry.type = tarfile.DIRTYPE
+            else:
+                entry.size = len(data)
+            layer.addfile(entry, io.BytesIO(data) if data and not link else None)
+    return output.getvalue()
+
+
+class BrokenArchive(Scratch):
+    """Changes one property of a small correct image at a time."""
+
+    def setUp(self):
+        super().setUp()
+        self.entries = {'opt/correlia': (None, 0o755, 0, None)}
+        for name, path in check.staged_files(self.stage, 'amd64').items():
+            installed = name.startswith('plugins/')
+            mode = (0o600 if name.endswith('.json') or name.endswith('.lock') else 0o700) if installed else 0o755
+            self.entries[f'opt/correlia/{name}'] = (path.read_bytes(), mode, check.RUNTIME_USER if installed else 0, None)
+        self.entries['opt/correlia/plugins'] = (None, 0o700, check.RUNTIME_USER, None)
+        self.entries['opt/correlia/config/passwords.yaml'] = (b'', 0o777, 0, '/run/correlia/passwords.yaml')
+        self.later_layers = []
+        self.config = {'os': 'linux', 'architecture': 'amd64', 'history': [{'created_by': 'COPY'}], 'config': {
+            'User': '10001:10001', 'Env': ['CORRELIA_PLUGIN_DIR=/opt/correlia/plugins']}}
+        self.descriptor = {}
+
+    def save(self, change_index=lambda index, blob: index):
+        blobs = {}
+
+        def blob(data, media_type):
+            data = data if isinstance(data, bytes) else json.dumps(data).encode()
+            digest = hashlib.sha256(data).hexdigest()
+            blobs[digest] = data
+            return {'mediaType': media_type, 'digest': f'sha256:{digest}', 'size': len(data)}
+
+        layers = [tar_layer([(name, *value) for name, value in self.entries.items()]), *self.later_layers]
+        manifest = {'mediaType': check.MANIFEST_TYPE, 'layers': [
+            blob(gzip.compress(layer), 'application/vnd.oci.image.layer.v1.tar+gzip') for layer in layers],
+                    'config': blob(self.config, 'application/vnd.oci.image.config.v1+json')}
+        index = {'manifests': [{**blob(manifest, check.MANIFEST_TYPE), **self.descriptor}]}
+        index = change_index(index, blob)
+        path = self.scratch / 'image.tar'
+        with tarfile.open(path, 'w') as archive:
+            for name, data in [('index.json', json.dumps(index).encode()),
+                               *((f'blobs/sha256/{digest}', data) for digest, data in blobs.items())]:
+                entry = tarfile.TarInfo(name)
+                entry.size = len(data)
+                archive.addfile(entry, io.BytesIO(data))
+        return path
+
+    def rejects_image(self, reason, **changes):
+        self.rejects(reason, check.check_archive, self.stage, self.save(**changes), 'amd64')
+
+    def test_correct_image_passes(self):
+        self.assertRegex(check.check_archive(self.stage, self.save(), 'amd64'), r'^sha256:[0-9a-f]{64}$')
+
+    def test_only_one_direct_manifest_is_accepted(self):
+        index_type = 'application/vnd.oci.image.index.v1+json'
+        self.rejects_image('another index', change_index=lambda index, blob: {'manifests': [blob(index, index_type)]})
+        self.rejects_image('exactly one image manifest', change_index=lambda index, blob: {'manifests': [
+            *index['manifests'], {**blob({'layers': []}, check.MANIFEST_TYPE), 'annotations': {
+                'vnd.docker.reference.type': 'attestation-manifest'}}]})
+
+    def test_config_and_descriptor_must_name_the_target_cpu(self):
+        self.descriptor = {'platform': {'os': 'linux', 'architecture': 'arm64'}}
+        self.rejects_image('manifest descriptor is not for linux/amd64')
+        self.descriptor = {}
+        self.config['architecture'] = 'arm64'
+        self.rejects_image('config is not for linux/amd64')
+
+    def test_missing_or_changed_files_are_rejected(self):
+        for name in ('lib/libserverpod_argon2.so', f'migrations/{MIGRATION}/migration.sql'):
+            with self.subTest(name):
+                value = self.entries.pop(f'opt/correlia/{name}')
+                self.rejects_image(re.escape(name))
+                self.entries[f'opt/correlia/{name}'] = value
+        self.later_layers = [tar_layer([('opt/correlia/lib/.wh.libsqlite3.so', b'', 0o600, 0, None)])]
+        self.rejects_image('is missing lib/libsqlite3.so')
+        self.later_layers = [tar_layer([('opt/correlia/bin/main', elf('amd64') + b'x', 0o755, 0, None)])]
+        self.rejects_image('bin/main differs')
+
+    def test_private_value_deleted_by_a_later_layer_is_rejected(self):
+        self.entries['tmp/secret'] = (check.CANARY, 0o600, 0, None)
+        self.later_layers = [tar_layer([('tmp/.wh.secret', b'', 0o600, 0, None)])]
+        self.rejects_image('leaked to an image layer')
+        del self.entries['tmp/secret']
+        self.config['history'] = [{'created_by': check.CANARY.decode()}]
+        self.rejects_image('leaked to a saved image blob')
+
+    def test_owner_mode_and_user_are_checked(self):
+        for name, mode, owner, reason in (
+                ('bin/main', 0o755, check.RUNTIME_USER, 'wrong owner'), ('bin/main', 0o775, 0, 'not writable'),
+                (ARM_PLUGIN, 0o755, check.RUNTIME_USER, 'must have mode 0700'), (ARM_PLUGIN, 0o700, 0, 'wrong owner')):
+            with self.subTest(name, mode=mode, owner=owner):
+                value = self.entries[f'opt/correlia/{name}']
+                self.entries[f'opt/correlia/{name}'] = (value[0], mode, owner, None)
+                self.rejects_image(reason)
+                self.entries[f'opt/correlia/{name}'] = value
+        self.config['config']['User'] = ''
+        self.rejects_image('fixed user')
+
+
 class Workload(unittest.TestCase):
     def test_config_selects_the_installed_version_without_a_checksum(self):
         config = (ROOT / 'tool/packaging/test/ingest.yaml').read_text()
@@ -201,11 +312,20 @@ class RealBuild(unittest.TestCase):
     def test_canaries_absent_from_context_and_layers(self):
         with self.candidate.open('rb') as stream:
             check.Scanner(stream, 'the candidate archive').finish()
+        # image.sh scans every blob and decompressed layer before it loads the image.
+        image = f'correlia-candidate-inputs:{uuid.uuid4().hex}'
+        result = subprocess.run(['bash', str(ROOT / 'tool/packaging/image.sh'), str(self.candidate), image],
+                                capture_output=True)
+        output = result.stdout + result.stderr
+        self.assertNotIn(check.CANARY, output)
+        self.assertEqual(result.returncode, 0, output.decode(errors='replace')[-4000:])
+        self.addCleanup(subprocess.run, ['docker', 'image', 'rm', image], check=True, stdout=subprocess.DEVNULL)
+        self.assertIn(b'linux/amd64', output)
 
     def test_verify_rejects_changed_installed_file(self):
         """Changes a copy inside a container, where every parent directory is trusted."""
         result = subprocess.run(
-            ['docker', 'run', '--rm', '--interactive', '--network', 'none', '--read-only', '--cap-drop', 'ALL',
+            ['docker', 'run', '--quiet', '--rm', '--network', 'none', '--read-only', '--cap-drop', 'ALL',
              '--user', f'{os.getuid()}:{os.getgid()}', '--tmpfs', f'/opt/copy:mode=0700,uid={os.getuid()}',
              '--volume', f'{self.stage}:/stage:ro', DEBIAN, 'sh', '-eu', '-c', """
                 cp -a /stage/plugins /opt/copy/plugins

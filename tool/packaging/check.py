@@ -1,12 +1,14 @@
-"""Checks the staged candidate inputs.
+"""Checks the staged candidate inputs and the saved image of one CPU.
 
 Usage:
   check.py stage <stage directory>
+  check.py archive <stage directory> <OCI archive> <amd64|arm64>
 
 Prints one line of JSON, or exits 1 with the reason. A reason names files, CPUs
 and kinds of input. It never repeats file contents or checksums.
 """
 
+import gzip
 import hashlib
 import io
 import json
@@ -15,11 +17,15 @@ import re
 import stat
 import struct
 import sys
+import tarfile
 
 MACHINES = {'amd64': 62, 'arm64': 183}
 # Tests plant files with this text wherever a checkout can hold private data.
 CANARY = b'correlia-private-canary'
 PLUGIN = 'output-nats'
+ROOT = 'opt/correlia'
+PASSWORDS = 'config/passwords.yaml'
+RUNTIME_USER = 10001
 LOCKFILE = '_correlia-plugins.lock.json'
 # The installer keeps this empty file to stop two installs from running at once.
 INSTALL_LOCK = '.correlia-plugins.lock'
@@ -33,10 +39,11 @@ COMMON_FILES = {'config/development.yaml', 'migrations/migration_registry.txt', 
                 'web/app/canvaskit/canvaskit.wasm'}
 MIGRATION_FILES = ('definition.json', 'definition.sql', 'definition_project.json', 'migration.json',
                    'migration.sql')
+MANIFEST_TYPE = 'application/vnd.oci.image.manifest.v1+json'
 
 
 class Rejected(Exception):
-    """The inputs must not be used."""
+    """The inputs or the image must not be used."""
 
 
 def require(condition, reason):
@@ -147,11 +154,113 @@ def check_stage(stage, version):
     return check_plugins(stage / 'plugins', version)
 
 
+def staged_files(stage, arch):
+    """Maps each path below /opt/correlia in the image to its staged file."""
+    return {**files_below(stage / 'common'), **files_below(stage / arch),
+            **{f'plugins/{name}': path for name, path in files_below(stage / 'plugins').items()}}
+
+
+def read_blob(archive, descriptor, location):
+    """Returns a small JSON blob after checking its size and digest."""
+    algorithm, _, digest = descriptor['digest'].partition(':')
+    require(algorithm == 'sha256', f'{location} uses an unexpected digest')
+    try:
+        stream = archive.extractfile(f'blobs/sha256/{digest}')
+    except KeyError:
+        raise Rejected(f'{location} is missing from the archive') from None
+    data = stream.read()
+    require(hashlib.sha256(data).hexdigest() == digest, f'{location} does not match its digest')
+    return json.loads(data)
+
+
+def only_manifest(archive, arch):
+    """Returns the one image manifest and config, which must be for [arch]."""
+    index = json.load(archive.extractfile('index.json'))
+    descriptors = index.get('manifests', [])
+    require(len(descriptors) == 1, 'the archive must hold exactly one image manifest')
+    descriptor = descriptors[0]
+    require(descriptor.get('mediaType') == MANIFEST_TYPE, 'the archive points to another index, not to an image')
+    manifest = read_blob(archive, descriptor, 'the image manifest')
+    require(manifest.get('mediaType', MANIFEST_TYPE) == MANIFEST_TYPE and 'manifests' not in manifest,
+            'the archive points to another index, not to an image')
+    config = read_blob(archive, manifest['config'], 'the image config')
+    for source, platform in (('config', config), ('manifest descriptor', descriptor.get('platform'))):
+        if platform is None:
+            continue
+        require((platform.get('os'), platform.get('architecture')) == ('linux', arch),
+                f'the image {source} is not for linux/{arch}')
+    require(config.get('history'), 'the image has no history')
+    return descriptor, manifest, config
+
+
+def apply_layer(archive, descriptor, tree):
+    """Adds one scanned layer to [tree], honouring deletions."""
+    blob = archive.extractfile('blobs/sha256/' + descriptor['digest'].removeprefix('sha256:'))
+    kind = descriptor['mediaType']
+    require(kind.endswith(('.tar', '.tar+gzip')), 'the image has a layer this check cannot read')
+    content = Scanner(gzip.GzipFile(fileobj=blob) if kind.endswith('+gzip') else blob, 'an image layer')
+    with tarfile.open(fileobj=content, mode='r|') as layer:
+        for entry in layer:
+            name = entry.name.removeprefix('./').strip('/')
+            parent, _, base = name.rpartition('/')
+            if base == '.wh..wh..opq' or base.startswith('.wh.'):
+                hidden = parent if base == '.wh..wh..opq' else f'{parent}/{base[4:]}'.lstrip('/')
+                for path in [p for p in tree if p.startswith(hidden + '/') or p == hidden != parent]:
+                    del tree[path]
+                continue
+            digest = None
+            if entry.isfile():
+                digest = Scanner(layer.extractfile(entry), 'an image layer').finish()
+            tree[name] = (entry, digest)
+    content.finish()
+
+
+def check_archive(stage, path, arch):
+    """Checks the saved image before anything loads it. Returns its digest."""
+    with tarfile.open(path, 'r:') as archive:
+        for member in archive:
+            if member.isfile():
+                Scanner(archive.extractfile(member), 'a saved image blob').finish()
+        descriptor, manifest, config = only_manifest(archive, arch)
+        tree = {}
+        for layer in manifest['layers']:
+            apply_layer(archive, layer, tree)
+    runtime = config['config']
+    require(runtime.get('User') == f'{RUNTIME_USER}:{RUNTIME_USER}', 'the image does not run as the fixed user')
+    require(not runtime.get('ExposedPorts') and not runtime.get('Volumes'), 'the image declares ports or volumes')
+    require(f'CORRELIA_PLUGIN_DIR=/{ROOT}/plugins' in runtime['Env'], 'the image does not name its plugin directory')
+
+    expected = staged_files(stage, arch)
+    shipped = {name.removeprefix(ROOT + '/'): value for name, value in tree.items() if name.startswith(ROOT + '/')}
+    link, _ = shipped.pop(PASSWORDS, (None, None))
+    require(link is not None and link.issym() and link.linkname == '/run/correlia/passwords.yaml',
+            'the image must link its passwords file to the private inputs')
+    files = {name: digest for name, (entry, digest) in shipped.items() if not entry.isdir()}
+    require_files(files, expected, 'the image')
+    require(set(files) == set(expected), 'the image has files that were not staged')
+    for name, digest in files.items():
+        require(digest == file_digest(expected[name], 'the staged inputs'), f'{name} differs from its staged file')
+    parents = {name: tree[name] for name in ('opt', ROOT) if name in tree}
+    require(ROOT in parents, 'the image has no runtime directory')
+    for name, (entry, _) in {**parents, **shipped}.items():
+        installed = name == 'plugins' or name.startswith('plugins/')
+        owner = RUNTIME_USER if installed else 0
+        require((entry.uid, entry.gid) == (owner, owner), f'{name} has the wrong owner')
+        if installed:
+            mode = 0o600 if name in (f'plugins/{LOCKFILE}', f'plugins/{INSTALL_LOCK}') else 0o700
+            require(entry.mode & 0o7777 == mode, f'{name} must have mode {mode:04o}')
+        else:
+            require(entry.mode & 0o022 == 0 and entry.mode & 0o004, f'{name} must be readable but not writable')
+    return descriptor['digest']
+
+
 def main(args):
     if len(args) == 2 and args[0] == 'stage':
         version = VERSION_FILE.read_text().strip()
         check_stage(Path(args[1]), version)
         return {'stage': 'checked', PLUGIN: version}
+    if len(args) == 4 and args[0] == 'archive' and args[3] in MACHINES:
+        return {'image': check_archive(Path(args[1]), Path(args[2]), args[3]), 'platform': f'linux/{args[3]}'}
     raise SystemExit(__doc__)
 
 

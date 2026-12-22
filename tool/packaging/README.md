@@ -22,6 +22,27 @@ Only files that Git tracks take part in the build. Commit or `git add` a new fil
 
 An installed version never changes its bytes. If a change gives the plugin different bytes, raise `plugins/output-nats/VERSION` before you ship it, and set the same version in `test/ingest.yaml`. A new Go toolchain or dependency also changes the bytes. Correlia refuses to run an installed version whose checksum differs from the published one.
 
+## Build and check one image
+
+On an x86-64 or arm64 machine, this builds the image for that machine's CPU, checks it and loads it into the local Docker:
+
+```console
+bash tool/packaging/image.sh build/packaging/candidate.tar correlia-candidate:local
+```
+
+Docker must use the containerd image store. The check runs before the image is loaded. It requires one image manifest for the right CPU, compares every file under `/opt/correlia` with the staged file, checks owners and modes, and reads every layer.
+
+## What the image needs at run time
+
+The server and the plugin run as user and group `10001`. `test/compose.yaml` is a working example. It starts the container with an init process, no capabilities, `no-new-privileges` and a read-only root.
+
+| Path | Mount | Contents |
+|---|---|---|
+| `/run/correlia` | read-only | `passwords.yaml`, plus the config, secrets and storage key that the `CORRELIA_*` variables name. User `10001` must own the secrets and the storage key, and no one else may read them. |
+| `/tmp` | private tmpfs, `mode=1777,nosuid,nodev,noexec` | A scratch directory for each plugin start. Delivery fails without it. |
+
+The image does not choose a run mode. The test passes `--mode development`.
+
 ## Limits
 
 - The console calls `http://127.0.0.1:18080/`. It works only from the machine that runs the server.
