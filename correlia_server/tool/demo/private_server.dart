@@ -263,7 +263,12 @@ final class DemoServer {
       String secret() =>
           base64UrlEncode(List.generate(32, (_) => random.nextInt(256)));
       _writeJson(config, 'passwords.yaml', {
-        'development': {'database': secret(), 'serviceSecret': secret()},
+        'development': {
+          'database': secret(),
+          'serviceSecret': secret(),
+          'emailSecretHashPepper': secret(),
+          'serverSideSessionKeyHashPepper': secret(),
+        },
       });
       _prepared = true;
     }

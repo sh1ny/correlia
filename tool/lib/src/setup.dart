@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:args/command_runner.dart';
+import 'package:yaml/yaml.dart';
 
 /// A fresh cryptographically secure password (32 URL-safe characters).
 String generateSecurePassword([Random? random]) {
@@ -18,12 +19,13 @@ String generateSecurePassword([Random? random]) {
 ///
 /// Creates [passwordsFile] with random `development` and `test` passwords when
 /// it is missing. An existing file is never rewritten: when it lacks a needed
-/// section the command fails, naming the file and the section.
+/// section or sign-in value the command fails, naming the file and what to add.
 class SetupCommand extends Command<int> {
   /// Creates the command.
   SetupCommand({
     required this.passwordsFile,
     required this.generatePassword,
+    required this.environment,
     required this.out,
     required this.err,
   });
@@ -31,11 +33,20 @@ class SetupCommand extends Command<int> {
   /// Sections every local run needs.
   static const requiredSections = ['development', 'test'];
 
+  /// The private values sign-in hashes codes and sessions with.
+  static const signInKeys = [
+    'emailSecretHashPepper',
+    'serverSideSessionKeyHashPepper',
+  ];
+
   /// The passwords file (`correlia_server/config/passwords.yaml`).
   final File passwordsFile;
 
   /// Produces one password; injected so tests are deterministic.
   final String Function() generatePassword;
+
+  /// The process environment, which can supply a value the file lacks.
+  final Map<String, String> environment;
 
   /// Receives progress messages (never password values).
   final StringSink out;
@@ -73,6 +84,23 @@ class SetupCommand extends Command<int> {
       }
       return 1;
     }
+    final sections = loadYaml(text) as YamlMap;
+    final missingKeys = [
+      for (final section in requiredSections)
+        for (final key in signInKeys)
+          if (!environment.containsKey('SERVERPOD_PASSWORD_$key') &&
+              (sections[section] as YamlMap?)?[key] == null)
+            '$section.$key',
+    ];
+    if (missingKeys.isNotEmpty) {
+      for (final key in missingKeys) {
+        err.writeln(
+          'FAIL ${passwordsFile.path}: missing `$key` (the file is left '
+          'unchanged; add a random value of at least 32 characters by hand)',
+        );
+      }
+      return 1;
+    }
     out.writeln('kept ${passwordsFile.path}');
     return 0;
   }
@@ -85,8 +113,13 @@ class SetupCommand extends Command<int> {
 development:
   database: "${generatePassword()}"
   serviceSecret: "${generatePassword()}"
+${_signInValues()}
 
 test:
   database: "${generatePassword()}"
+${_signInValues()}
 ''';
+
+  String _signInValues() =>
+      signInKeys.map((key) => '  $key: "${generatePassword()}"').join('\n');
 }

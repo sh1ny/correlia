@@ -1,0 +1,6 @@
+### The signed-in person, as the server sees them now.
+class: CurrentPerson
+fields:
+  id: UuidValue
+  email: String
+  role: PersonRole

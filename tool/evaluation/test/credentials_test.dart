@@ -5,6 +5,38 @@ import 'package:test/test.dart';
 
 import 'install.dart';
 
+/// Checks that a refused start stopped before PostgreSQL initialized its volume.
+Future<void> _expectNoDatabase(EvaluationInstall install) async {
+  final image = install.file('image-reference').readAsStringSync().trim();
+  final volume = '${install.project}_postgres-data';
+  final volumes = await install.execute('docker', [
+    'volume',
+    'ls',
+    '-q',
+    '--filter',
+    'name=^$volume\$',
+  ]);
+  expect(volumes.exitCode, 0);
+  if ('${volumes.stdout}'.trim() == volume) {
+    final initialized = await install.execute('docker', [
+      'run',
+      '--rm',
+      '--pull',
+      'never',
+      '--network',
+      'none',
+      '--mount',
+      'type=volume,source=$volume,target=/state,readonly',
+      '--entrypoint',
+      '/usr/bin/test',
+      image,
+      '-f',
+      '/state/PG_VERSION',
+    ]);
+    expect(initialized.exitCode, 1, reason: '${initialized.stderr}');
+  }
+}
+
 void main() {
   test('setup_and_restart_keep_private_files_and_working_key', () async {
     final install = await EvaluationInstall.create();
@@ -121,7 +153,6 @@ void main() {
     final install = await EvaluationInstall.create();
     final generated = await install.setup();
     expect(generated.exitCode, 0, reason: '${generated.stderr}');
-    final image = install.file('image-reference').readAsStringSync().trim();
     final password = install.file('.private/postgres.password');
     final backup = password.readAsBytesSync();
     final path = password.path;
@@ -155,39 +186,60 @@ void main() {
       final diagnosis = '${up.stderr}\n$logs';
       expect(diagnosis, contains('postgres.password'));
       expect(diagnosis.contains(other), isFalse);
-      final volume = '${install.project}_postgres-data';
-      final volumes = await install.execute('docker', [
-        'volume',
-        'ls',
-        '-q',
-        '--filter',
-        'name=^$volume\$',
-      ]);
-      expect(volumes.exitCode, 0);
-      if ('${volumes.stdout}'.trim() == volume) {
-        final initialized = await install.execute('docker', [
-          'run',
-          '--rm',
-          '--pull',
-          'never',
-          '--network',
-          'none',
-          '--mount',
-          'type=volume,source=$volume,target=/state,readonly',
-          '--entrypoint',
-          '/usr/bin/test',
-          image,
-          '-f',
-          '/state/PG_VERSION',
-        ]);
-        expect(initialized.exitCode, 1, reason: '${initialized.stderr}');
-      }
+      await _expectNoDatabase(install);
       if (FileSystemEntity.isLinkSync(path)) await Link(path).delete();
       await password.writeAsBytes(backup);
       expect((await install.execute('chmod', ['600', path])).exitCode, 0);
       await install.checked(['down', '-v']);
     }
   }, timeout: const Timeout(Duration(minutes: 10)));
+
+  test('partial keys never trigger replacement', () async {
+    final install = await EvaluationInstall.create();
+    final generated = await install.setup();
+    expect(generated.exitCode, 0, reason: '${generated.stderr}');
+    final passwords = install.file('.private/passwords.yaml');
+    final complete = await passwords.readAsString();
+    const fields = ['emailSecretHashPepper', 'serverSideSessionKeyHashPepper'];
+    final values = {
+      for (final field in fields)
+        field: RegExp('$field: "(.+)"').firstMatch(complete)![1]!,
+    };
+    expect(values.values.toSet(), hasLength(2));
+
+    final broken = {
+      for (final field in fields) ...{
+        'no $field': (
+          field,
+          complete.replaceFirst(RegExp('  $field: .*\n'), ''),
+        ),
+        'malformed $field': (
+          field,
+          complete.replaceFirst(values[field]!, 'not-a-real-value'),
+        ),
+      },
+    };
+    for (final MapEntry(key: name, value: (field, content)) in broken.entries) {
+      await passwords.writeAsString(content);
+      final setup = await install.setup();
+      expect(setup.exitCode, isNot(0), reason: name);
+      expect('${setup.stderr}', contains(field), reason: name);
+      expect(await passwords.readAsString(), content, reason: name);
+
+      final up = await install.compose(['up', '--wait']);
+      expect(up.exitCode, isNot(0), reason: name);
+      final logs = await install.checked([
+        'logs',
+        '--no-log-prefix',
+        'preflight',
+      ]);
+      expect(logs, contains(field), reason: name);
+      final printed = '${setup.stdout}${setup.stderr}${up.stderr}$logs';
+      expect(values.values.any(printed.contains), isFalse, reason: name);
+      await _expectNoDatabase(install);
+      await install.checked(['down', '-v']);
+    }
+  }, timeout: const Timeout(Duration(minutes: 6)));
 
   test('interrupted_setup_does_not_replace_credentials', () async {
     final install = await EvaluationInstall.create();
@@ -210,16 +262,20 @@ void main() {
     final install = await EvaluationInstall.create();
     expect((await install.setup()).exitCode, 0);
     List<String> generatedCanaries(int offset) => [
-      for (var i = 0; i < 4; i++)
+      for (var i = 0; i < 6; i++)
         base64UrlEncode(
           List.generate(32, (n) => offset + i * 32 + n),
         ).replaceAll('=', ''),
     ];
-    final [database, service, webhook, key] = generatedCanaries(1);
+    final [database, service, webhook, key, email, session] = generatedCanaries(
+      1,
+    );
     await install
         .file('.private/passwords.yaml')
         .writeAsString(
-          'development:\n  database: "$database"\n  serviceSecret: "$service"\n',
+          'development:\n  database: "$database"\n  serviceSecret: "$service"\n'
+          '  emailSecretHashPepper: "$email"\n'
+          '  serverSideSessionKeyHashPepper: "$session"\n',
         );
     await install
         .file('.private/postgres.password')
@@ -233,7 +289,7 @@ void main() {
           jsonEncode({'evaluation-alertmanager': webhook}),
         );
     await install.file('.private/storage.key').writeAsString('$key\n');
-    final tokens = [database, service, webhook, key];
+    final tokens = [database, service, webhook, key, email, session];
     void assertNoCanaries(String captured) {
       expect(
         tokens.any(captured.contains),

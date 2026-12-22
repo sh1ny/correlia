@@ -1,0 +1,4 @@
+### The one answer to every sign-in or first-admin attempt that does not work.
+exception: SignInRefusedException
+fields:
+  message: String, default='Sign-in was refused'

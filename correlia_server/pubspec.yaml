@@ -21,6 +21,7 @@ dependencies:
   protobuf: 6.1.0
   relic_core: 2.0.0-rc.2
   serverpod: 4.1.0
+  serverpod_auth_idp_server: 4.1.0
   uuid: 4.6.0
   yaml: 3.1.4
 

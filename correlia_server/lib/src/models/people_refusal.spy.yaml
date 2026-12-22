@@ -1,0 +1,14 @@
+### The reasons a change to people can be refused.
+enum: PeopleRefusal
+serialized: byName
+values:
+  ### The caller is not a current admin.
+  - notAdmin
+  ### The text is not a single email address.
+  - invalidEmail
+  ### The address already belongs to an active person.
+  - alreadyInvited
+  ### No active person has the address.
+  - notFound
+  ### The change would leave no active admin.
+  - lastAdmin

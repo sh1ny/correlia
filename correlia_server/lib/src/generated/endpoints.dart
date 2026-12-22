@@ -15,6 +15,10 @@ import 'package:correlia_server/src/generated/queue/queue_failure_filter.dart'
 import 'package:correlia_server/src/generated/queue/queue_failure_kind.dart'
     as _ielmb4fd;
 import 'package:serverpod/serverpod.dart' as _is;
+import 'package:serverpod_auth_core_server/serverpod_auth_core_server.dart'
+    as _iacs;
+import 'package:serverpod_auth_idp_server/serverpod_auth_idp_server.dart'
+    as _iais;
 import '../endpoints/alert_console_endpoint.dart' as _izj6k6t1;
 import '../endpoints/dead_letter_endpoint.dart' as _icxsitlu;
 import '../endpoints/icinga2_stream_endpoint.dart' as _i11286m8;
@@ -798,5 +802,9 @@ class Endpoints extends _is.EndpointDispatch {
         ),
       },
     );
+    modules['serverpod_auth_idp'] = _iais.Endpoints()
+      ..initializeEndpoints(server);
+    modules['serverpod_auth_core'] = _iacs.Endpoints()
+      ..initializeEndpoints(server);
   }
 }

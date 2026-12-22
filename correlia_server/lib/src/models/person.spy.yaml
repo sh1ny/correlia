@@ -1,0 +1,13 @@
+### Someone an admin invited, and the only owner of their role.
+class: PersonRow
+table: person
+serverOnly: true
+fields:
+  id: UuidValue?, defaultPersist=random_v7
+  ### The sign-in module's user. Every sign-in method of this person links to it.
+  authUserId: UuidValue, unique
+  ### Trimmed and lowercased.
+  email: String, unique
+  role: PersonRole
+  ### False once removed. The row stays so past records keep pointing at it.
+  active: bool

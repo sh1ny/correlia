@@ -19,6 +19,8 @@ Open `http://127.0.0.1:18082/incidents`. If the first Windows request fails, che
 
 Use the bundle's `correlia-eval` project. Leave `COMPOSE_PROJECT_NAME` unset and do not pass `-p` to Compose. Run setup as the install folder's owner with access to Docker. Do not run `sudo ./setup` in a folder owned by your normal account. Keep `.private/` and `ingest.yaml` in that folder. Setup will not rotate credentials or replace missing credentials for an existing data volume. Restore the matching files from backup if they are missing.
 
+`.private/passwords.yaml` holds two values for sign-in, `emailSecretHashPepper` and `serverSideSessionKeyHashPepper`. Setup makes both once and never changes them. If only one is there, or one is damaged, setup and startup both stop and name it. Put the original file back. Without the original session value, everyone has to sign in again. Without the original email value, only codes that are still waiting stop working.
+
 If a first setup was interrupted and setup reports `ingest.yaml` without `.private/` or any data volumes, move `ingest.yaml` aside and remove any `.setup-*` scratch directories from this install folder. They may contain unused credentials. Then rerun `./setup`.
 
 Stop the stack and inspect its exit status:
@@ -62,7 +64,7 @@ To replay a recorded day, keep the original and replay a private copy through th
 
 ## Upgrade without losing data
 
-Use the existing installation folder and the fixed `correlia-eval` project. Stage the new bundle in a different folder and load its image there. Do not run setup or start the staged stack. Keep the old image, public bundle files, `ingest.yaml` and `.private/` together as a private backup.
+Use the existing installation folder and the fixed `correlia-eval` project. Stage the new bundle in a different folder and load its image there. Do not run setup or start the staged stack. Copy the old image, public bundle files, `ingest.yaml` and `.private/` together to a private backup before you change anything. You need the old `.private/` if you have to go back, because the previous release rejects a `passwords.yaml` that has the sign-in values.
 
 1. Pause senders and other incident writers. Keep the old stack running while it finishes queued work. In the existing install folder, set `staged` to the absolute path of the new bundle and read its plugin checksum:
    ```sh
@@ -92,7 +94,7 @@ Use the existing installation folder and the fixed `correlia-eval` project. Stag
 
    If queue setup was interrupted and reports an incomplete pair, stop Correlia. Remove only `.private/queue-auth.json` and `.private/queue-authorization.header`, then rerun `./setup queue-ops`. This replaces the maintenance token, not the database password, webhook bearer or storage key.
 3. Stop and verify the exit of **every** old Correlia process sharing this database. For this stack, run `docker compose stop host-relay inside-relay correlia` and inspect `docker compose ps -a`. Rerun the same drain check while PostgreSQL is still running. Record the current revision and snapshot ID. Keep old writers stopped. The new image checks again before migration, but it does not support a mixed-version upgrade.
-4. Save the two stopped data volumes as described below. Then run `docker compose down` without `-v`. Replace only shipped bundle files in the original installation. If the plugin checksum changed, set the output definition's `sha256` in the retained `ingest.yaml` to `digest`, set the next revision, and use the recorded snapshot ID as its guard. Run `docker compose up --wait` without the queue-tools override. The new image applies migrations before opening the two local ports. Step 0026 rejects the old writer markers. It does not prevent an old process from starting, so never start an old binary against migrated volumes.
+4. Save the two stopped data volumes as described below. Then run `docker compose down` without `-v`. Replace only shipped bundle files in the original installation. If the plugin checksum changed, set the output definition's `sha256` in the retained `ingest.yaml` to `digest`, set the next revision, and use the recorded snapshot ID as its guard. Run `./setup`. On the first upgrade to a release with sign-in it adds the two sign-in values and leaves every other value alone. Startup never adds them. Then run `docker compose up --wait` without the queue-tools override. The new image applies migrations before opening the two local ports. Step 0026 rejects the old writer markers. It does not prevent an old process from starting, so never start an old binary against migrated volumes.
 
 ### Back up the stopped volumes
 

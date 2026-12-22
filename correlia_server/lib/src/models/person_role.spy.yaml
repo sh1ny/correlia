@@ -1,0 +1,10 @@
+### What a person may do.
+enum: PersonRole
+serialized: byName
+values:
+  ### Reads.
+  - viewer
+  ### The operator role: reads and works on incidents. Dart reserves `operator`.
+  - incidentOperator
+  ### Does everything, including managing people.
+  - admin

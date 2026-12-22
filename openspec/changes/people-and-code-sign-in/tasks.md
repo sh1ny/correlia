@@ -26,7 +26,7 @@
 | code-sign-in → Staged access | E11 Existing restrictions | correlia_server/test/e2e/people_rpc_test.dart | worker startup and machine restrictions hold | red |
 | evaluation-packaging → Prepare sign-in without opening the installation | B1 Fresh setup | tool/evaluation/test/credentials_test.dart | fresh private keys support real email sign-in | red |
 | evaluation-packaging → Prepare sign-in without opening the installation | B2 Existing installation | tool/evaluation/test/upgrade_test.dart | populated upgrade adds auth once | red |
-| evaluation-packaging → Prepare sign-in without opening the installation | B3 Incomplete inputs | tool/evaluation/test/credentials_test.dart | partial keys never trigger replacement | red |
+| evaluation-packaging → Prepare sign-in without opening the installation | B3 Incomplete inputs | tool/evaluation/test/credentials_test.dart | partial keys never trigger replacement | green |
 
 **Build gate.** The owner approved the design on 2026-12-22, including the module's request behavior and the last-admin rule. No alternative limiter or expanded scope is authorized. Mark each row green only after its named test passes. Stop on a disproved assumption or growth beyond the agreed limits.
 
@@ -38,9 +38,9 @@ Use fixtures in the test tree or shipped executables, templates, schemas and set
 
 ## 2. Schema and private inputs
 
-- [ ] 2.1 Pin the server and client auth packages at 4.1.0. Generate the models, client, test bindings and managed migration for auth, people and setup. Inspect dependency changes and migration SQL for unintended drops, especially SQL-owned data. Verify generation and fresh embedded PostgreSQL startup before relying on the schema.
-- [ ] 2.2 Verify A3's installer assumptions with failing B1 input and B3 cases. Cover missing, partial and malformed values, interrupted setup, private staging and an existing local file. Add fresh development, test and private demo peppers without overwriting local files. Document manual addition for existing local sections. Run setup and demo startup tests.
-- [ ] 2.3 Extend evaluation setup, validation and staging under the current lock. Generate both keys privately and add them together only on explicit setup of a complete legacy set. Run B3 and the input checks of B1, including image and log leakage checks. Keep B1 red until real delivery. Document setup and the private copy needed before upgrade.
+- [x] 2.1 Pin the server and client auth packages at 4.1.0. Generate the models, client, test bindings and managed migration for auth, people and setup. Inspect dependency changes and migration SQL for unintended drops, especially SQL-owned data. Verify generation and fresh embedded PostgreSQL startup before relying on the schema.
+- [x] 2.2 Verify A3's installer assumptions with failing B1 input and B3 cases. Cover missing, partial and malformed values, interrupted setup, private staging and an existing local file. Add fresh development, test and private demo peppers without overwriting local files. Document manual addition for existing local sections. Run setup and demo startup tests.
+- [x] 2.3 Extend evaluation setup, validation and staging under the current lock. Generate both keys privately and add them together only on explicit setup of a complete legacy set. Run B3 and the input checks of B1, including image and log leakage checks. Keep B1 red until real delivery. Document setup and the private copy needed before upgrade.
 
 ## 3. Prove the module and send mail
 

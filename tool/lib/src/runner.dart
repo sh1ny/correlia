@@ -31,6 +31,7 @@ CommandRunner<int> buildRunner({
           '${repoRoot.path}/correlia_server/config/passwords.yaml',
         ),
         generatePassword: generateSecurePassword,
+        environment: Platform.environment,
         out: out,
         err: err,
       ),

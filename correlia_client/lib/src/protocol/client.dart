@@ -43,6 +43,10 @@ import 'package:correlia_client/src/protocol/queue/queue_status.dart'
 import 'package:correlia_client/src/protocol/rule_simulation_result.dart'
     as _icgerf50;
 import 'package:http/http.dart' as _i85jenna;
+import 'package:serverpod_auth_core_client/serverpod_auth_core_client.dart'
+    as _iacc;
+import 'package:serverpod_auth_idp_client/serverpod_auth_idp_client.dart'
+    as _iaic;
 import 'package:serverpod_client/serverpod_client.dart' as _isc;
 import 'protocol.dart' as _il2as5qe;
 
@@ -440,6 +444,17 @@ class EndpointRuleSimulator extends _isc.EndpointRef {
   );
 }
 
+class Modules {
+  Modules(Client client) {
+    serverpod_auth_idp = _iaic.Caller(client);
+    serverpod_auth_core = _iacc.Caller(client);
+  }
+
+  late final _iaic.Caller serverpod_auth_idp;
+
+  late final _iacc.Caller serverpod_auth_core;
+}
+
 class Client extends _isc.ServerpodClientShared {
   Client(
     String host, {
@@ -474,6 +489,7 @@ class Client extends _isc.ServerpodClientShared {
     incidentOperator = EndpointIncidentOperator(this);
     mappingPreview = EndpointMappingPreview(this);
     ruleSimulator = EndpointRuleSimulator(this);
+    modules = Modules(this);
   }
 
   late final EndpointAlertConsole alertConsole;
@@ -490,6 +506,8 @@ class Client extends _isc.ServerpodClientShared {
 
   late final EndpointRuleSimulator ruleSimulator;
 
+  late final Modules modules;
+
   @override
   Map<String, _isc.EndpointRef> get endpointRefLookup => {
     'alertConsole': alertConsole,
@@ -502,5 +520,8 @@ class Client extends _isc.ServerpodClientShared {
   };
 
   @override
-  Map<String, _isc.ModuleEndpointCaller> get moduleLookup => {};
+  Map<String, _isc.ModuleEndpointCaller> get moduleLookup => {
+    'serverpod_auth_idp': modules.serverpod_auth_idp,
+    'serverpod_auth_core': modules.serverpod_auth_core,
+  };
 }

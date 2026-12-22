@@ -13,6 +13,10 @@
 // ignore_for_file: no_leading_underscores_for_library_prefixes
 import 'package:serverpod/protocol.dart' as _isp;
 import 'package:serverpod/serverpod.dart' as _is;
+import 'package:serverpod_auth_core_server/serverpod_auth_core_server.dart'
+    as _iacs;
+import 'package:serverpod_auth_idp_server/serverpod_auth_idp_server.dart'
+    as _iais;
 import 'action_trace.dart' as _ikn0wxo5;
 import 'alert.dart' as _iqmz6gj4;
 import 'alert_snapshot.dart' as _iz3t21fy;
@@ -31,10 +35,12 @@ import 'console_incident_view.dart' as _iot3u54s;
 import 'correlation_group_part_preview.dart' as _i56gwpgu;
 import 'correlation_preview.dart' as _i0wpsa5t;
 import 'correlation_rule_preview.dart' as _iexlqsx2;
+import 'current_person.dart' as _ib8iugrm;
 import 'delivery_attempt.dart' as _ihd6gt0n;
 import 'feed_entry.dart' as _iywqxrq6;
 import 'feed_page.dart' as _ijrqdfur;
 import 'feed_wake_up.dart' as _ivrec9rl;
+import 'first_admin_setup.dart' as _ixit27cl;
 import 'icinga2_admitted_batch.dart' as _iyvfq7h8;
 import 'icinga2_consumer_status.dart' as _i0zg1hdn;
 import 'icinga2_consumer_sync.dart' as _id40rhfu;
@@ -58,6 +64,10 @@ import 'mapping_preview_result.dart' as _ines6tzx;
 import 'mapping_preview_validation_error.dart' as _i2ozkwub;
 import 'matcher_failure_view.dart' as _ik186lp1;
 import 'observation_key.dart' as _ii70ink4;
+import 'people_exception.dart' as _ipalvhio;
+import 'people_refusal.dart' as _igveub16;
+import 'person.dart' as _iensfz4m;
+import 'person_role.dart' as _isjavg78;
 import 'pipeline_failure.dart' as _ir1rifdz;
 import 'plugin_definition_health.dart' as _iqfe2rop;
 import 'plugin_instance_status.dart' as _i5barlkw;
@@ -74,6 +84,7 @@ import 'queue/queue_status.dart' as _iylzdl71;
 import 'rule_simulation_result.dart' as _i2oitrdy;
 import 'rule_trace.dart' as _ingcfw9t;
 import 'secret_record.dart' as _ibz1p89x;
+import 'sign_in_refused_exception.dart' as _ie4n1hba;
 import 'simulated_label.dart' as _i3ntsck3;
 import 'simulated_link.dart' as _ieclo1rh;
 import 'simulation_error.dart' as _izi5l5xj;
@@ -97,10 +108,12 @@ export 'console_incident_view.dart';
 export 'correlation_group_part_preview.dart';
 export 'correlation_preview.dart';
 export 'correlation_rule_preview.dart';
+export 'current_person.dart';
 export 'delivery_attempt.dart';
 export 'feed_entry.dart';
 export 'feed_page.dart';
 export 'feed_wake_up.dart';
+export 'first_admin_setup.dart';
 export 'icinga2_admitted_batch.dart';
 export 'icinga2_consumer_status.dart';
 export 'icinga2_consumer_sync.dart';
@@ -124,6 +137,10 @@ export 'mapping_preview_result.dart';
 export 'mapping_preview_validation_error.dart';
 export 'matcher_failure_view.dart';
 export 'observation_key.dart';
+export 'people_exception.dart';
+export 'people_refusal.dart';
+export 'person.dart';
+export 'person_role.dart';
 export 'pipeline_failure.dart';
 export 'plugin_definition_health.dart';
 export 'plugin_instance_status.dart';
@@ -140,6 +157,7 @@ export 'queue/queue_status.dart';
 export 'rule_simulation_result.dart';
 export 'rule_trace.dart';
 export 'secret_record.dart';
+export 'sign_in_refused_exception.dart';
 export 'simulated_label.dart';
 export 'simulated_link.dart';
 export 'simulation_error.dart';
@@ -152,7 +170,7 @@ class Protocol extends _is.DatabaseSerializationManager
 
   factory Protocol() => _instance;
 
-  static final Protocol _instance = Protocol._();
+  static final Protocol _instance = Protocol._().._registerHostProtocols();
 
   @override
   _is.ProtocolDeserialization get deserializationMetadata =>
@@ -177,10 +195,12 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_i56gwpgu.CorrelationGroupPartPreview>,
           _is.getType<_i0wpsa5t.CorrelationPreview>,
           _is.getType<_iexlqsx2.CorrelationRulePreview>,
+          _is.getType<_ib8iugrm.CurrentPerson>,
           _is.getType<_ihd6gt0n.DeliveryAttempt>,
           _is.getType<_iywqxrq6.FeedEntry>,
           _is.getType<_ijrqdfur.FeedPage>,
           _is.getType<_ivrec9rl.FeedWakeUp>,
+          _is.getType<_ixit27cl.FirstAdminSetupRow>,
           _is.getType<_iyvfq7h8.Icinga2AdmittedBatch>,
           _is.getType<_i0zg1hdn.Icinga2ConsumerStatus>,
           _is.getType<_id40rhfu.Icinga2ConsumerSync>,
@@ -204,6 +224,10 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_i2ozkwub.MappingPreviewValidationError>,
           _is.getType<_ik186lp1.MatcherFailureView>,
           _is.getType<_ii70ink4.ObservationKeyRow>,
+          _is.getType<_ipalvhio.PeopleException>,
+          _is.getType<_igveub16.PeopleRefusal>,
+          _is.getType<_iensfz4m.PersonRow>,
+          _is.getType<_isjavg78.PersonRole>,
           _is.getType<_ir1rifdz.PipelineFailure>,
           _is.getType<_iqfe2rop.PluginDefinitionHealth>,
           _is.getType<_i5barlkw.PluginInstanceStatus>,
@@ -220,6 +244,7 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_i2oitrdy.RuleSimulationResult>,
           _is.getType<_ingcfw9t.RuleTrace>,
           _is.getType<_ibz1p89x.SecretRecord>,
+          _is.getType<_ie4n1hba.SignInRefusedException>,
           _is.getType<_i3ntsck3.SimulatedLabel>,
           _is.getType<_ieclo1rh.SimulatedLink>,
           _is.getType<_izi5l5xj.SimulationError>,
@@ -243,10 +268,12 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_i56gwpgu.CorrelationGroupPartPreview?>,
           _is.getType<_i0wpsa5t.CorrelationPreview?>,
           _is.getType<_iexlqsx2.CorrelationRulePreview?>,
+          _is.getType<_ib8iugrm.CurrentPerson?>,
           _is.getType<_ihd6gt0n.DeliveryAttempt?>,
           _is.getType<_iywqxrq6.FeedEntry?>,
           _is.getType<_ijrqdfur.FeedPage?>,
           _is.getType<_ivrec9rl.FeedWakeUp?>,
+          _is.getType<_ixit27cl.FirstAdminSetupRow?>,
           _is.getType<_iyvfq7h8.Icinga2AdmittedBatch?>,
           _is.getType<_i0zg1hdn.Icinga2ConsumerStatus?>,
           _is.getType<_id40rhfu.Icinga2ConsumerSync?>,
@@ -270,6 +297,10 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_i2ozkwub.MappingPreviewValidationError?>,
           _is.getType<_ik186lp1.MatcherFailureView?>,
           _is.getType<_ii70ink4.ObservationKeyRow?>,
+          _is.getType<_ipalvhio.PeopleException?>,
+          _is.getType<_igveub16.PeopleRefusal?>,
+          _is.getType<_iensfz4m.PersonRow?>,
+          _is.getType<_isjavg78.PersonRole?>,
           _is.getType<_ir1rifdz.PipelineFailure?>,
           _is.getType<_iqfe2rop.PluginDefinitionHealth?>,
           _is.getType<_i5barlkw.PluginInstanceStatus?>,
@@ -286,6 +317,7 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_i2oitrdy.RuleSimulationResult?>,
           _is.getType<_ingcfw9t.RuleTrace?>,
           _is.getType<_ibz1p89x.SecretRecord?>,
+          _is.getType<_ie4n1hba.SignInRefusedException?>,
           _is.getType<_i3ntsck3.SimulatedLabel?>,
           _is.getType<_ieclo1rh.SimulatedLink?>,
           _is.getType<_izi5l5xj.SimulationError?>,
@@ -321,7 +353,11 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<List<String>>,
           _is.getType<List<String>?>,
         ],
-        modules: const [_isp.Protocol.new],
+        modules: const [
+          _iais.Protocol.new,
+          _iacs.Protocol.new,
+          _isp.Protocol.new,
+        ],
         classNames: const [
           'ActionTrace',
           'AlertRow',
@@ -341,10 +377,12 @@ class Protocol extends _is.DatabaseSerializationManager
           'CorrelationGroupPartPreview',
           'CorrelationPreview',
           'CorrelationRulePreview',
+          'CurrentPerson',
           'DeliveryAttempt',
           'FeedEntry',
           'FeedPage',
           'FeedWakeUp',
+          'FirstAdminSetupRow',
           'Icinga2AdmittedBatch',
           'Icinga2ConsumerStatus',
           'Icinga2ConsumerSync',
@@ -368,6 +406,10 @@ class Protocol extends _is.DatabaseSerializationManager
           'MappingPreviewValidationError',
           'MatcherFailureView',
           'ObservationKeyRow',
+          'PeopleException',
+          'PeopleRefusal',
+          'PersonRow',
+          'PersonRole',
           'PipelineFailure',
           'PluginDefinitionHealth',
           'PluginInstanceStatus',
@@ -384,6 +426,7 @@ class Protocol extends _is.DatabaseSerializationManager
           'RuleSimulationResult',
           'RuleTrace',
           'SecretRecord',
+          'SignInRefusedException',
           'SimulatedLabel',
           'SimulatedLink',
           'SimulationError',
@@ -610,6 +653,68 @@ class Protocol extends _is.DatabaseSerializationManager
             _isp.IndexElementDefinition(
               type: _isp.IndexElementDefinitionType.column,
               definition: 'attemptNumber',
+            ),
+          ],
+          type: 'btree',
+          isUnique: true,
+          isPrimary: false,
+        ),
+      ],
+      managed: true,
+    ),
+    _isp.TableDefinition(
+      name: 'first_admin_setup',
+      dartName: 'FirstAdminSetupRow',
+      schema: 'public',
+      module: 'correlia',
+      columns: [
+        _isp.ColumnDefinition(
+          name: 'id',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int?',
+          columnDefault: 'serial',
+        ),
+        _isp.ColumnDefinition(
+          name: 'slot',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+        ),
+        _isp.ColumnDefinition(
+          name: 'tokenDigest',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'pendingEmail',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'pendingRequestId',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: true,
+          dartType: 'UuidValue?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'claimed',
+          columnType: _isp.ColumnType.boolean,
+          isNullable: false,
+          dartType: 'bool',
+        ),
+      ],
+      foreignKeys: [],
+      indexes: [
+        _isp.IndexDefinition(
+          indexName: 'first_admin_setup__slot__unique_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'slot',
             ),
           ],
           type: 'btree',
@@ -1271,6 +1376,75 @@ class Protocol extends _is.DatabaseSerializationManager
       managed: true,
     ),
     _isp.TableDefinition(
+      name: 'person',
+      dartName: 'PersonRow',
+      schema: 'public',
+      module: 'correlia',
+      columns: [
+        _isp.ColumnDefinition(
+          name: 'id',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue?',
+          columnDefault: 'random_v7',
+        ),
+        _isp.ColumnDefinition(
+          name: 'authUserId',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue',
+        ),
+        _isp.ColumnDefinition(
+          name: 'email',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'role',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'protocol:PersonRole',
+        ),
+        _isp.ColumnDefinition(
+          name: 'active',
+          columnType: _isp.ColumnType.boolean,
+          isNullable: false,
+          dartType: 'bool',
+        ),
+      ],
+      foreignKeys: [],
+      indexes: [
+        _isp.IndexDefinition(
+          indexName: 'person__authUserId__unique_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'authUserId',
+            ),
+          ],
+          type: 'btree',
+          isUnique: true,
+          isPrimary: false,
+        ),
+        _isp.IndexDefinition(
+          indexName: 'person__email__unique_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'email',
+            ),
+          ],
+          type: 'btree',
+          isUnique: true,
+          isPrimary: false,
+        ),
+      ],
+      managed: true,
+    ),
+    _isp.TableDefinition(
       name: 'pipeline_failures',
       dartName: 'PipelineFailure',
       schema: 'public',
@@ -1688,6 +1862,8 @@ class Protocol extends _is.DatabaseSerializationManager
       ],
       managed: true,
     ),
+    ..._iais.Protocol.targetTableDefinitions,
+    ..._iacs.Protocol.targetTableDefinitions,
     ..._isp.Protocol.targetTableDefinitions,
   ];
 
@@ -1769,6 +1945,9 @@ class Protocol extends _is.DatabaseSerializationManager
     if (t == _iexlqsx2.CorrelationRulePreview) {
       return _iexlqsx2.CorrelationRulePreview.fromJson(data) as T;
     }
+    if (t == _ib8iugrm.CurrentPerson) {
+      return _ib8iugrm.CurrentPerson.fromJson(data) as T;
+    }
     if (t == _ihd6gt0n.DeliveryAttempt) {
       return _ihd6gt0n.DeliveryAttempt.fromJson(data) as T;
     }
@@ -1780,6 +1959,9 @@ class Protocol extends _is.DatabaseSerializationManager
     }
     if (t == _ivrec9rl.FeedWakeUp) {
       return _ivrec9rl.FeedWakeUp.fromJson(data) as T;
+    }
+    if (t == _ixit27cl.FirstAdminSetupRow) {
+      return _ixit27cl.FirstAdminSetupRow.fromJson(data) as T;
     }
     if (t == _iyvfq7h8.Icinga2AdmittedBatch) {
       return _iyvfq7h8.Icinga2AdmittedBatch.fromJson(data) as T;
@@ -1850,6 +2032,18 @@ class Protocol extends _is.DatabaseSerializationManager
     if (t == _ii70ink4.ObservationKeyRow) {
       return _ii70ink4.ObservationKeyRow.fromJson(data) as T;
     }
+    if (t == _ipalvhio.PeopleException) {
+      return _ipalvhio.PeopleException.fromJson(data) as T;
+    }
+    if (t == _igveub16.PeopleRefusal) {
+      return _igveub16.PeopleRefusal.fromJson(data) as T;
+    }
+    if (t == _iensfz4m.PersonRow) {
+      return _iensfz4m.PersonRow.fromJson(data) as T;
+    }
+    if (t == _isjavg78.PersonRole) {
+      return _isjavg78.PersonRole.fromJson(data) as T;
+    }
     if (t == _ir1rifdz.PipelineFailure) {
       return _ir1rifdz.PipelineFailure.fromJson(data) as T;
     }
@@ -1897,6 +2091,9 @@ class Protocol extends _is.DatabaseSerializationManager
     }
     if (t == _ibz1p89x.SecretRecord) {
       return _ibz1p89x.SecretRecord.fromJson(data) as T;
+    }
+    if (t == _ie4n1hba.SignInRefusedException) {
+      return _ie4n1hba.SignInRefusedException.fromJson(data) as T;
     }
     if (t == _i3ntsck3.SimulatedLabel) {
       return _i3ntsck3.SimulatedLabel.fromJson(data) as T;
@@ -2006,6 +2203,10 @@ class Protocol extends _is.DatabaseSerializationManager
               : null)
           as T;
     }
+    if (t == _is.getType<_ib8iugrm.CurrentPerson?>()) {
+      return (data != null ? _ib8iugrm.CurrentPerson.fromJson(data) : null)
+          as T;
+    }
     if (t == _is.getType<_ihd6gt0n.DeliveryAttempt?>()) {
       return (data != null ? _ihd6gt0n.DeliveryAttempt.fromJson(data) : null)
           as T;
@@ -2018,6 +2219,10 @@ class Protocol extends _is.DatabaseSerializationManager
     }
     if (t == _is.getType<_ivrec9rl.FeedWakeUp?>()) {
       return (data != null ? _ivrec9rl.FeedWakeUp.fromJson(data) : null) as T;
+    }
+    if (t == _is.getType<_ixit27cl.FirstAdminSetupRow?>()) {
+      return (data != null ? _ixit27cl.FirstAdminSetupRow.fromJson(data) : null)
+          as T;
     }
     if (t == _is.getType<_iyvfq7h8.Icinga2AdmittedBatch?>()) {
       return (data != null
@@ -2149,6 +2354,20 @@ class Protocol extends _is.DatabaseSerializationManager
       return (data != null ? _ii70ink4.ObservationKeyRow.fromJson(data) : null)
           as T;
     }
+    if (t == _is.getType<_ipalvhio.PeopleException?>()) {
+      return (data != null ? _ipalvhio.PeopleException.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_igveub16.PeopleRefusal?>()) {
+      return (data != null ? _igveub16.PeopleRefusal.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_iensfz4m.PersonRow?>()) {
+      return (data != null ? _iensfz4m.PersonRow.fromJson(data) : null) as T;
+    }
+    if (t == _is.getType<_isjavg78.PersonRole?>()) {
+      return (data != null ? _isjavg78.PersonRole.fromJson(data) : null) as T;
+    }
     if (t == _is.getType<_ir1rifdz.PipelineFailure?>()) {
       return (data != null ? _ir1rifdz.PipelineFailure.fromJson(data) : null)
           as T;
@@ -2218,6 +2437,12 @@ class Protocol extends _is.DatabaseSerializationManager
     }
     if (t == _is.getType<_ibz1p89x.SecretRecord?>()) {
       return (data != null ? _ibz1p89x.SecretRecord.fromJson(data) : null) as T;
+    }
+    if (t == _is.getType<_ie4n1hba.SignInRefusedException?>()) {
+      return (data != null
+              ? _ie4n1hba.SignInRefusedException.fromJson(data)
+              : null)
+          as T;
     }
     if (t == _is.getType<_i3ntsck3.SimulatedLabel?>()) {
       return (data != null ? _i3ntsck3.SimulatedLabel.fromJson(data) : null)
@@ -2449,10 +2674,12 @@ class Protocol extends _is.DatabaseSerializationManager
       _i56gwpgu.CorrelationGroupPartPreview => 'CorrelationGroupPartPreview',
       _i0wpsa5t.CorrelationPreview => 'CorrelationPreview',
       _iexlqsx2.CorrelationRulePreview => 'CorrelationRulePreview',
+      _ib8iugrm.CurrentPerson => 'CurrentPerson',
       _ihd6gt0n.DeliveryAttempt => 'DeliveryAttempt',
       _iywqxrq6.FeedEntry => 'FeedEntry',
       _ijrqdfur.FeedPage => 'FeedPage',
       _ivrec9rl.FeedWakeUp => 'FeedWakeUp',
+      _ixit27cl.FirstAdminSetupRow => 'FirstAdminSetupRow',
       _iyvfq7h8.Icinga2AdmittedBatch => 'Icinga2AdmittedBatch',
       _i0zg1hdn.Icinga2ConsumerStatus => 'Icinga2ConsumerStatus',
       _id40rhfu.Icinga2ConsumerSync => 'Icinga2ConsumerSync',
@@ -2477,6 +2704,10 @@ class Protocol extends _is.DatabaseSerializationManager
         'MappingPreviewValidationError',
       _ik186lp1.MatcherFailureView => 'MatcherFailureView',
       _ii70ink4.ObservationKeyRow => 'ObservationKeyRow',
+      _ipalvhio.PeopleException => 'PeopleException',
+      _igveub16.PeopleRefusal => 'PeopleRefusal',
+      _iensfz4m.PersonRow => 'PersonRow',
+      _isjavg78.PersonRole => 'PersonRole',
       _ir1rifdz.PipelineFailure => 'PipelineFailure',
       _iqfe2rop.PluginDefinitionHealth => 'PluginDefinitionHealth',
       _i5barlkw.PluginInstanceStatus => 'PluginInstanceStatus',
@@ -2493,6 +2724,7 @@ class Protocol extends _is.DatabaseSerializationManager
       _i2oitrdy.RuleSimulationResult => 'RuleSimulationResult',
       _ingcfw9t.RuleTrace => 'RuleTrace',
       _ibz1p89x.SecretRecord => 'SecretRecord',
+      _ie4n1hba.SignInRefusedException => 'SignInRefusedException',
       _i3ntsck3.SimulatedLabel => 'SimulatedLabel',
       _ieclo1rh.SimulatedLink => 'SimulatedLink',
       _izi5l5xj.SimulationError => 'SimulationError',
@@ -2548,6 +2780,8 @@ class Protocol extends _is.DatabaseSerializationManager
         return 'CorrelationPreview';
       case _iexlqsx2.CorrelationRulePreview():
         return 'CorrelationRulePreview';
+      case _ib8iugrm.CurrentPerson():
+        return 'CurrentPerson';
       case _ihd6gt0n.DeliveryAttempt():
         return 'DeliveryAttempt';
       case _iywqxrq6.FeedEntry():
@@ -2556,6 +2790,8 @@ class Protocol extends _is.DatabaseSerializationManager
         return 'FeedPage';
       case _ivrec9rl.FeedWakeUp():
         return 'FeedWakeUp';
+      case _ixit27cl.FirstAdminSetupRow():
+        return 'FirstAdminSetupRow';
       case _iyvfq7h8.Icinga2AdmittedBatch():
         return 'Icinga2AdmittedBatch';
       case _i0zg1hdn.Icinga2ConsumerStatus():
@@ -2602,6 +2838,14 @@ class Protocol extends _is.DatabaseSerializationManager
         return 'MatcherFailureView';
       case _ii70ink4.ObservationKeyRow():
         return 'ObservationKeyRow';
+      case _ipalvhio.PeopleException():
+        return 'PeopleException';
+      case _igveub16.PeopleRefusal():
+        return 'PeopleRefusal';
+      case _iensfz4m.PersonRow():
+        return 'PersonRow';
+      case _isjavg78.PersonRole():
+        return 'PersonRole';
       case _ir1rifdz.PipelineFailure():
         return 'PipelineFailure';
       case _iqfe2rop.PluginDefinitionHealth():
@@ -2634,6 +2878,8 @@ class Protocol extends _is.DatabaseSerializationManager
         return 'RuleTrace';
       case _ibz1p89x.SecretRecord():
         return 'SecretRecord';
+      case _ie4n1hba.SignInRefusedException():
+        return 'SignInRefusedException';
       case _i3ntsck3.SimulatedLabel():
         return 'SimulatedLabel';
       case _ieclo1rh.SimulatedLink():
@@ -2644,6 +2890,18 @@ class Protocol extends _is.DatabaseSerializationManager
         return 'StoredEnrichmentError';
       case _ix76ovok.TransportKey():
         return 'TransportKey';
+    }
+    className = _iais.Protocol().getClassNameForObject(data);
+    if (className != null) {
+      return className.contains('.')
+          ? className
+          : 'serverpod_auth_idp.$className';
+    }
+    className = _iacs.Protocol().getClassNameForObject(data);
+    if (className != null) {
+      return className.contains('.')
+          ? className
+          : 'serverpod_auth_core.$className';
     }
     className = _isp.Protocol().getClassNameForObject(data);
     if (className != null) {
@@ -2712,6 +2970,9 @@ class Protocol extends _is.DatabaseSerializationManager
     if (dataClassName == 'CorrelationRulePreview') {
       return deserialize<_iexlqsx2.CorrelationRulePreview>(data['data']);
     }
+    if (dataClassName == 'CurrentPerson') {
+      return deserialize<_ib8iugrm.CurrentPerson>(data['data']);
+    }
     if (dataClassName == 'DeliveryAttempt') {
       return deserialize<_ihd6gt0n.DeliveryAttempt>(data['data']);
     }
@@ -2723,6 +2984,9 @@ class Protocol extends _is.DatabaseSerializationManager
     }
     if (dataClassName == 'FeedWakeUp') {
       return deserialize<_ivrec9rl.FeedWakeUp>(data['data']);
+    }
+    if (dataClassName == 'FirstAdminSetupRow') {
+      return deserialize<_ixit27cl.FirstAdminSetupRow>(data['data']);
     }
     if (dataClassName == 'Icinga2AdmittedBatch') {
       return deserialize<_iyvfq7h8.Icinga2AdmittedBatch>(data['data']);
@@ -2793,6 +3057,18 @@ class Protocol extends _is.DatabaseSerializationManager
     if (dataClassName == 'ObservationKeyRow') {
       return deserialize<_ii70ink4.ObservationKeyRow>(data['data']);
     }
+    if (dataClassName == 'PeopleException') {
+      return deserialize<_ipalvhio.PeopleException>(data['data']);
+    }
+    if (dataClassName == 'PeopleRefusal') {
+      return deserialize<_igveub16.PeopleRefusal>(data['data']);
+    }
+    if (dataClassName == 'PersonRow') {
+      return deserialize<_iensfz4m.PersonRow>(data['data']);
+    }
+    if (dataClassName == 'PersonRole') {
+      return deserialize<_isjavg78.PersonRole>(data['data']);
+    }
     if (dataClassName == 'PipelineFailure') {
       return deserialize<_ir1rifdz.PipelineFailure>(data['data']);
     }
@@ -2841,6 +3117,9 @@ class Protocol extends _is.DatabaseSerializationManager
     if (dataClassName == 'SecretRecord') {
       return deserialize<_ibz1p89x.SecretRecord>(data['data']);
     }
+    if (dataClassName == 'SignInRefusedException') {
+      return deserialize<_ie4n1hba.SignInRefusedException>(data['data']);
+    }
     if (dataClassName == 'SimulatedLabel') {
       return deserialize<_i3ntsck3.SimulatedLabel>(data['data']);
     }
@@ -2856,6 +3135,18 @@ class Protocol extends _is.DatabaseSerializationManager
     if (dataClassName == 'TransportKey') {
       return deserialize<_ix76ovok.TransportKey>(data['data']);
     }
+    if (dataClassName.startsWith('serverpod_auth_idp.')) {
+      return _iais.Protocol().deserializeByClassName({
+        ...data,
+        'className': dataClassName.substring(19),
+      });
+    }
+    if (dataClassName.startsWith('serverpod_auth_core.')) {
+      return _iacs.Protocol().deserializeByClassName({
+        ...data,
+        'className': dataClassName.substring(20),
+      });
+    }
     if (dataClassName.startsWith('serverpod.')) {
       return _isp.Protocol().deserializeByClassName({
         ...data,
@@ -2865,8 +3156,25 @@ class Protocol extends _is.DatabaseSerializationManager
     return super.deserializeByClassName(data);
   }
 
+  void _registerHostProtocols() {
+    _iais.Protocol().registerHostProtocol('correlia', this);
+    _iacs.Protocol().registerHostProtocol('correlia', this);
+  }
+
   @override
   _is.Table? getTableForType(Type t) {
+    {
+      var table = _iais.Protocol().getTableForType(t);
+      if (table != null) {
+        return table;
+      }
+    }
+    {
+      var table = _iacs.Protocol().getTableForType(t);
+      if (table != null) {
+        return table;
+      }
+    }
     {
       var table = _isp.Protocol().getTableForType(t);
       if (table != null) {
@@ -2878,6 +3186,8 @@ class Protocol extends _is.DatabaseSerializationManager
         return _iqmz6gj4.AlertRow.t;
       case _ihd6gt0n.DeliveryAttempt:
         return _ihd6gt0n.DeliveryAttempt.t;
+      case _ixit27cl.FirstAdminSetupRow:
+        return _ixit27cl.FirstAdminSetupRow.t;
       case _iyvfq7h8.Icinga2AdmittedBatch:
         return _iyvfq7h8.Icinga2AdmittedBatch.t;
       case _iwydjvnk.Icinga2StreamLeaseRow:
@@ -2898,6 +3208,8 @@ class Protocol extends _is.DatabaseSerializationManager
         return _ib6287mr.IngestSourceCredential.t;
       case _ii70ink4.ObservationKeyRow:
         return _ii70ink4.ObservationKeyRow.t;
+      case _iensfz4m.PersonRow:
+        return _iensfz4m.PersonRow.t;
       case _ir1rifdz.PipelineFailure:
         return _ir1rifdz.PipelineFailure.t;
       case _iqfe2rop.PluginDefinitionHealth:
@@ -2929,7 +3241,10 @@ class Protocol extends _is.DatabaseSerializationManager
       return null;
     }
     try {
-      return _isp.Protocol().mapRecordToJson(record);
+      return _iais.Protocol().mapRecordToJson(record);
+    } catch (_) {}
+    try {
+      return _iacs.Protocol().mapRecordToJson(record);
     } catch (_) {}
     throw Exception('Unsupported record type ${record.runtimeType}');
   }
