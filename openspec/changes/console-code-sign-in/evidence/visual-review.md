@@ -29,8 +29,8 @@ Desktop pictures are 1280 pixels wide and phone pictures 390. Both sides of a pa
 | The first field, or the field with an error, is active at once | both forms | Owner accepted on 2026-12-22 |
 | Person and "Sign out" are in the top bar, not in a sidebar. Name, teams and "Your sessions" are missing | both lists | Owner accepted on 2026-12-22 |
 | States without a drawing, with their new sentences | marked "new" below | Owner accepted on 2026-12-22, except the two rows below |
-| State 13: the sign-out warning stays above a refused list | both lists | Added by review round 1. For the owner to accept |
-| Pictures of Alerts in states 01, 02, 03, 05, 08, 11 and 12, which only Incidents showed before | Alerts | Added by review round 1. For the owner to accept |
+| State 13: the sign-out warning stays above a refused list | both lists | Added by review round 1. Owner accepted on 2026-12-23 |
+| Pictures of Alerts in states 01, 02, 03, 05, 08, 11 and 12, which only Incidents showed before | Alerts | Added by review round 1. Owner accepted on 2026-12-23 |
 
 ## Pictures
 
