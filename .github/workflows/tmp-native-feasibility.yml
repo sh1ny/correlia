@@ -1,0 +1,135 @@
+# Temporary. Task 1.1 of linux-release-image: prove a native arm64 run before
+# building on it. Removed before review.
+name: Temporary native feasibility
+on:
+  push:
+    branches: [feat/linux-release-image]
+permissions:
+  contents: read
+env:
+  MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+jobs:
+  stage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+        with:
+          version: 2026.11.8
+          install: true
+          cache: true
+      - run: mise exec -- flutter --version
+      - name: Cross-build both command bundles for both CPUs
+        run: |
+          cat > "$RUNNER_TEMP/stage.sh" <<'STAGE'
+          set -euo pipefail
+          flutter pub get --enforce-lockfile
+          out=$1; mkdir -p "$out"
+          for arch in x64 arm64; do
+            d=$out/$arch/runtime; mkdir -p "$d/config"
+            for t in main correlia_plugins; do
+              (cd correlia_server && dart build cli --target-os linux --target-arch $arch --target bin/$t.dart --output "$out/build/$arch/$t")
+            done
+            diff -r "$out/build/$arch/main/bundle/lib" "$out/build/$arch/correlia_plugins/bundle/lib"
+            cp -a "$out/build/$arch/main/bundle/." "$d/"
+            cp "$out/build/$arch/correlia_plugins/bundle/bin/correlia_plugins" "$d/bin/correlia-plugins"
+            cp tool/evaluation/development.yaml "$d/config/"
+            cp -a correlia_server/migrations correlia_server/schema "$d/"
+            file "$d"/bin/* "$d"/lib/*
+          done
+          rm -rf "$out/build"
+          STAGE
+          mise exec -- bash "$RUNNER_TEMP/stage.sh" "$RUNNER_TEMP/stage"
+          tar -C "$RUNNER_TEMP/stage" -cf "$RUNNER_TEMP/stage.tar" .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: feasibility-stage
+          path: ${{ runner.temp }}/stage.tar
+          if-no-files-found: error
+          retention-days: 1
+  native:
+    needs: stage
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: ubuntu-24.04, machine: x86_64, arch: x64}
+          - {runner: ubuntu-24.04-arm, machine: aarch64, arch: arm64}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: feasibility-stage
+          path: ${{ runner.temp }}/in
+      - name: Use the containerd image store
+        run: |
+          current=$(sudo cat /etc/docker/daemon.json 2>/dev/null || echo '{}')
+          jq '.features["containerd-snapshotter"] = true' <<<"$current" | sudo tee /etc/docker/daemon.json
+          sudo systemctl restart docker
+      - name: Run the packaged server on this CPU
+        env:
+          MACHINE: ${{ matrix.machine }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          mkdir "$RUNNER_TEMP/stage" && tar -C "$RUNNER_TEMP/stage" -xf "$RUNNER_TEMP/in/stage.tar"
+          cat > "$RUNNER_TEMP/native.sh" <<'NATIVE'
+          set -euo pipefail
+          root=$1; want=$2; work=$(mktemp -d); p=lri-$$
+          echo "host $(uname -srm) page $(getconf PAGE_SIZE)"; test "$(uname -m)" = "$want"
+          if ls /proc/sys/fs/binfmt_misc 2>/dev/null | grep -i qemu; then echo "an emulator is registered"; exit 1; fi
+          docker version --format 'engine {{.Server.Version}} {{.Server.Arch}}'; docker buildx version; docker info -f '{{.DriverStatus}}'
+          PG=postgres:16-bookworm@sha256:13549a9e842d6c688c77087e518976f54fa998fb961eeb642e9f86ff0af27caa
+          NATS=nats:2.15.3-alpine@sha256:558394a23dd3c36f2d3a64b51865fd09908010e80a542cea5e75c2af543ed62a
+          MAIL=axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+          PY=python:3.13-alpine@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e
+          clean() { docker rm -fv $p-app $p-nats $p-mail $p-pg >/dev/null 2>&1 || true; docker image rm $p:app >/dev/null 2>&1 || true; }
+          trap clean EXIT
+          cat > "$root/Dockerfile" <<'D'
+          FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
+          RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libssl3 && rm -rf /var/lib/apt/lists/*
+          WORKDIR /opt/correlia
+          COPY runtime/ ./
+          RUN ln -s /run/correlia/passwords.yaml config/passwords.yaml
+          USER 10001:10001
+          ENTRYPOINT ["/opt/correlia/bin/main"]
+          D
+          docker buildx build --provenance=false --tag $p:app --output type=oci,dest="$work/image.tar" "$root"
+          tar -xOf "$work/image.tar" index.json; echo
+          docker load -i "$work/image.tar"
+          docker image inspect $p:app -f 'image {{.Os}}/{{.Architecture}}'
+          sec() { python3 -c 'import secrets; print(secrets.token_urlsafe(32))'; }
+          db=$(sec)
+          mkdir "$work/private"; printf 'development:\n  database: "%s"\n  serviceSecret: "%s"\n  emailSecretHashPepper: "%s"\n  serverSideSessionKeyHashPepper: "%s"\n' "$db" "$(sec)" "$(sec)" "$(sec)" > "$work/private/passwords.yaml"; chmod -R a+rX "$work"
+          docker run -d --name $p-pg --network none -e POSTGRES_DB=correlia -e POSTGRES_PASSWORD="$db" $PG postgres -c listen_addresses=127.0.0.1 >/dev/null
+          docker run -d --name $p-nats --network container:$p-pg $NATS -js -a 127.0.0.1 >/dev/null
+          docker run -d --name $p-mail --network container:$p-pg -e MP_SMTP_BIND_ADDR=127.0.0.1:1025 -e MP_UI_BIND_ADDR=127.0.0.1:8025 $MAIL >/dev/null
+          until docker exec $p-pg pg_isready -h 127.0.0.1 -q; do sleep 1; done
+          docker run -d --init --name $p-app --network container:$p-pg --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --tmpfs /tmp:mode=1777,nosuid,nodev,noexec -v "$work/private:/run/correlia:ro" \
+            -e CORRELIA_SMTP_PORT=1025 -e CORRELIA_SMTP_SENDER=correlia@localhost $p:app --mode development --apply-migrations --process-role=all >/dev/null
+          cat > "$work/probe.py" <<'P'
+          import json, sys, time, urllib.request
+          while True:
+              try:
+                  if urllib.request.urlopen('http://127.0.0.1:18080/readyz').status == 200: break
+              except OSError: time.sleep(1)
+          print('server ready')
+          token = sys.stdin.read().strip()
+          if token:
+              r = urllib.request.Request('http://127.0.0.1:18080/firstAdmin/requestCode', json.dumps({'token': token, 'email': 'admin@example.invalid'}).encode(), {'Content-Type': 'application/json'})
+              print('code request', urllib.request.urlopen(r).status)
+          P
+          probe() { docker run --rm -i --network container:$p-pg -v "$work/probe.py:/p.py:ro" $PY python /p.py; }
+          if ! timeout 300 bash -c "until docker logs $p-app 2>&1 | grep -q 'First admin setup token'; do docker inspect -f '{{.State.Running}}' $p-app | grep -q true || exit 1; sleep 1; done"; then docker logs $p-app 2>&1 | tail -40; exit 1; fi
+          docker logs $p-app 2>&1 | sed -n 's/.*First admin setup token: \([A-Za-z0-9_-]*\).*/\1/p' | tail -1 | probe
+          docker exec $p-nats nats-server --version
+          docker exec -u postgres $p-pg psql -Atc "select 'argon2id challenge: ' || bool_and(c.\"challengeCodeHash\" like '\$argon2id\$%') || ' count ' || count(*) from serverpod_auth_idp_email_account_otp_login_request r join serverpod_auth_idp_secret_challenge c on c.id=r.\"challengeId\"" correlia | tee "$work/r"
+          grep -q 'true count 1' "$work/r"
+          docker exec $p-pg cat /proc/version >/dev/null
+          pid=$(docker inspect -f '{{.State.Pid}}' $p-app); echo "native ELF $(uname -m) outcome success"
+          NATIVE
+          bash "$RUNNER_TEMP/native.sh" "$RUNNER_TEMP/stage/$ARCH" "$MACHINE"
