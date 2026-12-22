@@ -82,6 +82,7 @@ Scope and estimates are in proposal.md. The owner approved this design and the b
 2. The owner accepted the module's request limit for the local install. It counts per address, so a stranger who knows an invited address can cancel its code and use up its requests. Correlia builds no limiter of its own.
 3. The first admin signs in with the installer token and an emailed code, as planned here.
 4. The last active admin cannot be removed or lose the admin role, by any call, including two admins who remove or demote each other at the same moment. See D5.
+5. After the pull request review, the owner accepted on 2026-12-22 that sign-in calls for many different addresses at once can fill the connection pool. No limit and no waiting line is built for it now. It must be fixed before other machines can reach Correlia (M10). See Risks / Trade-offs.
 
 ## Assumptions
 
@@ -205,7 +206,7 @@ Proposed mail setting: an installer-supplied local SMTP port and sender, not req
 | Work | Bound | At the bound | Timeout | At 10x / 100x |
 |---|---|---|---|---|
 | RPC input | Existing request cap (`tool/evaluation/development.yaml:16`), one address, one role, one fixed-size token or code | Reject malformed fields before sending | Existing request and database settings | Same indexed reads. No people scan. |
-| OTP and SMTP | A1 per address, one current request per email, one message per accepted call | Generic reply, no extra send | Set finite library connection and send deadlines, cancel on failure | Module attempts need a second connection from the same pool. Same-person callers must not queue holding connections. Exercise more concurrent requests and entries for one address than pool slots. Assert all finish and intake accepts an alert during contention. If the module exhausts the pool, stop and ask the owner. Callers without admin rights never wait for the people locks. Known and accepted: one admin who sends nine or more people changes at once while an admin signs in can still fill the pool until a timeout. |
+| OTP and SMTP | A1 per address, one current request per email, one message per accepted call | Generic reply, no extra send | Set finite library connection and send deadlines, cancel on failure | Module attempts need a second connection from the same pool. Same-person callers must not queue holding connections. Exercise more concurrent requests and entries for one address than pool slots. Assert all finish and intake accepts an alert during contention. Different addresses do exhaust the pool. The owner was asked and accepted it on 2026-12-22 for the local install (Risks / Trade-offs), so nothing bounds it now. Callers without admin rights never wait for the people locks. Known and accepted: one admin who sends nine or more people changes at once while an admin signs in can still fill the pool until a timeout. |
 | People and setup | One setup row, one person per invited address | Reject duplicate active addresses | Existing transaction settings | Storage grows with invites. No list API. |
 | Auth history | No total row cap. Expiry controls validity, not disk reclamation. | No new sweeper in this change | A1 | Rows accumulate with use. Review retention before wider deployment, not as a pilot load test. |
 
@@ -225,6 +226,11 @@ A losing claim finds the row busy or already consumed. If delivery succeeds befo
 ## Risks / Trade-offs
 
 - The module setting changes the number and window, not the key or code replacement. A stranger who can reach the local service can spend someone's requests and cancel a code. The owner accepted that risk on 2026-12-22 for the local install, with the module's reset on success. Review it before other machines can reach Correlia (M10).
+- **Known limit: sign-in calls for different addresses can fill the connection pool.** The owner accepted it on 2026-12-22 for the local install.
+  - **Cause:** each code request or sign-in holds one of the pool's ten connections and then needs a second one, because the module counts the attempt in its own transaction. The lock on the person turns away extra calls for one address only. When ten calls for different addresses hold every connection, each waits for a second one until the 15-second timeout, and alert intake waits too.
+  - **Who can trigger it:** anyone who can reach the server and knows about ten invited addresses. It needs no session, and it can be repeated. Ten people who ask at the same moment can also cause it by accident.
+  - **Measured on `0ef3ef03`, code requests sent at once:** with 5 addresses all finished in 0.2 seconds, 5 mails arrived and an alert was accepted in 24 ms. With 12 addresses they took 15 seconds, no mail arrived and the alert was accepted after 14.9 seconds.
+  - **Must be fixed before other machines can reach Correlia (M10).** A larger pool only moves the number.
 - Keep existing health behavior even if Argon2 fails. A real login, not a green health check, proves the image works. The module's minute-granularity activity updates can shorten apparent idle time by up to a minute. Test that behavior rather than adding a second clock.
 - The console design calls for an emailed code after the setup token. The log-only token path matches that screen. The first-use wizard is not part of these PRs.
 

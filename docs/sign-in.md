@@ -59,6 +59,7 @@ Asking again with another address cancels the earlier code. After the claim, nob
 - The limit counts per address, not per caller. Anyone who can reach the server and knows an invited address can use up its requests or replace its code.
 - A session ends after 12 hours without a call, or after seven days. The time of the last call is saved at most once a minute.
 - If two calls for one address arrive at once, one of them may be refused or send no mail. Try again.
+- If about ten different people ask for a code or sign in at the same moment, every call can wait 15 seconds and then send no mail or be refused. Alerts that arrive in that time are accepted late. Try again. This is a known limit while Correlia answers only on this computer.
 
 `me.get` returns your ID, email and current role. `serverpod_auth_core.status.signOutDevice` signs this browser out. The other calls of the sign-in module are turned off.
 

@@ -47,6 +47,14 @@ The module counts code requests per address, and a new request replaces the last
 reach the server and knows an invited address can cancel its code and use up its requests. The owner
 accepted this for the local install on 2026-12-22. Review it in M10 as well.
 
+Sign-in calls for about ten different invited addresses at the same moment can fill the connection pool.
+Each call holds one of its ten connections and needs a second one, because the module counts attempts in
+its own transaction. The calls then wait for the 15-second timeout, and alert intake waits with them. With
+12 addresses at once no mail arrived and an alert was accepted after 14.9 seconds. With 5 addresses the
+alert took 24 ms. Anyone who can reach the server and knows the addresses can cause this without signing
+in. The owner accepted it for the local install on 2026-12-22. It must be fixed before another machine can
+reach Correlia (M10).
+
 ## What this replaces in 0009
 
 - An allowed email domain that joins people as viewers. Admission is by invite only.
