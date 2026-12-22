@@ -93,3 +93,25 @@ To let a removed person back in, invite them again with the role they should hav
 The last admin cannot be removed or given another role. Make someone else an admin first.
 
 A refused call returns a `PeopleException` with one of these reasons: `notAdmin`, `invalidEmail`, `alreadyInvited`, `notFound` or `lastAdmin`.
+
+## Check sign-in in real browsers
+
+`tool/evaluation/test/console_sign_in.mjs` uses the built console in Chromium, Firefox and WebKit. For each browser it starts a new evaluation install with a mailbox, becomes the first admin, invites a reader and signs in with the mailed codes. It then changes a role, reloads, restarts the server, loses a sign-out reply and refuses a cookie. It checks that no session, code or token shows up where page scripts or logs can read it, and prints none of them. It removes each install when it ends.
+
+You need Docker, Node.js 22 or newer and Playwright 1.66.1. Ports 18080 and 18082 must be free, so stop any other evaluation install first. Run these commands from the repository root:
+
+```sh
+mise run package:build -- /tmp/correlia-bundle
+npm install --prefix /tmp/correlia-playwright playwright@1.66.1
+docker run -d --rm --name correlia-playwright --network host --user pwuser \
+  mcr.microsoft.com/playwright:v1.66.1-noble \
+  npx -y playwright@1.66.1 run-server --host 127.0.0.1 --port 13999
+CORRELIA_EVAL_TEST_BUNDLE=/tmp/correlia-bundle \
+  PLAYWRIGHT_DIR=/tmp/correlia-playwright \
+  PLAYWRIGHT_SERVER=ws://127.0.0.1:13999/ \
+  node tool/evaluation/test/console_sign_in.mjs
+```
+
+Add `chromium`, `firefox` or `webkit` to the last command to run one browser. Afterwards stop the `correlia-playwright` container, delete the two folders in `/tmp`, and remove the image that `/tmp/correlia-bundle/image-reference` names.
+
+CI does not run this check. Its evaluation tests cover the cookie in Chrome, without the forms.

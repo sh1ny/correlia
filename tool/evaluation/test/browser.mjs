@@ -20,8 +20,8 @@ function check(condition, what) {
   if (!condition) throw Error(`Sign-in check failed: ${what}`);
 }
 
-/** Drives the real cookie from the console page, which has no sign-in page yet. */
-async function cookieSurvivesReloadButNotSignOut(send, email, code) {
+/** Drives the real cookie from the console page. console_sign_in.mjs drives the forms. */
+async function cookieSurvivesReloadButNotSignOut(send, firstCookie, email, code) {
   const evaluate = async expression => {
     const { result, exceptionDetails } = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
     if (exceptionDetails) throw Error(`The page failed: ${exceptionDetails.exception?.description}`);
@@ -47,9 +47,7 @@ async function cookieSurvivesReloadButNotSignOut(send, email, code) {
   const [cookie, ...others] = await cookies();
   check(cookie && others.length === 0, 'exactly one cookie');
   check(cookie.httpOnly && cookie.sameSite === 'Lax' && cookie.path === '/' && cookie.domain === '127.0.0.1', 'cookie attributes');
-  const week = 7 * 24 * 60 * 60;
-  const age = cookie.expires - Date.now() / 1000;
-  check(age <= week && age > week - 180, `cookie age ${age}`);
+  check(/;\s*max-age=604800(;|$)/i.test(await firstCookie), 'the cookie lasts seven days');
   check(!signedIn.text.includes(cookie.value), 'the reply hides the session');
   const visible = () => evaluate('JSON.stringify([document.cookie, { ...localStorage }, { ...sessionStorage }])');
   check(!(await visible()).includes(cookie.value), 'script and storage hide the session');
@@ -99,6 +97,7 @@ try {
   const snapshot = Promise.withResolvers();
   const upgrade = Promise.withResolvers();
   const loading = Promise.withResolvers();
+  const firstCookie = Promise.withResolvers();
   const connected = Promise.all([snapshot.promise, upgrade.promise, loading.promise]);
   connected.catch(() => {});
   socket.addEventListener('close', () => {
@@ -127,6 +126,10 @@ try {
       snapshots.add(params.requestId);
     }
     if (method === 'Network.loadingFinished' && snapshots.delete(params.requestId)) snapshot.resolve(params.requestId);
+    if (method === 'Network.responseReceivedExtraInfo') {
+      const header = Object.keys(params.headers).find(name => name.toLowerCase() === 'set-cookie');
+      if (header) firstCookie.resolve(params.headers[header]);
+    }
     if (method === 'Page.loadEventFired') loading.resolve();
   });
   await send('Network.enable');
@@ -135,7 +138,7 @@ try {
   await send('Page.navigate', { url: 'http://127.0.0.1:18082/incidents' });
   const [snapshotRequest] = await connected;
   if (expected === '--sign-in') {
-    await cookieSurvivesReloadButNotSignOut(send, email, code);
+    await cookieSurvivesReloadButNotSignOut(send, firstCookie.promise, email, code);
   } else if (expected) {
     const { body, base64Encoded } = await send('Network.getResponseBody', { requestId: snapshotRequest });
     const data = base64Encoded ? Buffer.from(body, 'base64').toString() : body;
