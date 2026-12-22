@@ -4,21 +4,21 @@
 
 | Requirement | Scenario | Test file | Test name | State |
 |---|---|---|---|---|
-| linux-image: Complete native runtime | LI1 Run the matching binaries | `tool/packaging/test/native_image.py` | `native_runtime_serves_built_console` | red |
-| linux-image: Complete native runtime | LI2 Check the built CPU types | `tool/packaging/test/image_inputs.py` | `built_elf_machines_match_targets` | red |
-| linux-image: Complete native runtime | LI3 Exclude local secrets | `tool/packaging/test/image_inputs.py` | `canaries_absent_from_context_and_layers` | red |
-| linux-image: One installed plugin identity | LI4 Match both platform pins | `tool/packaging/test/native_image.py` | `published_pins_match_staged_lock` | red |
-| linux-image: One installed plugin identity | LI5 Detect a changed executable | `tool/packaging/test/image_inputs.py` | `verify_rejects_changed_installed_file` | red |
-| linux-image: Restricted server execution | LI6 Deliver under the restricted user | `tool/packaging/test/native_image.py` | `restricted_plugin_delivers_event_and_incident` | red |
-| linux-image: Restricted server execution | LI8 Wrong private owner | `tool/packaging/test/native_image.py` | `foreign_key_blocks_start_without_disclosure` | red |
-| workspace-tooling: Native Linux image proof | LI9 Prove sign-in and delivery on both CPUs | `tool/packaging/test/native_image.py` | `mailed_code_and_delivery_on_native_cpu` | red |
+| linux-image: Complete native runtime | LI1 Run the matching binaries | `tool/packaging/test/native_image.py` | `test_native_runtime_serves_built_console` | red |
+| linux-image: Complete native runtime | LI2 Check the built CPU types | `tool/packaging/test/image_inputs.py` | `test_built_elf_machines_match_targets` | green |
+| linux-image: Complete native runtime | LI3 Exclude local secrets | `tool/packaging/test/image_inputs.py` | `test_canaries_absent_from_context_and_layers` | red |
+| linux-image: One installed plugin identity | LI4 Match both platform pins | `tool/packaging/test/native_image.py` | `test_published_pins_match_staged_lock` | red |
+| linux-image: One installed plugin identity | LI5 Detect a changed executable | `tool/packaging/test/image_inputs.py` | `test_verify_rejects_changed_installed_file` | red |
+| linux-image: Restricted server execution | LI6 Deliver under the restricted user | `tool/packaging/test/native_image.py` | `test_restricted_plugin_delivers_event_and_incident` | red |
+| linux-image: Restricted server execution | LI8 Wrong private owner | `tool/packaging/test/native_image.py` | `test_foreign_key_blocks_start_without_disclosure` | red |
+| workspace-tooling: Native Linux image proof | LI9 Prove sign-in and delivery on both CPUs | `tool/packaging/test/native_image.py` | `test_mailed_code_and_delivery_on_native_cpu` | red |
 | workspace-tooling: Native Linux image proof | LI10 An incomplete proof blocks the gate | `tool/test/ci_workflow_test.dart` | `native image jobs are required for Linux verification` | red |
 
 ## 1. Stage the build inputs
 
-- [ ] 1.1 Verify A1 and A2 first. Cross-build both CLI bundles on pinned x64 tools. Inspect the library layout and collisions. In a disposable run on `ubuntu-24.04-arm`, confirm the native host, Buildx and service images. Start the packaged server there without emulation against an isolated database and create an actual Argon2id sign-in challenge. Record only the CPU and outcome. Stop if unavailable or unsuccessful. Do not start the remaining work based on an emulator.
-- [ ] 1.2 Add the LI2 file CPU check and LI3 private canaries. Run against incomplete staging and confirm the missing outputs fail the checks. Use only shipped inputs and self-contained fixtures.
-- [ ] 1.3 Add the mise candidate task and allowlisted staging under `tool/packaging/`. Build one local-resource console, both CLI bundles and Go targets. Use pinned index digests. Run LI2 and the staging part of LI3. Record C1 in the complete runtime requirement. Document the local candidate command and its limits beside the build.
+- [x] 1.1 Verify A1 and A2 first. Cross-build both CLI bundles on pinned x64 tools. Inspect the library layout and collisions. In a disposable run on `ubuntu-24.04-arm`, confirm the native host, Buildx and service images. Start the packaged server there without emulation against an isolated database and create an actual Argon2id sign-in challenge. Record only the CPU and outcome. Stop if unavailable or unsuccessful. Do not start the remaining work based on an emulator.
+- [x] 1.2 Add the LI2 file CPU check and LI3 private canaries. Run against incomplete staging and confirm the missing outputs fail the checks. Use only shipped inputs and self-contained fixtures.
+- [x] 1.3 Add the mise candidate task and allowlisted staging under `tool/packaging/`. Build one local-resource console, both CLI bundles and Go targets. Use pinned index digests. Run LI2 and the staging part of LI3. Record C1 in the complete runtime requirement. Document the local candidate command and its limits beside the build.
 
 ## 2. Install one version for both CPUs
 

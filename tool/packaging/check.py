@@ -1,0 +1,132 @@
+"""Checks the staged candidate inputs.
+
+Usage:
+  check.py stage <stage directory>
+
+Prints one line of JSON, or exits 1 with the reason. A reason names files, CPUs
+and kinds of input. It never repeats file contents or checksums.
+"""
+
+import hashlib
+import io
+import json
+from pathlib import Path
+import re
+import struct
+import sys
+
+MACHINES = {'amd64': 62, 'arm64': 183}
+# Tests plant files with this text wherever a checkout can hold private data.
+CANARY = b'correlia-private-canary'
+PLUGIN = 'output-nats'
+CHUNK = 1024 * 1024
+
+NATIVE_FILES = {'bin/main', 'bin/correlia-plugins', 'evaluation', 'lib/libserverpod_argon2.so',
+                'lib/libsqlite3.so', 'lib/libsqlite3_connection_pool.so'}
+COMMON_FILES = {'config/development.yaml', 'migrations/migration_registry.txt', 'web/app/index.html',
+                'web/app/flutter_bootstrap.js', 'web/app/main.dart.js',
+                'web/app/canvaskit/canvaskit.wasm'}
+MIGRATION_FILES = ('definition.json', 'definition.sql', 'definition_project.json', 'migration.json',
+                   'migration.sql')
+
+
+class Rejected(Exception):
+    """The inputs must not be used."""
+
+
+def require(condition, reason):
+    if not condition:
+        raise Rejected(reason)
+
+
+class Scanner(io.RawIOBase):
+    """Passes a stream through, hashes it and refuses a canary."""
+
+    def __init__(self, stream, location):
+        self.stream, self.location = stream, location
+        self.digest, self.size, self.tail = hashlib.sha256(), 0, b''
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        data = self.stream.read(len(buffer))
+        require(CANARY not in self.tail + data, f'private build input leaked to {self.location}')
+        self.tail = (self.tail + data)[-len(CANARY):]
+        self.digest.update(data)
+        self.size += len(data)
+        buffer[:len(data)] = data
+        return len(data)
+
+    def finish(self):
+        while self.read(CHUNK):
+            pass
+        return self.digest.hexdigest()
+
+
+def file_digest(path, location):
+    with path.open('rb') as stream:
+        return Scanner(stream, location).finish()
+
+
+def require_machine(path, name, arch):
+    with path.open('rb') as stream:
+        header = stream.read(20)
+    require(len(header) == 20 and header[:6] == b'\x7fELF\x02\x01', f'{name} is not a 64-bit ELF file')
+    require(struct.unpack_from('<H', header, 18)[0] == MACHINES[arch], f'{name} is not built for {arch}')
+
+
+def files_below(directory):
+    require(directory.is_dir(), f'{directory.name} is missing from the staged inputs')
+    found = {}
+    for path in sorted(directory.rglob('*')):
+        name = path.relative_to(directory).as_posix()
+        require(not path.is_symlink() and (path.is_dir() or path.is_file()), f'{name} is not a regular file')
+        if path.is_file():
+            found[name] = path
+    return found
+
+
+def require_files(found, needed, where):
+    missing = sorted(set(needed) - set(found))
+    require(not missing, f'{where} is missing {", ".join(missing)}')
+
+
+def check_stage(stage):
+    """Checks every staged file."""
+    for path in sorted(stage.rglob('*')):
+        if path.is_file():
+            file_digest(path, 'the staged inputs')
+    extra = {path.name for path in stage.iterdir()} - {*MACHINES, 'common', 'plugins'}
+    require(not extra, f'unexpected staged input {", ".join(sorted(extra))}')
+    common = files_below(stage / 'common')
+    require_files(common, COMMON_FILES, 'the common runtime')
+    registry = common['migrations/migration_registry.txt'].read_text()
+    versions = re.findall(r'^\d{17}[\w-]*$', registry, re.MULTILINE)
+    require(versions, 'the migration registry is empty')
+    require_files(common, [f'migrations/{version}/{name}' for version in versions for name in MIGRATION_FILES],
+                  'the common runtime')
+    require(any(name.startswith('schema/') for name in common), 'the common runtime is missing its schema')
+    for arch in MACHINES:
+        native = files_below(stage / arch)
+        require_files(native, NATIVE_FILES, f'the {arch} runtime')
+        for name, path in native.items():
+            require_machine(path, f'{arch}/{name}', arch)
+    plugins = files_below(stage / 'plugins')
+    require_files(plugins, [f'linux_{arch}/{PLUGIN}' for arch in MACHINES], 'the plugin directory')
+    for arch in MACHINES:
+        require_machine(plugins[f'linux_{arch}/{PLUGIN}'], f'linux_{arch}/{PLUGIN}', arch)
+
+
+def main(args):
+    if len(args) == 2 and args[0] == 'stage':
+        check_stage(Path(args[1]))
+        return {'stage': 'checked'}
+    raise SystemExit(__doc__)
+
+
+if __name__ == '__main__':
+    try:
+        print(json.dumps(main(sys.argv[1:])))
+    except Rejected as error:
+        raise SystemExit(f'Rejected: {error}') from None
