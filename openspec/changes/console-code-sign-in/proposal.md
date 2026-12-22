@@ -8,7 +8,7 @@ M4 change 1a gave installers and invited people an API but no way to sign in thr
 
 - Open `/sign-in` or `/first-admin` directly. Use an emailed code, plus the latest installer token for the first admin. Let people ask again without promising delivery.
 - Show the current email and role on both lists. Restore the person on reload. Sign out this browser and clear personal state even when the server does not answer. In that case warn that the session may remain open. Never queue another sign-out.
-- Match the confirmed drawings. The owner must approve the proposed corrections to inaccurate wording before the build and see every state beside its reference before the PR.
+- Match the confirmed drawings. The owner approved the corrections to inaccurate wording on 2026-12-22 and must see every state beside its reference before the PR.
 - Keep `/`, `/alerts` and `/incidents` and live updates available locally without a session. No change to existing access checks or machine callers.
 
 ## Capabilities
@@ -41,7 +41,7 @@ Estimate for the complete PR, including changed lines and fixtures:
 ## Decision Making
 
 DECISION_MAKING: important
-- **Source:** setting. The owner approved the four-PR scope and confirmed the screen references on 2026-12-22. Neither this plan nor the build has owner approval yet.
+- **Source:** setting. The owner approved the four-PR scope and confirmed the screen references on 2026-12-22. On the same day the owner approved the design, every proposed sentence including the list denial, and the build. The owner has not yet accepted how the undrawn states look or any visible difference from the drawings. Task 4.5 covers that.
 
 ### S1: Optional sign-in before enforcement
 

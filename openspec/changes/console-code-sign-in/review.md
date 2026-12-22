@@ -16,6 +16,10 @@
   - I did not re-review other material or open the owner's drawings, PR 132 or anything outside the repository.
   - This report replaces the round 1 report. It records no owner approval. The proposed wording still needs the owner's approval with the design.
 
+## Changes after this review
+
+On 2026-12-22, after round 2, the coordinator replaced the pinned package `serverpod_auth_idp_flutter` with `serverpod_auth_core_flutter`, same version. The design gives the reason. This change was not reviewed again. The first code review checks it.
+
 ## Findings
 
 ### Critical (blocking)

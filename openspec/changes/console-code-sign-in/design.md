@@ -39,7 +39,7 @@ Scope and size are in proposal.md. Base: `81348864`, after PR 147. No change to 
 - **Rejected:** Gating the app would break anonymous reads. A new router adds a second navigation convention. The mockup's first-use destination needs the excluded wizard.
 - **Reversal cost:** low
 - **Important:** yes, changes where the installer lands.
-- **Chosen by:** agent. The coordinator delegated the landing choice and confirmed both paths. This is a proposal, not owner approval.
+- **Chosen by:** agent, on the coordinator's delegation. The owner approved it with the design on 2026-12-22.
 
 ### D3: One controller for the browser's identity
 
@@ -148,7 +148,7 @@ flowchart LR
 
 ### Client and navigation
 
-Pin `serverpod_auth_idp_flutter: 4.1.0` as in the verified experiment. Review `xml` 7.1.0 to 7.0.1 and transitive providers in the lockfile. Do not enable provider widgets. Use the existing API URL, not a hardcoded host. Keep the local development and private demo origins separate from evaluation.
+Pin `serverpod_auth_core_flutter: 4.1.0`. It holds the session manager that `serverpod_auth_idp_flutter` 4.1.0, the package used in the experiment, only re-exports. The larger package also brings in `google_sign_in_web`, whose plugin registration requests `https://accounts.google.com/gsi/client` on every page load, even without a Google button. The smaller package adds 18 packages to the lockfile instead of 42 and leaves `xml` at 7.1.0. The coordinator chose this on 2026-12-22, after the owner's approval and design review round 2. If the live cookie check needs anything from the larger package, stop and ask. Use the existing API URL, not a hardcoded host. Keep the local development and private demo origins separate from evaluation.
 
 1. Start the list independently of identity restoration. Call `client.auth.restore()` rather than `initialize()` or `validateAuthentication()`, then `me.get()` even if storage is empty. Do not let a local storage error prevent the cookie check or block list startup. Publish only a current answer. Display viewer, operator or admin by exhaustive role mapping, never an ID. A new page load rechecks the role. No new polling or cross-tab protocol.
 2. Use the existing path strategy and distinct page keys. Do not feed form routes to the list index. Keep ordinary tab history, scroll and selection unchanged. No setup discovery or automatic redirect away from direct form URLs. On submit, freeze the inputs, ignore duplicate Enter or tap, and keep one operation in flight across route changes. Discard outdated callbacks. A completed server operation can still change the cookie even after navigation. Reconcile with a fresh person read on the list after such an exchange, without forcing a redirect.
@@ -171,7 +171,7 @@ Render `console.html?#/signin` and `console.html?person=jonas#/first-admin` with
 
 Match the centered 400 px sign-in and 440 px setup cards, 28 px padding, 24 px vertical and 16 px horizontal outer space, 18 px bold Correlia mark and 22 px heading. Preserve the drawn control heights including the 700 px boundary, large spaced 20 px ordinary code in a 44 px field versus plain setup code, monospace token, hints, quiet action, link and inline errors. Use the matching palette and local Atkinson Next (`correlia_flutter/lib/src/console_foundation.dart:15-43,63-79`). Bundle the reference's licensed Atkinson Hyperlegible Mono face and OFL locally in a Flutter-supported format for the token. The current font list contains Next (`correlia_flutter/pubspec.yaml:70-76`). No network typography or silent fallback.
 
-Only these replacements are proposed for the drawings. They require owner approval with the design. `{email}` means the submitted address. Retain all other sentences, including "It works for 10 minutes.", and all controls.
+Only these replacements apply to the drawings. The owner approved them with the design on 2026-12-22. `{email}` means the submitted address. Retain all other sentences, including "It works for 10 minutes.", and all controls.
 
 | Screen | Drawn sentence | Proposed sentence | Reason |
 |---|---|---|---|
@@ -185,7 +185,7 @@ Only these replacements are proposed for the drawings. They require owner approv
 
 The full refusal is "This code did not work. Ask for a new one." Keep "When you enter it, you become the admin and the token stops working." for a valid setup code.
 
-For the existing list denial, keep the heading and "Try again". Proposed body, also subject to owner approval: "Correlia answers this console only on the computer that runs the server, and only in development or test mode. Open it there, using the address from your setup instructions. Signing in does not change this." Both run modes are permitted (`correlia_server/lib/src/console/console_access_policy.dart:8-16`).
+For the existing list denial, keep the heading and "Try again". Body, approved by the owner on 2026-12-22: "Correlia answers this console only on the computer that runs the server, and only in development or test mode. Open it there, using the address from your setup instructions. Signing in does not change this." Both run modes are permitted (`correlia_server/lib/src/console/console_access_policy.dart:8-16`).
 
 Drawn states: both initial and code steps, typed and focused fields, incomplete address, missing or rejected token, short code and refused code on the applicable steps. Undrawn: pending or disabled submission on each step, unavailable request or entry, uncertain claim, rejected cookie or failed confirmation, restoring or unavailable identity, both lists with the email, role and sign-out including long addresses, signing out, confirmed clear, uncertain sign-out and corrected local denial. Include recovery, focus and any other distinct state the build adds. Opus draws missing states from the existing parts before comparison, labels them as new and shows them to the owner. This plan approves no new styling.
 
@@ -239,7 +239,7 @@ A busy request looks like any other acknowledgement. A restarted server or compe
 
 - The old cookie may survive unconfirmed sign-out. Explain that risk instead of claiming revocation.
 - Per-address disruption, timing disclosure and simultaneous sign-ins delaying intake remain accepted local risks. No new limiter or load test. See issue #148 for M10 work.
-- The proof must not mistake a public stream for authenticated access. Verify cookie-mode opens and real updates separately from protected `me.get`. Check each engine on the built evaluation app with a private mailbox, not the old probe. Inspect credentialed requests, exact CORS origin, cookie header and attributes, masked bodies, storage and stream messages. Test deletion, rejection, live disconnect and reconnect, lost sign-out and fresh entry. Preserve the anonymous package check and existing Chrome cookie checks. Assert the raw `Max-Age` value instead of measuring how fast the test ran.
+- The proof must not mistake a public stream for authenticated access. Verify cookie-mode opens and real updates separately from protected `me.get`. Check each engine on the built evaluation app with a private mailbox, not the old probe. Inspect credentialed requests, exact CORS origin, cookie header and attributes, masked bodies, storage and stream messages. Test deletion, rejection, live disconnect and reconnect, lost sign-out and fresh entry. Record every host the console pages contact. Only the local console and API addresses are expected. Preserve the anonymous package check and existing Chrome cookie checks. Assert the raw `Max-Age` value instead of measuring how fast the test ran.
 
 ## ADRs
 
