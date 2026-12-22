@@ -23,7 +23,7 @@ The installer SHALL get a one-time token from the server log. The token authoriz
 - **THEN** exactly one gets a session, one admin exists and setup is closed
 
 ### Requirement: Current membership
-Only a signed-in current admin SHALL invite an email address as viewer, operator or admin, change a role or remove a person through the API. Each protected call SHALL identify the person independently of sign-in method and read their current role, ignoring session roles. Signed-in people can read their own email and role. Removal ends access to these calls and cancels outstanding sign-in authority.
+Only a signed-in current admin SHALL invite an email address as viewer, operator or admin, change a role or remove a person through the API. Each protected call SHALL identify the person independently of sign-in method and read their current role, ignoring session roles. Signed-in people can read their own email and role. Removal ends access to these calls and cancels outstanding sign-in authority. It keeps the person's record, and inviting that address again restores the same person.
 
 #### Scenario: P4 Manage a person
 - **WHEN** an admin invites Sam as viewer and later changes Sam to operator, then admin
@@ -35,7 +35,7 @@ Only a signed-in current admin SHALL invite an email address as viewer, operator
 
 #### Scenario: P6 Remove and invite again
 - **WHEN** an admin removes Sam while Sam has two sessions and an unused code, then invites that address again
-- **THEN** neither session nor the old code works after removal or after the new invite, and a fresh code signs Sam in with the newly assigned role
+- **THEN** neither session nor the old code works after removal or after the new invite, and a fresh code signs Sam in as the same person with the newly assigned role
 
 #### Scenario: P7 One person across sign-in methods
 - **WHEN** two test identities linked to the same person ask for the current role after a role change
