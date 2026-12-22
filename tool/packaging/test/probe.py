@@ -31,7 +31,7 @@ def http(request):
 
 
 def find_delivery(messages, alertname):
-    """Returns the event of [alertname] and the incident that this event opened.
+    """Returns the event of [alertname] and the record that this event crossed its incident's threshold.
 
     Reads (subject, message) pairs until it has both. Ignores every other record.
     """
@@ -40,7 +40,7 @@ def find_delivery(messages, alertname):
         data = message.get('data', {})
         if subject.startswith('correlia.v1.ev.') and data.get('labels', {}).get('alertname') == alertname:
             event = message
-        elif subject.startswith('correlia.v1.incident.'):
+        elif subject.startswith('correlia.v1.incident.') and data.get('change_kind') == 'threshold_crossed':
             incidents.append(message)
         for incident in incidents:
             if event and incident['data']['cause_event_id'] == event['id']:

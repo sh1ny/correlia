@@ -53,6 +53,19 @@ The image does not choose a run mode. The test passes `--mode development`.
 
 ```console
 python3 tool/packaging/test/image_inputs.py
+mise run package:candidate:check -- build/packaging/candidate.tar
 ```
 
-The first tests take seconds and use tiny broken inputs. The last ones build everything in a separate clone with private test values in it, which takes several minutes.
+The first command checks the build. It starts with tiny broken inputs, then builds everything in a separate clone with private test values in it. Expect a few minutes.
+
+The second command builds the image for this machine's CPU and runs it with PostgreSQL 16, JetStream and a mailbox. These services share one private network that has only its own loopback address. The test claims the first admin, signs in with a mailed code, sends an alert and reads the event and incident back from the stream. A second stack proves that the server does not start when another user owns the storage key. Expect about a minute.
+
+Both commands remove their containers, volumes and images. If you interrupt the second one, find its project name and remove only that project:
+
+```console
+docker compose ls --all --filter name=correlia-candidate
+docker compose --project-name <name> down --volumes
+docker image ls correlia-candidate
+```
+
+Then remove the listed `correlia-candidate` image by its tag.

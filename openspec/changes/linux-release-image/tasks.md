@@ -4,14 +4,14 @@
 
 | Requirement | Scenario | Test file | Test name | State |
 |---|---|---|---|---|
-| linux-image: Complete native runtime | LI1 Run the matching binaries | `tool/packaging/test/native_image.py` | `test_native_runtime_serves_built_console` | red |
+| linux-image: Complete native runtime | LI1 Run the matching binaries | `tool/packaging/test/native_image.py` | `test_native_runtime_serves_built_console` | green |
 | linux-image: Complete native runtime | LI2 Check the built CPU types | `tool/packaging/test/image_inputs.py` | `test_built_elf_machines_match_targets` | green |
 | linux-image: Complete native runtime | LI3 Exclude local secrets | `tool/packaging/test/image_inputs.py` | `test_canaries_absent_from_context_and_layers` | green |
-| linux-image: One installed plugin identity | LI4 Match both platform pins | `tool/packaging/test/native_image.py` | `test_published_pins_match_staged_lock` | red |
+| linux-image: One installed plugin identity | LI4 Match both platform pins | `tool/packaging/test/native_image.py` | `test_published_pins_match_staged_lock` | green |
 | linux-image: One installed plugin identity | LI5 Detect a changed executable | `tool/packaging/test/image_inputs.py` | `test_verify_rejects_changed_installed_file` | green |
-| linux-image: Restricted server execution | LI6 Deliver under the restricted user | `tool/packaging/test/native_image.py` | `test_restricted_plugin_delivers_event_and_incident` | red |
-| linux-image: Restricted server execution | LI8 Wrong private owner | `tool/packaging/test/native_image.py` | `test_foreign_key_blocks_start_without_disclosure` | red |
-| workspace-tooling: Native Linux image proof | LI9 Prove sign-in and delivery on both CPUs | `tool/packaging/test/native_image.py` | `test_mailed_code_and_delivery_on_native_cpu` | red |
+| linux-image: Restricted server execution | LI6 Deliver under the restricted user | `tool/packaging/test/native_image.py` | `test_restricted_plugin_delivers_event_and_incident` | green |
+| linux-image: Restricted server execution | LI8 Wrong private owner | `tool/packaging/test/native_image.py` | `test_foreign_key_blocks_start_without_disclosure` | green |
+| workspace-tooling: Native Linux image proof | LI9 Prove sign-in and delivery on both CPUs | `tool/packaging/test/native_image.py` | `test_mailed_code_and_delivery_on_native_cpu` | green |
 | workspace-tooling: Native Linux image proof | LI10 An incomplete proof blocks the gate | `tool/test/ci_workflow_test.dart` | `native image jobs are required for Linux verification` | red |
 
 ## 1. Stage the build inputs
@@ -33,9 +33,9 @@
 
 ## 4. Exercise the packaged server
 
-- [ ] 4.1 Add failing cases for LI6, LI8 and LI9 and the remaining LI1 and LI4 assertions. Use private fixtures and event barriers. Confirm a ready-only result, unrelated stream record or empty mailbox cannot satisfy the proof. Check the negative key case on a fresh isolated database.
-- [ ] 4.2 Run the candidate in the evaluation check's private namespace with fresh PostgreSQL 16, JetStream and a private mailbox. Use the existing stream helper. Verify migration, built assets, the full stored checksum map and the wrong-owner error with no key disclosure. Run LI1, LI4 and LI8. Wait for actual exits before removing resources.
-- [ ] 4.3 Complete the real admin claim, wrong and correct ordinary code attempts, Argon2id check and signed-in person read. Submit a credentialed alert. Confirm the plugin UID and matching retained event and incident. Run LI6 and LI9 on the available native host. Verify no published ports, external connections or private captures in the output. Document the proof and cleanup command.
+- [x] 4.1 Add failing cases for LI6, LI8 and LI9 and the remaining LI1 and LI4 assertions. Use private fixtures and event barriers. Confirm a ready-only result, unrelated stream record or empty mailbox cannot satisfy the proof. Check the negative key case on a fresh isolated database.
+- [x] 4.2 Run the candidate in the evaluation check's private namespace with fresh PostgreSQL 16, JetStream and a private mailbox. Use the existing stream helper. Verify migration, built assets, the full stored checksum map and the wrong-owner error with no key disclosure. Run LI1, LI4 and LI8. Wait for actual exits before removing resources.
+- [x] 4.3 Complete the real admin claim, wrong and correct ordinary code attempts, Argon2id check and signed-in person read. Submit a credentialed alert. Confirm the plugin UID and matching retained event and incident. Run LI6 and LI9 on the available native host. Verify no published ports, external connections or private captures in the output. Document the proof and cleanup command.
 
 ## 5. Require both native jobs
 
