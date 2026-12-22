@@ -1,9 +1,13 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:email_validator/email_validator.dart';
 import 'package:mailer/mailer.dart';
 import 'package:mailer/smtp_server.dart';
+
+import '../ingest/bootstrap.dart' show BootstrapError, readBootstrapFile;
 
 /// Why a sign-in code did not reach the mail server.
 ///
@@ -38,18 +42,43 @@ final class NoSignInMail implements SignInMail {
       throw const SignInMailFailure('no mail server is configured');
 }
 
-/// Sends codes through an SMTP server on this computer.
+/// Sends codes through the installer's mail server.
 final class SmtpSignInMail implements SignInMail {
-  /// Creates a sender for the server on loopback [port].
-  const SmtpSignInMail({
-    required this.port,
+  /// Creates a sender for the server on loopback [port], without a login.
+  SmtpSignInMail.local({
+    required int port,
     required this.sender,
     this.stepLimit = const Duration(seconds: 5),
     this.totalLimit = const Duration(seconds: 15),
-  });
+  }) : server = SmtpServer(
+         InternetAddress.loopbackIPv4.address,
+         port: port,
+         allowInsecure: true,
+       );
 
-  /// The port to connect to. The host is always loopback.
-  final int port;
+  /// Creates a sender that requires verified TLS for [host] and a login.
+  ///
+  /// With [implicitTls] the connection starts with TLS, as on port 465.
+  /// Otherwise the server must offer STARTTLS.
+  SmtpSignInMail.remote({
+    required String host,
+    required int port,
+    required this.sender,
+    required String username,
+    required String password,
+    required bool implicitTls,
+    this.stepLimit = const Duration(seconds: 5),
+    this.totalLimit = const Duration(seconds: 15),
+  }) : server = SmtpServer(
+         host,
+         port: port,
+         username: username,
+         password: password,
+         ssl: implicitTls,
+       );
+
+  /// The mail server, how to connect to it and the login.
+  final SmtpServer server;
 
   /// The address the mail comes from.
   final String sender;
@@ -60,24 +89,76 @@ final class SmtpSignInMail implements SignInMail {
   /// The longest wait for the whole delivery.
   final Duration totalLimit;
 
-  /// Reads the installer's mail settings.
+  /// Reads the installer's mail settings and password file.
   ///
-  /// Mail is optional: a missing or unusable setting is logged and codes are
-  /// then not sent, while everything else keeps working.
-  static SignInMail fromEnvironment(
+  /// Any of the host, username and password file settings, even an empty one,
+  /// asks for a remote server and then all five are required. Mail is optional:
+  /// the first missing or unusable setting is logged by name and codes are then
+  /// not sent, while everything else keeps working.
+  static Future<SignInMail> fromEnvironment(
     Map<String, String> environment,
     void Function(String line) log,
-  ) {
-    final port = int.tryParse(environment['CORRELIA_SMTP_PORT'] ?? '');
-    final sender = environment['CORRELIA_SMTP_SENDER'];
-    if (port == null || port < 1 || port > 65535 || sender == null) {
-      log(
-        'Sign-in codes cannot be sent: set CORRELIA_SMTP_PORT and '
-        'CORRELIA_SMTP_SENDER',
-      );
+  ) async {
+    const host = 'CORRELIA_SMTP_HOST';
+    const port = 'CORRELIA_SMTP_PORT';
+    const sender = 'CORRELIA_SMTP_SENDER';
+    const username = 'CORRELIA_SMTP_USERNAME';
+    const passwordFile = 'CORRELIA_SMTP_PASSWORD_FILE';
+    const remoteOnly = [host, username, passwordFile];
+
+    SignInMail unusable(String setting) {
+      log('Sign-in codes cannot be sent: $setting is missing or invalid');
       return const NoSignInMail();
     }
-    return SmtpSignInMail(port: port, sender: sender);
+
+    String value(String setting) => environment[setting] ?? '';
+
+    final remote = remoteOnly.any(environment.containsKey);
+    if (remote) {
+      for (final setting in remoteOnly) {
+        if (value(setting).trim().isEmpty) return unusable(setting);
+      }
+    }
+    final portNumber = int.tryParse(value(port));
+    if (portNumber == null || portNumber < 1 || portNumber > 65535) {
+      return unusable(port);
+    }
+    // Top-level domains are allowed for local senders such as
+    // `correlia@localhost`, international addresses are not.
+    if (!EmailValidator.validate(value(sender), true, false)) {
+      return unusable(sender);
+    }
+    if (!remote) {
+      return SmtpSignInMail.local(port: portNumber, sender: value(sender));
+    }
+    final password = await _readPassword(value(passwordFile));
+    if (password == null) return unusable(passwordFile);
+    return SmtpSignInMail.remote(
+      host: value(host),
+      port: portNumber,
+      sender: value(sender),
+      username: value(username),
+      password: password,
+      implicitTls: portNumber == 465,
+    );
+  }
+
+  /// The one line in the private file at [path], or null if it is unusable.
+  static Future<String?> _readPassword(String path) async {
+    try {
+      final bytes = await readBootstrapFile(
+        path,
+        'smtp_password',
+        cap: 4096,
+        private: true,
+      );
+      final line = ascii.decode(bytes).replaceFirst(RegExp(r'\r?\n$'), '');
+      return line.isEmpty || line.contains(RegExp(r'[\r\n]')) ? null : line;
+    } on BootstrapError {
+      return null;
+    } on FormatException {
+      return null;
+    }
   }
 
   @override
@@ -94,12 +175,7 @@ final class SmtpSignInMail implements SignInMail {
       final sending = IOOverrides.runWithIOOverrides(
         () => send(
           message,
-          // The server is on this computer, so the connection needs no TLS.
-          SmtpServer(
-            InternetAddress.loopbackIPv4.address,
-            port: port,
-            allowInsecure: true,
-          ),
+          server,
           timeout: stepLimit,
         ),
         connection,

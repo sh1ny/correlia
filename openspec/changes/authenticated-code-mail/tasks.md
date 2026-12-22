@@ -2,18 +2,18 @@
 
 ## Test map
 
-Opus 5.6 [closed B1 and passed the design in round two](review.md). Build approval is pending. Wait for the owner's decision on D1 to D4 before starting work.
+Opus 5.6 [closed B1 and passed the design in round two](review.md). The owner approved the build on 2026-12-23: "Build the mail pull request now? → Yes, build it".
 
 Each row counts one named test, including any table of inputs. Paths start at `correlia_server/test/`. Rerun unchanged green cases. Mark a red row green only after its test passes.
 
 | Requirement | Scenario | Test file | Test name | State |
 |---|---|---|---|---|
-| Private mail settings | E12 | unit/people/sign_in_mail_test.dart | demo sender reaches the plain local catcher without AUTH | red |
-| Private mail settings | E13, E14 | unit/people/sign_in_mail_test.dart | one password line preserves spaces and rejects invalid contents | red |
-| Private mail settings | E14 | unit/people/sign_in_mail_test.dart | partial or blank remote settings disable mail without a local connection | red |
-| Private mail settings | E14 | unit/people/sign_in_mail_test.dart | no sender turns mail off and says so | red |
-| Private mail settings | E14 | unit/people/sign_in_mail_test.dart | a world-readable password file disables mail | red |
-| Authenticated submission | E15 | unit/people/sign_in_mail_test.dart | 465 selects implicit TLS and 587 and 2525 require STARTTLS | red |
+| Private mail settings | E12 | unit/people/sign_in_mail_test.dart | demo sender reaches the plain local catcher without AUTH  green |
+| Private mail settings | E13, E14 | unit/people/sign_in_mail_test.dart | one password line preserves spaces and rejects invalid contents  green |
+| Private mail settings | E14 | unit/people/sign_in_mail_test.dart | partial or blank remote settings disable mail without a local connection  green |
+| Private mail settings | E14 | unit/people/sign_in_mail_test.dart | no sender turns mail off and says so  green |
+| Private mail settings | E14 | unit/people/sign_in_mail_test.dart | a world-readable password file disables mail  green |
+| Authenticated submission | E15 | unit/people/sign_in_mail_test.dart | 465 selects implicit TLS and 587 and 2525 require STARTTLS  green |
 | Authenticated submission | E15 | unit/people/smtp_submission_test.dart | implicit TLS delivers once after LOGIN | red |
 | Authenticated submission | E15 | unit/people/smtp_submission_test.dart | STARTTLS delivers once after PLAIN | red |
 | Authenticated submission | E16 | unit/people/smtp_submission_test.dart | absent STARTTLS with advertised AUTH sends nothing private | red |
@@ -44,9 +44,9 @@ Use mise and run the named cases, `db` and `e2e` separately. Aim for about a min
 
 ## 1. Settings and catcher
 
-- [ ] 1.1 Write E12 to E14 cases. Keep a listening catcher during partial configurations, including each new key set alone or empty. Assert no connection. Use one password table for spaces, optional LF or CRLF, empty, multiline and non-ASCII input. Exercise one unsafe file with mode 0644. In the existing settings table expect `CORRELIA_SMTP_SENDER` for a missing sender, not `CORRELIA_SMTP_PORT`. Confirm the old diagnostic and local fallback fail the new checks.
-- [ ] 1.2 Implement D1 and D2 in `lib/src/people/sign_in_mail.dart`, await loading in `lib/server.dart` and update callers. Keep workers off the file path. Check that the local demo sender works, invalid input logs the setting name without its value or path, and partial settings never select the catcher. Run E12 to E14 and confirm C1 in the private settings requirement.
-- [ ] 1.3 Update only the mail section of `docs/sign-in.md` for the five settings, private file, restart and evaluation network isolation. Say that the username and password must use plain ASCII and implicit TLS on ports other than 465 is unsupported. Add this sentence: "`the mail server refused the message` can also mean that the server offers neither LOGIN nor PLAIN." Compare the instructions against D1, D2 and the shipped demo values by inspection.
+- [x] 1.1 Write E12 to E14 cases. Keep a listening catcher during partial configurations, including each new key set alone or empty. Assert no connection. Use one password table for spaces, optional LF or CRLF, empty, multiline and non-ASCII input. Exercise one unsafe file with mode 0644. In the existing settings table expect `CORRELIA_SMTP_SENDER` for a missing sender, not `CORRELIA_SMTP_PORT`. Confirm the old diagnostic and local fallback fail the new checks.
+- [x] 1.2 Implement D1 and D2 in `lib/src/people/sign_in_mail.dart`, await loading in `lib/server.dart` and update callers. Keep workers off the file path. Check that the local demo sender works, invalid input logs the setting name without its value or path, and partial settings never select the catcher. Run E12 to E14 and confirm C1 in the private settings requirement.
+- [x] 1.3 Update only the mail section of `docs/sign-in.md` for the five settings, private file, restart and evaluation network isolation. Say that the username and password must use plain ASCII and implicit TLS on ports other than 465 is unsupported. Add this sentence: "`the mail server refused the message` can also mean that the server offers neither LOGIN nor PLAIN." Compare the instructions against D1, D2 and the shipped demo values by inspection.
 
 ## 2. Submission and privacy
 

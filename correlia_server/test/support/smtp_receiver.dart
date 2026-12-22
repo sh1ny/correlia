@@ -49,6 +49,9 @@ final class SmtpReceiver {
   /// The accepted messages, oldest first.
   final messages = <({List<String> recipients, String data})>[];
 
+  /// Every connection and command in order, without credentials or messages.
+  final conversation = <String>[];
+
   /// The port to send to.
   int get port => _server.port;
 
@@ -69,6 +72,7 @@ final class SmtpReceiver {
 
   Future<void> _serve(Socket socket) async {
     _open.add(socket);
+    conversation.add('connect');
     socket.done.ignore();
     final mode = answer;
     void reply(String line) => socket.write('$line\r\n');
@@ -96,6 +100,7 @@ final class SmtpReceiver {
           }
           continue;
         }
+        conversation.add(line.startsWith('EHLO') ? 'EHLO' : line);
         switch (line.split(':').first.toUpperCase()) {
           case 'RCPT TO' when mode == SmtpAnswer.reject:
             reply('550 no mailbox ${line.substring(8)}');

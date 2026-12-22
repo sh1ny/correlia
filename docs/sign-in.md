@@ -6,16 +6,27 @@ This release adds the calls below. It has no sign-in page yet, and existing list
 
 ## Mail settings
 
+Correlia sends codes through your mail server. Set all five variables:
+
 | Variable | Value |
 |---|---|
-| `CORRELIA_SMTP_PORT` | Port of a mail server on `127.0.0.1` |
+| `CORRELIA_SMTP_HOST` | Host name or address of the mail server. Its certificate must be valid for this name. |
+| `CORRELIA_SMTP_PORT` | 465 for TLS from the start. Every other port, such as 587, must offer `STARTTLS`. |
 | `CORRELIA_SMTP_SENDER` | Address the mail comes from |
+| `CORRELIA_SMTP_USERNAME` | Login name, in plain ASCII |
+| `CORRELIA_SMTP_PASSWORD_FILE` | Path of a file with the password on one line, in plain ASCII |
 
-The mail server always has to run on the same computer. Correlia connects without TLS or a login. It refuses a mail server that offers TLS (`STARTTLS`), so turn that off for this port. If a setting is missing or unusable, Correlia logs one line at startup, sends no codes and runs everything else as usual.
+The user that runs Correlia must own the password file, and nobody else may read it (`chmod 600`). It must be a regular file of at most 4096 bytes, not a link. Correlia reads the settings and the file only at startup, so restart it after a change.
 
-A failed delivery is logged as `Could not send a sign-in code:` with the reason. The caller still gets the ordinary answer. The log never contains the address, the code or the mail server's reply.
+Correlia checks the certificate before it logs in and logs in before it sends mail. It does not support TLS from the start on ports other than 465.
 
-The evaluation bundle includes a mailbox for trying this out. See [its instructions](../tool/evaluation/bundle/README.md#sign-in).
+For a mail catcher on the same computer, set only the port and the sender. Correlia then connects to `127.0.0.1` without TLS or a login. It refuses a catcher that offers `STARTTLS`.
+
+Setting any of the other three variables, even to an empty value, asks for a remote server. If a setting is then missing or unusable, Correlia never falls back to the catcher. It logs one line at startup with the name of the setting, sends no codes and runs everything else as usual.
+
+A failed delivery is logged as `Could not send a sign-in code:` with the reason. The caller still gets the ordinary answer. The log never contains the address, the code or the mail server's reply. `the mail server refused the message` can also mean that the server offers neither LOGIN nor PLAIN.
+
+The evaluation bundle includes a mailbox for trying this out. Its private network cannot reach a mail server outside. See [its instructions](../tool/evaluation/bundle/README.md#sign-in).
 
 ## Private values
 
