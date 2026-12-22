@@ -188,6 +188,8 @@ flowchart LR
 
 Stage only allowlisted files. Put synthetic canaries outside the input list, including ignored local files. Inspect the actual staged context and the final OCI config, history and every decompressed layer. A deleted file in an earlier layer still fails. Use the existing scanning pattern in `tool/evaluation/test/image_proof.py:13-20,77-100` and extend it for the chosen OCI output. A failed stage must not upload a usable artifact. Tar the tree before transfer so executable bits and the private lock mode survive. Restore numeric ownership in the final image. Compare the inspected lock with the single staged lock, not two checksums computed from the same extracted file.
 
+Build each native image with `--provenance=false` and one target platform. Buildx's default provenance can turn a single image into an index, so a later copy on x86-64 could select by host CPU instead of preserving the arm64 manifest. Inspect each saved OCI archive before loading it. Its layout `index.json` must point directly to exactly one image manifest, not another index or an attestation. Check the referenced image config for `linux` and the job's `amd64` or `arm64` architecture. Reject extra descriptors and conflicting platform metadata. This applies to the saved children, not the pinned base indexes or the separately signed release index.
+
 Use a new private evaluation fixture per native job. PostgreSQL owns a network namespace with no external network. Run JetStream, the private mailbox, the candidate and the probe in that namespace. No host relay, host socket, Docker port publication or host database connection. Mount only test inputs. Create passwords, peppers, source bearer and storage key in the fixture, never in the image. Prepare only the server's copy as the image user. Use the existing helper's stream setup for `CORRELIA_EVENTS` and both subject families (`tool/evaluation/helper/broker.go:13-18,29-34`). Supply a format 3 fixture with the installed version, an Alertmanager source and a one-alert rule. Do not send it through the flat preflight.
 
 The real plugin delivery exercises the writable `/tmp` mount. Inspect actual UID, capabilities, no-new-privileges, mounts and write failures. Check the running plugin under the same UID. Verify a damaged copy separately, not by modifying a shared installation. The existing CLI reports mismatch without either digest (`openspec/specs/plugin-installation/spec.md:485-487`).
@@ -221,4 +223,4 @@ The final check already requires job status and verification outputs (`.github/w
 
 ## Open Questions
 
-None for the candidate. The coordinator received REVISE in round 1. A passing independent review and owner approval remain outstanding.
+None for the candidate. The independent review passed in round 2. The owner has not authorized a build.

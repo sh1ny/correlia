@@ -1,6 +1,4 @@
-# Proposed tasks for independent review
-
-The coordinator runs the FULL design review with Opus 5.6, at most two rounds. Round 1 returned REVISE. After a passing verdict, reconcile these tasks with the findings and use the Specwright tasks step to write `tasks.md`. Remove this draft in that same change. The owner has not authorized a build.
+# Tasks
 
 ## Test map
 
@@ -30,8 +28,8 @@ The coordinator runs the FULL design review with Opus 5.6, at most two rounds. R
 
 ## 3. Build the restricted runtime
 
-- [ ] 3.1 Add the LI1 runtime inventory and LI3 layer checks. Prove the checks detect a missing library, an absent migration and a canary deleted by a later layer. Include the C3 restrictions in the launch fixture.
-- [ ] 3.2 Build a native child from staging with the image user, complete runtime and trusted plugin path. Check layers, history, effective IDs, capabilities, no-new-privileges, read-only mounts and the private `/tmp` tmpfs. Run LI3 and the inventory part of LI1. Describe the private mounts. LI6 proves the plugin can use scratch.
+- [ ] 3.1 Add the LI1 runtime inventory and LI3 layer checks. Prove the archive check rejects a nested index, an extra provenance manifest and a wrong CPU. Detect a missing library, an absent migration and a canary deleted by a later layer. Include the C3 restrictions in the launch fixture.
+- [ ] 3.2 Build each native child with Buildx `--provenance=false` for one platform. Before loading each saved OCI archive, check that `index.json` points directly to exactly one image manifest and its config matches the job's `linux/amd64` or `linux/arm64` target. Reject conflicting platform metadata. Check the trusted plugin path, layers, history, effective IDs, capabilities, no-new-privileges, read-only mounts and private `/tmp` tmpfs. Run LI3 and the inventory part of LI1. Describe the private mounts. LI6 proves the plugin can use scratch.
 
 ## 4. Exercise the packaged server
 
@@ -46,4 +44,4 @@ The coordinator runs the FULL design review with Opus 5.6, at most two rounds. R
 
 ## Workflow follow-up
 
-- The coordinator supplies the independent verdict. No implementation starts on the strength of this draft. The owner install and backup check belongs at M10 foundations close.
+- Wait for owner approval before implementation. The owner checks installation and backup at M10 foundations close.
