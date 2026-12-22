@@ -9,6 +9,8 @@ import '../ingest/ingest_startup.dart';
 import '../ingest/ingest_test_gates.dart';
 import '../ingest/ingest_workers.dart';
 import '../ingest/ingress.dart';
+import '../people/first_admin.dart';
+import '../people/sign_in_runtime.dart';
 import '../pipeline/maintenance.dart';
 import '../pipeline/operator_runtime.dart';
 import 'process_options.dart';
@@ -38,6 +40,8 @@ List<Subsystem> buildSubsystemRegistry({
   );
   OperatorRuntime.mountIncidentHeaderGuard(pod);
   FeedRuntime.role = role;
+  SignInRuntime.ready = () => startup.isReady;
+  SignInRuntime.log = log;
   FeedRuntime.watermark = role == ProcessRole.worker ? null : watermark;
   final testHooks =
       runMode == 'test' && const bool.fromEnvironment('correlia.testHooks');
@@ -95,5 +99,10 @@ List<Subsystem> buildSubsystemRegistry({
             },
     ),
     watermark,
+    if (runMode == 'development' || runMode == 'test')
+      FirstAdminSubsystem(
+        openSession: () => pod.createSession(enableLogging: false),
+        log: log,
+      ),
   ];
 }

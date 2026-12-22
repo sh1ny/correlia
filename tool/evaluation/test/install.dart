@@ -129,6 +129,43 @@ final class EvaluationInstall {
     return '${result.stdout}';
   }
 
+  /// Runs a Compose command against the stack with its local mailbox.
+  Future<String> withMail(List<String> args) =>
+      checked(['-f', 'compose.yaml', '-f', 'compose.mail.yaml', ...args]);
+
+  /// Asks for a sign-in code through [call] and reads it from the mailbox.
+  Future<String> mailedCode(String call, Map<String, String> payload) async {
+    final asked = await http(18080, '/$call/requestCode', payload: payload);
+    expect(asked.status, 200, reason: asked.body);
+    final text = await withMail([
+      'exec',
+      '-T',
+      'mail',
+      'wget',
+      '-q',
+      '-O',
+      '-',
+      'http://127.0.0.1:8025/view/latest.txt',
+    ]);
+    return RegExp(r'code is ([0-9]{6})\.').firstMatch(text)![1]!;
+  }
+
+  /// Makes [email] the first admin with the token from the server log.
+  Future<void> claimAdmin(String email) async {
+    final log = await checked(['logs', '--no-log-prefix', 'correlia']);
+    final token = RegExp(
+      r'First admin setup token: ([\w-]{43})',
+    ).allMatches(log).last[1]!;
+    final proof = {'token': token, 'email': email};
+    final code = await mailedCode('firstAdmin', proof);
+    final claimed = await http(
+      18080,
+      '/firstAdmin/claim',
+      payload: {...proof, 'code': code},
+    );
+    expect(claimed.status, 200, reason: claimed.body);
+  }
+
   /// Runs setup without exposing its contents in the arguments.
   Future<ProcessResult> setup() => execute('./setup', const []);
 

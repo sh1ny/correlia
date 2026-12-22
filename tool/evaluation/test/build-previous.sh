@@ -5,6 +5,8 @@ set -euo pipefail
 # either the source checkout or the new image's tag.
 root=$(git rev-parse --show-toplevel)
 previous=4bd6800423232893443e8c060116cbc0504aaccd
+# The last bundle before sign-in. Its own setup helper rejects today's keys.
+packaging=ecd9eddcf05f69977bd65ab6a090a8358f440e70
 out=$(realpath -m -- "$1")
 current=$(realpath -- "$2")
 scratch=$(mktemp -d "${RUNNER_TEMP:-/tmp}/correlia-m3c6-previous.XXXXXXXX")
@@ -12,7 +14,7 @@ trap 'rm -rf -- "$scratch"' EXIT
 old=$scratch/checkout
 git clone --quiet --shared --no-tags "$root" "$old"
 git -C "$old" switch --quiet --detach "$previous"
-cp -a -- "$root/tool/evaluation" "$old/tool/evaluation"
+git -C "$old" archive "$packaging" tool/evaluation | tar -x -C "$old"
 mkdir -- "$out"
 (cd "$old" && MISE_TRUSTED_CONFIG_PATHS="$old" mise exec -- bash tool/evaluation/build.sh "$out/different-plugin")
 

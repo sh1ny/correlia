@@ -12,4 +12,7 @@ A great starting point for learning Serverpod is our documentation site at:
 
 To run the project, first make sure that the server is running, then do:
 
-    flutter run
+    flutter run --web-port 8083
+
+The server accepts browser calls only from the origins in
+`correlia_server/config/development.yaml`, which include that port.

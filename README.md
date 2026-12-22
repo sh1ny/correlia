@@ -14,7 +14,9 @@ Use the [local incident console](docs/console-feed.md#incidents) at `/incidents`
 live incidents, their member alerts and related incidents. The console is read-only and
 does not require sign-in. To change an incident today, use the separate
 [incident operator RPC](docs/ingest-pipeline.md#incident-operator-rpc), which requires
-operator credentials and is off by default. Sign-in and browser actions are planned for M4.
+operator credentials and is off by default. Invited people can [sign in with an emailed
+code](docs/sign-in.md) through the API. Sign-in pages, access rules and browser actions are
+planned for M4.
 
 The [offline walkthrough](docs/project-preview.html) shows the alert lifecycle as of 12 November
 2026, before Icinga2 ingestion and incident correlation.
@@ -33,7 +35,12 @@ Run `mise run package:build` on Linux x86-64 to create a local image archive and
 ## Local ingest setup
 
 Use the pinned Linux toolchain through mise. `mise run setup` creates missing local Serverpod passwords;
-`mise run run` starts the server. Configure `CORRELIA_INGEST_CONFIG` and `CORRELIA_INGEST_SECRETS`
+`mise run run` starts the server. Setup never changes a passwords file that already exists. If yours was
+made before sign-in existed, setup stops and names what is missing. Add `emailSecretHashPepper` and
+`serverSideSessionKeyHashPepper` by hand to both the `development` and `test` sections of
+`correlia_server/config/passwords.yaml`, each with its own random value of at least 32 characters
+(`openssl rand -base64 32` prints one). You can also set `SERVERPOD_PASSWORD_emailSecretHashPepper` and
+`SERVERPOD_PASSWORD_serverSideSessionKeyHashPepper` in the environment. Configure `CORRELIA_INGEST_CONFIG` and `CORRELIA_INGEST_SECRETS`
 with absolute paths to operator-owned files before starting. See the
 [ingest pipeline guide](docs/ingest-pipeline.md) for secret generation, immutable revisions, sender setup,
 schema upgrades/repair, retry semantics and SQL-only failure inspection.

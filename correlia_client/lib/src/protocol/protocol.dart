@@ -11,6 +11,10 @@
 // ignore_for_file: dead_code, unnecessary_type_check
 
 // ignore_for_file: no_leading_underscores_for_library_prefixes
+import 'package:serverpod_auth_core_client/serverpod_auth_core_client.dart'
+    as _iacc;
+import 'package:serverpod_auth_idp_client/serverpod_auth_idp_client.dart'
+    as _iaic;
 import 'package:serverpod_client/serverpod_client.dart' as _isc;
 import 'action_trace.dart' as _ikn0wxo5;
 import 'alert_snapshot.dart' as _iz3t21fy;
@@ -29,6 +33,7 @@ import 'console_incident_view.dart' as _iot3u54s;
 import 'correlation_group_part_preview.dart' as _i56gwpgu;
 import 'correlation_preview.dart' as _i0wpsa5t;
 import 'correlation_rule_preview.dart' as _iexlqsx2;
+import 'current_person.dart' as _ib8iugrm;
 import 'feed_entry.dart' as _iywqxrq6;
 import 'feed_page.dart' as _ijrqdfur;
 import 'feed_wake_up.dart' as _ivrec9rl;
@@ -45,6 +50,9 @@ import 'mapping_preview_event.dart' as _i20s3xik;
 import 'mapping_preview_result.dart' as _ines6tzx;
 import 'mapping_preview_validation_error.dart' as _i2ozkwub;
 import 'matcher_failure_view.dart' as _ik186lp1;
+import 'people_exception.dart' as _ipalvhio;
+import 'people_refusal.dart' as _igveub16;
+import 'person_role.dart' as _isjavg78;
 import 'queue/queue_failure.dart' as _i1399vez;
 import 'queue/queue_failure_filter.dart' as _i3paal6y;
 import 'queue/queue_failure_kind.dart' as _ijk6hojr;
@@ -57,6 +65,7 @@ import 'queue/queue_replay_result.dart' as _ikvpqw3q;
 import 'queue/queue_status.dart' as _iylzdl71;
 import 'rule_simulation_result.dart' as _i2oitrdy;
 import 'rule_trace.dart' as _ingcfw9t;
+import 'sign_in_refused_exception.dart' as _ie4n1hba;
 import 'simulated_label.dart' as _i3ntsck3;
 import 'simulated_link.dart' as _ieclo1rh;
 import 'simulation_error.dart' as _izi5l5xj;
@@ -78,6 +87,7 @@ export 'console_incident_view.dart';
 export 'correlation_group_part_preview.dart';
 export 'correlation_preview.dart';
 export 'correlation_rule_preview.dart';
+export 'current_person.dart';
 export 'feed_entry.dart';
 export 'feed_page.dart';
 export 'feed_wake_up.dart';
@@ -94,6 +104,9 @@ export 'mapping_preview_event.dart';
 export 'mapping_preview_result.dart';
 export 'mapping_preview_validation_error.dart';
 export 'matcher_failure_view.dart';
+export 'people_exception.dart';
+export 'people_refusal.dart';
+export 'person_role.dart';
 export 'queue/queue_failure.dart';
 export 'queue/queue_failure_filter.dart';
 export 'queue/queue_failure_kind.dart';
@@ -106,6 +119,7 @@ export 'queue/queue_replay_result.dart';
 export 'queue/queue_status.dart';
 export 'rule_simulation_result.dart';
 export 'rule_trace.dart';
+export 'sign_in_refused_exception.dart';
 export 'simulated_label.dart';
 export 'simulated_link.dart';
 export 'simulation_error.dart';
@@ -118,7 +132,7 @@ class Protocol extends _isc.SerializationManager
 
   factory Protocol() => _instance;
 
-  static final Protocol _instance = Protocol._();
+  static final Protocol _instance = Protocol._().._registerHostProtocols();
 
   @override
   _isc.ProtocolDeserialization get deserializationMetadata =>
@@ -142,6 +156,7 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_i56gwpgu.CorrelationGroupPartPreview>,
           _isc.getType<_i0wpsa5t.CorrelationPreview>,
           _isc.getType<_iexlqsx2.CorrelationRulePreview>,
+          _isc.getType<_ib8iugrm.CurrentPerson>,
           _isc.getType<_iywqxrq6.FeedEntry>,
           _isc.getType<_ijrqdfur.FeedPage>,
           _isc.getType<_ivrec9rl.FeedWakeUp>,
@@ -158,6 +173,9 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_ines6tzx.MappingPreviewResult>,
           _isc.getType<_i2ozkwub.MappingPreviewValidationError>,
           _isc.getType<_ik186lp1.MatcherFailureView>,
+          _isc.getType<_ipalvhio.PeopleException>,
+          _isc.getType<_igveub16.PeopleRefusal>,
+          _isc.getType<_isjavg78.PersonRole>,
           _isc.getType<_i1399vez.QueueFailure>,
           _isc.getType<_i3paal6y.QueueFailureFilter>,
           _isc.getType<_ijk6hojr.QueueFailureKind>,
@@ -170,6 +188,7 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_iylzdl71.QueueStatus>,
           _isc.getType<_i2oitrdy.RuleSimulationResult>,
           _isc.getType<_ingcfw9t.RuleTrace>,
+          _isc.getType<_ie4n1hba.SignInRefusedException>,
           _isc.getType<_i3ntsck3.SimulatedLabel>,
           _isc.getType<_ieclo1rh.SimulatedLink>,
           _isc.getType<_izi5l5xj.SimulationError>,
@@ -191,6 +210,7 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_i56gwpgu.CorrelationGroupPartPreview?>,
           _isc.getType<_i0wpsa5t.CorrelationPreview?>,
           _isc.getType<_iexlqsx2.CorrelationRulePreview?>,
+          _isc.getType<_ib8iugrm.CurrentPerson?>,
           _isc.getType<_iywqxrq6.FeedEntry?>,
           _isc.getType<_ijrqdfur.FeedPage?>,
           _isc.getType<_ivrec9rl.FeedWakeUp?>,
@@ -207,6 +227,9 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_ines6tzx.MappingPreviewResult?>,
           _isc.getType<_i2ozkwub.MappingPreviewValidationError?>,
           _isc.getType<_ik186lp1.MatcherFailureView?>,
+          _isc.getType<_ipalvhio.PeopleException?>,
+          _isc.getType<_igveub16.PeopleRefusal?>,
+          _isc.getType<_isjavg78.PersonRole?>,
           _isc.getType<_i1399vez.QueueFailure?>,
           _isc.getType<_i3paal6y.QueueFailureFilter?>,
           _isc.getType<_ijk6hojr.QueueFailureKind?>,
@@ -219,6 +242,7 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<_iylzdl71.QueueStatus?>,
           _isc.getType<_i2oitrdy.RuleSimulationResult?>,
           _isc.getType<_ingcfw9t.RuleTrace?>,
+          _isc.getType<_ie4n1hba.SignInRefusedException?>,
           _isc.getType<_i3ntsck3.SimulatedLabel?>,
           _isc.getType<_ieclo1rh.SimulatedLink?>,
           _isc.getType<_izi5l5xj.SimulationError?>,
@@ -253,7 +277,10 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<List<String>>,
           _isc.getType<List<String>?>,
         ],
-        modules: const [],
+        modules: const [
+          _iaic.Protocol.new,
+          _iacc.Protocol.new,
+        ],
         classNames: const [
           'ActionTrace',
           'AlertSnapshot',
@@ -272,6 +299,7 @@ class Protocol extends _isc.SerializationManager
           'CorrelationGroupPartPreview',
           'CorrelationPreview',
           'CorrelationRulePreview',
+          'CurrentPerson',
           'FeedEntry',
           'FeedPage',
           'FeedWakeUp',
@@ -288,6 +316,9 @@ class Protocol extends _isc.SerializationManager
           'MappingPreviewResult',
           'MappingPreviewValidationError',
           'MatcherFailureView',
+          'PeopleException',
+          'PeopleRefusal',
+          'PersonRole',
           'QueueFailure',
           'QueueFailureFilter',
           'QueueFailureKind',
@@ -300,6 +331,7 @@ class Protocol extends _isc.SerializationManager
           'QueueStatus',
           'RuleSimulationResult',
           'RuleTrace',
+          'SignInRefusedException',
           'SimulatedLabel',
           'SimulatedLink',
           'SimulationError',
@@ -382,6 +414,9 @@ class Protocol extends _isc.SerializationManager
     if (t == _iexlqsx2.CorrelationRulePreview) {
       return _iexlqsx2.CorrelationRulePreview.fromJson(data) as T;
     }
+    if (t == _ib8iugrm.CurrentPerson) {
+      return _ib8iugrm.CurrentPerson.fromJson(data) as T;
+    }
     if (t == _iywqxrq6.FeedEntry) {
       return _iywqxrq6.FeedEntry.fromJson(data) as T;
     }
@@ -430,6 +465,15 @@ class Protocol extends _isc.SerializationManager
     if (t == _ik186lp1.MatcherFailureView) {
       return _ik186lp1.MatcherFailureView.fromJson(data) as T;
     }
+    if (t == _ipalvhio.PeopleException) {
+      return _ipalvhio.PeopleException.fromJson(data) as T;
+    }
+    if (t == _igveub16.PeopleRefusal) {
+      return _igveub16.PeopleRefusal.fromJson(data) as T;
+    }
+    if (t == _isjavg78.PersonRole) {
+      return _isjavg78.PersonRole.fromJson(data) as T;
+    }
     if (t == _i1399vez.QueueFailure) {
       return _i1399vez.QueueFailure.fromJson(data) as T;
     }
@@ -465,6 +509,9 @@ class Protocol extends _isc.SerializationManager
     }
     if (t == _ingcfw9t.RuleTrace) {
       return _ingcfw9t.RuleTrace.fromJson(data) as T;
+    }
+    if (t == _ie4n1hba.SignInRefusedException) {
+      return _ie4n1hba.SignInRefusedException.fromJson(data) as T;
     }
     if (t == _i3ntsck3.SimulatedLabel) {
       return _i3ntsck3.SimulatedLabel.fromJson(data) as T;
@@ -568,6 +615,10 @@ class Protocol extends _isc.SerializationManager
               : null)
           as T;
     }
+    if (t == _isc.getType<_ib8iugrm.CurrentPerson?>()) {
+      return (data != null ? _ib8iugrm.CurrentPerson.fromJson(data) : null)
+          as T;
+    }
     if (t == _isc.getType<_iywqxrq6.FeedEntry?>()) {
       return (data != null ? _iywqxrq6.FeedEntry.fromJson(data) : null) as T;
     }
@@ -653,6 +704,17 @@ class Protocol extends _isc.SerializationManager
       return (data != null ? _ik186lp1.MatcherFailureView.fromJson(data) : null)
           as T;
     }
+    if (t == _isc.getType<_ipalvhio.PeopleException?>()) {
+      return (data != null ? _ipalvhio.PeopleException.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_igveub16.PeopleRefusal?>()) {
+      return (data != null ? _igveub16.PeopleRefusal.fromJson(data) : null)
+          as T;
+    }
+    if (t == _isc.getType<_isjavg78.PersonRole?>()) {
+      return (data != null ? _isjavg78.PersonRole.fromJson(data) : null) as T;
+    }
     if (t == _isc.getType<_i1399vez.QueueFailure?>()) {
       return (data != null ? _i1399vez.QueueFailure.fromJson(data) : null) as T;
     }
@@ -703,6 +765,12 @@ class Protocol extends _isc.SerializationManager
     }
     if (t == _isc.getType<_ingcfw9t.RuleTrace?>()) {
       return (data != null ? _ingcfw9t.RuleTrace.fromJson(data) : null) as T;
+    }
+    if (t == _isc.getType<_ie4n1hba.SignInRefusedException?>()) {
+      return (data != null
+              ? _ie4n1hba.SignInRefusedException.fromJson(data)
+              : null)
+          as T;
     }
     if (t == _isc.getType<_i3ntsck3.SimulatedLabel?>()) {
       return (data != null ? _i3ntsck3.SimulatedLabel.fromJson(data) : null)
@@ -898,6 +966,16 @@ class Protocol extends _isc.SerializationManager
               : null)
           as T;
     }
+    final modules = deserializationMetadata.modulesForDeserialization(
+      t,
+      className: rawDataClassName,
+    );
+    for (final module in modules) {
+      try {
+        return module.deserialize<T>(data, t);
+      } on _isc.DeserializationTypeNotFoundException catch (_) {}
+    }
+
     return super.deserialize<T>(data, t);
   }
 
@@ -920,6 +998,7 @@ class Protocol extends _isc.SerializationManager
       _i56gwpgu.CorrelationGroupPartPreview => 'CorrelationGroupPartPreview',
       _i0wpsa5t.CorrelationPreview => 'CorrelationPreview',
       _iexlqsx2.CorrelationRulePreview => 'CorrelationRulePreview',
+      _ib8iugrm.CurrentPerson => 'CurrentPerson',
       _iywqxrq6.FeedEntry => 'FeedEntry',
       _ijrqdfur.FeedPage => 'FeedPage',
       _ivrec9rl.FeedWakeUp => 'FeedWakeUp',
@@ -937,6 +1016,9 @@ class Protocol extends _isc.SerializationManager
       _i2ozkwub.MappingPreviewValidationError =>
         'MappingPreviewValidationError',
       _ik186lp1.MatcherFailureView => 'MatcherFailureView',
+      _ipalvhio.PeopleException => 'PeopleException',
+      _igveub16.PeopleRefusal => 'PeopleRefusal',
+      _isjavg78.PersonRole => 'PersonRole',
       _i1399vez.QueueFailure => 'QueueFailure',
       _i3paal6y.QueueFailureFilter => 'QueueFailureFilter',
       _ijk6hojr.QueueFailureKind => 'QueueFailureKind',
@@ -949,6 +1031,7 @@ class Protocol extends _isc.SerializationManager
       _iylzdl71.QueueStatus => 'QueueStatus',
       _i2oitrdy.RuleSimulationResult => 'RuleSimulationResult',
       _ingcfw9t.RuleTrace => 'RuleTrace',
+      _ie4n1hba.SignInRefusedException => 'SignInRefusedException',
       _i3ntsck3.SimulatedLabel => 'SimulatedLabel',
       _ieclo1rh.SimulatedLink => 'SimulatedLink',
       _izi5l5xj.SimulationError => 'SimulationError',
@@ -1001,6 +1084,8 @@ class Protocol extends _isc.SerializationManager
         return 'CorrelationPreview';
       case _iexlqsx2.CorrelationRulePreview():
         return 'CorrelationRulePreview';
+      case _ib8iugrm.CurrentPerson():
+        return 'CurrentPerson';
       case _iywqxrq6.FeedEntry():
         return 'FeedEntry';
       case _ijrqdfur.FeedPage():
@@ -1033,6 +1118,12 @@ class Protocol extends _isc.SerializationManager
         return 'MappingPreviewValidationError';
       case _ik186lp1.MatcherFailureView():
         return 'MatcherFailureView';
+      case _ipalvhio.PeopleException():
+        return 'PeopleException';
+      case _igveub16.PeopleRefusal():
+        return 'PeopleRefusal';
+      case _isjavg78.PersonRole():
+        return 'PersonRole';
       case _i1399vez.QueueFailure():
         return 'QueueFailure';
       case _i3paal6y.QueueFailureFilter():
@@ -1057,6 +1148,8 @@ class Protocol extends _isc.SerializationManager
         return 'RuleSimulationResult';
       case _ingcfw9t.RuleTrace():
         return 'RuleTrace';
+      case _ie4n1hba.SignInRefusedException():
+        return 'SignInRefusedException';
       case _i3ntsck3.SimulatedLabel():
         return 'SimulatedLabel';
       case _ieclo1rh.SimulatedLink():
@@ -1065,6 +1158,18 @@ class Protocol extends _isc.SerializationManager
         return 'SimulationError';
       case _iy99nx4o.StoredEnrichmentError():
         return 'StoredEnrichmentError';
+    }
+    className = _iaic.Protocol().getClassNameForObject(data);
+    if (className != null) {
+      return className.contains('.')
+          ? className
+          : 'serverpod_auth_idp.$className';
+    }
+    className = _iacc.Protocol().getClassNameForObject(data);
+    if (className != null) {
+      return className.contains('.')
+          ? className
+          : 'serverpod_auth_core.$className';
     }
     return null;
   }
@@ -1126,6 +1231,9 @@ class Protocol extends _isc.SerializationManager
     if (dataClassName == 'CorrelationRulePreview') {
       return deserialize<_iexlqsx2.CorrelationRulePreview>(data['data']);
     }
+    if (dataClassName == 'CurrentPerson') {
+      return deserialize<_ib8iugrm.CurrentPerson>(data['data']);
+    }
     if (dataClassName == 'FeedEntry') {
       return deserialize<_iywqxrq6.FeedEntry>(data['data']);
     }
@@ -1174,6 +1282,15 @@ class Protocol extends _isc.SerializationManager
     if (dataClassName == 'MatcherFailureView') {
       return deserialize<_ik186lp1.MatcherFailureView>(data['data']);
     }
+    if (dataClassName == 'PeopleException') {
+      return deserialize<_ipalvhio.PeopleException>(data['data']);
+    }
+    if (dataClassName == 'PeopleRefusal') {
+      return deserialize<_igveub16.PeopleRefusal>(data['data']);
+    }
+    if (dataClassName == 'PersonRole') {
+      return deserialize<_isjavg78.PersonRole>(data['data']);
+    }
     if (dataClassName == 'QueueFailure') {
       return deserialize<_i1399vez.QueueFailure>(data['data']);
     }
@@ -1210,6 +1327,9 @@ class Protocol extends _isc.SerializationManager
     if (dataClassName == 'RuleTrace') {
       return deserialize<_ingcfw9t.RuleTrace>(data['data']);
     }
+    if (dataClassName == 'SignInRefusedException') {
+      return deserialize<_ie4n1hba.SignInRefusedException>(data['data']);
+    }
     if (dataClassName == 'SimulatedLabel') {
       return deserialize<_i3ntsck3.SimulatedLabel>(data['data']);
     }
@@ -1222,7 +1342,24 @@ class Protocol extends _isc.SerializationManager
     if (dataClassName == 'StoredEnrichmentError') {
       return deserialize<_iy99nx4o.StoredEnrichmentError>(data['data']);
     }
+    if (dataClassName.startsWith('serverpod_auth_idp.')) {
+      return _iaic.Protocol().deserializeByClassName({
+        ...data,
+        'className': dataClassName.substring(19),
+      });
+    }
+    if (dataClassName.startsWith('serverpod_auth_core.')) {
+      return _iacc.Protocol().deserializeByClassName({
+        ...data,
+        'className': dataClassName.substring(20),
+      });
+    }
     return super.deserializeByClassName(data);
+  }
+
+  void _registerHostProtocols() {
+    _iaic.Protocol().registerHostProtocol('correlia', this);
+    _iacc.Protocol().registerHostProtocol('correlia', this);
   }
 
   @override
@@ -1237,6 +1374,12 @@ class Protocol extends _isc.SerializationManager
     if (record == null) {
       return null;
     }
+    try {
+      return _iaic.Protocol().mapRecordToJson(record);
+    } catch (_) {}
+    try {
+      return _iacc.Protocol().mapRecordToJson(record);
+    } catch (_) {}
     throw Exception('Unsupported record type ${record.runtimeType}');
   }
 }

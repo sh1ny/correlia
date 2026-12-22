@@ -1,0 +1,4 @@
+### Why a change to people was refused.
+exception: PeopleException
+fields:
+  reason: PeopleRefusal

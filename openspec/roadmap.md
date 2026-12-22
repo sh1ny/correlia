@@ -61,13 +61,20 @@ every request, and a person reads and acts only on incidents of their teams.
   short checklist. (user)
 
 **Changes** (in order; each about one PR):
-1. `accounts-and-sign-in` - people accounts and roles (viewer, operator, admin). Admins invite an email
-   address with a role, through a command or the API until M4b adds the screens. Sign-in by emailed code
-   works only for invited addresses (SEC-6), with its own mail setting, since mail channels come in M6.
-   The first admin uses a one-time token from the server log or a command (ADR 0009). Sessions expire and
-   end at sign-out. Every RPC and stream checks the role, and a method without a declared role is refused
-   (SEC-4). The shipped lists and the operator actions require a session. Sign-in and first-admin pages.
-   Every listener stays unreachable from other machines. Prerequisites: none.
+1. Sign-in, in four pull requests (owner, 2026-12-22; one change, `accounts-and-sign-in`, until then).
+   Teams and the later identity work depend on 1d.
+   - **1a.** `people-and-code-sign-in` - invite people by API as viewer, operator or admin. Claim the
+     first admin with the server log token and an emailed code. The last active admin cannot leave. Use
+     Serverpod for code sign-in, expiring sessions and cookies. Supply private mail and setup inputs and
+     upgrade existing data. Existing callers keep working (SEC-6). Prerequisites: none.
+   - **1b.** `console-code-sign-in` - build the approved code and first-admin pages. Show email and role
+     and let people sign out. Prerequisites: change 1a.
+   - **1c.** `signed-in-operators` - require current operator access for incident actions and queue
+     operations. Migrate their callers, tests and maintenance instructions together. Keep source
+     credentials separate. Prerequisites: change 1b.
+   - **1d.** `signed-in-console-access` - enforce current roles on all remaining calls and live views,
+     deny unlisted access, end removed users' views within one minute and sign in the demo and remaining
+     tests (SEC-4). Keep listeners local. Prerequisites: change 1c.
 2. `teams-and-team-scope` - teams and their members, managed through a command or the API until M4b adds
    the screens. A grouping rule may name a team, and an incident belongs to the team of the rule version
    that opened it. One access check decides whether a caller may take an action on a resource, and every
@@ -82,7 +89,7 @@ every request, and a person reads and acts only on incidents of their teams.
    team IDs, never as a filter in Dart after rows are loaded and never as one query per team. Live
    updates and the change feed are scoped by team without one subscription per team. Every team picker,
    filter and view searches teams by name and never lists all of them, so the console looks the same
-   with 2 teams or 2,000. Prerequisites: change 1.
+   with 2 teams or 2,000. Prerequisites: change 1d (`signed-in-console-access`).
 3. `incident-list-in-new-frame` - the new frame: left navigation in three groups (Watch, Set up, Run)
    with your name and sessions at the bottom. The shipped incident and alert lists move into it. The
    server filters, sorts and groups the incidents the access check allows and stores saved views per person;
@@ -193,7 +200,7 @@ change. Work that those features would change waits for the M10 final pass.
    hardening comes with it. ADR 0009 (accepted) says OIDC is a custom identity provider; this change
    records the two layers in a new ADR that supersedes it. In this lane because it builds on M4's
    accounts and teams and M4b and M9 do not change sign-in.
-   Prerequisites: M4 changes 1 (`accounts-and-sign-in`) and 2 (`teams-and-team-scope`).
+   Prerequisites: M4 changes 1d (`signed-in-console-access`) and 2 (`teams-and-team-scope`).
 
 The lane is done when every lane change is done and every exit criterion above passes; the owner checks
 the user-verified one, as at a milestone close. It then moves to Done by hand with one line on what it
@@ -241,6 +248,9 @@ incidents without the team check.
     across replicas if the foundations change for issue #120 finds it needed;
   - access from other machines with TLS, after M4b's API keys replace the machine credential files
     (owner, 2026-12-18: access from other machines comes with encryption in M10);
+  - simultaneous sign-ins no longer stall alert intake
+    ([issue #148](https://github.com/sh1ny/correlia/issues/148)), required before other machines get access
+    (owner, 2026-12-22);
   - retention settings in the console, after M4b's read-only retention panel;
   - migration tests on a populated database (UPG-1), on the final 1.0 schema, and a check that every
     growing table is registered for partition maintenance;

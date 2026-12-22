@@ -10,17 +10,26 @@
 // ignore_for_file: invalid_use_of_internal_member
 
 // ignore_for_file: no_leading_underscores_for_library_prefixes
+import 'package:correlia_server/src/generated/person_role.dart' as _iqfgl2vy;
 import 'package:correlia_server/src/generated/queue/queue_failure_filter.dart'
     as _irxla14l;
 import 'package:correlia_server/src/generated/queue/queue_failure_kind.dart'
     as _ielmb4fd;
 import 'package:serverpod/serverpod.dart' as _is;
+import 'package:serverpod_auth_core_server/serverpod_auth_core_server.dart'
+    as _iacs;
+import 'package:serverpod_auth_idp_server/serverpod_auth_idp_server.dart'
+    as _iais;
 import '../endpoints/alert_console_endpoint.dart' as _izj6k6t1;
+import '../endpoints/code_sign_in_endpoint.dart' as _iwi4e7pv;
 import '../endpoints/dead_letter_endpoint.dart' as _icxsitlu;
+import '../endpoints/first_admin_endpoint.dart' as _i027m7ce;
 import '../endpoints/icinga2_stream_endpoint.dart' as _i11286m8;
 import '../endpoints/incident_console_endpoint.dart' as _idk0w6dc;
 import '../endpoints/incident_operator_endpoint.dart' as _iau5guqt;
 import '../endpoints/mapping_preview_endpoint.dart' as _idbsfgu3;
+import '../endpoints/me_endpoint.dart' as _io0suj43;
+import '../endpoints/people_endpoint.dart' as _iqqt4psm;
 import '../endpoints/rule_simulator_endpoint.dart' as _if0vnxqm;
 
 class Endpoints extends _is.EndpointDispatch {
@@ -33,10 +42,22 @@ class Endpoints extends _is.EndpointDispatch {
           'alertConsole',
           null,
         ),
+      'codeSignIn': _iwi4e7pv.CodeSignInEndpoint()
+        ..initialize(
+          server,
+          'codeSignIn',
+          null,
+        ),
       'deadLetter': _icxsitlu.DeadLetterEndpoint()
         ..initialize(
           server,
           'deadLetter',
+          null,
+        ),
+      'firstAdmin': _i027m7ce.FirstAdminEndpoint()
+        ..initialize(
+          server,
+          'firstAdmin',
           null,
         ),
       'icinga2Stream': _i11286m8.Icinga2StreamEndpoint()
@@ -61,6 +82,18 @@ class Endpoints extends _is.EndpointDispatch {
         ..initialize(
           server,
           'mappingPreview',
+          null,
+        ),
+      'me': _io0suj43.MeEndpoint()
+        ..initialize(
+          server,
+          'me',
+          null,
+        ),
+      'people': _iqqt4psm.PeopleEndpoint()
+        ..initialize(
+          server,
+          'people',
           null,
         ),
       'ruleSimulator': _if0vnxqm.RuleSimulatorEndpoint()
@@ -123,6 +156,58 @@ class Endpoints extends _is.EndpointDispatch {
                 Map<String, Stream> streamParams,
               ) => (endpoints['alertConsole'] as _izj6k6t1.AlertConsoleEndpoint)
                   .wakeUps(session),
+        ),
+      },
+    );
+    connectors['codeSignIn'] = _is.EndpointConnector(
+      name: 'codeSignIn',
+      endpoint: endpoints['codeSignIn']!,
+      methodConnectors: {
+        'requestCode': _is.MethodConnector(
+          name: 'requestCode',
+          params: {
+            'email': _is.ParameterDescription(
+              name: 'email',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['codeSignIn'] as _iwi4e7pv.CodeSignInEndpoint)
+                      .requestCode(
+                        session,
+                        params['email'],
+                      ),
+        ),
+        'signIn': _is.MethodConnector(
+          name: 'signIn',
+          params: {
+            'email': _is.ParameterDescription(
+              name: 'email',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'code': _is.ParameterDescription(
+              name: 'code',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['codeSignIn'] as _iwi4e7pv.CodeSignInEndpoint)
+                      .signIn(
+                        session,
+                        params['email'],
+                        params['code'],
+                      ),
         ),
       },
     );
@@ -230,6 +315,70 @@ class Endpoints extends _is.EndpointDispatch {
               ) async =>
                   (endpoints['deadLetter'] as _icxsitlu.DeadLetterEndpoint)
                       .status(session),
+        ),
+      },
+    );
+    connectors['firstAdmin'] = _is.EndpointConnector(
+      name: 'firstAdmin',
+      endpoint: endpoints['firstAdmin']!,
+      methodConnectors: {
+        'requestCode': _is.MethodConnector(
+          name: 'requestCode',
+          params: {
+            'token': _is.ParameterDescription(
+              name: 'token',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'email': _is.ParameterDescription(
+              name: 'email',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['firstAdmin'] as _i027m7ce.FirstAdminEndpoint)
+                      .requestCode(
+                        session,
+                        params['token'],
+                        params['email'],
+                      ),
+        ),
+        'claim': _is.MethodConnector(
+          name: 'claim',
+          params: {
+            'token': _is.ParameterDescription(
+              name: 'token',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'email': _is.ParameterDescription(
+              name: 'email',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'code': _is.ParameterDescription(
+              name: 'code',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['firstAdmin'] as _i027m7ce.FirstAdminEndpoint)
+                      .claim(
+                        session,
+                        params['token'],
+                        params['email'],
+                        params['code'],
+                      ),
         ),
       },
     );
@@ -735,6 +884,96 @@ class Endpoints extends _is.EndpointDispatch {
         ),
       },
     );
+    connectors['me'] = _is.EndpointConnector(
+      name: 'me',
+      endpoint: endpoints['me']!,
+      methodConnectors: {
+        'get': _is.MethodConnector(
+          name: 'get',
+          params: {},
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['me'] as _io0suj43.MeEndpoint).get(session),
+        ),
+      },
+    );
+    connectors['people'] = _is.EndpointConnector(
+      name: 'people',
+      endpoint: endpoints['people']!,
+      methodConnectors: {
+        'invite': _is.MethodConnector(
+          name: 'invite',
+          params: {
+            'email': _is.ParameterDescription(
+              name: 'email',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'role': _is.ParameterDescription(
+              name: 'role',
+              type: _is.getType<_iqfgl2vy.PersonRole>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['people'] as _iqqt4psm.PeopleEndpoint).invite(
+                    session,
+                    params['email'],
+                    params['role'],
+                  ),
+        ),
+        'changeRole': _is.MethodConnector(
+          name: 'changeRole',
+          params: {
+            'email': _is.ParameterDescription(
+              name: 'email',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'role': _is.ParameterDescription(
+              name: 'role',
+              type: _is.getType<_iqfgl2vy.PersonRole>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['people'] as _iqqt4psm.PeopleEndpoint).changeRole(
+                    session,
+                    params['email'],
+                    params['role'],
+                  ),
+        ),
+        'remove': _is.MethodConnector(
+          name: 'remove',
+          params: {
+            'email': _is.ParameterDescription(
+              name: 'email',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['people'] as _iqqt4psm.PeopleEndpoint).remove(
+                    session,
+                    params['email'],
+                  ),
+        ),
+      },
+    );
     connectors['ruleSimulator'] = _is.EndpointConnector(
       name: 'ruleSimulator',
       endpoint: endpoints['ruleSimulator']!,
@@ -798,5 +1037,9 @@ class Endpoints extends _is.EndpointDispatch {
         ),
       },
     );
+    modules['serverpod_auth_idp'] = _iais.Endpoints()
+      ..initializeEndpoints(server);
+    modules['serverpod_auth_core'] = _iacs.Endpoints()
+      ..initializeEndpoints(server);
   }
 }

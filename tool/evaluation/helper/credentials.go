@@ -37,7 +37,36 @@ type passwords struct {
 	Development struct {
 		Database string `yaml:"database"`
 		Service  string `yaml:"serviceSecret"`
+		// Nil when the file predates sign-in.
+		EmailPepper   *string `yaml:"emailSecretHashPepper"`
+		SessionPepper *string `yaml:"serverSideSessionKeyHashPepper"`
 	} `yaml:"development"`
+}
+
+var errBeforeSignIn = errors.New("passwords.yaml: development.emailSecretHashPepper and serverSideSessionKeyHashPepper are missing; stop Correlia, back up .private and run ./setup to add them")
+
+// checkSignInKeys returns errBeforeSignIn only when both values are absent.
+func (p passwords) checkSignInKeys() error {
+	email, session := p.Development.EmailPepper, p.Development.SessionPepper
+	if email == nil && session == nil {
+		return errBeforeSignIn
+	}
+	for _, field := range []struct {
+		name  string
+		value *string
+	}{{"emailSecretHashPepper", email}, {"serverSideSessionKeyHashPepper", session}} {
+		if field.value == nil || !validSecret(*field.value) {
+			return fmt.Errorf("passwords.yaml: development.%s is missing or malformed; recover the original value, setup will not replace it", field.name)
+		}
+	}
+	if *email == *session {
+		return errors.New("passwords.yaml: development.serverSideSessionKeyHashPepper must differ from emailSecretHashPepper")
+	}
+	return nil
+}
+
+func signInKeys() string {
+	return fmt.Sprintf("  emailSecretHashPepper: %q\n  serverSideSessionKeyHashPepper: %q\n", secret(), secret())
 }
 
 func secret() string {
@@ -145,6 +174,10 @@ func validateCredentials(root string) error {
 	if !parseYAML(data, &configured, true) || !validSecret(configured.Development.Database) || !validSecret(configured.Development.Service) {
 		return errors.New("passwords.yaml: development.database and serviceSecret must contain real evaluation credentials")
 	}
+	signIn := configured.checkSignInKeys()
+	if signIn != nil && signIn != errBeforeSignIn {
+		return signIn
+	}
 	password, err := readPrivate(dir, dbPassword, uid, 44)
 	if err != nil {
 		return err
@@ -175,6 +208,37 @@ func validateCredentials(root string) error {
 	if !json.Valid(data) || !parseYAML(data, &imported, false) || imported[secretRef] != token ||
 		!validImport(imported) {
 		return errors.New("secrets.json: invalid import or does not match alertmanager.bearer")
+	}
+	return signIn
+}
+
+// addSignInKeys appends the missing pair to a validated older file. The caller
+// holds the installation lock. Every existing byte is kept.
+func addSignInKeys(root string) error {
+	path := filepath.Join(root, ".private", passwordsName)
+	data, err := boundedRead(path, 4096)
+	if err != nil {
+		return err
+	}
+	if !bytes.HasSuffix(data, []byte("\n")) {
+		data = append(data, '\n')
+	}
+	data = append(data, signInKeys()...)
+	var configured passwords
+	if !parseYAML(data, &configured, true) || configured.checkSignInKeys() != nil {
+		return errors.New("passwords.yaml: could not add the sign-in values to this layout; add development.emailSecretHashPepper and serverSideSessionKeyHashPepper by hand")
+	}
+	stage, err := os.MkdirTemp(root, ".setup-")
+	if err != nil {
+		return errors.New("could not stage private setup files")
+	}
+	defer os.RemoveAll(stage)
+	staged := filepath.Join(stage, passwordsName)
+	if err := os.WriteFile(staged, data, 0600); err != nil {
+		return errors.New("could not stage " + passwordsName)
+	}
+	if err := os.Rename(staged, path); err != nil {
+		return errors.New("could not install " + passwordsName)
 	}
 	return nil
 }
@@ -291,7 +355,11 @@ func writeInstall(root string, config []byte, dataExists bool) error {
 		return errors.New("found ingest.yaml without .private and no data volumes; move ingest.yaml aside, remove any .setup- scratch directories from this installation, and rerun ./setup")
 	}
 	if !errors.Is(privateErr, os.ErrNotExist) || !errors.Is(publicErr, os.ErrNotExist) {
-		return validateCredentials(root)
+		err := validateCredentials(root)
+		if err == errBeforeSignIn {
+			return addSignInKeys(root)
+		}
+		return err
 	}
 	if dataExists {
 		return errors.New("existing data volume requires the matching ingest.yaml and .private files; recover them before starting")
@@ -308,7 +376,7 @@ func writeInstall(root string, config []byte, dataExists bool) error {
 	database, service, bearer, key := secret(), secret(), secret(), secret()
 	secrets, _ := json.Marshal(map[string]string{secretRef: bearer})
 	for name, data := range map[string][]byte{
-		passwordsName: fmt.Appendf(nil, "development:\n  database: %q\n  serviceSecret: %q\n", database, service),
+		passwordsName: fmt.Appendf(nil, "development:\n  database: %q\n  serviceSecret: %q\n%s", database, service, signInKeys()),
 		dbPassword:    []byte(database + "\n"), bearerName: []byte(bearer + "\n"),
 		secretsName: secrets, keyName: []byte(key + "\n"),
 	} {

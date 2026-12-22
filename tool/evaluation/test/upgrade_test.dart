@@ -124,6 +124,47 @@ String _oldBundle(String kind) {
   return '${_oldBundles ?? (throw StateError('Load the pre-0026 fixture images'))}/$kind';
 }
 
+/// Installs the current bundle over the old one, as the instructions say.
+Future<void> _upgrade(EvaluationInstall install) async {
+  await install.copyBundle(_currentBundle);
+  final setup = await install.setup();
+  expect(setup.exitCode, 0, reason: '${setup.stderr}');
+}
+
+/// Puts back the private files the previous release was running with.
+Future<void> _restorePrivate(
+  EvaluationInstall install,
+  Map<String, String> saved,
+) async {
+  for (final MapEntry(key: name, value: content) in saved.entries) {
+    await install.file('.private/$name').writeAsBytes(base64Decode(content));
+  }
+}
+
+/// Checks that only the sign-in values were added to the [original] files.
+void _expectOnlySignInAdded(
+  EvaluationInstall install,
+  Map<String, String> original,
+) {
+  const name = 'passwords.yaml';
+  final now = install.privateFiles();
+  expect(now.keys, unorderedEquals(original.keys));
+  for (final entry in original.entries.where((entry) => entry.key != name)) {
+    expect(now[entry.key] == entry.value, isTrue, reason: entry.key);
+  }
+  final added = utf8
+      .decode(base64Decode(now[name]!))
+      .split('\n')
+      .toSet()
+      .difference(
+        utf8.decode(base64Decode(original[name]!)).split('\n').toSet(),
+      );
+  expect(added.map((line) => line.split(':').first.trim()), [
+    'emailSecretHashPepper',
+    'serverSideSessionKeyHashPepper',
+  ]);
+}
+
 Future<ProcessResult> _drain(
   EvaluationInstall install,
   String candidate,
@@ -260,7 +301,7 @@ void main() {
     await install.file('volumes.sha256').writeAsString('${manifest.stdout}');
     final files = install.privateFiles();
     await install.checked(['down']);
-    await install.copyBundle(_currentBundle);
+    await _upgrade(install);
     await install.checked(['up', '--wait']);
     expect(
       await install.sql(
@@ -372,6 +413,7 @@ void main() {
     );
     await _archive(install, 'nats-data', 'nats-upgraded.tar', candidate);
     await install.copyBundle(_oldBundle('same-plugin'));
+    await _restorePrivate(install, files);
     Future<void> checkVolumes({required bool mark}) async {
       for (final volume in ['postgres-data', 'nats-data']) {
         final named = '${install.project}_$volume';
@@ -456,7 +498,7 @@ void main() {
       '0',
     );
     await install.checked(['down']);
-    await install.copyBundle(_currentBundle);
+    await _upgrade(install);
     await install.checked(['up', '--wait']);
     final state = await install.http(
       18080,
@@ -508,7 +550,7 @@ void main() {
       'CREATE INDEX activity_incident_console_visible_idx ON activity(id)',
     );
     await install.checked(['down']);
-    await install.copyBundle(_currentBundle);
+    await _upgrade(install);
     final failed = await install.compose(['up', '--wait']);
     expect(failed.exitCode, isNot(0));
     final logs = await install.checked(['logs', 'correlia']);
@@ -555,11 +597,78 @@ void main() {
     );
     expect(await _incidence(install, name), incident);
     expect(await _message(install, name), output);
-    final after = install.privateFiles();
-    for (final entry in credentials.entries) {
-      expect(after[entry.key] == entry.value, isTrue, reason: entry.key);
-    }
+    _expectOnlySignInAdded(install, credentials);
   }, timeout: _guard);
+
+  test('populated upgrade adds auth once', () async {
+    const email = 'installer@example.test';
+    const name = 'BeforeSignIn';
+    final install = await EvaluationInstall.create();
+    await install.copyBundle(_oldBundle('same-plugin'));
+    await install.start();
+    await _fixture(install, name);
+    final incident = await _incidence(install, name);
+    await _waitForOutput(install, name);
+    final output = await _message(install, name);
+    final original = install.privateFiles();
+    expect(
+      utf8.decode(base64Decode(original['passwords.yaml']!)),
+      isNot(contains('Pepper')),
+    );
+    await install.checked(['down']);
+    // Startup never adds what only setup may add.
+    await install.copyBundle(_currentBundle);
+    expect((await install.compose(['up', '--wait'])).exitCode, isNot(0));
+    expect(
+      await install.checked(['logs', 'preflight']),
+      contains('emailSecretHashPepper'),
+    );
+    expect(install.privateFiles(), original);
+    await install.checked(['down']);
+
+    late Map<String, String> prepared;
+    for (final run in ['first', 'second']) {
+      await _upgrade(install);
+      _expectOnlySignInAdded(install, original);
+      if (run == 'first') prepared = install.privateFiles();
+      expect(install.privateFiles(), prepared);
+      await install.withMail(['up', '--wait']);
+      final log = await install.checked(['logs', 'correlia']);
+      expect(
+        log.contains('Applied database migration'),
+        run == 'first',
+        reason: run,
+      );
+      if (run == 'first') await install.claimAdmin(email);
+      final code = await install.mailedCode('codeSignIn', {'email': email});
+      final signedIn = await install.http(
+        18080,
+        '/codeSignIn/signIn',
+        payload: {'email': email, 'code': code},
+      );
+      expect(signedIn.status, 200, reason: signedIn.body);
+      final me = await install.http(
+        18080,
+        '/me/get',
+        payload: {},
+        bearer: (jsonDecode(signedIn.body) as Map)['token'] as String,
+      );
+      expect(me.body, contains(email));
+
+      expect(await _incidence(install, name), incident);
+      final members = await install.http(
+        18080,
+        '/incidentConsole/members',
+        payload: {'incidentId': incident},
+      );
+      expect(members.body, contains(name));
+      expect(await _message(install, name), output);
+      // Accepted with the original webhook credential.
+      await _fixture(install, 'AfterSignIn-$run');
+      await _waitForOutput(install, 'AfterSignIn-$run');
+      await install.withMail(['down']);
+    }
+  }, timeout: const Timeout(Duration(minutes: 10)));
 
   test('old_plugin_replay_then_new_plugin_publishes', () async {
     final install = await EvaluationInstall.create();
@@ -592,6 +701,7 @@ void main() {
     );
     final config = install.file('ingest.yaml');
     final original = await config.readAsString();
+    final private = install.privateFiles();
     final updated = original
         .replaceFirst('revision: 1', 'revision: 2')
         .replaceFirst(
@@ -602,6 +712,9 @@ void main() {
     await install.checked(['down']);
     await install.copyBundle(_currentBundle);
     await config.writeAsString(updated);
+    final prepared = await install.setup();
+    expect(prepared.exitCode, 0, reason: '${prepared.stderr}');
+    _expectOnlySignInAdded(install, private);
     final refused = await install.compose(['up', '--wait']);
     expect(refused.exitCode, isNot(0));
     expect(
@@ -616,9 +729,16 @@ void main() {
       await install.sql('SELECT "snapshotId" FROM ingest_active_config'),
       active,
     );
+    expect(await install.sql("SELECT to_regclass('person') IS NULL"), 't');
     await install.checked(['down']);
     await install.copyBundle(_oldBundle('different-plugin'));
     await config.writeAsString(original);
+    // The previous release's own helper rejects the added values, so its
+    // private files have to come back too.
+    expect((await install.setup()).exitCode, isNot(0));
+    expect((await install.compose(['up', '--wait'])).exitCode, isNot(0));
+    await install.checked(['down']);
+    await _restorePrivate(install, private);
     await install.checked([
       '-f',
       'compose.yaml',
@@ -672,6 +792,8 @@ void main() {
     await _archive(install, 'nats-data', 'nats-before.tar', old);
     await install.copyBundle(_currentBundle);
     await install.file('ingest.yaml').writeAsString(updated);
+    final repeated = await install.setup();
+    expect(repeated.exitCode, 0, reason: '${repeated.stderr}');
     await install.checked(['up', '--wait']);
     expect(
       await install.sql('SELECT max(version) FROM correlia_schema_versions'),

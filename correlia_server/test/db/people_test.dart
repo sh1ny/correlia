@@ -1,0 +1,412 @@
+@Timeout(Duration(minutes: 5))
+library;
+
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:correlia_server/src/generated/protocol.dart';
+import 'package:correlia_server/src/ingest/admission.dart';
+import 'package:correlia_server/src/ingest/config_repository.dart';
+import 'package:correlia_server/src/people/code_sign_in.dart';
+import 'package:correlia_server/src/people/people.dart';
+import 'package:correlia_server/src/people/sign_in_module.dart';
+import 'package:serverpod/serverpod.dart';
+import 'package:test/test.dart';
+
+import '../integration/test_tools/serverpod_test_tools.dart';
+import '../support/ingest_schema.dart';
+import '../support/secret_fixture.dart';
+import '../support/sign_in_fixture.dart';
+import 'ingest_config_test.dart' as fixture;
+
+const _ann = 'ann@example.test';
+const _bob = 'bob@example.test';
+const _sam = 'sam@example.test';
+
+void main() {
+  withServerpod(
+    'people',
+    (builder, _) {
+      late Session session;
+      late RecordingMail mail;
+
+      setUp(() async {
+        session = builder.build();
+        mail = RecordingMail();
+        initializeSignIn(session.serverpod, mail);
+        await PersonRow.db.deleteWhere(
+          session,
+          where: (t) => Constant.bool(true),
+        );
+        await session.db.unsafeExecute(
+          'TRUNCATE serverpod_auth_core_user CASCADE',
+        );
+        await session.db.unsafeExecute(
+          'TRUNCATE serverpod_auth_idp_rate_limited_request_attempt',
+        );
+      });
+
+      /// A call by [person], whose session claims every scope there is.
+      Session by(PersonRow person) => builder
+          .copyWith(
+            authentication: AuthenticationOverride.authenticationInfo(
+              person.authUserId.uuid,
+              {Scope.admin, const Scope('admin')},
+            ),
+          )
+          .build();
+
+      Future<PersonRow> find(String email) async =>
+          (await PersonRow.db.findFirstRow(
+            session,
+            where: (t) => t.email.equals(email),
+          ))!;
+
+      Future<List<String>> activeAdmins() async => [
+        for (final person in await PersonRow.db.find(
+          session,
+          where: (t) => t.active.equals(true) & t.role.equals(PersonRole.admin),
+          orderBy: (t) => t.email,
+        ))
+          person.email,
+      ];
+
+      Matcher refusedAs(PeopleRefusal reason) => throwsA(
+        isA<PeopleException>().having((e) => e.reason, 'reason', reason),
+      );
+
+      Future<String> signIn(String email) async {
+        await CodeSignIn.requestCode(session, email);
+        return (await CodeSignIn.signIn(
+          session,
+          email,
+          mail.codeFor(email),
+        )).token;
+      }
+
+      test('role follows the same person', () async {
+        final ann = by(await addPerson(session, _ann, role: PersonRole.admin));
+        await People.invite(ann, ' Sam@Example.test', PersonRole.viewer);
+        final sam = await find(_sam);
+        final caller = by(sam);
+
+        for (final role in [
+          PersonRole.viewer,
+          PersonRole.incidentOperator,
+          PersonRole.admin,
+        ]) {
+          if (role != PersonRole.viewer) {
+            await People.changeRole(ann, _sam, role);
+          }
+          final current = await People.current(caller);
+          expect(
+            (current!.id, current.email, current.role),
+            (sam.id, _sam, role),
+          );
+          final invited = '${role.name.toLowerCase()}@example.test';
+          final attempt = People.invite(caller, invited, PersonRole.viewer);
+          if (role == PersonRole.admin) {
+            await attempt;
+          } else {
+            await expectLater(attempt, refusedAs(PeopleRefusal.notAdmin));
+          }
+        }
+
+        await expectLater(
+          People.invite(ann, _sam, PersonRole.viewer),
+          refusedAs(PeopleRefusal.alreadyInvited),
+        );
+        expect((await find(_sam)).role, PersonRole.admin);
+        await expectLater(
+          People.invite(ann, 'a@example.test, b@example.test', .viewer),
+          refusedAs(PeopleRefusal.invalidEmail),
+        );
+        for (final change in [
+          () => People.changeRole(ann, 'nobody@example.test', .admin),
+          () => People.remove(ann, 'nobody@example.test'),
+        ]) {
+          await expectLater(change(), refusedAs(PeopleRefusal.notFound));
+        }
+
+        // A demoted admin loses the right at once, whatever the session says.
+        await People.changeRole(ann, _sam, PersonRole.viewer);
+        await expectLater(
+          People.remove(caller, _ann),
+          refusedAs(PeopleRefusal.notAdmin),
+        );
+      });
+
+      test('two admins inviting one address invite one person', () async {
+        final ann = by(await addPerson(session, _ann, role: PersonRole.admin));
+        final bob = by(await addPerson(session, _bob, role: PersonRole.admin));
+        final results = await Future.wait([
+          for (final caller in [ann, bob])
+            People.invite(caller, _sam, PersonRole.viewer).then<Object?>(
+              (_) => null,
+              onError: (Object error) => (error as PeopleException).reason,
+            ),
+        ]);
+        expect(
+          results,
+          unorderedEquals([null, PeopleRefusal.alreadyInvited]),
+        );
+      });
+
+      test('reinvite restores no previous proof', () async {
+        final ann = by(await addPerson(session, _ann, role: PersonRole.admin));
+        await People.invite(ann, _sam, PersonRole.incidentOperator);
+        final first = await find(_sam);
+        final sessions = [await signIn(_sam), await signIn(_sam)];
+        await CodeSignIn.requestCode(session, _sam);
+        final unused = mail.codeFor(_sam);
+
+        Future<void> expectNoAccess() async {
+          for (final token in sessions) {
+            expect(await authenticate(session, token), isNull);
+          }
+          await expectLater(
+            CodeSignIn.signIn(session, _sam, unused),
+            throwsA(isA<SignInRefusedException>()),
+          );
+        }
+
+        await People.remove(ann, _sam);
+        expect(await People.current(by(first)), isNull);
+        await expectNoAccess();
+        final delivered = mail.sent.length;
+        await CodeSignIn.requestCode(session, _sam);
+        expect(mail.sent, hasLength(delivered));
+
+        await People.invite(ann, _sam, PersonRole.viewer);
+        await expectNoAccess();
+        final again = await authenticate(session, await signIn(_sam));
+        final current = await find(_sam);
+        expect(again!.userIdentifier, current.authUserId.uuid);
+        expect((current.id, current.role), (first.id, PersonRole.viewer));
+      });
+
+      test('a removal waits for a sign-in and then ends it', () async {
+        final ann = by(await addPerson(session, _ann, role: PersonRole.admin));
+        await addPerson(session, _sam);
+        final sending = Completer<void>();
+        final release = Completer<void>();
+        mail.beforeSend = () {
+          sending.complete();
+          return release.future;
+        };
+        final request = CodeSignIn.requestCode(session, _sam);
+        await sending.future;
+        final removal = People.remove(ann, _sam);
+        await waitForBlocked(session, 1);
+        release.complete();
+        await Future.wait([request, removal]);
+        await expectLater(
+          CodeSignIn.signIn(session, _sam, mail.codeFor(_sam)),
+          throwsA(isA<SignInRefusedException>()),
+        );
+      });
+
+      test('no session outlives a removal that races the sign-in', () async {
+        final ann = by(await addPerson(session, _ann, role: PersonRole.admin));
+        await addPerson(session, _sam);
+        await CodeSignIn.requestCode(session, _sam);
+        final (token, _) = await (
+          CodeSignIn.signIn(session, _sam, mail.codeFor(_sam)).then<String?>(
+            (success) => success.token,
+            onError: (Object error) =>
+                error is SignInRefusedException ? null : throw error,
+          ),
+          People.remove(ann, _sam),
+        ).wait;
+        if (token != null) expect(await authenticate(session, token), isNull);
+        expect(await People.current(by(await find(_sam))), isNull);
+      });
+
+      test('linked identities share one role', () async {
+        final ann = by(await addPerson(session, _ann, role: PersonRole.admin));
+        final sam = await addPerson(session, _sam);
+        // Two ways to sign in, both linked to Sam's one user.
+        final identities = [
+          for (final method in ['email', 'test'])
+            builder
+                .copyWith(
+                  authentication: AuthenticationOverride.authenticationInfo(
+                    sam.authUserId.uuid,
+                    {Scope(method)},
+                    authId: const Uuid().v4(),
+                  ),
+                )
+                .build(),
+        ];
+        await People.changeRole(ann, _sam, PersonRole.incidentOperator);
+        for (final identity in identities) {
+          final person = await People.current(identity);
+          expect(
+            (person!.id, person.role),
+            (sam.id, PersonRole.incidentOperator),
+          );
+        }
+      });
+
+      test('last admin cannot leave or step down', () async {
+        final person = await addPerson(session, _ann, role: PersonRole.admin);
+        final ann = by(person);
+        await addPerson(session, _sam);
+        final token = await signIn(_ann);
+        for (final change in [
+          () => People.remove(ann, _ann),
+          () => People.changeRole(ann, _ann, PersonRole.viewer),
+          () => People.changeRole(ann, _ann, PersonRole.incidentOperator),
+        ]) {
+          await expectLater(change(), refusedAs(PeopleRefusal.lastAdmin));
+          expect((await People.current(ann))?.role, PersonRole.admin);
+          expect(await authenticate(session, token), isNotNull);
+        }
+        await People.changeRole(ann, _ann, PersonRole.admin);
+
+        await People.invite(ann, _bob, PersonRole.admin);
+        await People.remove(ann, _ann);
+        expect(await activeAdmins(), [_bob]);
+        expect(await authenticate(session, token), isNull);
+        // A removed admin does not count as one who stays.
+        await expectLater(
+          People.remove(by(await find(_bob)), _bob),
+          refusedAs(PeopleRefusal.lastAdmin),
+        );
+      });
+
+      group('concurrent departures keep one admin', () {
+        Future<void> remove(Session by, String email) =>
+            People.remove(by, email);
+        Future<void> demote(Session by, String email) =>
+            People.changeRole(by, email, PersonRole.viewer);
+
+        /// Runs [changes] while all of them wait for the same locks.
+        Future<List<PeopleRefusal?>> race(
+          List<Future<void> Function()> changes,
+        ) async {
+          final release = Completer<void>();
+          final held = Completer<void>();
+          final holder = session.db.transaction((tx) async {
+            await PersonRow.db.lockRows(
+              session,
+              where: (t) => t.role.equals(PersonRole.admin),
+              lockMode: LockMode.forUpdate,
+              transaction: tx,
+            );
+            held.complete();
+            await release.future;
+          });
+          await held.future;
+          final results = [
+            for (final change in changes)
+              change().then<PeopleRefusal?>(
+                (_) => null,
+                onError: (Object error) => (error as PeopleException).reason,
+              ),
+          ];
+          await waitForBlocked(session, changes.length);
+          release.complete();
+          await holder;
+          return Future.wait(results);
+        }
+
+        for (final (name, first, second, mutual) in [
+          ('mutual removal', remove, remove, true),
+          ('mutual demotion', demote, demote, true),
+          ('removal against demotion', remove, demote, true),
+          ('both remove themselves', remove, remove, false),
+          ('both demote themselves', demote, demote, false),
+          ('one leaves, one steps down', remove, demote, false),
+        ]) {
+          test(name, () async {
+            final ann = await addPerson(session, _ann, role: PersonRole.admin);
+            final bob = await addPerson(session, _bob, role: PersonRole.admin);
+            final results = await race([
+              () => first(by(ann), mutual ? _bob : _ann),
+              () => second(by(bob), mutual ? _ann : _bob),
+            ]);
+            expect(
+              results,
+              unorderedEquals([
+                null,
+                mutual ? PeopleRefusal.notAdmin : PeopleRefusal.lastAdmin,
+              ]),
+            );
+            final left = await activeAdmins();
+            expect(left, hasLength(1));
+            await People.invite(by(await find(left.single)), _sam, .viewer);
+          });
+        }
+
+        for (final (name, leave) in [('remove', remove), ('demote', demote)]) {
+          test('two of three may $name themselves', () async {
+            final ann = await addPerson(session, _ann, role: PersonRole.admin);
+            final bob = await addPerson(session, _bob, role: PersonRole.admin);
+            await addPerson(session, _sam, role: PersonRole.admin);
+            expect(
+              await race([
+                () => leave(by(ann), _ann),
+                () => leave(by(bob), _bob),
+              ]),
+              [null, null],
+            );
+            expect(await activeAdmins(), [_sam]);
+          });
+        }
+      });
+
+      test('callers without authority never wait for the admin lock', () async {
+        await initializeIngestSchema(session);
+        await IngestConfigRepository(
+          session,
+          secretStore: testSecretStore,
+        ).publish(fixture.input(1));
+        await addPerson(session, _ann, role: PersonRole.admin);
+        final sam = by(await addPerson(session, _sam));
+
+        final release = Completer<void>();
+        final held = Completer<void>();
+        final holder = session.db.transaction((tx) async {
+          await PersonRow.db.lockRows(
+            session,
+            where: (t) => t.email.equals(_ann),
+            lockMode: LockMode.forUpdate,
+            transaction: tx,
+          );
+          held.complete();
+          await release.future;
+        });
+        await held.future;
+        // More calls than the pool has connections, all answered while the
+        // admin's row stays locked.
+        await Future.wait([
+          for (var i = 0; i < 30; i++)
+            expectLater(
+              switch (i % 3) {
+                0 => People.invite(sam, 'x$i@example.test', PersonRole.admin),
+                1 => People.changeRole(sam, _sam, PersonRole.admin),
+                _ => People.remove(sam, _ann),
+              },
+              refusedAs(PeopleRefusal.notAdmin),
+            ),
+        ]);
+        final admitted = await IngestAdmission(session).admit(
+          sourceId: fixture.sourceId,
+          kind: 'alertmanager',
+          credential: fixture.input(1).sources.single.credentials.single,
+          pathToken: false,
+          body: Uint8List.fromList([1]),
+          contentType: 'application/json',
+          observedAt: DateTime.utc(2026),
+          idempotencyKey: 'during-contention',
+        );
+        expect(admitted, AdmissionOutcome.accepted);
+        release.complete();
+        await holder;
+      });
+    },
+    rollbackDatabase: RollbackDatabase.disabled,
+    testGroupTagsOverride: ['db'],
+  );
+}

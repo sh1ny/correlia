@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import readline from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 
-const [profile, expected] = process.argv.slice(2);
+const [profile, expected, email, code] = process.argv.slice(2);
 const chrome = spawn(process.env.CHROME_EXECUTABLE || 'google-chrome', [
   '--headless=new', '--force-renderer-accessibility', '--remote-debugging-port=0',
   '--disable-background-networking', '--disable-extensions', '--no-first-run',
@@ -15,6 +15,61 @@ const timeout = setTimeout(() => {
   chrome.kill('SIGKILL');
   process.exitCode = 1;
 }, 180_000);
+
+function check(condition, what) {
+  if (!condition) throw Error(`Sign-in check failed: ${what}`);
+}
+
+/** Drives the real cookie from the console page, which has no sign-in page yet. */
+async function cookieSurvivesReloadButNotSignOut(send, email, code) {
+  const evaluate = async expression => {
+    const { result, exceptionDetails } = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (exceptionDetails) throw Error(`The page failed: ${exceptionDetails.exception?.description}`);
+    return result.value;
+  };
+  const call = (path, body = {}, headers = { 'x-serverpod-auth-mode': 'cookie' }) => evaluate(`
+    fetch('http://127.0.0.1:18080/${path}', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'content-type': 'application/json', ...${JSON.stringify(headers)} },
+      body: ${JSON.stringify(JSON.stringify(body))},
+    }).then(async reply => ({ status: reply.status, text: await reply.text() }))`);
+  const cookies = async () => (await send('Network.getCookies', { urls: ['http://127.0.0.1:18080/'] })).cookies;
+  const readsSelf = async () => {
+    const { status, text } = await call('me/get');
+    return status === 200 && JSON.parse(text).email === email;
+  };
+
+  check(await evaluate('location.origin') === 'http://127.0.0.1:18082', 'page origin');
+  check(!await readsSelf(), 'no access before sign-in');
+  const signedIn = await call('codeSignIn/signIn', { email, code });
+  check(signedIn.status === 200, `sign-in answered ${signedIn.status}`);
+  const [cookie, ...others] = await cookies();
+  check(cookie && others.length === 0, 'exactly one cookie');
+  check(cookie.httpOnly && cookie.sameSite === 'Lax' && cookie.path === '/' && cookie.domain === '127.0.0.1', 'cookie attributes');
+  const week = 7 * 24 * 60 * 60;
+  const age = cookie.expires - Date.now() / 1000;
+  check(age <= week && age > week - 180, `cookie age ${age}`);
+  check(!signedIn.text.includes(cookie.value), 'the reply hides the session');
+  const visible = () => evaluate('JSON.stringify([document.cookie, { ...localStorage }, { ...sessionStorage }])');
+  check(!(await visible()).includes(cookie.value), 'script and storage hide the session');
+  check(await readsSelf(), 'access after sign-in');
+  check((await call('me/get', {}, {})).status === 401, 'the cookie alone is not enough');
+
+  await send('Page.reload');
+  await evaluate("new Promise(done => document.readyState === 'complete' ? done() : addEventListener('load', () => done()))");
+  check(await readsSelf(), 'access after reload');
+  check(!(await visible()).includes(cookie.value), 'script and storage hide the session after reload');
+  check((await call('codeSignIn/signIn', { email, code })).status === 400, 'a used code is refused');
+  check(await readsSelf(), 'a refused code keeps the session');
+
+  check((await call('serverpod_auth_core.status/signOutDevice')).status === 200, 'sign-out');
+  check(!await readsSelf(), 'no access after sign-out');
+  await send('Network.setCookie', { url: 'http://127.0.0.1:18080/', name: cookie.name, value: cookie.value, httpOnly: true });
+  check((await cookies()).some(({ value }) => value === cookie.value), 'the old cookie is back');
+  check(!await readsSelf(), 'the old cookie is worthless');
+  console.log('cookie survives reload but not sign-out');
+}
 
 let socket;
 try {
@@ -79,7 +134,9 @@ try {
   await send('Accessibility.enable');
   await send('Page.navigate', { url: 'http://127.0.0.1:18082/incidents' });
   const [snapshotRequest] = await connected;
-  if (expected) {
+  if (expected === '--sign-in') {
+    await cookieSurvivesReloadButNotSignOut(send, email, code);
+  } else if (expected) {
     const { body, base64Encoded } = await send('Network.getResponseBody', { requestId: snapshotRequest });
     const data = base64Encoded ? Buffer.from(body, 'base64').toString() : body;
     if (!data.includes(expected)) throw Error('Chrome received a snapshot without the fixture incident');

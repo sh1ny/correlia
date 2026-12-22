@@ -263,7 +263,12 @@ final class DemoServer {
       String secret() =>
           base64UrlEncode(List.generate(32, (_) => random.nextInt(256)));
       _writeJson(config, 'passwords.yaml', {
-        'development': {'database': secret(), 'serviceSecret': secret()},
+        'development': {
+          'database': secret(),
+          'serviceSecret': secret(),
+          'emailSecretHashPepper': secret(),
+          'serverSideSessionKeyHashPepper': secret(),
+        },
       });
       _prepared = true;
     }
@@ -284,6 +289,11 @@ final class DemoServer {
         'dataPath': 'pgdata',
       },
       'maxRequestSize': 2621440,
+      'authCookie': {'secure': false},
+      'allowedOrigins': [
+        'http://localhost:${ports.web}',
+        'http://127.0.0.1:${ports.web}',
+      ],
       'redis': {'enabled': false},
       'sessionLogs': {'persistentEnabled': false, 'consoleEnabled': false},
     });

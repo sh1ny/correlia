@@ -1,0 +1,15 @@
+### The single record of who may claim the first admin, and whether it is done.
+class: FirstAdminSetupRow
+table: first_admin_setup
+serverOnly: true
+fields:
+  ### Always 0, so the table can hold only one row.
+  slot: int, unique
+  ### SHA-256 of the installer token. The token itself is never stored.
+  tokenDigest: String
+  ### The address the token holder asked a code for.
+  pendingEmail: String?
+  ### The module request that sent that code.
+  pendingRequestId: UuidValue?
+  ### Never becomes false again.
+  claimed: bool

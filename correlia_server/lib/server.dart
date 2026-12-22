@@ -7,6 +7,8 @@ import 'package:serverpod/src/server/serverpod.dart'
     show ServerpodInternalMethods;
 
 import 'src/generated/serverpod.dart';
+import 'src/people/sign_in_mail.dart';
+import 'src/people/sign_in_module.dart';
 import 'src/runtime/demo_lifecycle.dart';
 import 'src/runtime/process_options.dart';
 import 'src/runtime/console_subsystem.dart';
@@ -119,9 +121,6 @@ Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
     experimentalFeatures: demo == null
         ? null
         : ExperimentalFeatures(diagnosticEventHandlers: [demo.diagnostics]),
-    // Machine bearers are checked only by the operator endpoint. They must
-    // never establish a Serverpod user session.
-    authenticationHandler: (_, _) async => null,
     healthConfig: HealthConfig(
       additionalStartupIndicators: [CorreliaStartupIndicator(startup)],
       additionalReadinessIndicators: [
@@ -141,6 +140,15 @@ Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
       ],
     ),
   );
+  // Only the sign-in module's own tokens establish a session. Machine bearers
+  // are checked by the operator endpoint and never sign anyone in.
+  initializeSignIn(
+    pod,
+    options.role == ProcessRole.worker
+        ? const NoSignInMail()
+        : SmtpSignInMail.fromEnvironment(environment, log),
+  );
+  restrictSignInModule(pod);
   if (stop != null) {
     // Serverpod 4.1 has no production option to delegate its signal watchers.
     // Override only this instance's streams; Correlia handles the real signals
