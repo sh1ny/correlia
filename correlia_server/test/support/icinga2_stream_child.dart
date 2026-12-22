@@ -98,8 +98,12 @@ final class Icinga2StreamChild {
       'CORRELIA_SECRET_KEY_FILE': cluster.secretKeyFile,
       'SERVERPOD_DATABASE_REQUIRE_SSL': 'false',
       // Production config requires a value even on our test-owned Unix socket.
-      if (mode == 'production')
+      if (mode == 'production') ...{
         'SERVERPOD_PASSWORD_database': 'unused-test-unix-socket-password',
+        'SERVERPOD_PASSWORD_emailSecretHashPepper': 'test-email-pepper' * 3,
+        'SERVERPOD_PASSWORD_serverSideSessionKeyHashPepper':
+            'test-session-pepper' * 3,
+      },
     };
     if (revision != null) {
       final config = File('${files.path}/config-$revision.json')

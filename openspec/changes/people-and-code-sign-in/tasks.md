@@ -8,22 +8,22 @@
 | people → First admin | P2 Incomplete or wrong proof | correlia_server/test/db/first_admin_test.dart | mismatched proof leaves setup open | green |
 | people → First admin | P3 Concurrent claims | correlia_server/test/db/first_admin_test.dart | concurrent claims grant one session | green |
 | people → Current membership | P4 Manage a person | correlia_server/test/db/people_test.dart | role follows the same person | green |
-| people → Current membership | P5 No delegated privilege | correlia_server/test/e2e/people_rpc_test.dart | only current admins manage people | red |
+| people → Current membership | P5 No delegated privilege | correlia_server/test/e2e/people_rpc_test.dart | only current admins manage people | green |
 | people → Current membership | P6 Remove and invite again | correlia_server/test/db/people_test.dart | reinvite restores no previous proof | green |
 | people → Current membership | P7 One person across sign-in methods | correlia_server/test/db/people_test.dart | linked identities share one role | green |
 | people → Last admin | P8 Keep the last admin | correlia_server/test/db/people_test.dart | last admin cannot leave or step down | green |
 | people → Last admin | P9 Two admins leave at once | correlia_server/test/db/people_test.dart | concurrent departures keep one admin | green |
-| code-sign-in → Private email admission | E1 Same reply, different mail | correlia_server/test/e2e/code_sign_in_test.dart | only invited mailbox receives a code | red |
-| code-sign-in → Private email admission | E2 Delivery fails | correlia_server/test/e2e/code_sign_in_test.dart | mail failure hides membership and body | red |
-| code-sign-in → Private email admission | E3 No other admission route | correlia_server/test/e2e/people_rpc_test.dart | no provider or account discovery route | red |
+| code-sign-in → Private email admission | E1 Same reply, different mail | correlia_server/test/e2e/code_sign_in_test.dart | only invited mailbox receives a code | green |
+| code-sign-in → Private email admission | E2 Delivery fails | correlia_server/test/e2e/code_sign_in_test.dart | mail failure hides membership and body | green |
+| code-sign-in → Private email admission | E3 No other admission route | correlia_server/test/e2e/people_rpc_test.dart | no provider or account discovery route | green |
 | code-sign-in → Code limits | E4 Use a code once | correlia_server/test/db/code_limits_test.dart | fifth try after two minutes works once | green |
 | code-sign-in → Code limits | E5 Exhaust or expire | correlia_server/test/db/code_limits_test.dart | wrong attempts and expiry exhaust proof | green |
 | code-sign-in → Code limits | E6 Request limit | correlia_server/test/db/code_limits_test.dart | address shares budget until success or expiry | green |
 | code-sign-in → Browser sessions | E7 Reload and sign out | tool/evaluation/test/browser.mjs | cookie survives reload but not sign-out | red |
 | code-sign-in → Browser sessions | E8 Idle and absolute expiry | correlia_server/test/db/session_limits_test.dart | idle and absolute boundaries apply independently | green |
-| code-sign-in → Browser sessions | E9 Missing proof | correlia_server/test/e2e/people_rpc_test.dart | unauthorized callers cannot read or change people | red |
-| code-sign-in → Staged access | E10 Existing clients | correlia_server/test/e2e/people_rpc_test.dart | enabling auth preserves existing reads and operators | red |
-| code-sign-in → Staged access | E11 Existing restrictions | correlia_server/test/e2e/people_rpc_test.dart | worker startup and machine restrictions hold | red |
+| code-sign-in → Browser sessions | E9 Missing proof | correlia_server/test/e2e/people_rpc_test.dart | unauthorized callers cannot read or change people | green |
+| code-sign-in → Staged access | E10 Existing clients | correlia_server/test/e2e/people_rpc_test.dart | enabling auth preserves existing reads and operators | green |
+| code-sign-in → Staged access | E11 Existing restrictions | correlia_server/test/e2e/people_rpc_test.dart | worker startup and machine restrictions hold | green |
 | evaluation-packaging → Prepare sign-in without opening the installation | B1 Fresh setup | tool/evaluation/test/credentials_test.dart | fresh private keys support real email sign-in | red |
 | evaluation-packaging → Prepare sign-in without opening the installation | B2 Existing installation | tool/evaluation/test/upgrade_test.dart | populated upgrade adds auth once | red |
 | evaluation-packaging → Prepare sign-in without opening the installation | B3 Incomplete inputs | tool/evaluation/test/credentials_test.dart | partial keys never trigger replacement | green |
@@ -58,9 +58,9 @@ Use fixtures in the test tree or shipped executables, templates, schemas and set
 
 ## 5. RPCs, access and cookies
 
-- [ ] 5.1 Verify A3's registration assumption before relying on it. Write failing P5, E1 to E3, E7 and E9 to E11. Exercise the live registry after start and rebuild, both HTTP URL forms, all twelve inherited provider names, other providers, the four module methods, streams, uninvited entry and removed accounts. Confirm a direct module call cannot bypass the gate. Use the actual browser origin and module cookie mode, not a new console page.
-- [ ] 5.2 Implement the two ordinary code methods on a plain endpoint, the people and current-person endpoints, module method restrictions and current-device sign-out. Verify P5, E1 to E3, E9 to E11, including current-role decisions, denied origins, no session from machine credentials, log redaction and unchanged existing access. Carry C2, C3 and C4 to their named spec requirements. Document the API, replacement and reset behavior.
-- [ ] 5.3 Prove C-1 with more simultaneous requests and entries for one address than pool slots. Hold the person row behind a barrier. Require ordinary busy replies and successful alert intake before releasing it. Exercise both first-admin calls too. Verify `LockBehavior.noWait` lets every call complete. Stop if the module exhausts the pool. Recheck the existing incident operator, live feed and incident console e2e tests.
+- [x] 5.1 Verify A3's registration assumption before relying on it. Write failing P5, E1 to E3, E7 and E9 to E11. Exercise the live registry after start and rebuild, both HTTP URL forms, all twelve inherited provider names, other providers, the four module methods, streams, uninvited entry and removed accounts. Confirm a direct module call cannot bypass the gate. Use the actual browser origin and module cookie mode, not a new console page.
+- [x] 5.2 Implement the two ordinary code methods on a plain endpoint, the people and current-person endpoints, module method restrictions and current-device sign-out. Verify P5, E1 to E3, E9 to E11, including current-role decisions, denied origins, no session from machine credentials, log redaction and unchanged existing access. Carry C2, C3 and C4 to their named spec requirements. Document the API, replacement and reset behavior.
+- [x] 5.3 Prove C-1 with more simultaneous requests and entries for one address than pool slots. Hold the person row behind a barrier. Require ordinary busy replies and successful alert intake before releasing it. Exercise both first-admin calls too. Verify `LockBehavior.noWait` lets every call complete. Stop if the module exhausts the pool. Recheck the existing incident operator, live feed and incident console e2e tests.
 
 ## 6. Bundle and migration proof
 

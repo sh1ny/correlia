@@ -1,0 +1,171 @@
+@Tags(['e2e'])
+@Timeout(Duration(minutes: 5))
+library;
+
+import 'package:correlia_client/correlia_client.dart';
+import 'package:postgres/postgres.dart';
+import 'package:test/test.dart';
+
+import '../support/output_process.dart';
+import '../support/sign_in_process.dart';
+import '../support/smtp_receiver.dart';
+
+const _admin = 'admin@example.test';
+const _sam = 'sam@example.test';
+const _stranger = 'stranger@example.test';
+
+/// More callers than the server has database connections.
+const _crowd = 30;
+
+Future<int> _sessions(Connection pg) async =>
+    (await pg.execute(
+          'SELECT count(*) FROM serverpod_auth_core_session',
+        )).single.single!
+        as int;
+
+/// Everything Serverpod recorded about calls, as text.
+Future<String> _recorded(Connection pg) async => [
+  for (final table in ['session_log', 'log', 'query_log', 'message_log'])
+    '${await pg.execute('SELECT t::text FROM serverpod_$table t')}',
+].join();
+
+void main() {
+  test(
+    'only invited mailbox receives a code',
+    () => withSignInProcess((p) async {
+      final child = await p.start();
+      final admin = await p.claimAdmin(child, _admin);
+      await p.client(child, admin).people.invite(_sam, PersonRole.viewer);
+      final before = p.mail.messages.length;
+      final replies = [
+        for (final email in [
+          _sam,
+          '  SAM@Example.Test ',
+          _stranger,
+          ' STRANGER@example.test  ',
+          'not an address',
+          '$_sam, $_stranger',
+        ])
+          await rawCall(child, 'codeSignIn/requestCode', {'email': email}),
+      ];
+      final first = replies.first;
+      expect(first.status, 200);
+      for (final reply in replies) {
+        expect((reply.status, reply.body), (first.status, first.body));
+      }
+      final sent = p.mail.messages.skip(before);
+      expect(sent.map((mail) => mail.recipients), [
+        [_sam],
+        [_sam],
+      ]);
+      final codes = p.mail.codesFor(_sam);
+      final session =
+          (await p
+                  .client(child)
+                  .codeSignIn
+                  .signIn(' SAM@example.test', codes.last))
+              .token;
+      expect((await p.client(child, session).me.get()).email, _sam);
+
+      final recorded = await _recorded(await p.operator.connect());
+      // The oldest line still there shows the check covers the whole log.
+      expect(child.output, contains('Run mode: test'));
+      for (final secret in [...codes, session, admin]) {
+        expect(child.output, isNot(contains(secret)));
+        expect(recorded, isNot(contains(secret)));
+      }
+    }),
+  );
+
+  test(
+    'mail failure hides membership and body',
+    () => withSignInProcess((p) async {
+      final child = await p.start();
+      final admin = await p.claimAdmin(child, _admin);
+      await p.client(child, admin).people.invite(_sam, PersonRole.viewer);
+      final pg = await p.operator.connect();
+      final sessions = await _sessions(pg);
+      final unknown = await rawCall(child, 'codeSignIn/requestCode', {
+        'email': _stranger,
+      });
+
+      Future<void> failed(String category) async {
+        final reply = await rawCall(child, 'codeSignIn/requestCode', {
+          'email': _sam,
+        });
+        expect((reply.status, reply.body), (unknown.status, unknown.body));
+        await child.waitForOutput(
+          RegExp('Could not send a sign-in code: $category'),
+        );
+      }
+
+      p.mail.answer = SmtpAnswer.reject;
+      await failed('the mail server refused the message');
+      await p.mail.close();
+      await failed('the mail server cannot be reached');
+
+      expect(p.mail.codesFor(_sam), isEmpty);
+      for (final private in [_sam, 'sign-in code is', '550']) {
+        expect(child.output, isNot(contains(private)));
+      }
+      expect(await _sessions(pg), sessions);
+    }),
+  );
+
+  test(
+    'a crowd for one address leaves connections for alerts',
+    () => withSignInProcess((p) async {
+      final child = await p.start();
+      final token = await SignInProcess.installerToken(child);
+      final pg = await p.operator.connect();
+
+      /// Runs [call] many times at once while another transaction holds the
+      /// rows of [table], and takes an alert before letting go.
+      Future<void> crowd(String table, Future<bool> Function() call) =>
+          pg.runTx((tx) async {
+            final held = await tx.execute('SELECT id FROM $table FOR UPDATE');
+            expect(held, isNotEmpty);
+            final replies = Future.wait([
+              for (var i = 0; i < _crowd; i++) call(),
+            ]);
+            await postOutputAlert(child);
+            expect(await replies, everyElement(isTrue));
+            await postOutputAlert(child);
+          });
+
+      Future<bool> refused(Future<void> call) => call.then(
+        (_) => false,
+        onError: (Object error) => error is SignInRefusedException,
+      );
+
+      final setup = p.client(child).firstAdmin;
+      final sign = p.client(child).codeSignIn;
+      await setup.requestCode(token, _admin);
+      final setupCode = p.mail.codesFor(_admin).single;
+      await crowd(
+        'first_admin_setup',
+        () => refused(setup.claim(token, _admin, setupCode)),
+      );
+      await crowd(
+        'first_admin_setup',
+        () => setup.requestCode(token, _admin).then((_) => true),
+      );
+      expect(p.mail.codesFor(_admin), [setupCode]);
+      final admin = (await setup.claim(token, _admin, setupCode)).token;
+
+      await p.client(child, admin).people.invite(_sam, PersonRole.viewer);
+      await sign.requestCode(_sam);
+      final code = p.mail.codesFor(_sam).single;
+      await crowd('person', () => refused(sign.signIn(_sam, code)));
+      await crowd('person', () => sign.requestCode(_sam).then((_) => true));
+      expect(p.mail.codesFor(_sam), [code]);
+
+      // Nobody held: the same crowd, racing over one real code.
+      final results = await Future.wait([
+        for (var i = 0; i < _crowd; i++) refused(sign.signIn(_sam, code)),
+      ]);
+      await postOutputAlert(child);
+      expect(results.where((lost) => !lost), hasLength(1));
+    }),
+  );
+}
