@@ -1,10 +1,10 @@
 # Browser proof (CS12)
 
-Run on 2026-12-22 with `tool/evaluation/test/console_sign_in.mjs` as committed with this file. "Check sign-in in real browsers" in `docs/sign-in.md` gives the commands. The run ended with exit code 0. The addresses are made up. The script prints no code, token or cookie, and this file holds none.
+Run on 2026-12-23 with `tool/evaluation/test/console_sign_in.mjs` as committed with this file. "Check sign-in in real browsers" in `docs/sign-in.md` gives the commands. The run ended with exit code 0. The addresses are made up. The script prints no code, token or cookie, and this file holds none.
 
 ## Build and browsers
 
-The bundle came from `mise run package:build` on commit `7d3153ce`, the last commit that changes the app. The image was `correlia-eval:7d3153ce158a-pH0yMvPn`. Each browser got its own new install and its own first admin. Playwright 1.66.1 drove them.
+The bundle came from `mise run package:build` on commit `602d1412`, the last commit that changes the app. The image was `correlia-eval:602d1412e95a-K38SbZpV`. Each browser got its own new install and its own first admin. Playwright 1.66.1 drove them.
 
 | Browser | Version | Result |
 |---|---|---|
@@ -33,7 +33,7 @@ The bundle came from `mise run package:build` on commit `7d3153ce`, the last com
 | `status.isSignedIn` | refused |
 | Live connection | every open says cookie mode and carries no authentication value, before and after the reconnect |
 | No replay | each press sent one request. Two presses of "Sign out" made two calls. Neither the reloads nor the later sign-ins added one |
-| Session value | absent from every body and stream message read (311 to 348 texts for each browser), and from URLs, console output, page content, `document.cookie`, local and session storage |
+| Session value | absent from every body and stream message read (308 to 344 texts for each browser), and from URLs, console output, page content, `document.cookie`, local and session storage |
 | Codes and setup token | absent from URLs, console output, page content and storage |
 
 A reload discards replies that are still arriving, so the script cannot read those bodies. It reads every sign-in and claim reply directly.
@@ -53,4 +53,4 @@ Only these, in every browser and both profiles:
 
 ## Related check
 
-`credentials_test.dart`, "fresh private keys support real email sign-in", passed on the same bundle. It now reads `Max-Age=604800` from the reply header instead of comparing the expiry with the clock. This PC has no Google Chrome, so it ran with the Chromium above. CI runs it with Chrome.
+`credentials_test.dart`, "fresh private keys support real email sign-in", passed on the bundle from `7d3153ce`. The later fixes do not touch what it checks. It now reads `Max-Age=604800` from the reply header instead of comparing the expiry with the clock. This PC has no Google Chrome, so it ran with the Chromium above. CI runs it with Chrome.
