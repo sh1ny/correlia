@@ -69,3 +69,7 @@ docker image ls correlia-candidate
 ```
 
 Then remove the listed `correlia-candidate` image by its tag.
+
+## CI
+
+`evaluation-build.yml` runs the first command once on x86-64 and passes the checked archive to two jobs in the same run. `linux-image-amd64` runs the second command on `ubuntu-24.04`, and `linux-image-arm64` runs it on `ubuntu-24.04-arm`. `Linux verification` fails if either job fails, is skipped or cancelled, or does not report its check as successful. The jobs have read-only access, use no secrets and publish nothing.

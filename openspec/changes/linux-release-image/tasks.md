@@ -12,7 +12,7 @@
 | linux-image: Restricted server execution | LI6 Deliver under the restricted user | `tool/packaging/test/native_image.py` | `test_restricted_plugin_delivers_event_and_incident` | green |
 | linux-image: Restricted server execution | LI8 Wrong private owner | `tool/packaging/test/native_image.py` | `test_foreign_key_blocks_start_without_disclosure` | green |
 | workspace-tooling: Native Linux image proof | LI9 Prove sign-in and delivery on both CPUs | `tool/packaging/test/native_image.py` | `test_mailed_code_and_delivery_on_native_cpu` | green |
-| workspace-tooling: Native Linux image proof | LI10 An incomplete proof blocks the gate | `tool/test/ci_workflow_test.dart` | `native image jobs are required for Linux verification` | red |
+| workspace-tooling: Native Linux image proof | LI10 An incomplete proof blocks the gate | `tool/test/ci_workflow_test.dart` | `native image jobs are required for Linux verification` | green |
 
 ## 1. Stage the build inputs
 
@@ -39,8 +39,8 @@
 
 ## 5. Require both native jobs
 
-- [ ] 5.1 Extend `tool/test/ci_workflow_test.dart` for LI10. Add the two jobs to the exact required list and success fixture. Run the existing gate with each native result failed, skipped or cancelled and with its verification output missing. Show that the old gate accepts incomplete native proof.
-- [ ] 5.2 Stage the common inputs in `evaluation-build.yml`. Add two read-only native jobs and two `require_job` calls to `ci.yml` for C4. Run `tool/test/ci_workflow_test.dart` and the local native check. In CI require all applicable image scenarios on both native runners and keep both existing Docker checks. Update the CI instructions with both required results. Record actual native results before merge.
+- [x] 5.1 Extend `tool/test/ci_workflow_test.dart` for LI10. Add the two jobs to the exact required list and success fixture. Run the existing gate with each native result failed, skipped or cancelled and with its verification output missing. Show that the old gate accepts incomplete native proof.
+- [x] 5.2 Stage the common inputs in `evaluation-build.yml`. Add two read-only native jobs and two `require_job` calls to `ci.yml` for C4. Run `tool/test/ci_workflow_test.dart` and the local native check. In CI require all applicable image scenarios on both native runners and keep both existing Docker checks. Update the CI instructions with both required results. Record actual native results before merge.
 
 ## Workflow follow-up
 
