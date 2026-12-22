@@ -27,7 +27,7 @@ Correlia hashes codes and sessions with a native library. The health checks do n
 
 ## Browser settings
 
-A browser session is a cookie that page scripts cannot read. The server configuration needs `authCookie` and `allowedOrigins`. Browsers can sign in and open live updates only from the listed origins.
+A browser session is a cookie that page scripts cannot read. The server refuses a sign-in from a page that does not ask for the cookie with the header `x-serverpod-auth-mode: cookie`. The server configuration needs `authCookie` and `allowedOrigins`. Browsers can sign in and open live updates only from the listed origins.
 
 `secure: false` is acceptable only while the console and the server are both on this computer over plain HTTP.
 

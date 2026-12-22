@@ -71,7 +71,8 @@ abstract final class CodeSignIn {
   /// Runs [prove] and issues a session for the proof it returns, in one
   /// transaction.
   ///
-  /// Any failure becomes a [SignInRefusedException] and leaves no session.
+  /// Any failure becomes a [SignInRefusedException] and leaves no session. A
+  /// browser page must ask for the cookie, or its script would get the token.
   static Future<AuthSuccess> exchange(
     Session session,
     String code,
@@ -79,7 +80,11 @@ abstract final class CodeSignIn {
   ) async {
     var issued = false;
     try {
-      if (!_codePattern.hasMatch(code)) throw SignInRefusedException();
+      final fromPage = session.request?.headers['origin'] != null;
+      if (!_codePattern.hasMatch(code) ||
+          fromPage && !session.isWebAuthCookieRequest) {
+        throw SignInRefusedException();
+      }
       // The module checks expiry twice. With one fixed time a code cannot
       // expire in between, where the module would wait on our own row lock.
       return await withClock(

@@ -12,6 +12,9 @@ enum SmtpAnswer {
 
   /// Accepts connections but never says anything.
   silent,
+
+  /// Answers a recipient only after [SmtpReceiver.resume].
+  stalled,
 }
 
 /// A private loopback SMTP server that keeps what it receives.
@@ -30,6 +33,15 @@ final class SmtpReceiver {
 
   /// The answer given to new connections.
   SmtpAnswer answer = SmtpAnswer.accept;
+
+  final _resumed = Completer<void>();
+  final _ended = Completer<void>();
+
+  /// Completes when the first connection is over.
+  Future<void> get ended => _ended.future;
+
+  /// Lets a stalled conversation go on.
+  void resume() => _resumed.complete();
 
   /// The accepted messages, oldest first.
   final messages = <({List<String> recipients, String data})>[];
@@ -85,6 +97,7 @@ final class SmtpReceiver {
           case 'RCPT TO' when mode == SmtpAnswer.reject:
             reply('550 no mailbox ${line.substring(8)}');
           case 'RCPT TO':
+            if (mode == SmtpAnswer.stalled) await _resumed.future;
             recipients.add(RegExp('<(.*)>').firstMatch(line)![1]!);
             reply('250 ok');
           case 'DATA':
@@ -101,6 +114,7 @@ final class SmtpReceiver {
     } finally {
       _open.remove(socket);
       socket.destroy();
+      if (!_ended.isCompleted) _ended.complete();
     }
   }
 

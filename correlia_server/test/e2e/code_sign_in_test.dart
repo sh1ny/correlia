@@ -78,6 +78,40 @@ void main() {
   );
 
   test(
+    'a page that asks for no cookie gets no session',
+    () => withSignInProcess((p) async {
+      final child = await p.start();
+      final token = await SignInProcess.installerToken(child);
+      const page = {'origin': browserOrigin};
+      const cookiePage = {...page, webAuthModeHeaderName: webAuthModeCookie};
+
+      Future<void> onlyWithCookie(
+        String path,
+        Map<String, Object?> body,
+      ) async {
+        final refused = await rawCall(child, path, body, headers: page);
+        expect(refused.body, contains('SignInRefusedException'));
+        // The refusal did not use up the code.
+        final signedIn = await rawCall(child, path, body, headers: cookiePage);
+        expect(signedIn.status, 200);
+        expect(signedIn.headers['set-cookie'], hasLength(1));
+      }
+
+      await p.client(child).firstAdmin.requestCode(token, _admin);
+      await onlyWithCookie('firstAdmin/claim', {
+        'token': token,
+        'email': _admin,
+        'code': p.mail.codesFor(_admin).last,
+      });
+      await p.client(child).codeSignIn.requestCode(_admin);
+      await onlyWithCookie('codeSignIn/signIn', {
+        'email': _admin,
+        'code': p.mail.codesFor(_admin).last,
+      });
+    }),
+  );
+
+  test(
     'mail failure hides membership and body',
     () => withSignInProcess((p) async {
       final child = await p.start();

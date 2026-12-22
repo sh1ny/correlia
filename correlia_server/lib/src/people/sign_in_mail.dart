@@ -88,23 +88,77 @@ final class SmtpSignInMail implements SignInMail {
       ..text =
           'Your sign-in code is $code. It works once and expires in 10 '
           'minutes.\n\nIf you did not ask for it, ignore this message.\n';
+    final connection = _Connection();
     try {
-      await send(
-        message,
-        // The server is on this computer, so the connection needs no TLS.
-        SmtpServer(
-          InternetAddress.loopbackIPv4.address,
-          port: port,
-          allowInsecure: true,
+      final sending = IOOverrides.runWithIOOverrides(
+        () => send(
+          message,
+          // The server is on this computer, so the connection needs no TLS.
+          SmtpServer(
+            InternetAddress.loopbackIPv4.address,
+            port: port,
+            allowInsecure: true,
+          ),
+          timeout: stepLimit,
         ),
-        timeout: stepLimit,
-      ).timeout(totalLimit);
-    } on TimeoutException {
-      throw const SignInMailFailure('the mail server did not answer in time');
-    } on SocketException {
-      throw const SignInMailFailure('the mail server cannot be reached');
-    } on MailerException {
-      throw const SignInMailFailure('the mail server refused the message');
+        connection,
+      );
+      // The library itself can wait for a silent server without end, and a
+      // plain timeout would leave it sending after this call has failed.
+      await sending.timeout(
+        totalLimit,
+        onTimeout: () {
+          connection.abort();
+          return sending;
+        },
+      );
+    } on Object catch (error) {
+      switch (error) {
+        case _ when connection.aborted:
+        case TimeoutException() || SmtpNoGreetingException():
+          throw const SignInMailFailure(
+            'the mail server did not answer in time',
+          );
+        case SocketException():
+          throw const SignInMailFailure('the mail server cannot be reached');
+        case MailerException():
+          throw const SignInMailFailure('the mail server refused the message');
+        default:
+          rethrow;
+      }
     }
+  }
+}
+
+/// Keeps hold of the one socket a delivery opens, so it can be closed.
+final class _Connection extends IOOverrides {
+  Socket? _socket;
+
+  /// Whether the delivery ran out of time.
+  bool aborted = false;
+
+  /// Closes the socket, now or as soon as it opens.
+  void abort() {
+    aborted = true;
+    _socket?.destroy();
+  }
+
+  @override
+  Future<Socket> socketConnect(
+    Object? host,
+    int port, {
+    Object? sourceAddress,
+    int sourcePort = 0,
+    Duration? timeout,
+  }) async {
+    final socket = _socket = await super.socketConnect(
+      host,
+      port,
+      sourceAddress: sourceAddress,
+      sourcePort: sourcePort,
+      timeout: timeout,
+    );
+    if (aborted) socket.destroy();
+    return socket;
   }
 }

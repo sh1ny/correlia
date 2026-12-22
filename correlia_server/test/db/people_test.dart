@@ -391,7 +391,7 @@ void main() {
               refusedAs(PeopleRefusal.notAdmin),
             ),
         ]);
-        await IngestAdmission(session).admit(
+        final admitted = await IngestAdmission(session).admit(
           sourceId: fixture.sourceId,
           kind: 'alertmanager',
           credential: fixture.input(1).sources.single.credentials.single,
@@ -401,6 +401,7 @@ void main() {
           observedAt: DateTime.utc(2026),
           idempotencyKey: 'during-contention',
         );
+        expect(admitted, AdmissionOutcome.accepted);
         release.complete();
         await holder;
       });
