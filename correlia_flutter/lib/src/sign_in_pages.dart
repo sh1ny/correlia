@@ -484,12 +484,20 @@ final class _LinkNote extends StatelessWidget {
                     minimumSize: Size.zero,
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     visualDensity: VisualDensity.standard,
-                    // The color alone would not mark a link in a sentence.
-                    textStyle: _small(
-                      context,
-                    ).copyWith(decoration: TextDecoration.underline),
+                    textStyle: _small(context),
                   ),
-                  child: Text(link),
+                  // The color alone would not mark a link in a sentence. A text
+                  // underline would sit closer to the letters than drawn.
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      border: Border(
+                        bottom: BorderSide(
+                          color: ConsoleColors.of(context).link,
+                        ),
+                      ),
+                    ),
+                    child: Text(link),
+                  ),
                 ),
               ),
             ),
