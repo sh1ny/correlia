@@ -8,7 +8,7 @@
 | linux-image: Complete native runtime | LI2 Check the built CPU types | `tool/packaging/test/image_inputs.py` | `test_built_elf_machines_match_targets` | green |
 | linux-image: Complete native runtime | LI3 Exclude local secrets | `tool/packaging/test/image_inputs.py` | `test_canaries_absent_from_context_and_layers` | red |
 | linux-image: One installed plugin identity | LI4 Match both platform pins | `tool/packaging/test/native_image.py` | `test_published_pins_match_staged_lock` | red |
-| linux-image: One installed plugin identity | LI5 Detect a changed executable | `tool/packaging/test/image_inputs.py` | `test_verify_rejects_changed_installed_file` | red |
+| linux-image: One installed plugin identity | LI5 Detect a changed executable | `tool/packaging/test/image_inputs.py` | `test_verify_rejects_changed_installed_file` | green |
 | linux-image: Restricted server execution | LI6 Deliver under the restricted user | `tool/packaging/test/native_image.py` | `test_restricted_plugin_delivers_event_and_incident` | red |
 | linux-image: Restricted server execution | LI8 Wrong private owner | `tool/packaging/test/native_image.py` | `test_foreign_key_blocks_start_without_disclosure` | red |
 | workspace-tooling: Native Linux image proof | LI9 Prove sign-in and delivery on both CPUs | `tool/packaging/test/native_image.py` | `test_mailed_code_and_delivery_on_native_cpu` | red |
@@ -22,9 +22,9 @@
 
 ## 2. Install one version for both CPUs
 
-- [ ] 2.1 Write LI4 tree checks and LI5 against a disposable install. Demonstrate rejection of a missing platform, unequal lock bytes and tampering that leaves the lock unchanged.
-- [ ] 2.2 Install both static outputs using the x64 CLI, the plugin VERSION file and one install call under trusted parents. Preserve owner-only modes in the transfer. Recompute both hashes independently. Run the LI4 tree checks and LI5 and verify that the latter reports the mismatch without digest values.
-- [ ] 2.3 Supply the format 3 workload fixture for C2. Check that the selected version matches the embedded plugin version, no flat file is present and both native contexts receive the identical tree. Document when changing plugin bytes requires a new version. The stored-map assertion runs in group 4.
+- [x] 2.1 Write LI4 tree checks and LI5 against a disposable install. Demonstrate rejection of a missing platform, unequal lock bytes and tampering that leaves the lock unchanged.
+- [x] 2.2 Install both static outputs using the x64 CLI, the plugin VERSION file and one install call under trusted parents. Preserve owner-only modes in the transfer. Recompute both hashes independently. Run the LI4 tree checks and LI5 and verify that the latter reports the mismatch without digest values.
+- [x] 2.3 Supply the format 3 workload fixture for C2. Check that the selected version matches the embedded plugin version, no flat file is present and both native contexts receive the identical tree. Document when changing plugin bytes requires a new version. The stored-map assertion runs in group 4.
 
 ## 3. Build the restricted runtime
 

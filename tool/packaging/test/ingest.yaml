@@ -1,0 +1,27 @@
+format_version: 3
+revision: 1
+expected_active_snapshot: null
+sources:
+  - id: a63282a7-6aa6-4d61-97c3-66ff84362db1
+    kind: alertmanager
+    enabled: true
+    credentials: [{type: bearer, ref: candidate-alertmanager}]
+    output_ids: [549a5ad6-845e-4dfd-873d-9074af7e261b]
+outputs:
+  - id: 549a5ad6-845e-4dfd-873d-9074af7e261b
+    kind: plugin
+    plugin: output-nats
+    version: 1.0.0
+    config:
+      server: nats://127.0.0.1:4222
+      stream: CORRELIA_EVENTS
+    secret_refs: {}
+incident_output_ids: [549a5ad6-845e-4dfd-873d-9074af7e261b]
+correlation:
+  language: matcher
+  version: 1
+  rules:
+    - id: candidate-alertname
+      when: {field: kind, op: equals, value: alert}
+      group_by: {kind: same_labels, keys: [alertname]}
+      threshold: {count: 1}

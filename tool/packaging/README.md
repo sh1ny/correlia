@@ -16,6 +16,12 @@ Only files that Git tracks take part in the build. Commit or `git add` a new fil
 
 `check.py` then rejects the inputs if a file is missing or was built for the wrong CPU.
 
+## The plugin tree
+
+`plugins.Dockerfile` installs `output-nats` for both CPUs with one `correlia-plugins install` call. Both images get the same tree and the same lockfile, so a config that names a version works on either CPU.
+
+An installed version never changes its bytes. If a change gives the plugin different bytes, raise `plugins/output-nats/VERSION` before you ship it, and set the same version in `test/ingest.yaml`. A new Go toolchain or dependency also changes the bytes. Correlia refuses to run an installed version whose checksum differs from the published one.
+
 ## Limits
 
 - The console calls `http://127.0.0.1:18080/`. It works only from the machine that runs the server.

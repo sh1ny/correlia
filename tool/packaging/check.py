@@ -12,6 +12,7 @@ import io
 import json
 from pathlib import Path
 import re
+import stat
 import struct
 import sys
 
@@ -19,7 +20,11 @@ MACHINES = {'amd64': 62, 'arm64': 183}
 # Tests plant files with this text wherever a checkout can hold private data.
 CANARY = b'correlia-private-canary'
 PLUGIN = 'output-nats'
+LOCKFILE = '_correlia-plugins.lock.json'
+# The installer keeps this empty file to stop two installs from running at once.
+INSTALL_LOCK = '.correlia-plugins.lock'
 CHUNK = 1024 * 1024
+VERSION_FILE = Path(__file__).resolve().parents[2] / 'plugins' / PLUGIN / 'VERSION'
 
 NATIVE_FILES = {'bin/main', 'bin/correlia-plugins', 'evaluation', 'lib/libserverpod_argon2.so',
                 'lib/libsqlite3.so', 'lib/libsqlite3_connection_pool.so'}
@@ -92,8 +97,35 @@ def require_files(found, needed, where):
     require(not missing, f'{where} is missing {", ".join(missing)}')
 
 
-def check_stage(stage):
-    """Checks every staged file."""
+def plugin_file(version, arch):
+    return f'_installed/{PLUGIN}/{version}/linux_{arch}/{PLUGIN}'
+
+
+def check_plugins(tree, version):
+    """Requires one installed version with both platforms and a matching lock."""
+    found = files_below(tree)
+    expected = {LOCKFILE, INSTALL_LOCK, *(plugin_file(version, arch) for arch in MACHINES)}
+    require_files(found, expected, 'the plugin directory')
+    require(set(found) == expected, 'the plugin directory has a file outside the installed version')
+    platforms = {}
+    for arch in MACHINES:
+        path = found[plugin_file(version, arch)]
+        require_machine(path, plugin_file(version, arch), arch)
+        platforms[f'linux_{arch}'] = {'sha256': file_digest(path, 'the plugin directory')}
+    lock = {'format': 1, 'plugins': [{'name': PLUGIN, 'platforms': platforms,
+                                      'protocol': 'correlia.plugin.v1', 'version': version}]}
+    canonical = json.dumps(lock, sort_keys=True, separators=(',', ':')).encode() + b'\n'
+    require(found[LOCKFILE].read_bytes() == canonical, 'the plugin lockfile does not match the installed files')
+    require(found[INSTALL_LOCK].stat().st_size == 0, 'the install lock must be empty')
+    for path in [tree, *tree.rglob('*')]:
+        mode = 0o600 if path.name in (LOCKFILE, INSTALL_LOCK) else 0o700
+        require(stat.S_IMODE(path.stat().st_mode) == mode,
+                f'{path.relative_to(tree.parent)} must have mode {mode:04o}')
+    return platforms
+
+
+def check_stage(stage, version):
+    """Checks every staged file and returns the checksum of each plugin platform."""
     for path in sorted(stage.rglob('*')):
         if path.is_file():
             file_digest(path, 'the staged inputs')
@@ -112,16 +144,14 @@ def check_stage(stage):
         require_files(native, NATIVE_FILES, f'the {arch} runtime')
         for name, path in native.items():
             require_machine(path, f'{arch}/{name}', arch)
-    plugins = files_below(stage / 'plugins')
-    require_files(plugins, [f'linux_{arch}/{PLUGIN}' for arch in MACHINES], 'the plugin directory')
-    for arch in MACHINES:
-        require_machine(plugins[f'linux_{arch}/{PLUGIN}'], f'linux_{arch}/{PLUGIN}', arch)
+    return check_plugins(stage / 'plugins', version)
 
 
 def main(args):
     if len(args) == 2 and args[0] == 'stage':
-        check_stage(Path(args[1]))
-        return {'stage': 'checked'}
+        version = VERSION_FILE.read_text().strip()
+        check_stage(Path(args[1]), version)
+        return {'stage': 'checked', PLUGIN: version}
     raise SystemExit(__doc__)
 
 

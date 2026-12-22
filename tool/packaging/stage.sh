@@ -19,7 +19,7 @@ scratch=$(mktemp -d -- "$(dirname -- "$output")/.correlia-packaging.XXXXXXXX")
 trap 'rm -rf -- "$scratch"' EXIT
 source=$scratch/source
 stage=$scratch/stage
-mkdir -p -- "$source" "$stage"/{common/config,common/web,plugins}
+mkdir -p -- "$source" "$stage"/{common/config,common/web}
 
 # Build from tracked files only, so ignored and local files cannot be packed.
 git ls-files -z | tar --create --null --verbatim-files-from --files-from=- | tar --extract --directory "$source"
@@ -56,9 +56,15 @@ for target in amd64:x64 arm64:arm64; do
     cp -- "$library" "$destination"
   done
   build_go "$arch" tool/evaluation/helper . "$stage/$arch/evaluation"
-  build_go "$arch" plugins ./output-nats "$stage/plugins/linux_$arch/output-nats"
+  build_go "$arch" plugins ./output-nats "$scratch/install/executables/linux_$arch/output-nats"
 done
 chmod -R u=rwX,go=rX -- "$stage"
+
+# One install call covers both CPUs. The tar export keeps its private modes.
+cp -a -- "$stage/amd64" "$scratch/install/amd64"
+docker buildx build --quiet --provenance=false --platform linux/amd64 --file "$packaging/plugins.Dockerfile" \
+  --build-arg "VERSION=$(<plugins/output-nats/VERSION)" --output "type=tar,dest=$scratch/plugins.tar" "$scratch/install"
+tar --extract --preserve-permissions --file "$scratch/plugins.tar" --directory "$stage"
 
 python3 -I "$packaging/check.py" stage "$stage"
 tar --create --file "$scratch/candidate.tar" --numeric-owner --directory "$stage" .

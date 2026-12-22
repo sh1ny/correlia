@@ -4,10 +4,12 @@ The real build runs in a disposable clone that holds private test values where a
 developer's checkout keeps private or ignored files.
 """
 
+import hashlib
 import io
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import struct
 import subprocess
@@ -26,6 +28,11 @@ PRIVATE_FILES = ('correlia_server/config/passwords.yaml', '.private/secret', '.e
                  'correlia_server/migrations/local/definition.sql', 'correlia_server/schema/local.sql',
                  'tool/evaluation/bundle/.private/local-test')
 MIGRATION = '20260101000000000-example'
+VERSION = '1.2.3'
+PLUGIN_VERSION = check.VERSION_FILE.read_text().strip()
+ARM_PLUGIN = 'plugins/' + check.plugin_file(VERSION, 'arm64')
+DEBIAN = ('debian:bookworm-slim'
+          '@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c')
 
 
 def elf(arch):
@@ -51,7 +58,22 @@ def small_stage(stage):
     for arch in check.MACHINES:
         for name in check.NATIVE_FILES:
             write(stage / arch / name, elf(arch))
-        write(stage / f'plugins/linux_{arch}/output-nats', elf(arch))
+
+
+    platforms = {}
+    for arch in check.MACHINES:
+        write(stage / 'plugins' / check.plugin_file(VERSION, arch), elf(arch))
+        platforms[f'linux_{arch}'] = {'sha256': hashlib.sha256(elf(arch)).hexdigest()}
+    write_lock(stage, platforms)
+    write(stage / 'plugins' / check.INSTALL_LOCK, b'')
+    for path in [stage / 'plugins', *(stage / 'plugins').rglob('*')]:
+        path.chmod(0o600 if path.name in (check.LOCKFILE, check.INSTALL_LOCK) else 0o700)
+
+
+def write_lock(stage, platforms):
+    entry = {'name': 'output-nats', 'platforms': platforms, 'protocol': 'correlia.plugin.v1', 'version': VERSION}
+    write(stage / 'plugins' / check.LOCKFILE,
+          json.dumps({'format': 1, 'plugins': [entry]}, separators=(',', ':')).encode() + b'\n')
 
 
 class Scratch(unittest.TestCase):
@@ -70,36 +92,71 @@ class Scratch(unittest.TestCase):
 
 class BrokenStage(Scratch):
     def test_complete_stage_passes(self):
-        check.check_stage(self.stage)
+        check.check_stage(self.stage, VERSION)
 
     def test_missing_files_are_named(self):
         for name in ('arm64/bin/main', 'amd64/bin/correlia-plugins', 'arm64/lib/libserverpod_argon2.so',
-                     'plugins/linux_arm64/output-nats', 'common/web/app/main.dart.js',
+                     ARM_PLUGIN, 'common/web/app/main.dart.js',
                      f'common/migrations/{MIGRATION}/definition.sql'):
             with self.subTest(name):
                 path = self.stage / name
                 data = path.read_bytes()
                 path.unlink()
-                self.rejects(path.name, check.check_stage, self.stage)
+                self.rejects(path.name, check.check_stage, self.stage, VERSION)
                 path.write_bytes(data)
 
     def test_other_cpu_is_rejected(self):
         for name, arch in (('arm64/bin/main', 'amd64'), ('amd64/lib/libsqlite3.so', 'arm64'),
-                           ('plugins/linux_arm64/output-nats', 'amd64')):
+                           (ARM_PLUGIN, 'amd64')):
             with self.subTest(name):
                 path = self.stage / name
                 data = path.read_bytes()
                 path.write_bytes(elf(arch))
-                self.rejects('is not built for', check.check_stage, self.stage)
+                self.rejects('is not built for', check.check_stage, self.stage, VERSION)
                 path.write_bytes(data)
 
     def test_private_values_are_rejected_across_reads(self):
         path = self.stage / 'common/web/app/index.html'
         path.write_bytes(b'x' * (io.DEFAULT_BUFFER_SIZE * 128 - 5) + check.CANARY + b'x')
-        self.rejects('private build input', check.check_stage, self.stage)
+        self.rejects('private build input', check.check_stage, self.stage, VERSION)
         path.write_bytes(b'public')
         write(self.stage / 'passwords.yaml', b'other')
-        self.rejects('unexpected staged input', check.check_stage, self.stage)
+        self.rejects('unexpected staged input', check.check_stage, self.stage, VERSION)
+
+
+class BrokenPlugins(Scratch):
+    def rejects_tree(self, reason):
+        self.rejects(reason, check.check_plugins, self.stage / 'plugins', VERSION)
+
+    def test_lock_must_list_both_platforms_and_the_same_bytes(self):
+        lock = self.stage / 'plugins' / check.LOCKFILE
+        original = lock.read_bytes()
+        platforms = json.loads(original)['plugins'][0]['platforms']
+        write_lock(self.stage, {'linux_amd64': platforms['linux_amd64']})
+        self.rejects_tree('lockfile does not match')
+        lock.write_bytes(original.rstrip(b'\n'))
+        self.rejects_tree('lockfile does not match')
+        lock.write_bytes(original)
+        with (self.stage / ARM_PLUGIN).open('ab') as executable:
+            executable.write(b'x')
+        self.rejects_tree('lockfile does not match')
+
+    def test_only_one_private_installed_version_is_accepted(self):
+        self.rejects('is missing', check.check_plugins, self.stage / 'plugins', '1.2.4')
+        flat = self.stage / 'plugins/output-nats'
+        flat.write_bytes(elf('amd64'))
+        self.rejects_tree('outside the installed version')
+        flat.unlink()
+        (self.stage / ARM_PLUGIN).chmod(0o755)
+        self.rejects_tree('must have mode 0700')
+
+
+class Workload(unittest.TestCase):
+    def test_config_selects_the_installed_version_without_a_checksum(self):
+        config = (ROOT / 'tool/packaging/test/ingest.yaml').read_text()
+        self.assertRegex(config, r'(?m)^format_version: 3$')
+        self.assertRegex(config, rf'(?m)^    version: {re.escape(PLUGIN_VERSION)}$')
+        self.assertNotIn('sha256', config)
 
 
 class RealBuild(unittest.TestCase):
@@ -139,11 +196,32 @@ class RealBuild(unittest.TestCase):
             shutil.copyfile(cls.candidate, output)
 
     def test_built_elf_machines_match_targets(self):
-        check.check_stage(self.stage)
+        check.check_stage(self.stage, PLUGIN_VERSION)
 
     def test_canaries_absent_from_context_and_layers(self):
         with self.candidate.open('rb') as stream:
             check.Scanner(stream, 'the candidate archive').finish()
+
+    def test_verify_rejects_changed_installed_file(self):
+        """Changes a copy inside a container, where every parent directory is trusted."""
+        result = subprocess.run(
+            ['docker', 'run', '--rm', '--interactive', '--network', 'none', '--read-only', '--cap-drop', 'ALL',
+             '--user', f'{os.getuid()}:{os.getgid()}', '--tmpfs', f'/opt/copy:mode=0700,uid={os.getuid()}',
+             '--volume', f'{self.stage}:/stage:ro', DEBIAN, 'sh', '-eu', '-c', """
+                cp -a /stage/plugins /opt/copy/plugins
+                /stage/amd64/bin/correlia-plugins verify --dir /opt/copy/plugins
+                printf x >> "/opt/copy/plugins/$1"
+                code=0
+                /stage/amd64/bin/correlia-plugins verify --dir /opt/copy/plugins || code=$?
+                cmp /stage/plugins/_correlia-plugins.lock.json /opt/copy/plugins/_correlia-plugins.lock.json
+                exit "$code"
+             """, 'sh', check.plugin_file(PLUGIN_VERSION, 'amd64')], capture_output=True, text=True)
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 1, output)
+        self.assertIn('mismatch', output)
+        for identity in ('output-nats', PLUGIN_VERSION, 'linux_amd64'):
+            self.assertIn(identity, output)
+        self.assertNotRegex(output, r'[0-9a-f]{64}')
 
 
 if __name__ == '__main__':
