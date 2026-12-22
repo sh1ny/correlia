@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:mailer/mailer.dart';
 import 'package:mailer/smtp_server.dart';
@@ -151,14 +152,53 @@ final class _Connection extends IOOverrides {
     int sourcePort = 0,
     Duration? timeout,
   }) async {
-    final socket = _socket = await super.socketConnect(
-      host,
-      port,
-      sourceAddress: sourceAddress,
-      sourcePort: sourcePort,
-      timeout: timeout,
+    final socket = _socket = _PlainSocket(
+      await super.socketConnect(
+        host,
+        port,
+        sourceAddress: sourceAddress,
+        sourcePort: sourcePort,
+        timeout: timeout,
+      ),
     );
     if (aborted) socket.destroy();
     return socket;
   }
+}
+
+/// A socket that never becomes a TLS one.
+///
+/// The library switches to TLS whenever a server offers it. The switch takes
+/// the connection away from this socket, and closing it would do nothing. Only
+/// the members the library uses are here.
+final class _PlainSocket extends StreamView<Uint8List> implements Socket {
+  _PlainSocket(this._socket) : super(_socket);
+
+  final Socket _socket;
+
+  @override
+  void write(Object? object) {
+    if (object == 'STARTTLS\r\n') {
+      destroy();
+      throw const SignInMailFailure(
+        'the mail server offers TLS, which Correlia does not use',
+      );
+    }
+    _socket.write(object);
+  }
+
+  @override
+  Future<void> addStream(Stream<List<int>> stream) => _socket.addStream(stream);
+
+  @override
+  Future<void> flush() => _socket.flush();
+
+  @override
+  Future<void> close() => _socket.close();
+
+  @override
+  void destroy() => _socket.destroy();
+
+  @override
+  Object? noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

@@ -11,7 +11,7 @@ This release adds the calls below. It has no sign-in page yet, and existing list
 | `CORRELIA_SMTP_PORT` | Port of a mail server on `127.0.0.1` |
 | `CORRELIA_SMTP_SENDER` | Address the mail comes from |
 
-The mail server always has to run on the same computer. Correlia connects without TLS or a login. If a setting is missing or unusable, Correlia logs one line at startup, sends no codes and runs everything else as usual.
+The mail server always has to run on the same computer. Correlia connects without TLS or a login. It refuses a mail server that offers TLS (`STARTTLS`), so turn that off for this port. If a setting is missing or unusable, Correlia logs one line at startup, sends no codes and runs everything else as usual.
 
 A failed delivery is logged as `Could not send a sign-in code:` with the reason. The caller still gets the ordinary answer. The log never contains the address, the code or the mail server's reply.
 

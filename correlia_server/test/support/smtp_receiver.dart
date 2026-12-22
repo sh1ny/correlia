@@ -15,6 +15,9 @@ enum SmtpAnswer {
 
   /// Answers a recipient only after [SmtpReceiver.resume].
   stalled,
+
+  /// Offers TLS, agrees to it and then never starts it.
+  tls,
 }
 
 /// A private loopback SMTP server that keeps what it receives.
@@ -103,6 +106,9 @@ final class SmtpReceiver {
           case 'DATA':
             data = StringBuffer();
             reply('354 go on');
+          case final hello
+              when mode == SmtpAnswer.tls && hello.startsWith('EHLO'):
+            reply('250 STARTTLS');
           case 'QUIT':
             await socket.close();
           default:
