@@ -92,4 +92,5 @@ jobs:
           path: ${{ runner.temp }}/candidate.tar
           if-no-files-found: error
           compression-level: 0
-          retention-days: 7
+          # Only this run's native jobs use it, and anyone signed in to GitHub can download it.
+          retention-days: 1

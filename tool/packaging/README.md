@@ -1,6 +1,6 @@
 # Linux candidate images
 
-This directory builds and checks one Correlia image for Linux x86-64 and one for Linux arm64. They are candidates for testing. Nothing here publishes an image, and the [evaluation bundle](../evaluation/bundle/README.md) does not use them.
+This directory builds and checks one Correlia image for Linux x86-64 and one for Linux arm64. They are candidates for testing. Nothing here pushes an image to a registry or a release, and the [evaluation bundle](../evaluation/bundle/README.md) does not use them.
 
 ## Build the inputs
 
@@ -72,4 +72,6 @@ Then remove the listed `correlia-candidate` image by its tag.
 
 ## CI
 
-`evaluation-build.yml` runs the first command once on x86-64 and passes the checked archive to two jobs in the same run. `linux-image-amd64` runs the second command on `ubuntu-24.04`, and `linux-image-arm64` runs it on `ubuntu-24.04-arm`. `Linux verification` fails if either job fails, is skipped or cancelled, or does not report its check as successful. The jobs have read-only access, use no secrets and publish nothing.
+`evaluation-build.yml` runs the first command once on x86-64 and passes the checked archive to two jobs in the same run. `linux-image-amd64` runs the second command on `ubuntu-24.04`, and `linux-image-arm64` runs it on `ubuntu-24.04-arm`. `Linux verification` fails if either job fails, is skipped or cancelled, or does not report its check as successful. The jobs have read-only access, use no secrets and push nothing to a registry or a release.
+
+The repository is public, so any signed-in GitHub user can download the checked archive from the run. It holds the full runtime for both CPUs and no secrets. GitHub deletes it after one day. To run a native job again later, run the whole workflow again.
