@@ -6,7 +6,7 @@ M4 needs a way to identify people before the console and existing calls can requ
 
 ## What Changes
 
-- Let the installer claim the first admin once, using the server token and a code sent to the chosen address. Only a current admin can invite, change a role or remove someone.
+- Let the installer claim the first admin once, using the server token and a code sent to the chosen address. Only a current admin can invite, change a role or remove someone. The last active admin stays an admin.
 - Give invited people email codes, expiring sessions, their own email and current role, and sign-out. Use the same public reply for invited and unknown addresses. Never log codes.
 - Supply the two auth secrets on fresh installs and upgrades. Keep mail local in the isolated evaluation bundle. Prove the migration on a populated database.
 - Leave current console pages, RPCs, live views and their access checks intact. Sign-in screens come next. Migrating operators and the demo, then protecting the remaining calls and streams, completes the split of M4 change 1.
@@ -31,7 +31,7 @@ Estimate: 18 tasks in six groups, two new capabilities and one changed. About 1,
 ## Decision Making
 
 DECISION_MAKING: important
-- **Source:** setting. The owner supplied the scope on 2026-12-22. The design and build still need approval.
+- **Source:** setting. The owner supplied the scope and approved the design and build on 2026-12-22, with one change: the last admin cannot leave (design D5).
 
 ### S1: Stage the transition
 

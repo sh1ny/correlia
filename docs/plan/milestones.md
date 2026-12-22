@@ -386,7 +386,7 @@ lane change starts by hand.
     yet. A custom adapter for it is then a small 1.x change on the same mapping layer.
   - ADR 0009 is accepted and says only that OIDC is a custom identity provider. The change records the two
     layers in a new ADR that supersedes it.
-  - *Why here:* it builds on M4's accounts (change 1) and teams (change 2), and M4b and M9 do not change
+  - *Why here:* it builds on M4's sign-in (changes 1a to 1d) and teams (change 2), and M4b and M9 do not change
     sign-in.
 
 **Exit criteria:** in [the roadmap](../../openspec/roadmap.md), section "Parallel lane: M10 foundations".

@@ -11,6 +11,8 @@
 | people → Current membership | P5 No delegated privilege | correlia_server/test/e2e/people_rpc_test.dart | only current admins manage people | red |
 | people → Current membership | P6 Remove and invite again | correlia_server/test/db/people_test.dart | reinvite restores no previous proof | red |
 | people → Current membership | P7 One person across sign-in methods | correlia_server/test/db/people_test.dart | linked identities share one role | red |
+| people → Last admin | P8 Keep the last admin | correlia_server/test/db/people_test.dart | last admin cannot leave or step down | red |
+| people → Last admin | P9 Two admins leave at once | correlia_server/test/db/people_test.dart | concurrent departures keep one admin | red |
 | code-sign-in → Private email admission | E1 Same reply, different mail | correlia_server/test/e2e/code_sign_in_test.dart | only invited mailbox receives a code | red |
 | code-sign-in → Private email admission | E2 Delivery fails | correlia_server/test/e2e/code_sign_in_test.dart | mail failure hides membership and body | red |
 | code-sign-in → Private email admission | E3 No other admission route | correlia_server/test/e2e/people_rpc_test.dart | no provider or account discovery route | red |
@@ -26,13 +28,13 @@
 | evaluation-packaging → Prepare sign-in without opening the installation | B2 Existing installation | tool/evaluation/test/upgrade_test.dart | populated upgrade adds auth once | red |
 | evaluation-packaging → Prepare sign-in without opening the installation | B3 Incomplete inputs | tool/evaluation/test/credentials_test.dart | partial keys never trigger replacement | red |
 
-**Build gate.** Do not apply until the owner approves the design, including the module's request behavior. No alternative limiter or expanded scope is authorized. Mark each row green only after its named test passes. Stop on a disproved assumption or growth beyond the agreed limits.
+**Build gate.** The owner approved the design on 2026-12-22, including the module's request behavior and the last-admin rule. No alternative limiter or expanded scope is authorized. Mark each row green only after its named test passes. Stop on a disproved assumption or growth beyond the agreed limits.
 
 Use fixtures in the test tree or shipped executables, templates, schemas and settings, never human prose. Tag `withServerpod` groups `db`, use real commits for races and clean up their isolated rows. Give all code and SQL in each expiry test one clock. Coordinate with barriers, mail receipts, readiness and exit events. No sleeps, elapsed-time assertions or retries. Use one generous outer hang guard. Use private resources per test, not process-wide settings. Run project tools through mise.
 
 ## 1. Record the approved boundary
 
-- [ ] 1.1 After owner approval, write ADR 0046 or the next free number carrying C1, C7 and C8. Record the limited supersession of 0009 and update the architecture index and affected sections. Verify the links, unchanged prior ADRs and the distinction between new calls and step 3.
+- [ ] 1.1 Write ADR 0046 or the next free number carrying C1, C7 and C8. Record the limited supersession of 0009 and update the architecture index and affected sections. Verify the links, unchanged prior ADRs and the distinction between new calls and step 3.
 
 ## 2. Schema and private inputs
 
@@ -49,8 +51,8 @@ Use fixtures in the test tree or shipped executables, templates, schemas and set
 
 ## 4. People and first admin
 
-- [ ] 4.1 Write failing P4, P6 and P7 database tests. Include duplicate active invites, a demoted admin, two sessions, a pending code, reinvitation and a sign-in racing removal. Use two test identities for one auth user, not a second production provider. Verify missing authority and stale proof fail for the intended reasons.
-- [ ] 4.2 Implement current-person resolution and transactional invite, change and removal with bound values, role recheck, cancellation and module revocation. Verify P4, P6 and P7, including session-role disagreement. Carry C9 to Current membership and document the admin API.
+- [ ] 4.1 Write failing P4 and P6 to P9 database tests. Include duplicate active invites, a demoted admin, two sessions, a pending code, reinvitation and a sign-in racing removal. Use two test identities for one auth user, not a second production provider. For P9, race real transactions for mutual removal, mutual demotion and two admins who each demote or remove themselves, one mixed removal and demotion, plus a control where two of three admins remove or demote themselves and both succeed. Assert the losing call's expected refusal, not just any error. Hold an admin's row behind a barrier, send more people changes from a viewer than pool slots, and require authorization refusals and a successful alert intake before releasing it. Verify missing authority and stale proof fail for the intended reasons.
+- [ ] 4.2 Implement current-person resolution and transactional invite, change and removal with bound values, the D5 admin check before the lock, the role recheck and last-admin check under the ordered admin locks, cancellation and module revocation. Verify P4 and P6 to P9, including session-role disagreement. Carry C9 to Current membership and C10 to Last admin, and document the admin API.
 - [ ] 4.3 Write failing P1 to P3 with independent competing transactions. Cover startup before and after claim, a replaced token, address switch, invalid and expired proof, ordinary entry with a setup code, mid-claim rollback and no usable session on failure. Confirm failure at the claim boundary.
 - [ ] 4.4 Implement the digest, pending binding, lock behavior and one-transaction admin claim after migration. Expose both first-admin calls behind the local ready check. Verify P1 to P3 and the log exception for the installer token only. Carry C6 to First admin and document first use.
 

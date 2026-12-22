@@ -40,3 +40,15 @@ Only a signed-in current admin SHALL invite an email address as viewer, operator
 #### Scenario: P7 One person across sign-in methods
 - **WHEN** two test identities linked to the same person ask for the current role after a role change
 - **THEN** both resolve to one person and the same new role without copying the role to either identity
+
+### Requirement: Last admin
+Once the first admin exists, at least one active admin SHALL remain. The server SHALL refuse a removal or role change that would leave none, whoever asks for it and however many changes arrive at once. A refused change SHALL alter nobody's role, access or sessions.
+
+#### Scenario: P8 Keep the last admin
+- **WHEN** the only active admin removes themselves or takes the viewer or operator role
+- **THEN** the server refuses, names the last-admin rule, and that admin's session and role still work
+- **AND** once a second active admin exists, the same change succeeds
+
+#### Scenario: P9 Two admins leave at once
+- **WHEN** the only two active admins remove or demote each other, or each removes or demotes themselves, at the same moment
+- **THEN** exactly one change succeeds and one active admin remains, who can still invite someone

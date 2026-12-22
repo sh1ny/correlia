@@ -2,47 +2,52 @@
 
 ## Metadata
 
-- **Round:** 2 of 2
-- **Prior round:** Round 1, APPROVE_WITH_CHANGES with `CHANGES_APPLIED: no`. Two blockers: C-1 (code calls could exhaust the connection pool) and C-2 (no working return to the previous bundle).
-- **Reviewer:** cross-model CLI (Claude CLI, runtime model ID `claude-opus-5-6`)
-- **Reviewed:**
-  - **Design:** in `design.md`, D3, the T3 introduction and diagram, Proposed calls steps 2 and 4, Installation and migration, the Resource Bounds "OTP and SMTP" row, and the Flow & State Gaps opening.
-  - **Specs:** `openspec/specs/evaluation-packaging/spec.md:118-143`, and a search of this change's evaluation-packaging delta for its headings and upgrade wording.
-  - **Source:** `tool/evaluation/test/upgrade_test.dart:564-687`, `tool/evaluation/test/build-previous.sh`, `tool/evaluation/bundle/README.md:63-91`, the YAML parsing lines in `tool/evaluation/helper/credentials.go`, and the pool setting in `correlia_server/config/development.yaml:39`.
-  - **Skill:** the row-lock section of `serverpod-database`.
-- **Limits:** This was a read-only check of the design. No tests ran, and the regressions described below are not written yet. `git ls-files` was not available to confirm tracked status.
+- **Round:** 3, amendment only
+- **Prior round:** Round 1 identified two blockers. Round 2 approved both fixes and recorded `APPROVE_WITH_CHANGES`, applied.
+- **Reviewer:** Cross-model review, OpenAI Codex.
+- **Reviewed:** Owner answer 4, D3, D5, C10, the affected transaction steps and state descriptions, P8 and P9, tasks 4.1 and 4.2, roadmap entries 1a to 1d, the supplied amendment diff, prior review and installed `serverpod-database` skill.
+- **Limits:** Read-only design review. No tests ran. The proposed database tests have not been implemented.
 
 ## Findings
 
 ### Critical (blocking)
 
-None open.
+**C-3. A signed-in viewer can exhaust the connection pool while an admin signs in. Blocking reason (b).**
 
-**C-1. Concurrent code calls for one address could use every database connection: resolved.**
+D5 introduces a waiting lock on every active admin before checking the caller's authority. This brings back the connection dependency identified in round 1 through a different entry point.
 
-- **Lock behavior:** D3 (`design.md:45`) now uses `LockBehavior.noWait` for code requests, code entry and both first-admin calls. A busy row ends the transaction immediately. This is an existing library option that throws instead of waiting (`.claude/skills/serverpod-database/SKILL.md:102`), so it adds no new machinery.
-- **Call steps:** Step 2 (`design.md:160`) covers both first-admin calls. Step 4 (`design.md:162`) covers `requestCode` and `signIn`. A busy row gives the same acknowledgement or ordinary refusal as other cases, so it does not reveal who is invited.
-- **Original failure path:** Nine callers no longer hold connections while waiting for the first. They fail and release them, so the lock holder can get the second connection it needs to record the attempt.
-- **Removal:** Removal and role changes still wait for the lock. The T3 introduction (`design.md:117`) and its diagram agree with this, as does the Flow & State Gaps opening (`design.md:197`).
-- **Proof:** The Resource Bounds row (`design.md:191`) requires a test with more simultaneous requests and code entries for one address than the pool has slots. All must finish, and intake must accept an alert during contention. If the module itself exhausts the pool, work stops and the owner is asked.
+Concrete sequence:
 
-**C-2. A refused upgrade could not return to the previous bundle: resolved, using existing PK27 instead of a new scenario B4.**
+1. An admin starts code verification and locks their person row.
+2. Before verification obtains its second connection, a signed-in viewer submits nine concurrent people changes. They can name different targets.
+3. Under `design.md:61,178`, each transaction takes a connection and waits for the admin row before discovering that the viewer lacks authority.
+4. The default ten connections are occupied. Verification needs another connection to record its attempt, as documented at `design.md:208`. The waiting transactions need verification to release the admin row.
 
-- **Same required behavior:** PK27 already covers old plugin work blocking a candidate before migrations, and requires that "the previous bundle can still finish the work" (`openspec/specs/evaluation-packaging/spec.md:135-138`). This change's evaluation-packaging delta contains only `ADDED Requirements`, so PK27 stays in force. B4 would have repeated that promise with this change's setup step added.
-- **Setup-specific cause:** The design (`design.md:171`) now states that the previous helper rejects the extra keys. It requires a private copy of `.private/`, with the matching configuration and old bundle, before new setup. That copy goes back with the previous files if plugin work blocks the upgrade before migration. This extends the backup instruction already at `tool/evaluation/bundle/README.md:65`.
-- **Complete regression:** The design requires new setup, refusal, return with the previous release's own helper, completion of the old work, then successful new setup and startup. The existing test already covers refusal at schema version 25 and the return (`upgrade_test.dart:602-629`), then replay, delivery and the later upgrade (`:630-687`). The design adds the missing setup steps and the real old helper.
-- **Test gap closed:** The design forbids the substituted helper for this check. That matters because `build-previous.sh:15` copies today's packaging into the old checkout.
-- **Boundary kept:** The return applies only before migration. The design rules out starting an old image on migrated volumes, consistent with the ban on in-place downgrade.
+PostgreSQL cannot resolve this as a row-lock deadlock because one dependency is in the application connection pool. Alert intake can stall until an operation times out.
 
-Mapping to PK27 fulfills the behavior Required Change 2 asked for, so B4 is not needed. The task list does not exist yet and must carry the full regression sequence in `design.md:171`. This finding does not claim owner approval of anything.
+The viewer needs neither admin privileges nor an unusually large request volume. Task 5.3 exercises code callers, not these new waiting callers.
+
+The ordered locks themselves are correct. The problem is admitting unauthorized callers to their waiting queue.
 
 ### Moderate
 
-No new findings.
+None.
 
 ### Suggestions
 
-**Prior deletion question:** answered in Round 1; these fixes add nothing to delete.
+**S-1. Keep the ordered lock and distinguish its two refusal paths.** Under PostgreSQL READ COMMITTED, a waiting `SELECT … FOR UPDATE` rechecks an updated row against its predicate. The transaction must inspect the returned role and active flag, including for a target that still matches by ID or email.
+
+For mutual departures, the second caller has lost admin authority. For simultaneous self-departures, the second caller is still authorized but would remove the last admin. Both preserve the invariant. A newly promoted admin missing from the statement snapshot can cause a conservative refusal, never an unsafe approval.
+
+Stable ID ordering prevents a row-lock cycle between people changes, including reinvitation. Ordinary sign-in locks one person with `noWait` and does not subsequently acquire another person row. No additional row lock or counter is needed.
+
+**S-2. Clarify the three-admin control in task 4.1.** Both changes can succeed when two of three admins remove or demote themselves. They cannot both succeed when they remove or demote each other because the first change takes away the second caller's authority. Specify self-departures for that control.
+
+P8 and P9 otherwise cover the required rule at the right test layer. For P9, assert the losing transaction's expected refusal rather than counting any exception as a loss. A deadlock victim must not make the test pass. Include one mixed removal and demotion race.
+
+**S-3. Delete repeated history.** Remove “as the first version of this plan did” from D5 and “This replaced the first version of this plan, which allowed it” from Owner answer 4. The rejected alternative already records the decision. Step 5's “Both apply the D5 check first” also repeats step 3.
+
+No current requirement, proposal statement or roadmap entry still permits the last admin to leave. The amendment adds no unnecessary persistent state or background work.
 
 ## Verdict
 
@@ -50,14 +55,18 @@ VERDICT: APPROVE_WITH_CHANGES
 
 ## Required Changes
 
-1. **C-1:** applied in D3, T3, Proposed calls steps 2 and 4, Resource Bounds and Flow & State Gaps. Re-checked.
-2. **C-2:** applied in Installation and migration, with the PK27 mapping accepted in place of B4. Re-checked.
-
-No further edits are required.
+1. **C-3:** In D5 and Proposed calls step 3, reject callers who are not current active admins with a nonlocking current-person check before entering the ordered waiting lock. Retain the authoritative recheck on the locked rows. Use the existing transaction and role lookup, without another lock, pool or retry scheme.
+2. Extend task 4.1 to hold an admin's person row behind a barrier and issue more concurrent unauthorized people changes than pool slots. Require authorization refusals and successful alert intake before releasing the barrier. Retain P8 and P9 unchanged.
 
 CHANGES_APPLIED: yes
 
-## Rebuttals
+## Author's note after the review
 
-- **C-1:** fixed (`design.md:45`, `:117`, `:160`, `:162`, `:191`, `:197`). Accepted by reviewer.
-- **C-2:** fixed in the design (`design.md:171`). The author's alternative to B4, using existing PK27 and its extended regression, is accepted by reviewer.
+The author applied these changes after this one check. **No reviewer has checked them again.** The coordinator approved them on 2026-12-22 and asked that the first code review check the C-3 fix by name. This was the coordinator's decision, not the owner's.
+
+- **C-3:** fixed in D5, Proposed calls step 3 and Resource Bounds. A plain read refuses anyone who is not a current active admin before the waiting lock. The check on the locked rows stays.
+- **Task 4.1:** now holds an admin's row, sends more viewer changes than pool slots, and requires refusals and a successful alert intake before the row is released.
+- **S-1 and S-2:** task 4.1 uses self-departures for the three-admin control, adds a mixed race and asserts the expected refusal. Flow & State Gaps names both refusal paths.
+- **S-3:** the repeated history is gone.
+
+**Non-blocking note.** A real admin who sends nine or more people changes at once while an admin signs in can still fill the pool until a timeout. That person is not on the list this change defends against, so nothing is built for it.
