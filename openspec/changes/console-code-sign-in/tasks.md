@@ -15,8 +15,8 @@ All rows belong to `operator-console`. Bare Dart filenames are under `correlia_f
 | Claim the first admin in the console | CS7 Create the admin | `first_admin_page_test.dart` | claim uses the retained token and corrected address | red |
 | Claim the first admin in the console | CS8 Setup refused or unfinished | `first_admin_page_test.dart` | only the setup request distinguishes token and address errors | red |
 | Confirm the browser session | CS9 Restore the current person | `console_shell_test.dart` | reload shows the current role on both live lists | red |
-| Confirm the browser session | CS10 Missing or rejected proof | `console_session_test.dart` | old metadata and a rejected cookie cannot confirm entry | red |
-| Confirm the browser session | CS11 Interrupted or overlapping submissions | `console_session_test.dart` | abandoned or unanswered submissions never replay or redirect | red |
+| Confirm the browser session | CS10 Missing or rejected proof | `console_session_test.dart` | old metadata and a rejected cookie cannot confirm entry | green |
+| Confirm the browser session | CS11 Interrupted or overlapping submissions | `console_session_test.dart` | abandoned or unanswered submissions never replay or redirect | green |
 | Confirm the browser session | CS12 Cookie and live connection | `tool/evaluation/test/console_sign_in.mjs` | real forms survive reload and reconnect without exposing credentials | red |
 | Sign out this browser once | CS13 Confirmed sign-out | `console_shell_test.dart` | sign-out discards both list states even on Back | red |
 | Sign out this browser once | CS14 Lost sign-out reply | `console_shell_test.dart` | clear locally and warn once without replay | red |
@@ -27,9 +27,9 @@ Use only isolated fixtures and shipped executable inputs, never prose, mockups, 
 
 ## 1. Browser identity
 
-- [ ] 1.1 Verify A1 before depending on D1. Resolve `serverpod_auth_core_flutter` 4.1.0 in the workspace. Check the lockfile, including that `xml` stays at 7.1.0, manager restore, masked update, stream and device sign-out paths against the resolved sources. Verify the adapter can use cookie mode without calling disabled module methods. Stop on a mismatch.
-- [ ] 1.2 Make CS10 and CS11 fail with controlled completions. Cover missing storage, revoked proof, a previous different person, a wrong role on claim, duplicate input, navigation and lost replies. Start the CS12 browser check against the built app and establish the missing-form failure before adding the routes.
-- [ ] 1.3 Configure the single client, add the injected session adapter and controller, and confirm the server person before publishing identity. Run CS10 and CS11 to green, including recovery with a new session. Check C3 in `Confirm the browser session` in the operator-console delta.
+- [x] 1.1 Verify A1 before depending on D1. Resolve `serverpod_auth_core_flutter` 4.1.0 in the workspace. Check the lockfile, including that `xml` stays at 7.1.0, manager restore, masked update, stream and device sign-out paths against the resolved sources. Verify the adapter can use cookie mode without calling disabled module methods. Stop on a mismatch.
+- [x] 1.2 Make CS10 and CS11 fail with controlled completions. Cover missing storage, revoked proof, a previous different person, a wrong role on claim, duplicate input, navigation and lost replies. Start the CS12 browser check against the built app and establish the missing-form failure before adding the routes.
+- [x] 1.3 Configure the single client, add the injected session adapter and controller, and confirm the server person before publishing identity. Run CS10 and CS11 to green, including recovery with a new session. Check C3 in `Confirm the browser session` in the operator-console delta.
 
 ## 2. Two direct forms
 

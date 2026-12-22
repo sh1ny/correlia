@@ -33,6 +33,7 @@ dependencies:
     sdk: flutter
   correlia_client:
     path: ../correlia_client
+  serverpod_auth_core_flutter: 4.1.0
   serverpod_flutter: 4.1.0
   url_launcher: ^6.3.3
 
