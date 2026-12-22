@@ -4,15 +4,15 @@
 
 | Requirement | Scenario | Test file | Test name | State |
 |---|---|---|---|---|
-| people → First admin | P1 Claim once | correlia_server/test/e2e/first_admin_test.dart | claim survives restart and cannot repeat | red |
-| people → First admin | P2 Incomplete or wrong proof | correlia_server/test/db/first_admin_test.dart | mismatched proof leaves setup open | red |
-| people → First admin | P3 Concurrent claims | correlia_server/test/db/first_admin_test.dart | concurrent claims grant one session | red |
-| people → Current membership | P4 Manage a person | correlia_server/test/db/people_test.dart | role follows the same person | red |
+| people → First admin | P1 Claim once | correlia_server/test/e2e/first_admin_test.dart | claim survives restart and cannot repeat | green |
+| people → First admin | P2 Incomplete or wrong proof | correlia_server/test/db/first_admin_test.dart | mismatched proof leaves setup open | green |
+| people → First admin | P3 Concurrent claims | correlia_server/test/db/first_admin_test.dart | concurrent claims grant one session | green |
+| people → Current membership | P4 Manage a person | correlia_server/test/db/people_test.dart | role follows the same person | green |
 | people → Current membership | P5 No delegated privilege | correlia_server/test/e2e/people_rpc_test.dart | only current admins manage people | red |
-| people → Current membership | P6 Remove and invite again | correlia_server/test/db/people_test.dart | reinvite restores no previous proof | red |
-| people → Current membership | P7 One person across sign-in methods | correlia_server/test/db/people_test.dart | linked identities share one role | red |
-| people → Last admin | P8 Keep the last admin | correlia_server/test/db/people_test.dart | last admin cannot leave or step down | red |
-| people → Last admin | P9 Two admins leave at once | correlia_server/test/db/people_test.dart | concurrent departures keep one admin | red |
+| people → Current membership | P6 Remove and invite again | correlia_server/test/db/people_test.dart | reinvite restores no previous proof | green |
+| people → Current membership | P7 One person across sign-in methods | correlia_server/test/db/people_test.dart | linked identities share one role | green |
+| people → Last admin | P8 Keep the last admin | correlia_server/test/db/people_test.dart | last admin cannot leave or step down | green |
+| people → Last admin | P9 Two admins leave at once | correlia_server/test/db/people_test.dart | concurrent departures keep one admin | green |
 | code-sign-in → Private email admission | E1 Same reply, different mail | correlia_server/test/e2e/code_sign_in_test.dart | only invited mailbox receives a code | red |
 | code-sign-in → Private email admission | E2 Delivery fails | correlia_server/test/e2e/code_sign_in_test.dart | mail failure hides membership and body | red |
 | code-sign-in → Private email admission | E3 No other admission route | correlia_server/test/e2e/people_rpc_test.dart | no provider or account discovery route | red |
@@ -51,10 +51,10 @@ Use fixtures in the test tree or shipped executables, templates, schemas and set
 
 ## 4. People and first admin
 
-- [ ] 4.1 Write failing P4 and P6 to P9 database tests. Include duplicate active invites, a demoted admin, two sessions, a pending code, reinvitation and a sign-in racing removal. Use two test identities for one auth user, not a second production provider. For P9, race real transactions for mutual removal, mutual demotion and two admins who each demote or remove themselves, one mixed removal and demotion, plus a control where two of three admins remove or demote themselves and both succeed. Assert the losing call's expected refusal, not just any error. Hold an admin's row behind a barrier, send more people changes from a viewer than pool slots, and require authorization refusals and a successful alert intake before releasing it. Verify missing authority and stale proof fail for the intended reasons.
-- [ ] 4.2 Implement current-person resolution and transactional invite, change and removal with bound values, the D5 admin check before the lock, the role recheck and last-admin check under the ordered admin locks, cancellation and module revocation. Verify P4 and P6 to P9, including session-role disagreement. Carry C9 to Current membership and C10 to Last admin, and document the admin API.
-- [ ] 4.3 Write failing P1 to P3 with independent competing transactions. Cover startup before and after claim, a replaced token, address switch, invalid and expired proof, ordinary entry with a setup code, mid-claim rollback and no usable session on failure. Confirm failure at the claim boundary.
-- [ ] 4.4 Implement the digest, pending binding, lock behavior and one-transaction admin claim after migration. Expose both first-admin calls behind the local ready check. Verify P1 to P3 and the log exception for the installer token only. Carry C6 to First admin and document first use.
+- [x] 4.1 Write failing P4 and P6 to P9 database tests. Include duplicate active invites, a demoted admin, two sessions, a pending code, reinvitation and a sign-in racing removal. Use two test identities for one auth user, not a second production provider. For P9, race real transactions for mutual removal, mutual demotion and two admins who each demote or remove themselves, one mixed removal and demotion, plus a control where two of three admins remove or demote themselves and both succeed. Assert the losing call's expected refusal, not just any error. Hold an admin's row behind a barrier, send more people changes from a viewer than pool slots, and require authorization refusals and a successful alert intake before releasing it. Verify missing authority and stale proof fail for the intended reasons.
+- [x] 4.2 Implement current-person resolution and transactional invite, change and removal with bound values, the D5 admin check before the lock, the role recheck and last-admin check under the ordered admin locks, cancellation and module revocation. Verify P4 and P6 to P9, including session-role disagreement. Carry C9 to Current membership and C10 to Last admin, and document the admin API.
+- [x] 4.3 Write failing P1 to P3 with independent competing transactions. Cover startup before and after claim, a replaced token, address switch, invalid and expired proof, ordinary entry with a setup code, mid-claim rollback and no usable session on failure. Confirm failure at the claim boundary.
+- [x] 4.4 Implement the digest, pending binding, lock behavior and one-transaction admin claim after migration. Expose both first-admin calls behind the local ready check. Verify P1 to P3 and the log exception for the installer token only. Carry C6 to First admin and document first use.
 
 ## 5. RPCs, access and cookies
 
