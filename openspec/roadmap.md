@@ -248,6 +248,9 @@ incidents without the team check.
     across replicas if the foundations change for issue #120 finds it needed;
   - access from other machines with TLS, after M4b's API keys replace the machine credential files
     (owner, 2026-12-18: access from other machines comes with encryption in M10);
+  - simultaneous sign-ins no longer stall alert intake
+    ([issue #148](https://github.com/sh1ny/correlia/issues/148)), required before other machines get access
+    (owner, 2026-12-22);
   - retention settings in the console, after M4b's read-only retention panel;
   - migration tests on a populated database (UPG-1), on the final 1.0 schema, and a check that every
     growing table is registered for partition maintenance;
