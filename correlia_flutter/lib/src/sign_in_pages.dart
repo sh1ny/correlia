@@ -321,7 +321,8 @@ final class _SignInPageState extends State<SignInPage> {
     busy: busy,
     onSubmitted: onSubmitted,
     keyboardType: keyboardType,
-    autofillHints: [?autofillHint],
+    // An empty list would turn autofill on, so the token passes none.
+    autofillHints: autofillHint == null ? null : [autofillHint],
     style: style,
     height: height,
     scrollController: scrollController,
@@ -558,7 +559,7 @@ final class _SignInField extends StatelessWidget {
   final bool busy;
   final VoidCallback onSubmitted;
   final TextInputType? keyboardType;
-  final List<String> autofillHints;
+  final List<String>? autofillHints;
   final TextStyle? style;
   final double? height;
   final ScrollController? scrollController;

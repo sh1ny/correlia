@@ -157,19 +157,30 @@ final class _ConsoleRouter extends RouterDelegate<_ConsoleRoute>
                   ),
           ),
         ),
-        _ConsoleRoute.signIn => _form(context, SignInForm.signIn),
-        _ConsoleRoute.firstAdmin => _form(context, SignInForm.firstAdmin),
+        _ConsoleRoute.signIn => _form(context, _route, SignInForm.signIn),
+        _ConsoleRoute.firstAdmin => _form(
+          context,
+          _route,
+          SignInForm.firstAdmin,
+        ),
       },
     ],
     onDidRemovePage: (_) {},
   );
 
-  Page<void> _form(BuildContext context, SignInForm form) => _InstantPage(
+  Page<void> _form(
+    BuildContext context,
+    _ConsoleRoute route,
+    SignInForm form,
+  ) => _InstantPage(
     key: ValueKey(form),
     child: SignInPage(
       form: form,
       session: session,
-      onEntered: () => _go(context, _ConsoleRoute.incidents),
+      onEntered: () {
+        // Back changes the route a frame before this page goes away.
+        if (_route == route) _go(context, _ConsoleRoute.incidents);
+      },
       onCheck: () {
         _go(context, _ConsoleRoute.incidents);
         unawaited(session.check());
@@ -471,7 +482,8 @@ final class _Shell extends StatelessWidget {
                         ],
                       ),
                     ),
-                    if (!locked) ?_sessionNotice(session.identity, width),
+                    if (!locked || session.identity is SignOutUnconfirmed)
+                      ?_sessionNotice(session.identity, width),
                     Expanded(
                       child: locked
                           ? _AccessDenied(
@@ -668,6 +680,13 @@ final class _Person extends StatelessWidget {
       semanticsLabel: 'Signed in as ${person.email}, $role',
       style: TextStyle(color: colors.shellInk, fontSize: phone ? 14 : 15),
     );
+    // A very long address scrolls, so that the lists keep most of the page.
+    final line = ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height / 4,
+      ),
+      child: SingleChildScrollView(child: name),
+    );
     final signOut = OutlinedButton(
       onPressed: onSignOut,
       style: OutlinedButton.styleFrom(
@@ -682,7 +701,7 @@ final class _Person extends StatelessWidget {
         ? Row(
             spacing: 12,
             children: [
-              Expanded(child: name),
+              Expanded(child: line),
               signOut,
             ],
           )
@@ -691,7 +710,7 @@ final class _Person extends StatelessWidget {
             runSpacing: 4,
             alignment: WrapAlignment.end,
             crossAxisAlignment: WrapCrossAlignment.center,
-            children: [name, signOut],
+            children: [line, signOut],
           );
   }
 }

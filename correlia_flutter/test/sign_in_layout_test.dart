@@ -183,7 +183,8 @@ void main() {
       expect(address.keyboardType, TextInputType.emailAddress);
       if (form == SignInForm.firstAdmin) {
         final token = signInTextField(tester, tokenLabel);
-        expect(token.autofillHints, isEmpty);
+        // An empty list would still turn autofill on.
+        expect(token.autofillHints, isNull);
         expect(token.autocorrect, isFalse);
         expect(token.enableSuggestions, isFalse);
         expect(

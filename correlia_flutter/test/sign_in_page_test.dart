@@ -188,4 +188,23 @@ void main() {
     await browseTo(tester, browser, '/sign-in');
     expect(fieldText(tester, signInAddress), isEmpty);
   });
+
+  testWidgets('an answer before the next frame cannot undo Back', (
+    tester,
+  ) async {
+    final browser = await openCodeStep(tester);
+    final reply = session.hold('signIn');
+    await typeInto(tester, 'Code', '123456');
+    await press(tester, 'Sign in');
+    session.who = person('ada@example.org');
+
+    await browser.didPushRouteInformation(
+      RouteInformation(uri: Uri.parse('/alerts')),
+    );
+    reply.complete();
+    await tester.idle();
+    await settle(tester);
+
+    expectList(browser, '/alerts');
+  });
 }

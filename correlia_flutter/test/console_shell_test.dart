@@ -1085,6 +1085,60 @@ void main() {
     );
   }
 
+  testWidgets('a denied list keeps the unconfirmed sign-out warning', (
+    tester,
+  ) async {
+    session
+      ..who = ada
+      ..signOutConfirmed = false;
+    await reload(tester, '/alerts');
+    alerts.failure = ConsoleAccessDeniedException(
+      message: 'Console access denied',
+    );
+    await tester.tap(signOut);
+    await tester.pumpAndSettle();
+    expect(find.text('This console does not have access'), findsOneWidget);
+    expect(find.text(signOutUnconfirmed), findsOneWidget);
+  });
+
+  testWidgets('the longest address leaves room for the list on a small phone', (
+    tester,
+  ) async {
+    await useLargeText(tester);
+    const screen = Size(320, 568);
+    await tester.binding.setSurfaceSize(screen);
+    final longest = '${'a' * 64}@${'b' * 63}.${'c' * 63}.${'d' * 57}.org';
+    expect(longest, hasLength(254));
+    session.who = person(longest);
+    await reload(tester, '/incidents');
+    expect(tester.takeException(), isNull);
+    for (final control in [
+      signOut,
+      find.byKey(const ValueKey('tab-alerts')),
+      find.byKey(const ValueKey('tab-incidents')),
+    ]) {
+      final box = tester.getRect(control);
+      expect((Offset.zero & screen).expandToInclude(box), Offset.zero & screen);
+    }
+    expect(
+      tester.getSize(find.byType(IncidentListPage)).height,
+      greaterThan(100),
+    );
+    // The rest of the line, with the role, is within reach.
+    final line = find.byKey(const ValueKey('person'));
+    final before = tester.getRect(line).bottom;
+    await tester.drag(
+      find.ancestor(of: line, matching: find.byType(SingleChildScrollView)),
+      const Offset(0, -2000),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.getRect(line).bottom, lessThan(before));
+    expect(
+      tester.getRect(line).bottom,
+      lessThan(tester.getRect(find.byKey(const ValueKey('tab-alerts'))).top),
+    );
+  });
+
   group('identity and sign-out fit', () {
     for (final (width, scale) in [
       (1280.0, 1.0),

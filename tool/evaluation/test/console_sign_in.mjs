@@ -114,7 +114,7 @@ class Reader {
     self.context.setDefaultTimeout(hangGuard);
     self.page = await self.context.newPage();
     self.watch(self.page);
-    await self.visit(route);
+    await self.reload(() => self.visit(route));
     return self;
   }
 
@@ -168,6 +168,18 @@ class Reader {
   /** Waits for a list that holds data, with or without a person. */
   readsLists = () => this.page.getByText(/^Last update /).waitFor();
 
+  /** Loads the page again with [load] and waits until it has shown who the server says this is. */
+  async reload(load = () => this.page.reload()) {
+    const [identity] = await Promise.all([
+      this.page.waitForResponse(reply => new URL(reply.url()).pathname === '/me/get' && reply.request().method() === 'POST'),
+      load(),
+    ]);
+    await identity.finished();
+    // The page draws the answer in its next frame, so the second one from here shows it.
+    await this.page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+    return identity;
+  }
+
   async noPerson() {
     await this.readsLists();
     assert.equal(await this.button('Sign out').count(), 0, 'nobody is shown');
@@ -183,7 +195,8 @@ class Reader {
     );
     await this.page.keyboard.press('ControlOrMeta+A');
     await this.page.keyboard.type(text);
-    assert.equal(await field.inputValue(), text, `${label} holds what was typed`);
+    // A failed assert.equal would print the value, which can be a token or code.
+    assert.ok(await field.inputValue() === text, `${label} holds what was typed`);
   }
 
   /** Presses [name] and returns the reply of the [call] it makes. */
@@ -246,7 +259,7 @@ class Reader {
     assert.ok(cookie.httpOnly && cookie.sameSite === 'Lax' && cookie.path === '/' && cookie.domain === '127.0.0.1');
     this.secrets.add(value);
     const body = await reply.json();
-    assert.equal(body.token, '', 'the reply hides the session');
+    assert.ok(body.token === '', 'the reply hides the session');
     this.exchanged.push(JSON.stringify(body));
     await this.rememberPage();
     console.log(`  cookie ${flags.filter(flag => !flag.startsWith('expires')).join('; ')}, origin ${sent.origin}, reply hides the session`);
@@ -321,7 +334,7 @@ async function prove(engine) {
     assert.equal((await person.call('me/get', {}, {})).status, 401, 'the cookie alone is not enough');
     assert.notEqual((await person.call('serverpod_auth_core.status/isSignedIn')).status, 200, 'the status check stays off');
     assert.equal((await admin.call('people/changeRole', { email: reader, role: 'incidentOperator' })).status, 200);
-    await person.page.reload();
+    await person.reload();
     await person.shows(reader, 'operator');
     console.log('  the reader signed in, and a reload showed the changed role');
 
@@ -353,7 +366,7 @@ async function prove(engine) {
     await person.sees('Correlia did not confirm the sign-out.', false);
     await person.noPerson();
     await person.page.unroute(`**/${signOut}`);
-    await person.page.reload();
+    await person.reload();
     await person.shows(reader, 'operator');
     assert.equal(person.calls(signOut), 1, 'an interrupted sign-out is not repeated');
     assert.equal((await person.press('Sign out', signOut)).status(), 200);
@@ -362,7 +375,7 @@ async function prove(engine) {
     assert.equal(await person.person(), 401);
     await person.context.addCookies([cookie]);
     assert.equal(await person.person(), 401, 'the old cookie is worthless');
-    await person.page.reload();
+    await person.reload();
     await person.noPerson();
     assert.equal(person.calls(signOut), 2);
     console.log('  an interrupted sign-out was reported and not repeated, a confirmed one ended the session');
@@ -393,7 +406,7 @@ async function prove(engine) {
     await person.shows(reader, 'operator');
     await person.keepsSessionPrivate(again.reply);
     await person.context.clearCookies();
-    await person.page.reload();
+    await person.reload();
     await person.noPerson();
     assert.equal(person.calls(signOut), 2, 'a later sign-in causes no sign-out');
     console.log('  a refused cookie was not shown as success, a new sign-in worked, a deleted cookie showed nobody');
