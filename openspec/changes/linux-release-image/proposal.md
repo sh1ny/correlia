@@ -8,7 +8,7 @@ M10 foundations change 2, `production-packaging`, needs a Linux image that signs
 
 - Build an unpublished image for each Linux CPU from one checkout. Include the server, native libraries, migrations, console and the installed `output-nats` plugin. Use the same two-platform lockfile in both images.
 - Run each candidate as a fixed non-root user on its own CPU in the isolated evaluation check. Prove an emailed sign-in, a real Argon2 hash and a delivery to JetStream with a read-only root and writable temporary storage.
-- Require both results in `Linux verification`. Keep the existing evaluation bundle, its flat plugin and both Docker version checks working. Do not change sign-in, the console policy, production mode or existing installations.
+- First run the server and Argon2id on real arm64. Require both native jobs in `Linux verification` through the existing gate. Keep the existing evaluation bundle, its flat plugin and both Docker version checks working. Do not change sign-in, the console policy, production mode or existing installations.
 - Keep runtime secrets out of build inputs and outputs. Protect against a remote network peer and limit the files a compromised service can write. People with machine, database, config or secret access and compromised builders or GitHub accounts are outside the threat model.
 
 ## Capabilities
@@ -23,9 +23,9 @@ M10 foundations change 2, `production-packaging`, needs a Linux image that signs
 
 ## Impact
 
-Add build and test files under `tool/packaging/`, a mise task and read-only GitHub Actions jobs. Use the existing evaluation network and test-owned PostgreSQL 16 and JetStream instances. Do not introduce a database change, background service or public download. The production configuration, mail transport, upgrade checks, Compose replacement, outbound routes, systemd install and release workflow are separate changes. No remote browser, inbound TLS, replicas, Helm, metrics, tracing, backup guide, sign-in stall fix, package manager or plugin signatures here.
+Add build and test files under `tool/packaging/`, a mise task and two read-only native jobs. Extend the existing evaluation build workflow and `tool/test/ci_workflow_test.dart`. Use the existing evaluation network and test-owned PostgreSQL 16 and JetStream instances. Do not introduce a database change, background service or public download. The production configuration, mail transport, upgrade checks, Compose replacement, outbound routes, systemd install and release workflow are separate changes. No remote browser, inbound TLS, replicas, Helm, metrics, tracing, backup guide, sign-in stall fix, package manager or plugin signatures here.
 
-Estimate: 15 tasks in five groups, one new and one changed spec. Allow 920 code and operator instruction lines, 1,450 test lines, no tracked generated files and 410 planning lines. About 156 kB and 64,000 review tokens in total. The coordinator runs the independent FULL design review before the task list becomes active. This proposal is not build or release approval.
+Estimate: 13 tasks in five groups, one new and one changed spec. Allow 800 code and operator instruction lines, 1,520 test lines, no tracked generated files and 420 planning lines. About 155 kB and 64,000 review tokens in total. The coordinator runs the independent FULL design review before the task list becomes active. This proposal is not build or release approval.
 
 ## Decision Making
 

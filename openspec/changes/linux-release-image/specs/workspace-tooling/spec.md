@@ -11,5 +11,5 @@ The evaluation packaging check SHALL also exercise the candidate on native Linux
 - **AND** neither job publishes a port, uses a host database or broker, uploads runtime secrets or leaves its test resources behind on normal completion
 
 #### Scenario: LI10 An incomplete proof blocks the gate
-- **WHEN** a native job fails, skips, is cancelled while the gate is active, reports the wrong CPU or revision, or supplies no successful sign-in and delivery result
+- **WHEN** either required native job fails, skips, is cancelled while the gate is active or supplies no successful verification output
 - **THEN** the gate names the missing or failed prerequisite and cannot report success even if both existing evaluation jobs passed

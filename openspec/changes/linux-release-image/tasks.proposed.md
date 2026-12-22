@@ -1,27 +1,26 @@
 # Proposed tasks for independent review
 
-The coordinator runs the FULL design review with Opus 5.6, at most two rounds. No review has run. After an accepted verdict, reconcile these tasks with the findings and use the Specwright tasks step to write `tasks.md`. Remove this draft in that same change. The owner has not authorized a build.
+The coordinator runs the FULL design review with Opus 5.6, at most two rounds. Round 1 returned REVISE. After a passing verdict, reconcile these tasks with the findings and use the Specwright tasks step to write `tasks.md`. Remove this draft in that same change. The owner has not authorized a build.
 
 ## Test map
 
 | Requirement | Scenario | Test file | Test name | State |
 |---|---|---|---|---|
 | linux-image: Complete native runtime | LI1 Run the matching binaries | `tool/packaging/test/native_image.py` | `native_runtime_serves_built_console` | red |
-| linux-image: Complete native runtime | LI2 Reject a false platform | `tool/packaging/test/image_inputs.py` | `reject_child_missing_target_and_wrong_elf` | red |
+| linux-image: Complete native runtime | LI2 Check the built CPU types | `tool/packaging/test/image_inputs.py` | `built_elf_machines_match_targets` | red |
 | linux-image: Complete native runtime | LI3 Exclude local secrets | `tool/packaging/test/image_inputs.py` | `canaries_absent_from_context_and_layers` | red |
 | linux-image: One installed plugin identity | LI4 Match both platform pins | `tool/packaging/test/native_image.py` | `published_pins_match_staged_lock` | red |
 | linux-image: One installed plugin identity | LI5 Detect a changed executable | `tool/packaging/test/image_inputs.py` | `verify_rejects_changed_installed_file` | red |
 | linux-image: Restricted server execution | LI6 Deliver under the restricted user | `tool/packaging/test/native_image.py` | `restricted_plugin_delivers_event_and_incident` | red |
-| linux-image: Restricted server execution | LI7 Missing scratch cannot pass | `tool/packaging/test/native_image.py` | `unwritable_tmp_rejects_candidate` | red |
 | linux-image: Restricted server execution | LI8 Wrong private owner | `tool/packaging/test/native_image.py` | `foreign_key_blocks_start_without_disclosure` | red |
 | workspace-tooling: Native Linux image proof | LI9 Prove sign-in and delivery on both CPUs | `tool/packaging/test/native_image.py` | `mailed_code_and_delivery_on_native_cpu` | red |
-| workspace-tooling: Native Linux image proof | LI10 An incomplete proof blocks the gate | `tool/packaging/test/native_results.py` | `require_both_matching_native_results` | red |
+| workspace-tooling: Native Linux image proof | LI10 An incomplete proof blocks the gate | `tool/test/ci_workflow_test.dart` | `native image jobs are required for Linux verification` | red |
 
 ## 1. Stage the build inputs
 
-- [ ] 1.1 Verify A1 on the pinned x64 toolchain. Build both Dart entry points for both targets in a disposable directory. Inspect machine types, library paths and overlapping files. Stop on a missing asset or conflicting bytes before depending on the layout.
-- [ ] 1.2 Add failing LI2 and LI3 input cases. Supply a child manifest, missing target, mislabeled binary and ignored private canaries. Show that each bad fixture is distinguishable from the valid one. Use executable inputs and fixtures only.
-- [ ] 1.3 Add the mise candidate task and allowlisted staging under `tool/packaging/`. Build one local-resource console, both CLI bundles and Go targets. Check the actual two-platform indexes and ELF headers. Run LI2 and the staging part of LI3. Record C1 in the complete runtime requirement. Document the local candidate command and its limits beside the build.
+- [ ] 1.1 Verify A1 and A2 first. Cross-build both CLI bundles on pinned x64 tools. Inspect the library layout and collisions. In a disposable run on `ubuntu-24.04-arm`, confirm the native host, Buildx and service images. Start the packaged server there without emulation against an isolated database and create an actual Argon2id sign-in challenge. Record only the CPU and outcome. Stop if unavailable or unsuccessful. Do not start the remaining work based on an emulator.
+- [ ] 1.2 Add the LI2 file CPU check and LI3 private canaries. Run against incomplete staging and confirm the missing outputs fail the checks. Use only shipped inputs and self-contained fixtures.
+- [ ] 1.3 Add the mise candidate task and allowlisted staging under `tool/packaging/`. Build one local-resource console, both CLI bundles and Go targets. Use pinned index digests. Run LI2 and the staging part of LI3. Record C1 in the complete runtime requirement. Document the local candidate command and its limits beside the build.
 
 ## 2. Install one version for both CPUs
 
@@ -31,9 +30,8 @@ The coordinator runs the FULL design review with Opus 5.6, at most two rounds. N
 
 ## 3. Build the restricted runtime
 
-- [ ] 3.1 Add the LI1 runtime inventory and LI3 layer checks. Prove the checks detect a missing library, an absent migration, a wrong base CPU and a canary deleted by a later layer. Add LI7 for a root with no writable temporary mount and verify the scratch failure identifies `/tmp`.
-- [ ] 3.2 Build a native child from the staged archive with the image user, complete runtime and trusted plugin path. Inspect the built configuration, history, decompressed layers, modes and target. Run LI3 and the inventory part of LI1. Do not copy fixture credentials into an image layer.
-- [ ] 3.3 Add the restricted launch settings and scratch probe for C3. Check effective IDs, capabilities, no-new-privileges, mount options and actual write failures. Run LI7 with and without the mount. Describe the required private mounts and why readiness alone does not qualify a build.
+- [ ] 3.1 Add the LI1 runtime inventory and LI3 layer checks. Prove the checks detect a missing library, an absent migration and a canary deleted by a later layer. Include the C3 restrictions in the launch fixture.
+- [ ] 3.2 Build a native child from staging with the image user, complete runtime and trusted plugin path. Check layers, history, effective IDs, capabilities, no-new-privileges, read-only mounts and the private `/tmp` tmpfs. Run LI3 and the inventory part of LI1. Describe the private mounts. LI6 proves the plugin can use scratch.
 
 ## 4. Exercise the packaged server
 
@@ -43,9 +41,8 @@ The coordinator runs the FULL design review with Opus 5.6, at most two rounds. N
 
 ## 5. Require both native jobs
 
-- [ ] 5.1 Verify A2 against GitHub's public runner list, Buildx support and both platform descriptors for every dependency. Include a native capability check as the first step of each consumer job. Fail on the wrong host or an unusable image instead of emulating it. Record any target not yet run.
-- [ ] 5.2 Write LI10 with one positive pair and failed, missing, skipped, cancelled, stale, duplicate CPU, wrong lock and partial results. Prove the result check rejects every incomplete pair even when the evaluation results succeed. Exercise the executable check, not workflow source text.
-- [ ] 5.3 Add the staging and named consumer jobs with read-only permissions and extend `Linux verification` for C4. Run LI10 and a local end-to-end candidate check on the native CPU available. Confirm that existing evaluation builds and both Docker checks remain required. In CI require LI1 through LI9 on their applicable jobs and record the actual native results before merge. Never report a native pass based on an emulator. Update the CI instructions with the two required results.
+- [ ] 5.1 Extend `tool/test/ci_workflow_test.dart` for LI10. Add the two jobs to the exact required list and success fixture. Run the existing gate with each native result failed, skipped or cancelled and with its verification output missing. Show that the old gate accepts incomplete native proof.
+- [ ] 5.2 Stage the common inputs in `evaluation-build.yml`. Add two read-only native jobs and two `require_job` calls to `ci.yml` for C4. Run `tool/test/ci_workflow_test.dart` and the local native check. In CI require all applicable image scenarios on both native runners and keep both existing Docker checks. Update the CI instructions with both required results. Record actual native results before merge.
 
 ## Workflow follow-up
 

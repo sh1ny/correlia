@@ -6,7 +6,7 @@
 |---|---|---|
 | T1 Components | Yes | A staging job feeds two native builders. Each runs the server, plugin and private dependencies. |
 | T2 State | Yes | A checked runtime tree and two results outlive their producing jobs. No new application state. |
-| T3 Concurrency | Yes | The native jobs finish independently. The final gate must not accept one result twice. |
+| T3 Concurrency | Yes | The native jobs finish independently. Both must pass the existing gate. |
 | T4 Boundaries | Yes | Linux binaries, an OCI image, the installed tree and a stored format 3 definition must agree. |
 | T5 Volume | Yes | New migrations and web resources increase transfer size. |
 | T6 Risk | Yes | Build inputs can contain secrets. A writable runtime or the wrong owner breaks the restrictions. |
@@ -53,7 +53,7 @@ The proposed candidate uses `10001:10001`, the tested numeric pair. This is not 
 
 ### D4: Check the real image on its own CPU
 
-- **Choice:** Use `ubuntu-24.04` and `ubuntu-24.04-arm` for native execution. Pin base and test service images by index digest. Check their raw descriptors for both Linux targets before building. Build each child locally with Buildx for the runner's CPU. Inspect the selected child and actual ELF headers, including the base shell, server, CLI, native libraries and both plugin files. Require a real sign-in and delivery under the restricted user.
+- **Choice:** Start with a real server launch and sign-in hash on `ubuntu-24.04-arm`. Then require `ubuntu-24.04` and `ubuntu-24.04-arm` for native execution. Pin base and test images by index digest. Check the ELF machine type of the staged server, CLI, libraries and both plugin executables against their intended platforms. Build each child locally with Buildx for the runner’s CPU. Require real sign-in and delivery under the restricted user.
 - **Rejected:** An emulator or a manifest label alone cannot establish that the target runner loaded its own libraries and executed the intended bytes.
 - **Reversal cost:** medium
 - **Important:** yes, the request specifies native GitHub arm64 runners when available and both CPU targets. [GitHub lists both for public repositories](https://docs.github.com/en/actions/reference/runners/github-hosted-runners).
@@ -61,7 +61,7 @@ The proposed candidate uses `10001:10001`, the tested numeric pair. This is not 
 
 ### D5: Keep the old gate and add two named results
 
-- **Choice:** Add a read-only staging job and two named calls to the same native workflow. Pass the same-run staged archive by artifact ID, with its digest, source SHA and plugin lock hash. Each job checks its own CPU against its expected target and verifies the archive before extraction. It emits its result only after the actual proof and cleanup. Extend the existing final job to require stage and both results by name and compare revision, target and lock digest. Keep the existing evaluation jobs. Use actions pinned by commit, no persisted checkout credentials, no secrets and only `contents: read`.
+- **Choice:** Stage the candidate in the existing `evaluation-build.yml` workflow and transfer one tar archive to both native jobs in the same run. Keep the old bundle and fixtures separate. Each named native job runs on its own architecture and sets `verified` from the outcome of the real check including cleanup. In `ci.yml` add the two jobs to `needs`, pass their results and verification outputs to the gate and call `require_job` once per job. Use actions pinned by commit, no persisted checkout credentials, no secrets and only `contents: read`.
 - **Rejected:** A single shared matrix output can conceal a missing CPU result. Two named calls let the existing final job identify exactly which prerequisite failed.
 - **Reversal cost:** low
 - **Important:** no, this reuses the required Linux check and does not change repository protection or add credentials.
@@ -83,7 +83,7 @@ The proposed candidate uses `10001:10001`, the tested numeric pair. This is not 
 ## Assumptions
 
 - **A1:** The current pinned tools produce both complete CLI bundles from x64. The December experiment reported both targets under emulation, not a repeatable build at this change's head. Depends on it: D1, tasks 1.2 and 1.3. Check both entry points and libraries first.
-- **A2:** The standard native runners can run the packaged code, Docker and selected service images without emulation. Runner availability is documented, but no native arm64 run was part of the December checks. Depends on it: D4 and group 5. Check native execution and the selected index children before requiring the jobs. If unsupported, stop rather than substituting emulation.
+- **A2:** The standard native runners can run the packaged code, Docker and selected service images without emulation. The December checks did not run on real arm64. Verify A1 and A2 together in task 1.1 before relying on the build layout. Start the server on native arm64 and exercise a real Argon2id challenge. If unsupported, stop rather than substituting emulation. D4 and the remaining groups depend on this result.
 
 ## Carried constraints
 
@@ -112,11 +112,11 @@ T2. Only a complete run can contribute a result.
 stateDiagram-v2
   [*] --> Staging
   Staging --> CheckedInputs: both targets and lock verified
-  CheckedInputs --> Running: digest and source match
+  CheckedInputs --> Running: native job gets staged inputs
   Running --> Proven: sign-in and delivery pass
-  Proven --> Accepted: cleanup and both reports match
+  Proven --> Accepted: cleanup and both named jobs pass
   Staging --> Failed: bad input
-  CheckedInputs --> Failed: wrong archive
+  CheckedInputs --> Failed: missing archive
   Running --> Failed: workload fails
   Proven --> Failed: missing result or cleanup error
 ```
@@ -157,7 +157,7 @@ flowchart LR
 | State | Owner | Lifetime | Invalidation or rebuild | Authoritative copy |
 |---|---|---|---|---|
 | Source revision and plugin version | Checkout job | One run | New head starts a separate run | Checked-out SHA and plugin VERSION |
-| Staged inputs | Staging job | Run and short artifact retention | Discard incomplete staging | Checked archive and digest |
+| Staged inputs | Evaluation build | Run and short artifact retention | Discard incomplete staging | Same-run archive |
 | Installed plugin tree | Installer in staging | Candidate lifetime | Reinstall in a new tree, never patch | Canonical lock plus both binaries |
 | Native image | One native builder per CPU | One check | Remove the owned image after use | Checked native manifest and layers |
 | Fixture credentials and mail | Native test driver and its mailbox, each for its own files | One test | Destroy with fixture | Private mount and private mailbox |
@@ -169,10 +169,10 @@ flowchart LR
 | Component | Failure | Recovery | Retry safe? | Who finds out |
 |---|---|---|---|---|
 | Build and install | Missing library, unsafe source, incomplete target or collision | Discard scratch and fix the input | Fresh run only | Builder sees path and target |
-| Transfer and Buildx | Missing artifact, wrong SHA, digest, platform or private canary | Refuse that input, never load or publish a rejected result | Fresh inputs only | CI names the failed stage, never the canary |
-| Runtime | Wrong owner or unavailable scratch | Fail the run without loosening permissions | Fresh fixture | Native job names file kind or scratch |
+| Transfer and Buildx | Missing artifact, wrong CPU or private canary | Refuse that input, never load or publish a rejected result | Fresh inputs only | CI names the failed stage, never the canary |
+| Runtime | Wrong owner or plugin launch failure | Fail the run without loosening permissions | Fresh fixture | Native job names file kind or failed operation |
 | Database, mailbox or broker | No readiness, wrong proof or absent acknowledgement | Stop owned processes, collect sanitized stage and exit status | No automatic retry | Job and final gate name the failed CPU |
-| Final gate | Partial, cancelled, stale or duplicate report | Reject this head | New run after correction | Required check names the prerequisite |
+| Final gate | Failed, skipped or cancelled job or missing verification | Reject this head | New run after correction | Required check names the prerequisite |
 
 ## Resource Bounds (FULL)
 
@@ -190,13 +190,13 @@ Stage only allowlisted files. Put synthetic canaries outside the input list, inc
 
 Use a new private evaluation fixture per native job. PostgreSQL owns a network namespace with no external network. Run JetStream, the private mailbox, the candidate and the probe in that namespace. No host relay, host socket, Docker port publication or host database connection. Mount only test inputs. Create passwords, peppers, source bearer and storage key in the fixture, never in the image. Prepare only the server's copy as the image user. Use the existing helper's stream setup for `CORRELIA_EVENTS` and both subject families (`tool/evaluation/helper/broker.go:13-18,29-34`). Supply a format 3 fixture with the installed version, an Alertmanager source and a one-alert rule. Do not send it through the flat preflight.
 
-Check `/tmp` with a real directory creation under the runtime identity before treating the service as usable. Exercise a missing mount separately. Inspect actual UID, capabilities, no-new-privileges, mounts and write failures. Check the running plugin under the same UID. Verify a damaged copy separately, not by modifying a shared installation. The existing CLI reports mismatch without either digest (`openspec/specs/plugin-installation/spec.md:485-487`).
+The real plugin delivery exercises the writable `/tmp` mount. Inspect actual UID, capabilities, no-new-privileges, mounts and write failures. Check the running plugin under the same UID. Verify a damaged copy separately, not by modifying a shared installation. The existing CLI reports mismatch without either digest (`openspec/specs/plugin-installation/spec.md:485-487`).
 
 Wait for dependency health and server readiness. Fetch the console and its local assets. Read the installer proof privately from the development server's captured log (`correlia_server/lib/src/people/first_admin.dart:170-173`). Never forward that log to Actions. Claim the first admin with the test mailbox, then request a new ordinary code. Before consuming it, check only the Boolean result of an Argon2id prefix test on the matching challenge. The login request links to its hash through `challengeId` (`correlia_server/migrations/20261222021726623-people-and-sign-in/definition.sql:647-653,802-805,952-955`). Reject a definitely different code, use the delivered code and read the person with the session. Pass proofs in private request bodies, never command arguments. Do not require anonymous reads, so later sign-in enforcement can land independently.
 
 Submit the source-authenticated alert. Match the retained event and incident to that alert, not an aggregate message count. Inspect the stored output map and compare both pins with the staged inputs. Wait for actual mail and broker events. Treat a hang guard as failure, not a negative result. Do not sleep or retry. Stop the app before the dependencies, wait for exits and remove only the run's named resources. A killed hosted runner loses its disposable VM. Local interruption leaves only the named run's resources for targeted cleanup.
 
-The final check already requires both job status and verification outputs (`.github/workflows/ci.yml:194-198,218-230,239-241`). Preserve its `always()` behavior and the existing evaluation results. Do not let a shared artifact name, a skipped step or a report from another revision satisfy either target. No new lock, queue, retry loop or service.
+The final check already requires job status and verification outputs (`.github/workflows/ci.yml:194-198,218-230,239-241`). Preserve its `always()` behavior and the existing evaluation results. Update the exact job list and the gate execution cases in `tool/test/ci_workflow_test.dart:127-140,245-263`. GitHub supplies both named jobs through the current run's `needs`. No separate revision, digest or duplicate result checker. No new lock, queue, retry loop or service.
 
 ## Mechanism Ledger (FULL)
 
@@ -204,21 +204,21 @@ The final check already requires both job status and verification outputs (`.git
 |---|---|---|---|
 | Staged allowlist and layer inspection | Yes | Runtime secrets can otherwise reach an image even after deletion in a later layer | Equivalent coverage in a shared packaging check |
 | Single installation and native proof | Yes | A host-only lock changes the active config. Readiness does not prove a plugin launch or Argon2 | A change to the plugin or sign-in contract |
-| Explicit scratch check in the test | Yes | A ready server may still have no writable directory for a plugin attempt | Server startup proves creation itself |
+| Additional scratch or result probes | No | Real delivery uses the mount and `require_job` already checks each named outcome | The underlying delivery or workflow contract changes |
 | Additional production startup guard | No | This pull request runs only the isolated candidate | Revisit when switching the shipped entry point |
 | New installer, persistent build cache, retry or registry | No | Neither the current pilot nor the two native checks need one | An approved distribution change |
 
 ## Risks / Trade-offs
 
-- An image label can disagree with its contents. Compare index children, executable machine types and the runner CPU. [Buildx raw inspection](https://docs.docker.com/reference/cli/docker/buildx/imagetools/inspect/) exposes the descriptors.
+- An image label can disagree with its contents. Check staged ELF machine types and execute on each native CPU.
 - The arm runner need not install Flutter. Build with the full pinned toolchain and doctor on x64. Use only native container and probe tools in the consumer jobs. Do not weaken the existing doctor or Docker pair checks.
-- The pilot and candidate temporarily have different image layouts. Reuse the current public inputs and service probes. Remove the flat build path only in the change that proves the upgrade.
+- The pilot and candidate temporarily have different image layouts. Reuse the current public inputs and service probes. Remove the flat build and this separate test stack when the replacement proves the upgrade and runs both native checks against the real stack.
 
 ## ADRs
 
 - **In force:** 0001 and 0002 for the `all` role and PostgreSQL, 0014 and 0044 for Linux and isolated packaging checks, 0045 for plugin installation and 0046 for sign-in. No existing evaluation or sign-in rule changes here.
-- **To record during apply:** none. The later installation changes must record any replacement of ADR 0044 or the log-token rule in ADR 0046 before changing either contract.
+- **To record during apply:** none. The later Compose change must record the replacement of ADR 0044. Keep ADR 0046 unchanged here.
 
 ## Open Questions
 
-None for the candidate. The coordinator runs the independent design review. Its verdict and owner approval are still outstanding.
+None for the candidate. The coordinator received REVISE in round 1. A passing independent review and owner approval remain outstanding.
