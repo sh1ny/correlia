@@ -30,6 +30,7 @@ OTHER_USER = check.RUNTIME_USER + 1
 SOURCE = 'a63282a7-6aa6-4d61-97c3-66ff84362db1'
 API = 'http://127.0.0.1:18080'
 WEB = 'http://127.0.0.1:18082'
+READY = 'Ready to serve'
 HANG_GUARD_SECONDS = 20 * 60
 candidate = Path()
 
@@ -186,6 +187,7 @@ class NativeImage(unittest.TestCase):
         self.assertEqual(self.stack.shell('stat -c %a:%u /tmp').strip(), '1777:0')
 
     def test_native_runtime_serves_built_console(self):
+        self.assertTrue(READY in self.stack.compose('logs', '--no-log-prefix', 'correlia'), 'the ready message changed')
         page = self.stack.http(f'{WEB}/incidents')
         self.assertEqual((page['status'], page['type'].split(';')[0]), (200, 'text/html'))
         built = self.stage / 'common/web/app'
@@ -226,7 +228,7 @@ class NativeImage(unittest.TestCase):
                 printf x >> "/opt/copy/plugins/$1"
                 code=0
                 bin/correlia-plugins verify --dir /opt/copy/plugins || code=$?
-                cmp "plugins/$2" "/opt/copy/plugins/$2"
+                cmp "plugins/$2" "/opt/copy/plugins/$2" || exit 9
                 exit "$code"
              """, 'sh', check.plugin_file(self.version, ARCH), check.LOCKFILE], capture_output=True, text=True)
         output = result.stdout + result.stderr
@@ -342,6 +344,7 @@ class NativeImage(unittest.TestCase):
         self.assertNotEqual(state['ExitCode'], 0)
         log = stack.compose('logs', '--no-log-prefix')
         self.assertTrue('secret_key' in log, 'the log does not name the storage key input')
+        self.assertFalse(READY in log, 'the server became ready')
         self.assertFalse(stack.key in log, 'the log shows the storage key')
         key = stack.compose('run', '--rm', '-T', '--entrypoint', 'sh', 'inputs', '-c',
                             'cat /run/correlia/storage.key; stat -c :%u:%a /run/correlia/storage.key')
