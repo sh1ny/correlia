@@ -34,7 +34,7 @@ Use fixtures in the test tree or shipped executables, templates, schemas and set
 
 ## 1. Record the approved boundary
 
-- [ ] 1.1 Write ADR 0046 or the next free number carrying C1, C7 and C8. Record the limited supersession of 0009 and update the architecture index and affected sections. Verify the links, unchanged prior ADRs and the distinction between new calls and step 3.
+- [x] 1.1 Write ADR 0046 or the next free number carrying C1, C7 and C8. Record the limited supersession of 0009 and update the architecture index and affected sections. Verify the links, unchanged prior ADRs and the distinction between new calls and step 3.
 
 ## 2. Schema and private inputs
 
