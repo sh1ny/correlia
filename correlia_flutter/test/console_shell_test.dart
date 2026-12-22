@@ -5,6 +5,7 @@ import 'package:correlia_flutter/main.dart';
 import 'package:correlia_flutter/src/alert_list_page.dart';
 import 'package:correlia_flutter/src/console_foundation.dart';
 import 'package:correlia_flutter/src/console_glyph.dart';
+import 'package:correlia_flutter/src/incident_list_page.dart';
 import 'package:correlia_flutter/src/incident_widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -13,13 +14,17 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'console_fakes.dart';
 import 'incident_console_fakes.dart';
+import 'session_fakes.dart';
+import 'sign_in_fakes.dart';
 
 void main() {
   late FakeConsoleApi alerts;
   late FakeIncidentApi incidents;
   late FakeTimers timers;
+  late FakeSessionApi session;
 
   setUp(() {
+    session = FakeSessionApi();
     alerts = FakeConsoleApi()
       ..initial = AlertSnapshot(
         alerts: [
@@ -52,6 +57,7 @@ void main() {
       CorreliaApp(
         alertsApi: alerts,
         incidentsApi: incidents,
+        sessionApi: session,
         routeInformationProvider: provider,
         clock: clock ?? () => testNow,
         timerFactory: timers.create,
@@ -870,5 +876,35 @@ void main() {
     await tester.pump();
     expect((alerts.snapshots, incidents.snapshots), (2, 2));
     expect(find.text('Late alert'), findsNothing);
+  });
+
+  testWidgets('direct form links leave both live lists public', (tester) async {
+    for (final (path, heading) in [
+      ('/sign-in', 'Sign in'),
+      ('/first-admin', 'Create the first admin'),
+    ]) {
+      await openConsole(tester, session, path);
+      expect(find.byKey(const ValueKey('sign-in-card')), findsOneWidget);
+      expect(find.text(heading), findsWidgets);
+      expect(find.byKey(const ValueKey('tab-alerts')), findsNothing);
+    }
+    final browser = await openConsole(tester, session, '/first-admin');
+    await press(tester, 'Sign in');
+    expect(browser.value.uri.path, '/sign-in');
+    expect(find.text('Email address'), findsOneWidget);
+
+    for (final (path, page) in [
+      ('/', AlertListPage),
+      ('/alerts', AlertListPage),
+      ('/incidents', IncidentListPage),
+    ]) {
+      await tester.pumpWidget(const SizedBox());
+      await start(tester, path: path);
+      await tester.pump();
+      expect(find.byKey(const ValueKey('sign-in-card')), findsNothing);
+      expect(find.byType(page), findsOneWidget);
+      expect(find.byKey(const ValueKey('person')), findsNothing);
+      expect(find.text('Live'), findsWidgets);
+    }
   });
 }

@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'console_fakes.dart';
 import 'incident_console_fakes.dart';
+import 'session_fakes.dart';
 
 const _sourceA = '3f8c1d52-7a4e-4b09-9c61-2de84e5c91d7';
 const _sourceB = '2a089cd2-ca14-4209-bee1-7f11c9e70d02';
@@ -60,6 +61,7 @@ void main() {
       CorreliaApp(
         alertsApi: alerts,
         incidentsApi: incidents,
+        sessionApi: FakeSessionApi(),
         timerFactory: timers.create,
         clock: () => testNow,
       ),

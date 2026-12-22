@@ -2,7 +2,7 @@
 
 Correlia is invite only. A person signs in with a six-digit code sent to their email. There are no passwords and nobody can register.
 
-This release adds the calls below. It has no sign-in page yet, and existing lists, live updates and machine calls work as before without signing in. Every call on this page answers only on this computer, on a server that has finished starting, with the `api` or `all` role.
+The console has two sign-in pages, `/sign-in` and `/first-admin`. Signing in is optional for now. The lists, live updates and machine calls work as before without it. Every call on this page answers only on this computer, on a server that has finished starting, with the `api` or `all` role.
 
 ## Mail settings
 
@@ -43,15 +43,24 @@ Until the first admin exists, every start prints a new line in the server log:
 
 Only the token from the latest start works.
 
-1. Call `firstAdmin.requestCode` with the token and your email. A wrong token is refused and sends nothing.
-2. Read the code from your mailbox.
-3. Call `firstAdmin.claim` with the same token, email and code. You are now signed in as an admin.
+1. Open `/first-admin` in the console. Paste the token, enter your email address and choose "Send me a code". The page marks a wrong token and sends nothing.
+2. Read the code from your mailbox, enter it and choose "Create the admin". The console opens Incidents and shows your address with the role "admin".
 
-Asking again with another address cancels the earlier code. After the claim, nobody can use these two calls again and the token no longer works. Later you sign in with your email like everyone else.
+If no mail arrives, check the [mail settings](#mail-settings). "Use another address" goes back with the token and address still filled in, so you can correct the address or ask again. A new request cancels the earlier code. If the server restarted in the meantime, copy the new token from the log.
+
+If the page says "Not confirmed", the server may have created the admin even though its answer did not arrive. Open Incidents to see whether you are signed in. If not, try `/sign-in` with the same address before you use a token again.
+
+After the claim the token no longer works and nobody can create a first admin again. From then on you sign in at `/sign-in` like everyone else.
+
+The page uses `firstAdmin.requestCode(token, email)` and `firstAdmin.claim(token, email, code)`.
 
 ## Sign in
 
-`codeSignIn.requestCode` takes an email and always gives the same answer, whether or not the address was invited. `codeSignIn.signIn` takes the email and the code. It gives one refusal for every kind of failure.
+Open `/sign-in` in the console, enter your email address and then the code from your mailbox. Spaces in the code do not matter. The console opens Incidents and shows your address and role.
+
+The page shows the same next step for every address, so it cannot tell you whether an address was invited or whether mail was sent. If no code arrives, check the address, look in the server log for a failed delivery, and ask an admin whether you are invited. "Use another address" goes back so you can ask again.
+
+The page uses two calls. `codeSignIn.requestCode` takes an email and always gives the same answer, whether or not the address was invited. `codeSignIn.signIn` takes the email and the code. It gives one refusal for every kind of failure.
 
 - A code works once, for ten minutes, with at most five tries.
 - A new code replaces the previous one.
@@ -61,7 +70,7 @@ Asking again with another address cancels the earlier code. After the claim, nob
 - If two calls for one address arrive at once, one of them may be refused or send no mail. Try again.
 - If about ten different people ask for a code or sign in at the same moment, every call can wait 15 seconds and then send no mail or be refused. Alerts that arrive in that time are accepted late. Try again. This is a known limit while Correlia answers only on this computer.
 
-`me.get` returns your ID, email and current role. `serverpod_auth_core.status.signOutDevice` signs this browser out. The other calls of the sign-in module are turned off.
+`me.get` returns your ID, email and current role. The console asks it on every load and shows nobody until it answers. `serverpod_auth_core.status.signOutDevice` signs this browser out. The other calls of the sign-in module are turned off.
 
 ## Manage people
 

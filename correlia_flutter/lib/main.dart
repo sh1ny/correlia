@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:correlia_client/correlia_client.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show SemanticsBinding, SemanticsHandle;
@@ -12,9 +13,11 @@ import 'src/console_api.dart';
 import 'src/console_connection.dart';
 import 'src/console_foundation.dart';
 import 'src/console_glyph.dart';
+import 'src/console_session.dart';
 import 'src/console_source_ids.dart';
 import 'src/incident_feed_controller.dart';
 import 'src/incident_list_page.dart';
+import 'src/sign_in_pages.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -30,12 +33,14 @@ class CorreliaApp extends StatefulWidget {
     super.key,
     this.alertsApi,
     this.incidentsApi,
+    this.sessionApi,
     this.routeInformationProvider,
     this.clock,
     this.timerFactory,
   });
   final ConsoleApi? alertsApi;
   final IncidentConsoleApi? incidentsApi;
+  final SessionApi? sessionApi;
   final RouteInformationProvider? routeInformationProvider;
   final DateTime Function()? clock;
   final TimerFactory? timerFactory;
@@ -45,10 +50,7 @@ class CorreliaApp extends StatefulWidget {
 }
 
 class _CorreliaAppState extends State<CorreliaApp> {
-  final _denied = ValueNotifier(false);
-  final _sourceIds = ConsoleSourceIds();
-  late final AlertFeedController _alerts;
-  late final IncidentFeedController _incidents;
+  late final ConsoleSession _session;
   late final _ConsoleRouter _router;
   SemanticsHandle? _semantics;
 
@@ -57,32 +59,15 @@ class _CorreliaAppState extends State<CorreliaApp> {
     super.initState();
     // Expose the web console to assistive technology on first load.
     if (kIsWeb) _semantics = SemanticsBinding.instance.ensureSemantics();
-    _alerts = AlertFeedController(
-      api: widget.alertsApi ?? ServerConsoleApi(client),
-      clock: widget.clock,
-      timerFactory: widget.timerFactory,
-      access: _denied,
-      sourceIds: _sourceIds,
-    );
-    _incidents = IncidentFeedController(
-      api: widget.incidentsApi ?? ServerIncidentConsoleApi(client),
-      clock: widget.clock,
-      timerFactory: widget.timerFactory,
-      access: _denied,
-      sourceIds: _sourceIds,
-    );
-    _router = _ConsoleRouter(_alerts, _incidents, _denied);
-    unawaited(_alerts.start());
-    unawaited(_incidents.start());
+    _session = ConsoleSession(widget.sessionApi ?? ServerSessionApi(client));
+    _router = _ConsoleRouter(_session, widget);
+    unawaited(_session.start());
   }
 
   @override
   void dispose() {
     _router.dispose();
-    _alerts.dispose();
-    _incidents.dispose();
-    _sourceIds.dispose();
-    _denied.dispose();
+    _session.dispose();
     _semantics?.dispose();
     super.dispose();
   }
@@ -100,10 +85,14 @@ class _CorreliaAppState extends State<CorreliaApp> {
 }
 
 enum _ConsoleRoute {
-  alerts,
-  incidents;
+  alerts('/alerts', 'Alerts'),
+  incidents('/incidents', 'Incidents'),
+  signIn('/sign-in', 'Sign in'),
+  firstAdmin('/first-admin', 'Create the first admin');
 
-  String get title => this == alerts ? 'Alerts' : 'Incidents';
+  const _ConsoleRoute(this.path, this.title);
+  final String path;
+  final String title;
 }
 
 final class _ConsoleParser extends RouteInformationParser<_ConsoleRoute> {
@@ -112,21 +101,21 @@ final class _ConsoleParser extends RouteInformationParser<_ConsoleRoute> {
   Future<_ConsoleRoute> parseRouteInformation(
     RouteInformation routeInformation,
   ) => SynchronousFuture(
-    routeInformation.uri.path == '/incidents'
-        ? _ConsoleRoute.incidents
-        : _ConsoleRoute.alerts,
+    _ConsoleRoute.values.firstWhere(
+      (route) => route.path == routeInformation.uri.path,
+      orElse: () => _ConsoleRoute.alerts,
+    ),
   );
   @override
   RouteInformation restoreRouteInformation(_ConsoleRoute configuration) =>
-      RouteInformation(uri: Uri(path: '/${configuration.name}'));
+      RouteInformation(uri: Uri(path: configuration.path));
 }
 
 final class _ConsoleRouter extends RouterDelegate<_ConsoleRoute>
     with ChangeNotifier {
-  _ConsoleRouter(this.alerts, this.incidents, this.denied);
-  final AlertFeedController alerts;
-  final IncidentFeedController incidents;
-  final ValueNotifier<bool> denied;
+  _ConsoleRouter(this.session, this.app);
+  final ConsoleSession session;
+  final CorreliaApp app;
   var _route = _ConsoleRoute.alerts;
 
   @override
@@ -141,27 +130,126 @@ final class _ConsoleRouter extends RouterDelegate<_ConsoleRoute>
   @override
   Future<bool> popRoute() => SynchronousFuture(false);
 
+  void _go(BuildContext context, _ConsoleRoute route) {
+    if (route == _route) return;
+    Router.navigate(context, () {
+      _route = route;
+      notifyListeners();
+    });
+  }
+
   @override
   Widget build(BuildContext context) => Navigator(
     pages: [
-      MaterialPage<void>(
-        key: const ValueKey('console-shell'),
-        child: _Shell(
-          route: _route,
-          alerts: alerts,
-          incidents: incidents,
-          denied: denied,
-          onTab: (route) {
-            if (route == _route) return;
-            Router.navigate(context, () {
-              _route = route;
-              notifyListeners();
-            });
-          },
+      switch (_route) {
+        _ConsoleRoute.alerts || _ConsoleRoute.incidents => _InstantPage(
+          key: const ValueKey('console-shell'),
+          child: _Lists(
+            app: app,
+            session: session,
+            route: _route,
+            onTab: (route) => _go(context, route),
+          ),
         ),
-      ),
+        _ConsoleRoute.signIn => _form(context, SignInForm.signIn),
+        _ConsoleRoute.firstAdmin => _form(context, SignInForm.firstAdmin),
+      },
     ],
     onDidRemovePage: (_) {},
+  );
+
+  Page<void> _form(BuildContext context, SignInForm form) => _InstantPage(
+    key: ValueKey(form),
+    child: SignInPage(
+      form: form,
+      session: session,
+      onEntered: () => _go(context, _ConsoleRoute.incidents),
+      onCheck: () {
+        _go(context, _ConsoleRoute.incidents);
+        unawaited(session.check());
+      },
+      onSignIn: () => _go(context, _ConsoleRoute.signIn),
+    ),
+  );
+}
+
+/// A page without a transition, so that a page the reader left is gone at once.
+final class _InstantPage extends Page<void> {
+  const _InstantPage({required super.key, required this.child});
+  final Widget child;
+
+  @override
+  Route<void> createRoute(BuildContext context) => PageRouteBuilder<void>(
+    settings: this,
+    transitionDuration: Duration.zero,
+    reverseTransitionDuration: Duration.zero,
+    pageBuilder: (context, _, _) =>
+        (ModalRoute.settingsOf(context)! as _InstantPage).child,
+  );
+}
+
+/// Owns both live lists and everything they remember about the reader.
+final class _Lists extends StatefulWidget {
+  const _Lists({
+    required this.app,
+    required this.session,
+    required this.route,
+    required this.onTab,
+  });
+  final CorreliaApp app;
+  final ConsoleSession session;
+  final _ConsoleRoute route;
+  final ValueChanged<_ConsoleRoute> onTab;
+
+  @override
+  State<_Lists> createState() => _ListsState();
+}
+
+final class _ListsState extends State<_Lists> {
+  final _denied = ValueNotifier(false);
+  final _sourceIds = ConsoleSourceIds();
+  late final AlertFeedController _alerts;
+  late final IncidentFeedController _incidents;
+
+  @override
+  void initState() {
+    super.initState();
+    final app = widget.app;
+    _alerts = AlertFeedController(
+      api: app.alertsApi ?? ServerConsoleApi(client),
+      clock: app.clock,
+      timerFactory: app.timerFactory,
+      access: _denied,
+      sourceIds: _sourceIds,
+    );
+    _incidents = IncidentFeedController(
+      api: app.incidentsApi ?? ServerIncidentConsoleApi(client),
+      clock: app.clock,
+      timerFactory: app.timerFactory,
+      access: _denied,
+      sourceIds: _sourceIds,
+    );
+    unawaited(_alerts.start());
+    unawaited(_incidents.start());
+  }
+
+  @override
+  void dispose() {
+    _alerts.dispose();
+    _incidents.dispose();
+    _sourceIds.dispose();
+    _denied.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => _Shell(
+    route: widget.route,
+    alerts: _alerts,
+    incidents: _incidents,
+    denied: _denied,
+    session: widget.session,
+    onTab: widget.onTab,
   );
 }
 
@@ -171,12 +259,14 @@ final class _Shell extends StatelessWidget {
     required this.alerts,
     required this.incidents,
     required this.denied,
+    required this.session,
     required this.onTab,
   });
   final _ConsoleRoute route;
   final AlertFeedController alerts;
   final IncidentFeedController incidents;
   final ValueNotifier<bool> denied;
+  final ConsoleSession session;
   final ValueChanged<_ConsoleRoute> onTab;
 
   @override
@@ -192,7 +282,12 @@ final class _Shell extends StatelessWidget {
             final gutter = consoleMargin(width);
             final phone = width < 700;
             return ListenableBuilder(
-              listenable: Listenable.merge([alerts, incidents, denied]),
+              listenable: Listenable.merge([
+                alerts,
+                incidents,
+                denied,
+                session,
+              ]),
               builder: (context, _) {
                 final locked = denied.value;
                 final phase = locked
@@ -253,6 +348,10 @@ final class _Shell extends StatelessWidget {
                     Text(phase.label, style: phaseStyle, softWrap: false),
                   ],
                 );
+                final person = switch (session.identity) {
+                  SignedIn(:final person) => _Person(person, phone: phone),
+                  _ => null,
+                };
                 const development = 'Development only';
                 final dev = Text(development, style: devStyle, softWrap: false);
                 final baseStyle = Theme.of(context).textTheme.bodyMedium!;
@@ -325,7 +424,11 @@ final class _Shell extends StatelessWidget {
                                               alignment: WrapAlignment.end,
                                               crossAxisAlignment:
                                                   WrapCrossAlignment.center,
-                                              children: [dev, state],
+                                              children: [
+                                                if (!phone) ?person,
+                                                dev,
+                                                state,
+                                              ],
                                             ),
                                           ),
                                         ),
@@ -333,6 +436,19 @@ final class _Shell extends StatelessWidget {
                                     ),
                             ),
                           ),
+                          if (phone && person != null)
+                            Padding(
+                              padding: EdgeInsets.fromLTRB(
+                                gutter,
+                                0,
+                                gutter,
+                                8,
+                              ),
+                              child: Align(
+                                alignment: AlignmentDirectional.centerStart,
+                                child: person,
+                              ),
+                            ),
                           if (phone)
                             IntrinsicHeight(
                               child: Row(
@@ -441,6 +557,31 @@ final class _Shell extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// Who the server says uses this browser.
+final class _Person extends StatelessWidget {
+  const _Person(this.person, {required this.phone});
+  final CurrentPerson person;
+  final bool phone;
+
+  @override
+  Widget build(BuildContext context) {
+    final role = switch (person.role) {
+      PersonRole.viewer => 'viewer',
+      PersonRole.incidentOperator => 'operator',
+      PersonRole.admin => 'admin',
+    };
+    return Text(
+      '${person.email} · $role',
+      key: const ValueKey('person'),
+      semanticsLabel: 'Signed in as ${person.email}, $role',
+      style: TextStyle(
+        color: ConsoleColors.of(context).shellInk,
+        fontSize: phone ? 14 : 15,
+      ),
+    );
+  }
 }
 
 final class _AccessDenied extends StatefulWidget {

@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'console_fakes.dart';
 import 'incident_console_fakes.dart';
+import 'session_fakes.dart';
 
 const _source = '27e8a60d-b41f-4c73-9e52-0f9d38c6ab27';
 const _collision = 'a126b882-1bf0-43a8-9194-17fa38c6ab27';
@@ -96,6 +97,7 @@ void main() {
         routeInformationProvider: urls,
         alertsApi: alerts,
         incidentsApi: incidents,
+        sessionApi: FakeSessionApi(),
         clock: () => testNow,
         timerFactory: timers.create,
       ),

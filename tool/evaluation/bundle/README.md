@@ -83,20 +83,9 @@ To become the first admin, take the setup token from the log. Each start prints 
 docker compose logs correlia | grep 'First admin setup token' | tail -n 1
 ```
 
-Put the token and your address in the first call, then the emailed code in the second:
+Open `http://127.0.0.1:18082/first-admin`, paste the token and enter an address such as `you@example.test`. Read the code from the mailbox and enter it. The console then opens Incidents and shows your address with the role "admin". Health checks do not test sign-in, so this is the proof that it works in this image.
 
-```sh
-curl --fail-with-body --header 'Content-Type: application/json' --data @- \
-  http://127.0.0.1:18080/firstAdmin/requestCode <<'JSON'
-{"token": "TOKEN", "email": "you@example.test"}
-JSON
-curl --fail-with-body --header 'Content-Type: application/json' --data @- \
-  http://127.0.0.1:18080/firstAdmin/claim <<'JSON'
-{"token": "TOKEN", "email": "you@example.test", "code": "CODE"}
-JSON
-```
-
-The second reply contains your session token. Treat it like a password. Health checks do not test sign-in, so a completed claim is the proof that it works in this image.
+Later you sign in at `http://127.0.0.1:18082/sign-in` with the same address and a new code.
 
 `CORRELIA_SMTP_PORT` and `CORRELIA_SMTP_SENDER` in the environment of `docker compose` change the port and the sender address. The defaults are `1025` and `correlia@localhost`. The mail server must be inside the private network. Without one, no codes arrive and everything else keeps working.
 

@@ -6,14 +6,14 @@ All rows belong to `operator-console`. Bare Dart filenames are under `correlia_f
 
 | Requirement | Scenario | Test file | Test name | State |
 |---|---|---|---|---|
-| Optional sign-in pages | CS1 Direct entry without a session | `console_shell_test.dart` | direct form links leave both live lists public | red |
-| Optional sign-in pages | CS2 Forms fit and errors are accessible | `sign_in_layout_test.dart` | both steps fit and expose focus labels and errors | red |
+| Optional sign-in pages | CS1 Direct entry without a session | `console_shell_test.dart` | direct form links leave both live lists public | green |
+| Optional sign-in pages | CS2 Forms fit and errors are accessible | `sign_in_layout_test.dart` | both steps fit and expose focus labels and errors | green |
 | Optional sign-in pages | CS3 Compare every state | Task 4.5 | Owner compares the pictures and judges differences | user |
-| Request and enter a code | CS4 Invited reader | `sign_in_page_test.dart` | spaced code opens Incidents as the confirmed person | red |
-| Request and enter a code | CS5 No mail | `sign_in_page_test.dart` | every acknowledgement permits the same address again | red |
-| Request and enter a code | CS6 Invalid or refused entry | `sign_in_page_test.dart` | distinguish field errors from the one code refusal | red |
-| Claim the first admin in the console | CS7 Create the admin | `first_admin_page_test.dart` | claim uses the retained token and corrected address | red |
-| Claim the first admin in the console | CS8 Setup refused or unfinished | `first_admin_page_test.dart` | only the setup request distinguishes token and address errors | red |
+| Request and enter a code | CS4 Invited reader | `sign_in_page_test.dart` | spaced code opens Incidents as the confirmed person | green |
+| Request and enter a code | CS5 No mail | `sign_in_page_test.dart` | every acknowledgement permits the same address again | green |
+| Request and enter a code | CS6 Invalid or refused entry | `sign_in_page_test.dart` | distinguish field errors from the one code refusal | green |
+| Claim the first admin in the console | CS7 Create the admin | `first_admin_page_test.dart` | claim uses the retained token and corrected address | green |
+| Claim the first admin in the console | CS8 Setup refused or unfinished | `first_admin_page_test.dart` | only the setup request distinguishes token and address errors | green |
 | Confirm the browser session | CS9 Restore the current person | `console_shell_test.dart` | reload shows the current role on both live lists | red |
 | Confirm the browser session | CS10 Missing or rejected proof | `console_session_test.dart` | old metadata and a rejected cookie cannot confirm entry | green |
 | Confirm the browser session | CS11 Interrupted or overlapping submissions | `console_session_test.dart` | abandoned or unanswered submissions never replay or redirect | green |
@@ -33,10 +33,10 @@ Use only isolated fixtures and shipped executable inputs, never prose, mockups, 
 
 ## 2. Two direct forms
 
-- [ ] 2.1 Write failing CS1, CS2 and CS4 through CS8 tests for both steps, including back, reload, keyboard submit, spaced paste, focused errors, busy and interrupted calls. Verify failures for missing behavior. Only adapt the five files listed in the design, one at a time from the pinned PR 132 revision.
-- [ ] 2.2 Extend the current path parser and delegate outside the list tabs. Build the ordinary form and shared fields with the approved wording and colors. Use the existing palette and local text faces. Pass CS4 through CS6 for ordinary entry, including another request without editing the address. Check C2 in `Request and enter a code`. Document `/sign-in` and the no-mail path in `docs/sign-in.md`.
-- [ ] 2.3 Build `/first-admin` with the token and code steps, local licensed Mono asset, ordinary sign-in link and corrected-address path. On a lost claim response never presume the token still works. Pass CS1 and CS4 through CS8 including first-admin refusals and confirm both successful routes open Incidents. Check C5 in `Claim the first admin in the console`. Update installer instructions in `docs/sign-in.md` and the bundle README.
-- [ ] 2.4 Pass CS2 on both forms in light and dark, including phone, desktop, 700 px boundary, 320 px at 200% text, long email, keyboard and touch, semantics, autofill and no persistent form data. Confirm all group 2 rows green. Draw the missing form states from existing parts and keep the new references for 4.4.
+- [x] 2.1 Write failing CS1, CS2 and CS4 through CS8 tests for both steps, including back, reload, keyboard submit, spaced paste, focused errors, busy and interrupted calls. Verify failures for missing behavior. Only adapt the five files listed in the design, one at a time from the pinned PR 132 revision.
+- [x] 2.2 Extend the current path parser and delegate outside the list tabs. Build the ordinary form and shared fields with the approved wording and colors. Use the existing palette and local text faces. Pass CS4 through CS6 for ordinary entry, including another request without editing the address. Check C2 in `Request and enter a code`. Document `/sign-in` and the no-mail path in `docs/sign-in.md`.
+- [x] 2.3 Build `/first-admin` with the token and code steps, local licensed Mono asset, ordinary sign-in link and corrected-address path. On a lost claim response never presume the token still works. Pass CS1 and CS4 through CS8 including first-admin refusals and confirm both successful routes open Incidents. Check C5 in `Claim the first admin in the console`. Update installer instructions in `docs/sign-in.md` and the bundle README.
+- [x] 2.4 Pass CS2 on both forms in light and dark, including phone, desktop, 700 px boundary, 320 px at 200% text, long email, keyboard and touch, semantics, autofill and no persistent form data. Confirm all group 2 rows green. Draw the missing form states from existing parts and keep the new references for 4.4.
 
 ## 3. Lists, reload and sign-out
 

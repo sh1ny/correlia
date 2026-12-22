@@ -23,6 +23,9 @@ final class ConsoleColors {
   Color get ink => _color(0xff10262a, 0xffe4eeee);
   Color get muted => _color(0xff4a6064, 0xffa2b7ba);
   Color get link => _color(0xff0a6370, 0xff7acbd6);
+  Color get action => _color(0xff0a6370, 0xff7acbd6);
+  Color get actionInk => _color(0xffffffff, 0xff06262c);
+  Color get actionHover => _color(0xff084f5a, 0xff9adbe4);
   Color get shell => _color(0xff0f3a42, 0xff0a2b32);
   Color get shellInk => _color(0xfff1f8f8, 0xffedf6f6);
   Color get shellMuted => _color(0xffb4cdd0, 0xffa6c2c6);
