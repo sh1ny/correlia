@@ -24,6 +24,8 @@ With only the port and sender set, Correlia connects to `127.0.0.1` without a lo
 
 Setting any of the other three variables, even to an empty value, asks for a remote server. If a setting is then missing or unusable, Correlia never falls back to the catcher. It logs one line at startup with the name of the setting, sends no codes and runs everything else as usual.
 
+Correlia waits up to 15 seconds for the mail server to accept a message. After that the request fails, but the message can still arrive. Its code does not work, and trying it can use up one of the five tries of a newer code. Ask for a new code and use only the newest message.
+
 A failed delivery is logged as `Could not send a sign-in code:` with the reason. The caller still gets the ordinary answer. The log never contains the address, the code or the mail server's reply. `the mail server refused the message` can also mean that the server offers neither LOGIN nor PLAIN.
 
 The evaluation bundle includes a mailbox for trying this out. Its private network cannot reach a mail server outside. See [its instructions](../tool/evaluation/bundle/README.md#sign-in).

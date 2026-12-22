@@ -22,7 +22,7 @@ Each row counts one named test, including any table of inputs. Paths start at `c
 | Authenticated submission and delivery privacy | E17, E20 | unit/people/smtp_submission_test.dart | refused login sends no mail and hides the echoed password and address | green |
 | Delivery wait and privacy | E18 | e2e/first_admin_test.dart | claim survives restart and cannot repeat | green |
 | Delivery wait and privacy | E18 | e2e/code_sign_in_test.dart | only invited mailbox receives a code | green |
-| Delivery wait and privacy | E19 | unit/people/smtp_submission_test.dart | deadline returns while held and a late error stays private | red |
+| Delivery wait and privacy | E19 | unit/people/smtp_submission_test.dart | deadline returns while held and a late error stays private | green |
 | Delivery wait and privacy | E19 | db/code_limits_test.dart | wrong attempts and expiry exhaust proof | green |
 | Delivery wait and privacy | E19 | db/first_admin_test.dart | mismatched proof leaves setup open | green |
 | Delivery wait and privacy | E20 | e2e/code_sign_in_test.dart | mail failure hides membership and body | green |
@@ -56,9 +56,9 @@ Use mise and run the named cases, `db` and `e2e` separately. Aim for about a min
 
 ## 3. Deadline and integration
 
-- [ ] 3.1 Replace the silent-server test with the single E19 timeout case. Hold a STARTTLS submission reply. In a test zone advance the timers by seven seconds without a failure, then trigger the whole-send deadline before releasing the reply. Reject it with private values and await the send's end. Check for one timeout category, no uncaught error and no leaked output. Confirm a shorter library timeout fails this check.
-- [ ] 3.2 Implement D4 with one 15-second value for both `send` and the outer `Future.timeout` on every send. Remove the separate step limit. Write C3 on `SmtpSignInMail.sendCode`, confirm C4 in the delivery requirement and document late mail in `docs/sign-in.md`. Pass the held-send test and both mail test files.
-- [ ] 3.3 Run the two mapped database and three end-to-end cases. Check expiry at use, failed delivery followed by a fresh first-admin request, ordinary sign-in, identical failed and unknown replies, no new session and no secret in server output. Use isolated child settings without inherited remote credentials. Run strict OpenSpec validation for this change and recount the map and diff.
+- [x] 3.1 Replace the silent-server test with the single E19 timeout case. Hold a STARTTLS submission reply. In a test zone advance the timers by seven seconds without a failure, then trigger the whole-send deadline before releasing the reply. Reject it with private values and await the send's end. Check for one timeout category, no uncaught error and no leaked output. Confirm a shorter library timeout fails this check.
+- [x] 3.2 Implement D4 with one 15-second value for both `send` and the outer `Future.timeout` on every send. Remove the separate step limit. Write C3 on `SmtpSignInMail.sendCode`, confirm C4 in the delivery requirement and document late mail in `docs/sign-in.md`. Pass the held-send test and both mail test files.
+- [x] 3.3 Run the two mapped database and three end-to-end cases. Check expiry at use, failed delivery followed by a fresh first-admin request, ordinary sign-in, identical failed and unknown replies, no new session and no secret in server output. Use isolated child settings without inherited remote credentials. Run strict OpenSpec validation for this change and recount the map and diff.
 
 ## Workflow follow-up
 

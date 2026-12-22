@@ -42,18 +42,6 @@ void main() {
       expect(receiver.messages, isEmpty);
     });
 
-    test('a server that never answers is given up on', () async {
-      receiver.answer = SmtpAnswer.silent;
-      await expectLater(
-        SmtpSignInMail.local(
-          port: receiver.port,
-          sender: 'correlia@example.test',
-          totalLimit: const Duration(milliseconds: 50),
-        ).sendCode('sam@example.test', '123456'),
-        failsWith('the mail server did not answer in time'),
-      );
-    });
-
     test('a closed port is reported as unreachable', () async {
       final sender = mail();
       await receiver.close();

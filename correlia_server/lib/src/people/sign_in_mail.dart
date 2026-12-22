@@ -49,8 +49,6 @@ final class SmtpSignInMail implements SignInMail {
   SmtpSignInMail.local({
     required int port,
     required this.sender,
-    this.stepLimit = const Duration(seconds: 5),
-    this.totalLimit = const Duration(seconds: 15),
   }) : server = SmtpServer(
          InternetAddress.loopbackIPv4.address,
          port: port,
@@ -68,8 +66,6 @@ final class SmtpSignInMail implements SignInMail {
     required String username,
     required String password,
     required bool implicitTls,
-    this.stepLimit = const Duration(seconds: 5),
-    this.totalLimit = const Duration(seconds: 15),
   }) : server = SmtpServer(
          host,
          port: port,
@@ -84,11 +80,8 @@ final class SmtpSignInMail implements SignInMail {
   /// The address the mail comes from.
   final String sender;
 
-  /// The longest wait for the connection and for each reply.
-  final Duration stepLimit;
-
-  /// The longest wait for the whole delivery.
-  final Duration totalLimit;
+  /// The longest wait for one delivery.
+  static const _limit = Duration(seconds: 15);
 
   /// Reads the installer's mail settings and password file.
   ///
@@ -162,6 +155,12 @@ final class SmtpSignInMail implements SignInMail {
     }
   }
 
+  /// Completes once the mail server accepted the message.
+  ///
+  /// Throws a [SignInMailFailure] otherwise, at the latest after 15 seconds.
+  /// That ends only the wait. The send is not cancelled: the message can still
+  /// arrive, and a server that stalls the TLS handshake keeps the socket open
+  /// until the connection dies. The late result is dropped.
   @override
   Future<void> sendCode(String address, String code) async {
     final message = Message()
@@ -172,7 +171,9 @@ final class SmtpSignInMail implements SignInMail {
           'Your sign-in code is $code. It works once and expires in 10 '
           'minutes.\n\nIf you did not ask for it, ignore this message.\n';
     try {
-      await send(message, server, timeout: stepLimit).timeout(totalLimit);
+      // The library applies its limit to each step. The same limit around the
+      // whole send never cuts a slow reply short of the full wait.
+      await send(message, server, timeout: _limit).timeout(_limit);
     } on Object catch (error) {
       throw SignInMailFailure(switch (error) {
         TimeoutException() ||

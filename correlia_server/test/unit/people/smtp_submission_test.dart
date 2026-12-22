@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:correlia_server/src/people/sign_in_mail.dart';
@@ -146,4 +147,89 @@ void main() {
       ]);
     },
   );
+
+  test('deadline returns while held and a late error stays private', () async {
+    final receiver = await receive(tls: SmtpTls.startTls, auth: 'LOGIN');
+    receiver.answer = SmtpAnswer.held;
+    final timers = _ManualTimers();
+    final outcomes = <String>[];
+    final leaks = <String>[];
+    final returned = Completer<void>();
+    unawaited(
+      runZonedGuarded(
+        () => submit(receiver)
+            .then(
+              (_) => outcomes.add('sent'),
+              onError: (Object e) => outcomes.add('$e'),
+            )
+            .whenComplete(returned.complete),
+        (error, _) => leaks.add('$error'),
+        zoneSpecification: ZoneSpecification(
+          // Dart's sockets use timers without a delay to run their next step.
+          createTimer: (_, parent, zone, delay, callback) =>
+              delay == Duration.zero
+              ? parent.createTimer(zone, delay, callback)
+              : timers.create(delay, callback),
+          print: (_, _, _, line) => leaks.add(line),
+        ),
+      ),
+    );
+
+    await receiver.held;
+    expect(timers.dueWithin(const Duration(seconds: 7)), isEmpty);
+
+    // Only the deadline of the whole send fires. The library's timer for the
+    // held reply, which started later, does not.
+    timers.fireAt(const Duration(seconds: 15));
+    await returned.future;
+    expect(outcomes, ['the mail server did not answer in time']);
+
+    receiver.release();
+    await receiver.ended;
+    await pumpEventQueue();
+    expect(outcomes, hasLength(1));
+    expect(leaks, isEmpty);
+  });
+}
+
+/// Timers that all count from the start and fire only when the test says so.
+final class _ManualTimers {
+  final _timers = <_ManualTimer>[];
+
+  Timer create(Duration delay, void Function() callback) {
+    final timer = _ManualTimer(delay, callback);
+    _timers.add(timer);
+    return timer;
+  }
+
+  /// The waiting timers that would fire within [span] of the start.
+  Iterable<Duration> dueWithin(Duration span) => [
+    for (final timer in _timers)
+      if (timer.isActive && timer.due <= span) timer.due,
+  ];
+
+  /// Fires the oldest waiting timer with a delay of [due].
+  void fireAt(Duration due) =>
+      _timers.firstWhere((t) => t.isActive && t.due == due).fire();
+}
+
+final class _ManualTimer implements Timer {
+  _ManualTimer(this.due, this._callback);
+
+  final Duration due;
+  final void Function() _callback;
+
+  @override
+  bool isActive = true;
+
+  @override
+  int get tick => 0;
+
+  @override
+  void cancel() => isActive = false;
+
+  void fire() {
+    isActive = false;
+    _callback();
+  }
 }

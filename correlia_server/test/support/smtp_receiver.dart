@@ -10,8 +10,9 @@ enum SmtpAnswer {
   /// Refuses every recipient, repeating the address as real servers do.
   reject,
 
-  /// Accepts connections but never says anything.
-  silent,
+  /// Takes a message but answers only after [SmtpReceiver.release], with a
+  /// refusal that repeats the message.
+  held,
 }
 
 /// When a [SmtpReceiver] turns TLS on.
@@ -61,7 +62,15 @@ final class SmtpReceiver {
   /// The answer given to new connections.
   SmtpAnswer answer = SmtpAnswer.accept;
 
+  final _held = Completer<void>();
+  final _released = Completer<void>();
   final _ended = Completer<void>();
+
+  /// Completes when a held message is waiting for its answer.
+  Future<void> get held => _held.future;
+
+  /// Answers the held message.
+  void release() => _released.complete();
 
   /// Completes when the first connection is over.
   Future<void> get ended => _ended.future;
@@ -121,7 +130,7 @@ final class SmtpReceiver {
     try {
       if (_tls == SmtpTls.implicit) socket = await _secure(socket);
       var lines = _lines(socket);
-      if (mode != SmtpAnswer.silent) reply('220 receiver.invalid');
+      reply('220 receiver.invalid');
 
       /// Asks for one base64 answer.
       Future<String> ask(String prompt) async {
@@ -132,7 +141,6 @@ final class SmtpReceiver {
 
       while (await lines.moveNext()) {
         final line = lines.current;
-        if (mode == SmtpAnswer.silent) continue;
         conversation.add(line.startsWith('EHLO') ? 'EHLO' : line);
         switch (line.split(':').first.toUpperCase()) {
           case 'RCPT TO' when mode == SmtpAnswer.reject:
@@ -147,6 +155,12 @@ final class SmtpReceiver {
               if (!await lines.moveNext()) return;
               if (lines.current == '.') break;
               data.writeln(lines.current);
+            }
+            if (mode == SmtpAnswer.held) {
+              _held.complete();
+              await _released.future;
+              reply('554 ${_readable('$data').replaceAll('\n', ' ')}');
+              continue;
             }
             messages.add((
               recipients: [...recipients],
