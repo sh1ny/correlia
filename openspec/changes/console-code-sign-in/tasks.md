@@ -14,12 +14,12 @@ All rows belong to `operator-console`. Bare Dart filenames are under `correlia_f
 | Request and enter a code | CS6 Invalid or refused entry | `sign_in_page_test.dart` | distinguish field errors from the one code refusal | green |
 | Claim the first admin in the console | CS7 Create the admin | `first_admin_page_test.dart` | claim uses the retained token and corrected address | green |
 | Claim the first admin in the console | CS8 Setup refused or unfinished | `first_admin_page_test.dart` | only the setup request distinguishes token and address errors | green |
-| Confirm the browser session | CS9 Restore the current person | `console_shell_test.dart` | reload shows the current role on both live lists | red |
+| Confirm the browser session | CS9 Restore the current person | `console_shell_test.dart` | reload shows the current role on both live lists | green |
 | Confirm the browser session | CS10 Missing or rejected proof | `console_session_test.dart` | old metadata and a rejected cookie cannot confirm entry | green |
 | Confirm the browser session | CS11 Interrupted or overlapping submissions | `console_session_test.dart` | abandoned or unanswered submissions never replay or redirect | green |
 | Confirm the browser session | CS12 Cookie and live connection | `tool/evaluation/test/console_sign_in.mjs` | real forms survive reload and reconnect without exposing credentials | red |
-| Sign out this browser once | CS13 Confirmed sign-out | `console_shell_test.dart` | sign-out discards both list states even on Back | red |
-| Sign out this browser once | CS14 Lost sign-out reply | `console_shell_test.dart` | clear locally and warn once without replay | red |
+| Sign out this browser once | CS13 Confirmed sign-out | `console_shell_test.dart` | sign-out discards both list states even on Back | green |
+| Sign out this browser once | CS14 Lost sign-out reply | `console_shell_test.dart` | clear locally and warn once without replay | green |
 
 **Before apply:** the owner approved the design, wording and build on 2026-12-22. Keep the four groups within the proposal's limits. Stop on design drift. Opus 5.6 owns the build, including any delegated Sonnet 5.6 work. Apply the 2026-12-22 scope rules to code review: different model family, three rounds maximum, fixes and affected areas only after round one.
 
@@ -40,10 +40,10 @@ Use only isolated fixtures and shipped executable inputs, never prose, mockups, 
 
 ## 3. Lists, reload and sign-out
 
-- [ ] 3.1 Make CS9, CS13 and CS14 fail with two live lists, filter and expansion state, old delayed results, history, role change, refused identity versus denied list, and sign-out returning false or throwing. Verify a later login cannot trigger an old sign-out.
-- [ ] 3.2 Wire production startup and injected shell tests. Show the confirmed email and role on either list without blocking anonymous startup. Preserve tab state and genuine denial handling. Pass CS1 and CS9 and the existing shell, source-display and incident-namespace tests. Check C1 in `Optional sign-in pages`. Correct the denial text and README without promising protected reads.
-- [ ] 3.3 Clear identity and dispose the old list state on sign-out. Call the module once, restore clean public lists and warn on unconfirmed outcomes. Pass CS13 and CS14 including reconnect, late replies and a surviving cookie on explicit reload. Check C4 in `Sign out this browser once`. Explain the warning in `docs/sign-in.md`.
-- [ ] 3.4 Draw missing list states from existing parts for 4.4. Exercise long addresses, all roles, loading, failure, cleared state and both themes at phone and desktop sizes. Rerun the affected widget files with no overflow or lost controls. Confirm all group 3 rows green.
+- [x] 3.1 Make CS9, CS13 and CS14 fail with two live lists, filter and expansion state, old delayed results, history, role change, refused identity versus denied list, and sign-out returning false or throwing. Verify a later login cannot trigger an old sign-out.
+- [x] 3.2 Wire production startup and injected shell tests. Show the confirmed email and role on either list without blocking anonymous startup. Preserve tab state and genuine denial handling. Pass CS1 and CS9 and the existing shell, source-display and incident-namespace tests. Check C1 in `Optional sign-in pages`. Correct the denial text and README without promising protected reads.
+- [x] 3.3 Clear identity and dispose the old list state on sign-out. Call the module once, restore clean public lists and warn on unconfirmed outcomes. Pass CS13 and CS14 including reconnect, late replies and a surviving cookie on explicit reload. Check C4 in `Sign out this browser once`. Explain the warning in `docs/sign-in.md`.
+- [x] 3.4 Draw missing list states from existing parts for 4.4. Exercise long addresses, all roles, loading, failure, cleared state and both themes at phone and desktop sizes. Rerun the affected widget files with no overflow or lost controls. Confirm all group 3 rows green.
 
 ## 4. Browser and visual proof
 

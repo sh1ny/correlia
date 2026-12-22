@@ -70,7 +70,13 @@ The page uses two calls. `codeSignIn.requestCode` takes an email and always give
 - If two calls for one address arrive at once, one of them may be refused or send no mail. Try again.
 - If about ten different people ask for a code or sign in at the same moment, every call can wait 15 seconds and then send no mail or be refused. Alerts that arrive in that time are accepted late. Try again. This is a known limit while Correlia answers only on this computer.
 
-`me.get` returns your ID, email and current role. The console asks it on every load and shows nobody until it answers. `serverpod_auth_core.status.signOutDevice` signs this browser out. The other calls of the sign-in module are turned off.
+`me.get` returns your ID, email and current role. The console asks it on every load and shows nobody until it answers, so a changed role shows after a reload. `serverpod_auth_core.status.signOutDevice` signs this browser out. The other calls of the sign-in module are turned off.
+
+## Sign out
+
+Choose "Sign out" next to your address on either list. It signs out this browser only, not your other devices. The lists close, start again without your filters and open rows, and stay readable, because they do not need a sign-in yet.
+
+If the page says that Correlia did not confirm the sign-out, the server's answer did not arrive or was a failure. Your session may still be active. The page does not try again on its own. Reload it. If your address comes back, choose "Sign out" again. If it does not, you are signed out.
 
 ## Manage people
 

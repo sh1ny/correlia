@@ -144,11 +144,17 @@ final class _ConsoleRouter extends RouterDelegate<_ConsoleRoute>
       switch (_route) {
         _ConsoleRoute.alerts || _ConsoleRoute.incidents => _InstantPage(
           key: const ValueKey('console-shell'),
-          child: _Lists(
-            app: app,
-            session: session,
-            route: _route,
-            onTab: (route) => _go(context, route),
+          child: ListenableBuilder(
+            listenable: session,
+            builder: (context, _) => session.identity is SigningOut
+                ? const _SigningOut()
+                : _Lists(
+                    key: ValueKey(session.listEpoch),
+                    app: app,
+                    session: session,
+                    route: _route,
+                    onTab: (route) => _go(context, route),
+                  ),
           ),
         ),
         _ConsoleRoute.signIn => _form(context, SignInForm.signIn),
@@ -191,6 +197,7 @@ final class _InstantPage extends Page<void> {
 /// Owns both live lists and everything they remember about the reader.
 final class _Lists extends StatefulWidget {
   const _Lists({
+    super.key,
     required this.app,
     required this.session,
     required this.route,
@@ -315,12 +322,7 @@ final class _Shell extends StatelessWidget {
                 ];
                 final caption = Text(
                   'Correlia',
-                  style: TextStyle(
-                    color: colors.shellInk,
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -.17,
-                  ),
+                  style: _captionStyle(colors),
                 );
                 final phaseStyle = TextStyle(
                   color: colors.shellInk,
@@ -349,7 +351,11 @@ final class _Shell extends StatelessWidget {
                   ],
                 );
                 final person = switch (session.identity) {
-                  SignedIn(:final person) => _Person(person, phone: phone),
+                  SignedIn(:final person) => _Person(
+                    person,
+                    width: width,
+                    onSignOut: () => unawaited(session.signOut()),
+                  ),
                   _ => null,
                 };
                 const development = 'Development only';
@@ -421,13 +427,20 @@ final class _Shell extends StatelessWidget {
                                             alignment: Alignment.centerRight,
                                             child: Wrap(
                                               spacing: phone ? 14 : 20,
+                                              runSpacing: 4,
                                               alignment: WrapAlignment.end,
                                               crossAxisAlignment:
                                                   WrapCrossAlignment.center,
                                               children: [
                                                 if (!phone) ?person,
-                                                dev,
-                                                state,
+                                                Wrap(
+                                                  spacing: phone ? 14 : 20,
+                                                  runSpacing: 4,
+                                                  alignment: WrapAlignment.end,
+                                                  crossAxisAlignment:
+                                                      WrapCrossAlignment.center,
+                                                  children: [dev, state],
+                                                ),
                                               ],
                                             ),
                                           ),
@@ -444,10 +457,7 @@ final class _Shell extends StatelessWidget {
                                 gutter,
                                 8,
                               ),
-                              child: Align(
-                                alignment: AlignmentDirectional.centerStart,
-                                child: person,
-                              ),
+                              child: person,
                             ),
                           if (phone)
                             IntrinsicHeight(
@@ -461,6 +471,7 @@ final class _Shell extends StatelessWidget {
                         ],
                       ),
                     ),
+                    if (!locked) ?_sessionNotice(session.identity, width),
                     Expanded(
                       child: locked
                           ? _AccessDenied(
@@ -559,11 +570,88 @@ final class _Shell extends StatelessWidget {
   );
 }
 
-/// Who the server says uses this browser.
+/// What the reader must know about a session that is not simply on or off.
+Widget? _sessionNotice(Identity identity, double width) {
+  final (text, tone) = switch (identity) {
+    SignedOut(confirmed: true) => ('You are signed out.', ConsoleTone.plain),
+    SignOutUnconfirmed() => (
+      'Correlia did not confirm the sign-out. Your session may still be active, and reloading the page may show you as signed in again.',
+      ConsoleTone.warning,
+    ),
+    UnknownIdentity() => (
+      'Correlia could not check who is signed in. Reload the page to check again.',
+      ConsoleTone.warning,
+    ),
+    SignedOut() || CheckingIdentity() || SignedIn() || SigningOut() => (
+      null,
+      ConsoleTone.plain,
+    ),
+  };
+  return text == null
+      ? null
+      : ConsoleStatusLine(
+          key: const ValueKey('session-notice'),
+          width: width,
+          live: true,
+          tone: tone,
+          warning: tone == ConsoleTone.warning,
+          child: Text(text),
+        );
+}
+
+/// Replaces the lists until the server answers a sign-out.
+final class _SigningOut extends StatelessWidget {
+  const _SigningOut();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = ConsoleColors.of(context);
+    return Title(
+      title: 'Signing out · Correlia',
+      color: colors.shell,
+      child: Scaffold(
+        body: LayoutBuilder(
+          builder: (context, constraints) {
+            final width = consoleLayoutWidth(context, constraints.maxWidth);
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  color: colors.shell,
+                  constraints: BoxConstraints(minHeight: width < 700 ? 44 : 48),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: consoleMargin(width),
+                  ),
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text('Correlia', style: _captionStyle(colors)),
+                ),
+                ConsoleStatusLine(
+                  width: width,
+                  live: true,
+                  child: const Text('Signing out'),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+TextStyle _captionStyle(ConsoleColors colors) => TextStyle(
+  color: colors.shellInk,
+  fontSize: 17,
+  fontWeight: FontWeight.w700,
+  letterSpacing: -.17,
+);
+
+/// Who the server says uses this browser, with the way to end the session.
 final class _Person extends StatelessWidget {
-  const _Person(this.person, {required this.phone});
+  const _Person(this.person, {required this.width, required this.onSignOut});
   final CurrentPerson person;
-  final bool phone;
+  final double width;
+  final VoidCallback onSignOut;
 
   @override
   Widget build(BuildContext context) {
@@ -572,15 +660,39 @@ final class _Person extends StatelessWidget {
       PersonRole.incidentOperator => 'operator',
       PersonRole.admin => 'admin',
     };
-    return Text(
+    final colors = ConsoleColors.of(context);
+    final phone = width < 700;
+    final name = Text(
       '${person.email} · $role',
       key: const ValueKey('person'),
       semanticsLabel: 'Signed in as ${person.email}, $role',
-      style: TextStyle(
-        color: ConsoleColors.of(context).shellInk,
-        fontSize: phone ? 14 : 15,
-      ),
+      style: TextStyle(color: colors.shellInk, fontSize: phone ? 14 : 15),
     );
+    final signOut = OutlinedButton(
+      onPressed: onSignOut,
+      style: OutlinedButton.styleFrom(
+        minimumSize: Size(0, phone ? 44 : 32),
+        foregroundColor: colors.shellInk,
+        backgroundColor: colors.shell,
+        side: BorderSide(color: colors.shellMuted),
+      ),
+      child: const Text('Sign out'),
+    );
+    return phone
+        ? Row(
+            spacing: 12,
+            children: [
+              Expanded(child: name),
+              signOut,
+            ],
+          )
+        : Wrap(
+            spacing: 12,
+            runSpacing: 4,
+            alignment: WrapAlignment.end,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [name, signOut],
+          );
   }
 }
 
@@ -620,7 +732,7 @@ final class _AccessDeniedState extends State<_AccessDenied> {
         headingFocus: _headingFocus,
         title: 'This console does not have access',
         body:
-            'Until Correlia has sign-in, the console answers only on the machine that runs the server, and only in development mode. Open it there with the address localhost.',
+            'Correlia answers this console only on the computer that runs the server, and only in development or test mode. Open it there, using the address from your setup instructions. Signing in does not change this.',
         action: ConsoleAction(
           width: widget.width,
           label: 'Try again',
