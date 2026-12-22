@@ -5,6 +5,8 @@ import 'package:test/test.dart';
 
 import 'install.dart';
 
+final _browser = File('evaluation/test/browser.mjs').absolute.path;
+
 /// Checks that a refused start stopped before PostgreSQL initialized its volume.
 Future<void> _expectNoDatabase(EvaluationInstall install) async {
   final image = install.file('image-reference').readAsStringSync().trim();
@@ -240,6 +242,90 @@ void main() {
       await install.checked(['down', '-v']);
     }
   }, timeout: const Timeout(Duration(minutes: 6)));
+
+  test('fresh private keys support real email sign-in', () async {
+    const email = 'installer@example.test';
+    final install = await EvaluationInstall.create();
+    final first = await install.setup();
+    expect(first.exitCode, 0, reason: '${first.stderr}');
+    final passwords = install.file('.private/passwords.yaml');
+    final original = await passwords.readAsString();
+    final peppers = [
+      for (final field in [
+        'emailSecretHashPepper',
+        'serverSideSessionKeyHashPepper',
+      ])
+        RegExp('$field: "(.+)"').firstMatch(original)![1]!,
+    ];
+    expect(peppers.toSet(), hasLength(2));
+
+    Future<void> signInWithBrowser(String profile) async {
+      final code = await install.mailedCode('codeSignIn', {'email': email});
+      final chrome = await install.execute('node', [
+        _browser,
+        '${install.directory.path}/$profile',
+        '--sign-in',
+        email,
+        code,
+      ]);
+      expect(chrome.exitCode, 0, reason: '${chrome.stderr}');
+      expect(
+        '${chrome.stdout}',
+        contains('cookie survives reload but not sign-out'),
+      );
+    }
+
+    await install.withMail(['up', '--wait']);
+    await install.claimAdmin(email);
+    await signInWithBrowser('chrome-first');
+    // Left running, the mailbox would keep the network of the old containers.
+    await install.withMail(['stop']);
+    final repeated = await install.setup();
+    expect(repeated.exitCode, 0, reason: '${repeated.stderr}');
+    expect(await passwords.readAsString() == original, isTrue);
+    await install.withMail(['up', '--wait']);
+    await signInWithBrowser('chrome-second');
+    expect(await passwords.readAsString() == original, isTrue);
+
+    final ids = (await install.withMail(['ps', '-a', '-q'])).trim().split('\n');
+    final inspected = await install.execute('docker', ['inspect', ...ids]);
+    expect(inspected.exitCode, 0);
+    final image = install.file('image-reference').readAsStringSync().trim();
+    final built = await install.execute('docker', [
+      'image',
+      'inspect',
+      image,
+    ]);
+    final logs = await install.withMail(['logs', '--no-log-prefix']);
+    final printed = [
+      for (final result in [first, repeated, inspected, built]) ...[
+        result.stdout,
+        result.stderr,
+      ],
+      logs,
+    ].join();
+    expect(peppers.any(printed.contains), isFalse);
+
+    // The mailbox adds no way in or out: no published port, only loopback.
+    final containers = (jsonDecode('${inspected.stdout}') as List)
+        .cast<Map<String, dynamic>>();
+    final mail = containers.singleWhere(
+      (container) => '${container['Name']}'.contains('-mail-'),
+    );
+    final host = mail['HostConfig'] as Map<String, dynamic>;
+    expect('${host['NetworkMode']}', startsWith('container:'));
+    expect(host['PortBindings'], anyOf(isNull, isEmpty));
+    for (final port in [1025, 8025]) {
+      await expectLater(
+        Socket.connect(InternetAddress.loopbackIPv4, port).then(
+          (socket) => socket.destroy(),
+        ),
+        throwsA(isA<SocketException>()),
+        reason: 'port $port',
+      );
+    }
+    expect((await install.http(18082, '/incidents')).status, 200);
+  }, timeout: const Timeout(Duration(minutes: 8)));
 
   test('interrupted_setup_does_not_replace_credentials', () async {
     final install = await EvaluationInstall.create();

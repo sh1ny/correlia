@@ -136,7 +136,7 @@ Use the existing installation folder and the fixed `correlia-eval` project. Stag
 
    After the upgrade, prove sign-in as described in [Sign in](#sign-in). A healthy stack does not show that sign-in works.
 
-If the new release stops with `upgrade blocked` or another refusal from the drain check, it has not changed the database. To finish the old work, run `docker compose down` and put back the old bundle files, `ingest.yaml` and `.private/` from your private backup, all three together. The old release rejects a `passwords.yaml` with the sign-in values. Start the old stack, finish the work, then repeat the steps from the drain check, including `./setup`. Once the log shows `Applied database migration`, never start the old release on these volumes. Use the restore steps below instead.
+If the new release stops with `upgrade blocked` or another refusal from the drain check, it has not changed the database. To finish the old work, run `docker compose down` and put back the old bundle files, `ingest.yaml` and `.private/` from your private backup, all three together. Start the old stack, finish the work, then repeat the steps from the drain check, including `./setup`. Once the log shows `Applied database migration`, never start the old release on these volumes. Use the restore steps below instead.
 
 ### Back up the stopped volumes
 

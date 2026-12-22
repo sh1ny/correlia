@@ -23,7 +23,7 @@ The `passwords.yaml` section of each run mode needs `emailSecretHashPepper` and 
 
 Keep them when you upgrade or move the server. A new session value signs everyone out. A new email value invalidates the codes that are still waiting.
 
-Correlia hashes codes and sessions with a native library. The health checks do not cover it. After you build or change a server image, prove it by signing in once.
+Correlia hashes codes and sessions with a native library. The health checks do not test that library. After you build or change a server image, sign in once to check it.
 
 ## Browser settings
 
@@ -47,7 +47,7 @@ Only the token from the latest start works.
 2. Read the code from your mailbox.
 3. Call `firstAdmin.claim` with the same token, email and code. You are now signed in as an admin.
 
-Asking again with another address cancels the earlier code. After the claim, setup is closed for good and the token is worthless. Later you sign in with your email like everyone else.
+Asking again with another address cancels the earlier code. After the claim, nobody can use these two calls again and the token no longer works. Later you sign in with your email like everyone else.
 
 ## Sign in
 

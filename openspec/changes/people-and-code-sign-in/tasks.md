@@ -19,13 +19,13 @@
 | code-sign-in → Code limits | E4 Use a code once | correlia_server/test/db/code_limits_test.dart | fifth try after two minutes works once | green |
 | code-sign-in → Code limits | E5 Exhaust or expire | correlia_server/test/db/code_limits_test.dart | wrong attempts and expiry exhaust proof | green |
 | code-sign-in → Code limits | E6 Request limit | correlia_server/test/db/code_limits_test.dart | address shares budget until success or expiry | green |
-| code-sign-in → Browser sessions | E7 Reload and sign out | tool/evaluation/test/browser.mjs | cookie survives reload but not sign-out | red |
+| code-sign-in → Browser sessions | E7 Reload and sign out | tool/evaluation/test/browser.mjs | cookie survives reload but not sign-out | green |
 | code-sign-in → Browser sessions | E8 Idle and absolute expiry | correlia_server/test/db/session_limits_test.dart | idle and absolute boundaries apply independently | green |
 | code-sign-in → Browser sessions | E9 Missing proof | correlia_server/test/e2e/people_rpc_test.dart | unauthorized callers cannot read or change people | green |
 | code-sign-in → Staged access | E10 Existing clients | correlia_server/test/e2e/people_rpc_test.dart | enabling auth preserves existing reads and operators | green |
 | code-sign-in → Staged access | E11 Existing restrictions | correlia_server/test/e2e/people_rpc_test.dart | worker startup and machine restrictions hold | green |
-| evaluation-packaging → Prepare sign-in without opening the installation | B1 Fresh setup | tool/evaluation/test/credentials_test.dart | fresh private keys support real email sign-in | red |
-| evaluation-packaging → Prepare sign-in without opening the installation | B2 Existing installation | tool/evaluation/test/upgrade_test.dart | populated upgrade adds auth once | red |
+| evaluation-packaging → Prepare sign-in without opening the installation | B1 Fresh setup | tool/evaluation/test/credentials_test.dart | fresh private keys support real email sign-in | green |
+| evaluation-packaging → Prepare sign-in without opening the installation | B2 Existing installation | tool/evaluation/test/upgrade_test.dart | populated upgrade adds auth once | green |
 | evaluation-packaging → Prepare sign-in without opening the installation | B3 Incomplete inputs | tool/evaluation/test/credentials_test.dart | partial keys never trigger replacement | green |
 
 **Build gate.** The owner approved the design on 2026-12-22, including the module's request behavior and the last-admin rule. No alternative limiter or expanded scope is authorized. Mark each row green only after its named test passes. Stop on a disproved assumption or growth beyond the agreed limits.
@@ -64,6 +64,6 @@ Use fixtures in the test tree or shipped executables, templates, schemas and set
 
 ## 6. Bundle and migration proof
 
-- [ ] 6.1 Finish B1 and E7 with a real SMTP receiver, running image and browser. Verify hashing by completing sign-in, exact origin, credentialed requests, HttpOnly, SameSite, path and seven-day Max-Age, masked response, no script or storage secret, reload, sign-out, replay refusal and unchanged port isolation. Check both secrets survive repeated setup and restart.
-- [ ] 6.2 Write B2 against populated pre-auth data with original private inputs and run the managed migration twice through normal startup. Check original credentials, incident, member, retained output and real sign-in, with a single migration application. Extend the upgrade instructions with the verified sequence.
-- [ ] 6.3 Cover C-2 under existing PK27. Save the original configuration and `.private/`, run new setup, force pre-migration refusal with pending old plugin work and verify the schema is unchanged. Put the saved files back with the previous release's own helper, not the current helper copied by `build-previous.sh`. Finish and deliver the old work, repeat new setup and start successfully. Verify the upgrade test, document the refusal path, and never run an old binary on migrated data.
+- [x] 6.1 Finish B1 and E7 with a real SMTP receiver, running image and browser. Verify hashing by completing sign-in, exact origin, credentialed requests, HttpOnly, SameSite, path and seven-day Max-Age, masked response, no script or storage secret, reload, sign-out, replay refusal and unchanged port isolation. Check both secrets survive repeated setup and restart.
+- [x] 6.2 Write B2 against populated pre-auth data with original private inputs and run the managed migration twice through normal startup. Check original credentials, incident, member, retained output and real sign-in, with a single migration application. Extend the upgrade instructions with the verified sequence.
+- [x] 6.3 Cover C-2 under existing PK27. Save the original configuration and `.private/`, run new setup, force pre-migration refusal with pending old plugin work and verify the schema is unchanged. Put the saved files back with the previous release's own helper, not the current helper copied by `build-previous.sh`. Finish and deliver the old work, repeat new setup and start successfully. Verify the upgrade test, document the refusal path, and never run an old binary on migrated data.
