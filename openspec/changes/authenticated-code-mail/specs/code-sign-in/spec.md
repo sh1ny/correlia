@@ -15,7 +15,7 @@ Correlia SHALL use only installer settings for sign-in mail. Setting any of `COR
 - **THEN** it uses the one nonempty password line, excluding an optional final line ending, and picks up a replacement only after restart
 
 #### Scenario: E14 Invalid settings
-- **WHEN** a required setting is missing or blank, the port or sender is invalid, or the password file is unreadable, a final symlink, not regular, wrongly owned, too permissive, over 4096 bytes including the line ending, empty or multiline
+- **WHEN** a required setting is missing or blank, the port or sender is invalid, or the password file is unreadable, a final symlink, not regular, wrongly owned, too permissive, over 4096 bytes including the line ending, empty, multiline or not plain ASCII
 - **THEN** the server starts without sending mail even if a catcher is listening, and one startup diagnostic names the faulty setting without its value
 
 ### Requirement: Authenticated submission

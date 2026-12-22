@@ -2,7 +2,7 @@
 
 ## Test map
 
-Opus 5.6 returned REVISE in round one. The coordinator runs the second and final review of B1 and the related edits and supplies `review.md`. The owner must approve the build separately.
+Opus 5.6 [closed B1 and passed the design in round two](review.md). Build approval is pending. Wait for the owner's decision on D1 to D4 before starting work.
 
 Each row counts one named test, including any table of inputs. Paths start at `correlia_server/test/`. Rerun unchanged green cases. Mark a red row green only after its test passes.
 
@@ -38,7 +38,7 @@ Each row counts one named test, including any table of inputs. Paths start at `c
 | Deadline and integration | 120 | 115 | 6 |
 | Total | 400 | 520 | 18 |
 
-Estimate 920 hand-written lines including deletions, fixtures and instructions, zero generated lines, about 350 planning lines before `review.md`, 78 kB total and 36,000 review tokens including related source. Stop and report at 50% growth. The original packaging estimate was 10 tasks and 1,520 hand-written lines.
+Estimate 920 hand-written lines including deletions, fixtures and instructions, zero generated lines, about 390 planning lines including `review.md`, 80 kB total and 37,000 review tokens including related source. Stop and report at 50% growth. The original packaging estimate was 10 tasks and 1,520 hand-written lines.
 
 Use mise and run the named cases, `db` and `e2e` separately. Aim for about a minute per check. Use private fixtures, ephemeral loopback ports, one injected clock per timing test, completion events and one generous hang guard. No real accounts, shared trust changes, sleeps, elapsed-time assertions, retries or tests of prose. Keep child logs in files and await exit before cleanup.
 
@@ -46,7 +46,7 @@ Use mise and run the named cases, `db` and `e2e` separately. Aim for about a min
 
 - [ ] 1.1 Write E12 to E14 cases. Keep a listening catcher during partial configurations, including each new key set alone or empty. Assert no connection. Use one password table for spaces, optional LF or CRLF, empty, multiline and non-ASCII input. Exercise one unsafe file with mode 0644. In the existing settings table expect `CORRELIA_SMTP_SENDER` for a missing sender, not `CORRELIA_SMTP_PORT`. Confirm the old diagnostic and local fallback fail the new checks.
 - [ ] 1.2 Implement D1 and D2 in `lib/src/people/sign_in_mail.dart`, await loading in `lib/server.dart` and update callers. Keep workers off the file path. Check that the local demo sender works, invalid input logs the setting name without its value or path, and partial settings never select the catcher. Run E12 to E14 and confirm C1 in the private settings requirement.
-- [ ] 1.3 Update only the mail section of `docs/sign-in.md` for the five settings, private file, restart and evaluation network isolation. Say that the username and password must use plain ASCII and implicit TLS on ports other than 465 is unsupported. Compare the instructions against D1, D2 and the shipped demo values by inspection.
+- [ ] 1.3 Update only the mail section of `docs/sign-in.md` for the five settings, private file, restart and evaluation network isolation. Say that the username and password must use plain ASCII and implicit TLS on ports other than 465 is unsupported. Add this sentence: "`the mail server refused the message` can also mean that the server offers neither LOGIN nor PLAIN." Compare the instructions against D1, D2 and the shipped demo values by inspection.
 
 ## 2. Submission and privacy
 
