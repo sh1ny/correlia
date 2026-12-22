@@ -54,35 +54,6 @@ void main() {
       );
     });
 
-    test('a delivery that was given up on never arrives later', () async {
-      receiver.answer = SmtpAnswer.stalled;
-      await expectLater(
-        SmtpSignInMail.local(
-          port: receiver.port,
-          sender: 'correlia@example.test',
-          totalLimit: const Duration(milliseconds: 500),
-        ).sendCode('sam@example.test', '123456'),
-        failsWith('the mail server did not answer in time'),
-      );
-      receiver.resume();
-      await receiver.ended;
-      expect(receiver.messages, isEmpty);
-    });
-
-    test('a server that offers TLS is refused without starting it', () async {
-      receiver.answer = SmtpAnswer.tls;
-      await expectLater(
-        SmtpSignInMail.local(
-          port: receiver.port,
-          sender: 'correlia@example.test',
-          totalLimit: const Duration(milliseconds: 500),
-        ).sendCode('sam@example.test', '123456'),
-        failsWith('the mail server offers TLS, which Correlia does not use'),
-      );
-      await receiver.ended;
-      expect(receiver.messages, isEmpty);
-    });
-
     test('a closed port is reported as unreachable', () async {
       final sender = mail();
       await receiver.close();

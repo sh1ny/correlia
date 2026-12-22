@@ -8,18 +8,18 @@ Each row counts one named test, including any table of inputs. Paths start at `c
 
 | Requirement | Scenario | Test file | Test name | State |
 |---|---|---|---|---|
-| Private mail settings | E12 | unit/people/sign_in_mail_test.dart | demo sender reaches the plain local catcher without AUTH  green |
-| Private mail settings | E13, E14 | unit/people/sign_in_mail_test.dart | one password line preserves spaces and rejects invalid contents  green |
-| Private mail settings | E14 | unit/people/sign_in_mail_test.dart | partial or blank remote settings disable mail without a local connection  green |
-| Private mail settings | E14 | unit/people/sign_in_mail_test.dart | no sender turns mail off and says so  green |
-| Private mail settings | E14 | unit/people/sign_in_mail_test.dart | a world-readable password file disables mail  green |
-| Authenticated submission | E15 | unit/people/sign_in_mail_test.dart | 465 selects implicit TLS and 587 and 2525 require STARTTLS  green |
-| Authenticated submission | E15 | unit/people/smtp_submission_test.dart | implicit TLS delivers once after LOGIN | red |
-| Authenticated submission | E15 | unit/people/smtp_submission_test.dart | STARTTLS delivers once after PLAIN | red |
-| Authenticated submission | E16 | unit/people/smtp_submission_test.dart | absent STARTTLS with advertised AUTH sends nothing private | red |
-| Authenticated submission | E16 | unit/people/smtp_submission_test.dart | STARTTLS refuses a trusted certificate for another name | red |
-| Authenticated submission | E17 | unit/people/smtp_submission_test.dart | missing AUTH stops mail even when anonymous delivery is allowed | red |
-| Authenticated submission and delivery privacy | E17, E20 | unit/people/smtp_submission_test.dart | refused login sends no mail and hides the echoed password and address | red |
+| Private mail settings | E12 | unit/people/sign_in_mail_test.dart | demo sender reaches the plain local catcher without AUTH | green |
+| Private mail settings | E13, E14 | unit/people/sign_in_mail_test.dart | one password line preserves spaces and rejects invalid contents | green |
+| Private mail settings | E14 | unit/people/sign_in_mail_test.dart | partial or blank remote settings disable mail without a local connection | green |
+| Private mail settings | E14 | unit/people/sign_in_mail_test.dart | no sender turns mail off and says so | green |
+| Private mail settings | E14 | unit/people/sign_in_mail_test.dart | a world-readable password file disables mail | green |
+| Authenticated submission | E15 | unit/people/sign_in_mail_test.dart | 465 selects implicit TLS and 587 and 2525 require STARTTLS | green |
+| Authenticated submission | E15 | unit/people/smtp_submission_test.dart | implicit TLS delivers once after LOGIN | green |
+| Authenticated submission | E15 | unit/people/smtp_submission_test.dart | STARTTLS delivers once after PLAIN | green |
+| Authenticated submission | E16 | unit/people/smtp_submission_test.dart | absent STARTTLS with advertised AUTH sends nothing private | green |
+| Authenticated submission | E16 | unit/people/smtp_submission_test.dart | STARTTLS refuses a trusted certificate for another name | green |
+| Authenticated submission | E17 | unit/people/smtp_submission_test.dart | missing AUTH stops mail even when anonymous delivery is allowed | green |
+| Authenticated submission and delivery privacy | E17, E20 | unit/people/smtp_submission_test.dart | refused login sends no mail and hides the echoed password and address | green |
 | Delivery wait and privacy | E18 | e2e/first_admin_test.dart | claim survives restart and cannot repeat | green |
 | Delivery wait and privacy | E18 | e2e/code_sign_in_test.dart | only invited mailbox receives a code | green |
 | Delivery wait and privacy | E19 | unit/people/smtp_submission_test.dart | deadline returns while held and a late error stays private | red |
@@ -50,9 +50,9 @@ Use mise and run the named cases, `db` and `e2e` separately. Aim for about a min
 
 ## 2. Submission and privacy
 
-- [ ] 2.1 Verify A1 before integrating. Use one private receiver with real TLS, made-up logins and `ca_one.pem`, `server_one.pem` and `server_one.key` from `correlia_icinga2_notify/test/fixtures`. Trust the fixture CA only in the isolated client test. Confirm both submission modes with the pinned library and check the documented `Future.timeout` handling of late errors. Stop if A1 fails.
-- [ ] 2.2 Write the seven submission cases in the map. Test port selection separately so no test binds 465. Use the same sender on ephemeral ports. Compare `127.0.0.1` with `localhost` for the wrong name. Allow anonymous delivery when AUTH is absent. On login refusal echo the fake password and address, then check the log and error for leaked values. Confirm the new tests fail for missing secure submission or incorrect failure reporting.
-- [ ] 2.3 Implement D3 and the fixed texts in Failure & Visibility, including the unknown-error fallback. Delete `_Connection`, `_PlainSocket`, the I/O override, abort code, local STARTTLS refusal and no-late-delivery tests, and unused fixture behavior. Use one send. Check C2 and pass E12, E15 to E17 and the E20 echo case. Assert the envelope sender, single recipient, matching code, no earlier private data and no second connection. Document LOGIN and PLAIN. Replace the local TLS refusal in `docs/sign-in.md` with: "With only the port and sender set, Correlia connects to `127.0.0.1` without a login. It accepts plain local mail and uses STARTTLS if offered. The certificate must then be trusted and valid for `127.0.0.1`."
+- [x] 2.1 Verify A1 before integrating. Use one private receiver with real TLS, made-up logins and `ca_one.pem`, `server_one.pem` and `server_one.key` from `correlia_icinga2_notify/test/fixtures`. Trust the fixture CA only in the isolated client test. Confirm both submission modes with the pinned library and check the documented `Future.timeout` handling of late errors. Stop if A1 fails.
+- [x] 2.2 Write the seven submission cases in the map. Test port selection separately so no test binds 465. Use the same sender on ephemeral ports. Compare `127.0.0.1` with `localhost` for the wrong name. Allow anonymous delivery when AUTH is absent. On login refusal echo the fake password and address, then check the log and error for leaked values. Confirm the new tests fail for missing secure submission or incorrect failure reporting.
+- [x] 2.3 Implement D3 and the fixed texts in Failure & Visibility, including the unknown-error fallback. Delete `_Connection`, `_PlainSocket`, the I/O override, abort code, local STARTTLS refusal and no-late-delivery tests, and unused fixture behavior. Use one send. Check C2 and pass E12, E15 to E17 and the E20 echo case. Assert the envelope sender, single recipient, matching code, no earlier private data and no second connection. Document LOGIN and PLAIN. Replace the local TLS refusal in `docs/sign-in.md` with: "With only the port and sender set, Correlia connects to `127.0.0.1` without a login. It accepts plain local mail and uses STARTTLS if offered. The certificate must then be trusted and valid for `127.0.0.1`."
 
 ## 3. Deadline and integration
 

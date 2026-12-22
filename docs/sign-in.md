@@ -18,9 +18,9 @@ Correlia sends codes through your mail server. Set all five variables:
 
 The user that runs Correlia must own the password file, and nobody else may read it (`chmod 600`). It must be a regular file of at most 4096 bytes, not a link. Correlia reads the settings and the file only at startup, so restart it after a change.
 
-Correlia checks the certificate before it logs in and logs in before it sends mail. It does not support TLS from the start on ports other than 465.
+Correlia checks the certificate before it logs in and logs in with LOGIN or PLAIN before it sends mail. It does not support TLS from the start on ports other than 465.
 
-For a mail catcher on the same computer, set only the port and the sender. Correlia then connects to `127.0.0.1` without TLS or a login. It refuses a catcher that offers `STARTTLS`.
+With only the port and sender set, Correlia connects to `127.0.0.1` without a login. It accepts plain local mail and uses STARTTLS if offered. The certificate must then be trusted and valid for `127.0.0.1`.
 
 Setting any of the other three variables, even to an empty value, asks for a remote server. If a setting is then missing or unusable, Correlia never falls back to the catcher. It logs one line at startup with the name of the setting, sends no codes and runs everything else as usual.
 

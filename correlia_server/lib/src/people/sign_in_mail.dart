@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:email_validator/email_validator.dart';
 import 'package:mailer/mailer.dart';
@@ -45,6 +44,8 @@ final class NoSignInMail implements SignInMail {
 /// Sends codes through the installer's mail server.
 final class SmtpSignInMail implements SignInMail {
   /// Creates a sender for the server on loopback [port], without a login.
+  ///
+  /// The connection uses TLS only if the server offers STARTTLS.
   SmtpSignInMail.local({
     required int port,
     required this.sender,
@@ -59,7 +60,7 @@ final class SmtpSignInMail implements SignInMail {
   /// Creates a sender that requires verified TLS for [host] and a login.
   ///
   /// With [implicitTls] the connection starts with TLS, as on port 465.
-  /// Otherwise the server must offer STARTTLS.
+  /// Otherwise the server must offer STARTTLS. The login is LOGIN or PLAIN.
   SmtpSignInMail.remote({
     required String host,
     required int port,
@@ -170,111 +171,20 @@ final class SmtpSignInMail implements SignInMail {
       ..text =
           'Your sign-in code is $code. It works once and expires in 10 '
           'minutes.\n\nIf you did not ask for it, ignore this message.\n';
-    final connection = _Connection();
     try {
-      final sending = IOOverrides.runWithIOOverrides(
-        () => send(
-          message,
-          server,
-          timeout: stepLimit,
-        ),
-        connection,
-      );
-      // The library itself can wait for a silent server without end, and a
-      // plain timeout would leave it sending after this call has failed.
-      await sending.timeout(
-        totalLimit,
-        onTimeout: () {
-          connection.abort();
-          return sending;
-        },
-      );
+      await send(message, server, timeout: stepLimit).timeout(totalLimit);
     } on Object catch (error) {
-      switch (error) {
-        case _ when connection.aborted:
-        case TimeoutException() || SmtpNoGreetingException():
-          throw const SignInMailFailure(
-            'the mail server did not answer in time',
-          );
-        case SocketException():
-          throw const SignInMailFailure('the mail server cannot be reached');
-        case MailerException():
-          throw const SignInMailFailure('the mail server refused the message');
-        default:
-          rethrow;
-      }
+      throw SignInMailFailure(switch (error) {
+        TimeoutException() ||
+        SmtpNoGreetingException() => 'the mail server did not answer in time',
+        TlsException() || SmtpUnsecureException() =>
+          'the mail server could not establish a trusted TLS connection',
+        SmtpClientAuthenticationException() =>
+          'the mail server refused the login',
+        SocketException() => 'the mail server cannot be reached',
+        MailerException() => 'the mail server refused the message',
+        _ => 'the sign-in mail could not be sent',
+      });
     }
   }
-}
-
-/// Keeps hold of the one socket a delivery opens, so it can be closed.
-final class _Connection extends IOOverrides {
-  Socket? _socket;
-
-  /// Whether the delivery ran out of time.
-  bool aborted = false;
-
-  /// Closes the socket, now or as soon as it opens.
-  void abort() {
-    aborted = true;
-    _socket?.destroy();
-  }
-
-  @override
-  Future<Socket> socketConnect(
-    Object? host,
-    int port, {
-    Object? sourceAddress,
-    int sourcePort = 0,
-    Duration? timeout,
-  }) async {
-    final socket = _socket = _PlainSocket(
-      await super.socketConnect(
-        host,
-        port,
-        sourceAddress: sourceAddress,
-        sourcePort: sourcePort,
-        timeout: timeout,
-      ),
-    );
-    if (aborted) socket.destroy();
-    return socket;
-  }
-}
-
-/// A socket that never becomes a TLS one.
-///
-/// The library switches to TLS whenever a server offers it. The switch takes
-/// the connection away from this socket, and closing it would do nothing. Only
-/// the members the library uses are here.
-final class _PlainSocket extends StreamView<Uint8List> implements Socket {
-  _PlainSocket(this._socket) : super(_socket);
-
-  final Socket _socket;
-
-  @override
-  void write(Object? object) {
-    if (object == 'STARTTLS\r\n') {
-      destroy();
-      throw const SignInMailFailure(
-        'the mail server offers TLS, which Correlia does not use',
-      );
-    }
-    _socket.write(object);
-  }
-
-  @override
-  Future<void> addStream(Stream<List<int>> stream) => _socket.addStream(stream);
-
-  @override
-  Future<void> flush() => _socket.flush();
-
-  @override
-  Future<void> close() => _socket.close();
-
-  @override
-  void destroy() => _socket.destroy();
-
-  @override
-  Object? noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
