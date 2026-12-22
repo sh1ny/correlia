@@ -62,6 +62,7 @@ chmod -R u=rwX,go=rX -- "$stage"
 
 # One install call covers both CPUs. The tar export keeps its private modes.
 cp -a -- "$stage/amd64" "$scratch/install/amd64"
+python3 -I "$packaging/check.py" context "$scratch/install"
 docker buildx build --quiet --provenance=false --platform linux/amd64 --file "$packaging/plugins.Dockerfile" \
   --build-arg "VERSION=$(<plugins/output-nats/VERSION)" --output "type=tar,dest=$scratch/plugins.tar" "$scratch/install"
 tar --extract --preserve-permissions --file "$scratch/plugins.tar" --directory "$stage"

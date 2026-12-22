@@ -1,6 +1,7 @@
 """Checks the staged candidate inputs and the saved image of one CPU.
 
 Usage:
+  check.py context <plugin build context>
   check.py stage <stage directory>
   check.py archive <stage directory> <OCI archive> <amd64|arm64>
 
@@ -131,11 +132,15 @@ def check_plugins(tree, version):
     return platforms
 
 
+def check_private(directory, location):
+    for path in sorted(directory.rglob('*')):
+        if path.is_file():
+            file_digest(path, location)
+
+
 def check_stage(stage, version):
     """Checks every staged file and returns the checksum of each plugin platform."""
-    for path in sorted(stage.rglob('*')):
-        if path.is_file():
-            file_digest(path, 'the staged inputs')
+    check_private(stage, 'the staged inputs')
     extra = {path.name for path in stage.iterdir()} - {*MACHINES, 'common', 'plugins'}
     require(not extra, f'unexpected staged input {", ".join(sorted(extra))}')
     common = files_below(stage / 'common')
@@ -255,6 +260,9 @@ def check_archive(stage, path, arch):
 
 
 def main(args):
+    if len(args) == 2 and args[0] == 'context':
+        check_private(Path(args[1]), 'the plugin build context')
+        return {'context': 'checked'}
     if len(args) == 2 and args[0] == 'stage':
         version = VERSION_FILE.read_text().strip()
         check_stage(Path(args[1]), version)

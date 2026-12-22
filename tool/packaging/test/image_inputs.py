@@ -32,8 +32,6 @@ MIGRATION = '20260101000000000-example'
 VERSION = '1.2.3'
 PLUGIN_VERSION = check.VERSION_FILE.read_text().strip()
 ARM_PLUGIN = 'plugins/' + check.plugin_file(VERSION, 'arm64')
-DEBIAN = ('debian:bookworm-slim'
-          '@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c')
 
 
 def elf(arch):
@@ -123,6 +121,14 @@ class BrokenStage(Scratch):
         path.write_bytes(b'public')
         write(self.stage / 'passwords.yaml', b'other')
         self.rejects('unexpected staged input', check.check_stage, self.stage, VERSION)
+
+    def test_private_value_in_the_plugin_build_context_is_rejected(self):
+        """The installed tree would not show this file, so the context itself is checked."""
+        context = self.scratch / 'install'
+        write(context / 'executables/linux_amd64/output-nats', elf('amd64'))
+        check.main(['context', str(context)])
+        write(context / 'executables/local.txt', check.CANARY)
+        self.rejects('private build input', check.main, ['context', str(context)])
 
 
 class BrokenPlugins(Scratch):
@@ -321,27 +327,6 @@ class RealBuild(unittest.TestCase):
         self.assertEqual(result.returncode, 0, output.decode(errors='replace')[-4000:])
         self.addCleanup(subprocess.run, ['docker', 'image', 'rm', image], check=True, stdout=subprocess.DEVNULL)
         self.assertIn(b'linux/amd64', output)
-
-    def test_verify_rejects_changed_installed_file(self):
-        """Changes a copy inside a container, where every parent directory is trusted."""
-        result = subprocess.run(
-            ['docker', 'run', '--quiet', '--rm', '--network', 'none', '--read-only', '--cap-drop', 'ALL',
-             '--user', f'{os.getuid()}:{os.getgid()}', '--tmpfs', f'/opt/copy:mode=0700,uid={os.getuid()}',
-             '--volume', f'{self.stage}:/stage:ro', DEBIAN, 'sh', '-eu', '-c', """
-                cp -a /stage/plugins /opt/copy/plugins
-                /stage/amd64/bin/correlia-plugins verify --dir /opt/copy/plugins
-                printf x >> "/opt/copy/plugins/$1"
-                code=0
-                /stage/amd64/bin/correlia-plugins verify --dir /opt/copy/plugins || code=$?
-                cmp /stage/plugins/_correlia-plugins.lock.json /opt/copy/plugins/_correlia-plugins.lock.json
-                exit "$code"
-             """, 'sh', check.plugin_file(PLUGIN_VERSION, 'amd64')], capture_output=True, text=True)
-        output = result.stdout + result.stderr
-        self.assertEqual(result.returncode, 1, output)
-        self.assertIn('mismatch', output)
-        for identity in ('output-nats', PLUGIN_VERSION, 'linux_amd64'):
-            self.assertIn(identity, output)
-        self.assertNotRegex(output, r'[0-9a-f]{64}')
 
 
 if __name__ == '__main__':

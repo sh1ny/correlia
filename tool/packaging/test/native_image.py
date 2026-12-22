@@ -216,11 +216,35 @@ class NativeImage(unittest.TestCase):
                   check.check_plugins(self.stage / 'plugins', self.version).items()}
         self.assertEqual(output['checksums'], hashes)
 
+    def test_verify_rejects_changed_installed_file(self):
+        """Changes a disposable copy of this machine's installed executable."""
+        result = subprocess.run(
+            ['docker', 'run', '--rm', '--network', 'none', '--read-only', '--cap-drop', 'ALL',
+             '--tmpfs', f'/opt/copy:mode=0700,uid={check.RUNTIME_USER}', '--entrypoint', 'sh', self.image, '-euc', """
+                cp -a plugins /opt/copy/plugins
+                bin/correlia-plugins verify --dir /opt/copy/plugins > /dev/null
+                printf x >> "/opt/copy/plugins/$1"
+                code=0
+                bin/correlia-plugins verify --dir /opt/copy/plugins || code=$?
+                cmp "plugins/$2" "/opt/copy/plugins/$2"
+                exit "$code"
+             """, 'sh', check.plugin_file(self.version, ARCH), check.LOCKFILE], capture_output=True, text=True)
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 1, redact(output))
+        for identity in ('mismatch', 'output-nats', self.version, f'linux_{ARCH}'):
+            self.assertIn(identity, redact(output))
+        self.assertIsNone(re.search(r'[0-9a-f]{64}', output), 'verification printed a digest')
+
     def test_restricted_plugin_delivers_event_and_incident(self):
         self.deliver('CandidateRestricted')
         processes = self.processes()
         self.assertIn(f'/opt/correlia/plugins/{check.plugin_file(self.version, ARCH)}', processes)
         self.require_restricted(processes)
+        # A row with a process ID holds what the running plugin reported. The server may write it after a delivery.
+        while not (reported := self.sql('SELECT "pluginName", "pluginVersion" FROM plugin_instance_status '
+                                        'WHERE pid IS NOT NULL')):
+            pass
+        self.assertEqual(reported, f'output-nats|{self.version}')
 
     def test_mailed_code_and_delivery_on_native_cpu(self):
         """Claims the first admin, then signs in again with an ordinary mailed code."""
@@ -292,8 +316,8 @@ class NativeImage(unittest.TestCase):
 
     def processes(self):
         """Maps the executable of each server container process to its status fields."""
-        output = self.stack.shell('for p in /proc/[0-9]*; do exe=$(readlink $p/exe) || continue; '
-                                  'echo "exe: $exe"; cat $p/status; done')
+        output = self.stack.shell('for p in /proc/[0-9]*; do exe=$(readlink $p/exe) && status=$(cat $p/status) '
+                                  '|| continue; echo "exe: $exe"; printf "%s\\n" "$status"; done')
         result = {}
         for part in output.split('exe: ')[1:]:
             name, _, status = part.partition('\n')
@@ -317,7 +341,7 @@ class NativeImage(unittest.TestCase):
         self.assertEqual(state['Status'], 'exited')
         self.assertNotEqual(state['ExitCode'], 0)
         log = stack.compose('logs', '--no-log-prefix')
-        self.assertIn('secret_key', log)
+        self.assertTrue('secret_key' in log, 'the log does not name the storage key input')
         self.assertFalse(stack.key in log, 'the log shows the storage key')
         key = stack.compose('run', '--rm', '-T', '--entrypoint', 'sh', 'inputs', '-c',
                             'cat /run/correlia/storage.key; stat -c :%u:%a /run/correlia/storage.key')
