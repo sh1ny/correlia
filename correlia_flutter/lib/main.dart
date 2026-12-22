@@ -174,18 +174,21 @@ final class _ConsoleRouter extends RouterDelegate<_ConsoleRoute>
     SignInForm form,
   ) => _InstantPage(
     key: ValueKey(form),
-    child: SignInPage(
-      form: form,
+    child: _FormPage(
       session: session,
-      onEntered: () {
-        // Back changes the route a frame before this page goes away.
-        if (_route == route) _go(context, _ConsoleRoute.incidents);
-      },
-      onCheck: () {
-        _go(context, _ConsoleRoute.incidents);
-        unawaited(session.check());
-      },
-      onSignIn: () => _go(context, _ConsoleRoute.signIn),
+      page: SignInPage(
+        form: form,
+        session: session,
+        onEntered: () {
+          // Back changes the route a frame before this page goes away.
+          if (_route == route) _go(context, _ConsoleRoute.incidents);
+        },
+        onCheck: () {
+          _go(context, _ConsoleRoute.incidents);
+          unawaited(session.check());
+        },
+        onSignIn: () => _go(context, _ConsoleRoute.signIn),
+      ),
     ),
   );
 }
@@ -395,119 +398,123 @@ final class _Shell extends StatelessWidget {
                             phaseIcon +
                             35 >
                         constraints.maxWidth - 2 * gutter;
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    ColoredBox(
-                      color: colors.shell,
-                      child: Column(
-                        children: [
-                          Padding(
-                            padding: EdgeInsets.symmetric(horizontal: gutter),
-                            child: ConstrainedBox(
-                              constraints: BoxConstraints(
-                                minHeight: phone ? 44 : 48,
-                              ),
-                              child: separate
-                                  ? Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        vertical: 8,
-                                      ),
-                                      child: Align(
-                                        alignment: Alignment.centerLeft,
-                                        child: Column(
-                                          mainAxisSize: MainAxisSize.min,
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          spacing: 6,
-                                          children: [caption, dev, state],
+                return ConsoleTopAndRest(
+                  top: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ColoredBox(
+                        color: colors.shell,
+                        child: Column(
+                          children: [
+                            Padding(
+                              padding: EdgeInsets.symmetric(horizontal: gutter),
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  minHeight: phone ? 44 : 48,
+                                ),
+                                child: separate
+                                    ? Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          vertical: 8,
                                         ),
-                                      ),
-                                    )
-                                  : Row(
-                                      children: [
-                                        Padding(
-                                          padding: EdgeInsets.only(
-                                            right: phone ? 14 : 32,
+                                        child: Align(
+                                          alignment: Alignment.centerLeft,
+                                          child: Column(
+                                            mainAxisSize: MainAxisSize.min,
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            spacing: 6,
+                                            children: [caption, dev, state],
                                           ),
-                                          child: caption,
                                         ),
-                                        if (!phone) ...tabs,
-                                        Expanded(
-                                          child: Align(
-                                            alignment: Alignment.centerRight,
-                                            child: Wrap(
-                                              spacing: phone ? 14 : 20,
-                                              runSpacing: 4,
-                                              alignment: WrapAlignment.end,
-                                              crossAxisAlignment:
-                                                  WrapCrossAlignment.center,
-                                              children: [
-                                                if (!phone) ?person,
-                                                Wrap(
-                                                  spacing: phone ? 14 : 20,
-                                                  runSpacing: 4,
-                                                  alignment: WrapAlignment.end,
-                                                  crossAxisAlignment:
-                                                      WrapCrossAlignment.center,
-                                                  children: [dev, state],
-                                                ),
-                                              ],
+                                      )
+                                    : Row(
+                                        children: [
+                                          Padding(
+                                            padding: EdgeInsets.only(
+                                              right: phone ? 14 : 32,
+                                            ),
+                                            child: caption,
+                                          ),
+                                          if (!phone) ...tabs,
+                                          Expanded(
+                                            child: Align(
+                                              alignment: Alignment.centerRight,
+                                              child: Wrap(
+                                                spacing: phone ? 14 : 20,
+                                                runSpacing: 4,
+                                                alignment: WrapAlignment.end,
+                                                crossAxisAlignment:
+                                                    WrapCrossAlignment.center,
+                                                children: [
+                                                  if (!phone) ?person,
+                                                  Wrap(
+                                                    spacing: phone ? 14 : 20,
+                                                    runSpacing: 4,
+                                                    alignment:
+                                                        WrapAlignment.end,
+                                                    crossAxisAlignment:
+                                                        WrapCrossAlignment
+                                                            .center,
+                                                    children: [dev, state],
+                                                  ),
+                                                ],
+                                              ),
                                             ),
                                           ),
-                                        ),
-                                      ],
-                                    ),
-                            ),
-                          ),
-                          if (phone && person != null)
-                            Padding(
-                              padding: EdgeInsets.fromLTRB(
-                                gutter,
-                                0,
-                                gutter,
-                                8,
-                              ),
-                              child: person,
-                            ),
-                          if (phone)
-                            IntrinsicHeight(
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  for (final tab in tabs) Expanded(child: tab),
-                                ],
+                                        ],
+                                      ),
                               ),
                             ),
-                        ],
+                            if (phone && person != null)
+                              Padding(
+                                padding: EdgeInsets.fromLTRB(
+                                  gutter,
+                                  0,
+                                  gutter,
+                                  8,
+                                ),
+                                child: person,
+                              ),
+                            if (phone)
+                              IntrinsicHeight(
+                                child: Row(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    for (final tab in tabs)
+                                      Expanded(child: tab),
+                                  ],
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
-                    ),
-                    if (!locked || session.identity is SignOutUnconfirmed)
-                      ?_sessionNotice(session.identity, width),
-                    Expanded(
-                      child: locked
-                          ? _AccessDenied(
-                              width: width,
-                              onRetry: () => denied.value = false,
-                            )
-                          : IndexedStack(
-                              index: route.index,
-                              sizing: StackFit.expand,
-                              children: [
-                                ExcludeFocus(
-                                  excluding: route != _ConsoleRoute.alerts,
-                                  child: AlertListPage(controller: alerts),
-                                ),
-                                ExcludeFocus(
-                                  excluding: route != _ConsoleRoute.incidents,
-                                  child: IncidentListPage(
-                                    controller: incidents,
-                                  ),
-                                ),
-                              ],
+                      if (!locked || session.identity is SignOutUnconfirmed)
+                        ?_sessionNotice(session.identity, width),
+                    ],
+                  ),
+                  rest: locked
+                      ? _AccessDenied(
+                          width: width,
+                          onRetry: () => denied.value = false,
+                        )
+                      : IndexedStack(
+                          index: route.index,
+                          sizing: StackFit.expand,
+                          children: [
+                            ExcludeFocus(
+                              excluding: route != _ConsoleRoute.alerts,
+                              child: AlertListPage(controller: alerts),
                             ),
-                    ),
-                  ],
+                            ExcludeFocus(
+                              excluding: route != _ConsoleRoute.incidents,
+                              child: IncidentListPage(
+                                controller: incidents,
+                              ),
+                            ),
+                          ],
+                        ),
                 );
               },
             );
@@ -609,6 +616,34 @@ Widget? _sessionNotice(Identity identity, double width) {
           warning: tone == ConsoleTone.warning,
           child: Text(text),
         );
+}
+
+/// A form, below the warning about a sign-out that the reader went Back from.
+final class _FormPage extends StatelessWidget {
+  const _FormPage({required this.session, required this.page});
+  final ConsoleSession session;
+  final SignInPage page;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: ConsoleColors.of(context).ground,
+    child: LayoutBuilder(
+      builder: (context, constraints) => ListenableBuilder(
+        listenable: session,
+        builder: (context, page) => ConsoleTopAndRest(
+          top: switch (session.identity) {
+            final SignOutUnconfirmed identity => _sessionNotice(
+              identity,
+              consoleLayoutWidth(context, constraints.maxWidth),
+            ),
+            _ => null,
+          },
+          rest: page!,
+        ),
+        child: page,
+      ),
+    ),
+  );
 }
 
 /// Replaces the lists until the server answers a sign-out.

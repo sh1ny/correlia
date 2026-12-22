@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import 'console_connection.dart';
@@ -409,6 +411,38 @@ String? consoleConnectionText(
           : 'The server reported an error. This is the list as of $at.$retryIn',
     _ => null,
   };
+}
+
+/// Puts [top] above [rest], which fills what is left of the page.
+///
+/// The page scrolls when a tall [top] would leave [rest] too little room.
+final class ConsoleTopAndRest extends StatelessWidget {
+  const ConsoleTopAndRest({super.key, required this.top, required this.rest});
+  final Widget? top;
+  final Widget rest;
+
+  @override
+  Widget build(BuildContext context) {
+    final least = MediaQuery.textScalerOf(context).scale(15) / 15 * 180;
+    return CustomScrollView(
+      primary: false,
+      slivers: [
+        SliverToBoxAdapter(child: top),
+        SliverLayoutBuilder(
+          builder: (context, constraints) => SliverToBoxAdapter(
+            child: SizedBox(
+              height: math.max(
+                constraints.viewportMainAxisExtent -
+                    constraints.precedingScrollExtent,
+                least,
+              ),
+              child: rest,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 /// The reserved status space above each list.

@@ -127,6 +127,7 @@ class Reader {
   requests = [];
   secrets = new Set();
   bodies = [];
+  onFrame = () => {};
 
   watch(page) {
     page.on('console', message => this.exposed.push(message.text()));
@@ -152,6 +153,7 @@ class Reader {
         socket.on(event, ({ payload }) => {
           frames.push(`${payload}`);
           this.exchanged.push(`${payload}`);
+          this.onFrame();
         });
       }
     });
@@ -167,6 +169,21 @@ class Reader {
 
   /** Waits for a list that holds data, with or without a person. */
   readsLists = () => this.page.getByText(/^Last update /).waitFor();
+
+  /** Waits until one alert stream opened after the first [skipped] connections has brought [count] messages. */
+  delivers = (count, skipped) => new Promise((resolve, reject) => {
+    const guard = setTimeout(() => reject(new Error(`no alert stream brought ${count} messages`)), hangGuard);
+    this.onFrame = () => {
+      const streams = this.sockets.slice(skipped).flatMap(({ received }) => received.map(text => JSON.parse(text)))
+        .filter(({ type, data }) => type === 'msm' && data.endpoint === 'alertConsole')
+        .map(({ data }) => data.connectionId);
+      if (!streams.some(stream => streams.filter(other => other === stream).length >= count)) return;
+      this.onFrame = () => {};
+      clearTimeout(guard);
+      resolve();
+    };
+    this.onFrame();
+  });
 
   /** Loads the page again with [load] and waits until it has shown who the server says this is. */
   async reload(load = () => this.page.reload()) {
@@ -230,10 +247,11 @@ class Reader {
   }
 
   async rememberPage() {
-    this.exposed.push(await this.page.content(), await this.page.evaluate(async () => JSON.stringify([
-      document.cookie, { ...localStorage }, { ...sessionStorage },
-      (await indexedDB.databases()).map(({ name }) => name), await caches.keys(),
-    ])));
+    this.exposed.push(await this.page.content(), await this.page.evaluate(
+      () => JSON.stringify([document.cookie, { ...localStorage }, { ...sessionStorage }]),
+    ));
+    const others = await this.page.evaluate(async () => [await indexedDB.databases(), await caches.keys()]);
+    assert.deepEqual(others, [[], []], 'the console keeps no database and no cache');
   }
 
   /** Requires an accepted entry whose session only the browser can read. */
@@ -352,12 +370,12 @@ async function prove(engine) {
     await install.compose('up', '--wait');
     await reopened;
     assert.ok(person.sockets.length > lost);
-    const pushed = () => person.sockets.slice(lost).flatMap(({ received }) => received)
-      .filter(text => JSON.parse(text).type === 'msm').length;
-    const quiet = pushed();
+    // A new stream may start with one message about older activity, so only the second one proves a change.
+    await install.sendAlert('Reconnected');
+    await person.delivers(1, lost);
     await install.sendAlert('AfterReconnect');
+    await person.delivers(2, lost);
     await person.sees('AfterReconnect', false);
-    assert.ok(pushed() > quiet, 'the new connection carried the change');
     await person.shows(reader, 'operator');
     console.log('  after a server restart the list reconnected in cookie mode and showed a new alert');
 

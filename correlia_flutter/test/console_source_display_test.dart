@@ -152,7 +152,11 @@ void main() {
           expect(_full(_sourceA), findsOneWidget);
           await tab(tester, 'incidents');
           await open(tester);
-          await tester.scrollUntilVisible(_full(_sourceA), 100);
+          await tester.scrollUntilVisible(
+            _full(_sourceA),
+            100,
+            scrollable: find.byType(Scrollable).last,
+          );
           await tester.pumpAndSettle();
           expect(find.text('Source'), findsNothing);
           expect(_full(_sourceA), findsOneWidget);
@@ -162,7 +166,7 @@ void main() {
           );
           expect(find.bySemanticsLabel('Source $_sourceA'), findsOneWidget);
           await tester.drag(
-            find.byType(CustomScrollView),
+            find.byType(CustomScrollView).last,
             const Offset(0, -340),
           );
           await tester.pumpAndSettle();
@@ -381,7 +385,10 @@ void main() {
         await boot(tester, 1001);
         await tab(tester, 'incidents');
         await open(tester);
-        await tester.drag(find.byType(CustomScrollView), const Offset(0, -630));
+        await tester.drag(
+          find.byType(CustomScrollView).last,
+          const Offset(0, -630),
+        );
         await tester.pumpAndSettle();
         Finder rowFor(String text) => find.ancestor(
           of: find.text(text),

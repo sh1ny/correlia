@@ -203,7 +203,10 @@ void main() {
     incidents.details.add(() async => members(alerts));
     await start(tester, [first, second], width: 820);
     await open(tester, '2');
-    await tester.drag(find.byType(CustomScrollView), const Offset(0, -630));
+    await tester.drag(
+      find.byType(CustomScrollView).last,
+      const Offset(0, -630),
+    );
     await tester.pumpAndSettle();
     Finder memberRow(String text) => find.ancestor(
       of: find.text(text),
@@ -220,7 +223,10 @@ void main() {
     await tester.tap(find.text('Show changes'));
     await tester.pumpAndSettle();
     expect(tester.getTopLeft(memberRow(reading)).dy, closeTo(position, 1));
-    await tester.drag(find.byType(CustomScrollView), const Offset(0, 1000));
+    await tester.drag(
+      find.byType(CustomScrollView).last,
+      const Offset(0, 1000),
+    );
     await tester.pumpAndSettle();
     expect(inRow('1', find.text('namespace $_named')), findsOneWidget);
   });
@@ -429,7 +435,7 @@ void main() {
           await open(tester, '1');
           expect(ordinary, findsOneWidget);
           await tester.drag(
-            find.byType(CustomScrollView),
+            find.byType(CustomScrollView).last,
             const Offset(0, -630),
           );
           await tester.pumpAndSettle();
@@ -451,7 +457,7 @@ void main() {
           await update(tester, [first.copyWith(version: '2', members: 52)]);
           expect(tester.getTopLeft(memberRow(anchor)).dy, closeTo(offset, 1));
           await tester.drag(
-            find.byType(CustomScrollView),
+            find.byType(CustomScrollView).last,
             const Offset(0, 1000),
           );
           await tester.pumpAndSettle();

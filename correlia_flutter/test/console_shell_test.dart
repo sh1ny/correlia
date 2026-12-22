@@ -609,7 +609,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('incident-1')));
     await tester.pumpAndSettle();
     expect(find.text('Disk array alarm 1'), findsOneWidget);
-    final list = find.byType(CustomScrollView);
+    final list = find.byType(CustomScrollView).last;
     await tester.drag(list, const Offset(0, -410));
     await tester.pumpAndSettle();
     double readingOffset() => tester
@@ -1137,6 +1137,65 @@ void main() {
       tester.getRect(line).bottom,
       lessThan(tester.getRect(find.byKey(const ValueKey('tab-alerts'))).top),
     );
+  });
+
+  for (final (list, control, row) in [
+    ('alerts', find.byType(TextField), find.text('Disk full')),
+    (
+      'incidents',
+      find.byKey(const ValueKey('incident-1')),
+      find.byKey(const ValueKey('incident-1')),
+    ),
+  ]) {
+    testWidgets(
+      'an unconfirmed sign-out leaves $list usable on a small phone',
+      (
+        tester,
+      ) async {
+        await useLargeText(tester);
+        await tester.binding.setSurfaceSize(const Size(320, 568));
+        session
+          ..who = ada
+          ..signOutConfirmed = false;
+        await reload(tester, '/$list');
+        expect(tester.takeException(), isNull, reason: 'signed in');
+        await tester.tap(signOut);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull, reason: 'not confirmed');
+        await tester.drag(
+          find.text(signOutUnconfirmed),
+          const Offset(0, -2000),
+        );
+        await tester.pumpAndSettle();
+        expect(control.hitTestable(at: Alignment.topCenter), findsOneWidget);
+        expect(row.hitTestable(at: Alignment.topCenter), findsOneWidget);
+      },
+    );
+  }
+
+  testWidgets('Back while signing out still shows an unconfirmed sign-out', (
+    tester,
+  ) async {
+    session.who = ada;
+    final browser = await reload(tester, '/sign-in');
+    await typeInto(tester, signInAddress, 'ada@example.org');
+    await press(tester, 'Send me a code');
+    await typeInto(tester, 'Code', '123456');
+    await press(tester, 'Sign in');
+    session.failures['signOutDevice'] = lostReply;
+    final reply = session.hold('signOutDevice');
+    await tester.tap(signOut);
+    await tester.pump();
+
+    await browseTo(tester, browser, '/sign-in');
+    expect(find.text(signOutUnconfirmed), findsNothing);
+    reply.complete();
+    await tester.pumpAndSettle();
+    expect(find.text(signOutUnconfirmed), findsOneWidget);
+
+    await browseTo(tester, browser, '/alerts');
+    expect(find.text(signOutUnconfirmed), findsOneWidget);
+    expect(session.count('signOutDevice'), 1);
   });
 
   group('identity and sign-out fit', () {

@@ -244,6 +244,10 @@ final class ConsoleSession extends ChangeNotifier {
       try {
         result = await exchange();
       } on SignInRefusedException {
+        // A late refusal also clears the cookie of an older session.
+        if (_identity is SignedIn || _identity is CheckingIdentity) {
+          unawaited(_read(++_generation));
+        }
         return CodeEntry.refused;
       } on PeopleException {
         return CodeEntry.refused;

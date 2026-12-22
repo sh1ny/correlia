@@ -117,6 +117,20 @@ void main() {
         expect(session.listEpoch, epoch);
       }
     });
+
+    test('a refusal that also took the old session shows nobody', () async {
+      api.who = person(ada);
+      await session.start();
+      api.failures['signIn'] = SignInRefusedException();
+      final reply = api.hold('signIn');
+      final entry = session.signIn('b@example.test', '123456');
+      api.who = null;
+      reply.complete();
+      expect(await entry, CodeEntry.refused);
+      await flush();
+      expect(session.identity, isA<SignedOut>());
+      expect(api.stored, isNull);
+    });
   });
 
   group('abandoned or unanswered submissions never replay or redirect', () {
