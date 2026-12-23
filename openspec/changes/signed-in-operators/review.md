@@ -1,5 +1,7 @@
 # Review
 
+**Awaiting the owner.** Round 2 covered the plan recorded at `aa507e50`. It did not cover the formatting correction `44cec31a` that followed. That commit has not been reviewed. The owner will decide whether the prior review suffices or a separate check is needed. The corrected plan has no approval to build.
+
 ## Metadata
 
 - **Round:** 2
@@ -38,15 +40,15 @@ None in this recheck. The round 1 notes are non-blocking and are not reopened.
 
 None.
 
-## Verdict
+## Round 2 verdict for `aa507e50` only
 
-VERDICT: APPROVE
+> VERDICT: APPROVE
 
 ## Required Changes
 
 None.
 
-CHANGES_APPLIED: n/a
+> CHANGES_APPLIED: n/a
 
 ## Rebuttals
 
