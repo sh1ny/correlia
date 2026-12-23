@@ -3,7 +3,6 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:correlia_client/correlia_client.dart';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
@@ -26,19 +25,14 @@ String _encoded(List<int> key) => base64UrlEncode(key).replaceAll('=', '');
 final class DemoInputs {
   DemoInputs(this.root)
     : _keys = {for (final source in DemoSource.values) source: _secretBytes()},
-      signingKey = _secretBytes(),
-      _operator = _secretBytes();
+      signingKey = _secretBytes();
 
   final Directory root;
   final Map<DemoSource, Uint8List> _keys;
   final Uint8List signingKey;
-  final Uint8List _operator;
 
   File get importer => File(p.join(root.path, 'secrets.json'));
   File get encryptionKey => File(p.join(root.path, 'encryption.key'));
-  File get operatorFile => File(p.join(root.path, 'operators.json'));
-  ClientAuthKeyProvider get operatorHeader =>
-      _OperatorHeader(_encoded(_operator));
 
   Future<void> prepare() async {
     await encryptionKey.writeAsString(_encoded(_secretBytes()), flush: true);
@@ -50,15 +44,10 @@ final class DemoInputs {
       }),
       flush: true,
     );
-    await operatorFile.writeAsString(
-      jsonEncode({'demo-runner': sha256.convert(_operator).toString()}),
-      flush: true,
-    );
     final mode = await Process.run('/usr/bin/chmod', [
       '600',
       encryptionKey.path,
       importer.path,
-      operatorFile.path,
     ]);
     if (mode.exitCode != 0) {
       throw StateError('Could not protect demo credentials');
@@ -179,13 +168,6 @@ final class DemoInputs {
       retryAfter: int.tryParse(response.headers['retry-after'] ?? ''),
     );
   }
-}
-
-final class _OperatorHeader implements ClientAuthKeyProvider {
-  const _OperatorHeader(this.token);
-  final String token;
-  @override
-  Future<String?> get authHeaderValue async => 'Bearer $token';
 }
 
 final class _DigestSink implements Sink<Digest> {

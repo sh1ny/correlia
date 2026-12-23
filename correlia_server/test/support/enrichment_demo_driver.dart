@@ -9,7 +9,9 @@ Future<void> main(List<String> args) async {
   final stopBrokerAtCompletion = scenario == 'before-stop';
   final stopServerAtCompletion = scenario == 'server-before-stop';
   final stopServerAtEnter = scenario == 'server-on-enter';
-  final check = stopBrokerAtCompletion || stopServerAtCompletion;
+  final refuseSignIn = scenario == 'refused-sign-in';
+  final check =
+      stopBrokerAtCompletion || stopServerAtCompletion || refuseSignIn;
   final notification = Completer<void>();
   StreamSubscription<ProcessSignal>? signal;
   DemoChild? activeServer;
@@ -46,6 +48,7 @@ Future<void> main(List<String> args) async {
       check ? ['--check'] : [],
       beforeBrokerStopForTest: stopBrokerAtCompletion ? loseBroker : null,
       beforeServerStopForTest: stopServerAtCompletion ? loseServer : null,
+      typedCodeForTest: refuseSignIn ? _otherCode : null,
       serverExitForTest: (child) async {
         activeServer = child;
         final code = await child.exited;
@@ -68,3 +71,7 @@ Future<void> main(List<String> args) async {
     await signal?.cancel();
   }
 }
+
+/// A code of the right shape that cannot be the mailed one.
+String _otherCode(String code) =>
+    '${(int.parse(code) + 1) % 1000000}'.padLeft(6, '0');

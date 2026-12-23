@@ -142,7 +142,8 @@ run = "python3 tool/packaging/test/native_image.py"
 
 [tasks."demo:enrichment"]
 description = "Verify simulated M2 alerts, enrichment, queues and the live console"
-run = "exec dart tool/demo/enrichment_demo.dart"
+# `dart run` builds the native hashing library that sign-in needs.
+run = "exec dart run --verbosity=error tool/demo/enrichment_demo.dart"
 dir = "correlia_server"
 
 [tasks.check]

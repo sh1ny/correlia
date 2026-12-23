@@ -64,7 +64,7 @@ final class DemoServer {
     required bool checkMode,
     File? ingestConfig,
     File? secretKey,
-    File? operatorCredentials,
+    int? mailPort,
     File? secretImport,
     Directory? pluginDirectory,
     bool Function()? stopRequested,
@@ -99,7 +99,7 @@ final class DemoServer {
         secretImport: secretImport,
         pluginDirectory: pluginDirectory,
         startupTimeout: _startupLimit - clock.elapsed,
-        operatorCredentials: operatorCredentials,
+        mailPort: mailPort,
       );
       final identity = child.targetIdentity!;
       final owner = LinuxProcess(identity.pid, identity.started);
@@ -245,7 +245,7 @@ final class DemoServer {
     File? secretImport,
     Directory? pluginDirectory,
     Duration startupTimeout = _startupLimit,
-    File? operatorCredentials,
+    int? mailPort,
   }) async {
     if (_attempt != null) {
       throw StateError('The previous demo server has no verified stop');
@@ -324,9 +324,10 @@ final class DemoServer {
           'CORRELIA_INGEST_SECRETS': secretImport.absolute.path,
         if (pluginDirectory != null)
           'CORRELIA_PLUGIN_DIR': pluginDirectory.absolute.path,
-        if (operatorCredentials != null)
-          'CORRELIA_DEAD_LETTER_CREDENTIALS_FILE':
-              operatorCredentials.absolute.path,
+        if (mailPort != null) ...{
+          'CORRELIA_SMTP_PORT': '$mailPort',
+          'CORRELIA_SMTP_SENDER': 'correlia@example.test',
+        },
       },
     );
     _attempt = (name: name, ports: ports, child: child);

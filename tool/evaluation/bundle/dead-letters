@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""List or replay failed work on this computer's Correlia as a signed-in operator.
+
+Asks for a new sign-in code each time. Type it at the prompt. An unattended caller waits for the
+line "Code requested." on stderr, reads the new message in the mailbox and writes the code to stdin.
+"""
+
+import argparse
+import getpass
+import http.client
+import json
+import re
+import sys
+
+API = ('127.0.0.1', 18080)
+
+
+class Failed(Exception):
+    """Ends the run with a fixed message, never with what the server or the caller sent."""
+
+
+def call(method, body, token=None):
+    headers = {'Content-Type': 'application/json'}
+    if token:
+        headers['Authorization'] = f'Bearer {token}'
+    api = http.client.HTTPConnection(*API, timeout=30)
+    try:
+        api.request('POST', f'/{method}', json.dumps(body), headers)
+        reply = api.getresponse()
+        return reply.status, reply.read()
+    except (OSError, http.client.HTTPException):
+        raise Failed('Correlia did not answer. List the failures again before you repeat a replay.') from None
+    finally:
+        api.close()
+
+
+def read_code():
+    code = getpass.getpass('Code: ') if sys.stdin.isatty() else sys.stdin.readline()
+    if not re.fullmatch('[0-9]{6}', code.strip()):
+        raise Failed('That is not a six-digit code. Nothing was listed or replayed.')
+    return code.strip()
+
+
+def sign_in(email):
+    status, _ = call('codeSignIn/requestCode', {'email': email})
+    if status != 200:
+        raise Failed('Correlia did not accept the code request.')
+    print('Code requested.', file=sys.stderr, flush=True)
+    status, reply = call('codeSignIn/signIn', {'email': email, 'code': read_code()})
+    if status != 200:
+        raise Failed('Sign-in failed. Nothing was listed or replayed.')
+    return json.loads(reply)['token']
+
+
+def run(args, token):
+    if args.command == 'list':
+        query = {'filter': {'kind': args.kind, 'scopeId': args.scope}, 'limit': args.limit,
+                 'continuation': args.continuation}
+        status, reply = call('deadLetter/list', query, token)
+    else:
+        status, reply = call('deadLetter/replay', {'kind': 'delivery', 'occurrence': args.occurrence}, token)
+    if status != 200:
+        raise Failed('Correlia refused. Check that you are an operator or admin and that the values are right.')
+    result = json.loads(reply)
+    print(json.dumps(result, indent=2))
+    if args.command == 'replay' and result['queued'] != 1:
+        raise Failed('Nothing was replayed.')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('email', help='your invited address')
+    commands = parser.add_subparsers(dest='command', required=True)
+    listing = commands.add_parser('list', help='show one page of failures')
+    listing.add_argument('--kind', choices=['delivery', 'raw'], default='delivery')
+    listing.add_argument('--scope', help='only this output, or this source for raw failures')
+    listing.add_argument('--limit', type=int, default=10)
+    listing.add_argument('--continuation', help='the value from the previous page')
+    replay = commands.add_parser('replay', help='send one failed delivery again')
+    replay.add_argument('occurrence', type=int, help='the number from the list')
+    args = parser.parse_args()
+    try:
+        token = sign_in(args.email)
+        try:
+            run(args, token)
+        finally:
+            signed_out = call('serverpod_auth_core.status/signOutDevice', {}, token)[0] == 200
+            if not signed_out:
+                print('Could not sign out. The session stays valid until it expires.', file=sys.stderr)
+        if not signed_out:
+            raise SystemExit(1)
+    except Failed as failure:
+        raise SystemExit(str(failure)) from None
+    except KeyboardInterrupt:
+        raise SystemExit(130) from None
+
+
+if __name__ == '__main__':
+    main()

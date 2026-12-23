@@ -2,7 +2,6 @@
 
 import argparse
 import base64
-import hashlib
 import json
 import os
 import secrets
@@ -51,9 +50,6 @@ def main():
         '',
     ]))
     create(lab / 'metrics/metrics', 'lab_disk_fill_percent 10\n')
-    token = secrets.token_bytes(32)
-    create(lab / 'operator-token', b64(token))
-    create(lab / 'operators.json', json.dumps({'m2-lab': hashlib.sha256(token).hexdigest()}))
 
 
 if __name__ == '__main__':

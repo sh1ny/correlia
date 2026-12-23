@@ -71,6 +71,16 @@ void main() {
         final verified = '$kind replay ${listed![1]} #${listed[2]}: $outcome.';
         expect(log.indexOf(verified), greaterThan(listed.end));
       }
+      final signedIn = log.indexOf(
+        'Signed in the demo operator with an emailed code.',
+      );
+      final attributed = log.indexOf(
+        'Both replays are recorded for the signed-in operator.',
+      );
+      expect(signedIn, greaterThanOrEqualTo(0), reason: log);
+      expect(attributed, greaterThan(log.indexOf('Delivery replay')));
+      expect(log, isNot(contains('First admin setup token')));
+      expect(log, isNot(matches(RegExp(r'(?<![\w.#-])\d{6}(?![\w-])'))));
       final pass = log.indexOf(
         'Verified all eight delivered observations. The live console is clear.',
       );
@@ -130,6 +140,10 @@ void main() {
     (
       'broker-loss-at-completion',
       'Broker loss before intentional stop prevents the check-mode pass',
+    ),
+    (
+      'refused-sign-in',
+      'a refused sign-in fails the check without proof or recovery',
     ),
     ('concurrent-checks', 'concurrent mise checks use independent stacks'),
   ]) {
