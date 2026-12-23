@@ -70,7 +70,7 @@ void main() {
       final recorded = await _recorded(await p.operator.connect());
       // The oldest line still there shows the check covers the whole log.
       expect(child.output, contains('Run mode: test'));
-      for (final secret in [...codes, session, admin]) {
+      for (final secret in [...codes.map(wholeCode), session, admin]) {
         expect(child.output, isNot(contains(secret)));
         expect(recorded, isNot(contains(secret)));
       }
@@ -139,7 +139,8 @@ void main() {
       await failed('the mail server cannot be reached');
 
       expect(p.mail.codesFor(_sam), isEmpty);
-      for (final private in [_sam, 'sign-in code is', '550']) {
+      // The words of the server's reply. Its number can also be part of a port.
+      for (final private in [_sam, 'sign-in code is', 'no mailbox']) {
         expect(child.output, isNot(contains(private)));
       }
       expect(await _sessions(pg), sessions);

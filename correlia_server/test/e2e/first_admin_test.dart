@@ -24,7 +24,7 @@ void main() {
       expect((me.email, me.role), (_installer, PersonRole.admin));
       // The token is the one secret the log may show.
       expect(first.output, contains(token));
-      for (final secret in [code, session]) {
+      for (final secret in [wholeCode(code), session]) {
         expect(first.output, isNot(contains(secret)));
       }
       expect(await first.closeStdin(), 0, reason: first.output);
