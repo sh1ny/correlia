@@ -69,6 +69,7 @@ void main() {
       'ada',
       'ada@',
       'ada@example',
+      'ada@example..',
       'ada @example.org',
       '${'a' * 243}@example.org',
     ]) {

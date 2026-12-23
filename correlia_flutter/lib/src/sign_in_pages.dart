@@ -11,7 +11,7 @@ const _refusedToken = 'This token is wrong, or somebody has already used it.';
 const _noAnswer =
     'Correlia did not confirm the request. Try again in a moment.';
 
-final _addressShape = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$');
+final _addressShape = RegExp(r'^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$');
 final _codeShape = RegExp(r'^[0-9]{6}$');
 final _space = RegExp(r'\s');
 

@@ -31,8 +31,8 @@ Desktop pictures are 1280 pixels wide and phone pictures 390. Both sides of a pa
 | States without a drawing, with their new sentences | marked "new" below | Owner accepted on 2026-12-22, except the two rows below |
 | State 13: the sign-out warning stays above a refused list | both lists | Added by review round 1. Owner accepted on 2026-12-23 |
 | Pictures of Alerts in states 01, 02, 03, 05, 08, 11 and 12, which only Incidents showed before | Alerts | Added by review round 1. Owner accepted on 2026-12-23 |
-| The sign-out warning also stands above a form that the reader went Back to | sign-in | Added by review round 2. Waiting for the owner |
-| On a 320 by 568 pixel phone with text at 200%, the top bar and warning scroll away with the page | both lists | Added by review round 2. Waiting for the owner |
+| The sign-out warning also stands above a form that the reader went Back to | sign-in | Added by review round 2. Owner accepted on 2026-12-23 |
+| On a 320 by 568 pixel phone with text at 200%, the top bar and warning scroll away with the page | both lists | Added by review round 2. Owner accepted on 2026-12-23 |
 
 ## Pictures
 

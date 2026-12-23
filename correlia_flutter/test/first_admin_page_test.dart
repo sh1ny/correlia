@@ -67,6 +67,14 @@ void main() {
       expect(session.count('requestFirstAdminCode'), 0);
     });
 
+    testWidgets('an address with an empty domain part stays local', (
+      tester,
+    ) async {
+      await requestCode(tester, address: 'ada@example..');
+      expect(find.text('Enter a full email address.'), findsOneWidget);
+      expect(session.count('requestFirstAdminCode'), 0);
+    });
+
     testWidgets('a refused token names the token field', (tester) async {
       session.failures['requestFirstAdminCode'] = SignInRefusedException();
       await requestCode(tester);

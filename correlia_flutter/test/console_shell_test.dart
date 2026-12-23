@@ -946,6 +946,25 @@ void main() {
       await tab(tester, 'alerts');
       expect(find.text('Fired after $path'), findsOneWidget);
       expect(find.text('ada@example.org · admin'), findsOneWidget);
+
+      incidents.pages.add(
+        () async => changes(window([incident('1', rule: 'after$path')])),
+      );
+      incidents.streams.last.add(FeedWakeUp());
+      await tester.pump();
+      timers.timers
+          .lastWhere(
+            (t) =>
+                t.isActive && t.duration == const Duration(milliseconds: 500),
+          )
+          .fire();
+      await tester.pumpAndSettle();
+      await tab(tester, 'incidents');
+      expect(
+        find.textContaining('after$path', findRichText: true),
+        findsWidgets,
+      );
+      expect(find.text('ada@example.org · admin'), findsOneWidget);
     }
     expect(session.count('requestCode') + session.count('signIn'), 0);
   });
