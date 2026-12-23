@@ -4,7 +4,7 @@ Run on 2026-12-23 with `tool/evaluation/test/console_sign_in.mjs` as committed w
 
 ## Build and browsers
 
-The bundle came from `mise run package:build` on commit `8c460814`, the last commit that changes the app. The image was `correlia-eval:8c4608146ad6-jZRvHztp`. Each browser got its own new install and its own first admin. Playwright 1.66.1 drove them.
+The bundle came from `mise run package:build` on commit `414f194d`, the last commit that changes the app. The image was `correlia-eval:414f194debc7-X1zxi96D`. Each browser got its own new install and its own first admin. Playwright 1.66.1 drove them.
 
 | Browser | Version | Result |
 |---|---|---|
@@ -19,7 +19,7 @@ The bundle came from `mise run package:build` on commit `8c460814`, the last com
 3. Signed the reader in at `/sign-in` in a second browser profile. The role was "viewer". After the admin changed it, a reload showed "operator".
 4. Showed a new alert on the Alerts list. The server container was then restarted, which cut the live connection. The page opened a new one by itself. Two more alerts followed, and the script required two messages on the same new alert stream. A new stream starts with at most one message about older activity, so the second one shows that a new change came through it. The list showed the new alert without a reload.
 5. Pressed "Sign out" with the reply blocked. The page removed the person and warned that the sign-out was not confirmed. A reload brought the person back, because the server had never ended the session. Pressing "Sign out" again ended it. The old cookie, put back by hand, no longer worked.
-6. Signed in with a cookie the browser never received. The page said "Not confirmed" and showed nobody. A new sign-in then worked. After the cookie was deleted, a reload showed nobody and the list still loaded.
+6. Signed in with a cookie the browser never received. The script first checked that the server had accepted the code and issued a cookie. The page said "Not confirmed" and showed nobody. A new sign-in then worked. After the cookie was deleted, a reload showed nobody and the list still loaded.
 
 ## What the script checked
 
@@ -33,7 +33,7 @@ The bundle came from `mise run package:build` on commit `8c460814`, the last com
 | `status.isSignedIn` | refused |
 | Live connection | every open says cookie mode and carries no authentication value, before and after the reconnect |
 | No replay | each press sent one request. Two presses of "Sign out" made two calls. Neither the reloads nor the later sign-ins added one |
-| Session value | absent from every body and stream message read (318 to 334 texts for each browser), and from URLs, console output, page content, `document.cookie`, local and session storage |
+| Session value | absent from every body and stream message read (315 to 332 texts for each browser), and from URLs, console output, page content, `document.cookie`, local and session storage |
 | Other browser storage | the console keeps no IndexedDB database and no Cache Storage cache |
 | Codes and setup token | absent from URLs, console output, page content and storage |
 
