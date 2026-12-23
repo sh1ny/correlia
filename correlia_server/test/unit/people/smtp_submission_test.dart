@@ -199,7 +199,7 @@ void main() {
     );
 
     await receiver.held;
-    expect(timers.dueWithin(const Duration(seconds: 7)), isEmpty);
+    expect(timers.dueWithin(const Duration(seconds: 14)), isEmpty);
 
     // Only the deadline of the whole send fires. The library's timer for the
     // held reply, which started later, does not.
