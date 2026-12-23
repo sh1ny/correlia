@@ -11,6 +11,7 @@ import 'package:test/test.dart';
 
 import '../support/incident_operator_process.dart';
 import '../support/output_process.dart';
+import '../support/readable_feed.dart';
 import '../support/retired_operators.dart';
 import '../support/sign_in_process.dart';
 
@@ -287,18 +288,10 @@ void main() {
       final pg = await p.operator.connect();
       final anonymous = p.client(child);
       final snapshot = await anonymous.alertConsole.snapshot();
-      final wakes = StreamIterator(anonymous.alertConsole.wakeUps());
-      var next = wakes.moveNext();
+      final wake = anonymous.alertConsole.wakeUps().first;
       await postOutputAlert(child);
-      // Another open transaction on the shared cluster can hold entries back,
-      // so a page counts only once nothing is.
-      FeedPage page;
-      do {
-        expect(await next, isTrue);
-        next = wakes.moveNext();
-        page = await anonymous.alertConsole.feed(snapshot.cursor, 100);
-      } while (page.heldBack || page.alerts.isEmpty);
-      await wakes.cancel();
+      await wake;
+      final page = await readableFeed(anonymous, snapshot.cursor);
       expect(page.alerts, hasLength(1));
       await anonymous.incidentConsole.snapshot();
       for (final path in ['/livez', '/readyz', '/startupz']) {
