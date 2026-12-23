@@ -59,7 +59,7 @@ The change has no spec scenarios (`skip_specs: true`). These rows are the tests 
 
 ## 6. Check the whole change
 
-- [ ] 6.1 Run `mise run check`. Verify: it passes, and `git grep` finds no forcing code (`chance-hits`, `LD_PRELOAD`) outside `openspec/`.
+- [x] 6.1 Run `mise run check`. Verify: it passes, and `git grep` finds no forcing code (`chance-hits`, `LD_PRELOAD`) outside `openspec/`.
 
 ## Workflow follow-up
 
