@@ -116,6 +116,14 @@ void main() {
     },
   );
 
+  test('refused STARTTLS sends nothing private', () async {
+    final receiver = await receive(tls: SmtpTls.refused, auth: 'LOGIN');
+    await expectLater(submit(receiver), failsWith(_noTls));
+    await receiver.ended;
+    // The library greets the server again without TLS and must stop there.
+    expect(receiver.conversation, ['connect', 'EHLO', 'STARTTLS', 'HELO']);
+  });
+
   test('implicit TLS refuses a trusted certificate for another name', () async {
     final receiver = await receive(tls: SmtpTls.implicit, auth: 'LOGIN');
     await expectLater(

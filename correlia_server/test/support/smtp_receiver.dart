@@ -23,6 +23,9 @@ enum SmtpTls {
   /// After the client asks for it.
   startTls,
 
+  /// Never, although it offers STARTTLS: it refuses the command.
+  refused,
+
   /// Before the greeting.
   implicit,
 }
@@ -141,7 +144,9 @@ final class SmtpReceiver {
 
       while (await lines.moveNext()) {
         final line = lines.current;
-        conversation.add(line.startsWith('EHLO') ? 'EHLO' : line);
+        conversation.add(
+          line.startsWith(RegExp('EHLO|HELO')) ? line.substring(0, 4) : line,
+        );
         switch (line.split(':').first.toUpperCase()) {
           case 'RCPT TO' when mode == SmtpAnswer.reject:
             reply('550 no mailbox ${line.substring(8)}');
@@ -170,11 +175,14 @@ final class SmtpReceiver {
             _arrivals.add(null);
           case final hello when hello.startsWith('EHLO'):
             reply('250-receiver.invalid');
-            if (_tls == SmtpTls.startTls && socket == plain) {
+            if (_tls case SmtpTls.startTls || SmtpTls.refused
+                when socket == plain) {
               reply('250-STARTTLS');
             }
             if (_auth != null) reply('250-AUTH $_auth');
             reply('250 HELP');
+          case 'STARTTLS' when _tls == SmtpTls.refused:
+            reply('454 not now');
           case 'STARTTLS':
             reply('220 go on');
             socket = await _secure(socket);
