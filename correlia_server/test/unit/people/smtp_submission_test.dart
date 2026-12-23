@@ -116,6 +116,16 @@ void main() {
     },
   );
 
+  test('implicit TLS refuses a trusted certificate for another name', () async {
+    final receiver = await receive(tls: SmtpTls.implicit, auth: 'LOGIN');
+    await expectLater(
+      submit(receiver, host: 'localhost', implicitTls: true),
+      failsWith(_noTls),
+    );
+    await receiver.ended;
+    expect(receiver.conversation, ['connect']);
+  });
+
   test('STARTTLS refuses a trusted certificate for another name', () async {
     final receiver = await receive(tls: SmtpTls.startTls, auth: 'LOGIN');
     await expectLater(

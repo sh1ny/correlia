@@ -176,6 +176,17 @@ void main() {
       },
     );
 
+    test('a replaced password counts only after a restart', () async {
+      final environment = remote(await passwordFile(utf8.encode('old')));
+      Future<SmtpSignInMail> start() async =>
+          await SmtpSignInMail.fromEnvironment(environment, log.add)
+              as SmtpSignInMail;
+      final running = await start();
+      await passwordFile(utf8.encode('new'));
+      expect(running.server.password, 'old');
+      expect((await start()).server.password, 'new');
+    });
+
     test('a world-readable password file disables mail', () async {
       final path = await passwordFile(utf8.encode('made up'), mode: '644');
       await disabled(remote(path), 'CORRELIA_SMTP_PASSWORD_FILE');
