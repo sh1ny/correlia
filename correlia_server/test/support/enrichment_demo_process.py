@@ -304,6 +304,8 @@ def refused_sign_in():
         for claim in (DONE, 'HTTP 503', 'dead letter', 'replay', 'First admin setup token'):
             assert claim not in terminal.text, claim
         assert not re.search(r'(?<![\w.#-])\d{6}(?![\w-])', terminal.text)
+        assert not re.search(r'c2Fz[\w-]{20}|(?<![\w-])[\w-]{43}(?![\w-])', terminal.text), \
+            'the demo printed a session or the setup token'
         released(terminal)
 
 

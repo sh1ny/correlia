@@ -81,6 +81,11 @@ void main() {
       expect(attributed, greaterThan(log.indexOf('Delivery replay')));
       expect(log, isNot(contains('First admin setup token')));
       expect(log, isNot(matches(RegExp(r'(?<![\w.#-])\d{6}(?![\w-])'))));
+      expect(
+        log.contains(RegExp(r'c2Fz[\w-]{20}|(?<![\w-])[\w-]{43}(?![\w-])')),
+        isFalse,
+        reason: 'the demo printed a session or the setup token',
+      );
       final pass = log.indexOf(
         'Verified all eight delivered observations. The live console is clear.',
       );

@@ -100,7 +100,11 @@ final class EvaluationInstall {
         await entity.copy('${directory.path}/$name');
       }
     }
-    expect((await execute('chmod', ['700', 'setup'])).exitCode, 0);
+    // A bundle downloaded from a CI artifact has lost its executable bits.
+    expect(
+      (await execute('chmod', ['700', 'setup', 'dead-letters'])).exitCode,
+      0,
+    );
   }
 
   /// Returns an installation-relative file.
@@ -182,7 +186,8 @@ final class EvaluationInstall {
 
   /// Runs the shipped `dead-letters` recipe and types the mailed code.
   ///
-  /// With [wrongCode] a different code is typed. The output must hold neither.
+  /// With [wrongCode] a different code is typed. The output must hold neither,
+  /// nor a session token.
   Future<({int status, String out, String err})> deadLetters(
     String email,
     List<String> args, {
@@ -211,8 +216,16 @@ final class EvaluationInstall {
       await recipe.stdin.close();
       await drained;
       final printed = '${await out}$err';
-      expect(printed, isNot(contains(mailed)));
-      expect(printed, isNot(contains(typed)));
+      expect(
+        printed.contains(mailed) || printed.contains(typed),
+        isFalse,
+        reason: 'the recipe printed a code',
+      );
+      expect(
+        printed.contains(RegExp(r'c2Fz[\w-]{20}')),
+        isFalse,
+        reason: 'the recipe printed a session token',
+      );
     }
     await drained;
     return (status: await recipe.exitCode, out: await out, err: '$err');

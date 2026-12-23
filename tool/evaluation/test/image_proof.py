@@ -44,7 +44,8 @@ def main():
                                 ignore=shutil.ignore_patterns('*.md', '__pycache__'))
             else:
                 shutil.copy2(source, checkout / path)
-        modes = {'pg-hba.conf': 0o644, 'pg-ready': 0o755, 'setup': 0o755, 'send-example': 0o755}
+        modes = {'pg-hba.conf': 0o644, 'pg-ready': 0o755, 'setup': 0o755, 'send-example': 0o755,
+                 'dead-letters': 0o755}
         for name, mode in modes.items():
             (checkout / 'tool/evaluation/bundle' / name).chmod(mode & 0o700)
         for name, value in zip(files, canaries, strict=True):

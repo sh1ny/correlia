@@ -733,6 +733,11 @@ void main() {
       expect(listed.status, 0, reason: listed.err);
       expect(listed.err, 'Code requested.\n');
       final page = jsonDecode(listed.out) as Map<String, Object?>;
+      expect(page.keys, {
+        '__className__',
+        'failures',
+        if (page.containsKey('continuation')) 'continuation',
+      });
       final failures = (page['failures']! as List<Object?>)
           .cast<Map<String, Object?>>();
       expect(failures.length, lessThanOrEqualTo(2));
@@ -751,6 +756,18 @@ void main() {
     final replayed = await install.deadLetters(operator, ['replay', '$chosen']);
     expect(replayed.status, 0, reason: replayed.err);
     expect(replayed.err, 'Code requested.\n');
+    expect(jsonDecode(replayed.out), {
+      '__className__': 'QueueReplayResult',
+      'queued': 1,
+      'refused': 0,
+      'items': [
+        {
+          '__className__': 'QueueReplayItem',
+          'occurrence': chosen,
+          'outcome': 'queued',
+        },
+      ],
+    });
     await install.observe(() async {
       final status = await install.sql(
         "SELECT status FROM outbox WHERE delivery_id='$delivery'",
