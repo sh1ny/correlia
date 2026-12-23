@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import 'console_connection.dart';
@@ -23,6 +25,9 @@ final class ConsoleColors {
   Color get ink => _color(0xff10262a, 0xffe4eeee);
   Color get muted => _color(0xff4a6064, 0xffa2b7ba);
   Color get link => _color(0xff0a6370, 0xff7acbd6);
+  Color get action => _color(0xff0a6370, 0xff7acbd6);
+  Color get actionInk => _color(0xffffffff, 0xff06262c);
+  Color get actionHover => _color(0xff084f5a, 0xff9adbe4);
   Color get shell => _color(0xff0f3a42, 0xff0a2b32);
   Color get shellInk => _color(0xfff1f8f8, 0xffedf6f6);
   Color get shellMuted => _color(0xffb4cdd0, 0xffa6c2c6);
@@ -406,6 +411,38 @@ String? consoleConnectionText(
           : 'The server reported an error. This is the list as of $at.$retryIn',
     _ => null,
   };
+}
+
+/// Puts [top] above [rest], which fills what is left of the page.
+///
+/// The page scrolls when a tall [top] would leave [rest] too little room.
+final class ConsoleTopAndRest extends StatelessWidget {
+  const ConsoleTopAndRest({super.key, required this.top, required this.rest});
+  final Widget? top;
+  final Widget rest;
+
+  @override
+  Widget build(BuildContext context) {
+    final least = MediaQuery.textScalerOf(context).scale(15) / 15 * 180;
+    return CustomScrollView(
+      primary: false,
+      slivers: [
+        SliverToBoxAdapter(child: top),
+        SliverLayoutBuilder(
+          builder: (context, constraints) => SliverToBoxAdapter(
+            child: SizedBox(
+              height: math.max(
+                constraints.viewportMainAxisExtent -
+                    constraints.precedingScrollExtent,
+                least,
+              ),
+              child: rest,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 /// The reserved status space above each list.

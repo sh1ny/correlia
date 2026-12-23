@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'console_fakes.dart';
 import 'incident_console_fakes.dart';
+import 'session_fakes.dart';
 
 const _sourceA = '3f8c1d52-7a4e-4b09-9c61-2de84e5c91d7';
 const _sourceB = '2a089cd2-ca14-4209-bee1-7f11c9e70d02';
@@ -60,6 +61,7 @@ void main() {
       CorreliaApp(
         alertsApi: alerts,
         incidentsApi: incidents,
+        sessionApi: FakeSessionApi(),
         timerFactory: timers.create,
         clock: () => testNow,
       ),
@@ -150,7 +152,11 @@ void main() {
           expect(_full(_sourceA), findsOneWidget);
           await tab(tester, 'incidents');
           await open(tester);
-          await tester.scrollUntilVisible(_full(_sourceA), 100);
+          await tester.scrollUntilVisible(
+            _full(_sourceA),
+            100,
+            scrollable: find.byType(Scrollable).last,
+          );
           await tester.pumpAndSettle();
           expect(find.text('Source'), findsNothing);
           expect(_full(_sourceA), findsOneWidget);
@@ -160,7 +166,7 @@ void main() {
           );
           expect(find.bySemanticsLabel('Source $_sourceA'), findsOneWidget);
           await tester.drag(
-            find.byType(CustomScrollView),
+            find.byType(CustomScrollView).last,
             const Offset(0, -340),
           );
           await tester.pumpAndSettle();
@@ -379,7 +385,10 @@ void main() {
         await boot(tester, 1001);
         await tab(tester, 'incidents');
         await open(tester);
-        await tester.drag(find.byType(CustomScrollView), const Offset(0, -630));
+        await tester.drag(
+          find.byType(CustomScrollView).last,
+          const Offset(0, -630),
+        );
         await tester.pumpAndSettle();
         Finder rowFor(String text) => find.ancestor(
           of: find.text(text),

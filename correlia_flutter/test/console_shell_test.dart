@@ -5,6 +5,7 @@ import 'package:correlia_flutter/main.dart';
 import 'package:correlia_flutter/src/alert_list_page.dart';
 import 'package:correlia_flutter/src/console_foundation.dart';
 import 'package:correlia_flutter/src/console_glyph.dart';
+import 'package:correlia_flutter/src/incident_list_page.dart';
 import 'package:correlia_flutter/src/incident_widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -13,13 +14,17 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'console_fakes.dart';
 import 'incident_console_fakes.dart';
+import 'session_fakes.dart';
+import 'sign_in_fakes.dart';
 
 void main() {
   late FakeConsoleApi alerts;
   late FakeIncidentApi incidents;
   late FakeTimers timers;
+  late FakeSessionApi session;
 
   setUp(() {
+    session = FakeSessionApi();
     alerts = FakeConsoleApi()
       ..initial = AlertSnapshot(
         alerts: [
@@ -52,6 +57,7 @@ void main() {
       CorreliaApp(
         alertsApi: alerts,
         incidentsApi: incidents,
+        sessionApi: session,
         routeInformationProvider: provider,
         clock: clock ?? () => testNow,
         timerFactory: timers.create,
@@ -603,7 +609,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('incident-1')));
     await tester.pumpAndSettle();
     expect(find.text('Disk array alarm 1'), findsOneWidget);
-    final list = find.byType(CustomScrollView);
+    final list = find.byType(CustomScrollView).last;
     await tester.drag(list, const Offset(0, -410));
     await tester.pumpAndSettle();
     double readingOffset() => tester
@@ -870,5 +876,392 @@ void main() {
     await tester.pump();
     expect((alerts.snapshots, incidents.snapshots), (2, 2));
     expect(find.text('Late alert'), findsNothing);
+  });
+
+  testWidgets('direct form links leave both live lists public', (tester) async {
+    for (final (path, heading) in [
+      ('/sign-in', 'Sign in'),
+      ('/first-admin', 'Create the first admin'),
+    ]) {
+      await openConsole(tester, session, path);
+      expect(find.byKey(const ValueKey('sign-in-card')), findsOneWidget);
+      expect(find.text(heading), findsWidgets);
+      expect(find.byKey(const ValueKey('tab-alerts')), findsNothing);
+    }
+    final browser = await openConsole(tester, session, '/first-admin');
+    await press(tester, 'Sign in');
+    expect(browser.value.uri.path, '/sign-in');
+    expect(find.text('Email address'), findsOneWidget);
+
+    for (final (path, page) in [
+      ('/', AlertListPage),
+      ('/alerts', AlertListPage),
+      ('/incidents', IncidentListPage),
+    ]) {
+      await tester.pumpWidget(const SizedBox());
+      await start(tester, path: path);
+      await tester.pump();
+      expect(find.byKey(const ValueKey('sign-in-card')), findsNothing);
+      expect(find.byType(page), findsOneWidget);
+      expect(find.byKey(const ValueKey('person')), findsNothing);
+      expect(find.text('Live'), findsWidgets);
+    }
+  });
+
+  const signedOut = 'You are signed out.';
+  const signOutUnconfirmed =
+      'Correlia did not confirm the sign-out. Your session may still be active, and reloading the page may show you as signed in again.';
+  const unknownPerson =
+      'Correlia could not check who is signed in. Reload the page to check again.';
+  final ada = person('ada@example.org', role: PersonRole.admin);
+  final signOut = find.widgetWithText(OutlinedButton, 'Sign out');
+
+  Future<PlatformRouteInformationProvider> reload(
+    WidgetTester tester,
+    String path,
+  ) async {
+    await tester.pumpWidget(const SizedBox());
+    final browser = await start(tester, path: path);
+    await tester.pumpAndSettle();
+    return browser!;
+  }
+
+  testWidgets('reload shows the current role on both live lists', (
+    tester,
+  ) async {
+    for (final path in ['/alerts', '/incidents']) {
+      for (final (role, word) in [
+        (PersonRole.viewer, 'viewer'),
+        (PersonRole.incidentOperator, 'operator'),
+        (PersonRole.admin, 'admin'),
+      ]) {
+        session.who = person('ada@example.org', role: role);
+        await reload(tester, path);
+        expect(find.text('ada@example.org · $word'), findsOneWidget);
+        expect(signOut, findsOneWidget);
+      }
+      alerts.pages.add(page([alertView(7, summary: 'Fired after $path')]));
+      alerts.streams.last.add(FeedWakeUp());
+      await tester.pumpAndSettle();
+      await tab(tester, 'alerts');
+      expect(find.text('Fired after $path'), findsOneWidget);
+      expect(find.text('ada@example.org · admin'), findsOneWidget);
+
+      incidents.pages.add(
+        () async => changes(window([incident('1', rule: 'after$path')])),
+      );
+      incidents.streams.last.add(FeedWakeUp());
+      await tester.pump();
+      timers.timers
+          .lastWhere(
+            (t) =>
+                t.isActive && t.duration == const Duration(milliseconds: 500),
+          )
+          .fire();
+      await tester.pumpAndSettle();
+      await tab(tester, 'incidents');
+      expect(
+        find.textContaining('after$path', findRichText: true),
+        findsWidgets,
+      );
+      expect(find.text('ada@example.org · admin'), findsOneWidget);
+    }
+    expect(session.count('requestCode') + session.count('signIn'), 0);
+  });
+
+  testWidgets('the lists open before the server says who this is', (
+    tester,
+  ) async {
+    session.who = ada;
+    final answer = session.hold('currentPerson');
+    await reload(tester, '/alerts');
+    expect(find.text('Disk full'), findsOneWidget);
+    expect(find.byKey(const ValueKey('person')), findsNothing);
+    answer.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('ada@example.org · admin'), findsOneWidget);
+    expect(alerts.snapshots, 1, reason: 'the answer keeps the open list');
+  });
+
+  testWidgets('a refused or failed identity is not a denied list', (
+    tester,
+  ) async {
+    await reload(tester, '/alerts');
+    expect(find.text('Disk full'), findsOneWidget);
+    expect(find.text(unknownPerson), findsNothing);
+
+    session.failures['currentPerson'] = lostReply;
+    await reload(tester, '/alerts');
+    expect(find.text('Disk full'), findsOneWidget);
+    expect(find.text(unknownPerson), findsOneWidget);
+
+    alerts.failure = ConsoleAccessDeniedException(message: 'denied');
+    await reload(tester, '/alerts');
+    expect(find.text('This console does not have access'), findsOneWidget);
+    expect(
+      find.text(
+        'Correlia answers this console only on the computer that runs the server, and only in development or test mode. Open it there, using the address from your setup instructions. Signing in does not change this.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text(unknownPerson), findsNothing);
+  });
+
+  testWidgets('sign-out discards both list states even on Back', (
+    tester,
+  ) async {
+    session.who = ada;
+    final browser = await reload(tester, '/alerts');
+    await tester.enterText(find.byType(TextField), 'CPU');
+    await tester.pumpAndSettle();
+    expect(find.text('Disk full'), findsNothing);
+    await tab(tester, 'incidents');
+    incidents.details.add(() async => members([member('10')]));
+    await tester.tap(find.byKey(const ValueKey('incident-1')));
+    await tester.pumpAndSettle();
+    expect(find.text('Alert on node'), findsOneWidget);
+    final late = alerts.pending = Completer<FeedPage>();
+    alerts.streams.single.add(FeedWakeUp());
+    await tester.pump();
+
+    final reply = session.hold('signOutDevice');
+    await tester.tap(signOut);
+    await tester.pump();
+    expect(find.text('Signing out'), findsOneWidget);
+    expect(find.byKey(const ValueKey('person')), findsNothing);
+    expect(find.byKey(const ValueKey('tab-incidents')), findsNothing);
+    late.complete(page([alertView(9, summary: 'For the old person')]));
+    alerts.pending = null;
+    reply.complete();
+    await tester.pumpAndSettle();
+
+    expect(find.text(signedOut), findsOneWidget);
+    expect(browser.value.uri.path, '/incidents');
+    expect(find.text('Alert on node'), findsNothing);
+    expect((alerts.snapshots, incidents.snapshots), (2, 2));
+    await browseTo(tester, browser, '/alerts');
+    expect(find.text('Disk full'), findsOneWidget);
+    expect(find.text('For the old person'), findsNothing);
+    expect(
+      tester.widget<EditableText>(find.byType(EditableText)).controller.text,
+      isEmpty,
+    );
+    expect(session.count('signOutDevice'), 1);
+
+    await reload(tester, '/incidents');
+    expect(find.byKey(const ValueKey('person')), findsNothing);
+    expect(find.text(signedOut), findsNothing);
+    expect(find.byKey(const ValueKey('incident-1')), findsOneWidget);
+  });
+
+  for (final lost in [false, true]) {
+    testWidgets(
+      'clear locally and warn once without replay: ${lost ? 'lost reply' : 'refused'}',
+      (tester) async {
+        session
+          ..who = ada
+          ..signOutConfirmed = false;
+        if (lost) session.failures['signOutDevice'] = lostReply;
+        final browser = await reload(tester, '/alerts');
+        await tester.tap(signOut);
+        await tester.pumpAndSettle();
+        expect(find.text(signOutUnconfirmed), findsOneWidget);
+        expect(find.text(signedOut), findsNothing);
+        expect(find.byKey(const ValueKey('person')), findsNothing);
+        expect(session.stored, isNull);
+
+        // The connection drops and comes back.
+        alerts.streams.last.addError(lostReply);
+        await tester.pump();
+        timers.timers
+            .singleWhere(
+              (timer) =>
+                  timer.isActive &&
+                  timer.duration == const Duration(seconds: 1),
+            )
+            .fire();
+        await tester.pumpAndSettle();
+        expect(alerts.streams, hasLength(3), reason: 'the list reconnected');
+        expect(find.text(signOutUnconfirmed), findsOneWidget);
+        expect(session.count('currentPerson'), 1);
+
+        await browseTo(tester, browser, '/sign-in');
+        session.who = person('grace@example.org');
+        await typeInto(tester, signInAddress, 'grace@example.org');
+        await press(tester, 'Send me a code');
+        await typeInto(tester, 'Code', '123456');
+        await press(tester, 'Sign in');
+        expect(find.text('grace@example.org · viewer'), findsOneWidget);
+        expect(find.text(signOutUnconfirmed), findsNothing);
+        expect(session.count('signOutDevice'), 1);
+
+        // Only the cookie decides who a reload shows.
+        session.who = ada;
+        await reload(tester, '/alerts');
+        expect(find.text('ada@example.org · admin'), findsOneWidget);
+        expect(session.count('signOutDevice'), 1);
+      },
+    );
+  }
+
+  testWidgets('a denied list keeps the unconfirmed sign-out warning', (
+    tester,
+  ) async {
+    session
+      ..who = ada
+      ..signOutConfirmed = false;
+    await reload(tester, '/alerts');
+    alerts.failure = ConsoleAccessDeniedException(
+      message: 'Console access denied',
+    );
+    await tester.tap(signOut);
+    await tester.pumpAndSettle();
+    expect(find.text('This console does not have access'), findsOneWidget);
+    expect(find.text(signOutUnconfirmed), findsOneWidget);
+  });
+
+  testWidgets('the longest address leaves room for the list on a small phone', (
+    tester,
+  ) async {
+    await useLargeText(tester);
+    const screen = Size(320, 568);
+    await tester.binding.setSurfaceSize(screen);
+    final longest = '${'a' * 64}@${'b' * 63}.${'c' * 63}.${'d' * 57}.org';
+    expect(longest, hasLength(254));
+    session.who = person(longest);
+    await reload(tester, '/incidents');
+    expect(tester.takeException(), isNull);
+    for (final control in [
+      signOut,
+      find.byKey(const ValueKey('tab-alerts')),
+      find.byKey(const ValueKey('tab-incidents')),
+    ]) {
+      final box = tester.getRect(control);
+      expect((Offset.zero & screen).expandToInclude(box), Offset.zero & screen);
+    }
+    expect(
+      tester.getSize(find.byType(IncidentListPage)).height,
+      greaterThan(100),
+    );
+    // The rest of the line, with the role, is within reach.
+    final line = find.byKey(const ValueKey('person'));
+    final before = tester.getRect(line).bottom;
+    await tester.drag(
+      find.ancestor(of: line, matching: find.byType(SingleChildScrollView)),
+      const Offset(0, -2000),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.getRect(line).bottom, lessThan(before));
+    expect(
+      tester.getRect(line).bottom,
+      lessThan(tester.getRect(find.byKey(const ValueKey('tab-alerts'))).top),
+    );
+  });
+
+  for (final (list, control, row) in [
+    ('alerts', find.byType(TextField), find.text('Disk full')),
+    (
+      'incidents',
+      find.byKey(const ValueKey('incident-1')),
+      find.byKey(const ValueKey('incident-1')),
+    ),
+  ]) {
+    testWidgets(
+      'an unconfirmed sign-out leaves $list usable on a small phone',
+      (
+        tester,
+      ) async {
+        await useLargeText(tester);
+        await tester.binding.setSurfaceSize(const Size(320, 568));
+        session
+          ..who = ada
+          ..signOutConfirmed = false;
+        await reload(tester, '/$list');
+        expect(tester.takeException(), isNull, reason: 'signed in');
+        await tester.tap(signOut);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull, reason: 'not confirmed');
+        await tester.drag(
+          find.text(signOutUnconfirmed),
+          const Offset(0, -2000),
+        );
+        await tester.pumpAndSettle();
+        expect(control.hitTestable(at: Alignment.topCenter), findsOneWidget);
+        expect(row.hitTestable(at: Alignment.topCenter), findsOneWidget);
+      },
+    );
+  }
+
+  testWidgets('Back while signing out still shows an unconfirmed sign-out', (
+    tester,
+  ) async {
+    session.who = ada;
+    final browser = await reload(tester, '/sign-in');
+    await typeInto(tester, signInAddress, 'ada@example.org');
+    await press(tester, 'Send me a code');
+    await typeInto(tester, 'Code', '123456');
+    await press(tester, 'Sign in');
+    session.failures['signOutDevice'] = lostReply;
+    final reply = session.hold('signOutDevice');
+    await tester.tap(signOut);
+    await tester.pump();
+
+    await browseTo(tester, browser, '/sign-in');
+    expect(find.text(signOutUnconfirmed), findsNothing);
+    reply.complete();
+    await tester.pumpAndSettle();
+    expect(find.text(signOutUnconfirmed), findsOneWidget);
+
+    await browseTo(tester, browser, '/alerts');
+    expect(find.text(signOutUnconfirmed), findsOneWidget);
+    expect(session.count('signOutDevice'), 1);
+  });
+
+  group('identity and sign-out fit', () {
+    for (final (width, scale) in [
+      (1280.0, 1.0),
+      (760.0, 1.0),
+      (390.0, 1.0),
+      (320.0, 2.0),
+    ]) {
+      for (final brightness in Brightness.values) {
+        testWidgets('$width px, ×$scale, ${brightness.name}', (tester) async {
+          await useLargeText(tester, width: width, scale: scale);
+          final platform = tester.binding.platformDispatcher
+            ..platformBrightnessTestValue = brightness;
+          addTearDown(platform.clearPlatformBrightnessTestValue);
+          const longAddress =
+              'maximiliana.featherstonehaugh-cholmondeley@operations.example.org';
+          final screen = Offset.zero & Size(width, 1200);
+          void expectReachable(Finder finder) {
+            expect(tester.takeException(), isNull);
+            final box = tester.getRect(finder);
+            expect(screen.expandToInclude(box), screen, reason: '$box');
+          }
+
+          for (final role in PersonRole.values) {
+            session.who = person(longAddress, role: role);
+            await reload(tester, '/incidents');
+            expectReachable(find.byKey(const ValueKey('person')));
+            expectReachable(signOut);
+            expect(
+              tester.getSize(signOut).height,
+              greaterThanOrEqualTo(width < 700 ? 44 : 32),
+            );
+          }
+          session.signOutConfirmed = false;
+          final reply = session.hold('signOutDevice');
+          await tester.tap(signOut);
+          await tester.pump();
+          expectReachable(find.text('Signing out'));
+          reply.complete();
+          await tester.pumpAndSettle();
+          expectReachable(find.text(signOutUnconfirmed));
+          session.failures['currentPerson'] = lostReply;
+          await reload(tester, '/alerts');
+          expectReachable(find.text(unknownPerson));
+        });
+      }
+    }
   });
 }
