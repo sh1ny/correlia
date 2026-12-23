@@ -175,8 +175,8 @@ class Reader {
     const guard = setTimeout(() => reject(new Error(`no alert stream brought ${count} messages`)), hangGuard);
     this.onFrame = () => {
       const streams = this.sockets.slice(skipped).flatMap(({ received }) => received.map(text => JSON.parse(text)))
-        .filter(({ type, data }) => type === 'msm' && data.endpoint === 'alertConsole')
-        .map(({ data }) => data.connectionId);
+        .filter(({ type, data }) => type === 'msm' && data.en === 'alertConsole')
+        .map(({ data }) => data.cid);
       if (!streams.some(stream => streams.filter(other => other === stream).length >= count)) return;
       this.onFrame = () => {};
       clearTimeout(guard);
