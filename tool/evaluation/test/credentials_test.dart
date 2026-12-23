@@ -136,19 +136,14 @@ void main() {
 
     final setup = await install.setup();
     expect(setup.exitCode, 0, reason: '${setup.stderr}');
-    final queueSetup = await asWrongOwner(['queue-ops', '/install']);
-    expect(queueSetup.exitCode, isNot(0));
+    final prepared = install.privateFiles();
+    final repeated = await asWrongOwner(['setup', '/install', 'existing-data']);
+    expect(repeated.exitCode, isNot(0));
     expect(
-      '${queueSetup.stderr}',
+      '${repeated.stderr}',
       contains('setup must run as the owner of the install folder'),
     );
-    for (final name in ['queue-auth.json', 'queue-authorization.header']) {
-      expect(
-        install.file('.private/$name').existsSync(),
-        isFalse,
-        reason: name,
-      );
-    }
+    expect(install.privateFiles(), prepared);
   }, timeout: const Timeout(Duration(minutes: 4)));
 
   test('missing_invalid_sample_or_mismatched_files_stop_before_init', () async {
@@ -326,6 +321,79 @@ void main() {
     }
     expect((await install.http(18082, '/incidents')).status, 200);
   }, timeout: const Timeout(Duration(minutes: 8)));
+
+  test('retired_secrets_have_no_effect', () async {
+    const admin = 'installer@example.test';
+    final install = await EvaluationInstall.create();
+    expect((await install.setup()).exitCode, 0);
+    final fresh = install.privateFiles();
+    expect(fresh.keys, everyElement(isNot(startsWith('queue-'))));
+    final former = await install.execute('./setup', ['queue-ops']);
+    expect(former.exitCode, isNot(0));
+    expect(install.privateFiles(), fresh);
+
+    // What the previous release's `./setup queue-ops` left behind.
+    const token = 'BwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSY';
+    const digest =
+        'ce43f3395c4c07e8448c723936759a5613f1dc518912267543ccac6e945ae75b';
+    const leftovers = {
+      'queue-auth.json': '{"evaluation-operator":"$digest"}\n',
+      'queue-authorization.header': 'Authorization: Bearer $token\n',
+    };
+    for (final MapEntry(key: name, value: content) in leftovers.entries) {
+      final file = install.file('.private/$name');
+      await file.writeAsString(content);
+      expect((await install.execute('chmod', ['600', file.path])).exitCode, 0);
+    }
+    await install.file('compose.queue-ops.yaml').writeAsString('''
+services:
+  correlia:
+    environment:
+      CORRELIA_DEAD_LETTER_CREDENTIALS_FILE: /run/evaluation/queue-auth.json
+''');
+    final kept = install.privateFiles();
+    expect((await install.setup()).exitCode, 0);
+    expect(install.privateFiles(), kept);
+    await install.withMail(['-f', 'compose.queue-ops.yaml', 'up', '--wait']);
+    final staged = await install.checked([
+      'exec',
+      '-T',
+      'correlia',
+      'ls',
+      '/run/evaluation',
+    ]);
+    expect(staged, contains('secrets.json'));
+    expect(staged, isNot(contains('queue')));
+    for (final MapEntry(key: call, value: payload) in {
+      'list': {
+        'filter': {'kind': 'delivery'},
+        'limit': 10,
+      },
+      'replay': {'kind': 'delivery', 'occurrence': 1},
+    }.entries) {
+      final refused = await install.http(
+        18080,
+        '/deadLetter/$call',
+        payload: payload,
+        bearer: token,
+      );
+      expect(refused.status, 401, reason: call);
+    }
+    await install.claimAdmin(admin);
+    final listed = await install.deadLetters(admin, ['list']);
+    expect(listed.status, 0, reason: listed.err);
+
+    // The files can go, and a restart neither needs nor makes them.
+    await install.withMail(['down']);
+    for (final name in leftovers.keys) {
+      await install.file('.private/$name').delete();
+    }
+    await install.file('compose.queue-ops.yaml').delete();
+    await install.withMail(['up', '--wait']);
+    final again = await install.deadLetters(admin, ['list']);
+    expect(again.status, 0, reason: again.err);
+    expect(install.privateFiles(), fresh);
+  }, timeout: const Timeout(Duration(minutes: 6)));
 
   test('interrupted_setup_does_not_replace_credentials', () async {
     final install = await EvaluationInstall.create();

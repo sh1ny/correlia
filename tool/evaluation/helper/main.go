@@ -57,8 +57,6 @@ func command(args []string) error {
 		}
 		config := strings.ReplaceAll(string(template), "@PLUGIN_SHA256@", digest)
 		return writeInstall(args[1], []byte(config), args[2] == "existing-data")
-	case len(args) == 2 && args[0] == "queue-ops":
-		return setupQueueOps(args[1])
 	case len(args) == 2 && args[0] == "upgrade-inputs":
 		return upgradeInputs(args[1])
 	case len(args) == 1 && args[0] == "volume-names":
@@ -171,18 +169,7 @@ func upgradeInputs(root string) error {
 }
 
 func stageInputs(root, dest string) error {
-	names := []string{passwordsName, secretsName, keyName}
-	if os.Getenv("CORRELIA_DEAD_LETTER_CREDENTIALS_FILE") == filepath.Join(dest, queueDigest) {
-		uid, err := inputUID(root)
-		if err != nil {
-			return err
-		}
-		if err := safePath(filepath.Join(root, ".private", queueDigest), false, 0600, uid); err != nil {
-			return err
-		}
-		names = append(names, queueDigest)
-	}
-	for _, name := range names {
+	for _, name := range []string{passwordsName, secretsName, keyName} {
 		data, err := boundedRead(filepath.Join(root, ".private", name), maxImport)
 		if err != nil {
 			return err

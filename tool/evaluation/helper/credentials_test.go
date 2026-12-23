@@ -64,58 +64,36 @@ func TestPreflightRefusesMalformedAdditionalSecret(t *testing.T) {
 	}
 }
 
-func TestQueueSetupPreservesAValidPairAndRefusesInterruptedWrites(t *testing.T) {
+func TestRetiredQueueSecretsAreNeitherMadeNorStaged(t *testing.T) {
 	dir := t.TempDir()
 	if err := writeInstall(dir, []byte("revision: 1\n"), false); err != nil {
 		t.Fatal(err)
 	}
 	private := filepath.Join(dir, ".private")
-	header := filepath.Join(private, queueHeader)
-	digest := filepath.Join(private, queueDigest)
-	if err := setupQueueOps(dir); err != nil {
+	if made, _ := filepath.Glob(filepath.Join(private, "queue-*")); len(made) != 0 {
+		t.Fatalf("setup made %v", made)
+	}
+	if err := command([]string{"queue-ops", dir}); err == nil || err.Error() != "unknown evaluation command" {
+		t.Fatalf("the former queue setup command was not refused: %v", err)
+	}
+	const digest = "queue-auth.json"
+	leftover := filepath.Join(private, digest)
+	if err := os.WriteFile(leftover, []byte("left by an older release"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	originalHeader, err := os.ReadFile(header)
-	if err != nil {
+	if err := writeInstall(dir, []byte("revision: 1\n"), true); err != nil {
 		t.Fatal(err)
 	}
-	originalDigest, err := os.ReadFile(digest)
-	if err != nil {
+	staged := t.TempDir()
+	t.Setenv("CORRELIA_DEAD_LETTER_CREDENTIALS_FILE", filepath.Join(staged, digest))
+	if err := stageInputs(dir, staged); err != nil {
 		t.Fatal(err)
 	}
-	if err := setupQueueOps(dir); err != nil {
-		t.Fatal(err)
+	if _, err := os.Stat(filepath.Join(staged, digest)); !os.IsNotExist(err) {
+		t.Fatal("a retired file reached the runtime inputs")
 	}
-	if bytes, _ := os.ReadFile(header); string(bytes) != string(originalHeader) {
-		t.Fatal("setup rotated an existing operator token")
-	}
-	if bytes, _ := os.ReadFile(digest); string(bytes) != string(originalDigest) {
-		t.Fatal("setup replaced an existing operator digest")
-	}
-	for name, broken := range map[string][]byte{
-		queueHeader: nil,
-		queueDigest: []byte(`{"evaluation-operator":"` + strings.Repeat("a", 64) + `"}`),
-	} {
-		path := filepath.Join(private, name)
-		original, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, broken, 0600); err != nil {
-			t.Fatal(err)
-		}
-		if err := setupQueueOps(dir); err == nil || !strings.Contains(err.Error(), "queue credentials") {
-			t.Fatalf("setup accepted unfinished queue input %s", name)
-		}
-		if err := os.WriteFile(path, original, 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.Remove(header); err != nil {
-		t.Fatal(err)
-	}
-	if err := setupQueueOps(dir); err == nil || !strings.Contains(err.Error(), "queue credentials") {
-		t.Fatal("setup failed to diagnose an incomplete queue credential pair")
+	if data, _ := os.ReadFile(leftover); string(data) != "left by an older release" {
+		t.Fatal("setup changed a retired file")
 	}
 }
 

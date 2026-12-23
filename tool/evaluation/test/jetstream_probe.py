@@ -1,6 +1,7 @@
 """Read the test-owned JetStream stream through its private loopback namespace."""
 
 import base64
+import hashlib
 import json
 import socket
 import sys
@@ -46,6 +47,13 @@ def main():
             print(json.dumps(info['config']))
             return
         state = info['state']
+        if sys.argv[1] == '--digests':
+            print(json.dumps([
+                hashlib.sha256(base64.b64decode(
+                    request(f'$JS.API.STREAM.MSG.GET.{STREAM}', {'seq': seq})['message']['data'])).hexdigest()
+                for seq in range(state['first_seq'], state['last_seq'] + 1)
+            ]))
+            return
         wanted = set(sys.argv[2:]) if sys.argv[1] == '--message-ids' else None
         found = []
         for seq in range(state['first_seq'], state['last_seq'] + 1):
