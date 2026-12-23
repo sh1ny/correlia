@@ -111,6 +111,22 @@ Future<void> _withFixture(
   final db = await SharedClusterDatabase.create(Directory.current);
   final files = createPrivateTree();
   final fixture = _Fixture(db, files);
+  Connection? connection;
+  final cleanUp = cleanUpOnce(() async {
+    try {
+      await connection?.close();
+    } finally {
+      try {
+        await tearDownChildren(fixture.children);
+      } finally {
+        try {
+          await db.drop();
+        } finally {
+          await files.delete(recursive: true);
+        }
+      }
+    }
+  });
   try {
     await _private(
       fixture.key,
@@ -118,22 +134,9 @@ Future<void> _withFixture(
     );
     await _private(fixture.secrets, jsonEncode({'token': outputToken}));
     await fixture.config.writeAsString(jsonEncode(_config(1)));
-    final connection = await outputConnection(db);
-    try {
-      await run(fixture, connection);
-    } finally {
-      await connection.close();
-    }
+    await run(fixture, connection = await outputConnection(db));
   } finally {
-    try {
-      await tearDownChildren(fixture.children);
-    } finally {
-      try {
-        await db.drop();
-      } finally {
-        await files.delete(recursive: true);
-      }
-    }
+    await cleanUp();
   }
 }
 

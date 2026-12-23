@@ -80,6 +80,18 @@ Future<void> postOutputAlert(ChildServer child) async {
   }
 }
 
+/// Returns [cleanUp] as a function that runs it once, and registers it as a
+/// tear-down.
+///
+/// Call it in the test's own `finally` block. A test that ends at its timeout
+/// never reaches that block, so the tear-down then does the cleanup.
+Future<void> Function() cleanUpOnce(Future<void> Function() cleanUp) {
+  Future<void>? started;
+  Future<void> run() => started ??= cleanUp();
+  addTearDown(run);
+  return run;
+}
+
 /// Runs [action] with a database, a webhook receiver and an output config.
 ///
 /// Stops every child in the list afterwards, allowing [stopDeadline] for each.
@@ -100,6 +112,12 @@ Future<void> withOutputProcess(
   );
   final receiver = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
   final children = <ChildServer>[];
+  final cleanUp = cleanUpOnce(() async {
+    await tearDownChildren(children, deadline: stopDeadline);
+    await receiver.close(force: true);
+    await database.drop();
+    files.deleteSync(recursive: true);
+  });
   try {
     final config = File('${files.path}/config.json')
       ..writeAsStringSync(
@@ -146,10 +164,7 @@ Future<void> withOutputProcess(
       children,
     );
   } finally {
-    await tearDownChildren(children, deadline: stopDeadline);
-    await receiver.close(force: true);
-    await database.drop();
-    files.deleteSync(recursive: true);
+    await cleanUp();
   }
 }
 
