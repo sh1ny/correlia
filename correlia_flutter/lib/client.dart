@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:correlia_client/correlia_client.dart';
+import 'package:flutter/foundation.dart';
+import 'package:serverpod_auth_core_flutter/serverpod_auth_core_flutter.dart';
 import 'package:serverpod_flutter/serverpod_flutter.dart';
 
 // When you are running the app on a physical device, you need to set the
@@ -25,5 +27,8 @@ late final Client client;
 
 Future<void> initializeClient() async {
   client = Client(await serverUrl)
-    ..connectivityMonitor = FlutterConnectivityMonitor();
+    ..connectivityMonitor = FlutterConnectivityMonitor()
+    // The browser keeps the session in a cookie that no script can read.
+    ..cookieAuth = kIsWeb
+    ..authSessionManager = FlutterAuthSessionManager();
 }

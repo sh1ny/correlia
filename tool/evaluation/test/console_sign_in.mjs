@@ -1,0 +1,450 @@
+// Proves the console's sign-in in real browsers against fresh evaluation installs.
+// docs/sign-in.md explains how to run it. Prints no code, token or cookie.
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { chmod, cp, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { promisify } from 'node:util';
+
+const { CORRELIA_EVAL_TEST_BUNDLE: bundle, PLAYWRIGHT_DIR, PLAYWRIGHT_SERVER } = process.env;
+const playwright = createRequire(`${PLAYWRIGHT_DIR}/`)('playwright');
+const run = promisify(execFile);
+const consoleUrl = 'http://127.0.0.1:18082';
+const apiUrl = 'http://127.0.0.1:18080';
+const source = 'a63282a7-6aa6-4d61-97c3-66ff84362db1';
+const installer = 'installer@example.test';
+const reader = 'reader@example.test';
+/** Ends a hung run. No expectation depends on how long a step takes. */
+const hangGuard = 120_000;
+
+/** One evaluation install with its mailbox, under its own Compose project. */
+class Install {
+  static async start() {
+    const install = new Install();
+    install.directory = await mkdtemp(path.join(tmpdir(), 'correlia-console-sign-in-'));
+    install.project = path.basename(install.directory).toLowerCase();
+    try {
+      for (const name of await readdir(bundle)) {
+        if (!/\.(tar|md)$/.test(name)) await cp(path.join(bundle, name), install.file(name));
+      }
+      const layout = await readFile(install.file('compose.yaml'), 'utf8');
+      const named = layout.replace(/(&evaluation-project) .+/, `$1 ${install.project}`);
+      assert.notEqual(named, layout, 'the install has its own project');
+      await writeFile(install.file('compose.yaml'), named);
+      await chmod(install.file('setup'), 0o700);
+      await install.execute('./setup');
+      await install.compose('up', '--wait');
+      return install;
+    } catch (error) {
+      await install.remove();
+      throw error;
+    }
+  }
+
+  file = name => path.join(this.directory, name);
+
+  async execute(program, ...args) {
+    const { stdout } = await run(program, args, {
+      cwd: this.directory,
+      env: { ...process.env, COMPOSE_PROJECT_NAME: this.project },
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    return stdout;
+  }
+
+  compose = (...args) =>
+    this.execute('docker', 'compose', '-f', 'compose.yaml', '-f', 'compose.mail.yaml', ...args);
+
+  async setupToken() {
+    const log = await this.compose('logs', '--no-log-prefix', 'correlia');
+    return [...log.matchAll(/First admin setup token: ([\w-]{43})/g)].at(-1)[1];
+  }
+
+  mailbox = async resource =>
+    this.compose('exec', '-T', 'mail', 'wget', '-q', '-O', '-', `http://127.0.0.1:8025/${resource}`);
+
+  mails = async () => JSON.parse(await this.mailbox('api/v1/messages')).messages;
+
+  /** Runs [request] and returns the code from the one mail it causes. */
+  async codeMailedBy(request, address) {
+    const before = new Set((await this.mails()).map(({ ID }) => ID));
+    await request();
+    const [mail, ...others] = (await this.mails()).filter(({ ID }) => !before.has(ID));
+    assert.ok(mail && others.length === 0, 'one request sends one mail');
+    assert.deepEqual(mail.To.map(({ Address }) => Address), [address]);
+    return (await this.mailbox(`view/${mail.ID}.txt`)).match(/code is ([0-9]{6})\./)[1];
+  }
+
+  /** Sends one firing alert through the real webhook. */
+  async sendAlert(name) {
+    const labels = { alertname: name, instance: 'fixture.invalid', severity: 'critical' };
+    const bearer = (await readFile(this.file('.private/alertmanager.bearer'), 'utf8')).trim();
+    const reply = await fetch(`${consoleUrl}/hooks/alertmanager/${source}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${bearer}` },
+      body: JSON.stringify({
+        version: '4', groupKey: name, status: 'firing', receiver: 'correlia',
+        groupLabels: { alertname: name }, commonLabels: labels, commonAnnotations: {},
+        externalURL: 'http://127.0.0.1:19093',
+        alerts: [{
+          status: 'firing', labels, annotations: {}, startsAt: new Date().toISOString(),
+          endsAt: '0001-01-01T00:00:00Z', generatorURL: '', fingerprint: '1234567890abcdef',
+        }],
+      }),
+    });
+    assert.ok(reply.ok, `the alert was answered with ${reply.status}`);
+  }
+
+  async remove() {
+    try {
+      await this.compose('down', '-v', '--remove-orphans');
+    } finally {
+      await rm(this.directory, { recursive: true });
+    }
+  }
+}
+
+/** One browser profile on the console, with everything it sent and received. */
+class Reader {
+  static async open(browser, route) {
+    const self = new Reader();
+    self.context = await browser.newContext();
+    self.context.setDefaultTimeout(hangGuard);
+    self.page = await self.context.newPage();
+    self.watch(self.page);
+    await self.reload(() => self.visit(route));
+    return self;
+  }
+
+  /** URLs, console lines, storage and page text, where no private value belongs. */
+  exposed = [];
+  /** Request bodies, reply bodies and stream messages. */
+  exchanged = [];
+  hosts = new Set();
+  sockets = [];
+  requests = [];
+  secrets = new Set();
+  bodies = [];
+  onFrame = () => {};
+
+  watch(page) {
+    page.on('console', message => this.exposed.push(message.text()));
+    page.on('pageerror', error => this.exposed.push(error.message));
+    page.on('request', request => {
+      this.exposed.push(request.url());
+      this.exchanged.push(request.postData() ?? '');
+      const url = new URL(request.url());
+      if (url.protocol.startsWith('http')) this.hosts.add(url.origin);
+      if (request.method() === 'POST') this.requests.push(request);
+    });
+    page.on('response', response => {
+      if (!response.url().startsWith(apiUrl) || response.request().method() !== 'POST') return;
+      // A reload discards the replies of the old page. The entry replies are read directly.
+      this.bodies.push(response.text().then(text => this.exchanged.push(text), () => {}));
+    });
+    page.on('websocket', socket => {
+      this.exposed.push(socket.url());
+      this.hosts.add(new URL(socket.url()).origin);
+      const opened = { url: socket.url(), sent: [], received: [] };
+      this.sockets.push(opened);
+      for (const [event, frames] of [['framesent', opened.sent], ['framereceived', opened.received]]) {
+        socket.on(event, ({ payload }) => {
+          frames.push(`${payload}`);
+          this.exchanged.push(`${payload}`);
+          this.onFrame();
+        });
+      }
+    });
+  }
+
+  visit = route => this.page.goto(consoleUrl + route);
+
+  button = name => this.page.getByRole('button', { name, exact: true });
+
+  sees = (text, exact = true) => this.page.getByText(text, { exact }).first().waitFor();
+
+  shows = (email, role) => this.sees(`Signed in as ${email}, ${role}`);
+
+  /** Waits for a list that holds data, with or without a person. */
+  readsLists = () => this.page.getByText(/^Last update /).waitFor();
+
+  /** Waits until one alert stream opened after the first [skipped] connections has brought [count] messages. */
+  delivers = (count, skipped) => new Promise((resolve, reject) => {
+    const guard = setTimeout(() => reject(new Error(`no alert stream brought ${count} messages`)), hangGuard);
+    this.onFrame = () => {
+      const streams = this.sockets.slice(skipped).flatMap(({ received }) => received.map(text => JSON.parse(text)))
+        .filter(({ type, data }) => type === 'msm' && data.en === 'alertConsole')
+        .map(({ data }) => data.cid);
+      if (!streams.some(stream => streams.filter(other => other === stream).length >= count)) return;
+      this.onFrame = () => {};
+      clearTimeout(guard);
+      resolve();
+    };
+    this.onFrame();
+  });
+
+  /** Loads the page again with [load] and waits until it has shown who the server says this is. */
+  async reload(load = () => this.page.reload()) {
+    const [identity] = await Promise.all([
+      this.page.waitForResponse(reply => new URL(reply.url()).pathname === '/me/get' && reply.request().method() === 'POST'),
+      load(),
+    ]);
+    await identity.finished();
+    // The page draws the answer in its next frame, so the second one from here shows it.
+    await this.page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+    return identity;
+  }
+
+  async noPerson() {
+    await this.readsLists();
+    assert.equal(await this.button('Sign out').count(), 0, 'nobody is shown');
+  }
+
+  async type(label, text) {
+    const field = this.page.getByLabel(label, { exact: true });
+    await field.click();
+    // Flutter handles the mouse on this element once it takes over editing. Keys before that are lost.
+    await this.page.waitForFunction(
+      element => document.activeElement === element && !element.dispatchEvent(new MouseEvent('mouseup', { cancelable: true })),
+      await field.elementHandle(),
+    );
+    await this.page.keyboard.press('ControlOrMeta+A');
+    await this.page.keyboard.type(text);
+    // A failed assert.equal would print the value, which can be a token or code.
+    assert.ok(await field.inputValue() === text, `${label} holds what was typed`);
+  }
+
+  /** Presses [name] and returns the reply of the [call] it makes. */
+  async press(name, call) {
+    const replied = this.page.waitForResponse(
+      reply => new URL(reply.url()).pathname === `/${call}` && reply.request().method() === 'POST',
+    );
+    await this.button(name).click();
+    return replied;
+  }
+
+  calls = call => this.requests.filter(request => new URL(request.url()).pathname === `/${call}`).length;
+
+  /** Calls the API from the console page, as the generated client does. */
+  call = (call, body = {}, headers = { 'x-serverpod-auth-mode': 'cookie' }) =>
+    this.page.evaluate(async ([url, body, headers]) => {
+      const reply = await fetch(url, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'content-type': 'application/json', ...headers },
+        body: JSON.stringify(body),
+      });
+      return { status: reply.status, text: await reply.text() };
+    }, [`${apiUrl}/${call}`, body, headers]);
+
+  cookies = () => this.context.cookies(apiUrl);
+
+  async person() {
+    const { status, text } = await this.call('me/get');
+    return status === 200 ? JSON.parse(text).email : status;
+  }
+
+  async rememberPage() {
+    this.exposed.push(await this.page.content(), await this.page.evaluate(
+      () => JSON.stringify([document.cookie, { ...localStorage }, { ...sessionStorage }]),
+    ));
+    const others = await this.page.evaluate(async () => [await indexedDB.databases(), await caches.keys()]);
+    assert.deepEqual(others, [[], []], 'the console keeps no database and no cache');
+  }
+
+  /** Requires an accepted entry whose session only the browser can read. */
+  async keepsSessionPrivate(reply) {
+    const sent = await reply.request().allHeaders();
+    const headers = await reply.allHeaders();
+    assert.equal(reply.status(), 200);
+    assert.equal(sent.origin, consoleUrl);
+    assert.match(sent['x-serverpod-auth-mode'], /^cookie(-transport)?$/);
+    assert.equal(headers['access-control-allow-origin'], consoleUrl);
+    assert.equal(headers['access-control-allow-credentials'], 'true');
+    const [raw, ...others] = await reply.headerValues('set-cookie');
+    assert.equal(others.length, 0, 'one cookie');
+    const [pair, ...attributes] = raw.split(/;\s*/);
+    const flags = attributes.map(value => value.toLowerCase());
+    for (const flag of ['httponly', 'samesite=lax', 'path=/', 'max-age=604800']) {
+      assert.ok(flags.includes(flag), `the cookie has ${flag}`);
+    }
+    assert.ok(!flags.some(flag => flag.startsWith('domain')), 'the cookie is for this host only');
+    const value = pair.slice(pair.indexOf('=') + 1);
+    const [cookie, ...rest] = await this.cookies();
+    assert.ok(cookie?.value === value && rest.length === 0, 'the browser keeps this cookie');
+    assert.ok(cookie.httpOnly && cookie.sameSite === 'Lax' && cookie.path === '/' && cookie.domain === '127.0.0.1');
+    this.secrets.add(value);
+    const body = await reply.json();
+    assert.ok(body.token === '', 'the reply hides the session');
+    this.exchanged.push(JSON.stringify(body));
+    await this.rememberPage();
+    console.log(`  cookie ${flags.filter(flag => !flag.startsWith('expires')).join('; ')}, origin ${sent.origin}, reply hides the session`);
+    return cookie;
+  }
+
+  /** Requires that nothing seen so far gives a private value away. */
+  async close(entered) {
+    await this.rememberPage();
+    await Promise.all(this.bodies);
+    const secrets = [...this.secrets].flatMap(value => [value, decodeURIComponent(value)]);
+    const holds = (texts, values) => texts.some(text => values.some(value => text.includes(value)));
+    assert.ok(!holds(this.exchanged, secrets), 'no body or stream message holds a session');
+    assert.ok(!holds(this.exposed, [...secrets, ...entered]), 'no URL, log, page or storage holds a private value');
+    assert.deepEqual([...this.hosts].sort(), [apiUrl, consoleUrl, apiUrl.replace('http', 'ws')].sort());
+    const opens = this.sockets.flatMap(({ sent }) => sent.map(text => JSON.parse(text)))
+      .filter(({ type }) => type === 'omsc');
+    assert.ok(opens.length > 0 && opens.every(({ data }) => data.am === 'cookie' && !data.auth), 'every live open uses cookie mode');
+    console.log(`  contacted ${[...this.hosts].sort().join(', ')}; ${this.exchanged.length} bodies and stream messages hold no session`);
+    await this.context.close();
+  }
+}
+
+/** Asks for a code on the open form and enters it, once each. */
+async function enter(install, person, { address, token, entry, button }) {
+  const request = token ? 'firstAdmin/requestCode' : 'codeSignIn/requestCode';
+  const before = [person.calls(request), person.calls(entry)];
+  if (token) await person.type('Token from the server log', token);
+  await person.type(token ? 'Your email address' : 'Email address', address);
+  const code = await install.codeMailedBy(async () => {
+    assert.equal((await person.press('Send me a code', request)).status(), 200);
+  }, address);
+  await person.type('Code', code);
+  const reply = await person.press(button, entry);
+  assert.deepEqual([person.calls(request), person.calls(entry)], before.map(count => count + 1), 'nothing is sent twice');
+  return { code, reply };
+}
+
+const signIn = (install, person) =>
+  enter(install, person, { address: reader, entry: 'codeSignIn/signIn', button: 'Sign in' });
+
+async function prove(engine) {
+  const install = await Install.start();
+  const browser = await playwright[engine].connect(PLAYWRIGHT_SERVER).catch(async error => {
+    await install.remove();
+    throw error;
+  });
+  try {
+    console.log(`${engine} ${browser.version()}, image ${(await readFile(install.file('image-reference'), 'utf8')).trim()}`);
+    const signOut = 'serverpod_auth_core.status/signOutDevice';
+    const token = await install.setupToken();
+
+    const admin = await Reader.open(browser, '/incidents');
+    await admin.noPerson();
+    await admin.visit('/first-admin');
+    const claim = await enter(install, admin, {
+      address: installer, token, entry: 'firstAdmin/claim', button: 'Create the admin',
+    });
+    await admin.shows(installer, 'admin');
+    assert.equal(admin.page.url(), `${consoleUrl}/incidents`);
+    await admin.keepsSessionPrivate(claim.reply);
+    assert.equal((await admin.call('people/invite', { email: reader, role: 'viewer' })).status, 200);
+    console.log('  the installer claimed the first admin and invited a reader');
+
+    const person = await Reader.open(browser, '/sign-in');
+    const codes = [];
+    const first = await signIn(install, person);
+    codes.push(first.code);
+    await person.shows(reader, 'viewer');
+    const cookie = await person.keepsSessionPrivate(first.reply);
+    assert.equal(await person.person(), reader);
+    assert.equal((await person.call('me/get', {}, {})).status, 401, 'the cookie alone is not enough');
+    assert.notEqual((await person.call('serverpod_auth_core.status/isSignedIn')).status, 200, 'the status check stays off');
+    assert.equal((await admin.call('people/changeRole', { email: reader, role: 'incidentOperator' })).status, 200);
+    await person.reload();
+    await person.shows(reader, 'operator');
+    console.log('  the reader signed in, and a reload showed the changed role');
+
+    await person.page.getByRole('button', { name: /^Alerts/ }).click();
+    await install.sendAlert('BeforeDisconnect');
+    await person.sees('BeforeDisconnect', false);
+    const lost = person.sockets.length;
+    const reopened = person.page.waitForEvent('websocket', {
+      predicate: socket => socket.waitForEvent('framereceived', {
+        predicate: ({ payload }) => `${payload}`.includes('"omsr"') && `${payload}`.includes('"success"'),
+        timeout: hangGuard,
+      }).then(() => true, () => false),
+    });
+    await install.compose('restart', 'correlia');
+    await install.compose('up', '--wait');
+    await reopened;
+    assert.ok(person.sockets.length > lost);
+    // A new stream may start with one message about older activity, so only the second one proves a change.
+    await install.sendAlert('Reconnected');
+    await person.delivers(1, lost);
+    await install.sendAlert('AfterReconnect');
+    await person.delivers(2, lost);
+    await person.sees('AfterReconnect', false);
+    await person.shows(reader, 'operator');
+    console.log('  after a server restart the list reconnected in cookie mode and showed a new alert');
+
+    await person.page.route(`**/${signOut}`, route => route.abort());
+    await person.button('Sign out').click();
+    await person.sees('Correlia did not confirm the sign-out.', false);
+    await person.noPerson();
+    await person.page.unroute(`**/${signOut}`);
+    await person.reload();
+    await person.shows(reader, 'operator');
+    assert.equal(person.calls(signOut), 1, 'an interrupted sign-out is not repeated');
+    assert.equal((await person.press('Sign out', signOut)).status(), 200);
+    await person.sees('You are signed out.');
+    await person.noPerson();
+    assert.equal(await person.person(), 401);
+    await person.context.addCookies([cookie]);
+    assert.equal(await person.person(), 401, 'the old cookie is worthless');
+    await person.reload();
+    await person.noPerson();
+    assert.equal(person.calls(signOut), 2);
+    console.log('  an interrupted sign-out was reported and not repeated, a confirmed one ended the session');
+
+    await person.context.clearCookies();
+    await person.visit('/sign-in');
+    // The browser never gets the cookie, as when its settings refuse it.
+    let issued;
+    await person.page.route('**/codeSignIn/signIn', async route => {
+      const request = route.request();
+      if (request.method() !== 'POST') return route.fallback();
+      const { origin, 'content-type': type, 'x-serverpod-auth-mode': mode } = await request.allHeaders();
+      const reply = await fetch(request.url(), {
+        method: 'POST',
+        headers: { origin, 'content-type': type, 'x-serverpod-auth-mode': mode },
+        body: request.postData(),
+      });
+      const headers = Object.fromEntries(reply.headers);
+      const body = await reply.text();
+      issued = { status: reply.status, cookie: headers['set-cookie'], body };
+      delete headers['set-cookie'];
+      return route.fulfill({ status: reply.status, headers, body });
+    });
+    codes.push((await signIn(install, person)).code);
+    await person.page.getByRole('heading', { name: 'Not confirmed', exact: true }).waitFor();
+    assert.equal(issued.status, 200, 'the server accepted the code');
+    // As above, a failed check must not print the cookie or the token.
+    assert.ok(/max-age=604800/i.test(issued.cookie ?? ''), 'the server issued a cookie');
+    assert.ok(JSON.parse(issued.body).token === '', 'the reply hides the session');
+    assert.equal(await person.person(), 401);
+    await person.page.unroute('**/codeSignIn/signIn');
+    await person.button('Start again').click();
+    const again = await signIn(install, person);
+    codes.push(again.code);
+    await person.shows(reader, 'operator');
+    await person.keepsSessionPrivate(again.reply);
+    await person.context.clearCookies();
+    await person.reload();
+    await person.noPerson();
+    assert.equal(person.calls(signOut), 2, 'a later sign-in causes no sign-out');
+    console.log('  a refused cookie was not shown as success, a new sign-in worked, a deleted cookie showed nobody');
+
+    await person.close(codes);
+    await admin.close([token, claim.code]);
+    console.log(`${engine}: real forms survive reload and reconnect without exposing credentials`);
+  } finally {
+    await browser.close();
+    await install.remove();
+  }
+}
+
+for (const engine of process.argv.length > 2 ? process.argv.slice(2) : ['chromium', 'firefox', 'webkit']) {
+  await prove(engine);
+}

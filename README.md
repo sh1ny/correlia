@@ -15,8 +15,8 @@ live incidents, their member alerts and related incidents. The console is read-o
 does not require sign-in. To change an incident today, use the separate
 [incident operator RPC](docs/ingest-pipeline.md#incident-operator-rpc), which requires
 operator credentials and is off by default. Invited people can [sign in with an emailed
-code](docs/sign-in.md) through the API. Sign-in pages, access rules and browser actions are
-planned for M4.
+code](docs/sign-in.md) at `/sign-in`, and the console shows who they are. Access rules and
+browser actions are planned for M4.
 
 The [offline walkthrough](docs/project-preview.html) shows the alert lifecycle as of 12 November
 2026, before Icinga2 ingestion and incident correlation.
