@@ -79,6 +79,9 @@ final class SignInProcess {
   }
 }
 
+/// Finds [code] in a log, but not as part of a time, a longer number or an ID.
+RegExp wholeCode(String code) => RegExp('(?<![\\w.])$code(?!\\w)');
+
 final _installerToken = RegExp(r'First admin setup token: ([\w-]{43})');
 
 final class _Bearer implements ClientAuthKeyProvider {

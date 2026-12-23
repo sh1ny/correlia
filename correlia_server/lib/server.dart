@@ -146,7 +146,7 @@ Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
     pod,
     options.role == ProcessRole.worker
         ? const NoSignInMail()
-        : SmtpSignInMail.fromEnvironment(environment, log),
+        : await SmtpSignInMail.fromEnvironment(environment, log),
   );
   restrictSignInModule(pod);
   if (stop != null) {

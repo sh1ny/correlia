@@ -70,6 +70,22 @@ void main() {
           await request(slow);
           time.advance(const Duration(minutes: 9, seconds: 59));
           await signIn(slow, mail.codeFor(slow));
+
+          // A code that arrives after its request gave up is worth nothing.
+          const late = 'late@example.test';
+          await addPerson(session, late);
+          mail.late = true;
+          await request(late);
+          await expectLater(signIn(late, mail.codeFor(late)), refused);
+
+          // Nor does such a request replace the code before it.
+          mail.late = false;
+          await request(late);
+          final earlier = mail.codeFor(late);
+          mail.late = true;
+          await request(late);
+          expect(mail.sent.where((m) => m.address == late), hasLength(3));
+          await signIn(late, earlier);
         }),
       );
 

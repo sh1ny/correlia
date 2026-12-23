@@ -32,6 +32,8 @@ cache behavior.
 
 Run `mise run package:build` on Linux x86-64 to create a local image archive and a Compose bundle. Copy the bundle to a folder outside the development checkout and follow its [setup and upgrade instructions](tool/evaluation/bundle/README.md). The console and webhooks are accessible only from the same computer. The evaluation can send output to its own JetStream but cannot connect to external systems.
 
+Images for Linux x86-64 and arm64 are being prepared separately. They are test candidates and are not published. See [how to build and check them](tool/packaging/README.md).
+
 ## Local ingest setup
 
 Use the pinned Linux toolchain through mise. `mise run setup` creates missing local Serverpod passwords;
