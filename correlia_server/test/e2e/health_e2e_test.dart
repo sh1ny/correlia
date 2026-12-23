@@ -32,6 +32,7 @@ void main() {
                 '--process-role',
                 role,
               ],
+              readyTimeout: const Duration(minutes: 5),
             ),
         ]),
       );
@@ -41,7 +42,7 @@ void main() {
         final child = children[index];
         for (final path in ['/livez', '/readyz', '/startupz']) {
           expect(
-            await child.statusOf(path),
+            (await child.fetch(path, requestTimeout: null))?.status,
             200,
             reason: '$path in role $role. Output:\n${child.output}',
           );
@@ -49,13 +50,13 @@ void main() {
       }
     } finally {
       for (final child in children) {
-        await tearDownChildren([child]);
+        await tearDownChildren([child], deadline: const Duration(minutes: 2));
       }
       for (final root in roots.values) {
         root.deleteAfterExit();
       }
     }
-  }, timeout: _timeout);
+  }, timeout: const Timeout(Duration(minutes: 12)));
 
   test('readyz 503 and livez 200 when the database stops', () async {
     // The child uses an ephemeral database on the shared test cluster, so

@@ -46,11 +46,11 @@ The change has no spec scenarios (`skip_specs: true`). These rows are the tests 
 
 ## 4. Tests 2, 3 and 4: server start limits
 
-- [ ] 4.1 On the old code, pause the servers for 65 s, one test at a time. Verify: tests 2 and 3 fail with `Server readiness expired`, and test 4 fails with `not ready in 0:01:00`.
-- [ ] 4.2 Add the optional `startupLimit` to `DemoServer.startReady` in `tool/demo/private_server.dart` (D2) and write C3 in its doc comment. Pass 5 min from tests 2 and 3 and set their timeouts to 8 min. Change nothing else in the tool: the owner approved only this edit. Verify: `git diff` shows that `enrichment_demo.dart` is untouched and the default is still 60 s.
-- [ ] 4.3 In test 4, set the start, request, stop and test limits from the design. Leave the file's second test alone.
-- [ ] 4.4 Verify: all three pass with the same pause, and both files pass unforced.
-- [ ] 4.5 [evidence] Record the forced runs of this group → evidence/server-starts.md
+- [x] 4.1 On the old code, pause the servers for 65 s, one test at a time. Verify: tests 2 and 3 fail with `Server readiness expired`, and test 4 fails with `not ready in 0:01:00`.
+- [x] 4.2 Add the optional `startupLimit` to `DemoServer.startReady` in `tool/demo/private_server.dart` (D2) and write C3 in its doc comment. Pass 5 min from tests 2 and 3 and set their timeouts to 8 min. Change nothing else in the tool: the owner approved only this edit. Verify: `git diff` shows that `enrichment_demo.dart` is untouched and the default is still 60 s.
+- [x] 4.3 In test 4, set the start, request, stop and test limits from the design. Leave the file's second test alone.
+- [x] 4.4 Verify: all three pass with the same pause, and both files pass unforced.
+- [x] 4.5 [evidence] Record the forced runs of this group → evidence/server-starts.md
 
 ## 5. Documentation
 

@@ -57,6 +57,9 @@ final class DemoServer {
   ///
   /// Check mode may retry a proved pre-ready bind rollback within one phase
   /// deadline. Interactive mode always uses the same fixed ports.
+  ///
+  /// [startupLimit] is that deadline. Only tests pass it, so a slow machine
+  /// cannot fail them. The demo command keeps the default.
   Future<DemoServerSession> startReady(
     String phase,
     ProcessRole role, {
@@ -70,6 +73,7 @@ final class DemoServer {
     bool Function()? stopRequested,
     @visibleForTesting Future<DemoPorts> Function()? pickPortsForTest,
     @visibleForTesting void Function()? beforeConsoleProbeForTest,
+    @visibleForTesting Duration startupLimit = _startupLimit,
   }) async {
     final clock = Stopwatch()..start();
     final attempts = checkMode ? 3 : 1;
@@ -77,7 +81,7 @@ final class DemoServer {
     final lostPorts = <int>[];
     for (var attempt = 1; attempt <= attempts; attempt++) {
       if (stopRequested?.call() == true) throw const DemoStartCancelled();
-      final remaining = _startupLimit - clock.elapsed;
+      final remaining = startupLimit - clock.elapsed;
       if (remaining <= Duration.zero) break;
       final ports = checkMode
           ? await (pickPortsForTest ?? _ephemeralPorts)().timeout(remaining)
@@ -98,7 +102,7 @@ final class DemoServer {
         secretKey: secretKey,
         secretImport: secretImport,
         pluginDirectory: pluginDirectory,
-        startupTimeout: _startupLimit - clock.elapsed,
+        startupTimeout: startupLimit - clock.elapsed,
         operatorCredentials: operatorCredentials,
       );
       final identity = child.targetIdentity!;
@@ -116,6 +120,7 @@ final class DemoServer {
           session,
           ports,
           clock,
+          startupLimit,
           stopRequested,
           beforeConsoleProbeForTest,
         )) {
@@ -183,6 +188,7 @@ final class DemoServer {
     DemoServerSession session,
     DemoPorts ports,
     Stopwatch clock,
+    Duration startupLimit,
     bool Function()? stopRequested,
     void Function()? beforeConsoleProbe,
   ) async {
@@ -192,7 +198,7 @@ final class DemoServer {
         session.owner.ownsListener(ports.insights);
     while (!session._exited) {
       if (stopRequested?.call() == true) throw const DemoStartCancelled();
-      final remaining = _startupLimit - clock.elapsed;
+      final remaining = startupLimit - clock.elapsed;
       if (remaining <= Duration.zero) {
         throw StateError('Server readiness expired');
       }
@@ -209,11 +215,11 @@ final class DemoServer {
           if (stopRequested?.call() == true) throw const DemoStartCancelled();
           beforeConsoleProbe?.call();
           await session._verifyConsoleAsset().timeout(
-            _startupLimit - clock.elapsed,
+            startupLimit - clock.elapsed,
           );
           if (stopRequested?.call() == true) throw const DemoStartCancelled();
           await session.rpc.alertConsole.snapshot().timeout(
-            _startupLimit - clock.elapsed,
+            startupLimit - clock.elapsed,
           );
           if (stopRequested?.call() == true) throw const DemoStartCancelled();
           if (!session._exited && ownsListeners()) return true;
