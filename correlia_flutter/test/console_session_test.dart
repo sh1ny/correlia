@@ -1,6 +1,9 @@
 import 'package:correlia_client/correlia_client.dart';
 import 'package:correlia_flutter/src/console_session.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:serverpod_auth_core_flutter/serverpod_auth_core_flutter.dart';
 
 import 'console_fakes.dart' show flush;
 import 'session_fakes.dart';
@@ -269,4 +272,42 @@ void main() {
       await started;
     });
   });
+
+  test(
+    'each call reaches its server method with the right arguments',
+    () async {
+      final sent = <String>[];
+      final server = MockClient((request) async {
+        sent.add('${request.url.path} ${request.body}');
+        final reply = request.url.path == '/me/get' ? person(ada) : accepted();
+        return http.Response(SerializationManager.encode(reply), 200);
+      });
+      final client = Client('http://localhost/', httpClientOverride: server)
+        ..authSessionManager = FlutterAuthSessionManager(storage: _NoStorage());
+      final api = ServerSessionApi(client);
+
+      await api.currentPerson();
+      await api.requestCode(ada);
+      await api.signIn(ada, '123456');
+      await api.requestFirstAdminCode('token', ada);
+      await api.claim('token', ada, '123456');
+      expect(await api.signOutDevice(), isTrue);
+      expect(sent, [
+        '/me/get {}',
+        '/codeSignIn/requestCode {"email":"$ada"}',
+        '/codeSignIn/signIn {"email":"$ada","code":"123456"}',
+        '/firstAdmin/requestCode {"token":"token","email":"$ada"}',
+        '/firstAdmin/claim {"token":"token","email":"$ada","code":"123456"}',
+        '/serverpod_auth_core.status/signOutDevice {}',
+      ]);
+    },
+  );
+}
+
+final class _NoStorage implements ClientAuthSuccessStorage {
+  @override
+  Future<AuthSuccess?> get() async => null;
+
+  @override
+  Future<void> set(AuthSuccess? data) async {}
 }
