@@ -80,6 +80,9 @@ Future<void> postOutputAlert(ChildServer child) async {
   }
 }
 
+/// Runs [action] with a database, a webhook receiver and an output config.
+///
+/// Stops every child in the list afterwards, allowing [stopDeadline] for each.
 Future<void> withOutputProcess(
   Future<void> Function(
     SharedClusterDatabase,
@@ -89,6 +92,7 @@ Future<void> withOutputProcess(
   )
   action, {
   bool twoOutputs = false,
+  Duration stopDeadline = const Duration(seconds: 30),
 }) async {
   final database = await SharedClusterDatabase.create(Directory.current);
   final files = Directory.systemTemp.createTempSync(
@@ -142,18 +146,22 @@ Future<void> withOutputProcess(
       children,
     );
   } finally {
-    await tearDownChildren(children);
+    await tearDownChildren(children, deadline: stopDeadline);
     await receiver.close(force: true);
     await database.drop();
     files.deleteSync(recursive: true);
   }
 }
 
+/// Starts a server on [db], adds it to [children] and waits until it is ready.
+///
+/// [readyTimeout] bounds the start.
 Future<ChildServer> startOutputChild(
   SharedClusterDatabase db,
   Map<String, String> env,
   List<ChildServer> children, {
   bool gated = false,
+  Duration readyTimeout = const Duration(seconds: 60),
 }) async {
   final child = await ChildServer.startOnSharedCluster(
     serverDir: Directory.current,
@@ -163,6 +171,7 @@ Future<ChildServer> startOutputChild(
       'CORRELIA_INGEST_SECRETS': env['CORRELIA_INGEST_SECRETS']!,
       if (gated) 'CORRELIA_TEST_RELAY_ACQUIRE_GATE': env['TEST_GATE_PATH']!,
     },
+    readyTimeout: readyTimeout,
   );
   children.add(child);
   await child.waitUntilReady();

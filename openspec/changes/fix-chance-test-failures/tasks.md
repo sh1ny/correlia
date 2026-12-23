@@ -37,12 +37,12 @@ The change has no spec scenarios (`skip_specs: true`). These rows are the tests 
 
 ## 3. Test 5 and the other feed readers
 
-- [ ] 3.1 On the old code, run each forced condition for this group from the design's proof table. Verify: each fails as listed.
-- [ ] 3.2 Add `test/support/readable_feed.dart` with `readableFeed` (D3) and C2 in its doc comment. Use it for the two reads after a webhook in `live_feed_e2e_test.dart` (`:103`, `:184`) and in `icinga2_stream_secrets_e2e_test.dart` (`:238`).
-- [ ] 3.3 Remove the short limits on the feed wake-up waits and on `delivered.future` in the files the design lists, and set the test timeouts it gives. Leave the other limits in those files alone.
-- [ ] 3.4 Give `startOutputChild` an optional start limit and `withOutputProcess` an optional stop limit, with today's defaults. Pass 5 min and 2 min from test 5 only.
-- [ ] 3.5 Verify: every forced condition of 3.1 now passes, and the runs with a held transaction saw at least one page with `heldBack` true. The four files pass unforced.
-- [ ] 3.6 [evidence] Record the forced runs of this group → evidence/feed-readers.md
+- [x] 3.1 On the old code, run each forced condition for this group from the design's proof table. Verify: each fails as listed.
+- [x] 3.2 Add `test/support/readable_feed.dart` with `readableFeed` (D3) and C2 in its doc comment. Use it for the two reads after a webhook in `live_feed_e2e_test.dart` (`:103`, `:184`) and in `icinga2_stream_secrets_e2e_test.dart` (`:238`).
+- [x] 3.3 Remove the short limits on the feed wake-up waits and on `delivered.future` in the files the design lists, and set the test timeouts it gives. Leave the other limits in those files alone.
+- [x] 3.4 Give `startOutputChild` an optional start limit and `withOutputProcess` an optional stop limit, with today's defaults. Pass 5 min and 2 min from test 5 only.
+- [x] 3.5 Verify: every forced condition of 3.1 now passes, and the runs with a held transaction saw at least one page with `heldBack` true. The four files pass unforced.
+- [x] 3.6 [evidence] Record the forced runs of this group → evidence/feed-readers.md
 
 ## 4. Tests 2, 3 and 4: server start limits
 

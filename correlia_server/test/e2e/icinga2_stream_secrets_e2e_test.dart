@@ -14,6 +14,7 @@ import '../support/icinga2_stream_decode_fixture.dart';
 import '../support/icinga2_stream_fixture.dart';
 import '../support/icinga2_stream_pipeline.dart';
 import '../support/output_process.dart';
+import '../support/readable_feed.dart';
 import '../support/shared_cluster.dart';
 
 const _source = '33333333-3333-4333-8333-333333333333';
@@ -235,7 +236,7 @@ final class _Fixture {
     try {
       final snapshot = await api.alertConsole.snapshot();
       absent(jsonEncode(snapshot.toJson()), 'snapshot');
-      final page = await api.alertConsole.feed(initialCursor, 100);
+      final page = await readableFeed(api, initialCursor);
       absent(jsonEncode(page.toJson()), 'feed');
       // Serverpod test mode does not persist fast, successful sessions.
       // Explicitly exercise the failed-session log instead of relying on slowness.

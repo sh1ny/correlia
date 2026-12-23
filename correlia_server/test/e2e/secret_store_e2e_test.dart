@@ -626,7 +626,7 @@ void main() {
             await postOutputAlert(child);
             expect(await next.timeout(_awaitEvent), isTrue);
             expect(notification.current.payload, 'sanitized');
-            expect(await wake.timeout(_awaitEvent), isTrue);
+            expect(await wake, isTrue);
             _absent(jsonEncode(wakeUps.current.toJson()), forbidden, 'wakeUps');
           } finally {
             await wakeUps.cancel();

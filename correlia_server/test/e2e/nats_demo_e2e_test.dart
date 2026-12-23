@@ -67,7 +67,7 @@ void main() {
       } finally {
         http.close(force: true);
       }
-      await wake.timeout(const Duration(seconds: 30));
+      await wake;
       final page = await client.alertConsole.feed(snapshot.cursor, 100);
       expect(page.alerts, hasLength(1));
       expect(page.alerts.single.summary, 'Demo NATS alert');
@@ -98,5 +98,5 @@ void main() {
       await stderrDone;
       await setup.close();
     }
-  }, timeout: const Timeout(Duration(minutes: 3)));
+  }, timeout: const Timeout(Duration(minutes: 8)));
 }
