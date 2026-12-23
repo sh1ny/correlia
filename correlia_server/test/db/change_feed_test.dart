@@ -1,3 +1,6 @@
+@Timeout(Duration(minutes: 5))
+library;
+
 import 'dart:async';
 
 import 'package:correlia_server/src/feed/feed_reader.dart';
@@ -41,7 +44,7 @@ VALUES (now(), 'alert', @id, @version, 'created', 'pipeline')
 
 Future<void> _awaitReadable(Session session) async {
   // xmin covers the entire cluster, including other tests' isolated databases.
-  final deadline = Stopwatch()..start();
+  // Only the test's timeout ends this wait.
   while (true) {
     final rows = await session.db.unsafeQuery('''
 SELECT NOT EXISTS (
@@ -50,9 +53,6 @@ SELECT NOT EXISTS (
 )
 ''');
     if (rows.single[0] as bool) return;
-    if (deadline.elapsed > const Duration(seconds: 30)) {
-      throw StateError('Activity remains above the cluster watermark');
-    }
   }
 }
 

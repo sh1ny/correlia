@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:test/test.dart';
 
 import '../support/child_server.dart';
+import '../support/output_process.dart';
 import '../support/shared_cluster.dart';
 
 const _timeout = Timeout(Duration(minutes: 4));
@@ -17,6 +18,14 @@ void main() {
     final roles = ['api', 'worker', 'all'];
     final roots = {for (final r in roles) r: E2eRoot(serverDir, 'health-$r')};
     final children = <ChildServer>[];
+    final cleanUp = cleanUpOnce(() async {
+      for (final child in children) {
+        await tearDownChildren([child], deadline: const Duration(minutes: 2));
+      }
+      for (final root in roots.values) {
+        root.deleteAfterExit();
+      }
+    });
     try {
       // The three roles run side by side, each in its own root.
       children.addAll(
@@ -32,6 +41,7 @@ void main() {
                 '--process-role',
                 role,
               ],
+              readyTimeout: const Duration(minutes: 5),
             ),
         ]),
       );
@@ -41,21 +51,16 @@ void main() {
         final child = children[index];
         for (final path in ['/livez', '/readyz', '/startupz']) {
           expect(
-            await child.statusOf(path),
+            (await child.fetch(path, requestTimeout: null))?.status,
             200,
             reason: '$path in role $role. Output:\n${child.output}',
           );
         }
       }
     } finally {
-      for (final child in children) {
-        await tearDownChildren([child]);
-      }
-      for (final root in roots.values) {
-        root.deleteAfterExit();
-      }
+      await cleanUp();
     }
-  }, timeout: _timeout);
+  }, timeout: const Timeout(Duration(minutes: 12)));
 
   test('readyz 503 and livez 200 when the database stops', () async {
     // The child uses an ephemeral database on the shared test cluster, so

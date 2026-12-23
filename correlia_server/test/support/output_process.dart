@@ -86,6 +86,21 @@ Future<void> postOutputAlert(
   }
 }
 
+/// Returns [cleanUp] as a function that runs it once, and registers it as a
+/// tear-down.
+///
+/// Call it in the test's own `finally` block. A test that ends at its timeout
+/// never reaches that block, so the tear-down then does the cleanup.
+Future<void> Function() cleanUpOnce(Future<void> Function() cleanUp) {
+  Future<void>? started;
+  Future<void> run() => started ??= cleanUp();
+  addTearDown(run);
+  return run;
+}
+
+/// Runs [action] with a database, a webhook receiver and an output config.
+///
+/// Stops every child in the list afterwards, allowing [stopDeadline] for each.
 Future<void> withOutputProcess(
   Future<void> Function(
     SharedClusterDatabase,
@@ -95,6 +110,7 @@ Future<void> withOutputProcess(
   )
   action, {
   bool twoOutputs = false,
+  Duration stopDeadline = const Duration(seconds: 30),
 }) async {
   final database = await SharedClusterDatabase.create(Directory.current);
   final files = Directory.systemTemp.createTempSync(
@@ -102,6 +118,12 @@ Future<void> withOutputProcess(
   );
   final receiver = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
   final children = <ChildServer>[];
+  final cleanUp = cleanUpOnce(() async {
+    await tearDownChildren(children, deadline: stopDeadline);
+    await receiver.close(force: true);
+    await database.drop();
+    files.deleteSync(recursive: true);
+  });
   try {
     final config = File('${files.path}/config.json')
       ..writeAsStringSync(
@@ -148,18 +170,19 @@ Future<void> withOutputProcess(
       children,
     );
   } finally {
-    await tearDownChildren(children);
-    await receiver.close(force: true);
-    await database.drop();
-    files.deleteSync(recursive: true);
+    await cleanUp();
   }
 }
 
+/// Starts a server on [db], adds it to [children] and waits until it is ready.
+///
+/// [readyTimeout] bounds the start.
 Future<ChildServer> startOutputChild(
   SharedClusterDatabase db,
   Map<String, String> env,
   List<ChildServer> children, {
   bool gated = false,
+  Duration readyTimeout = const Duration(seconds: 60),
 }) async {
   final child = await ChildServer.startOnSharedCluster(
     serverDir: Directory.current,
@@ -169,6 +192,7 @@ Future<ChildServer> startOutputChild(
       'CORRELIA_INGEST_SECRETS': env['CORRELIA_INGEST_SECRETS']!,
       if (gated) 'CORRELIA_TEST_RELAY_ACQUIRE_GATE': env['TEST_GATE_PATH']!,
     },
+    readyTimeout: readyTimeout,
   );
   children.add(child);
   await child.waitUntilReady();
