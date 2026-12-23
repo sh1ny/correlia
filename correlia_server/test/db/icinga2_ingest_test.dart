@@ -237,7 +237,7 @@ void main() {
             expect(alert['status'], 'firing', reason: '$order');
             expect(alert['fenceEventId'], lastCritical, reason: '$order');
           }
-        });
+        }, timeout: const Timeout(Duration(minutes: 5)));
       });
 
       group('convergence contract', () {

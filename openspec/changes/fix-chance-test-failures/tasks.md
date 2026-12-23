@@ -31,9 +31,9 @@ The change has no spec scenarios (`skip_specs: true`). These rows are the tests 
 
 ## 2. Test 1 and the change feed: time limits in the database tests
 
-- [ ] 2.1 Force the 35 s pause in test 1, then give that test a 5 min timeout. Verify: it stops at 30 s before the edit and passes after it.
-- [ ] 2.2 Hold the older transaction for 35 s in `page_limit`, opened before the test writes. Then remove the 30 s limit from `_awaitReadable` and add a file-level 5 min timeout in `change_feed_test.dart`. Verify: it stops at 30 s before the edit and passes after it. The whole file passes unforced.
-- [ ] 2.3 [evidence] Record the forced runs of this group → evidence/database-limits.md
+- [x] 2.1 Force the 35 s pause in test 1, then give that test a 5 min timeout. Verify: it stops at 30 s before the edit and passes after it.
+- [x] 2.2 Hold the older transaction for 35 s in `page_limit`, opened before the test writes. Then remove the 30 s limit from `_awaitReadable` and add a file-level 5 min timeout in `change_feed_test.dart`. Verify: it stops at 30 s before the edit and passes after it. The whole file passes unforced.
+- [x] 2.3 [evidence] Record the forced runs of this group → evidence/database-limits.md
 
 ## 3. Test 5 and the other feed readers
 
