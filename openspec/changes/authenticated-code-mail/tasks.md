@@ -9,6 +9,8 @@ Each row counts one named test, including any table of inputs. Paths start at `c
 | Requirement | Scenario | Test file | Test name | State |
 |---|---|---|---|---|
 | Private mail settings | E12 | unit/people/sign_in_mail_test.dart | demo sender reaches the plain local catcher without AUTH | green |
+| Private mail settings | E12 | unit/people/smtp_submission_test.dart | local mail uses an offered STARTTLS without a login | green |
+| Private mail settings | E12 | unit/people/sign_in_mail_test.dart | local STARTTLS refuses an untrusted certificate | green |
 | Private mail settings | E13, E14 | unit/people/sign_in_mail_test.dart | one password line preserves spaces and rejects invalid contents | green |
 | Private mail settings | E14 | unit/people/sign_in_mail_test.dart | partial or blank remote settings disable mail without a local connection | green |
 | Private mail settings | E14 | unit/people/sign_in_mail_test.dart | no sender turns mail off and says so | green |
@@ -26,6 +28,8 @@ Each row counts one named test, including any table of inputs. Paths start at `c
 | Delivery wait and privacy | E19 | db/code_limits_test.dart | wrong attempts and expiry exhaust proof | green |
 | Delivery wait and privacy | E19 | db/first_admin_test.dart | mismatched proof leaves setup open | green |
 | Delivery wait and privacy | E20 | e2e/code_sign_in_test.dart | mail failure hides membership and body | green |
+
+The first pre-ship review added the two STARTTLS rows of E12 and extended the refused-login, expiry and settings cases. The counts below are the estimate from before the build.
 
 ## Size and checks
 

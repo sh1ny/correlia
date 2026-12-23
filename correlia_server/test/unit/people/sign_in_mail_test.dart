@@ -125,6 +125,21 @@ void main() {
       ]);
     });
 
+    test('local STARTTLS refuses an untrusted certificate', () async {
+      // Unlike smtp_submission_test.dart, this file trusts no test authority.
+      final receiver = await SmtpReceiver.start(tls: SmtpTls.startTls);
+      addTearDown(receiver.close);
+      await expectLater(
+        SmtpSignInMail.local(
+          port: receiver.port,
+          sender: 'correlia@example.test',
+        ).sendCode('sam@example.test', '123456'),
+        throwsA(isA<SignInMailFailure>()),
+      );
+      await receiver.ended;
+      expect(receiver.conversation, ['connect', 'EHLO', 'STARTTLS']);
+    });
+
     test(
       'one password line preserves spaces and rejects invalid contents',
       () async {
@@ -221,6 +236,14 @@ void main() {
         {
           'CORRELIA_SMTP_PORT': '1025',
           'CORRELIA_SMTP_SENDER': 'Correlia <correlia@example.test>',
+        },
+      ),
+      (
+        'a quoted sender',
+        'CORRELIA_SMTP_SENDER',
+        {
+          'CORRELIA_SMTP_PORT': '1025',
+          'CORRELIA_SMTP_SENDER': '"a@b"@example.test',
         },
       ),
       (

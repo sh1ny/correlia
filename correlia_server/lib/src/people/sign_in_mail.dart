@@ -118,8 +118,10 @@ final class SmtpSignInMail implements SignInMail {
       return unusable(port);
     }
     // Top-level domains are allowed for local senders such as
-    // `correlia@localhost`, international addresses are not.
-    if (!EmailValidator.validate(value(sender), true, false)) {
+    // `correlia@localhost`, international addresses are not. Quoted names are
+    // valid too, but the mail library refuses some of them.
+    if (!EmailValidator.validate(value(sender), true, false) ||
+        value(sender).contains('"')) {
       return unusable(sender);
     }
     if (!remote) {

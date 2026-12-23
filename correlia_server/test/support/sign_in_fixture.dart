@@ -13,6 +13,9 @@ final class RecordingMail implements SignInMail {
   /// Runs before a delivery counts, to hold it or make it fail.
   Future<void> Function()? beforeSend;
 
+  /// Whether the wait for a delivery ends before the message arrives anyway.
+  bool late = false;
+
   /// The newest code sent to [address].
   String codeFor(String address) =>
       sent.lastWhere((mail) => mail.address == address).code;
@@ -21,6 +24,7 @@ final class RecordingMail implements SignInMail {
   Future<void> sendCode(String address, String code) async {
     await beforeSend?.call();
     sent.add((address: address, code: code));
+    if (late) throw const SignInMailFailure('late');
   }
 }
 

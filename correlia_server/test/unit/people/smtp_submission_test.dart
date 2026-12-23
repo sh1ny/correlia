@@ -87,6 +87,24 @@ void main() {
     expect(receiver.codesFor('sam@example.test'), ['123456']);
   });
 
+  test('local mail uses an offered STARTTLS without a login', () async {
+    final receiver = await receive(tls: SmtpTls.startTls, auth: 'LOGIN');
+    await SmtpSignInMail.local(
+      port: receiver.port,
+      sender: 'correlia@example.test',
+    ).sendCode('sam@example.test', '123456');
+    await receiver.ended;
+    expect(receiver.conversation, [
+      'connect',
+      'EHLO',
+      'STARTTLS',
+      'TLS',
+      'EHLO',
+      ..._submission.skip(1),
+    ]);
+    expect(receiver.codesFor('sam@example.test'), ['123456']);
+  });
+
   test(
     'absent STARTTLS with advertised AUTH sends nothing private',
     () async {
@@ -132,11 +150,18 @@ void main() {
       final receiver = await receive(tls: SmtpTls.startTls, auth: 'LOGIN');
       // The server repeats both values in its reply. The fixed text is all
       // that leaves the sender, and all that the server log gets.
-      await expectLater(
-        submit(receiver, password: 'another-password'),
-        failsWith('the mail server refused the login'),
+      final printed = <String>[];
+      await runZoned(
+        () => expectLater(
+          submit(receiver, password: 'another-password'),
+          failsWith('the mail server refused the login'),
+        ),
+        zoneSpecification: ZoneSpecification(
+          print: (_, _, _, line) => printed.add(line),
+        ),
       );
       await receiver.ended;
+      expect(printed, isEmpty);
       expect(receiver.conversation, [
         'connect',
         'EHLO',
