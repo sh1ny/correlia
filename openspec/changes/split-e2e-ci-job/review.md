@@ -2,26 +2,30 @@
 
 ## Metadata
 
-- **Round:** 2
-- **Prior round:** 1
+- **Round:** 3
+- **Prior round:** 2, approved.
 - **Reviewer:** OpenAI Codex, independent design reviewer
-- **Reviewed:** `openspec/changes/split-e2e-ci-job/design.md` (round 1 fixes), `.github/workflows/ci.yml`, `openspec/changes/split-e2e-ci-job/specs/workspace-tooling/spec.md`, `openspec/schemas/specwright/templates/review.md`, and the supplied contract test draft.
+- **Reviewed:** `openspec/changes/split-e2e-ci-job/design.md:22-24` against `test_core` 0.6.18, `Runner._shardSuite` and its filtering logic. This round covers only the reworded paragraph and its explanation. Round 2 approval covers the rest.
 
 ## Findings
 
+**Summary:** An experienced operator would use the runner's built-in sharding and require independent proof from both halves. Nothing else needs deleting from the revised paragraphs.
+
 ### Critical (blocking)
 
-**C1: Resolved.** Both outputs now require the correct shard, `job.status == 'success'` and a successful verification step. A cleanup failure therefore leaves that half without proof, even if the combined matrix result reports success.
+None.
 
-The failure table, decision summary and second diagram agree with D2. The drafted contract tests cover each half independently and retain the combined result check.
+The wording matches the runner. It applies the tag filter before dividing each file at the rounded midpoint. Single-test files go to half 0. Both halves use the same boundary, so each selected test belongs to exactly one half.
+
+The recorded split of 145 plus 116 remains supported by the per-file calculation and the cited job log. Removing the source quotation does not weaken that evidence.
 
 ### Moderate
 
-**M1: Resolved.** D4 compares sorted, file-qualified test names, preserves duplicates and excludes fixture events. It records passed and skipped counts for all three jobs. The expected split is 145 plus 116 against 261 unsharded tests.
+None.
 
 ### Suggestions
 
-None. There is nothing to delete from either fix. D2 reuses the existing gate function, and D4 requires no permanent comparison job.
+None. The revised paragraphs contain no copied third-party code. The method reference and mathematical description are sufficient.
 
 ## Verdict
 
