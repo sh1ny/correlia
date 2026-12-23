@@ -175,6 +175,20 @@ void main() {
       expect(session.listEpoch, greaterThan(epoch));
     });
 
+    test('an accepted code hides the previous person at once', () async {
+      api.who = person('grace@example.test');
+      await session.start();
+      api.who = person(ada);
+      final answer = api.hold('currentPerson');
+      final entry = session.signIn(ada, '123456');
+      await flush();
+      expect(api.count('currentPerson'), 2);
+      expect(shownEmail(), isNull);
+      answer.complete();
+      await entry;
+      expect(shownEmail(), ada);
+    });
+
     test('an older identity read cannot replace a new person', () async {
       api.who = person('grace@example.test');
       final old = api.hold('currentPerson');

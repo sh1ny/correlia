@@ -256,6 +256,8 @@ final class ConsoleSession extends ChangeNotifier {
         return await _finishEntry(null);
       }
       _generation++;
+      // The browser may already hold the new person's cookie.
+      if (_identity is SignedIn) _show(const CheckingIdentity());
       return await _finishEntry(await _confirm(result, address, admin));
     } finally {
       _entry = null;

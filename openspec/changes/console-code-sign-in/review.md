@@ -20,6 +20,10 @@
 
 On 2026-12-22, after round 2, the coordinator replaced the pinned package `serverpod_auth_idp_flutter` with `serverpod_auth_core_flutter`, same version. The design gives the reason. This change was not reviewed again. The first code review checks it.
 
+## Correction about the code reviews
+
+This report covers the design. The code went through four review rounds afterwards, on 2026-12-22 and 2026-12-23. The reviewer in those rounds did not have the owner's scope and review rules, the owner's decisions or the round limits. The builder passed them with `--prompt-file`, which Specwright 0.39.1 ignores for a pre-ship review. Any statement that the reviewer had the rules in rounds 1 to 4 is wrong. The owner allowed one last review with the rules in the prompt.
+
 ## Findings
 
 ### Critical (blocking)

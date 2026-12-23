@@ -401,6 +401,7 @@ async function prove(engine) {
     await person.context.clearCookies();
     await person.visit('/sign-in');
     // The browser never gets the cookie, as when its settings refuse it.
+    let issued;
     await person.page.route('**/codeSignIn/signIn', async route => {
       const request = route.request();
       if (request.method() !== 'POST') return route.fallback();
@@ -411,11 +412,16 @@ async function prove(engine) {
         body: request.postData(),
       });
       const headers = Object.fromEntries(reply.headers);
+      const body = await reply.text();
+      issued = { status: reply.status, cookie: headers['set-cookie'], body };
       delete headers['set-cookie'];
-      return route.fulfill({ status: reply.status, headers, body: await reply.text() });
+      return route.fulfill({ status: reply.status, headers, body });
     });
     codes.push((await signIn(install, person)).code);
     await person.page.getByRole('heading', { name: 'Not confirmed', exact: true }).waitFor();
+    assert.equal(issued.status, 200, 'the server accepted the code');
+    assert.match(issued.cookie ?? '', /max-age=604800/i, 'the server issued a cookie');
+    assert.equal(JSON.parse(issued.body).token, '', 'the reply hides the session');
     assert.equal(await person.person(), 401);
     await person.page.unroute('**/codeSignIn/signIn');
     await person.button('Start again').click();

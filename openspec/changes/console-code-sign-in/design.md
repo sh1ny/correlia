@@ -243,6 +243,10 @@ A busy request looks like any other acknowledgement. A restarted server or compe
   - Cause: when the console's client gives up waiting for a reply, the browser does not cancel the request. The browser still stores the cookie from a reply that arrives later.
   - Trigger: the reply to one sign-in takes longer than the client's time limit, and a second person signs in from the same browser before it arrives.
   - Effect: the first person's cookie replaces the second person's. Later requests from that browser act as the first person. The console still shows the second person until its next identity check, for example after a reload.
+- **Accepted by the owner on 2026-12-23, a known limit.** Signing in again with the same address can look successful when the browser refuses the new cookie.
+  - Cause: the console confirms an entry by comparing the address that `me.get` returns with the address typed. The older session of the same person gives the same answer.
+  - Trigger: someone who is already signed in signs in again with the same address, and the browser refuses the replacement cookie but keeps the old one.
+  - Effect: the page reports a successful entry and shows the right person, but the older session stays in use and ends at its own time.
 - The proof must not mistake a public stream for authenticated access. Verify cookie-mode opens and real updates separately from protected `me.get`. Check each engine on the built evaluation app with a private mailbox, not the old probe. Inspect credentialed requests, exact CORS origin, cookie header and attributes, masked bodies, storage and stream messages. Test deletion, rejection, live disconnect and reconnect, lost sign-out and fresh entry. Record every host the console pages contact. Only the local console and API addresses are expected. Preserve the anonymous package check and existing Chrome cookie checks. Assert the raw `Max-Age` value instead of measuring how fast the test ran.
 
 ## ADRs
