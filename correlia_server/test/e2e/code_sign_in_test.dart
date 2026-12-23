@@ -9,6 +9,7 @@ import 'package:test/test.dart';
 import '../support/output_process.dart';
 import '../support/sign_in_process.dart';
 import '../support/smtp_receiver.dart';
+import '../support/test_people.dart';
 
 const _admin = 'admin@example.test';
 const _sam = 'sam@example.test';
@@ -81,7 +82,7 @@ void main() {
     'a page that asks for no cookie gets no session',
     () => withSignInProcess((p) async {
       final child = await p.start();
-      final token = await SignInProcess.installerToken(child);
+      final token = await TestPeople.installerToken(child);
       const page = {'origin': browserOrigin};
       const cookiePage = {...page, webAuthModeHeaderName: webAuthModeCookie};
 
@@ -151,7 +152,7 @@ void main() {
     'a crowd for one address leaves connections for alerts',
     () => withSignInProcess((p) async {
       final child = await p.start();
-      final token = await SignInProcess.installerToken(child);
+      final token = await TestPeople.installerToken(child);
       final pg = await p.operator.connect();
 
       /// Runs [call] many times at once while another transaction holds the

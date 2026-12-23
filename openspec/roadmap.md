@@ -210,15 +210,16 @@ may start while the lane is still running.
 ## Next: M4b - Console v1, setup and operations
 
 The rest of the console: API keys, alert pages, the system, sources and plugins pages, enrichment rules,
-source setup and the REST API. API keys replace the machine credential files, the last way to read
-incidents without the team check.
+source setup and the REST API. API keys give automation its own access, under the same
+team check as people.
 
 **Split agreed:** 2026-12-18
 
 **Changes** (in order; each about one PR):
 1. `api-keys-and-access-screens` - API keys with scopes and teams, checked by the same access check,
-   shown once, stored as digests and revocable at once. They replace the two machine credential files for incident and dead-letter
-   operations and keep the machine names already in the ledger. The people, invitations, roles and teams
+   shown once, stored as digests and revocable at once. They give machines their own way to incident and dead-letter
+   operations again, which need a signed-in person since ADR 0047, and leave the old machine names in the
+   ledger as they are. The people, invitations, roles and teams
    screens, the API keys screen, the audit log with filters, and your own sessions. Prerequisites: M4.
 2. `alerts-and-alert-history` - the alert list with the reason an alert is in no incident; the history of
    one alert, with the rule that set each label; the raw payload for admins and people given `raw:read`
@@ -246,7 +247,7 @@ incidents without the team check.
   - multi-instance api and worker (Redis for Serverpod streams where needed) and the Helm chart (D12),
     after M4b adds its streams and its once-a-minute queue sample; a request limit per operator credential
     across replicas if the foundations change for issue #120 finds it needed;
-  - access from other machines with TLS, after M4b's API keys replace the machine credential files
+  - access from other machines with TLS, after M4b's API keys
     (owner, 2026-12-18: access from other machines comes with encryption in M10);
   - simultaneous sign-ins no longer stall alert intake
     ([issue #148](https://github.com/sh1ny/correlia/issues/148)), required before other machines get access

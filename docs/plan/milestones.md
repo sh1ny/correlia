@@ -246,8 +246,8 @@ activate them. A person reads and acts only on incidents of their teams.
   - the counts of groups below their threshold cover only rules the person reaches;
   - everyone reads every rule; operators draft only rules of their teams or without a team;
   - a refused read answers as if the incident did not exist (SEC-7);
-  - teams limit people only: outputs get every incident, and the opt-in machine credential files reach
-    every team until M4b replaces them with API keys;
+  - teams limit people only: outputs get every incident. No machine credential opens the operator
+    calls (ADR 0047), and M4b's API keys carry teams;
   - scale: hundreds or thousands of teams and a person in several. The check is a condition on indexed
     team IDs inside the database query; live updates and the change feed are scoped without one
     subscription per team; team pickers search by name and never list all teams.
@@ -285,8 +285,9 @@ machines through M4 and M4b; access from other machines comes with encryption in
 enrichment rules, source setup and the REST API.
 
 **Features:**
-- **API keys:** scopes and teams, checked by the same access check; they replace the machine credential
-  files. People, invitations, roles, teams, keys, the audit log and your own sessions as screens.
+- **API keys:** scopes and teams, checked by the same access check. The old machine credential files
+  are already gone (ADR 0047). People, invitations, roles, teams, keys, the audit log and your own
+  sessions as screens.
 - **Alert views:** all alerts, the reason an alert is in no incident, the history of one fingerprint, the
   raw payload with `raw:read`.
 - **System page:** pipeline lag, outbox depth with a 24-hour growth chart, dead letters with replay by
@@ -413,8 +414,8 @@ lane change starts by hand.
   - dependency audit;
   - least-privilege DB roles;
   - TLS everywhere: on every connection, including the database and NATS, and with access from other
-    machines. *Why last:* M4b's API keys must first replace the machine credential files (owner,
-    2026-12-18: access from other machines comes with encryption in M10);
+    machines. *Why last:* access from other machines comes with encryption in M10, after M4b's API
+    keys (owner, 2026-12-18);
   - CSP for the console;
   - rate limits on auth.
 - **Docs:** operator guide, integration guides, plugin author guide, API reference, upgrade notes,

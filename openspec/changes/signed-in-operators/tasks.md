@@ -54,8 +54,8 @@ Use the repo's mise toolchain and tier tags. Each test owns its database, people
 
 ## 1. Decision and shared fixtures
 
-- [ ] 1.1 Write ADR 0047 (next free number) for D1–D3 and C2. Supersede only machine access and attribution in 0035 and 0042. Update the architecture's two API entries, index and stale future retirement references in the roadmap and milestone plan. Verify the new decision distinguishes historical actors, current people and intake and leaves the accepted ADRs unchanged.
-- [ ] 1.2 Factor the code exchange and client lifetime out of `test/support/sign_in_process.dart` for both incident and output fixtures. Claim on the current ready attempt before starting another replica. Invite two operators and a viewer only where needed. Read IDs through `me.get`. Exercise the shared helper in existing `people_rpc_test.dart` and `code_sign_in_test.dart` admission, removal and sign-out tests. Verify isolated clients, mailbox and child cleanup without taking a second listener on the output receiver.
+- [x] 1.1 Write ADR 0047 (next free number) for D1–D3 and C2. Supersede only machine access and attribution in 0035 and 0042. Update the architecture's two API entries, index and stale future retirement references in the roadmap and milestone plan. Verify the new decision distinguishes historical actors, current people and intake and leaves the accepted ADRs unchanged.
+- [x] 1.2 Factor the code exchange and client lifetime out of `test/support/sign_in_process.dart` for both incident and output fixtures. Claim on the current ready attempt before starting another replica. Invite two operators and a viewer only where needed. Read IDs through `me.get`. Exercise the shared helper in existing `people_rpc_test.dart` and `code_sign_in_test.dart` admission, removal and sign-out tests. Verify isolated clients, mailbox and child cleanup without taking a second listener on the output receiver.
 
 ## 2. Both operator APIs and their server tests
 

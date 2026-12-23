@@ -6,6 +6,7 @@ import 'package:correlia_client/correlia_client.dart';
 import 'package:test/test.dart';
 
 import '../support/sign_in_process.dart';
+import '../support/test_people.dart';
 
 const _installer = 'installer@example.test';
 const _other = 'other@example.test';
@@ -15,7 +16,7 @@ void main() {
     'claim survives restart and cannot repeat',
     () => withSignInProcess((p) async {
       final first = await p.start();
-      final token = await SignInProcess.installerToken(first);
+      final token = await TestPeople.installerToken(first);
       final setup = p.client(first).firstAdmin;
       await setup.requestCode(token, _installer);
       final code = p.mail.codesFor(_installer).single;

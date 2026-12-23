@@ -63,8 +63,8 @@ void main() {
       final child = await p.start();
       final pg = await p.operator.connect();
       final admin = p.client(child, await p.claimAdmin(child, _admin));
-      await admin.people.invite(_sam, PersonRole.viewer);
-      final sam = p.client(child, await p.signIn(child, _sam));
+      final joined = await p.join(child, 'sam', PersonRole.viewer);
+      final sam = p.client(child, joined.token);
 
       Future<void> refused(Client client, Matcher refusal) async {
         final before = await _access(pg);
