@@ -1,6 +1,12 @@
-## MODIFIED Requirements
+## REMOVED Requirements
 
 ### Requirement: Dedicated operator authorization
+**Reason**: A shared queue credential cannot identify the person replaying work or enforce their current role.
+**Migration**: Sign in by email as an operator or admin and use the module session for queue calls. Remove the queue credential file setting and setup override.
+
+## ADDED Requirements
+
+### Requirement: Authorize queue calls by current person
 
 The typed `deadLetter` calls `list`, `status`, `replay` and `replayBatch` SHALL require a valid session and an active operator or admin on a ready local API or all process. The server SHALL read the current person and role before queue work and attribute successful replays to that person's stable ID. Neither client claims nor machine tokens grant this access. Responses and diagnostics SHALL NOT expose credentials, raw bodies, delivery payloads, destinations or signing references.
 
@@ -18,6 +24,8 @@ The typed `deadLetter` calls `list`, `status`, `replay` and `replayBatch` SHALL 
 - **WHEN** the private enrichment demo runs without terminal input
 - **THEN** it uses a real signed-in person to report pressure, list and replay both kinds of failure and demonstrate recovery, without displaying the setup token, codes, session or payloads
 - **AND** if sign-in fails, the demo reports failure without attempting a machine fallback or reporting recovery
+
+## MODIFIED Requirements
 
 ### Requirement: Bounded dead-letter listing
 

@@ -85,12 +85,12 @@ None.
 
 ## Carried constraints
 
-- **C1:** Check current operator authority before every incident result, including a retry. Kind: invariant. Destination: spec: specs/incident-operator-api/spec.md → Requirement: Authenticate incident operators separately
+- **C1:** Check current operator authority before every incident result, including a retry. Kind: invariant. Destination: spec: specs/incident-operator-api/spec.md → Requirement: Authorize incident calls by current person
 - **C2:** Keep `person:` references disjoint from machine names across writers. Never re-key historical receipts. Kind: invariant. Destination: ADR 0047
-- **C3:** Queue replay selections convey no authority. Kind: invariant. Destination: spec: specs/dead-letter-operations/spec.md → Requirement: Dedicated operator authorization
+- **C3:** Queue replay selections convey no authority. Kind: invariant. Destination: spec: specs/dead-letter-operations/spec.md → Requirement: Authorize queue calls by current person
 - **C4:** Retired files grant nothing. Pending plugin work belongs to its matching release. Kind: invariant. Destination: spec: specs/evaluation-packaging/spec.md → Requirement: Maintain queues as a signed-in person
 - **C5:** Anonymous local reads continue for now. Intake always needs its own credentials. Kind: deliberate gap. Destination: spec: specs/code-sign-in/spec.md → Requirement: Staged access
-- **C6:** Never create an unattended machine fallback in the demo. Kind: rejected alternative. Destination: spec: specs/dead-letter-operations/spec.md → Requirement: Dedicated operator authorization
+- **C6:** Never create an unattended machine fallback in the demo. Kind: rejected alternative. Destination: spec: specs/dead-letter-operations/spec.md → Requirement: Authorize queue calls by current person
 
 ## Diagrams (FULL)
 

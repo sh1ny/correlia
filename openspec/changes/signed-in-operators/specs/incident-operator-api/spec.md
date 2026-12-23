@@ -1,6 +1,12 @@
-## MODIFIED Requirements
+## REMOVED Requirements
 
 ### Requirement: Authenticate incident operators separately
+**Reason**: A shared machine credential cannot identify the person acting or enforce their current role.
+**Migration**: Sign in by email as an operator or admin and use the module session for incident calls. Remove the incident credential file setting.
+
+## ADDED Requirements
+
+### Requirement: Authorize incident calls by current person
 
 All eight `incidentOperator` calls SHALL require a valid session and an active operator or admin on a ready local API or all process. The server SHALL read the current person and role before looking up an incident, receipt or note. It SHALL use only the person's stable ID as the actor, distinct from every former machine. No address, client-supplied actor, role claim or machine credential grants permission or supplies attribution.
 
@@ -20,6 +26,8 @@ All eight `incidentOperator` calls SHALL require a valid session and an active o
 - **WHEN** an incident has a machine owner, note, activity and committed request and a person sends that request with its now stale version
 - **THEN** the person gets `stale_version`, not the saved result or a key conflict, and the original owner, note author, activity and receipt remain unchanged
 - **AND** with a current version the same UUID is available to that person, whose next authorized session can replay the new result but another person cannot
+
+## MODIFIED Requirements
 
 ### Requirement: One versioned action per call
 
