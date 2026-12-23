@@ -122,7 +122,8 @@ try {
     if (method === 'Network.webSocketHandshakeResponseReceived' && sockets.has(params.requestId) && params.response.status === 101) {
       upgrade.resolve();
     }
-    if (method === 'Network.responseReceived' && params.response.url === 'http://127.0.0.1:18080/incidentConsole/snapshot' && params.response.status === 200) {
+    // The preflight has the same address and no body.
+    if (method === 'Network.responseReceived' && params.type !== 'Preflight' && params.response.url === 'http://127.0.0.1:18080/incidentConsole/snapshot' && params.response.status === 200) {
       snapshots.add(params.requestId);
     }
     if (method === 'Network.loadingFinished' && snapshots.delete(params.requestId)) snapshot.resolve(params.requestId);
