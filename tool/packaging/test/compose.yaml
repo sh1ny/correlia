@@ -1,0 +1,105 @@
+# One private test stack. It publishes no port and has no network except its own loopback.
+x-service: &service
+  restart: 'no'
+  logging:
+    driver: json-file
+    options: {max-size: '5m', max-file: '2'}
+# A check may be slow. It stops retrying only long after the test's own hang guard.
+x-healthcheck: &healthcheck
+  interval: 1s
+  timeout: 30s
+  retries: 3600
+
+services:
+  inputs:
+    <<: *service
+    profiles: [setup]
+    image: '${CANDIDATE_IMAGE}'
+    pull_policy: never
+    network_mode: none
+    user: '0:0'
+    entrypoint: [tar, --extract, --preserve-permissions, --same-owner, --directory, /run/correlia]
+    volumes: ['private:/run/correlia']
+
+  postgres:
+    <<: *service
+    image: postgres:16-bookworm@sha256:13549a9e842d6c688c77087e518976f54fa998fb961eeb642e9f86ff0af27caa
+    network_mode: none
+    environment: {POSTGRES_DB: correlia, POSTGRES_PASSWORD: }
+    command: [postgres, -c, 'listen_addresses=127.0.0.1']
+    tmpfs: [/var/lib/postgresql/data]
+    healthcheck:
+      <<: *healthcheck
+      test: [CMD, pg_isready, --quiet, --host=127.0.0.1]
+
+  nats:
+    <<: *service
+    image: nats:2.15.3-alpine@sha256:558394a23dd3c36f2d3a64b51865fd09908010e80a542cea5e75c2af543ed62a
+    network_mode: service:postgres
+    depends_on:
+      postgres: {condition: service_healthy}
+    command: [--jetstream, --addr, 127.0.0.1, --store_dir, /data]
+    tmpfs: [/data]
+    healthcheck:
+      <<: *healthcheck
+      test: [CMD-SHELL, "printf 'PING\\r\\n' | nc -w 2 127.0.0.1 4222 | grep -q '^PONG'"]
+
+  mail:
+    <<: *service
+    image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+    network_mode: service:postgres
+    depends_on:
+      postgres: {condition: service_healthy}
+    environment: {MP_SMTP_BIND_ADDR: '127.0.0.1:1025', MP_UI_BIND_ADDR: '127.0.0.1:8025'}
+    healthcheck:
+      <<: *healthcheck
+      test: [CMD, wget, -q, -O, /dev/null, 'http://127.0.0.1:8025/readyz']
+
+  probe:
+    <<: *service
+    image: python:3.13-alpine@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e
+    network_mode: service:postgres
+    depends_on:
+      postgres: {condition: service_healthy}
+    init: true
+    read_only: true
+    command: [sleep, infinity]
+    volumes: ['./probe.py:/probe.py:ro']
+
+  stream-init:
+    <<: *service
+    image: '${CANDIDATE_IMAGE}'
+    pull_policy: never
+    network_mode: service:postgres
+    depends_on:
+      nats: {condition: service_healthy}
+    entrypoint: [/opt/correlia/evaluation, stream-init]
+
+  correlia:
+    <<: *service
+    image: '${CANDIDATE_IMAGE}'
+    pull_policy: never
+    network_mode: service:postgres
+    depends_on:
+      mail: {condition: service_healthy}
+      stream-init: {condition: service_completed_successfully}
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    tmpfs: ['/tmp:mode=1777,nosuid,nodev,noexec']
+    volumes: ['private:/run/correlia:ro']
+    command: [--mode, development]
+    environment:
+      CORRELIA_INGEST_CONFIG: /run/correlia/ingest.yaml
+      CORRELIA_INGEST_SECRETS: /run/correlia/secrets.json
+      CORRELIA_SECRET_KEY_FILE: /run/correlia/storage.key
+      CORRELIA_SMTP_PORT: '1025'
+      CORRELIA_SMTP_SENDER: correlia@localhost
+    healthcheck:
+      <<: *healthcheck
+      test: [CMD, /opt/correlia/evaluation, healthy]
+    stop_grace_period: 120s
+
+volumes:
+  private:
