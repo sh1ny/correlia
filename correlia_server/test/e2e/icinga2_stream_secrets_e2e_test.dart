@@ -359,6 +359,20 @@ Future<void> _withFixture(Future<void> Function(_Fixture) run) async {
   final connection = await outputConnection(database);
   final children = <ChildServer>[];
   StreamIterator<Object?>? changes;
+  _Fixture? fixture;
+  final cleanUp = cleanUpOnce(() async {
+    try {
+      await tearDownChildren(fixture?.children ?? const []);
+    } finally {
+      await changes?.cancel();
+      await tearDownChildren(children);
+      await upstream.close();
+      await receiver.close(force: true);
+      await connection.close();
+      await database.drop();
+      await dir.delete(recursive: true);
+    }
+  });
   try {
     final bootstrap = await ChildServer.startOnSharedCluster(
       serverDir: Directory.current,
@@ -402,7 +416,7 @@ Future<void> _withFixture(Future<void> Function(_Fixture) run) async {
         (event) => event.channel == 'secret_test_change',
       ),
     );
-    final fixture = _Fixture(
+    fixture = _Fixture(
       database,
       dir,
       upstream,
@@ -412,19 +426,9 @@ Future<void> _withFixture(Future<void> Function(_Fixture) run) async {
       deliveries,
       firstDelivery,
     );
-    try {
-      await run(fixture);
-    } finally {
-      await tearDownChildren(fixture.children);
-    }
+    await run(fixture);
   } finally {
-    await changes?.cancel();
-    await tearDownChildren(children);
-    await upstream.close();
-    await receiver.close(force: true);
-    await connection.close();
-    await database.drop();
-    await dir.delete(recursive: true);
+    await cleanUp();
   }
 }
 
