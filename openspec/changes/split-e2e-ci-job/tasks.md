@@ -20,8 +20,8 @@
 
 ## 2. Prove the split in CI
 
-- [ ] 2.1 After the coordinator agrees to the push, push the change branch and start `ci.yml` on it with `workflow_dispatch`, as `KintsugiBot`. Verify: both `End-to-end tests` jobs and `Linux verification` succeed at the branch head.
-- [ ] 2.2 [evidence] Prove that every test ran once → evidence/e2e-shards.md
+- [x] 2.1 After the coordinator agrees to the push, push the change branch and start `ci.yml` on it with `workflow_dispatch`, as `KintsugiBot`. Verify: both `End-to-end tests` jobs and `Linux verification` succeed at the branch head.
+- [x] 2.2 [evidence] Prove that every test ran once → evidence/e2e-shards.md
   - Take the unsharded list from the end-to-end job of the main push run at the branch's base commit. For base `8f0ce1e5` that is run 51259375247. Show with `git diff --name-only <base> <head>` that only `.github/workflows/ci.yml`, `tool/test/ci_workflow_test.dart` and planning files differ.
   - From each job log, take every `test/<path>_test.dart: <name>` result line, leave out the result lines of test fixtures, and sort without removing duplicates. Record passed and skipped counts for all three jobs and check them against the runner's own summary line. For base `8f0ce1e5` expect 145 plus 116 against 261.
   - Verify: `comm -12` of the two halves is empty, and `diff` of the merged halves against the unsharded list is empty.
