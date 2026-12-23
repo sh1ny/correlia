@@ -12,6 +12,7 @@ All runs were on the owner's PC (6 cores) on 2026-12-23, at main `0fbcdea8`. Eve
 | 4 "livez readyz startupz answer 200 in each role" | This run's own `bin/main.dart` paused for 65 s | Fails: `not ready in 0:01:00.000000`, with empty output, as in the original report | Passes |
 | 5 `stream_dropped_and_resumed` (a short copy of it) | A write transaction held open in a second database on the same server | Fails: 0 entries, `heldBack=true` | Waits 3 s, then gets both entries when the transaction ends |
 | 6 `two_apis_and_pull_contend_for_last_slot` | PostgreSQL paused for 300 ms just after its "still waiting" log line | Fails every time | Passes. The whole file passes, 14 of 14 |
+| 6, its 30 s lease | 35 s pause before the pull starts | Stops at the runner's 30 s limit. With only a longer limit: `Pull did not wait` | Passes in 38 s with the fixed database clock |
 | `page_limit` in `change_feed_test.dart` | A write transaction held open for 35 s | Fails at the runner's 30 s limit | Passes in 37 s |
 
 ## Tests 1 to 4: slow, not hung
@@ -55,6 +56,8 @@ With the old helper and the pause, 6 of the 14 tests in the file fail, all with 
 
 **Not proven:** that the one historical failure hit this gap. It fits the check that failed, but its message was not kept.
 
+The design review found a second fault. The test takes a real 30 s lease, and the pull gives up when that has expired. A forced pause confirmed it, as the table shows. This does not explain the historical failure, which was in the lock check.
+
 Ruled out on the way: the first two runs with the pause passed because the pause never happened. PostgreSQL rewrites its process name, and the shim looked for the old one. The builder must confirm that the pause fired before trusting a pass.
 
 ### The shim
@@ -91,7 +94,7 @@ ssize_t write(int fd, const void *buf, size_t n) {
 }
 ```
 
-`/tmp/chance-hits` gets a line for each pause. An empty file means the run proves nothing.
+`/tmp/chance-hits` gets a line for each pause. Delete it before each run. An empty or missing file means the run proves nothing.
 
 ## How to pause a server
 

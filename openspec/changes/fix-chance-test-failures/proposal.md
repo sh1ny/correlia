@@ -32,7 +32,7 @@ None. No requirement changes, so `.openspec.yaml` sets `skip_specs: true`. The e
 
 Test files and test helpers in `correlia_server/test`, one README and `AGENTS.md`. No production code, setting, migration or dependency changes.
 
-Tests 2 and 3 can only be fixed with an edit in `correlia_server/tool/demo/private_server.dart`, the code behind `mise run demo:enrichment`. The owner has been asked and has not answered yet. The design waits for that answer.
+Tests 2 and 3 also need one optional, test-only parameter in `correlia_server/tool/demo/private_server.dart`, the code behind `mise run demo:enrichment`. The owner approved that edit on 2026-12-23 (design D2). The demo command keeps its 60-second limit.
 
 ## Decision Making
 
