@@ -187,7 +187,11 @@ final class ChildServer {
         ..._args,
       ],
       workingDirectory: _serverDir.path,
+      // Only a test's own mail settings count, never those of the shell.
+      includeParentEnvironment: false,
       environment: {
+        for (final MapEntry(:key, :value) in Platform.environment.entries)
+          if (!key.startsWith('CORRELIA_SMTP_')) key: value,
         ..._environment,
         'SERVERPOD_API_SERVER_PORT': '$apiPort',
         'SERVERPOD_WEB_SERVER_PORT': '$webPort',
