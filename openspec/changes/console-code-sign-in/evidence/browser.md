@@ -4,7 +4,7 @@ Run on 2026-12-23 with `tool/evaluation/test/console_sign_in.mjs` as committed w
 
 ## Build and browsers
 
-The bundle came from `mise run package:build` on commit `60971fab`, the last commit that changes the app. The image was `correlia-eval:60971fab30e9-8v4LcjhJ`. Each browser got its own new install and its own first admin. Playwright 1.66.1 drove them.
+The bundle came from `mise run package:build` on commit `8c460814`, the last commit that changes the app. The image was `correlia-eval:8c4608146ad6-jZRvHztp`. Each browser got its own new install and its own first admin. Playwright 1.66.1 drove them.
 
 | Browser | Version | Result |
 |---|---|---|
@@ -33,7 +33,7 @@ The bundle came from `mise run package:build` on commit `60971fab`, the last com
 | `status.isSignedIn` | refused |
 | Live connection | every open says cookie mode and carries no authentication value, before and after the reconnect |
 | No replay | each press sent one request. Two presses of "Sign out" made two calls. Neither the reloads nor the later sign-ins added one |
-| Session value | absent from every body and stream message read (311 to 340 texts for each browser), and from URLs, console output, page content, `document.cookie`, local and session storage |
+| Session value | absent from every body and stream message read (318 to 334 texts for each browser), and from URLs, console output, page content, `document.cookie`, local and session storage |
 | Other browser storage | the console keeps no IndexedDB database and no Cache Storage cache |
 | Codes and setup token | absent from URLs, console output, page content and storage |
 
