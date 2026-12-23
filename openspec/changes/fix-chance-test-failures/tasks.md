@@ -23,11 +23,11 @@ The change has no spec scenarios (`skip_specs: true`). These rows are the tests 
 
 ## 1. Test 6: the lock check
 
-- [ ] 1.1 Verify A1: run test 6 on the old code with the delay library. Verify: it fails with "to be waiting on", and a fresh `/tmp/chance-hits` has lines.
-- [ ] 1.2 In `test/support/postgres_lock_witness.dart`, delete `w.wait_event_type='Lock' AND` from `blockedBy` (D4). Write C1 in its doc comment. Verify: the whole of `ingress_pressure_test.dart` passes with the delay library and a fresh hit log. With the second `blockedBy` call given its own waiter as the blocker (temporary edit), it still throws.
-- [ ] 1.3 Force a 35 s pause before the pull starts and see test 6 fail. Then call `installStorageFixture(session, receipt)` first in the test (D5) and give the test a 5 min timeout. Verify: it passes with the pause, and all lock and outcome checks are still there.
-- [ ] 1.4 Run three more files that call `blockedBy`, without any forcing. Verify: they pass.
-- [ ] 1.5 [evidence] Record the forced runs of this group, old and new, with commands and the lines that show the result → evidence/test-6.md
+- [x] 1.1 Verify A1: run test 6 on the old code with the delay library. Verify: it fails with "to be waiting on", and a fresh `/tmp/chance-hits` has lines.
+- [x] 1.2 In `test/support/postgres_lock_witness.dart`, delete `w.wait_event_type='Lock' AND` from `blockedBy` (D4). Write C1 in its doc comment. Verify: the whole of `ingress_pressure_test.dart` passes with the delay library and a fresh hit log. With the second `blockedBy` call given its own waiter as the blocker (temporary edit), it still throws.
+- [x] 1.3 Force a 35 s pause before the pull starts and see test 6 fail. Then call `installStorageFixture(session, receipt)` first in the test (D5) and give the test a 5 min timeout. Verify: it passes with the pause, and all lock and outcome checks are still there.
+- [x] 1.4 Run three more files that call `blockedBy`, without any forcing. Verify: they pass.
+- [x] 1.5 [evidence] Record the forced runs of this group, old and new, with commands and the lines that show the result → evidence/test-6.md
 
 ## 2. Test 1 and the change feed: time limits in the database tests
 

@@ -142,6 +142,8 @@ void main() {
       );
 
       test('two_apis_and_pull_contend_for_last_slot', () async {
+        // The pull must still hold its 30 s lease when it reaches the lock.
+        await installStorageFixture(session, receipt);
         final witness = await PostgresLockWitness.start(session);
         addTearDown(witness.close);
         final endpoint = await StreamDatabaseEndpoint.resolve(
@@ -234,7 +236,7 @@ void main() {
         } finally {
           await gate.join();
         }
-      });
+      }, timeout: const Timeout(Duration(minutes: 5)));
 
       test('admission_leaves_counter_free_while_ddl_waits_for_worker', () async {
         await publish(2, 2);

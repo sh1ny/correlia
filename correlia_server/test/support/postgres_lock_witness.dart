@@ -276,6 +276,10 @@ final class PostgresLockWitness {
   }
 
   /// Verifies [waiter] is blocked by [blocker], or fails if [operation] ends first.
+  ///
+  /// The log line proves that the wait began, and `pg_blocking_pids` names the
+  /// blocker. Never also require `wait_event_type`: PostgreSQL leaves it empty
+  /// around that log line while the session is still waiting.
   Future<void> blockedBy(
     LockActor waiter,
     LockActor blocker,
@@ -309,7 +313,7 @@ final class PostgresLockWitness {
         AND w.backend_start::text=@waiterStarted AND b.backend_start::text=@blockerStarted
         AND w.application_name=@waiterName AND b.application_name=@blockerName
         AND position(@statement in w.query)>0
-        AND w.wait_event_type='Lock' AND b.pid=ANY(pg_blocking_pids(w.pid))''',
+        AND b.pid=ANY(pg_blocking_pids(w.pid))''',
       parameters: QueryParameters.named({
         'waiter': waiter.pid,
         'blocker': blocker.pid,
