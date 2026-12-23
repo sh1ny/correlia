@@ -87,6 +87,7 @@ These instructions are shared by every harness (Claude Code, Codex, OMP). Keep t
 - Tiers (tags): fast unit tests (no database, the default loop); `db` tests (embedded Postgres through
   `withServerpod`); `e2e` tests (HTTP ingress through to outputs); `plugin` tests (spawn real plugin
   processes); `load` tests (manual, never in the default loop).
+- An end-to-end test must not depend on an earlier test in its file: CI splits each file between two jobs.
 - Prove each invariant at the cheapest layer that proves it completely. Correlation and lifecycle state
   machines are tested as pure Dart over in-memory state; the database tests prove concurrency, uniqueness
   and transactional behaviour, which only a real Postgres can show.

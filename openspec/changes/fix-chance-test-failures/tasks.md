@@ -54,8 +54,8 @@ The change has no spec scenarios (`skip_specs: true`). These rows are the tests 
 
 ## 5. Documentation
 
-- [ ] 5.1 In `tool/evaluation/bundle/README.md`, after the first paragraph, add: "Correlia needs its own PostgreSQL server, and this bundle starts one. If other software shared that server and kept a write transaction open, new alerts and incidents would appear late in the live lists, though none would be lost." Verify by reading it. Add no test that reads the README.
-- [ ] 5.2 In `AGENTS.md`, Testing, add: "An end-to-end test must not depend on an earlier test in its file: CI splits each file between two jobs." Verify by reading it.
+- [x] 5.1 In `tool/evaluation/bundle/README.md`, after the first paragraph, add: "Correlia needs its own PostgreSQL server, and this bundle starts one. If other software shared that server and kept a write transaction open, new alerts and incidents would appear late in the live lists, though none would be lost." Verify by reading it. Add no test that reads the README.
+- [x] 5.2 In `AGENTS.md`, Testing, add: "An end-to-end test must not depend on an earlier test in its file: CI splits each file between two jobs." Verify by reading it.
 
 ## 6. Check the whole change
 
