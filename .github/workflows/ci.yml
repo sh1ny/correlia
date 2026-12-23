@@ -191,9 +191,23 @@ jobs:
       engine: '29.10.2'
       compose: '5.8.1'
 
+  linux-image-amd64:
+    needs: evaluation-build
+    uses: ./.github/workflows/linux-image.yml
+    with:
+      runner: ubuntu-24.04
+      machine: x86_64
+
+  linux-image-arm64:
+    needs: evaluation-build
+    uses: ./.github/workflows/linux-image.yml
+    with:
+      runner: ubuntu-24.04-arm
+      machine: aarch64
+
   linux-verification:
     name: Linux verification
-    needs: [check, fast, db, e2e, plugin, icinga2-sender, chrome, evaluation-build, evaluation-engine-29-6, evaluation-engine-29-10]
+    needs: [check, fast, db, e2e, plugin, icinga2-sender, chrome, evaluation-build, evaluation-engine-29-6, evaluation-engine-29-10, linux-image-amd64, linux-image-arm64]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -221,6 +235,10 @@ jobs:
           EVALUATION_ENGINE_29_6_VERIFIED: ${{ needs.evaluation-engine-29-6.outputs.verified }}
           EVALUATION_ENGINE_29_10_RESULT: ${{ needs.evaluation-engine-29-10.result }}
           EVALUATION_ENGINE_29_10_VERIFIED: ${{ needs.evaluation-engine-29-10.outputs.verified }}
+          LINUX_IMAGE_AMD64_RESULT: ${{ needs.linux-image-amd64.result }}
+          LINUX_IMAGE_AMD64_VERIFIED: ${{ needs.linux-image-amd64.outputs.verified }}
+          LINUX_IMAGE_ARM64_RESULT: ${{ needs.linux-image-arm64.result }}
+          LINUX_IMAGE_ARM64_VERIFIED: ${{ needs.linux-image-arm64.outputs.verified }}
         run: |
           failed=0
           require_job() {
@@ -239,4 +257,6 @@ jobs:
           require_job evaluation-build "$EVALUATION_BUILD_RESULT" "$EVALUATION_BUILD_VERIFIED"
           require_job evaluation-engine-29-6 "$EVALUATION_ENGINE_29_6_RESULT" "$EVALUATION_ENGINE_29_6_VERIFIED"
           require_job evaluation-engine-29-10 "$EVALUATION_ENGINE_29_10_RESULT" "$EVALUATION_ENGINE_29_10_VERIFIED"
+          require_job linux-image-amd64 "$LINUX_IMAGE_AMD64_RESULT" "$LINUX_IMAGE_AMD64_VERIFIED"
+          require_job linux-image-arm64 "$LINUX_IMAGE_ARM64_RESULT" "$LINUX_IMAGE_ARM64_VERIFIED"
           exit "$failed"

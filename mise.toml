@@ -132,6 +132,14 @@ dir = "correlia_flutter"
 description = "Build the local Linux x86-64 evaluation image and standalone bundle"
 run = "bash tool/evaluation/build.sh"
 
+[tasks."package:candidate"]
+description = "Build the inputs of the Linux x86-64 and arm64 candidate images"
+run = "bash tool/packaging/stage.sh"
+
+[tasks."package:candidate:check"]
+description = "Build and test the candidate image of this machine's CPU in a private stack"
+run = "python3 tool/packaging/test/native_image.py"
+
 [tasks."demo:enrichment"]
 description = "Verify simulated M2 alerts, enrichment, queues and the live console"
 run = "exec dart tool/demo/enrichment_demo.dart"
