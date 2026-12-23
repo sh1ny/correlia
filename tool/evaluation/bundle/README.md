@@ -8,6 +8,8 @@ docker load -i correlia-image.tar
 
 Compose uses the image named in `image-reference`. It does not pull or build that image.
 
+Correlia needs its own PostgreSQL server, and this bundle starts one. If other software shared that server and kept a write transaction open, new alerts and incidents would appear late in the live lists, though none would be lost.
+
 Prepare the private files and start the stack:
 
 ```sh

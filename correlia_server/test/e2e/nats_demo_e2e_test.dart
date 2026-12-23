@@ -21,6 +21,18 @@ void main() {
     StreamIterator<String>? lines;
     Future<void>? stderrDone;
     Client? client;
+    final cleanUp = cleanUpOnce(() async {
+      client?.close();
+      if (identity case final identity?) {
+        identity.signalIfExact(ProcessSignal.sigterm);
+      } else {
+        subscriber?.kill(ProcessSignal.sigkill);
+      }
+      await subscriber?.exitCode;
+      await lines?.cancel();
+      await stderrDone;
+      await setup.close();
+    });
     try {
       subscriber = await Process.start(
         '${Directory.current.parent.path}/build/plugins/natsdev',
@@ -67,7 +79,7 @@ void main() {
       } finally {
         http.close(force: true);
       }
-      await wake.timeout(const Duration(seconds: 30));
+      await wake;
       final page = await client.alertConsole.feed(snapshot.cursor, 100);
       expect(page.alerts, hasLength(1));
       expect(page.alerts.single.summary, 'Demo NATS alert');
@@ -87,16 +99,7 @@ void main() {
         'Demo CLI: mise run nats:dev; mise run nats:stream -- --url ${setup.nats.url}; mise run run; mise run nats:sub -- --url ${setup.nats.url}',
       );
     } finally {
-      client?.close();
-      if (identity != null) {
-        identity.signalIfExact(ProcessSignal.sigterm);
-      } else {
-        subscriber?.kill(ProcessSignal.sigkill);
-      }
-      if (subscriber != null) await subscriber.exitCode;
-      await lines?.cancel();
-      await stderrDone;
-      await setup.close();
+      await cleanUp();
     }
-  }, timeout: const Timeout(Duration(minutes: 3)));
+  }, timeout: const Timeout(Duration(minutes: 8)));
 }

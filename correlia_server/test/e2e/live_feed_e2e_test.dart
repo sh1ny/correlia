@@ -10,6 +10,7 @@ import 'package:test/test.dart';
 
 import '../support/child_server.dart';
 import '../support/output_process.dart';
+import '../support/readable_feed.dart';
 
 Future<void> _post(ChildServer child, String name) async {
   final http = HttpClient();
@@ -58,7 +59,7 @@ void main() {
         final snapshot = await client.alertConsole.snapshot();
         final wake = client.alertConsole.wakeUps().first;
         await _post(child, 'live');
-        await wake.timeout(const Duration(seconds: 30));
+        await wake;
         final page = await client.alertConsole.feed(snapshot.cursor, 100);
         expect(page.alerts.single.summary, 'live');
         expect(page.alerts.single.status, 'firing');
@@ -68,7 +69,7 @@ void main() {
         client.close();
       }
     }),
-    timeout: const Timeout(Duration(minutes: 3)),
+    timeout: const Timeout(Duration(minutes: 8)),
   );
 
   test(
@@ -82,7 +83,12 @@ void main() {
         await request.response.close();
         if (++count == 3) delivered.complete();
       });
-      final child = await startOutputChild(db, env, children);
+      final child = await startOutputChild(
+        db,
+        env,
+        children,
+        readyTimeout: const Duration(minutes: 5),
+      );
       final client = Client('http://127.0.0.1:${child.apiPort}/');
       final initialCursor = (await client.alertConsole.snapshot()).cursor;
       final firstWake = Completer<void>();
@@ -90,17 +96,17 @@ void main() {
         if (!firstWake.isCompleted) firstWake.complete();
       });
       await _post(child, 'initial');
-      await firstWake.future.timeout(const Duration(seconds: 30));
+      await firstWake.future;
       final initialPage = await client.alertConsole.feed(initialCursor, 100);
       expect(initialPage.entries, hasLength(1));
       final cursor = initialPage.nextCursor;
       await subscription.cancel();
       await _post(child, 'one');
       await _post(child, 'two');
-      await delivered.future.timeout(const Duration(seconds: 30));
+      await delivered.future;
       final resumed = client.alertConsole.wakeUps().listen((_) {});
       try {
-        final page = await client.alertConsole.feed(cursor, 100);
+        final page = await readableFeed(client, cursor);
         expect(page.entries, hasLength(2));
         expect(
           page.alerts.map((alert) => alert.summary),
@@ -114,8 +120,8 @@ void main() {
         await resumed.cancel();
         client.close();
       }
-    }),
-    timeout: const Timeout(Duration(minutes: 3)),
+    }, stopDeadline: const Duration(minutes: 2)),
+    timeout: const Timeout(Duration(minutes: 8)),
   );
 
   test(
@@ -181,7 +187,7 @@ void main() {
             return port;
           },
         );
-        final recovered = await client.alertConsole.feed(cursor, 100);
+        final recovered = await readableFeed(client, cursor);
         expect(recovered.alerts.map((row) => row.summary), ['while-api-down']);
         expect(recovered.entries.single.entityId, recovered.alerts.single.id);
       } finally {

@@ -14,6 +14,7 @@ import '../support/icinga2_stream_decode_fixture.dart';
 import '../support/icinga2_stream_fixture.dart';
 import '../support/icinga2_stream_pipeline.dart';
 import '../support/output_process.dart';
+import '../support/readable_feed.dart';
 import '../support/shared_cluster.dart';
 
 const _source = '33333333-3333-4333-8333-333333333333';
@@ -235,7 +236,7 @@ final class _Fixture {
     try {
       final snapshot = await api.alertConsole.snapshot();
       absent(jsonEncode(snapshot.toJson()), 'snapshot');
-      final page = await api.alertConsole.feed(initialCursor, 100);
+      final page = await readableFeed(api, initialCursor);
       absent(jsonEncode(page.toJson()), 'feed');
       // Serverpod test mode does not persist fast, successful sessions.
       // Explicitly exercise the failed-session log instead of relying on slowness.
@@ -358,6 +359,20 @@ Future<void> _withFixture(Future<void> Function(_Fixture) run) async {
   final connection = await outputConnection(database);
   final children = <ChildServer>[];
   StreamIterator<Object?>? changes;
+  _Fixture? fixture;
+  final cleanUp = cleanUpOnce(() async {
+    try {
+      await tearDownChildren(fixture?.children ?? const []);
+    } finally {
+      await changes?.cancel();
+      await tearDownChildren(children);
+      await upstream.close();
+      await receiver.close(force: true);
+      await connection.close();
+      await database.drop();
+      await dir.delete(recursive: true);
+    }
+  });
   try {
     final bootstrap = await ChildServer.startOnSharedCluster(
       serverDir: Directory.current,
@@ -401,7 +416,7 @@ Future<void> _withFixture(Future<void> Function(_Fixture) run) async {
         (event) => event.channel == 'secret_test_change',
       ),
     );
-    final fixture = _Fixture(
+    fixture = _Fixture(
       database,
       dir,
       upstream,
@@ -411,19 +426,9 @@ Future<void> _withFixture(Future<void> Function(_Fixture) run) async {
       deliveries,
       firstDelivery,
     );
-    try {
-      await run(fixture);
-    } finally {
-      await tearDownChildren(fixture.children);
-    }
+    await run(fixture);
   } finally {
-    await changes?.cancel();
-    await tearDownChildren(children);
-    await upstream.close();
-    await receiver.close(force: true);
-    await connection.close();
-    await database.drop();
-    await dir.delete(recursive: true);
+    await cleanUp();
   }
 }
 

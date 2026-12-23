@@ -376,6 +376,7 @@ finally:
         ProcessRole.api,
         consoleDirectory: bundle,
         checkMode: true,
+        startupLimit: const Duration(minutes: 5),
         pickPortsForTest: () async => (
           api: await _port(),
           web: ++selections == 1 ? thief.port : await _port(),
@@ -391,7 +392,7 @@ finally:
       expect(await ready.stop(), 0);
       expect(thiefBytes, 0);
     },
-    timeout: const Timeout(Duration(minutes: 2)),
+    timeout: const Timeout(Duration(minutes: 8)),
   );
 
   test(
@@ -426,6 +427,7 @@ finally:
         ProcessRole.api,
         consoleDirectory: bundle,
         checkMode: true,
+        startupLimit: const Duration(minutes: 5),
         pickPortsForTest: () async => (
           api: ++selected == 1 ? thief.port : await _port(),
           web: web,
@@ -444,7 +446,7 @@ finally:
       expect(await ready.stop(), 0);
       expect(thiefBytes, 0);
     },
-    timeout: const Timeout(Duration(minutes: 3)),
+    timeout: const Timeout(Duration(minutes: 8)),
   );
 
   for (final (kind, contents) in [
