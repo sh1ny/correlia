@@ -104,17 +104,27 @@ jobs:
       - *verify-test
 
   e2e:
-    name: End-to-end tests
+    name: End-to-end tests (shard ${{ matrix.shard }})
     runs-on: ubuntu-24.04
     timeout-minutes: 90
-    outputs: *verified
+    # The runner cuts each test file in the middle, so an end-to-end test must
+    # not depend on an earlier test in its file.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1]
+    # The jobs of a matrix share one set of outputs, so each half needs its own
+    # output name. With a shared name, one half could hide the other's failure.
+    outputs:
+      verified-0: ${{ matrix.shard == 0 && job.status == 'success' && steps.verify.outcome || '' }}
+      verified-1: ${{ matrix.shard == 1 && job.status == 'success' && steps.verify.outcome || '' }}
     steps:
       - *checkout
       - *mise
       - *flutter
       - *doctor
       - name: Run the e2e tier
-        run: mise run test -- --tags e2e --file-reporter "json:$RUNNER_TEMP/ci-tests.json"
+        run: mise run test -- --tags e2e --total-shards 2 --shard-index ${{ matrix.shard }} --file-reporter "json:$RUNNER_TEMP/ci-tests.json"
       - *verify-test
 
   plugin:
@@ -222,7 +232,8 @@ jobs:
           DB_RESULT: ${{ needs.db.result }}
           DB_VERIFIED: ${{ needs.db.outputs.verified }}
           E2E_RESULT: ${{ needs.e2e.result }}
-          E2E_VERIFIED: ${{ needs.e2e.outputs.verified }}
+          E2E_0_VERIFIED: ${{ needs.e2e.outputs.verified-0 }}
+          E2E_1_VERIFIED: ${{ needs.e2e.outputs.verified-1 }}
           PLUGIN_RESULT: ${{ needs.plugin.result }}
           PLUGIN_VERIFIED: ${{ needs.plugin.outputs.verified }}
           ICINGA2_SENDER_RESULT: ${{ needs.icinga2-sender.result }}
@@ -250,7 +261,8 @@ jobs:
           require_job check "$CHECK_RESULT" "$CHECK_VERIFIED"
           require_job fast "$FAST_RESULT" "$FAST_VERIFIED"
           require_job db "$DB_RESULT" "$DB_VERIFIED"
-          require_job e2e "$E2E_RESULT" "$E2E_VERIFIED"
+          require_job e2e-0 "$E2E_RESULT" "$E2E_0_VERIFIED"
+          require_job e2e-1 "$E2E_RESULT" "$E2E_1_VERIFIED"
           require_job plugin "$PLUGIN_RESULT" "$PLUGIN_VERIFIED"
           require_job icinga2-sender "$ICINGA2_SENDER_RESULT" "$ICINGA2_SENDER_VERIFIED"
           require_job chrome "$CHROME_RESULT" "$CHROME_VERIFIED"

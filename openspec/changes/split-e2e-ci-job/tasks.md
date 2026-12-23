@@ -4,19 +4,19 @@
 
 | Requirement | Scenario | Test file | Test name | State |
 |---|---|---|---|---|
-| workspace-tooling: End-to-end tier in two CI jobs | Both halves pass | `tool/test/ci_workflow_test.dart` | `both e2e halves are required for Linux verification` | red |
-| workspace-tooling: End-to-end tier in two CI jobs | One half has no proof | `tool/test/ci_workflow_test.dart` | `both e2e halves are required for Linux verification` | red |
+| workspace-tooling: End-to-end tier in two CI jobs | Both halves pass | `tool/test/ci_workflow_test.dart` | `both e2e halves are required for Linux verification` | green |
+| workspace-tooling: End-to-end tier in two CI jobs | One half has no proof | `tool/test/ci_workflow_test.dart` | `both e2e halves are required for Linux verification` | green |
 | workspace-tooling: End-to-end tier in two CI jobs | Every test runs once | n/a | Comparison of the two job logs with an unsharded log (task 2.2). No repository test can observe a CI run. | n/a |
-| workspace-tooling: End-to-end tier in two CI jobs | One half fails early | `tool/test/ci_workflow_test.dart` | `the e2e tier runs as two shards with separate proof` | red |
+| workspace-tooling: End-to-end tier in two CI jobs | One half fails early | `tool/test/ci_workflow_test.dart` | `the e2e tier runs as two shards with separate proof` | green |
 
 ## 1. Split the job and require both halves
 
-- [ ] 1.1 In `tool/test/ci_workflow_test.dart`, write the two failing tests of the test map and adapt the shared helpers, which expect one `verified` output per job.
+- [x] 1.1 In `tool/test/ci_workflow_test.dart`, write the two failing tests of the test map and adapt the shared helpers, which expect one `verified` output per job.
   - `the e2e tier runs as two shards with separate proof` checks that the matrix is exactly `[0, 1]`, `fail-fast` is `false`, the limit is 90 minutes, the command carries `--total-shards 2 --shard-index ${{ matrix.shard }}`, each output of D2 requires its own shard, `job.status == 'success'` and the verify step's outcome, and the gate reads each one.
   - `both e2e halves are required for Linux verification` runs the real gate script. All `success` passes. With the `e2e` result kept at `success`, an output of empty, `skipped`, `cancelled` or `failure` for either half in turn fails and names that half. An `e2e` result of `failure`, `cancelled`, `skipped` or empty fails too.
   - Verify: `mise exec -- dart test test/ci_workflow_test.dart` in `tool/` fails in these two tests because the workflow has no matrix yet.
-- [ ] 1.2 Change the `e2e` job and the gate in `.github/workflows/ci.yml` as D1, D2 and D3 say. Reuse `require_job`. Write C1 as a comment at the job's `outputs` and C2 as a comment at its `strategy`. Verify: the whole `ci_workflow_test.dart` passes, including the read-only token, pinned action and required-job tests. Turn the three red rows green.
-- [ ] 1.3 Run `mise run check` and confirm it passes. Run the gaming check first. Do not run the end-to-end tier locally.
+- [x] 1.2 Change the `e2e` job and the gate in `.github/workflows/ci.yml` as D1, D2 and D3 say. Reuse `require_job`. Write C1 as a comment at the job's `outputs` and C2 as a comment at its `strategy`. Verify: the whole `ci_workflow_test.dart` passes, including the read-only token, pinned action and required-job tests. Turn the three red rows green.
+- [x] 1.3 Run `mise run check` and confirm it passes. Run the gaming check first. Do not run the end-to-end tier locally.
 
 ## 2. Prove the split in CI
 

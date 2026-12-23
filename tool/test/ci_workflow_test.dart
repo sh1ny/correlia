@@ -42,7 +42,9 @@ const _commands = {
   'check': 'mise run check',
   'fast': 'mise exec -- dart test -x "db || e2e || plugin || load"$_receiptArg',
   'db': 'mise run test -- --tags db$_receiptArg',
-  'e2e': 'mise run test -- --tags e2e$_receiptArg',
+  'e2e':
+      r'mise run test -- --tags e2e --total-shards 2 --shard-index ${{ matrix.shard }}'
+      '$_receiptArg',
   'plugin': 'mise run test -- --tags plugin$_receiptArg',
   'icinga2-sender': 'mise exec -- dart test$_receiptArg',
   'chrome':
@@ -75,6 +77,9 @@ int _indexOfRun(List<Map<String, Object?>> steps, String command) {
 
 String _envPrefix(String job) => job.replaceAll('-', '_').toUpperCase();
 
+/// The two halves of the `e2e` job, as the gate names them.
+const _e2eHalves = ['e2e-0', 'e2e-1'];
+
 const _evaluationJobs = [
   'evaluation-build',
   'evaluation-engine-29-6',
@@ -94,7 +99,8 @@ Map<String, String> _successfulJobs() => {
     ..._nativeJobs.keys,
   ]) ...{
     '${_envPrefix(job)}_RESULT': 'success',
-    '${_envPrefix(job)}_VERIFIED': 'success',
+    for (final proof in job == 'e2e' ? _e2eHalves : [job])
+      '${_envPrefix(proof)}_VERIFIED': 'success',
   },
 };
 
@@ -162,10 +168,6 @@ void main() {
       final run = steps[_indexOfRun(steps, command)];
       expect(run, isNot(contains('if')));
       expect(run, isNot(contains('continue-on-error')));
-      expect(
-        _map(lane['outputs'])['verified'],
-        r'${{ steps.verify.outcome }}',
-      );
       final proof = steps.singleWhere((step) => step['id'] == 'verify');
       if (job == 'check') {
         expect(proof, same(run));
@@ -174,6 +176,12 @@ void main() {
       }
       final prefix = _envPrefix(job);
       expect(env['${prefix}_RESULT'], '\${{ needs.$job.result }}');
+      // Each e2e half has its own output, checked in the shard test below.
+      if (job == 'e2e') continue;
+      expect(
+        _map(lane['outputs'])['verified'],
+        r'${{ steps.verify.outcome }}',
+      );
       expect(env['${prefix}_VERIFIED'], '\${{ needs.$job.outputs.verified }}');
     }
     expect(
@@ -209,7 +217,9 @@ void main() {
   });
 
   test('a failed test job fails Linux verification', () async {
-    for (final job in _commands.keys.where((id) => id != 'check')) {
+    for (final job in _commands.keys.where(
+      (id) => id != 'check' && id != 'e2e',
+    )) {
       final env = _successfulJobs()..['${_envPrefix(job)}_RESULT'] = 'failure';
       final result = await _gate(env);
       expect(result.exitCode, isNot(0), reason: 'failed job $job');
@@ -234,6 +244,60 @@ void main() {
       }
     },
   );
+
+  test('the e2e tier runs as two shards with separate proof', () {
+    final job = _job('e2e');
+    expect(job['name'], r'End-to-end tests (shard ${{ matrix.shard }})');
+    expect(job['strategy'], {
+      'fail-fast': false,
+      'matrix': {
+        'shard': [0, 1],
+      },
+    });
+    expect(job['timeout-minutes'], 90);
+    _indexOfRun(_steps('e2e'), _commands['e2e']!);
+    expect(job['outputs'], {
+      for (final shard in [0, 1])
+        'verified-$shard':
+            '\${{ matrix.shard == $shard && '
+            "job.status == 'success' && steps.verify.outcome || '' }}",
+    });
+    final env = _map(_steps(_gateId).single['env']);
+    for (final shard in [0, 1]) {
+      expect(
+        env['E2E_${shard}_VERIFIED'],
+        '\${{ needs.e2e.outputs.verified-$shard }}',
+      );
+    }
+  });
+
+  test('both e2e halves are required for Linux verification', () async {
+    final passed = await _gate(_successfulJobs());
+    expect(passed.exitCode, 0, reason: '${passed.stdout}\n${passed.stderr}');
+    for (final (key, values, failed) in [
+      for (final half in _e2eHalves)
+        (
+          '${_envPrefix(half)}_VERIFIED',
+          ['', 'skipped', 'cancelled', 'failure'],
+          [half],
+        ),
+      ('E2E_RESULT', ['failure', 'cancelled', 'skipped', ''], _e2eHalves),
+    ]) {
+      for (final value in values) {
+        final result = await _gate(_successfulJobs()..[key] = value);
+        expect(result.exitCode, isNot(0), reason: '$key=$value');
+        for (final half in _e2eHalves) {
+          expect(
+            '${result.stdout}${result.stderr}',
+            failed.contains(half)
+                ? contains('$half:')
+                : isNot(contains('$half:')),
+            reason: '$key=$value',
+          );
+        }
+      }
+    }
+  });
 
   test(
     'evaluation checks run on both supported pairs after the same build',
