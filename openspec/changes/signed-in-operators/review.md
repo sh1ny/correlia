@@ -1,56 +1,55 @@
 # Review
 
-**Awaiting the owner.** Round 2 covered the plan recorded at `aa507e50`. It did not cover the formatting correction `44cec31a` that followed. That commit has not been reviewed. The owner will decide whether the prior review suffices or a separate check is needed. The corrected plan has no approval to build.
+## Owner approval
+
+On 2026-12-23 the owner answered both questions on item 608:
+
+- "Approve the plan for PR 3 and build it?" Answer: "Approve and build"
+- "How should the layout correction be checked before the build?" Answer: "One short Opus check"
+
+The Specwright receipt for the check below confirms `claude-opus-5-6` on the `claude` route. The captured prompt matched the request byte for byte, including the review rules, threat scope, exclusions and the full diff. Prompt SHA-256: `fe4513d894ba9761c8d84016309131e06d8a6059847ce92aff382ec755ce5d5f`.
 
 ## Metadata
 
-- **Round:** 2
-- **Prior round:** Round 1 was APPROVE_WITH_CHANGES with one blocker, Critical 1 (M2 lab mail and account). It is closed in this round by the author's alternate fix.
-- **Reviewer:** cross-model CLI (Claude Opus 5.6, Claude Code, read-only)
-- **Reviewed:** only the Critical 1 correction.
-  - **Change artifacts:** round 1 `review.md` with its rebuttals; in `design.md`, the M2 lab paragraph of Caller and upgrade sequence step 3, step 1 which it relies on, and D5.
-  - **Lab files:** `REPORT.md`, `server.sh`, `drive.py` and `prepare.py` in `docs/verification/m2-real-feeds/`.
-  - **Server and docs:** `config/development.yaml`, `lib/server.dart`, `sign_in_mail.dart`, `first_admin.dart`, `code_sign_in.dart`, `console_access_policy.dart`, `console_subsystem.dart`, `docs/sign-in.md`.
-  - **Tests and console:** `test/support/sign_in_process.dart`, the sign-out part of `test/e2e/people_rpc_test.dart`, and a search of the console's routes and cookie setting.
-  - Nothing was run.
+- **Round:** 3 (final, owner-authorized on 2026-12-23: “One short Opus check”)
+- **Prior round:** Round 2 approved aa507e50 after checking the lab fix.
+- **Reviewer:** cross-model CLI (Claude Code, Claude Opus 5.6), independent and read-only
+- **Reviewed:** Only the supplied git diff `aa507e50..44cec31a`, covering `design.md`, `specs/dead-letter-operations/spec.md`, `specs/incident-operator-api/spec.md` and `tasks.md`. No files were opened and no searches were run.
+- **Scope:** Only whether the formatting correction changed, dropped or weakened an approved requirement or scenario, or left a wrong reference. The plan, design and implementation were not reviewed again. Text outside the diff was not seen, so an old requirement name in an unchanged line would not be detected here.
 
 ## Findings
 
-**What would an experienced operator set up here?** What the correction now describes: point the lab at a mailbox they already control, claim the first admin once in the lab console, then have the lab command sign in with a mailed code, list the row and sign out. I found no simpler standard setup that keeps the native caller.
-
-**What can we delete?** Nothing further in this fix. It adds no mail service, invite or second person, and it already removes the operator file export and token generation. `queue-token` correctly stays because it is an intake input (`drive.py:64`).
-
 ### Critical (blocking)
 
-None. **Critical 1 is closed, and the alternate fix is accepted by reviewer.** My round 1 remedy would have cut the command. The brief asks for callers to move over, so keeping `dead-list` as a signed-in caller fits it better. The path that failed in round 1 now works on paper:
-
-1. **Mail:** the runner exports the SMTP settings before every start. `server.sh` keeps the inherited environment, and `SmtpSignInMail.fromEnvironment` accepts either port and sender, or all five settings (`sign_in_mail.dart:92-139`). `NoSignInMail` no longer applies when these are set correctly.
-2. **Console origin:** the default list covers only ports 8082 and 8083 (`development.yaml:61-64`). The planned `SERVERPOD_ALLOWED_ORIGINS=http://localhost:18082` replaces it and matches the address the lab opens (`REPORT.md:80`). Plain HTTP cookies are already allowed in this mode (`development.yaml:59-60`).
-3. **First admin:** each start prints a new setup token until the claim (`first_admin.dart:167-173`), and `server.sh:21` sends it to the private log. The lab's console build serves `/first-admin`. The claim is saved in `$LAB/pgdata`, so it survives the later restarts.
-4. **Native sign-in:** `drive.py` calls `127.0.0.1:18080` without an Origin, which the local check allows (`console_access_policy.dart:41-59`). `codeSignIn.signIn` then returns a token usable as a bearer (`code_sign_in.dart:83-87`, `sign_in_process.dart:69-73,87-93`).
-5. **Listing and sign-out:** D1 allows an admin, so the same person can list the malformed row. `signOutDevice` is the module call that stays enabled, and its e2e test shows that it ends that session (`people_rpc_test.dart:266-271`).
-
-D5's sentence "The lab can use the same local code exchange" is now supported and can stay.
+None.
 
 ### Moderate
 
-None in this recheck. The round 1 notes are non-blocking and are not reopened.
+None.
 
 ### Suggestions
 
 None.
 
-## Round 2 verdict for `aa507e50` only
+Checks behind this result:
 
-> VERDICT: APPROVE
+- **Requirement text:** The diff changes no normative sentence or scenario line in either spec. Both requirement bodies and their scenarios (I1–I4, Q1–Q3) are carried over unedited under the new names.
+- **REMOVED plus ADDED:** A MODIFIED block already replaced the whole old requirement. Removing the old name and adding the same approved body under a new name therefore has the same effect. The names differ, so the two operations do not collide. The new Reason and Migration notes match the approved retirement of machine credentials and grant no access.
+- **Following MODIFIED sections:** The `## MODIFIED Requirements` heading is restored directly before “One versioned action per call” and “Bounded dead-letter listing”. These requirements and those after them stay modifications, not additions.
+- **Constraints:** C1 now points to “Authorize incident calls by current person”. C3 and C6 point to “Authorize queue calls by current person”. Their wording and kinds are unchanged, and C2, C4 and C5 did not depend on the renamed requirements.
+- **Test map:** All four incident rows and all three queue rows use the new names. Scenario names, test files, test names and states are unchanged.
+- **Tasks:** Task 2.3 names the correct destinations for C1, C3 and C5, and task 3.2 names the correct one for C6. No work or verification step was removed.
+
+## Verdict
+
+VERDICT: APPROVE
 
 ## Required Changes
 
 None.
 
-> CHANGES_APPLIED: n/a
+CHANGES_APPLIED: n/a
 
 ## Rebuttals
 
-- **Critical 1:** accepted by reviewer. The M2 lab paragraph in step 3 fixes the blocker with the existing mail settings, first-admin flow and console origin setting. Both round 1 required edits are superseded, including the deletion in D5.
-- **Round 1 Moderate findings and Suggestions:** non-blocking, listed once in round 1 and not rechecked.
+None.
