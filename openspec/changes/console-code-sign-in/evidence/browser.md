@@ -33,7 +33,7 @@ The bundle came from `mise run package:build` on commit `414f194d`, the last com
 | `status.isSignedIn` | refused |
 | Live connection | every open says cookie mode and carries no authentication value, before and after the reconnect |
 | No replay | each press sent one request. Two presses of "Sign out" made two calls. Neither the reloads nor the later sign-ins added one |
-| Session value | absent from every body and stream message read (315 to 332 texts for each browser), and from URLs, console output, page content, `document.cookie`, local and session storage |
+| Session value | absent from every body and stream message read (303 to 365 texts for each browser), and from URLs, console output, page content, `document.cookie`, local and session storage |
 | Other browser storage | the console keeps no IndexedDB database and no Cache Storage cache |
 | Codes and setup token | absent from URLs, console output, page content and storage |
 

@@ -76,7 +76,7 @@ The page uses two calls. `codeSignIn.requestCode` takes an email and always give
 
 Choose "Sign out" next to your address on either list. It signs out this browser only, not your other devices. The lists close, start again without your filters and open rows, and stay readable, because they do not need a sign-in yet.
 
-If the page says that Correlia did not confirm the sign-out, the server's answer did not arrive or was a failure. Your session may still be active. The page does not try again on its own. Reload it. If your address comes back, choose "Sign out" again. If the page says that it could not check who is signed in, you may still be signed in, so reload again later. If neither happens, you are signed out.
+If the page says that Correlia did not confirm the sign-out, the server's answer did not arrive or was a failure. Your session may still be active. The page does not try again on its own. Open Incidents or Alerts and reload the page there. If your address comes back, choose "Sign out" again. If the page says that it could not check who is signed in, reload again later.
 
 ## Manage people
 

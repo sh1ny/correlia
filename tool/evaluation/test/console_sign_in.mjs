@@ -420,8 +420,9 @@ async function prove(engine) {
     codes.push((await signIn(install, person)).code);
     await person.page.getByRole('heading', { name: 'Not confirmed', exact: true }).waitFor();
     assert.equal(issued.status, 200, 'the server accepted the code');
-    assert.match(issued.cookie ?? '', /max-age=604800/i, 'the server issued a cookie');
-    assert.equal(JSON.parse(issued.body).token, '', 'the reply hides the session');
+    // As above, a failed check must not print the cookie or the token.
+    assert.ok(/max-age=604800/i.test(issued.cookie ?? ''), 'the server issued a cookie');
+    assert.ok(JSON.parse(issued.body).token === '', 'the reply hides the session');
     assert.equal(await person.person(), 401);
     await person.page.unroute('**/codeSignIn/signIn');
     await person.button('Start again').click();
