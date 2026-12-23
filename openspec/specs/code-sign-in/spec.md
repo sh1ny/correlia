@@ -53,15 +53,17 @@ The browser SHALL use a host-only HttpOnly session cookie for calls. Script SHAL
 - **THEN** the server returns no person details and permits no people changes
 
 ### Requirement: Staged access
-Introducing sign-in SHALL leave existing console reads, streams, machine operations, health checks and alert intake under their existing access rules until the enforcement changes. New people and sign-in calls SHALL serve only on a ready local API or all process.
+
+Only the two operator APIs SHALL move from machine credentials to person sessions at this stage. Other local reads, live updates, health checks and alert intake SHALL retain their existing access rules. People and sign-in calls SHALL serve only on a ready local API or all process. The server SHALL ignore both retired operator file settings and SHALL NOT use them to grant access.
 
 #### Scenario: E10 Existing clients
-- **WHEN** an existing local client opens the lists and their live updates without signing in and an authorized machine submits an alert or calls its operator API
-- **THEN** the reads and stream succeed and the machine retains its former permissions without becoming a person
+- **WHEN** a local client without a session opens both lists and follows live updates, checks health and submits an alert with the correct source credential
+- **THEN** the reads, stream, health checks and intake succeed without identifying a person, but neither a source credential nor a retired operator credential allows operator calls
+- **AND** a person session alone cannot submit an alert
 
 #### Scenario: E11 Existing restrictions
-- **WHEN** an unauthorized machine requests an operator action or a caller requests a code on an unready or worker-only server
-- **THEN** the server refuses the request without changing an incident or sending mail
+- **WHEN** the server starts with obsolete operator settings pointing at unreadable or malformed files, or a caller requests a code on an unready or worker-only server
+- **THEN** the obsolete settings neither prevent startup nor grant access, no file contents appear in diagnostics and the unready or worker process sends no code
 
 ### Requirement: Private mail settings
 Correlia SHALL use only installer settings for sign-in mail. Setting any of `CORRELIA_SMTP_HOST`, `CORRELIA_SMTP_USERNAME` or `CORRELIA_SMTP_PASSWORD_FILE` SHALL require all three plus `CORRELIA_SMTP_PORT` and `CORRELIA_SMTP_SENDER`. Correlia SHALL read the password only from the private file at startup. Invalid settings SHALL disable only mail, never select another destination.
