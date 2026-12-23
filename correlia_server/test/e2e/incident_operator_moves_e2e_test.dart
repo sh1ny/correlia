@@ -15,6 +15,7 @@ import '../support/icinga2_pipeline.dart'
 import '../support/icinga2_stream_pipeline.dart';
 import '../support/incident_fixture.dart';
 import '../support/incident_operator_pipeline.dart';
+import '../support/test_people.dart';
 import '../support/incident_pipeline.dart';
 import '../support/storage_budget.dart';
 import '../unit/correlation/fixture.dart'
@@ -72,7 +73,7 @@ Future<void> _assertEffects(
     expected,
   );
   for (final row in rows) {
-    expect(row['actor_ref'], 'alpha');
+    expect(row['actor_ref'], f.person.actor);
     expect(row['cause_event_id'], isNull);
     expect(row['cause_raw_id'], isNull);
   }
@@ -306,7 +307,7 @@ void main() {
       await writer.changeMembership(
         tx,
         MergeIncidents(from, to),
-        actor: const OperatorActor('alpha'),
+        actor: OperatorActor(f.person.actor),
         now: f.p.now,
       );
     });
@@ -690,7 +691,7 @@ void main() {
       (source, 'split', 0, null),
     );
     expect(split['opened_seconds'], f.p.now.millisecondsSinceEpoch ~/ 1000);
-    expect((await _incident(f, source))['owner_ref'], 'alpha');
+    expect((await _incident(f, source))['owner_ref'], f.person.actor);
     await _assertEffects(f, [
       (source, 'acknowledged', null),
       (source, 'split_out', child),
@@ -905,8 +906,8 @@ void main() {
       incidentId: '$source',
     );
     expect(notes.notes.map((n) => (n.actor, n.body)), [
-      ('alpha', 'before move'),
-      ('alpha', 'after move'),
+      (f.person.actor, 'before move'),
+      (f.person.actor, 'after move'),
     ]);
     expect(notes.notes.last.createdAt, f.p.now);
     expect(

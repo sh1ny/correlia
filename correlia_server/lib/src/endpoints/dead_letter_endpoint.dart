@@ -4,8 +4,11 @@ import '../generated/protocol.dart';
 import '../pipeline/operator_runtime.dart';
 import '../pipeline/queue_operations.dart';
 
-/// Dedicated opt-in operator calls, separate from ingest and console access.
+/// Queue work for signed-in operators and admins.
 class DeadLetterEndpoint extends Endpoint {
+  @override
+  bool get requireLogin => true;
+
   @override
   bool get logSessions => false;
 
@@ -50,9 +53,15 @@ class DeadLetterEndpoint extends Endpoint {
     Session session,
     Future<T> Function(QueueOperations, String) call,
   ) async {
-    final (actor, store) = OperatorRuntime.authorize(session);
+    final (actor, runtime) = await OperatorRuntime.admit(
+      session,
+      denied: QueueOperatorException(code: 'operator_access_denied'),
+    );
     try {
-      return await call(QueueOperations(session, secretStore: store), actor);
+      return await call(
+        QueueOperations(session, secretStore: runtime.secretStore()),
+        actor,
+      );
     } on QueueOperatorException {
       rethrow;
     } catch (_) {

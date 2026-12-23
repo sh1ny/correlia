@@ -10,6 +10,7 @@ import 'package:test/test.dart';
 
 import '../support/child_server.dart';
 import '../support/incident_operator_process.dart';
+import '../support/retired_operators.dart';
 
 Future<OperatorWireReply> _read(
   ChildServer child,
@@ -65,9 +66,11 @@ void main() {
         ('listNotes', {'incidentId': '$id', 'limit': 10}),
       ]) {
         final reply = await operatorRpc(api, method, args);
-        expect(reply.status, isNot(200));
-        expect(operatorError(reply), 'operator_access_denied');
+        expect(reply.status, HttpStatus.unauthorized);
+        expect(reply.body, isNot(contains('version')));
       }
+      final incident = await pg.execute('SELECT version FROM incidents');
+      expect(incident.single[0], 1);
     }),
   );
 
@@ -151,7 +154,7 @@ void main() {
           anyOf(
             contains(note),
             contains(digest),
-            contains(alphaToken),
+            contains(retiredIncidentToken),
             contains('snapshot_id'),
           ),
         ),

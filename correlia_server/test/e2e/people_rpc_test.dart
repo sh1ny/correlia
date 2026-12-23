@@ -11,7 +11,7 @@ import 'package:test/test.dart';
 
 import '../support/incident_operator_process.dart';
 import '../support/output_process.dart';
-import '../support/queue_operator.dart';
+import '../support/retired_operators.dart';
 import '../support/sign_in_process.dart';
 
 const _admin = 'admin@example.test';
@@ -233,8 +233,8 @@ void main() {
       expect(own.headers['access-control-allow-credentials'], ['true']);
 
       await refused(const {}, 401);
-      await refused({'authorization': 'Bearer $operatorToken'}, 401);
-      await refused({'authorization': 'Bearer $alphaToken'}, 401);
+      await refused({'authorization': 'Bearer $retiredQueueToken'}, 401);
+      await refused({'authorization': 'Bearer $retiredIncidentToken'}, 401);
       // A cookie without the header only our client can send is ignored.
       await refused(jar, 401);
       await refused({
@@ -277,64 +277,105 @@ void main() {
   );
 
   test(
-    'enabling auth preserves existing reads and operators',
+    'local reads and intake remain separate from operators',
     () => withSignInProcess((p) async {
-      final child = await p.start();
+      final child = await p.start(
+        overrides: await retiredOperatorFiles(
+          '${p.operator.environment['TEST_GATE_PATH']}-old',
+        ),
+      );
       final pg = await p.operator.connect();
       final anonymous = p.client(child);
       final snapshot = await anonymous.alertConsole.snapshot();
-      final wake = anonymous.alertConsole.wakeUps().first;
+      final wakes = StreamIterator(anonymous.alertConsole.wakeUps());
+      var next = wakes.moveNext();
       await postOutputAlert(child);
-      await wake;
-      final page = await anonymous.alertConsole.feed(snapshot.cursor, 100);
+      // Another open transaction on the shared cluster can hold entries back,
+      // so a page counts only once nothing is.
+      FeedPage page;
+      do {
+        expect(await next, isTrue);
+        next = wakes.moveNext();
+        page = await anonymous.alertConsole.feed(snapshot.cursor, 100);
+      } while (page.heldBack || page.alerts.isEmpty);
+      await wakes.cancel();
       expect(page.alerts, hasLength(1));
       await anonymous.incidentConsole.snapshot();
-
-      final machine = operatorClient(child);
-      try {
-        await machine.deadLetter.status();
-      } finally {
-        machine.close();
-      }
-      await fixOperatorClock(pg);
-      final id = await operatorIncident(pg);
-      final done = await operatorRpc(
-        child,
-        'acknowledge',
-        actionArgs(id, 1, 1),
-        token: alphaToken,
-      );
-      expect(done.status, 200, reason: done.body);
-      final owner = await pg.execute('SELECT owner_ref FROM incidents');
-      expect(owner.single.single, 'alpha');
-      expect(await pg.execute('SELECT 1 FROM person'), isEmpty);
       for (final path in ['/livez', '/readyz', '/startupz']) {
         expect(await child.statusOf(path), 200, reason: path);
       }
+      expect(await pg.execute('SELECT 1 FROM person'), isEmpty);
+
+      await fixOperatorClock(pg);
+      final id = await operatorIncident(pg);
+      for (final token in [
+        null,
+        outputToken,
+        retiredQueueToken,
+        retiredIncidentToken,
+      ]) {
+        for (final (endpoint, method, args) in [
+          ('incidentOperator', 'acknowledge', actionArgs(id, 1, 1)),
+          ('deadLetter', 'status', const <String, Object?>{}),
+        ]) {
+          final reply = await operatorRpc(
+            child,
+            method,
+            args,
+            endpoint: endpoint,
+            token: token,
+          );
+          expect(reply.status, 401, reason: '$endpoint ${reply.body}');
+        }
+      }
+      final incident = await pg.execute(
+        'SELECT version,owner_ref FROM incidents',
+      );
+      expect(incident.single.toList(), [1, null]);
+
+      final person = await p.join(child, 'sam');
+      await p.client(child, person.token).deadLetter.status();
+      for (final token in [
+        person.token,
+        retiredQueueToken,
+        retiredIncidentToken,
+      ]) {
+        await postOutputAlert(child, token: token, status: 401);
+      }
+      await postOutputAlert(child);
     }),
   );
 
   test(
-    'worker startup and machine restrictions hold',
+    'retired files are inert and process restrictions hold',
     () => withSignInProcess((p) async {
-      final api = await p.start(role: 'api');
-      final pg = await p.operator.connect();
+      final old = '${p.operator.environment['TEST_GATE_PATH']}-old';
+      const canary = 'sensitive-not-a-digest';
+      final malformed = await File(
+        '$old-malformed',
+      ).writeAsString('{"alpha":"$canary"');
+      final locked = await File('$old-locked').writeAsString(canary);
+      final chmod = await Process.run('chmod', ['000', locked.path]);
+      expect(chmod.exitCode, 0);
+      final retired = {
+        'CORRELIA_DEAD_LETTER_CREDENTIALS_FILE': malformed.path,
+        'CORRELIA_INCIDENT_OPERATOR_CREDENTIALS_FILE': locked.path,
+      };
+      final api = await p.start(role: 'api', overrides: retired);
       final admin = await p.claimAdmin(api, _admin);
-      await fixOperatorClock(pg);
-      final id = await operatorIncident(pg);
-      for (final token in [null, operatorToken, admin]) {
-        final reply = await operatorRpc(
-          api,
-          'acknowledge',
-          actionArgs(id, 1, 1),
-          token: token,
-        );
-        expect(operatorError(reply), 'operator_access_denied');
-      }
-      final incident = await pg.execute('SELECT version FROM incidents');
-      expect(incident.single.single, 1);
+      await p.client(api, admin).deadLetter.status();
+      final denied = await operatorRpc(
+        api,
+        'status',
+        const {},
+        endpoint: 'deadLetter',
+        token: canary,
+      );
+      expect(denied.status, 401);
+      expect(api.output, isNot(contains(canary)));
+      expect(api.output, isNot(contains(old)));
 
-      final worker = await p.start(role: 'worker');
+      final worker = await p.start(role: 'worker', overrides: retired);
       expect(worker.output, isNot(contains('setup token')));
       final path = '${p.operator.environment['TEST_GATE_PATH']}-unready';
       final gate = File(path).openSync(mode: FileMode.write);
@@ -342,7 +383,7 @@ void main() {
       try {
         final unready = await p.start(
           wait: false,
-          overrides: {'CORRELIA_TEST_SUBSYSTEM_START_GATE': path},
+          overrides: {...retired, 'CORRELIA_TEST_SUBSYSTEM_START_GATE': path},
         );
         await unready.waitForOutput(
           RegExp('test subsystem start gate: waiting'),

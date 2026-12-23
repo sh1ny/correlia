@@ -25,7 +25,8 @@ import '../support/incident_pipeline.dart';
 import '../support/jetstream_inspector.dart';
 import '../support/output_process.dart';
 import '../support/private_flat_plugin.dart';
-import '../support/queue_operator.dart';
+import '../support/smtp_receiver.dart';
+import '../support/test_people.dart';
 import '../support/secret_fixture.dart';
 import '../support/storage_budget.dart';
 import '../unit/correlation/fixture.dart';
@@ -215,9 +216,8 @@ void main() {
 
   test('Signed webhook replay', () async {
     await withOutputProcess((db, env, receiver, children) async {
-      final credentials = await operatorCredentials(
-        '${env['TEST_GATE_PATH']}-operators',
-      );
+      final people = TestPeople(await SmtpReceiver.start());
+      addTearDown(people.close);
       final config = File(env['CORRELIA_INGEST_CONFIG']!);
       final key2 = base64Url
           .encode(List<int>.filled(32, 3))
@@ -274,7 +274,7 @@ void main() {
           ],
           environment: {
             ...env,
-            'CORRELIA_DEAD_LETTER_CREDENTIALS_FILE': credentials.path,
+            ...people.smtp,
           },
         );
         children.add(child);
@@ -333,7 +333,10 @@ void main() {
         await r.response.close();
       });
       final first = await launch(1, null);
-      final client = operatorClient(first);
+      final client = people.client(
+        first,
+        (await people.join(first, 'operator')).token,
+      );
       final pg = await outputConnection(db);
       final changes = StreamIterator(
         pg.channels.all.where((e) => e.channel == 'incident_delivery'),

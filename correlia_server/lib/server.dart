@@ -140,8 +140,8 @@ Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
       ],
     ),
   );
-  // Only the sign-in module's own tokens establish a session. Machine bearers
-  // are checked by the operator endpoint and never sign anyone in.
+  // Only the sign-in module's own tokens establish a session. The alert intake
+  // checks its source credentials itself, and they never sign anyone in.
   initializeSignIn(
     pod,
     options.role == ProcessRole.worker

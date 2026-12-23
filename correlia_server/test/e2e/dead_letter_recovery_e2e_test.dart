@@ -13,7 +13,8 @@ import 'package:test/test.dart';
 import '../support/child_server.dart';
 import '../support/output_process.dart';
 import '../support/shared_cluster.dart';
-import '../support/queue_operator.dart';
+import '../support/smtp_receiver.dart';
+import '../support/test_people.dart';
 
 const _guard = Duration(seconds: 90);
 const _timeout = Timeout(Duration(minutes: 6));
@@ -143,12 +144,11 @@ typedef _Delivery = ({
 void main() {
   test('dur_4_dead_delivery_is_visible_and_replays', () async {
     await withOutputProcess((db, env, receiver, children) async {
-      final credentials = await operatorCredentials(
-        '${env['TEST_GATE_PATH']!}-operators',
-      );
+      final people = TestPeople(await SmtpReceiver.start());
+      addTearDown(people.close);
       final opts = {
         ...env,
-        'CORRELIA_DEAD_LETTER_CREDENTIALS_FILE': credentials.path,
+        ...people.smtp,
       };
       var recovering = false;
       final accepted = Completer<_Delivery>();
@@ -170,7 +170,10 @@ void main() {
       });
       final child = await _start(db, opts, children, role: 'all');
       final pg = await outputConnection(db);
-      final client = operatorClient(child);
+      final client = people.client(
+        child,
+        (await people.join(child, 'operator')).token,
+      );
       final notifications = StreamIterator(
         pg.channels.all.where((e) => e.channel == 'test_queue_delivery'),
       );
@@ -296,15 +299,19 @@ void main() {
         request.response.statusCode = 204;
         await request.response.close();
       });
-      final credentials = await operatorCredentials(env['TEST_GATE_PATH']!);
+      final people = TestPeople(await SmtpReceiver.start());
+      addTearDown(people.close);
       final config = await _config(env, receiver.port, 1, pendingCap: 1);
       final opts = {
         ...env,
-        'CORRELIA_DEAD_LETTER_CREDENTIALS_FILE': credentials.path,
+        ...people.smtp,
         'CORRELIA_INGEST_CONFIG': config.path,
       };
       final api = await _start(db, opts, children, role: 'api');
-      final client = operatorClient(api);
+      final client = people.client(
+        api,
+        (await people.join(api, 'operator')).token,
+      );
       final pg = await outputConnection(db);
       final notifications = StreamIterator(
         pg.channels.all.where((e) => e.channel == 'test_queue_delivery'),

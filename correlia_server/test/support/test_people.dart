@@ -34,7 +34,7 @@ class TestPeople {
   /// A client of [child], signed in when it has a session [token].
   Client client(ChildServer child, [String? token]) {
     final client = Client('http://127.0.0.1:${child.apiPort}/')
-      ..authKeyProvider = token == null ? null : _Bearer(token);
+      ..authKeyProvider = token == null ? null : SessionBearer(token);
     _clients.add(client);
     return client;
   }
@@ -93,8 +93,10 @@ class TestPeople {
 
 final _installerToken = RegExp(r'First admin setup token: ([\w-]{43})');
 
-final class _Bearer implements ClientAuthKeyProvider {
-  const _Bearer(this._token);
+/// Sends one session token with every call of a client.
+final class SessionBearer implements ClientAuthKeyProvider {
+  /// Sends [_token].
+  const SessionBearer(this._token);
 
   final String _token;
 

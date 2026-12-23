@@ -92,9 +92,10 @@ void main() {
       final pg = await p.connect();
       await fixOperatorClock(pg);
       final id = await operatorIncident(pg);
+      final (:token, id: _) = await p.join(api, 'alpha');
       final args = {...actionArgs(id, 1, 1), 'body': 'rolled back'};
       final cursor = (await _console(api, 'snapshot', {}))['cursor'] as String;
-      final request = operatorRpc(api, 'addNote', args, token: alphaToken);
+      final request = operatorRpc(api, 'addNote', args, token: token);
       try {
         await waitForOperatorWrite(gate, request);
         await _seedLaterEntry(pg);
@@ -106,9 +107,9 @@ void main() {
         'operator_deadline',
       );
       await _visibleRollback(api, pg, cursor);
-      final retry = await operatorRpc(api, 'addNote', args, token: alphaToken);
+      final retry = await operatorRpc(api, 'addNote', args, token: token);
       expect(retry.status, 200, reason: retry.body);
-      final repeat = await operatorRpc(api, 'addNote', args, token: alphaToken);
+      final repeat = await operatorRpc(api, 'addNote', args, token: token);
       expect(jsonDecode(repeat.body), jsonDecode(retry.body));
       expect(
         (await pg.execute('SELECT body FROM incident_notes')).single[0],
@@ -136,11 +137,12 @@ void main() {
       final pg = await p.connect();
       await fixOperatorClock(pg);
       final id = await operatorIncident(pg);
+      final (:token, id: _) = await p.join(api, 'alpha');
       final cursor = (await _console(api, 'snapshot', {}))['cursor'] as String;
       final request = operatorRpc(api, 'addNote', {
         ...actionArgs(id, 1, 1),
         'body': 'not committed',
-      }, token: alphaToken);
+      }, token: token);
       try {
         await waitForOperatorWrite(gate, request);
         await _seedLaterEntry(pg);

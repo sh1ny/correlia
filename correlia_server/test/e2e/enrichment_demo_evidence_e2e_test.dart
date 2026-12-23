@@ -10,7 +10,8 @@ import 'package:test/test.dart';
 import '../../tool/demo/evidence.dart';
 import '../support/child_server.dart';
 import '../support/output_process.dart';
-import '../support/queue_operator.dart';
+import '../support/smtp_receiver.dart';
+import '../support/test_people.dart';
 
 const _hangGuard = Duration(seconds: 45);
 
@@ -30,7 +31,8 @@ void main() {
           await request.response.close();
           if (accept && !acknowledged.isCompleted) acknowledged.complete();
         });
-        final operators = await operatorCredentials('$gate-creds');
+        final people = TestPeople(await SmtpReceiver.start());
+        addTearDown(people.close);
         final occupiedApi = await HttpServer.bind(InternetAddress.anyIPv6, 0);
         addTearDown(() => occupiedApi.close(force: true));
         occupiedApi.listen((request) {
@@ -61,7 +63,7 @@ void main() {
           },
           environment: {
             ...env,
-            'CORRELIA_DEAD_LETTER_CREDENTIALS_FILE': operators.path,
+            ...people.smtp,
             'CORRELIA_TEST_RELAY_COMPLETION_GATE': gate,
           },
         );
@@ -69,7 +71,10 @@ void main() {
         await server.waitForReadyEvent();
         expect(server.attempts, greaterThan(1));
         expect(server.apiPort, isNot(occupiedApi.port));
-        final client = operatorClient(server);
+        final client = people.client(
+          server,
+          (await people.join(server, 'operator')).token,
+        );
         final dbConnection = await outputConnection(db);
         final changes = StreamIterator(
           dbConnection.channels.all.where(

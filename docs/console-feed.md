@@ -74,8 +74,8 @@ Select **Show changes** when it appears to apply the new order.
 
 The browser cannot change incidents or read notes. Use the separate
 [incident operator RPC](ingest-pipeline.md#incident-operator-rpc) for those
-operations. Incident reads use the same local-only guard as Alerts before
-validating the request and do not accept machine credentials.
+operations, as a signed-in operator or admin. Incident reads use the same local-only guard as Alerts before
+validating the request and do not need a session.
 
 ### Incident read API
 

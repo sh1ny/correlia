@@ -12,12 +12,15 @@ import '../pipeline/operator_runtime.dart';
 
 enum _Scalar { acknowledge, unacknowledge, close, note }
 
-/// Opt-in incident actions and private notes for verified machine operators.
+/// Incident actions and private notes for signed-in operators and admins.
 class IncidentOperatorEndpoint extends Endpoint {
+  @override
+  bool get requireLogin => true;
+
   @override
   bool get logSessions => false;
 
-  /// Takes ownership for the machine authenticated on this call.
+  /// Takes ownership for the person who makes this call.
   Future<IncidentActionResult> acknowledge(
     Session session, {
     required String incidentId,
@@ -128,8 +131,8 @@ class IncidentOperatorEndpoint extends Endpoint {
     required String incidentId,
     String? afterVersion,
     int? limit,
-  }) {
-    OperatorRuntime.authorizeIncident(session);
+  }) async {
+    await _admit(session);
     final take = limit ?? 25;
     if (take < 1 || take > 100) {
       throw IncidentOperatorException(code: 'invalid_input');
@@ -141,6 +144,12 @@ class IncidentOperatorEndpoint extends Endpoint {
     );
   }
 
+  Future<(String, OperatorRuntime)> _admit(Session session) =>
+      OperatorRuntime.admit(
+        session,
+        denied: IncidentOperatorException(code: 'operator_access_denied'),
+      );
+
   Future<IncidentActionResult> _scalar(
     Session session,
     _Scalar action,
@@ -148,8 +157,8 @@ class IncidentOperatorEndpoint extends Endpoint {
     String expectedVersion,
     String requestId, {
     String? body,
-  }) {
-    final (actor, runtime) = OperatorRuntime.authorizeIncident(session);
+  }) async {
+    final (actor, runtime) = await _admit(session);
     final id = operatorId(incidentId), version = operatorId(expectedVersion);
     final key = operatorRequestId(requestId);
     if (body != null) {
@@ -235,8 +244,8 @@ class IncidentOperatorEndpoint extends Endpoint {
     String expectedVersion,
     String requestId,
     MembershipAction Function(OperatorIncident) parse,
-  ) {
-    final (actor, runtime) = OperatorRuntime.authorizeIncident(session);
+  ) async {
+    final (actor, runtime) = await _admit(session);
     final source = (
       id: operatorId(incidentId),
       version: operatorId(expectedVersion),

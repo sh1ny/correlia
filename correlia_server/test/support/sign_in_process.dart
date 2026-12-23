@@ -4,7 +4,6 @@ import 'dart:io';
 
 import 'child_server.dart';
 import 'incident_operator_process.dart';
-import 'smtp_receiver.dart';
 import 'test_people.dart';
 
 /// The one browser origin the test servers accept.
@@ -15,9 +14,9 @@ typedef RawReply = ({int status, String body, HttpHeaders headers});
 
 /// Real server processes with a private mailbox and browser cookies turned on.
 final class SignInProcess extends TestPeople {
-  SignInProcess._(this.operator, super.mail);
+  SignInProcess._(this.operator) : super(operator.mail);
 
-  /// The database, the machine credentials and the running servers.
+  /// The database and the running servers.
   final OperatorProcess operator;
 
   /// Starts a server.
@@ -29,7 +28,6 @@ final class SignInProcess extends TestPeople {
     role: role,
     wait: wait,
     overrides: {
-      ...smtp,
       'SERVERPOD_AUTH_COOKIE_SECURE': 'false',
       'SERVERPOD_ALLOWED_ORIGINS': browserOrigin,
       ...overrides,
@@ -75,7 +73,7 @@ Future<void> withSignInProcess(
     request.response.statusCode = HttpStatus.noContent;
     await request.response.close();
   });
-  final process = SignInProcess._(operator, await SmtpReceiver.start());
+  final process = SignInProcess._(operator);
   try {
     await action(process);
   } finally {
