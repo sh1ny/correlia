@@ -153,6 +153,8 @@ void main() {
           ('made up\n\n', null),
           ('made up\r', null),
           ('m\u00e4de up', null),
+          ('${'a' * 4095}\n', 'a' * 4095),
+          ('${'a' * 4096}\n', null),
         ]) {
           final environment = remote(await passwordFile(utf8.encode(contents)));
           if (password == null) {

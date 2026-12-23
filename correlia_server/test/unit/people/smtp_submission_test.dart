@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:correlia_server/src/people/sign_in_mail.dart';
+import 'package:correlia_server/src/people/sign_in_runtime.dart';
 import 'package:test/test.dart';
 
 import '../../support/smtp_receiver.dart';
@@ -150,18 +151,16 @@ void main() {
       final receiver = await receive(tls: SmtpTls.startTls, auth: 'LOGIN');
       // The server repeats both values in its reply. The fixed text is all
       // that leaves the sender, and all that the server log gets.
-      final printed = <String>[];
-      await runZoned(
+      final output = <String>[];
+      await _capture(
+        output,
         () => expectLater(
           submit(receiver, password: 'another-password'),
           failsWith('the mail server refused the login'),
         ),
-        zoneSpecification: ZoneSpecification(
-          print: (_, _, _, line) => printed.add(line),
-        ),
       );
       await receiver.ended;
-      expect(printed, isEmpty);
+      expect(output, isEmpty);
       expect(receiver.conversation, [
         'connect',
         'EHLO',
@@ -182,7 +181,7 @@ void main() {
     final returned = Completer<void>();
     unawaited(
       runZonedGuarded(
-        () => submit(receiver)
+        () => _capture(leaks, () => submit(receiver))
             .then(
               (_) => outcomes.add('sent'),
               onError: (Object e) => outcomes.add('$e'),
@@ -195,7 +194,6 @@ void main() {
               delay == Duration.zero
               ? parent.createTimer(zone, delay, callback)
               : timers.create(delay, callback),
-          print: (_, _, _, line) => leaks.add(line),
         ),
       ),
     );
@@ -215,6 +213,37 @@ void main() {
     expect(outcomes, hasLength(1));
     expect(leaks, isEmpty);
   });
+}
+
+/// Runs [body] and adds all it prints or logs to [output], even afterwards.
+///
+/// The operator log is one static, so it stays captured until the test ends.
+Future<void> _capture(List<String> output, Future<void> Function() body) {
+  final log = SignInRuntime.log;
+  addTearDown(() => SignInRuntime.log = log);
+  SignInRuntime.log = output.add;
+  final sink = _RecordingStdout(output);
+  return IOOverrides.runZoned(
+    () => runZoned(
+      body,
+      zoneSpecification: ZoneSpecification(
+        print: (_, _, _, line) => output.add(line),
+      ),
+    ),
+    stdout: () => sink,
+    stderr: () => sink,
+  );
+}
+
+/// Keeps the arguments of every call, whichever way it writes.
+final class _RecordingStdout implements Stdout {
+  _RecordingStdout(this._output);
+
+  final List<String> _output;
+
+  @override
+  void noSuchMethod(Invocation invocation) =>
+      _output.add('${invocation.positionalArguments}');
 }
 
 /// Timers that all count from the start and fire only when the test says so.
