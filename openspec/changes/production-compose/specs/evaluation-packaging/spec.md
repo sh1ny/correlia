@@ -30,6 +30,26 @@ A same-host Alertmanager sender or replay process SHALL be able to submit an aut
 - **WHEN** a local sender omits the source credential or sends a wrong one
 - **THEN** ingress refuses the request before admission and creates no incident or JetStream record for that delivery
 
+### Requirement: Accept only private runtime credentials
+
+One setup command SHALL generate private passwords, a source bearer and a storage key and install an editable sample source and rule. It SHALL print `http://127.0.0.1:18082` but no secret. No generated value SHALL reach the build context, image, history, Compose arguments or logs. Setup SHALL NOT overwrite existing credentials. Only the server user SHALL own its private directory and files. The app SHALL mount them read-only.
+
+#### Scenario: PK8 First use and restart keep private credentials
+- **WHEN** a fresh install prepares its files, repeats setup and restarts with its data
+- **THEN** setup reports the console URL, creates private nonsample values without printing them and leaves them unchanged on repeat, and the original source credential and stored secrets still work
+
+#### Scenario: PK9 Missing or invalid credentials fail closed
+- **WHEN** the server's database password fails authentication or its storage key has the wrong owner
+- **THEN** the stack cannot become ready and identifies the failing stage without disclosing credentials, even if PostgreSQL has initialized
+
+#### Scenario: PK10 Known runtime values do not leave private files
+- **WHEN** the test supplies unique credential values, builds and saves the image, and exercises successful and failed starts
+- **THEN** the values are absent from the transferred build context, image config and layer bytes, image build history, container arguments and the resulting logs
+
+#### Scenario: PK21 Interrupted setup leaves no usable partial credentials
+- **WHEN** first setup stops after creating private inputs but before installing the public configuration
+- **THEN** a repeat refuses to overwrite those inputs and the incomplete installation cannot serve requests
+
 ### Requirement: Start, stop and retain state in dependency order
 
 Correlia SHALL wait for the intended database and JetStream setup and apply pending migrations before serving incident reads or accepting webhooks. An orderly stop SHALL exit cleanly before its dependencies stop. A failed startup SHALL be visible without discarding data. The stack SHALL preserve PostgreSQL and JetStream data across stops and require a manual start after a crash or daemon restart.
@@ -67,17 +87,16 @@ Production SHALL start empty in a separate folder with project `correlia-product
 - **THEN** the same credentials, storage key, configuration, sign-in identity, incident, member and retained output remain usable without resubmitting the alert
 
 #### Scenario: PK29 Existing data cannot silently acquire new credentials
-- **WHEN** either production data volume exists and setup cannot find the matching private files or ingest configuration
+- **WHEN** either production data volume exists and setup would otherwise generate new credentials
 - **THEN** setup fails, leaves volumes and files unchanged and directs the operator to recover the existing configuration and key
 
 #### Scenario: PC4 Evaluation stays separate
-- **WHEN** a clean production install runs beside stopped evaluation data
-- **THEN** it uses only `correlia-production_postgres-data` and `correlia-production_nats-data` for durable service data and starts unclaimed with no imported incidents or messages
-- **AND** evaluation data and files stay unchanged, and an attempt to run setup with the evaluation project name or a development password file fails without converting it
+- **WHEN** the operator uses the shipped project defaults in a new folder
+- **THEN** the project is `correlia-production` and its only durable service volumes are `correlia-production_postgres-data` and `correlia-production_nats-data`, distinct from evaluation
 
 ### Requirement: Prepare sign-in without opening the installation
 
-Setup SHALL create distinct private email and session hashing values under `production:`. They SHALL survive restart and repeated setup without disclosure. Only the server user SHALL own the read-only runtime copies of the app's private inputs. The operator's originals SHALL keep their ownership and permissions.
+Setup SHALL create distinct private email and session hashing values under `production:`. They SHALL survive restart and repeated setup without disclosure. The app SHALL use the server-owned files directly.
 
 #### Scenario: B1 Fresh setup
 - **WHEN** an installer runs setup, starts the image with the demo catcher, stops it and repeats setup and startup
@@ -85,11 +104,11 @@ Setup SHALL create distinct private email and session hashing values under `prod
 
 #### Scenario: B2 Existing installation
 - **WHEN** the same production installation starts again with its original private inputs
-- **THEN** the runtime directory belongs to 10001 with mode 0700, the private copies belong to 10001 with mode 0600, the app cannot write them and sign-in still succeeds
+- **THEN** `.private/server` belongs to 10001 with mode 0700, its three files belong to 10001 with mode 0600, the app cannot write them and sign-in still succeeds
 
 #### Scenario: B3 Incomplete inputs
-- **WHEN** one or both hashing values are missing, malformed or equal, or the required production files are missing, unsafe or inconsistent
-- **THEN** setup does not repair or replace credentials and startup stops before database initialization, naming the field or file but no secret value
+- **WHEN** the server lacks a required private input such as a usable storage key
+- **THEN** startup does not become ready, the error identifies the input without its contents, and no new credential replaces the original
 
 ## REMOVED Requirements
 
@@ -146,13 +165,13 @@ The base service SHALL pass no `CORRELIA_SMTP_*` settings. The optional `compose
 
 #### Scenario: PC6 Authenticated mail by file
 - **WHEN** an installer selects the SMTP file, supplies the host, port, sender and username and places a private password file in the install directory's `.private` folder
-- **THEN** the server reads the private runtime file as UID 10001, delivers a usable code over authenticated TLS and starts no demo inbox
+- **THEN** the server reads that file through a read-only mount as UID 10001, delivers a usable code over authenticated TLS and starts no demo inbox
 - **AND** the password is absent from rendered Compose settings, image, container metadata, arguments and logs
 
 #### Scenario: PC7 Incomplete mail selection
 - **WHEN** the SMTP file is selected with a required substitution missing or empty
 - **THEN** Compose refuses the configuration and identifies the setting before it can pass an empty value to the server
-- **AND** if settings reach the server but the password is missing, unsafe or invalid, the app stays up without sending codes, names the invalid setting without its value and never uses an earlier copy or a local fallback
+- **AND** a missing password bind source prevents startup without creating a directory, while a whitespace-only setting or invalid mounted password disables only mail and names the setting without its value or a local fallback
 
 ### Requirement: Maintain production queues as a signed-in person
 

@@ -15,7 +15,7 @@ TIER: FULL
 
 ## Context
 
-Scope and approval status: [proposal](proposal.md). See the [test map](test-map.md) for proof details. The coordinator owns the design review. No review has run. The owner changed the installation boundary and confirmed the SMTP file on 2026-12-25.
+Scope and approval status: [proposal](proposal.md). See the [test map](test-map.md) for proof details. The coordinator's Opus 5.6 review of 1675b9a03e on 2026-12-25 returned REVISE. Round 2 checks the fixes only. The owner chose an empty install and a separate SMTP file. The three open decisions below are not approvals.
 
 ### Where main differs from the earlier plan
 
@@ -53,37 +53,37 @@ The coordinator asks a different model family (Opus 5.6) what an experienced ope
 
 - **Choice:** Use the project default bridge, normal NAT, direct routing off, no trusted external interfaces or routed gateway mode. Set `CORRELIA_LISTEN_ADDRESS=0.0.0.0` only on `correlia`, with quoted TCP mappings `127.0.0.1:18080:18080` and `127.0.0.1:18082:18082`. Keep the public URLs and sole allowed browser origin from production YAML. No host networking, IPv6 publication, Insights or management ports.
 - **Rejected:** A private loopback namespace needs a forwarding pair and cannot make normal outbound connections. Wildcard host publication would expose sign-in.
-- **Reversal cost:** high
-- **Important:** yes, the owner chose the network boundary and the Engine floor.
-- **Chosen by:** user
+- **Reversal cost:** medium
+- **Important:** no, the approved packaging plan sets the Engine floor and S1 fixes the boundary. The mapping and checks implement those constraints.
+- **Chosen by:** agent
 
 Check `docker version --format '{{.Server.Version}}'` at the start of `./setup`. Compare the numeric release tuple with 28.3.3, not strings or the CLI version. Stop with the minimum and detected version on failure or an unreadable version. State the prerequisite for every start, including after daemon changes. The supported x86-64 pairs remain the two in PK1's requirement. Do not edit the daemon or firewall. See Docker's [28.3.3 firewalld fix](https://docs.docker.com/engine/release-notes/28/#2833), [port publishing and direct routing](https://docs.docker.com/engine/network/port-publishing/) and [project networking](https://docs.docker.com/compose/how-tos/networking/).
 
-Remove `inside-relay`, `host-relay`, the `relay-sockets` declaration, both mounts, cleanup, socket health branches and command dispatch (`E/helper/main.go:66-73`). Delete `E/helper/relay.go` and its three relay tests. Keep only the app's two HTTP probes. Use stock `curl` in the Debian image for `/startupz` and `/incidents`, checking 200 without redirects. Do not use `/readyz` for Compose health. Remove the Go HTTP transport along with the relay. Keep the offline preflight isolated because it needs only files.
+Remove `inside-relay`, `host-relay`, `relay-sockets`, their mounts, cleanup and socket checks, Go HTTP transport, command dispatch, `E/helper/relay.go` and its three tests. The pinned Debian base lacks `curl`. Install it in `P/Dockerfile:4` instead of `postgresql-client` once `start-correlia` goes. Remove `psql --version` from `P/test/native_image.py:173`. The Compose health check uses `curl` on local `/startupz` and `/incidents` and checks HTTP 200 without following redirects. Never use `/readyz` for this check.
 
 ### D2: Reach services by name
 
-- **Choice:** Use stock PostgreSQL 16 and NATS with their shipped settings files on the bridge. Set `SERVERPOD_DATABASE_HOST=postgres`. Use `postgres:5432` for TCP `psql` and `nats:4222` for both stream setup and the bundled output. Use direct DNS for Icinga2, enrichment and external NATS. Keep existing HTTPS requirements and client trust settings.
-- **Rejected:** Host ports plus host aliases could select a different database. A forwarder would duplicate client DNS, TLS and reconnect behavior.
+- **Choice:** Set `SERVERPOD_DATABASE_HOST=postgres` and use `nats:4222` for stream setup and the bundled output. Keep normal DNS, HTTPS requirements and trust settings for external destinations.
+- **Rejected:** Host aliases could select a different database. A forwarder would duplicate client DNS, TLS and reconnect behavior.
 - **Reversal cost:** medium
-- **Important:** yes, service addresses and external reachability are owner requirements.
-- **Chosen by:** user
+- **Important:** no, the stock services meet S1 without custom access or health scripts.
+- **Chosen by:** agent
 
-Use `listen_addresses=*` and `host correlia postgres 0.0.0.0/0 scram-sha-256` on the default IPv4 bridge, with no other TCP grant. Keep `local all postgres peer` for operator commands inside the database container. Keep the image's SCRAM initialization. Change both the temporary passfile host and `psql -h` in `E/bundle/pg-ready:4-13` to `postgres`. Check the expected database and major by an authenticated TCP query. The initialization socket alone must not pass. **Correlia needs its own PostgreSQL server.** Another application's long write transaction can delay live lists. Keep that sentence and reason in the install guide. See [PostgreSQL 16 host authentication](https://www.postgresql.org/docs/16/auth-pg-hba-conf.html) and [password authentication](https://www.postgresql.org/docs/16/auth-password.html).
+**Correlia needs its own PostgreSQL server.** Another application's long write transaction can delay live lists. Keep that sentence and reason in the guide. Stock PostgreSQL 16 already listens on the bridge and requires SCRAM for host connections. Remove `pg-hba.conf`, `pg-ready`, the command override, init arguments, their mounts and health tmpfs. Use `pg_isready -h 127.0.0.1 -U postgres -d correlia` inside PostgreSQL. Temporary socket-only initialization cannot pass. This checks TCP readiness, not login. Correlia must authenticate. Run operator and test `psql` only inside PostgreSQL. See [pg_isready](https://www.postgresql.org/docs/16/app-pg-isready.html).
 
-Set NATS `listen` to `0.0.0.0:4222`, no monitoring listener. Keep `/data` and the existing JetStream limits. Keep local PING/PONG health. Run `stream-init` on the bridge. `E/helper/broker.go:13-54` must create `CORRELIA_EVENTS` only when absent. Check exactly `correlia.v1.ev.>` and `correlia.v1.incident.>`, file storage, limits retention, acknowledgements, at least ten minutes of deduplication, no sealing, mirror or sources. Refuse mismatches without edits. See [NATS server settings](https://docs.nats.io/running-a-nats-service/configuration).
+Set NATS `listen` to `0.0.0.0:4222`, no monitoring listener. Keep `/data`, the store caps and local PING/PONG health. Stream retention awaits Q2. Run `stream-init` on the bridge. `E/helper/broker.go:13-54` creates `CORRELIA_EVENTS` only when absent. Check exactly `correlia.v1.ev.>` and `correlia.v1.incident.>`, file storage, limits retention, acknowledgements, at least ten minutes of deduplication, no sealing, mirror or sources. Refuse mismatches without edits. See [NATS server settings](https://docs.nats.io/running-a-nats-service/configuration).
 
-Use Compose completion and health conditions in order: preflight, database, NATS, stream check, `correlia` with migrations and role `all` in `production`. Keep direct dependency edges from the app to both stores for orderly shutdown. Never make an external destination a prerequisite. Preserve `init: true`, read-only root, no capabilities, no privilege gain, non-executable scratch, the fixed image user, `restart: 'no'`, log rotation and stop grace periods. Keep the image entrypoint with `command: [--mode, production]`. Run `bin/correlia-plugins verify` as the image user at the start of the existing `stream-init` job, then `exec` the stream command only on success. A failure prevents migration.
+Use Compose health and completion conditions in order: database, NATS, stream check, `correlia` with migrations and role `all` in `production`. Keep direct app dependencies on both stores for shutdown. No external destination gates startup. Preserve `init: true`, read-only root, no capabilities, no privilege gain, non-executable scratch, the fixed image user, log rotation and stop grace periods. Keep the image entrypoint with `command: [--mode, production]`. Keep `restart: 'no'` for the one-shot job and demo services. Q1 covers the three long-running services. Run only stream setup in the job. The server checks plugin bytes at launch. Keep CLI verification in native tests, not in startup.
 
 ### D3: Keep the package and development console separate
 
 - **Choice:** Drop `--dart-define=SERVER_URL=...` in `P/stage.sh`. After Flutter builds, write `{"apiUrl":"http://127.0.0.1:18080/"}` into `common/web/app/assets/assets/config.json`. Serve it at `/assets/assets/config.json`. Keep the source asset, development builds, `client.dart` and the M4 demo unchanged. Use signed-in callers and only the optional demo catcher in `network_mode: service:correlia`.
 - **Rejected:** Editing the source asset would redirect development. An anonymous shortcut would defeat the authorization tests. Sharing the database namespace would separate the demo inbox from Correlia's loopback.
 - **Reversal cost:** medium
-- **Important:** yes, the owner specified the API address, demo and browser behavior.
-- **Chosen by:** user
+- **Important:** no, this uses the existing runtime URL and session contract under S2.
+- **Chosen by:** agent
 
-Start the catcher after Correlia, not the reverse. Bind it only on `127.0.0.1:1025` and `127.0.0.1:8025` there. Read its inbox with `docker compose exec -T mail wget` as in `E/test/console_sign_in.mjs:65-66`. Recreate it with the app if the app container changes. Use the same Compose file set throughout the demonstration. Do not publish 1025, 8025 or 19093.
+Start the catcher after Correlia. Bind it only on `127.0.0.1:1025` and `127.0.0.1:8025` there. Read its inbox with `docker compose exec -T mail wget` as in `E/test/console_sign_in.mjs:65-66`. If the app restarts or changes namespace, run `up -d --force-recreate --no-deps mail` with the same demo file list. Do not publish 1025, 8025 or 19093.
 
 Keep Alertmanager on the default bridge. Use `correlia:18082` for the existing hook path and retain its file bearer (`E/bundle/alertmanager.yaml:7-13`). Listen on its own loopback at 19093. Replace `E/bundle/send-example:4-7` with a targeted `up --no-deps --wait alertmanager` after the healthy app, then submit the sample to `/api/v2/alerts` via `exec -T alertmanager wget` in that container. Check acceptance by GET there too. Keep cluster peering off. A same-host sender still uses web on 127.0.0.1. A source bearer authorizes hooks, never console calls.
 
@@ -103,36 +103,56 @@ Keep `W/evaluation-build.yml`'s checked candidate as the build input for the bun
 
 ### D5: Keep production data separate from day one
 
-- **Choice:** Give the bundle its own fixed project and keep its data in project-scoped PostgreSQL and JetStream volumes. A clean production install creates all credentials once. Every subsequent setup validates them without changing them. Preserve them on production upgrades.
-- **Rejected:** Reusing the evaluation project could attach or replace old containers and volumes before any migration code ran. Silently resetting production at an update would lose incidents and accounts.
-- **Reversal cost:** high
-- **Important:** yes, the owner requires a clean start, distinct identity and retention from 0.1.0.
-- **Chosen by:** user
-
-Use `name: correlia-production` with the existing project anchor and `postgres-data` and `nats-data` keys, no global volume names, aliases or external volumes. That yields `correlia-production_postgres-data` and `correlia-production_nats-data`. Keep the resolved-name checks (`E/helper/main.go:89-116`, `E/bundle/setup:15-29`) before writing files. Read only the two production volume names. Reject project overrides at setup and preflight. Use a fresh folder, not the old folder with its Compose overrides or `.env`. Never run commands against `correlia-eval`, including orphan cleanup. A running evaluation owns its ports. Production reports the conflict and leaves it running. An explicit `-p` can make Compose replace containers before preflight, so never use it in installation instructions. Tests substitute their own random project anchor in a private copy before any `up`.
-**Install instructions:** State “There is no upgrade path from the evaluation bundle. Install production in a new, empty folder.” Leave old files, containers, networks and volumes alone. Load the local image, run `./setup` as folder owner, select exactly one mail file for first-admin setup, then `up --wait` using the base and selected file. Use that same file list for stop, down and up. No `down -v`. Serve `http://127.0.0.1:18082/first-admin`. Preserve the existing guarded edit flow for sources and rules (`E/bundle/README.md:56-63`).
-**Production updates from 0.1.0:** Pause senders. Confirm Docker context, project, both volumes and installed version. Stop writers and dependencies cleanly. Save the matching image, shipped files, settings, `ingest.yaml`, `.private` and both complete stopped volumes together in a protected location. Use read-only volume mounts, standard `tar` preserving numeric owners and modes, and check both archives are readable and complete before proceeding. Follow [PostgreSQL's stopped-cluster backup rules](https://www.postgresql.org/docs/16/backup-file.html). Replace only shipped files with a compatible release. Keep the same project and volumes. Recheck setup, migrations, sign-in, a known incident and retained delivery before resuming senders. On failure stop, preserve the current set, verify both backups before restoring either and restore the whole matching set offline. Never run older binaries against newer state. No speculative release converter, schema gate, historical rehearsal or full recovery guide in this part.
-**Delete only evaluation machinery:** Remove `upgrade-check.sql`, `start-correlia`, the `plugin-digest` and `upgrade-inputs` commands, the flat digest receipt, placeholder substitution, old pin parsing, `errBeforeSignIn`, `addSignInKeys` and corresponding tests. Remove `E/test/build-previous.sh`, the earlier-image builds, download and loads, `CORRELIA_EVAL_PREVIOUS_BUNDLES` and their CI artifact (`W/evaluation-build.yml:48-62`, `W/evaluation-verify.yml:47-57,66-72`). Remove the seven historical upgrade tests and their private helpers. Run the signed-in maintenance test without the old fixture in the Engine jobs. Retain `dead-letters` and its failure semantics. The recipe signs in, prompts privately and signs out, which `curl` alone does not do (`E/bundle/dead-letters:1-37`). Do not delete the general server's format 1/2 parsing, unversioned snapshots or historical schema steps (`S/lib/src/ingest/bootstrap.dart:259-282,416-435,608`, `S/lib/src/schema/schema_steps.dart:174-224`). Those contracts also serve non-Compose clients, including the independent demo's plugin digest (`S/tool/demo/enrichment_demo.dart:231-234,526-537`).
-### D6: Stage only the server's runtime inputs
-
-- **Choice:** Keep setup under the installing user. Use the existing offline preflight as the sole elevated copy step for fresh production inputs. Put owner-only copies in one project-scoped runtime volume mounted read-only by the image user. No source file changes.
-- **Rejected:** A host bind keeps the installer's UID. Compose file-backed secrets cannot remap bind ownership. Running the server as root or opening the permissions would violate the image and private-file requirements.
+- **Choice:** Set `name: correlia-production` and let Compose scope `postgres-data` and `nats-data`. Omit the project anchor, name validators and override tests. No global volumes or aliases.
+- **Rejected:** An override guard cannot prevent Compose replacing containers before the guard runs. Reusing the evaluation name risks adopting old data.
 - **Reversal cost:** medium
-- **Important:** yes, the owner approved the restricted image user and private runtime ownership. This copies only production inputs, never an old installation.
-- **Chosen by:** user
+- **Important:** no, these names implement S4. The owner chose retention, not the file layout or backup commands.
+- **Chosen by:** agent
 
-Use the shipped `ingest.example.yaml` directly in setup, with `format_version: 3`, the current installed version and both event and incident output enabled. Keep the checks in `E/helper/credentials.go:90-210,276-335`: folder owner, locked non-overwriting setup, bounded regular files, real distinct values, password agreement, source bearer and import consistency, and original key. Require only `production:` with database, service secret and both peppers. Refuse a `development:` file, even one containing both peppers. Reject a partial set even if no volume exists. No recovery by regeneration.
-Run preflight as `0:0` with no network or privileged mode, a read-only install bind and write access only to the derived `runtime` volume. Use ordinary `install -d` and `install -m 0600 -o 10001 -g 10001` after validation, not a second file-copy implementation. Set the runtime directory to `10001:10001` and 0700. Copy `passwords.yaml`, `storage.key`, `secrets.json` and the validated regular `ingest.yaml` only, plus the selected SMTP input under D7. Mount at `/run/correlia` in the app. Use the image's existing password symlink and set the three ingestion paths there. Do not mount the install folder in the app. Give PostgreSQL and Alertmanager only their respective read-only source files, with no auto-created bind directories. PostgreSQL uses `POSTGRES_PASSWORD_FILE` at initialization. Regenerate the derived volume contents on each full start, not on a bare container restart. Require stop, down and up after edits. An interrupted or failed preflight blocks the stack. Repeat from the originals. Never treat the runtime copy as a backup.
+**Install:** "There is no upgrade path from the evaluation bundle. Install production in a new, empty folder." Leave its files, containers and volumes alone. No `-p`, `COMPOSE_PROJECT_NAME`, inherited `.env` or overrides. These can defeat the separation. An occupied port stops startup. Never remove another listener or use `down -v` on an install. Load the local image, run `./setup` as folder owner, select one mail file for first admin and run `up -d --wait`. Keep the same file list for each operation. Open `http://127.0.0.1:18082/first-admin`. Preserve the source and rule edit procedure (`E/bundle/README.md:56-63`) with the permissions in D6.
+
+**Production updates from 0.1.0:** Pause senders. Only if the release changes `output-nats`, finish pending work and repair and replay dead letters using the old release. Read the active revision and snapshot ID. Check both counts inside PostgreSQL before stopping and again with Correlia stopped to catch late work:
+
+```sql
+SELECT (SELECT count(*) FROM raw_inbox WHERE status = 'pending') AS pending,
+       (SELECT count(*) FROM outbox WHERE output_kind = 'plugin'
+          AND status IN ('queued', 'delivering', 'dead')) AS unfinished;
+```
+
+If either count is nonzero, finish on the old stack. Do not discard work. The image ships one version, and retained work pins the old executable. This is a guide step only. No script, gate or converter.
+
+Stop the stack cleanly. Save one private `tar` outside the install with both stopped volumes (`correlia-production_postgres-data`, `correlia-production_nats-data`) and the folder including image archive, settings and hidden files. Preserve numeric owners and modes. List and check all three parts before replacing only shipped files. For a changed plugin, edit the retained `ingest.yaml`: set the new output version, next `revision` and recorded `expected_active_snapshot`. Load the image, `up -d --wait`, verify sign-in, incident and delivery, resume senders. Restore offline in reverse into empty destinations with the matching image, never older binaries on newer data. See [PostgreSQL physical backups](https://www.postgresql.org/docs/16/backup-file.html).
+
+**Delete evaluation machinery:** Remove `upgrade-check.sql`, `start-correlia`, the flat digest receipt and substitution, previous builds, `E/test/build-previous.sh`, `CORRELIA_EVAL_PREVIOUS_BUNDLES`, previous artifacts, downloads and loads (`W/evaluation-build.yml:48-62`, `W/evaluation-verify.yml:47-57,66-72`). Remove seven historical cases and their private helpers. Retain signed-in maintenance, `dead-letters` and its failure semantics. It prompts privately, signs in and signs out, which `curl` alone does not do. Leave the general server's format 1/2 parsing, unversioned snapshots and historical schema steps (`S/lib/src/ingest/bootstrap.dart:259-282,416-435,608`, `S/lib/src/schema/schema_steps.dart:174-224`). Other clients use them, including the independent demo (`S/tool/demo/enrichment_demo.dart:231-234,526-537`).
+
+### D6: Give the server its files once
+
+- **Choice:** Replace Go setup and the startup copy with a short Bash `setup`, one ownership change and read-only binds. Keep only `stream-init` in the Go helper. Remove credential generation, validation, repair, dispatch and unused dependencies and tests.
+- **Rejected:** Rechecking or copying every file at each start adds a root service and a volume. Compose file-backed secrets cannot remap bind ownership.
+- **Reversal cost:** medium
+- **Important:** no, this implements the requested one-time setup. The owner did not select the script or mounts.
+- **Chosen by:** agent
+
+Use the installer's Bash and Linux coreutils with `set -euo pipefail` and `umask 077`. For a new install check the exact production volume names against a successful `docker volume ls` before writing. Use the default project or the test harness's `COMPOSE_PROJECT_NAME` for those names. Either existing volume blocks fresh credentials. Report the volume and direct the operator to restore matching files. Repeated setup with `.private/server`, both companion files and `ingest.yaml` leaves them alone. Never claim to inspect the contents of the 0700 directory as the installer. Refuse a partial layout. Create `.private` exclusively and install `ingest.yaml` last so interrupted setup cannot silently regenerate keys.
+
+Generate independent 32-byte values from `/dev/urandom` in unpadded base64url. Use shell builtins for secret output, no secrets in external arguments or exported variables. In `.private/server/` write `passwords.yaml` with only `production:` and its database password, service secret and two peppers, `secrets.json` with the sample's bearer reference, and `storage.key`. Write the matching `.private/postgres.password` and `.private/alertmanager.bearer` separately. Use the loaded image once, `docker run --rm --pull never --network none --user 0:0 --entrypoint chown`, binding only the new server directory for `-R 10001:10001`. Keep directory mode 0700 and file modes 0600. Install the nonsecret format 3 sample as installer-owned, readable `ingest.yaml` (0644). No privileged container.
+
+Bind `.private/server` at `/run/correlia:ro` and `ingest.yaml` at `/etc/correlia/ingest.yaml:ro`. Keep the image password symlink, set both private ingestion paths under `/run/correlia` and the public config path separately. Bind only the matching companion file read-only for PostgreSQL (`POSTGRES_PASSWORD_FILE`) and Alertmanager. Disable automatic host path creation. No install-folder mount, preflight or runtime volume. Later edits to server secrets require `sudo` and the same owner and modes. Recreate affected services after replacing file binds, without `down`.
+
+The server checks private import and key ownership and mode (`S/lib/src/ingest/private_bootstrap_file.dart:50-125`). PostgreSQL may initialize before a bad app credential fails. PK9 and B3 now require failure before serving, not before database initialization. PK21 keeps nonreplacement after interruption, not diagnosis of individual files. No password comparison, sample detector or repeated pepper validation in setup.
+
 ### D7: Keep mail selection out of the base file
 
-- **Choice:** Use `compose.smtp.yaml` for real submission, `compose.mail.yaml` for the local demo, neither for a server without codes. Require the four nonsecret inputs in the SMTP overlay. Supply the fifth, the path to the password, inside the container. Store the password only in the installer's private file and its runtime copy.
-- **Rejected:** A shared environment list or default-empty interpolation selects remote submission unintentionally. A password environment variable would expose the password in inspection and configuration output.
+- **Choice:** Use `compose.smtp.yaml` for real submission, `compose.mail.yaml` for the demo, neither for a server without codes. Bind the real password only in the SMTP service configuration.
+- **Rejected:** Empty interpolation can select remote submission. A password environment variable exposes it to inspection.
 - **Reversal cost:** medium
-- **Important:** yes, the owner chose the visible file interface and required nonblank settings.
-- **Chosen by:** user
+- **Important:** no, S5 fixes the choice of a separate file. The substitutions and mount implement the existing mail rules.
+- **Chosen by:** agent
 
-Delete `E/bundle/compose.yaml:108-109`'s demo defaults. Pass **no** SMTP keys from the base. The demo sets just `CORRELIA_SMTP_PORT=1025` and `CORRELIA_SMTP_SENDER=correlia@localhost`. In the real file use [required Compose interpolation](https://docs.docker.com/reference/compose-file/interpolation/) `${VAR:?message}` for `CORRELIA_SMTP_HOST`, `CORRELIA_SMTP_PORT`, `CORRELIA_SMTP_SENDER` and `CORRELIA_SMTP_USERNAME`. Share this map with preflight to refuse whitespace-only inputs before starting the app. Fix `CORRELIA_SMTP_PASSWORD_FILE` to `/run/correlia/smtp.password`, not a host environment value. Never pass a password through interpolation. The supported file sets are base alone, base plus demo, or base plus SMTP. Never combine both overlays.
-Use `.private/smtp.password` in SMTP mode only. Remove any derived password **before** staging, even when changing to demo or no mail. Reuse the private-file check for owner, regular non-link file, 0600 and 4096-byte bound. Omit a missing or unsafe copy so the server reports `CORRELIA_SMTP_PASSWORD_FILE` and disables mail, not Correlia. Treat storage or permission failures writing or clearing runtime files as preflight failures. The server validates the one ASCII line, preserves spaces, checks the sender and port, and never falls back (`S/lib/src/people/sign_in_mail.dart:86-156`). Distinguish invalid Compose input from runtime errors. A working mail server is necessary to sign in, not to boot. No login, code or password in diagnostics. After a password change recreate the stack to refresh the copy. Keep the production instructions in `E/bundle/README.md`, with links from `README.md:30-32`, `docs/sign-in.md:31,233-251` and `P/README.md:3,44-55,67`.
+Pass no SMTP keys from the base. The demo sets just `CORRELIA_SMTP_PORT=1025` and `CORRELIA_SMTP_SENDER=correlia@localhost`. In the real file use [required Compose interpolation](https://docs.docker.com/reference/compose-file/interpolation/) `${VAR:?message}` for `CORRELIA_SMTP_HOST`, `CORRELIA_SMTP_PORT`, `CORRELIA_SMTP_SENDER` and `CORRELIA_SMTP_USERNAME`. Missing or empty values stop Compose. The existing server rejects whitespace-only settings. Never combine both overlays.
+
+Create `.private/smtp.password` as a regular file, mode 0600, `sudo chown 10001:10001 .private/smtp.password`. Bind it read-only at `/run/smtp.password` with `create_host_path: false` and set `CORRELIA_SMTP_PASSWORD_FILE` to that path. The base and demo never see it. No interpolation of the password itself. Missing bind source stops Compose. Invalid mounted credentials disable mail only. The server names the setting, never its value, checks one ASCII line and never falls back (`S/lib/src/people/sign_in_mail.dart:86-156`). Use `sudo` for later edits and recreate Correlia after replacing the file. Keep instructions in `E/bundle/README.md`, with links from `README.md:30-32`, `docs/sign-in.md:31,233-251` and `P/README.md:3,44-55,67`.
+
 ### Decision summary
 
 | # | Decision | Choice | Rejected | Reversal cost | Important | Chosen by |
@@ -142,18 +162,17 @@ Use `.private/smtp.password` in SMTP mode only. Remove any derived password **be
 | S3 | Proof | Native shipped image | Unit-only | medium | yes | user |
 | S4 | Installation | Empty production, preserve later | Evaluation move | high | yes | user |
 | S5 | Mail | Separate SMTP file | Shared defaults | medium | yes | user |
-| D1 | Bind | Wildcard inside, loopback outside | Relays | high | yes | user |
-| D2 | Dependencies | Service names and direct connections | Host aliases and proxies | medium | yes | user |
-| D3 | Browser | Packaged runtime asset and real sessions | Shared dev asset or exemption | medium | yes | user |
+| D1 | Bind | Wildcard inside, loopback outside | Relays | medium | no | agent |
+| D2 | Dependencies | Service names and stock checks | Host aliases and proxies | medium | no | agent |
+| D3 | Browser | Packaged runtime asset and real sessions | Shared dev asset or exemption | medium | no | agent |
 | D4 | CI | One staged input, shared assembly | Duplicate fixture | low | no | agent |
-| D5 | Durability | Separate stable project | Reuse evaluation | high | yes | user |
-| D6 | Server files | Restricted preflight copies | Relax file modes | medium | yes | user |
-| D7 | Submission | Explicit settings and password file | Empty interpolation | medium | yes | user |
+| D5 | Durability | Separate stable project | Reuse evaluation | medium | no | agent |
+| D6 | Server files | One ownership change, read-only binds | Startup copies | medium | no | agent |
+| D7 | Submission | Required values and separate file bind | Empty interpolation | medium | no | agent |
 
 ## Assumptions
 
-- **A1:** The pinned Alertmanager `wget` supports POST with a JSON header. `E/bundle/compose.alertmanager.yaml:26-28` exercises GET only. Check this in the real sender test before removing the old path. If unavailable, use stock `curl` from the app container to a bridge-only sender listener, never a new host binding. Depends on it: D3.
-- **A2:** The two disposable Engine runners expose Docker's bridge drop counters to the existing namespace test. No live daemon inspection during planning. Verify on both jobs. A missing observation fails the proof, not an excuse to accept a timeout. Depends on it: D1 verification.
+- **A1:** Round 1 confirmed the pinned Alertmanager's `wget` can POST JSON and read the alert back. Case 22 exercises that path on both supported pairs. Depends on it: D3.
 
 ## Carried constraints
 
@@ -187,8 +206,8 @@ stateDiagram-v2
   Starting --> Serving: startup and web answer
   Serving --> Pressure: storage watermark
   Pressure --> Serving: space available
-  Serving --> Stopped: stop or exit
-  Pressure --> Stopped: stop or exit
+  Serving --> Stopped: operator stop
+  Pressure --> Stopped: operator stop
   Failed --> Starting: operator repairs and starts
 ```
 
@@ -231,7 +250,7 @@ sequenceDiagram
 | Stream and retained records | JetStream | Across starts | Initialize absent stream only | Broker store |
 | Demo messages | Demo catcher | Demo container | Discard on removal | Private inbox |
 | Production inputs | Installer and initial setup | Across releases | Explicit edits or matching restore | `.private` and `ingest.yaml` |
-| Restricted copies | Preflight | Derived on full startup | Rebuild before serving | Original production files |
+| Server secrets | UID 10001 after setup | Across releases | Privileged edit or matching restore | `.private/server` and optional `.private/smtp.password` |
 
 ## Failure & Visibility (FULL)
 
@@ -239,27 +258,27 @@ sequenceDiagram
 |---|---|---|---|---|
 | Engine, missing image or occupied port | Setup or Compose exits nonzero, no alternate bind | Correct prerequisite or free port | Manual | Operator sees version, image or port |
 | Database or stream | App stays down | Repair intended dependency | Recheck, never reset | Health output or stream-init exit |
-| Migration or app | No successful readiness | Correct failure and start manually | Existing migration rules | Compose status and sanitized logs |
+| Migration or app | No successful readiness | Correct failure, follow Q1 policy | Existing migration rules | Compose status and sanitized logs |
 | Output unavailable | Local stack can start, delivery remains observable | Existing delivery policy | Existing identity and deduplication | Signed-in operator |
 | Demo inbox unavailable | No usable code | Start demo inbox, request a new code | No auth bypass | Operator and user |
 | SMTP configuration or transport | Empty substitution blocks Compose. Runtime error disables sending or fails the attempt. | Correct settings, recreate, request fresh code | Never resend automatically | Compose or sanitized server log |
-| Private inputs | No generation over existing data, no startup on partial copy | Restore originals, repeat preflight | Yes | File or field name only |
+| Private inputs | No generation over existing data, missing bind or unusable core input blocks service | Restore matching files and recreate | Yes | File, stage or field name only |
 
 ## Resource Bounds (FULL)
 
 | Queue / buffer / transfer | Bound | At the bound | Timeout | At 10x / 100x |
 |---|---|---|---|---|
 | Service logs | 2 files of 5 MB per service | Rotate | None | Shorter history, same cap |
-| JetStream | 64 MiB memory, 1 GiB file | Publish can fail, retain delivery work | Existing client policy | More retries, no new buffer |
+| JetStream | 64 MiB memory, 1 GiB file | Q2 open: a full store refuses publishes without stream eviction | Existing client policy | Faster turnover or earlier exhaustion |
 | Stream setup | One connection, one stream | Exit nonzero | 4 s connect, 10 s operation | No fan-out |
 | Stop | App and NATS 120 s, PG 60 s | Docker can kill overdue process | Per service | Test a held delivery, not a throughput threshold |
 | Browser and CI | One project per fixed port pair per host | Refuse collision | Generous hang guards only | Separate runners, not extra listeners |
-| Private inputs | 512 KiB imports, 1 MiB ingest, 4096 B password files | Reject oversized core input, disable invalid mail | Startup read | Fixed allowlist, no directory walk |
+| Startup inputs | 512 KiB imports, 64 KiB ingest, 4096 B SMTP password | Reject oversized ingest inputs, disable invalid mail | Startup read | Server bounds reads |
 | SMTP submission | One attempt per request | Existing demand limits only | 15 s wait, no cancellation | Existing stall risk, leave remote access off until #148 |
 
 ## Flow & State Gaps (FULL)
 
-Compose may reserve ports before migration succeeds. Never treat a mapping or a TCP handshake as readiness. Hold database and stream setup separately and assert that the app cannot serve. Fail closed on wrong DB credentials, an incompatible stream or migration refusal. At pressure, `/startupz` and web must still answer, `/readyz` and webhook admission report pressure, and a signed-in reader can read stored incidents. Stop writers before dependencies. Preserve the existing queue retry path. A restart is a manual Compose operation, not a restart policy or supervisor.
+Compose may reserve ports before migration succeeds. Never treat a mapping or a TCP handshake as readiness. Hold database and stream setup separately and assert that the app cannot serve. Fail closed on wrong DB credentials, an incompatible stream or migration refusal. At pressure, `/startupz` and web must still answer, `/readyz` and webhook admission report pressure, and a signed-in reader can read stored incidents. Stop writers before dependencies. Preserve the existing queue retry path. Q1 covers crash and daemon recovery separately from ordered `up`.
 
 ## Mechanism Ledger (FULL)
 
@@ -267,9 +286,9 @@ Compose may reserve ports before migration succeeds. Never treat a mapping or a 
 |---|---|---|---|
 | Bridge, DNS, publishing, ordering, health, log rotation | Stock Compose and stock images | Docker supplies them | A supported pair violates a tested requirement |
 | `setup` version comparison | Extend existing script only | Compose has no minimum server release field | Docker adds a daemon version constraint |
-| Go setup and preflight | Reuse existing YAML and filesystem checks, stock `install` for the copy | Compose cannot generate and cross-check matching private inputs or change a file bind's UID | A stock implementation can meet the same ownership and validation rules |
+| Shell setup | One script with coreutils and `chown` | Compose cannot generate matching random files once or refuse replacements when a volume survives | Stock one-time generation with the same data guard |
 | Backup and submission | Standard offline volume archive, existing mail client | No conversion service, backup daemon or SMTP wrapper required | Future release compatibility requirements |
-| `pg-ready` | Retain | `pg_isready` does not prove credentials, database or major | Stock equivalent performs that query without disclosing secrets |
+| `dead-letters` | Keep | A code, role and confirmed sign-out require several calls | A shipped client covers PK32 and PK35–39 |
 | `stream-init` | Retain existing `nats.go` command | A PONG does not verify subjects, retention or deduplication. Reconfiguration could change another stream contract. | A stock declarative check creates only when absent and otherwise refuses all mismatches |
 | `send-example` | Keep one command | Compose starts Alertmanager but does not POST a sample | Existing sender supplies the same real alert on demand |
 | Build, image inspection and test probes | Reuse existing scripts | Compose cannot check ELF targets, actual server socket ownership, browser sessions or matching retained records | Stock tools provide the same evidence |
@@ -287,3 +306,9 @@ Compose may reserve ports before migration succeeds. Never treat a mapping or a 
 - **To record during apply:** Supersede 0044 with the next free ADR number. Describe the stock bridge, local publication and supported Engine boundary. Update `openspec/architecture.md:93-109,355-362` and the ADR links. Add the following consequence to `docs/adr/0049-local-production-listeners.md` under the owner's 2026-12-24 instruction. Leave the decision unchanged.
 
 > Cookies are not tied to a port. A hostile process on this server can get a signed-in person to open its own port on `127.0.0.1`. The browser then sends that process the session cookie. The owner accepts this risk until HTTPS because we do not defend against anyone with access to the server.
+
+## Open Questions
+
+- **Q1 (Important: yes, owner pending).** After a reboot or crash, recommend `unless-stopped` for `postgres`, `nats` and `correlia`. Otherwise alerts stop until manual startup. Keep one-shot and demo services off automatic restart. PK19 and case 12 retain the main baseline until the answer.
+- **Q2 (Important: yes, owner pending).** Recommend `MaxBytes: 900 MiB` with oldest-first discard for `CORRELIA_EVENTS`, below the 1 GiB store. Otherwise publish stops at capacity until manual cleanup and dead deliveries can expire after 14 days. The choice affects retained output. Update stream creation, compatibility, the guide and the broker proof together.
+- **Q3 (Important: yes, owner pending).** The estimate exceeds 4,000 lines because it removes evaluation code and tests. Recommend keeping one change instead of carrying the Go setup through a second PR. See the split in `tasks.md`. No exception assumed.
