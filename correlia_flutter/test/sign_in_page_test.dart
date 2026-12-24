@@ -208,4 +208,24 @@ void main() {
 
     expectList(browser, '/alerts');
   });
+
+  testWidgets('Back to the other list leaves the form that replaced a list', (
+    tester,
+  ) async {
+    final browser = await openConsole(tester, session, '/incidents');
+    await typeInto(tester, signInAddress, 'ada@example.org');
+    await press(tester, 'Send me a code');
+    await typeInto(tester, 'Code', '123456');
+    final code = signInTextField(tester, 'Code').controller!;
+    final reply = session.hold('signIn');
+    await press(tester, 'Sign in');
+    await browseTo(tester, browser, '/alerts');
+    expect(isDisposed(code), isTrue);
+    expect(fieldText(tester, signInAddress), isEmpty);
+
+    session.who = person('ada@example.org');
+    reply.complete();
+    await settle(tester);
+    expectList(browser, '/alerts');
+  });
 }

@@ -171,14 +171,15 @@ final class _ConsoleRouter extends RouterDelegate<_ConsoleRoute>
   Widget _form(BuildContext context, SignInForm form) {
     final route = _route;
     return _FormPage(
+      // Moving between the two list addresses leaves the form as well.
+      key: ValueKey(route),
       session: session,
       page: SignInPage(
         form: form,
         session: session,
         onEntered: () {
           // Back changes the route a frame before this page goes away.
-          final stayed = _route == route || route.isList && _route.isList;
-          if (stayed) _go(context, _ConsoleRoute.incidents);
+          if (_route == route) _go(context, _ConsoleRoute.incidents);
         },
         onCheck: () {
           _go(context, _ConsoleRoute.incidents);
@@ -686,7 +687,11 @@ Widget _notice(String text, double width, {bool warning = false}) =>
 
 /// A form, below what the reader must know about their last sign-out.
 final class _FormPage extends StatelessWidget {
-  const _FormPage({required this.session, required this.page});
+  const _FormPage({
+    required super.key,
+    required this.session,
+    required this.page,
+  });
   final ConsoleSession session;
   final SignInPage page;
 

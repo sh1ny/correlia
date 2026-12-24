@@ -1,10 +1,10 @@
 # Browser proof (CS12)
 
-Run on 2026-12-24 with `tool/evaluation/test/console_sign_in.mjs` as committed with this file. "Check sign-in in real browsers" in `docs/sign-in.md` gives the commands. All three runs ended with exit code 0. The addresses are made up. The script prints no code, token or cookie, and this file holds none.
+Run on 2026-12-24 with `tool/evaluation/test/console_sign_in.mjs` of commit `e348bec7`. "Check sign-in in real browsers" in `docs/sign-in.md` gives the commands. All three runs ended with exit code 0. The addresses are made up. The script prints no code, token or cookie, and this file holds none.
 
 ## Build and browsers
 
-The bundle came from `mise run package:build` on the source committed with this file. The image was `correlia-eval:86884797946b-bAuGjphj`. Each browser got its own new install, mailbox and first admin. Playwright 1.66.1 drove them.
+The bundle came from `mise run package:build` on the source of commit `e348bec7`. The image was `correlia-eval:86884797946b-bAuGjphj`. Each browser got its own new install, mailbox and first admin. Playwright 1.66.1 drove them.
 
 | Browser | Version | Result |
 |---|---|---|

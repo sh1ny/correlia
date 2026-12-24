@@ -25,3 +25,5 @@ Lines added alone are 3,682. The tasks and groups did not grow: 19 tasks in 6 gr
 The total passed 4,000 with group 5. It was 3,616 after group 4 and 4,479 after group 5. Three areas had passed half again their estimate by then, the first in group 2. The builder noticed at the final recount and stopped there, which was later than the plan asks.
 
 The largest overrun in tests is `call_access_e2e_test.dart` with 577 lines. It asks every registered call as nobody, viewer, operator and admin. The largest overrun in code is `correlia_flutter/lib/main.dart`, where much of the difference is existing code that moved one level in.
+
+The fixes after code review round 1 add 145 lines, about three quarters of them tests. The total is then 4,871.

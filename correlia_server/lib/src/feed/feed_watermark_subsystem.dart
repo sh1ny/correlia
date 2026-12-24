@@ -68,13 +68,11 @@ final class FeedWatermarkSubsystem extends Subsystem {
     return (subscriber = LiveAccess(
       check: check,
       elapsed: _elapsed,
-      onOpen: () {
-        _subscribers.add(subscriber);
-        _schedule(Duration.zero);
-      },
+      onOpen: () => _subscribers.add(subscriber),
+      onAdmitted: () => _schedule(Duration.zero),
       onEnd: () {
         _subscribers.remove(subscriber);
-        if (_subscribers.isEmpty) {
+        if (!_wanted) {
           _timer?.cancel();
           _timer = null;
           _last = null;
@@ -85,13 +83,11 @@ final class FeedWatermarkSubsystem extends Subsystem {
     )).stream;
   }
 
+  /// Whether to read the feed. A caller still being checked is no reason to.
+  bool get _wanted => _subscribers.any((subscriber) => subscriber.admitted);
+
   void _schedule(Duration delay) {
-    if (_stopped ||
-        _subscribers.isEmpty ||
-        _timer != null ||
-        _inFlight != null) {
-      return;
-    }
+    if (_stopped || !_wanted || _timer != null || _inFlight != null) return;
     _timer = Timer(delay, () {
       _timer = null;
       final running = _poll();
@@ -181,11 +177,13 @@ SELECT (SELECT txid::text FROM activity WHERE txid < CAST(@watermark AS xid8) OR
 /// the first failure, and at the latest [limit] after the start of the last
 /// check that succeeded, even if the next one never answers.
 final class LiveAccess {
-  /// Calls [onOpen] when someone listens and [onEnd] once when the stream ends.
+  /// Calls [onOpen] when someone listens, [onAdmitted] once when the first check
+  /// has succeeded, and [onEnd] once when the stream ends.
   LiveAccess({
     required this._check,
     required this._elapsed,
     required this._onOpen,
+    required this._onAdmitted,
     required this._onEnd,
   });
 
@@ -198,6 +196,7 @@ final class LiveAccess {
   final Future<void> Function() _check;
   final Duration Function() _elapsed;
   final void Function() _onOpen;
+  final void Function() _onAdmitted;
   final void Function() _onEnd;
 
   late final _controller = StreamController<FeedWakeUp>(
@@ -218,6 +217,9 @@ final class LiveAccess {
   bool _checking = false;
   bool _owed = false;
   bool _ended = false;
+
+  /// Whether a check has succeeded since the stream opened.
+  bool get admitted => _admitted;
 
   /// The wake-ups. Several that could not be delivered arrive as one.
   Stream<FeedWakeUp> get stream => _controller.stream;
@@ -262,8 +264,11 @@ final class LiveAccess {
     _checking = false;
     // An answer that comes too late proves nothing about now.
     if (_elapsed() - _provenAt < limit) {
-      _admitted = true;
       _provenAt = started;
+      if (!_admitted) {
+        _admitted = true;
+        _onAdmitted();
+      }
     }
     _advance();
   }

@@ -72,6 +72,7 @@ final class _Caller {
         },
         elapsed: () => time.now,
         onOpen: () {},
+        onAdmitted: () {},
         onEnd: () => ends++,
       );
       subscription = access.stream.listen(
@@ -304,6 +305,54 @@ void main() {
     await stopped;
     await pumpEventQueue();
     expect(over, ['removed', 'blocked', 'healthy']);
+    expect(time.running, 0);
+  });
+
+  test('the feed is read only for a caller who was let in', () async {
+    final time = _Time();
+    var reads = 0;
+    final feed = FeedWatermarkSubsystem(
+      openSession: () async {
+        reads++;
+        throw StateError('no database in this test');
+      },
+      log: (_) {},
+      elapsed: () => time.now,
+    );
+    final refused = Completer<void>();
+    final allowed = Completer<void>();
+    final subscriptions = <StreamSubscription<FeedWakeUp>>[];
+    await time.run(() async {
+      await feed.start();
+      for (final answer in [refused, allowed]) {
+        subscriptions.add(
+          feed
+              .wakeUps(check: () => answer.future)
+              .listen((_) {}, onError: (_) {}),
+        );
+      }
+    });
+    await time.pass(_second * 10);
+    expect(reads, 0, reason: 'both opening checks are still out');
+    refused.completeError(StateError('refused'));
+    await time.pass(_second * 10);
+    expect(reads, 0);
+    allowed.complete();
+    await time.pass(_second);
+    expect(reads, greaterThan(0));
+
+    // The last caller let in leaves while another still waits for its check.
+    time.run(
+      () => feed
+          .wakeUps(check: () => Completer<void>().future)
+          .listen((_) {}, onError: (_) {}),
+    );
+    await time.run(subscriptions.last.cancel);
+    final before = reads;
+    await time.pass(_second * 10);
+    expect(reads, before);
+    await feed.stop();
+    await pumpEventQueue();
     expect(time.running, 0);
   });
 }

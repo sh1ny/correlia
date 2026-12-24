@@ -584,10 +584,9 @@ final class IncidentFeedController extends ChangeNotifier {
       }
       if (active()) panel._failed = null;
     } catch (error) {
-      if (!active()) return;
-      if (_stopFor(error)) {
-        return;
-      } else if (error is IncidentConsoleException &&
+      // A lost session concerns both lists, even if this panel was collapsed.
+      if (!_valid(generation) || _stopFor(error) || !active()) return;
+      if (error is IncidentConsoleException &&
           error.code == 'console_read_busy') {
         _details.addFirst(job);
         requeued = true;
@@ -744,13 +743,12 @@ final class IncidentFeedController extends ChangeNotifier {
       notifyListeners();
     } catch (error) {
       if (!_valid(generation) ||
+          _stopFor(error) ||
           !_hasPanel(panel) ||
           revision != panel._revision) {
         return;
       }
-      if (_stopFor(error)) {
-        return;
-      } else if (error is IncidentConsoleException &&
+      if (error is IncidentConsoleException &&
           error.code == 'console_read_busy') {
         _refresh.add(panel);
         _waitBusy();
