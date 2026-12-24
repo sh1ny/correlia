@@ -47,6 +47,7 @@ async function signIn(send, firstCookie, listed) {
 
   check(await evaluate('location.origin') === 'http://127.0.0.1:18082', 'page origin');
   check(!await readsSelf(), 'no access before sign-in');
+  check(!listed(), 'no list before sign-in');
   const signedIn = await call('codeSignIn/signIn', { email, code });
   check(signedIn.status === 200, `sign-in answered ${signedIn.status}`);
   const [cookie, ...others] = await cookies();
@@ -59,7 +60,6 @@ async function signIn(send, firstCookie, listed) {
   check(await readsSelf(), 'access after sign-in');
   check((await call('me/get', {}, {})).status === 401, 'the cookie alone is not enough');
 
-  check(!listed(), 'no list before sign-in');
   await send('Page.navigate', { url: 'http://127.0.0.1:18082/incidents' });
   return { call, cookie, cookies, readsSelf, visible };
 }
@@ -107,16 +107,19 @@ try {
   const snapshot = Promise.withResolvers();
   const upgrade = Promise.withResolvers();
   const loading = Promise.withResolvers();
+  const identity = Promise.withResolvers();
   let listed = false;
   const firstCookie = Promise.withResolvers();
   const connected = Promise.all([snapshot.promise, upgrade.promise]);
   connected.catch(() => {});
   loading.promise.catch(() => {});
+  identity.promise.catch(() => {});
   socket.addEventListener('close', () => {
     const stopped = new Error('Chrome debugger closed before the test completed');
     snapshot.reject(stopped);
     upgrade.reject(stopped);
     loading.reject(stopped);
+    identity.reject(stopped);
     for (const { reject } of replies.values()) reject(stopped);
   });
   socket.addEventListener('message', ({ data }) => {
@@ -138,6 +141,9 @@ try {
     if (method === 'Network.webSocketHandshakeResponseReceived' && sockets.has(params.requestId) && params.response.status === 101) {
       upgrade.resolve();
     }
+    if (method === 'Network.responseReceived' && params.type !== 'Preflight' && params.response.url === 'http://127.0.0.1:18080/me/get') {
+      identity.resolve(params.response.status);
+    }
     // The preflight has the same address and no body.
     if (method === 'Network.responseReceived' && params.type !== 'Preflight' && params.response.url === 'http://127.0.0.1:18080/incidentConsole/snapshot' && params.response.status === 200) {
       snapshots.add(params.requestId);
@@ -154,6 +160,8 @@ try {
   await send('Accessibility.enable');
   await send('Page.navigate', { url: 'http://127.0.0.1:18082/incidents' });
   await loading.promise;
+  // Until the console has its own answer, it would take this script's session for its reader's.
+  check(await identity.promise === 401, 'the console asks who is signed in and is refused');
   const session = await signIn(send, firstCookie.promise, () => listed);
   const [snapshotRequest] = await connected;
   if (expected === '--sign-in') {
