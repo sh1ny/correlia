@@ -51,7 +51,7 @@ The Serverpod team maintains both packages. [Pub](https://pub.dev/packages/serve
 - [Server.addMiddleware](https://github.com/serverpod/serverpod/blob/4.1.0/packages/serverpod/lib/src/server/server.dart#L168-L172) could check every API request but would need the same POST rule. Applying it globally would also affect health and WebSocket GETs. Scoping it by URL would repeat the dispatch rules for both RPC forms (`serverpod/lib/src/server/server.dart:507-524`). The helper runs after dispatch and only on these two calls.
 - **Reversal cost:** medium
 - **Important:** yes, this changes how clients may submit codes.
-- **Chosen by:** user for the production origin rule in packaging section 3. The coordinator requested POST in every mode after review B1 and will put that extension to the owner with build approval.
+- **Chosen by:** user for the production origin rule in packaging section 3. The coordinator requested POST in every mode after review B1, and the owner confirmed it on 2026-12-24 ("Yes, everywhere").
 
 No repository caller needs GET. `correlia_client/lib/src/protocol/client.dart:103-130` uses Serverpod's native and browser POST transports (`serverpod_client/lib/src/serverpod_client_io.dart:58`, `serverpod_client/lib/src/serverpod_client_browser.dart:71`). That covers Flutter, the demo, simulator and native tests (`correlia_flutter/lib/src/console_session.dart:55-59`, `correlia_server/tool/demo/operator.dart:62-65`, `correlia_server/tool/simulate.dart:102-104`, `test/support/test_people.dart:61-64`). Raw callers post bodies too: `test/support/sign_in_process.dart:44-59`, `test/support/enrichment_demo_process.py:165-188`, `docs/verification/m2-real-feeds/drive.py:37,87-94`, `tool/evaluation/bundle/dead-letters:28,48-52`, `tool/evaluation/test/browser.mjs:37-50`, `tool/evaluation/test/install.dart:147,180-185,351-353` and `P/test/probe.py:17-25`.
 ### Decision summary
@@ -61,7 +61,7 @@ No repository caller needs GET. `correlia_client/lib/src/protocol/client.dart:10
 | D1 | Listener | Loopback default, private container option | Advertised host or proxy alone | medium | yes | user |
 | D2 | Implementation | Scoped Dart hook on 4.1.0 | Upgrade or fork | low | no | agent |
 | D3 | Identity | Existing setup, cookies and roles | New auth path | medium | yes | user |
-| D4 | Public code methods | POST first, then the mode's origin policy | CORS or API-wide middleware | medium | yes | user for production origin, coordinator for POST pending owner confirmation |
+| D4 | Public code methods | POST first, then the mode's origin policy | CORS or API-wide middleware | medium | yes | user |
 ## Assumptions
 - **A1:** The scoped override reaches both sockets in the compiled Linux candidate. The earlier test ran from source and cannot establish this. Task 3.2 checks the actual executable before task 3.3 relies on it. If either socket escapes the override, stop rather than widen access.
 ## Carried constraints
