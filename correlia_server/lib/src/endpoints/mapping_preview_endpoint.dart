@@ -1,12 +1,15 @@
 import 'package:serverpod/serverpod.dart';
 
-import '../console/console_access_policy.dart';
-import '../feed/feed_runtime.dart';
 import '../generated/protocol.dart';
 import '../ingest/mapping_preview.dart';
+import '../people/people.dart';
 
-/// Read-only preview of an active or draft generic mapping on the local console.
+/// Read-only preview of an active or draft generic mapping, for signed-in
+/// operators and admins.
 class MappingPreviewEndpoint extends Endpoint {
+  @override
+  bool get requireLogin => true;
+
   @override
   bool get logSessions => false;
 
@@ -16,11 +19,10 @@ class MappingPreviewEndpoint extends Endpoint {
     String sourceId,
     String sample, {
     String? draftMapping,
-  }) {
-    ConsoleAccessPolicy.check(
-      session.serverpod.runMode,
-      FeedRuntime.role,
-      session.request,
+  }) async {
+    await People.admitOperator(
+      session,
+      denied: ConsoleAccessDeniedException(message: 'Console access denied'),
     );
     return previewMapping(
       session,

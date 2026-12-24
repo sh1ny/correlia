@@ -16,13 +16,14 @@ import '../support/incident_operator_process.dart';
 Future<Map<String, Object?>> _console(
   ChildServer child,
   String method,
-  Map<String, Object?> arguments,
+  String token,
 ) async {
   final response = await operatorRpc(
     child,
     method,
-    arguments,
+    const {},
     endpoint: 'alertConsole',
+    token: token,
   );
   expect(response.status, 200, reason: response.body);
   return jsonDecode(response.body) as Map<String, Object?>;
@@ -34,11 +35,10 @@ Future<void> _seedLaterEntry(Connection pg) => pg.execute('''
 ''');
 
 Future<void> _visibleRollback(
-  ChildServer child,
+  Client client,
   Connection pg,
   String cursor,
 ) async {
-  final client = Client('http://127.0.0.1:${child.apiPort}/');
   final wake = StreamIterator(client.alertConsole.wakeUps());
   try {
     var next = wake.moveNext();
@@ -66,7 +66,6 @@ Future<void> _visibleRollback(
     }
   } finally {
     await wake.cancel();
-    client.close();
   }
   for (final table in [
     'incident_notes',
@@ -94,7 +93,8 @@ void main() {
       final id = await operatorIncident(pg);
       final (:token, id: _) = await p.join(api, 'alpha');
       final args = {...actionArgs(id, 1, 1), 'body': 'rolled back'};
-      final cursor = (await _console(api, 'snapshot', {}))['cursor'] as String;
+      final cursor =
+          (await _console(api, 'snapshot', token))['cursor'] as String;
       final request = operatorRpc(api, 'addNote', args, token: token);
       try {
         await waitForOperatorWrite(gate, request);
@@ -106,7 +106,7 @@ void main() {
         operatorError(await request),
         'operator_deadline',
       );
-      await _visibleRollback(api, pg, cursor);
+      await _visibleRollback(p.client(api, token), pg, cursor);
       final retry = await operatorRpc(api, 'addNote', args, token: token);
       expect(retry.status, 200, reason: retry.body);
       final repeat = await operatorRpc(api, 'addNote', args, token: token);
@@ -138,7 +138,8 @@ void main() {
       await fixOperatorClock(pg);
       final id = await operatorIncident(pg);
       final (:token, id: _) = await p.join(api, 'alpha');
-      final cursor = (await _console(api, 'snapshot', {}))['cursor'] as String;
+      final cursor =
+          (await _console(api, 'snapshot', token))['cursor'] as String;
       final request = operatorRpc(api, 'addNote', {
         ...actionArgs(id, 1, 1),
         'body': 'not committed',
@@ -152,7 +153,7 @@ void main() {
           Sql.named('SELECT id FROM incidents WHERE id=@id FOR NO KEY UPDATE'),
           parameters: {'id': id},
         );
-        await _visibleRollback(api, pg, cursor);
+        await _visibleRollback(p.client(api, token), pg, cursor);
       } finally {
         if (!await File(gate).exists()) {
           await signalOperatorGate(gate, 'continue');

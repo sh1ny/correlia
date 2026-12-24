@@ -11,11 +11,11 @@ The worker applies alert and incident changes together. See
 [incident subscriptions](docs/ingest-pipeline.md#bootstrap-and-rotation) for configuration.
 
 Use the [local incident console](docs/console-feed.md#incidents) at `/incidents` to inspect
-live incidents, their member alerts and related incidents. The console is read-only and
-does not require sign-in. To change an incident today, use the separate
-[incident operator RPC](docs/ingest-pipeline.md#incident-operator-rpc) as a signed-in operator
-or admin. Invited people can [sign in with an emailed code](docs/sign-in.md) at `/sign-in`, and
-the console shows who they are. Access rules for the lists and browser actions are planned for M4.
+live incidents, their member alerts and related incidents. Everyone who opens it
+[signs in with an emailed code](docs/sign-in.md), and a new installation starts at `/first-admin`.
+The console is read-only. To change an incident today, use the separate
+[incident operator RPC](docs/ingest-pipeline.md#incident-operator-rpc) as an operator or admin.
+Browser actions are planned for M4.
 
 The [offline walkthrough](docs/project-preview.html) shows the alert lifecycle as of 12 November
 2026, before Icinga2 ingestion and incident correlation.

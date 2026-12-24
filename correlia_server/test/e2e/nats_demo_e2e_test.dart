@@ -5,12 +5,14 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:correlia_client/correlia_client.dart';
 import 'package:test/test.dart';
 
 import '../plugin/support/plugin_process_identity.dart';
 import '../support/nats_process.dart';
 import '../support/output_process.dart';
+import '../support/readable_feed.dart';
+import '../support/smtp_receiver.dart';
+import '../support/test_people.dart';
 import '../unit/ingest/alertmanager_decoder_test.dart' as fixture;
 
 void main() {
@@ -20,9 +22,8 @@ void main() {
     PluginProcessIdentity? identity;
     StreamIterator<String>? lines;
     Future<void>? stderrDone;
-    Client? client;
+    final people = TestPeople(await SmtpReceiver.start());
     final cleanUp = cleanUpOnce(() async {
-      client?.close();
       if (identity case final identity?) {
         identity.signalIfExact(ProcessSignal.sigterm);
       } else {
@@ -32,6 +33,7 @@ void main() {
       await lines?.cancel();
       await stderrDone;
       await setup.close();
+      await people.close();
     });
     try {
       subscriber = await Process.start(
@@ -52,8 +54,8 @@ void main() {
           lines.current != 'ready') {
         throw StateError('NATS subscriber did not become ready');
       }
-      final child = await setup.startChild();
-      client = Client('http://127.0.0.1:${child.apiPort}/');
+      final child = await setup.startChild(environment: people.smtp);
+      final client = await people.reader(child);
       final snapshot = await client.alertConsole.snapshot();
       final wake = client.alertConsole.wakeUps().first;
       final body = fixture.groupOf([
@@ -80,7 +82,7 @@ void main() {
         http.close(force: true);
       }
       await wake;
-      final page = await client.alertConsole.feed(snapshot.cursor, 100);
+      final page = await readableFeed(client, snapshot.cursor);
       expect(page.alerts, hasLength(1));
       expect(page.alerts.single.summary, 'Demo NATS alert');
       expect(page.alerts.single.status, 'firing');

@@ -119,13 +119,14 @@ final class OperatorProcess extends TestPeople {
   /// Starts an API, worker or all role that mails codes to [mail].
   Future<ChildServer> start({
     String role = 'api',
+    String mode = 'test',
     bool wait = true,
     Map<String, String> overrides = const {},
   }) async {
     final child = await ChildServer.startOnSharedCluster(
       serverDir: Directory.current,
       database: database,
-      args: ['--mode', 'test', '--apply-migrations', '--process-role', role],
+      args: ['--mode', mode, '--apply-migrations', '--process-role', role],
       vmArgs: const ['-Dcorrelia.testHooks=true'],
       environment: {...environment, ...smtp, ...overrides},
     );
@@ -152,8 +153,9 @@ final class OperatorProcess extends TestPeople {
 
 /// Runs [action] with its own database, mailbox and servers.
 Future<void> withOperatorProcess(
-  Future<void> Function(OperatorProcess) action,
-) => withOutputProcess((db, env, receiver, children) async {
+  Future<void> Function(OperatorProcess) action, {
+  Duration stopDeadline = const Duration(seconds: 30),
+}) => withOutputProcess((db, env, receiver, children) async {
   final process = OperatorProcess(
     db,
     env,
@@ -166,7 +168,7 @@ Future<void> withOperatorProcess(
   } finally {
     await process.close();
   }
-});
+}, stopDeadline: stopDeadline);
 
 /// Installs a fixed UTC action time in the isolated database.
 Future<void> fixOperatorClock(Connection pg) => pg.execute('''

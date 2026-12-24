@@ -4,31 +4,31 @@
 
 | Requirement | Scenario | Test file | Test name | State |
 |---|---|---|---|---|
-| call-access → Exact access list | AC1 Admitted calls | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC1 Admitted calls` | red |
-| call-access → Exact access list | AC2 Refused calls | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC2 Refused calls` | red |
-| call-access → Exact access list | AC3 Absent even for admins | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC3 Absent even for admins` | red |
-| call-access → Exact access list | AC4 Installation boundary | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC4 Installation boundary` | red |
-| call-access → Changes take effect without another sign-in | AC5 Same session | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC5 Same session` | red |
+| call-access → Exact access list | AC1 Admitted calls | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC1 Admitted calls` | green |
+| call-access → Exact access list | AC2 Refused calls | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC2 Refused calls` | green |
+| call-access → Exact access list | AC3 Absent even for admins | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC3 Absent even for admins` | green |
+| call-access → Exact access list | AC4 Installation boundary | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC4 Installation boundary` | green |
+| call-access → Changes take effect without another sign-in | AC5 Same session | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC5 Same session` | green |
 | call-access → Changes take effect without another sign-in | AC6 Removal, sign-out or expiry | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC6 Removal, sign-out or expiry` | red |
 | change-feed → Wake-up stream liveness | UI-3b blocker without activity | `correlia_server/test/db/feed_watermark_test.dart` | `ui_3b_blocker_without_activity` | green |
-| change-feed → Wake-up stream liveness | Stream dropped and resumed | `correlia_server/test/e2e/live_feed_e2e_test.dart` | `stream_dropped_and_resumed` | red |
+| change-feed → Wake-up stream liveness | Stream dropped and resumed | `correlia_server/test/e2e/live_feed_e2e_test.dart` | `stream_dropped_and_resumed` | green |
 | change-feed → Wake-up stream liveness | AC7 A quiet stream loses authority | `correlia_server/test/unit/feed/live_access_test.dart` | `quiet, blocked and paused streams expire` | red |
-| change-feed → Read incidents through the local console boundary | CF1 local reads are separate from operator access | `correlia_server/test/e2e/incident_console_e2e_test.dart` | `cf1_local_reads_are_separate_from_operator_access` | red |
-| change-feed → Read incidents through the local console boundary | CF2 denied requests do not inspect incidents | `correlia_server/test/e2e/incident_console_e2e_test.dart` | `cf2_denied_requests_do_not_inspect_incidents` | red |
+| change-feed → Read incidents through the local console boundary | CF1 local reads are separate from operator access | `correlia_server/test/e2e/incident_console_e2e_test.dart` | `cf1_local_reads_are_separate_from_operator_access` | green |
+| change-feed → Read incidents through the local console boundary | CF2 denied requests do not inspect incidents | `correlia_server/test/e2e/incident_console_e2e_test.dart` | `cf2_denied_requests_do_not_inspect_incidents` | green |
 | change-feed → Read incidents through the local console boundary | CF3 sensitive fields stay inside their boundaries | `correlia_server/test/e2e/incident_console_e2e_test.dart` | `cf3_sensitive_fields_stay_inside_their_boundaries` | green |
 | change-feed → Bound incident read work without blocking correlation | CF25 competing reads get a bounded busy result | `correlia_server/test/db/incident_console_read_budget_test.dart` | `cf25_competing_reads_get_a_bounded_busy_result` | green |
 | change-feed → Bound incident read work without blocking correlation | CF26 the read deadline closes its transaction | `correlia_server/test/db/incident_console_read_budget_test.dart` | `cf26_the_read_deadline_closes_its_transaction` | green |
-| code-sign-in → Health and alert intake stay separate | E10 Existing clients | `correlia_server/test/e2e/people_rpc_test.dart` | `health and intake stay separate from signed reads` | red |
+| code-sign-in → Health and alert intake stay separate | E10 Existing clients | `correlia_server/test/e2e/people_rpc_test.dart` | `health and intake stay separate from signed reads` | green |
 | code-sign-in → Health and alert intake stay separate | E11 Existing restrictions | `correlia_server/test/e2e/people_rpc_test.dart` | `retired files are inert and process restrictions hold` | green |
 | evaluation-packaging → Keep network access local | PK3 Console reads and streams work from the host | `tool/evaluation/test/receive_test.dart` | `chrome_reads_and_opens_local_stream` | red |
 | evaluation-packaging → Keep network access local | PK4 A separate peer cannot dial the stack | `tool/evaluation/test/network_test.dart` | `separate_peer_cannot_dial_any_listener` | green |
 | evaluation-packaging → Keep network access local | PK5 Native and container console policy stays strict | `tool/evaluation/test/network_test.dart`; `correlia_server/test/unit/console/console_access_policy_test.dart` | `forwarding_never_bypasses_console_guard`; existing native policy tests` | red |
 | evaluation-packaging → Keep network access local | PK18 Internal output works without an outbound path | `tool/evaluation/test/network_test.dart`; `tool/evaluation/test/receive_test.dart` | `separate_peer_cannot_dial_any_listener`; `real_alertmanager_delivers_incident_and_nats_output_and_restart` | green |
 | evaluation-packaging → Keep network access local | PK20 An occupied port prevents the local relay from starting | `tool/evaluation/test/network_test.dart` | `either_port_collision_fails_without_partial_listener` | green |
-| icinga2-event-streams → Consumer status | Status read locally | `correlia_server/test/e2e/icinga2_stream_consumer_e2e_test.dart` | `status_read_locally` | red |
+| icinga2-event-streams → Consumer status | Status read locally | `correlia_server/test/e2e/icinga2_stream_consumer_e2e_test.dart` | `status_read_locally` | green |
 | icinga2-event-streams → Consumer status | Holder died with no replacement | `correlia_server/test/db/icinga2_stream_status_test.dart` + `correlia_server/test/e2e/icinga2_stream_consumer_e2e_test.dart` | `holder_died_with_no_replacement` | green |
-| icinga2-event-streams → Consumer status | Status method in production | `correlia_server/test/e2e/icinga2_stream_consumer_e2e_test.dart` | `status_method_in_production` | red |
-| icinga2-event-streams → Consumer status | AC8 No status for viewers | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC8 No status for viewers` | red |
+| icinga2-event-streams → Consumer status | Status method in production | `correlia_server/test/e2e/icinga2_stream_consumer_e2e_test.dart` | `status_method_in_production` | green |
+| icinga2-event-streams → Consumer status | AC8 No status for viewers | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC8 No status for viewers` | green |
 | integration-generic-webhook → Mapping preview | Preview with a draft mapping | `correlia_server/test/db/mapping_preview_test.dart` | `preview_with_a_draft_mapping` | green |
 | integration-generic-webhook → Mapping preview | Preview of a sample with several errors | `correlia_server/test/db/mapping_preview_test.dart` | `preview_of_a_sample_with_several_errors` | green |
 | integration-generic-webhook → Mapping preview | Preview reaches the serialized decode budget | `correlia_server/test/unit/ingest/generic_decoder_test.dart` | `preview_keeps_the_successful_prefix_at_the_decode_budget` | green |
@@ -37,8 +37,8 @@
 | integration-generic-webhook → Mapping preview | Dense unmapped subtree | `correlia_server/test/unit/ingest/generic_preview_collector_test.dart` | `dense_unmapped_subtree` | green |
 | integration-generic-webhook → Mapping preview | Results computed with preview metadata | `correlia_server/test/db/mapping_preview_test.dart` | `results_computed_with_preview_metadata` | green |
 | integration-generic-webhook → Mapping preview | Preview of an invalid draft | `correlia_server/test/db/mapping_preview_test.dart` | `preview_of_an_invalid_draft` | green |
-| integration-generic-webhook → Mapping preview | Preview outside the console access policy | `correlia_server/test/db/mapping_preview_test.dart` | `preview_outside_the_console_access_policy` | red |
-| integration-generic-webhook → Mapping preview | AC9 Preview is not ingestion | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC9 Preview is not ingestion` | red |
+| integration-generic-webhook → Mapping preview | Preview outside the console access policy | `correlia_server/test/db/mapping_preview_test.dart` | `preview_outside_the_console_access_policy` | green |
+| integration-generic-webhook → Mapping preview | AC9 Preview is not ingestion | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC9 Preview is not ingestion` | green |
 | operator-console → Required console entry | CS1 Direct entry without a session | `correlia_flutter/test/console_shell_test.dart` | `direct list links require a confirmed person` | red |
 | operator-console → Required console entry | CS2 Forms fit and errors are accessible | `correlia_flutter/test/sign_in_layout_test.dart` | `both steps fit and expose focus labels and errors` | green |
 | operator-console → Required console entry | CS3 Compare every state | `6.4` | `Owner compares every planned and built state` | user |
@@ -74,8 +74,8 @@
 | rule-simulator → Simulate one event against active or draft rules | Invalid draft | `correlia_server/test/db/rule_simulator_test.dart` | `invalid_draft` | green |
 | rule-simulator → Simulate one event against active or draft rules | A draft equal to earlier content is still new | `correlia_server/test/db/rule_simulator_test.dart` | `a_draft_equal_to_earlier_content_is_still_new` | green |
 | rule-simulator → Simulate one event against active or draft rules | No active matcher configuration | `correlia_server/test/db/rule_simulator_test.dart` | `no_active_matcher_configuration` | green |
-| rule-simulator → Simulate one event against active or draft rules | Refused outside the local console policy | `correlia_server/test/db/rule_simulator_rpc_test.dart` | `refused_outside_the_local_console_policy` | red |
-| rule-simulator → Simulate one event against active or draft rules | AC10 No lookup for viewers | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC10 No lookup for viewers` | red |
+| rule-simulator → Simulate one event against active or draft rules | Refused outside the local console policy | `correlia_server/test/db/rule_simulator_rpc_test.dart` | `refused_outside_the_local_console_policy` | green |
+| rule-simulator → Simulate one event against active or draft rules | AC10 No lookup for viewers | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC10 No lookup for viewers` | green |
 | workspace-tooling → Simulator command line | Trace a stored event | `correlia_server/test/db/simulate_cli_test.dart` | `trace_a_stored_event` | red |
 | workspace-tooling → Simulator command line | Malformed timestamp | `correlia_server/test/db/simulate_cli_test.dart` | `malformed_timestamp_against_the_running_endpoint` | red |
 | workspace-tooling → Simulator command line | Simulator error | `correlia_server/test/unit/tool/simulate_cli_test.dart` | `simulator_error` | green |
@@ -97,10 +97,10 @@ Green rows carry existing coverage. Rerun each in its owning group, including un
 
 ## 2. Close dispatch and admit current people
 
-- [ ] 2.1 Extend `sign_in_registry_test.dart` and write AC1-5, AC8-10 and E10 negatives first. Compare all 37 entries by module, method and kind before filtering, then 31 after start and rebuild. Inject callable public and protected siblings, new endpoint, stream, other module and IDP sibling. Prove an admin cannot invoke them, including direct storage GET, OPTIONS and POST, path, body/query and WebSocket forms. Check no effects, not just status.
-- [ ] 2.2 Test the fixed startup discriminator after the locality check, not for disallowed peers. Implement D1-2, C1 in the Exact access list delta, and the five reader guards. Run the independent registry and wire matrix with valid arguments, no session and each role, plus invalid business inputs to prove denial precedes lookup. Exercise same-session demotion, retired keys, source isolation, all health routes and E11. Rerun current people, operator and queue suites. Update the root guide and sign-in table.
-- [ ] 2.3 Move the DB readers to real signed clients. Keep the logging controls and run the preview, simulator RPC and CF25-26 tests. Update the preview instructions.
-- [ ] 2.4 Move child callers to signed clients. Cover raw and generated calls, both process roles serving reads, worker, production, startup, origin and peer negatives with valid sessions. Keep private SMTP and current peppers. Rerun CF1-3, the Icinga, NATS, secret, roles, race and live tests. Keep the status query as a fixture. Update status and local run instructions, including Alertmanager and NATS.
+- [x] 2.1 Extend `sign_in_registry_test.dart` and write AC1-5, AC8-10 and E10 negatives first. Compare all 37 entries by module, method and kind before filtering, then 31 after start and rebuild. Inject callable public and protected siblings, new endpoint, stream, other module and IDP sibling. Prove an admin cannot invoke them, including direct storage GET, OPTIONS and POST, path, body/query and WebSocket forms. Check no effects, not just status.
+- [x] 2.2 Test the fixed startup discriminator after the locality check, not for disallowed peers. Implement D1-2, C1 in the Exact access list delta, and the five reader guards. Run the independent registry and wire matrix with valid arguments, no session and each role, plus invalid business inputs to prove denial precedes lookup. Exercise same-session demotion, retired keys, source isolation, all health routes and E11. Rerun current people, operator and queue suites. Update the root guide and sign-in table.
+- [x] 2.3 Move the DB readers to real signed clients. Keep the logging controls and run the preview, simulator RPC and CF25-26 tests. Update the preview instructions.
+- [x] 2.4 Move child callers to signed clients. Cover raw and generated calls, both process roles serving reads, worker, production, startup, origin and peer negatives with valid sessions. Keep private SMTP and current peppers. Rerun CF1-3, the Icinga, NATS, secret, roles, race and live tests. Keep the status query as a fixture. Update status and local run instructions, including Alertmanager and NATS.
 
 ## 3. End live access
 

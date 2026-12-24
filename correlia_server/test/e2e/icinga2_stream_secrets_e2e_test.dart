@@ -16,6 +16,8 @@ import '../support/icinga2_stream_pipeline.dart';
 import '../support/output_process.dart';
 import '../support/readable_feed.dart';
 import '../support/shared_cluster.dart';
+import '../support/smtp_receiver.dart';
+import '../support/test_people.dart';
 
 const _source = '33333333-3333-4333-8333-333333333333';
 const _password = 'echo-"\\-secret-\u00e9';
@@ -130,6 +132,7 @@ final class _Fixture {
     this.receiver,
     this.deliveries,
     this.firstDelivery,
+    this.people,
   ) {
     nextChange = changes.moveNext();
   }
@@ -141,10 +144,12 @@ final class _Fixture {
   final HttpServer receiver;
   final List<String> deliveries;
   final Completer<void> firstDelivery;
+  final TestPeople people;
   late Future<bool> nextChange;
   final children = <ChildServer>[];
   late ChildServer child;
   late String initialCursor;
+  late String operator;
 
   Future<void> start() async {
     final source = streamSource(_source);
@@ -180,17 +185,15 @@ final class _Fixture {
         'CORRELIA_INGEST_CONFIG': config.path,
         'CORRELIA_INGEST_SECRETS': secrets.path,
         'CORRELIA_SECRET_KEY_FILE': db.secretKeyFile,
+        ...people.smtp,
       },
     );
     children.add(child);
     await child.waitForReadyEvent();
     await upstream.connected.future;
-    final api = Client('http://127.0.0.1:${child.apiPort}/');
-    try {
-      initialCursor = (await api.alertConsole.snapshot()).cursor;
-    } finally {
-      api.close();
-    }
+    operator = (await people.join(child, 'operator')).token;
+    final api = people.client(child, operator);
+    initialCursor = (await api.alertConsole.snapshot()).cursor;
   }
 
   Future<void> until(Future<bool> Function() condition) async {
@@ -232,27 +235,24 @@ final class _Fixture {
       }
     }
 
-    final api = Client('http://127.0.0.1:${child.apiPort}/');
-    try {
-      final snapshot = await api.alertConsole.snapshot();
-      absent(jsonEncode(snapshot.toJson()), 'snapshot');
-      final page = await readableFeed(api, initialCursor);
-      absent(jsonEncode(page.toJson()), 'feed');
-      // Serverpod test mode does not persist fast, successful sessions.
-      // Explicitly exercise the failed-session log instead of relying on slowness.
-      await expectLater(
-        api.alertConsole.feed('invalid-fixture-cursor', 100),
-        throwsA(isA<InvalidCursorException>()),
-      );
-    } finally {
-      api.close();
-    }
+    final api = people.client(child, operator);
+    final snapshot = await api.alertConsole.snapshot();
+    absent(jsonEncode(snapshot.toJson()), 'snapshot');
+    final page = await readableFeed(api, initialCursor);
+    absent(jsonEncode(page.toJson()), 'feed');
+    // Serverpod test mode does not persist fast, successful sessions.
+    // Explicitly exercise the failed-session log instead of relying on slowness.
+    await expectLater(
+      api.alertConsole.feed('invalid-fixture-cursor', 100),
+      throwsA(isA<InvalidCursorException>()),
+    );
     final http = HttpClient();
     try {
       final request = await http.postUrl(
         Uri.parse('http://127.0.0.1:${child.apiPort}/icinga2Stream/status'),
       );
       request.headers.contentType = ContentType.json;
+      request.headers.set('Authorization', 'Bearer $operator');
       request.write(jsonEncode({'sourceId': _source}));
       final response = await request.close();
       final body = await utf8.decoder.bind(response).join();
@@ -357,6 +357,7 @@ Future<void> _withFixture(Future<void> Function(_Fixture) run) async {
     if (!firstDelivery.isCompleted) firstDelivery.complete();
   });
   final connection = await outputConnection(database);
+  final people = TestPeople(await SmtpReceiver.start());
   final children = <ChildServer>[];
   StreamIterator<Object?>? changes;
   _Fixture? fixture;
@@ -368,6 +369,7 @@ Future<void> _withFixture(Future<void> Function(_Fixture) run) async {
       await tearDownChildren(children);
       await upstream.close();
       await receiver.close(force: true);
+      await people.close();
       await connection.close();
       await database.drop();
       await dir.delete(recursive: true);
@@ -425,6 +427,7 @@ Future<void> _withFixture(Future<void> Function(_Fixture) run) async {
       receiver,
       deliveries,
       firstDelivery,
+      people,
     );
     await run(fixture);
   } finally {

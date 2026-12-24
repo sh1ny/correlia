@@ -5,7 +5,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:correlia_client/correlia_client.dart';
 import 'package:correlia_server/src/ingest/bootstrap.dart' show sha256Digest;
 import 'package:correlia_server/src/ingest/config_repository.dart';
 import 'package:correlia_tool/correlia_tool.dart';
@@ -16,7 +15,10 @@ import 'package:test/test.dart';
 import '../plugin/support/plugin_fixture_support.dart';
 import '../support/child_server.dart';
 import '../support/output_process.dart';
+import '../support/readable_feed.dart';
 import '../support/shared_cluster.dart';
+import '../support/smtp_receiver.dart';
+import '../support/test_people.dart';
 
 const _namespace = 'legacy-source-namespace';
 const _canary = 'sec3_fixture_private_canary';
@@ -61,6 +63,7 @@ final class _Fixture {
     bool import = true,
     String? role,
     Directory? plugins,
+    Map<String, String> smtp = const {},
   }) async {
     final log = Directory('${files.path}/logs-${children.length}');
     final child = await ChildServer.startOnSharedCluster(
@@ -80,6 +83,7 @@ final class _Fixture {
           if (import) 'CORRELIA_INGEST_SECRETS': secrets.path,
         },
         if (plugins != null) 'CORRELIA_PLUGIN_DIR': plugins.path,
+        ...smtp,
       },
     );
     children.add(child);
@@ -618,35 +622,32 @@ void main() {
       );
       try {
         final next = notification.moveNext();
-        final child = await fixture.start(plugins: executable.parent);
+        final people = TestPeople(await SmtpReceiver.start());
+        addTearDown(people.close);
+        final child = await fixture.start(
+          plugins: executable.parent,
+          smtp: people.smtp,
+        );
         await child.waitUntilReady();
-        final api = Client('http://127.0.0.1:${child.apiPort}/');
+        final api = await people.reader(child);
+        final before = await api.alertConsole.snapshot();
+        final wakeUps = StreamIterator(api.alertConsole.wakeUps());
         try {
-          final before = await api.alertConsole.snapshot();
-          final wakeUps = StreamIterator(api.alertConsole.wakeUps());
-          try {
-            final wake = wakeUps.moveNext();
-            await postOutputAlert(child);
-            expect(await next.timeout(_awaitEvent), isTrue);
-            expect(notification.current.payload, 'sanitized');
-            expect(await wake, isTrue);
-            _absent(jsonEncode(wakeUps.current.toJson()), forbidden, 'wakeUps');
-          } finally {
-            await wakeUps.cancel();
-          }
-          final snapshot = await api.alertConsole.snapshot();
-          final page = await api.alertConsole.feed(before.cursor, 100);
-          expect(snapshot.alerts, isNotEmpty);
-          expect(page.entries, isNotEmpty);
-          _absent(
-            jsonEncode(snapshot.toJson()),
-            forbidden,
-            'snapshot endpoint',
-          );
-          _absent(jsonEncode(page.toJson()), forbidden, 'feed endpoint');
+          final wake = wakeUps.moveNext();
+          await postOutputAlert(child);
+          expect(await next.timeout(_awaitEvent), isTrue);
+          expect(notification.current.payload, 'sanitized');
+          expect(await wake, isTrue);
+          _absent(jsonEncode(wakeUps.current.toJson()), forbidden, 'wakeUps');
         } finally {
-          api.close();
+          await wakeUps.cancel();
         }
+        final page = await readableFeed(api, before.cursor);
+        final snapshot = await api.alertConsole.snapshot();
+        expect(snapshot.alerts, isNotEmpty);
+        expect(page.entries, isNotEmpty);
+        _absent(jsonEncode(snapshot.toJson()), forbidden, 'snapshot endpoint');
+        _absent(jsonEncode(page.toJson()), forbidden, 'feed endpoint');
         for (final path in ['/livez', '/readyz', '/startupz']) {
           for (final web in [false, true]) {
             final response = await child.fetch(path, web: web);

@@ -183,8 +183,9 @@ can create a new alert.
 ### Read Icinga 2 Event Streams status
 
 From a local development or test `api` or `all` process, call
-`icinga2Stream.status(sourceId)`. The endpoint is read-only and uses the same
-console access policy as the alert console. For production, use the
+`icinga2Stream.status(sourceId)` as a [signed-in](sign-in.md#sign-in-from-a-tool)
+operator or admin. The endpoint is read-only and answers only on the same computer,
+like the alert console. For production, use the
 `icinga2-stream` state-change logs or run this read-only query in PostgreSQL:
 
 ```sql
@@ -856,8 +857,9 @@ step 23. Restore prior rules with the current release instead.
 ### Simulate rules against an event
 
 The rule simulator shows what the matcher rules would do to one event, rule by rule and condition by condition,
-and changes nothing. It is the `ruleSimulator.simulate` endpoint and follows the console access policy: outside
-the local console it throws the access error. Its calls write no session log.
+and changes nothing. It is the `ruleSimulator.simulate` endpoint. It needs the session of an operator or admin and
+answers only on the same computer, like the console. Anyone else gets the access error before the event is looked
+up. Its calls write no session log.
 
 The request names the event in exactly one way:
 

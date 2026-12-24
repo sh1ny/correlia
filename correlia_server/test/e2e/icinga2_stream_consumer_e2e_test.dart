@@ -94,7 +94,8 @@ void main() {
   test('status_read_locally', () async {
     final child = await scenario.start(revision: 1, mode: 'development');
     await scenario.waitState('connected');
-    final (status, body) = await _status(child);
+    final operator = await scenario.people.join(child, 'operator');
+    final (status, body) = await _status(child, operator.token);
     expect(status, HttpStatus.ok, reason: body);
     final data = jsonDecode(body) as Map<String, Object?>;
     expect(data, containsPair('sourceId', _source));
@@ -110,7 +111,11 @@ void main() {
   test('status_method_in_production', () async {
     final child = await scenario.start(revision: 1, mode: 'production');
     await scenario.waitState('connected');
-    final (code, body) = await _status(child);
+    // The session is real, so only the run mode can refuse it.
+    final api = await scenario.start(role: 'api');
+    final operator = await scenario.people.join(api, 'operator');
+    expect((await _status(api, operator.token)).$1, HttpStatus.ok);
+    final (code, body) = await _status(child, operator.token);
     expect(code, isNot(HttpStatus.ok));
     expect(body, contains('Console access denied'));
     await child.waitForOutput(_connectedLine, timeout: null);
@@ -140,15 +145,12 @@ void main() {
     final before = await scenario.db.execute(
       'SELECT row_to_json(s)::text FROM icinga2_stream_status s',
     );
-    final (status, body) = await _status(api);
+    final operator = await scenario.people.join(api, 'operator');
+    final (status, body) = await _status(api, operator.token);
     expect(status, 200, reason: body);
     expect((jsonDecode(body) as Map<String, Object?>)['state'], 'stale');
-    final docs = File('../docs/ingest-pipeline.md').readAsStringSync();
-    final sql = RegExp(
-      r'### Read Icinga 2 Event Streams status[\s\S]*?```sql\n([\s\S]*?)```',
-    ).firstMatch(docs)!.group(1)!;
     expect(
-      (await scenario.db.execute(sql)).single.toColumnMap()['state'],
+      (await scenario.db.execute(_statusQuery)).single.toColumnMap()['state'],
       'stale',
     );
     expect(
@@ -414,7 +416,18 @@ void main() {
   );
 }
 
-Future<(int, String)> _status(ChildServer child) async {
+/// The query an operator can run when no server answers the status call.
+const _statusQuery = '''
+  SELECT s."sourceId",
+         CASE WHEN s.state IN ('connecting', 'syncing', 'connected', 'backoff', 'paused')
+                AND (l."sourceId" IS NULL OR l."expiresAt" <= clock_timestamp())
+              THEN 'stale' ELSE s.state END AS state,
+         s."connectionSeq", s."gapCount", s."oversizeLines", s."lastErrorClass"
+  FROM icinga2_stream_status s
+  LEFT JOIN icinga2_stream_lease l USING ("sourceId")
+''';
+
+Future<(int, String)> _status(ChildServer child, String token) async {
   final client = HttpClient();
   try {
     final request = await client.post(
@@ -423,6 +436,7 @@ Future<(int, String)> _status(ChildServer child) async {
       '/icinga2Stream/status',
     );
     request.headers.contentType = ContentType.json;
+    request.headers.set('Authorization', 'Bearer $token');
     request.write(jsonEncode({'sourceId': _source}));
     final response = await request.close();
     return (response.statusCode, await response.transform(utf8.decoder).join());

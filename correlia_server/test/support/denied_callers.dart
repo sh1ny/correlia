@@ -81,7 +81,7 @@ Future<void> forEachDeniedCaller(
       ('host', api, operator.token, {'host': 'bad.example'}, local),
       ('origin', api, operator.token, {'origin': 'https://bad.example'}, local),
       ('worker', worker, operator.token, none, local),
-      ('unready', unready, operator.token, none, local),
+      ('unready', unready, operator.token, none, 'server_starting'),
     ]) {
       await attempt(who, (endpoint, method, arguments) async {
         final reply = await operatorRpc(

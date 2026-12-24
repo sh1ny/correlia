@@ -27,10 +27,33 @@ abstract final class People {
   /// The active person behind the session. Anyone else is answered as if they
   /// were not signed in.
   static Future<PersonRow> require(Session session) async =>
-      await current(session) ??
-      (throw NotAuthorizedException(
-        reason: AuthenticationFailureReason.unauthenticated,
-      ));
+      await current(session) ?? (throw _notSignedIn);
+
+  static final _notSignedIn = NotAuthorizedException(
+    reason: AuthenticationFailureReason.unauthenticated,
+  );
+
+  /// The active person who makes this call to a ready local server.
+  ///
+  /// Await it before anything else in a call. It reads the person again every
+  /// time, so a change counts from their next call.
+  static Future<PersonRow> admit(Session session) async {
+    SignInRuntime.check(session);
+    return require(session);
+  }
+
+  /// Like [admit], for a person whose role allows operating. Throws [denied]
+  /// for anyone else who is signed in.
+  static Future<PersonRow> admitOperator(
+    Session session, {
+    required SerializableException denied,
+  }) async {
+    final person = await admit(session);
+    return switch (person.role) {
+      PersonRole.incidentOperator || PersonRole.admin => person,
+      PersonRole.viewer => throw denied,
+    };
+  }
 
   /// Lets [email] sign in with [role].
   ///

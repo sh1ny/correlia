@@ -152,7 +152,8 @@ source until the upgrade is complete.
 
 From loopback in development or test mode on an `api` or `all` process, call
 `mappingPreview.preview(sourceId, sample, draftMapping: ...)` using the
-generated client. `sample` is JSON text (at most 1 MiB decoded and 100
+generated client, [signed in](../sign-in.md#sign-in-from-a-tool) as an operator
+or admin. `sample` is JSON text (at most 1 MiB decoded and 100
 alerts). Omit `draftMapping` to use the source's active mapping, or pass one
 mapping document as JSON text (at most 32 KiB decoded). The active generic
 source supplies the source ID and namespace in both cases.

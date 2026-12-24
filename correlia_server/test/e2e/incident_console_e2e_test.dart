@@ -5,6 +5,7 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:correlia_client/correlia_client.dart';
 import 'package:postgres/postgres.dart';
 import 'package:test/test.dart';
 
@@ -16,6 +17,7 @@ Future<OperatorWireReply> _read(
   ChildServer child,
   String method,
   Map<String, Object?> data, {
+  required String? token,
   String host = '127.0.0.1',
   String origin = 'http://localhost:9000',
 }) async {
@@ -34,6 +36,7 @@ Future<OperatorWireReply> _read(
       ..contentType = ContentType.json;
     request.headers.set('Origin', origin);
     request.headers.set('X-Forwarded-For', '127.0.0.1');
+    if (token != null) request.headers.set('Authorization', 'Bearer $token');
     request.write(jsonEncode(data));
     final response = await request.close();
     return (
@@ -58,15 +61,17 @@ void main() {
       final pg = await p.connect();
       await fixOperatorClock(pg);
       final id = await operatorIncident(pg);
-      final state = await _read(api, 'snapshot', {});
+      final (:token, id: _) = await p.join(api, 'reader', PersonRole.viewer);
+      final state = await _read(api, 'snapshot', {}, token: token);
       expect(state.status, 200);
       expect(jsonDecode(state.body), containsPair('openTotal', 0));
       for (final (method, args) in [
         ('acknowledge', actionArgs(id, 1, 1)),
         ('listNotes', {'incidentId': '$id', 'limit': 10}),
       ]) {
-        final reply = await operatorRpc(api, method, args);
-        expect(reply.status, HttpStatus.unauthorized);
+        final reply = await operatorRpc(api, method, args, token: token);
+        expect(reply.status, isNot(HttpStatus.ok));
+        expect(operatorError(reply), 'operator_access_denied');
         expect(reply.body, isNot(contains('version')));
       }
       final incident = await pg.execute('SELECT version FROM incidents');
@@ -78,11 +83,16 @@ void main() {
     'cf2_denied_requests_do_not_inspect_incidents',
     () => withOperatorProcess((p) async {
       final api = await p.start();
+      final viewer = await p.join(api, 'reader', PersonRole.viewer);
+      final removed = await p.join(api, 'removed', PersonRole.viewer);
+      await (await p.admin(api)).remove('removed@example.test');
       final worker = await p.start(role: 'worker');
-      for (final (target, host, origin) in [
-        (api, 'bad.example', 'http://localhost'),
-        (api, 'localhost', 'https://bad.example'),
-        (worker, 'localhost', 'http://localhost'),
+      for (final (target, host, origin, token, admitted) in [
+        (api, 'bad.example', 'http://localhost', viewer.token, true),
+        (api, 'localhost', 'https://bad.example', viewer.token, true),
+        (worker, 'localhost', 'http://localhost', viewer.token, true),
+        (api, 'localhost', 'http://localhost', null, false),
+        (api, 'localhost', 'http://localhost', removed.token, false),
       ]) {
         for (final (method, args) in <(String, Map<String, Object?>)>[
           ('snapshot', {}),
@@ -101,17 +111,22 @@ void main() {
             target,
             method,
             args,
+            token: token,
             host: host,
             origin: origin,
           );
           final reason =
               '$method at ${target.apiPort}, Host $host, Origin $origin';
-          expect(reply.status, isNot(200), reason: reason);
-          expect(
-            _exception(reply),
-            endsWith('ConsoleAccessDeniedException'),
-            reason: reason,
-          );
+          if (admitted) {
+            expect(reply.status, isNot(200), reason: reason);
+            expect(
+              _exception(reply),
+              endsWith('ConsoleAccessDeniedException'),
+              reason: reason,
+            );
+          } else {
+            expect(reply.status, HttpStatus.unauthorized, reason: reason);
+          }
           expect(reply.body, isNot(contains('not-valid')), reason: reason);
         }
       }
@@ -145,7 +160,8 @@ void main() {
       final before = (await pg.execute(
         'SELECT count(*) FROM outbox',
       )).single[0];
-      final reply = await _read(api, 'snapshot', {});
+      final (:token, id: _) = await p.join(api, 'reader', PersonRole.viewer);
+      final reply = await _read(api, 'snapshot', {}, token: token);
       expect(reply.status, 200);
       expect(reply.body, contains(group));
       expect(
@@ -177,16 +193,23 @@ void main() {
     'cf16_input_bounds_and_incident_binding',
     () => withOperatorProcess((p) async {
       final api = await p.start();
-      for (final token in [
+      final (:token, id: _) = await p.join(api, 'reader', PersonRole.viewer);
+      for (final cursor in [
         'xyz',
         'v1.001.0',
         'v1.18446744073709551616.0',
         'x' * 257,
       ]) {
-        final reply = await _read(api, 'feed', {'cursor': token, 'limit': 10});
+        final reply = await _read(api, 'feed', {
+          'cursor': cursor,
+          'limit': 10,
+        }, token: token);
         expect(reply.status, isNot(200));
         expect(_exception(reply), endsWith('InvalidCursorException'));
-        expect(reply.body, isNot(anyOf(contains(token), contains('SQLSTATE'))));
+        expect(
+          reply.body,
+          isNot(anyOf(contains(cursor), contains('SQLSTATE'))),
+        );
       }
       final pg = await p.connect();
       await fixOperatorClock(pg);
@@ -199,7 +222,7 @@ void main() {
         parameters: {'id': visible},
       );
       Future<String?> error(String method, Map<String, Object?> data) async {
-        final reply = await _read(api, method, data);
+        final reply = await _read(api, method, data, token: token);
         expect(reply.status, isNot(200));
         expect(reply.body, isNot(contains('SQLSTATE')));
         return operatorError(reply);

@@ -2,22 +2,23 @@ import 'dart:convert';
 
 import 'package:serverpod/serverpod.dart';
 
-import '../console/console_access_policy.dart';
-import '../feed/feed_runtime.dart';
 import '../generated/protocol.dart';
 import '../ingest/icinga2/stream/status.dart';
+import '../people/people.dart';
 
-/// Local operator status for Icinga2 Event Streams.
+/// Icinga2 Event Streams status for signed-in operators and admins.
 class Icinga2StreamEndpoint extends Endpoint {
+  @override
+  bool get requireLogin => true;
+
   /// Reads one source without renewing its lease or changing any counters.
   Future<Icinga2ConsumerStatus?> status(
     Session session,
     UuidValue sourceId,
   ) async {
-    ConsoleAccessPolicy.check(
-      session.serverpod.runMode,
-      FeedRuntime.role,
-      session.request,
+    await People.admitOperator(
+      session,
+      denied: ConsoleAccessDeniedException(message: 'Console access denied'),
     );
     final rows = await session.db.unsafeQuery('''
       SELECT ${StreamStatusStore.effectiveStateSql}, s."connectionId", s."connectionSeq",
