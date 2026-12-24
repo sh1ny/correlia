@@ -6,7 +6,19 @@ Run on 2026-12-24 in WSL with Python 3.12.3, from `tool/`, with `mise exec -- da
 
 Each variant is one edit, undone before the next. The two rows for the fix ran first and last. The list under a heading names the tests that failed.
 
+These results are from the test as changed in pre-ship review round 1. The run before that change gave the same ones. When the test sends no interrupt, the four tests now wait for the guard against a hang. For that run only, the guard was 10 seconds instead of five minutes.
+
 ### Fix from D5: exit 0, 9 of 9 pass
+
+### Unfixed script: exit 1, 2 of 9 pass
+
+- a dropped sign-out warns after a refused viewer (failure)
+- a dropped sign-out warns after an empty replay (failure)
+- a dropped sign-out warns after a completed replay (failure)
+- an interrupted sign-out warns after a refused viewer (failure)
+- an interrupted sign-out warns after a completed replay (failure)
+- an interrupted replay warns when the sign-out is dropped (failure)
+- Ctrl-D at the code prompt ends with a short message (failure)
 
 ### Unfixed script, status ignored: exit 1, 1 of 9 pass
 
@@ -69,14 +81,20 @@ Each variant is one edit, undone before the next. The two rows for the fix ran f
 
 ### Fix, test sends no interrupt: exit 1, 5 of 9 pass
 
-- an interrupted sign-out warns after a refused viewer (failure)
-- an interrupted sign-out warns after a completed replay (failure)
-- an interrupted replay signs out (failure)
-- an interrupted replay warns when the sign-out is dropped (failure)
+- an interrupted sign-out warns after a refused viewer (error)
+- an interrupted sign-out warns after a completed replay (error)
+- an interrupted replay signs out (error)
+- an interrupted replay warns when the sign-out is dropped (error)
 
 ### Fix again, all edits undone: exit 0, 9 of 9 pass
 
+## A slow answer (pre-ship review round 1)
+
+The fake server waited 32 seconds before it answered the replay in `a refused sign-out warns after a completed replay`. With the first version of the test, the script gave up after its own 30 seconds and the test failed on the fixed script. With the limit lifted for the fake server, the test passed after 32 seconds.
+
 ## Task 1.1: the unchanged script
+
+This output is from the first version of the test.
 
 ```text
 00:00 +0: loading test/dead_letters_test.dart
@@ -231,6 +249,8 @@ For example, 'dart test --chain-stack-traces'.
 ```
 
 ## Task 1.2: the script with the two edits of design D5
+
+This output is from the first version of the test.
 
 ```text
 00:00 +0: loading test/dead_letters_test.dart

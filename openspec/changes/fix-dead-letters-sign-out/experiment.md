@@ -8,6 +8,8 @@ To repeat it, save the test below as `tool/test/dead_letters_test.dart` and run 
 mise exec -- dart test test/dead_letters_test.dart -r expanded
 ```
 
+After pre-ship review round 1, the committed test also lifts the script's 30-second request limit for the fake server. The test below still has that limit. `evidence/broken-variants.md` has the results with the committed test.
+
 ## Today's script
 
 | Test | Result | What today's script did |

@@ -88,7 +88,7 @@ An earlier Ctrl-C keeps 130 because Python raises it again after the `finally` b
 - **Important:** no
 - **Chosen by:** agent
 
-The tests wait for events: the request that arrives, the prompt that appears, the process that exits. The only time limit in the test file is a five-minute guard. The script keeps its own 30 seconds per request (`tool/evaluation/bundle/dead-letters:26`).
+The tests wait for events: the request that arrives, the prompt that appears, the process that exits. The only time limit in the test file is a five-minute guard. The shipped script keeps its own 30 seconds per request (`tool/evaluation/bundle/dead-letters:26`). The redirect lifts that limit for the fake server, so a slow machine cannot fail a test (pre-ship review round 1).
 
 ### D3: Mark R23 in its own row
 

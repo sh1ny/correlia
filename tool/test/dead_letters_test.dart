@@ -11,9 +11,10 @@ import 'package:test/test.dart';
 /// sent to the port in the first argument.
 ///
 /// The script has no setting for its address, so the tests redirect its
-/// connections. Its real port, 18080, stays unused.
+/// connections. Its real port, 18080, stays unused. The redirected connections
+/// wait without a limit, so a slow machine cannot trip the script's 30 seconds.
 ///
-/// Ctrl-C prints `^C`, so a test can tell it from a connection that timed out.
+/// Ctrl-C prints `^C`, so a test shows that the interrupt arrived.
 const _redirect = '''
 import runpy, signal, socket, sys
 def interrupt(*_):
@@ -21,7 +22,7 @@ def interrupt(*_):
     raise KeyboardInterrupt
 signal.signal(signal.SIGINT, interrupt)
 port, connect = int(sys.argv.pop(1)), socket.create_connection
-socket.create_connection = lambda _, *rest: connect(('127.0.0.1', port), *rest)
+socket.create_connection = lambda *_: connect(('127.0.0.1', port), None)
 sys.argv.pop(0)
 runpy.run_path(sys.argv[0], run_name='__main__')
 ''';
