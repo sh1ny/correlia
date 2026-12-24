@@ -1,5 +1,14 @@
 # Review
 
+## Owner approval
+
+On 2026-12-24 the owner answered both questions on the plan page for PR 4:
+
+- "Approve the plan for PR 4, and build it?" Answer: "Approve and build"
+- "Is the new wording for PR 4 fine?" Answer: "Yes, use it"
+
+The second answer covers the seven rows of the "Wording for approval" table on that page. The owner has not yet accepted how the undrawn states look, or any visible difference from the drawings or from today's screens. Task 6.4 stays open for that.
+
 ## Metadata
 
 - **Round:** 2 (final design round)
