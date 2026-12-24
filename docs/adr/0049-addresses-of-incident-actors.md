@@ -7,7 +7,7 @@
 
 ## Context
 
-Since ADR 0047 records name a person as `person:<id>`. The console printed that ID, which tells a reader
+ADR 0047 made records name a person as `person:<id>`. The console printed that ID, which tells a reader
 nothing about who took or closed an incident.
 
 ## Decision
