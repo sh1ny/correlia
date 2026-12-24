@@ -95,6 +95,18 @@ void main() {
     }
     expect(_parsed([], env: production).listenAddress, '127.0.0.1');
     expect(
+      _parsed([], env: production).startupLine,
+      'Run mode: production; process role: all; listen address: 127.0.0.1',
+    );
+    expect(
+      _parsed([], env: {...production, setting: '0.0.0.0'}).startupLine,
+      allOf(contains('listen address: 0.0.0.0'), contains('WARNING')),
+    );
+    expect(
+      _parsed([], env: {}).startupLine,
+      'Run mode: development; process role: all',
+    );
+    expect(
       _parsed([], env: {setting: 'localhost'}).listenAddress,
       isNull,
       reason: 'only production reads the setting',

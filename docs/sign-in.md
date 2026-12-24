@@ -82,7 +82,7 @@ The [Linux candidate image](../tool/packaging/README.md) contains the right cons
 
 Then [become the first admin](#become-the-first-admin) with the token from the server log.
 
-The connection has no TLS and the cookie is sent over plain HTTP, which is safe only because nothing leaves this computer. Do not publish either port, put a proxy in front of them or set `CORRELIA_LISTEN_ADDRESS=0.0.0.0` on the machine itself. That value is for an isolated container whose ports are published on `127.0.0.1` only. Access from other computers needs HTTPS and a limit on sign-in requests, which this version does not have.
+The connection has no TLS and the cookie is sent over plain HTTP, which is safe only because nothing leaves this computer. Do not publish either port, put a proxy in front of them or set `CORRELIA_LISTEN_ADDRESS=0.0.0.0` on the machine itself. That value is for an isolated container whose ports are published on `127.0.0.1` only. The first line of the server log names the listen address and warns about this value. Access from other computers needs HTTPS and a limit on sign-in requests, which this version does not have.
 
 If the console is served over HTTPS, set `SERVERPOD_AUTH_COOKIE_SECURE=true` and list its origin in `SERVERPOD_ALLOWED_ORIGINS`. These two settings alone do not make remote access safe.
 

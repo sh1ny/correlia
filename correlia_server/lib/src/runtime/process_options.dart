@@ -68,6 +68,18 @@ final class ProcessOptions extends ProcessOptionsResult {
   /// other value, `0.0.0.0`, is for a private container network (ADR 0049).
   final String? listenAddress;
 
+  /// The first log line, which says what this process runs and listens on.
+  ///
+  /// Serverpod logs only its public host, so its own lines look the same
+  /// when every network can reach the ports.
+  String get startupLine => [
+    'Run mode: $runMode',
+    'process role: ${role.name}',
+    if (listenAddress case final address?) 'listen address: $address',
+    if (listenAddress == _containerNetwork)
+      'WARNING: every IPv4 network of this host or container can reach it',
+  ].join('; ');
+
   /// Client deadline in seconds for the offline partition script only.
   final int partitionCutoverTimeoutSeconds;
 

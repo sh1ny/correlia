@@ -60,7 +60,12 @@ void main() {
     'production registers first admin and accepts native sign-in',
     () => withSignInProcess((p) async {
       final child = await _production(p);
-      expect(child.output, contains('Run mode: production'));
+      expect(
+        child.output,
+        contains(
+          'Run mode: production; process role: all; listen address: 127.0.0.1',
+        ),
+      );
       final claimed = await p.claimAdmin(child, _admin);
       final me = await p.client(child, claimed).me.get();
       expect((me.email, me.role), (_admin, PersonRole.admin));
