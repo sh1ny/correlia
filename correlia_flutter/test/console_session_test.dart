@@ -1,4 +1,5 @@
 import 'package:correlia_client/correlia_client.dart';
+import 'package:correlia_flutter/src/console_connection.dart';
 import 'package:correlia_flutter/src/console_session.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -88,6 +89,19 @@ void main() {
         ..failures['store'] = StateError('token in the body');
       expect(await session.signIn(ada, '123456'), CodeEntry.unconfirmed);
       expect(shownEmail(), isNull);
+    });
+
+    test('a server that is not ready has not refused this console', () async {
+      for (final (answer, identity) in [
+        ('server_starting', isA<UnknownIdentity>()),
+        ('Console access denied', isA<AccessRefused>()),
+      ]) {
+        api.failures['currentPerson'] = ConsoleAccessDeniedException(
+          message: answer,
+        );
+        await session.check();
+        expect(session.identity, identity);
+      }
     });
 
     test('blocked storage does not undo a confirmed entry', () async {
@@ -273,6 +287,94 @@ void main() {
     });
   });
 
+  group('already ended is not an uncertain sign-out', () {
+    for (final (failure, identity) in <(Object?, Matcher)>[
+      (null, isA<SignedOut>().having((s) => s.confirmed, 'confirmed', true)),
+      (
+        noSession,
+        isA<SignedOut>().having((s) => s.confirmed, 'confirmed', true),
+      ),
+      (lostReply, isA<SignOutUnconfirmed>()),
+      (ServerpodClientForbidden(), isA<SignOutUnconfirmed>()),
+      (ServerpodClientInternalServerError(), isA<SignOutUnconfirmed>()),
+    ]) {
+      test('${failure ?? 'accepted'}', () async {
+        api
+          ..who = person(ada)
+          ..stored = accepted();
+        await session.start();
+        if (failure != null) api.failures['signOutDevice'] = failure;
+        await session.signOut();
+        expect(session.identity, identity);
+        expect(api.stored, isNull);
+        expect(api.count('signOutDevice'), 1);
+      });
+    }
+
+    test('the browser client sends a refused sign-out once', () async {
+      var sent = 0;
+      final client =
+          Client(
+              'http://localhost/',
+              httpClientOverride: MockClient((request) async {
+                sent++;
+                return http.Response('', 401);
+              }),
+            )
+            ..authSessionManager = FlutterAuthSessionManager(
+              storage: _NoStorage(),
+            );
+      await expectLater(
+        ServerSessionApi(client).signOutDevice(),
+        throwsA(isA<ServerpodClientUnauthorized>()),
+      );
+      expect(sent, 1);
+    });
+  });
+
+  group('the lists check their person again', () {
+    setUp(() async {
+      api
+        ..who = person(ada)
+        ..stored = accepted();
+      await session.start();
+    });
+
+    test('a new role keeps the lists and another person does not', () async {
+      final epoch = session.listEpoch;
+      api.who = person(ada, role: PersonRole.admin);
+      await session.recheck();
+      expect(
+        session.identity,
+        isA<SignedIn>().having(
+          (s) => s.person.role,
+          'role',
+          PersonRole.admin,
+        ),
+      );
+      expect(session.listEpoch, epoch);
+
+      api.who = person(
+        'grace@example.test',
+      ).copyWith(id: const Uuid().v4obj());
+      await session.recheck();
+      expect(shownEmail(), 'grace@example.test');
+      expect(session.listEpoch, greaterThan(epoch));
+    });
+
+    test('a late answer cannot undo what ended the session', () async {
+      final late = api.hold('currentPerson');
+      final recheck = session.recheck();
+      session.stop(ConsoleStop.ended);
+      late.complete();
+      await recheck;
+      await flush();
+      expect(session.identity, isA<SignedOut>());
+      expect(api.stored, isNull);
+      expect(api.count('signOutDevice'), 0);
+    });
+  });
+
   test(
     'each call reaches its server method with the right arguments',
     () async {
@@ -291,7 +393,7 @@ void main() {
       await api.signIn(ada, '123456');
       await api.requestFirstAdminCode('token', ada);
       await api.claim('token', ada, '123456');
-      expect(await api.signOutDevice(), isTrue);
+      await api.signOutDevice();
       expect(sent, [
         '/me/get {}',
         '/codeSignIn/requestCode {"email":"$ada"}',

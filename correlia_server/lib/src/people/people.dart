@@ -27,10 +27,56 @@ abstract final class People {
   /// The active person behind the session. Anyone else is answered as if they
   /// were not signed in.
   static Future<PersonRow> require(Session session) async =>
-      await current(session) ??
-      (throw NotAuthorizedException(
-        reason: AuthenticationFailureReason.unauthenticated,
-      ));
+      await current(session) ?? (throw _notSignedIn);
+
+  static final _notSignedIn = NotAuthorizedException(
+    reason: AuthenticationFailureReason.unauthenticated,
+  );
+
+  /// The active person who makes this call to a ready local server.
+  ///
+  /// Await it before anything else in a call. It reads the person again every
+  /// time, so a change counts from their next call.
+  static Future<PersonRow> admit(Session session) async {
+    SignInRuntime.check(session);
+    return require(session);
+  }
+
+  /// Like [admit], for a person whose role allows operating. Throws [denied]
+  /// for anyone else who is signed in.
+  static Future<PersonRow> admitOperator(
+    Session session, {
+    required SerializableException denied,
+  }) async {
+    final person = await admit(session);
+    return switch (person.role) {
+      PersonRole.incidentOperator || PersonRole.admin => person,
+      PersonRole.viewer => throw denied,
+    };
+  }
+
+  /// Throws unless the person behind the session is still active and the very
+  /// session that opened this call has neither ended nor expired.
+  ///
+  /// Unlike a new call, this does not count as use of the session.
+  static Future<void> requireLive(Session session) async {
+    final caller = session.authenticated!;
+    // Both start now, so a caller who gives up meanwhile causes no later query.
+    final sessions =
+        AuthServices.getTokenManager<ServerSideSessionsTokenManager>()
+            .serverSideSessions
+            .listSessions(
+              session,
+              authUserId: caller.authUserId,
+              expired: false,
+            );
+    await Future.wait([require(session), sessions]);
+    if (!(await sessions).any(
+      (live) => live.id == caller.serverSideSessionId,
+    )) {
+      throw _notSignedIn;
+    }
+  }
 
   /// Lets [email] sign in with [role].
   ///

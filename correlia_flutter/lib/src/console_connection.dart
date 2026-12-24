@@ -25,15 +25,36 @@ enum ConsolePhase {
   };
 }
 
-/// Whether a generated transport or endpoint refused local access.
-bool consoleDenied(Object error) =>
-    error is ConsoleAccessDeniedException ||
-    error is ServerpodClientUnauthorized ||
-    error is ServerpodClientForbidden;
+/// Why both lists stop for good.
+enum ConsoleStop {
+  /// The server says that this session is over.
+  ended,
 
-/// Whether no response was received from the server.
+  /// The server does not answer this console, whoever is signed in.
+  refused,
+
+  /// The page now belongs to another session, or to nobody.
+  replaced,
+}
+
+/// The reason in [error] to stop both lists, or `null` if they may continue.
+ConsoleStop? consoleStop(Object error) => switch (error) {
+  ServerpodClientUnauthorized() => ConsoleStop.ended,
+  _ when _starting(error) => null,
+  ConsoleAccessDeniedException() ||
+  ServerpodClientForbidden() => ConsoleStop.refused,
+  _ => null,
+};
+
+/// Whether the server gave no answer, or said that it is not ready to.
 bool consoleOffline(Object error) =>
-    error is ServerpodClientNetworkException || error is TimeoutException;
+    error is ServerpodClientNetworkException ||
+    error is TimeoutException ||
+    _starting(error);
+
+/// Whether the server answered before its startup was complete.
+bool _starting(Object error) =>
+    error is ConsoleAccessDeniedException && error.message == 'server_starting';
 
 /// The capped delay before the next connection attempt.
 Duration consoleBackoff(int failures) =>

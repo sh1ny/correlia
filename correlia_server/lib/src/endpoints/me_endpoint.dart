@@ -2,7 +2,6 @@ import 'package:serverpod/serverpod.dart';
 
 import '../generated/protocol.dart';
 import '../people/people.dart';
-import '../people/sign_in_runtime.dart';
 
 /// Tells signed-in people who they are.
 class MeEndpoint extends Endpoint {
@@ -14,8 +13,7 @@ class MeEndpoint extends Endpoint {
 
   /// Returns the caller's own address and current role.
   Future<CurrentPerson> get(Session session) async {
-    SignInRuntime.check(session);
-    final person = await People.require(session);
+    final person = await People.admit(session);
     return CurrentPerson(
       id: person.id!,
       email: person.email,

@@ -69,35 +69,81 @@ Future<bool> _admitted(
         ) >
         0;
 
-/// Removes the module's own calls, except signing out this browser for an
-/// active person.
+/// The calls Correlia answers, by module and endpoint.
 ///
-/// Repeats at every start and after a development reload, which both rebuild
-/// the list of calls.
-void restrictSignInModule(Serverpod pod) =>
-    pod.experimental.registerStartHook((pod) {
-      for (final name in ['serverpod_auth_core', 'serverpod_auth_idp']) {
-        final connectors = pod.endpoints.modules[name]!.connectors;
-        final status = connectors['status'];
-        connectors.clear();
-        if (status?.methodConnectors['signOutDevice']
-            case final MethodConnector signOut) {
-          connectors['status'] = EndpointConnector(
-            name: 'status',
-            endpoint: status!.endpoint,
-            methodConnectors: {
-              signOut.name: MethodConnector(
-                name: signOut.name,
-                params: signOut.params,
-                returnsVoid: signOut.returnsVoid,
-                call: (session, params) async {
-                  SignInRuntime.check(session);
-                  await People.require(session);
-                  return signOut.call(session, params);
-                },
-              ),
-            },
-          );
-        }
-      }
-    });
+/// Anything else is refused to everyone, admins included. To add a call,
+/// choose its minimum role, check that role in the endpoint and list the call
+/// here (ADR 0048).
+const _calls = {
+  ('', 'alertConsole'): {'snapshot', 'feed'},
+  ('', 'codeSignIn'): {'requestCode', 'signIn'},
+  ('', 'deadLetter'): {'list', 'status', 'replay', 'replayBatch'},
+  ('', 'firstAdmin'): {'requestCode', 'claim'},
+  ('', 'icinga2Stream'): {'status'},
+  ('', 'incidentConsole'): {'snapshot', 'feed', 'members', 'refresh'},
+  ('', 'incidentOperator'): {
+    'acknowledge',
+    'unacknowledge',
+    'close',
+    'merge',
+    'split',
+    'link',
+    'addNote',
+    'listNotes',
+  },
+  ('', 'mappingPreview'): {'preview'},
+  ('', 'me'): {'get'},
+  ('', 'people'): {'invite', 'changeRole', 'remove'},
+  ('', 'ruleSimulator'): {'simulate'},
+  (_core, 'status'): {_signOut},
+};
+
+/// The live views Correlia offers, by module and endpoint.
+const _streams = {
+  ('', 'alertConsole'): {'wakeUps'},
+};
+
+const _core = 'serverpod_auth_core';
+const _signOut = 'signOutDevice';
+
+/// Removes every call and live view that is not listed above.
+///
+/// Repeats at every start and after a development reload. Both rebuild the
+/// list of calls and run this before the next request.
+void restrictCalls(Serverpod pod) => pod.experimental.registerStartHook((pod) {
+  _keepListed('', pod.endpoints);
+  pod.endpoints.modules.forEach(_keepListed);
+  final status = pod.endpoints.modules[_core]?.connectors['status'];
+  if (status?.methodConnectors[_signOut] case final MethodConnector signOut) {
+    status!.methodConnectors[_signOut] = MethodConnector(
+      name: signOut.name,
+      params: signOut.params,
+      returnsVoid: signOut.returnsVoid,
+      call: (session, params) async {
+        await People.admit(session);
+        return signOut.call(session, params);
+      },
+    );
+  }
+});
+
+void _keepListed(String module, EndpointDispatch dispatch) {
+  final registered = {...dispatch.connectors};
+  dispatch.connectors.clear();
+  registered.forEach((name, connector) {
+    final listed = {
+      for (final MapEntry(key: method, value: call)
+          in connector.methodConnectors.entries)
+        if ((call is MethodStreamConnector ? _streams : _calls)[(module, name)]
+                ?.contains(method) ??
+            false)
+          method: call,
+    };
+    if (listed.isEmpty) return;
+    dispatch.connectors[name] = EndpointConnector(
+      name: connector.name,
+      endpoint: connector.endpoint,
+      methodConnectors: listed,
+    );
+  });
+}

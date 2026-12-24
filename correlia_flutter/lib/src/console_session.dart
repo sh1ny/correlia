@@ -4,6 +4,8 @@ import 'package:correlia_client/correlia_client.dart';
 import 'package:flutter/foundation.dart';
 import 'package:serverpod_auth_core_flutter/serverpod_auth_core_flutter.dart';
 
+import 'console_connection.dart';
+
 /// The calls behind the console's sign-in pages and current person.
 abstract interface class SessionApi {
   /// Loads the sign-in metadata this browser kept, without asking the server.
@@ -27,8 +29,8 @@ abstract interface class SessionApi {
   /// Exchanges [code] for the first admin's session.
   Future<AuthSuccess> claim(String token, String address, String code);
 
-  /// Ends this browser's session, and returns whether the server confirmed it.
-  Future<bool> signOutDevice();
+  /// Asks the server once to end this browser's session.
+  Future<void> signOutDevice();
 }
 
 /// Adapts the generated client and its session manager to the console.
@@ -64,8 +66,10 @@ final class ServerSessionApi implements SessionApi {
   Future<AuthSuccess> claim(String token, String address, String code) =>
       client.firstAdmin.claim(token, address, code);
 
+  // The session manager's own sign-out hides why the server refused.
   @override
-  Future<bool> signOutDevice() => client.auth.signOutDevice();
+  Future<void> signOutDevice() =>
+      client.modules.serverpod_auth_core.status.signOutDevice();
 }
 
 /// What the console knows about the person using this browser.
@@ -88,8 +92,13 @@ final class SignedIn extends Identity {
 final class SignedOut extends Identity {
   const SignedOut({this.confirmed = false});
 
-  /// Whether the server just confirmed a sign-out from this page.
+  /// Whether the server confirmed that this page's session ended.
   final bool confirmed;
+}
+
+/// The server does not answer this console, whoever is signed in.
+final class AccessRefused extends Identity {
+  const AccessRefused();
 }
 
 /// The console could not find out who this is.
@@ -160,6 +169,34 @@ final class ConsoleSession extends ChangeNotifier {
     await _read(++_generation);
   }
 
+  /// Asks the server whether the person on the lists is still signed in.
+  ///
+  /// Throws what the server answers when they are not. Another person's session
+  /// replaces the one that the lists belong to.
+  Future<void> recheck() async {
+    final generation = _generation;
+    final person = await _api.currentPerson();
+    if (generation != _generation) return;
+    if (_identity case SignedIn(person: final old) when old.id != person.id) {
+      _generation++;
+      _listEpoch++;
+    }
+    _show(SignedIn(person));
+  }
+
+  /// Forgets the person at once because the server stopped answering them.
+  void stop(ConsoleStop reason) {
+    if (reason == ConsoleStop.replaced || _identity is! SignedIn) return;
+    _generation++;
+    _listEpoch++;
+    if (reason == ConsoleStop.ended) unawaited(_clearMetadata());
+    _show(
+      reason == ConsoleStop.ended
+          ? const SignedOut(confirmed: true)
+          : const AccessRefused(),
+    );
+  }
+
   /// Asks for a sign-in code, or returns `null` while [busy].
   Future<CodeRequest?> requestCode(String address) =>
       _request(() => _api.requestCode(address));
@@ -185,13 +222,14 @@ final class ConsoleSession extends ChangeNotifier {
     await _entry;
     var confirmed = false;
     try {
-      await _changeMetadata(() async {
-        confirmed = await _api.signOutDevice();
-      });
+      await _api.signOutDevice();
+      confirmed = true;
+    } on ServerpodClientUnauthorized {
+      confirmed = true;
     } catch (_) {
-      confirmed = false;
+      // The session may still work, and only the reader can try again.
     }
-    if (!confirmed) await _clearMetadata();
+    await _clearMetadata();
     _show(
       confirmed ? const SignedOut(confirmed: true) : const SignOutUnconfirmed(),
     );
@@ -205,8 +243,10 @@ final class ConsoleSession extends ChangeNotifier {
       if (generation != _generation) return;
       await _clearMetadata();
       answer = const SignedOut();
-    } catch (_) {
-      answer = const UnknownIdentity();
+    } catch (error) {
+      answer = consoleStop(error) == ConsoleStop.refused
+          ? const AccessRefused()
+          : const UnknownIdentity();
     }
     if (generation == _generation) _show(answer);
   }

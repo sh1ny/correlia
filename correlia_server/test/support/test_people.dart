@@ -82,6 +82,10 @@ class TestPeople {
     return (token: token, id: (await client(child, token).me.get()).id);
   }
 
+  /// A client of [child] whose person may only read.
+  Future<Client> reader(ChildServer child) async =>
+      client(child, (await join(child, 'reader', PersonRole.viewer)).token);
+
   /// Closes every client and the mailbox.
   Future<void> close() async {
     for (final client in _clients) {

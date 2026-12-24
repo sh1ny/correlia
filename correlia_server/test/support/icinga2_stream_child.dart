@@ -10,6 +10,8 @@ import 'icinga2_test_db_changes.dart';
 import 'icinga2_pipeline.dart';
 import 'icinga2_stream_fixture.dart';
 import 'shared_cluster.dart';
+import 'smtp_receiver.dart';
+import 'test_people.dart';
 
 const _source = icinga2DbSourceId;
 
@@ -20,12 +22,21 @@ const _source = icinga2DbSourceId;
 /// As required by ADR 0014, observe or terminate only the worktree-owned
 /// embedded database and the exact children started by this fixture.
 final class Icinga2StreamChild {
-  Icinga2StreamChild._(this.cluster, this.db, this.upstream, this.files);
+  Icinga2StreamChild._(
+    this.cluster,
+    this.db,
+    this.upstream,
+    this.files,
+    this.people,
+  );
 
   final SharedClusterDatabase cluster;
   final Connection db;
   final IcingaConsumerLoopback upstream;
   final Directory files;
+
+  /// The people who sign in on any of this fixture's servers.
+  final TestPeople people;
   final children = <ChildServer>[];
   IcingaTestDbChanges? _changes;
   ChildServer? _consumer;
@@ -40,7 +51,9 @@ final class Icinga2StreamChild {
     addTearDown(db.close);
     final upstream = await IcingaConsumerLoopback.start();
     addTearDown(upstream.close);
-    final result = Icinga2StreamChild._(cluster, db, upstream, files);
+    final people = TestPeople(await SmtpReceiver.start());
+    addTearDown(people.close);
+    final result = Icinga2StreamChild._(cluster, db, upstream, files, people);
     addTearDown(() async => result._changes?.close(dropObjects: false));
     addTearDown(() => tearDownChildren(result.children));
     return result;
@@ -97,13 +110,14 @@ final class Icinga2StreamChild {
     final env = {
       'CORRELIA_SECRET_KEY_FILE': cluster.secretKeyFile,
       'SERVERPOD_DATABASE_REQUIRE_SSL': 'false',
+      // One session works on every server, whatever mode it runs in.
+      'SERVERPOD_PASSWORD_emailSecretHashPepper': 'test-email-pepper' * 3,
+      'SERVERPOD_PASSWORD_serverSideSessionKeyHashPepper':
+          'test-session-pepper' * 3,
+      ...people.smtp,
       // Production config requires a value even on our test-owned Unix socket.
-      if (mode == 'production') ...{
+      if (mode == 'production')
         'SERVERPOD_PASSWORD_database': 'unused-test-unix-socket-password',
-        'SERVERPOD_PASSWORD_emailSecretHashPepper': 'test-email-pepper' * 3,
-        'SERVERPOD_PASSWORD_serverSideSessionKeyHashPepper':
-            'test-session-pepper' * 3,
-      },
     };
     if (revision != null) {
       final config = File('${files.path}/config-$revision.json')

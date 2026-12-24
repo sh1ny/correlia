@@ -5,8 +5,6 @@ import 'package:test/test.dart';
 
 import 'install.dart';
 
-final _browser = File('evaluation/test/browser.mjs').absolute.path;
-
 /// Checks that a refused start stopped before PostgreSQL initialized its volume.
 Future<void> _expectNoDatabase(EvaluationInstall install) async {
   final image = install.file('image-reference').readAsStringSync().trim();
@@ -239,7 +237,6 @@ void main() {
   }, timeout: const Timeout(Duration(minutes: 6)));
 
   test('fresh private keys support real email sign-in', () async {
-    const email = 'installer@example.test';
     final install = await EvaluationInstall.create();
     final first = await install.setup();
     expect(first.exitCode, 0, reason: '${first.stderr}');
@@ -254,32 +251,21 @@ void main() {
     ];
     expect(peppers.toSet(), hasLength(2));
 
-    Future<void> signInWithBrowser(String profile) async {
-      final code = await install.mailedCode('codeSignIn', {'email': email});
-      final chrome = await install.execute('node', [
-        _browser,
-        '${install.directory.path}/$profile',
-        '--sign-in',
-        email,
-        code,
-      ]);
-      expect(chrome.exitCode, 0, reason: '${chrome.stderr}');
-      expect(
-        '${chrome.stdout}',
-        contains('cookie survives reload but not sign-out'),
-      );
-    }
+    Future<void> signInWithBrowser() async => expect(
+      await install.browse('--sign-in'),
+      contains('cookie survives reload but not sign-out'),
+    );
 
     await install.withMail(['up', '--wait']);
-    await install.claimAdmin(email);
-    await signInWithBrowser('chrome-first');
+    await install.claimAdmin(installer);
+    await signInWithBrowser();
     // Left running, the mailbox would keep the network of the old containers.
     await install.withMail(['stop']);
     final repeated = await install.setup();
     expect(repeated.exitCode, 0, reason: '${repeated.stderr}');
     expect(await passwords.readAsString() == original, isTrue);
     await install.withMail(['up', '--wait']);
-    await signInWithBrowser('chrome-second');
+    await signInWithBrowser();
     expect(await passwords.readAsString() == original, isTrue);
 
     final ids = (await install.withMail(['ps', '-a', '-q'])).trim().split('\n');

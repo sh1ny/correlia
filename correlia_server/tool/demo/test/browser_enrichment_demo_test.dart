@@ -9,6 +9,7 @@ import 'package:test/test.dart';
 import '../../../test/support/demo_checkout.dart';
 import '../inputs.dart';
 import '../observations.dart';
+import '../operator.dart';
 import '../private_server.dart';
 import '../run_directory.dart';
 
@@ -17,6 +18,13 @@ void main() {
     'Real Flutter app uses localhost after an API retry and clears a live alert',
     () async {
       final checkout = await demoCheckout();
+      // `dart run` builds the native hashing library that sign-in needs.
+      final built = await Process.run(
+        Platform.resolvedExecutable,
+        ['run', '--verbosity=error', 'tool/simulate.dart', '--help'],
+        workingDirectory: checkout.path,
+      );
+      expect(built.exitCode, 0, reason: '${built.stderr}');
       final helper = File(p.join(checkout.path, 'tool', 'demo', 'demo_os.py'));
       final run = await DemoRun.reserve(checkout, helper: helper);
       expect(
@@ -65,6 +73,9 @@ void main() {
       final config = File(p.join(run.directory.path, 'fixture.yaml'))
         ..writeAsStringSync(jsonEncode(_config));
       final server = DemoServer(run, checkout);
+      final codes = File(p.join(run.directory.path, 'viewer-code'));
+      final mail = await DemoMailbox.start(viewerCode: codes);
+      addTearDown(mail.close);
       Future<DemoServerSession> start(
         String phase, {
         Future<DemoPorts> Function()? select,
@@ -76,17 +87,24 @@ void main() {
         ingestConfig: config,
         secretKey: inputs.encryptionKey,
         secretImport: inputs.importer,
+        mailPort: mail.port,
         // This browser test lives outside test/ so the default tiers stay browser-free.
         // ignore: invalid_use_of_visible_for_testing_member
         pickPortsForTest: select,
       );
       final initial = await start('first');
       addTearDown(initial.stop);
+      final operator = await DemoOperator.signIn(
+        initial,
+        mail,
+        limit: const Duration(minutes: 5),
+      );
 
       final chromium = await _Chrome.open(run);
       addTearDown(chromium.close);
       final web = Uri.http('localhost:${initial.web.port}', '/');
       await chromium.send('Page.navigate', {'url': '$web'});
+      await chromium.signIn(codes);
       await _until(
         () async => chromium.snapshotResponses.isNotEmpty,
         diagnostic: () => chromium.diagnostic,
@@ -120,6 +138,7 @@ void main() {
         ),
       );
       addTearDown(current.stop);
+      current.rpc.authKeyProvider = operator;
       expect(current.web, initial.web);
       expect(current.api.port, isNot(thief.port));
       expect(
@@ -196,6 +215,75 @@ void main() {
     },
     timeout: const Timeout(Duration(minutes: 10)),
   );
+
+  test('signed viewer sees the four rows clear', () async {
+    final checkout = await demoCheckout();
+    final demo = await Process.start(Platform.resolvedExecutable, [
+      'run',
+      '--verbosity=error',
+      p.join('tool', 'demo', 'enrichment_demo.dart'),
+    ], workingDirectory: checkout.path);
+    addTearDown(() async {
+      demo.kill(ProcessSignal.sigint);
+      await demo.exitCode;
+    });
+    final errors = demo.stderr.transform(utf8.decoder).join();
+    final lines = demo.stdout
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())
+        .asBroadcastStream();
+    Future<Match> printed(Pattern text) async {
+      try {
+        return await lines
+            .expand(text.allMatches)
+            .first
+            .timeout(const Duration(minutes: 8));
+      } on StateError {
+        fail('The demo ended early: ${await errors}');
+      }
+    }
+
+    final [console, code, _] = await Future.wait([
+      printed(RegExp(r'^Console: (.+)$')),
+      printed(RegExp(r'Read the latest code in (.+)\. Choose Alerts\.$')),
+      printed('press Enter to send recoveries.'),
+    ]);
+    final run = await DemoRun.reserve(
+      checkout,
+      helper: File(p.join(checkout.path, 'tool', 'demo', 'demo_os.py')),
+    );
+    addTearDown(run.release);
+    final chromium = await _Chrome.open(run);
+    addTearDown(chromium.close);
+    await chromium.send('Page.navigate', {'url': console[1]});
+    final codes = File(code[1]!);
+    await chromium.signIn(codes);
+    await chromium.click('[role=button]', 'Alerts');
+    for (final row in [
+      'Demo checkout latency',
+      'Demo Ruler capacity',
+      'demo-icinga!disk CRITICAL',
+      'Demo certificate expiry',
+    ]) {
+      await _until(
+        () => chromium.rendered(row),
+        diagnostic: () => chromium.diagnostic,
+      );
+    }
+    final navigations = chromium.mainNavigations;
+
+    final verified = printed('Verified all eight delivered observations.');
+    demo.stdin.writeln();
+    await verified;
+    await _until(
+      () => chromium.rendered('No firing alerts'),
+      diagnostic: () => chromium.diagnostic,
+    );
+    expect(chromium.mainNavigations, navigations);
+    demo.kill(ProcessSignal.sigint);
+    expect(await demo.exitCode, 0, reason: await errors);
+    expect(codes.existsSync(), isFalse);
+  }, timeout: const Timeout(Duration(minutes: 12)));
 }
 
 final _config = {
@@ -438,6 +526,87 @@ final class _Chrome {
     return _accessibility.any(
       (name) => exact ? name == text : name.contains(text),
     );
+  }
+
+  /// Signs the demo viewer in through the real form, with the code in [codes].
+  Future<void> signIn(File codes) async {
+    await fill('Email address', demoViewer);
+    expect(snapshotResponses, isEmpty, reason: 'no list before sign-in');
+    await click('[role=button]', 'Send me a code');
+    await _find('input', 'Code');
+    await fill('Code', codes.readAsStringSync().trim());
+    await click('[role=button]', 'Sign in');
+    await _until(
+      () => rendered('Signed in as $demoViewer'),
+      diagnostic: () => diagnostic,
+    );
+  }
+
+  /// Types [text] into the field with [label].
+  Future<void> fill(String label, String text) async {
+    await click('input', label);
+    // Flutter handles the mouse on this element once it takes over editing.
+    // Text before that is lost.
+    await _until(
+      () async =>
+          await _evaluate('''
+        (() => {
+          const field = document.activeElement;
+          return field?.getAttribute('aria-label') === ${jsonEncode(label)} &&
+            !field.dispatchEvent(new MouseEvent('mouseup', {cancelable: true}));
+        })()
+      ''') ==
+          true,
+      diagnostic: () => diagnostic,
+    );
+    await send('Input.insertText', {'text': text});
+  }
+
+  /// Clicks the element that matches [selector] and whose name starts with
+  /// [name].
+  Future<void> click(String selector, String name) async {
+    final (x, y) = await _find(selector, name);
+    for (final type in ['mousePressed', 'mouseReleased']) {
+      await send('Input.dispatchMouseEvent', {
+        'type': type,
+        'x': x,
+        'y': y,
+        'button': 'left',
+        'clickCount': 1,
+      });
+    }
+  }
+
+  /// Waits for an element and returns its centre.
+  Future<(num, num)> _find(String selector, String name) async {
+    (num, num)? centre;
+    await _until(() async {
+      // Also turns on Flutter's accessibility tree.
+      await rendered(name);
+      final found = await _evaluate('''
+        (() => {
+          const named = Array.from(
+            document.querySelectorAll(${jsonEncode(selector)})
+          ).find((element) => (
+            element.getAttribute('aria-label') ?? element.textContent
+          ).trim().startsWith(${jsonEncode(name)}));
+          if (!named) return null;
+          const box = named.getBoundingClientRect();
+          return [box.x + box.width / 2, box.y + box.height / 2];
+        })()
+      ''');
+      if (found case [final num x, final num y]) centre = (x, y);
+      return centre != null;
+    }, diagnostic: () => diagnostic);
+    return centre!;
+  }
+
+  Future<Object?> _evaluate(String expression) async {
+    final reply = await send('Runtime.evaluate', {
+      'expression': expression,
+      'returnByValue': true,
+    });
+    return (reply['result']! as _Message)['value'];
   }
 
   String get diagnostic =>

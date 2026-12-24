@@ -81,7 +81,7 @@ The lab needs a mailbox you control, because you sign in with an emailed code. I
 
 Run `mise exec -- python3 -m http.server 19094 --bind 127.0.0.1 --directory "$LAB/metrics"` in one terminal. Run `bash "$FIXTURES/server.sh" all` in another and keep its stdin open. Export `LAB` and `FIXTURES` in both terminals. Wait for `Ready to serve` in `$LAB/server-all.log`, then [become the first admin](../../sign-in.md#become-the-first-admin) at <http://localhost:18082/first-admin>. The setup token is in `$LAB/server-all.log`. Check that the console shows your address with the role "admin".
 
-Define these helpers in the fixture directory. Wait for each stated observation before moving on. `d status` reports sync state, `d snapshot` shows current firing alerts, and `p -f evidence.sql` reports stored events and ledger entries without dumping raw bodies.
+Define these helpers in the fixture directory. Wait for each stated observation before moving on. `d status --email you@example.test` reports sync state and `d snapshot --email you@example.test` shows current firing alerts. Use the address of the lab admin. Each run asks for a new emailed code and signs out at the end. `p -f evidence.sql` reports stored events and ledger entries without dumping raw bodies.
 
 ```bash
 d() { mise exec -- python3 drive.py "$@"; }
@@ -104,11 +104,11 @@ print(Path(shlex.split(opts)[0]).with_name("psql"))
 ```
 
 1. Icinga: send `d check host 0 'initial host OK'`, then `d check <service> 0 'initial OK'` for `disk`, `flap` and `gap`. Use host exit statuses 1 then 0 for DOWN and UP. Use disk exit status 1 twice for SOFT and HARD WARNING. Check `d inspect disk` after each. Wait for an Icinga reminder in its log after the HARD result. Submit disk exit status 2, wait for both CRITICAL alerts, then run `d ack`, `d clear-ack`, `d downtime`, another disk exit status 2, and `d end-downtime`. Submit disk exit status 0 and wait for both paths to resolve. Run `d flap` to send the alternating and stable checks.
-2. Use `c restart icinga` and wait for `d status` to show a completed sync at a new connection sequence.
+2. Use `c restart icinga` and wait for `d status --email you@example.test` to show a completed sync at a new connection sequence.
 3. While `all` is running and the inbox is empty, send `d metric 75`, then `d metric 95`. Wait for the warning and critical alerts in turn. Use `curl -fsSG http://127.0.0.1:19104/api/v1/query --data-urlencode query=lab_disk_fill_percent` to check the sample. Stop Query with `c stop query`, send `d metric 75`, and check the critical resolution and its sanitized enrichment error. Run `c start query`, wait for the instant query to return 75, then send `d metric 10` and check the warning resolution.
 4. Run `d rate` and `d dead` while `all` is running and the lab is otherwise idle. Then run `d dead-list you@example.test` with the address of the lab admin. It asks for a new emailed code, prints the page and signs out. Check that the page contains the malformed row. If it is not there yet, run the command again.
 5. Submit exit status 2 to `gap` and wait until both sources show CRITICAL. Stop the `all` runtime with Ctrl-C and wait until it has exited. Submit `d check gap 0 'lab gap recovery while Correlia stopped'`. Start Correlia with `bash "$FIXTURES/server.sh" api`, which accepts webhooks but runs no worker. Run `d queue`. Read the pending and transport counts with `p -f evidence.sql`.
-6. Stop the `api` runtime and start `all` again. Wait until `d status` shows a complete sync. Check that `d snapshot` shows only the webhook path's stale `gap` alert for that service and three `QueueLab` alerts. Run `d probe` for a new `202`.
+6. Stop the `api` runtime and start `all` again. Wait until `d status --email you@example.test` shows a complete sync. Check that `d snapshot --email you@example.test` shows only the webhook path's stale `gap` alert for that service and three `QueueLab` alerts. Run `d probe` for a new `202`.
 7. Read the active snapshot ID with the query below. Write a higher revision that sets `disk_budget_bytes` to `1`, stop the current process, and start with `CORRELIA_INGEST_CONFIG="$LAB/disk-pressure.yml" bash "$FIXTURES/server.sh" all`. Run `d probe` and check `/readyz` and `/livez` on `http://127.0.0.1:18080`. Repeat from the new snapshot ID with revision 3 and budget `1000000000` to clear the watermark.
 
 ```bash

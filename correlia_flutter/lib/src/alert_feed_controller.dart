@@ -16,13 +16,14 @@ final class AlertFeedController extends ChangeNotifier {
     required this._api,
     DateTime Function()? clock,
     TimerFactory? timerFactory,
-    ValueNotifier<bool>? access,
+    ValueNotifier<ConsoleStop?>? access,
+    this._recheck,
     ConsoleSourceIds? sourceIds,
   }) : clock = clock ?? DateTime.now,
        sourceIds = sourceIds ?? ConsoleSourceIds(),
        _ownsSourceIds = sourceIds == null,
        _timerFactory = timerFactory ?? Timer.new,
-       _access = access ?? ValueNotifier(false),
+       _access = access ?? ValueNotifier(null),
        _ownsAccess = access == null {
     _access.addListener(_accessChanged);
   }
@@ -38,7 +39,10 @@ final class AlertFeedController extends ChangeNotifier {
   Timer? _retry;
   Timer? _delay;
   int _streamGeneration = 0;
-  final ValueNotifier<bool> _access;
+  final ValueNotifier<ConsoleStop?> _access;
+
+  /// Asks who is signed in before a broken stream is opened again.
+  final Future<void> Function()? _recheck;
   final bool _ownsAccess;
   final bool _ownsSourceIds;
 
@@ -105,14 +109,12 @@ final class AlertFeedController extends ChangeNotifier {
     _ => 3,
   };
 
+  bool get _enabled => !_disposed && _access.value == null;
+
   /// Starts the snapshot handover and safety pull once.
   Future<void> start() {
     if (_started || _disposed) return _flight ?? Future.value();
     _started = true;
-    if (_access.value) {
-      _accessChanged();
-      return Future.value();
-    }
     _openStream();
     _scheduleSafety();
     _armDelay();
@@ -121,7 +123,7 @@ final class AlertFeedController extends ChangeNotifier {
 
   void _scheduleSafety() {
     _safety = _timerFactory(const Duration(seconds: 10), () {
-      if (_disposed || _access.value) return;
+      if (!_enabled) return;
       if (partial) _snapshotRequired = true;
       if (!_disconnected) unawaited(pull());
       _scheduleSafety();
@@ -131,8 +133,7 @@ final class AlertFeedController extends ChangeNotifier {
 
   void _openStream() {
     final generation = ++_streamGeneration;
-    bool current() =>
-        !_disposed && !_access.value && generation == _streamGeneration;
+    bool current() => _enabled && generation == _streamGeneration;
     _streamFailed = false;
     try {
       _subscription = _api.wakeUps().listen(
@@ -146,34 +147,33 @@ final class AlertFeedController extends ChangeNotifier {
         },
         onError: (Object error, StackTrace stack) {
           if (!current()) return;
-          if (consoleDenied(error)) {
-            _access.value = true;
-          } else {
-            _lostStream();
-          }
+          if (!_stopFor(error)) _lostStream();
         },
         onDone: () {
           if (current()) _lostStream();
         },
       );
     } catch (error) {
-      if (consoleDenied(error)) {
-        _access.value = true;
-      } else {
-        _lostStream();
-      }
+      if (!_stopFor(error)) _lostStream();
     }
   }
 
+  /// Stops both lists when [error] says that the reader may not go on.
+  bool _stopFor(Object error) {
+    final stop = consoleStop(error);
+    if (stop != null) _access.value = stop;
+    return stop != null;
+  }
+
   void _lostStream() {
-    if (_disposed || _access.value) return;
+    if (!_enabled) return;
     _streamFailed = true;
     _generation++;
     _markDisconnected();
   }
 
   void _markDisconnected() {
-    if (_disposed || _access.value) return;
+    if (!_enabled) return;
     _disconnected = true;
     _phase = ConsolePhase.offline;
     _heldSince = null;
@@ -184,16 +184,26 @@ final class AlertFeedController extends ChangeNotifier {
     }
     final delay = retryDelay = consoleBackoff(_retryAttempt++);
     notifyListeners();
-    _retry = _timerFactory(delay, () {
-      if (_disposed || _access.value) return;
+    _retry = _timerFactory(delay, () async {
+      if (!_enabled) return;
       _phase = ConsolePhase.reconnecting;
       notifyListeners();
       if (_streamFailed) {
+        if (_recheck case final recheck?) {
+          try {
+            await recheck();
+          } catch (error) {
+            if (!_enabled) return;
+            if (!_stopFor(error)) _lostStream();
+            return;
+          }
+          if (!_enabled) return;
+        }
         final old = _subscription;
         _subscription = null;
         if (old != null) unawaited(old.cancel());
         _openStream();
-        if (_access.value || _phase == ConsolePhase.offline) return;
+        if (!_enabled || _phase == ConsolePhase.offline) return;
       }
       unawaited(pull());
     });
@@ -202,10 +212,7 @@ final class AlertFeedController extends ChangeNotifier {
   void _armDelay() {
     _delay?.cancel();
     _delay = _timerFactory(const Duration(seconds: 30), () {
-      if (_disposed ||
-          _access.value ||
-          _disconnected ||
-          _phase == ConsolePhase.error) {
+      if (!_enabled || _disconnected || _phase == ConsolePhase.error) {
         return;
       }
       if (lastRead != null) {
@@ -216,51 +223,43 @@ final class AlertFeedController extends ChangeNotifier {
   }
 
   void _accessChanged() {
-    if (_disposed) return;
-    if (_access.value) {
-      _generation++;
-      _streamGeneration++;
-      _alerts.clear();
-      _tombstones.clear();
-      sourceIds.clearSeen();
-      _cursor = null;
-      _omittedCount = 0;
-      lastRead = null;
-      _heldSince = null;
-      _retryAttempt = 0;
-      retryDelay = null;
-      _disconnected = false;
-      _snapshotRequired = true;
-      _pullAgain = false;
-      _phase = ConsolePhase.denied;
-      _safety?.cancel();
-      _retry?.cancel();
-      _delay?.cancel();
-      final old = _subscription;
-      _subscription = null;
-      if (old != null) unawaited(old.cancel());
-      notifyListeners();
-    } else if (_started) {
-      _phase = ConsolePhase.loading;
-      _openStream();
-      _scheduleSafety();
-      _armDelay();
-      unawaited(pull());
-    }
+    if (_enabled || _disposed) return;
+    _generation++;
+    _streamGeneration++;
+    _alerts.clear();
+    _tombstones.clear();
+    sourceIds.clearSeen();
+    _cursor = null;
+    _omittedCount = 0;
+    lastRead = null;
+    _heldSince = null;
+    _retryAttempt = 0;
+    retryDelay = null;
+    _disconnected = false;
+    _snapshotRequired = true;
+    _pullAgain = false;
+    _phase = ConsolePhase.denied;
+    _safety?.cancel();
+    _retry?.cancel();
+    _delay?.cancel();
+    final old = _subscription;
+    _subscription = null;
+    if (old != null) unawaited(old.cancel());
+    notifyListeners();
   }
 
   /// Coalesces wake-ups while keeping at most one snapshot or feed in flight.
   Future<void> pull() {
-    if (_disposed || _access.value) return Future.value();
+    if (!_enabled) return Future.value();
     _pullAgain = true;
     return _flight ??= _drain().whenComplete(() {
       _flight = null;
-      if (_pullAgain && !_disposed && !_access.value) unawaited(pull());
+      if (_pullAgain && _enabled) unawaited(pull());
     });
   }
 
   Future<void> _drain() async {
-    while (_pullAgain && !_disposed && !_access.value) {
+    while (_pullAgain && _enabled) {
       _pullAgain = false;
       final generation = _generation;
       final snapshotNeeded = _snapshotRequired;
@@ -308,7 +307,7 @@ final class AlertFeedController extends ChangeNotifier {
         _armDelay();
         notifyListeners();
       } catch (error) {
-        if (_disposed || _access.value || generation != _generation) return;
+        if (!_enabled || generation != _generation) return;
         _pullAgain = false;
         if (error is InvalidCursorException && !snapshotNeeded) {
           _snapshotRequired = true;
@@ -317,8 +316,8 @@ final class AlertFeedController extends ChangeNotifier {
             _phase = ConsolePhase.catchingUp;
             notifyListeners();
           }
-        } else if (consoleDenied(error)) {
-          _access.value = true;
+        } else if (_stopFor(error)) {
+          return;
         } else if (consoleOffline(error)) {
           _markDisconnected();
         } else {

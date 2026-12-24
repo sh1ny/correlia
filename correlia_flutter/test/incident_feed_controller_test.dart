@@ -4,10 +4,12 @@ import 'package:correlia_client/correlia_client.dart';
 import 'package:correlia_flutter/src/console_connection.dart';
 import 'package:correlia_flutter/src/console_foundation.dart';
 import 'package:correlia_flutter/src/incident_feed_controller.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'console_fakes.dart';
 import 'incident_console_fakes.dart';
+import 'session_fakes.dart';
 
 void main() {
   late FakeIncidentApi api;
@@ -385,5 +387,45 @@ void main() {
     await old;
     await fresh;
     expect(controller.panel('1')!.rows.map((r) => r.alertId), ['88']);
+  });
+
+  test('a refusal counts even after its panel was collapsed', () async {
+    for (final refreshing in [false, true]) {
+      for (final (refusal, stop) in [
+        (noSession, ConsoleStop.ended),
+        (ServerpodClientForbidden(), ConsoleStop.refused),
+      ]) {
+        final api = FakeIncidentApi()..initial = window([incident('1')]);
+        final access = ValueNotifier<ConsoleStop?>(null);
+        final controller = IncidentFeedController(
+          api: api,
+          clock: () => testNow,
+          timerFactory: FakeTimers().create,
+          access: access,
+        );
+        await controller.start();
+        final reply = Completer<Never>();
+        if (refreshing) {
+          api.details.add(() async => members([member('10')]));
+          await controller.open('1');
+          api
+            ..pendingRefreshes.add(() => reply.future)
+            ..initial = window([incident('1', version: 2)]);
+          unawaited(controller.pull());
+        } else {
+          api.details.add(() => reply.future);
+          unawaited(controller.open('1'));
+        }
+        await flush();
+        expect(api.refreshes, hasLength(refreshing ? 1 : 0));
+        controller.collapse('1');
+        reply.completeError(refusal);
+        await flush();
+        expect(access.value, stop, reason: 'refreshing: $refreshing');
+        controller.dispose();
+        access.dispose();
+        await api.close();
+      }
+    }
   });
 }

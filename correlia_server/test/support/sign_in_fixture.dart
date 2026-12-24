@@ -1,9 +1,20 @@
 import 'package:clock/clock.dart';
+import 'package:correlia_client/correlia_client.dart' as rpc;
+import 'package:correlia_server/src/feed/feed_runtime.dart';
 import 'package:correlia_server/src/generated/protocol.dart';
 import 'package:correlia_server/src/people/people.dart';
 import 'package:correlia_server/src/people/sign_in_mail.dart';
+import 'package:correlia_server/src/people/sign_in_module.dart';
+import 'package:correlia_server/src/people/sign_in_runtime.dart';
+import 'package:correlia_server/src/runtime/process_options.dart';
 import 'package:serverpod/serverpod.dart';
+// Serverpod does not export the setter it offers tests.
+// ignore: implementation_imports
+import 'package:serverpod/src/server/server.dart' show ServerInternalMethods;
 import 'package:serverpod_auth_idp_server/core.dart';
+import 'package:test/test.dart';
+
+import 'test_people.dart';
 
 /// Keeps every code in memory instead of sending it.
 final class RecordingMail implements SignInMail {
@@ -66,3 +77,51 @@ Future<void> waitForBlocked(Session session, int count) async {
 /// The person a raw session [token] signs in, or null when it is refused.
 Future<AuthenticationInfo?> authenticate(Session session, String token) =>
     AuthServices.instance.authenticationHandler(session, token);
+
+/// Adds a person with [role] and returns a session token for them.
+Future<String> signedInPerson(
+  Session session,
+  PersonRole role,
+) async {
+  final person = await addPerson(
+    session,
+    '${const Uuid().v4()}@example.test',
+    role: role,
+  );
+  final issued =
+      await AuthServices.getTokenManager<ServerSideSessionsTokenManager>()
+          .issueToken(
+            session,
+            authUserId: person.authUserId,
+            method: 'email',
+            scopes: const {},
+          );
+  return issued.token;
+}
+
+/// Opens the calls of the running test server until the test ends and signs a
+/// new person with [role] in to them. New codes go to `mail`.
+Future<({rpc.Client client, String token, RecordingMail mail})> signedInCaller(
+  Session session,
+  PersonRole role,
+) async {
+  final (before, ready) = (FeedRuntime.role, SignInRuntime.ready);
+  addTearDown(() {
+    FeedRuntime.role = before;
+    SignInRuntime.ready = ready;
+  });
+  FeedRuntime.role = ProcessRole.api;
+  SignInRuntime.ready = () => true;
+  final mail = RecordingMail();
+  initializeSignIn(session.serverpod, mail);
+  // `withServerpod` started the server before this sign-in was set up.
+  session.serverpod.server.setAuthenticationHandlerForTesting(
+    AuthServices.instance.authenticationHandler,
+  );
+  final token = await signedInPerson(session, role);
+  final client = rpc.Client(
+    'http://127.0.0.1:${session.serverpod.server.port}/',
+  )..authKeyProvider = SessionBearer(token);
+  addTearDown(client.close);
+  return (client: client, token: token, mail: mail);
+}

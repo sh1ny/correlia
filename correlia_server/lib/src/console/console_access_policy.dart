@@ -3,7 +3,10 @@ import 'package:relic_core/relic_core.dart';
 import '../generated/protocol.dart';
 import '../runtime/process_options.dart';
 
-/// Restricts the unauthenticated console to local development and test use.
+/// Restricts the console to local development and test use.
+///
+/// It checks where a call comes from, never who makes it. A call that passes
+/// still needs a signed-in person.
 abstract final class ConsoleAccessPolicy {
   /// Throws [ConsoleAccessDeniedException] unless the request is local and safe.
   static void check(String runMode, ProcessRole role, Request? request) {

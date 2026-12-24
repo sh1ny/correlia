@@ -8,6 +8,9 @@ import 'private_server.dart';
 
 const _admin = 'demo-admin@example.test';
 const _operator = 'demo-operator@example.test';
+
+/// The address a person signs in to the demo console with.
+const demoViewer = 'demo-viewer@example.test';
 final _setupToken = RegExp(r'First admin setup token: ([\w-]{43})$');
 
 /// The run's one signed-in operator. The session stays in memory.
@@ -22,17 +25,19 @@ final class DemoOperator implements ClientAuthKeyProvider {
   @override
   Future<String?> get authHeaderValue async => 'Bearer $_token';
 
-  /// Claims the first admin on [session], invites an operator and signs them in.
+  /// Claims the first admin on [session], invites an operator and signs the
+  /// session's own client in as that operator. A [mail] that keeps codes for
+  /// [demoViewer] gets that person invited too.
   ///
-  /// [client] ends without a session. A failure carries no detail, because the
+  /// A failure leaves the client signed out and carries no detail, because the
   /// setup token and the codes pass through here.
   static Future<DemoOperator> signIn(
     DemoServerSession session,
-    Client client,
     DemoMailbox mail, {
     required Duration limit,
     String Function(String mailed)? typedCodeForTest,
   }) async {
+    final client = session.rpc;
     Future<DemoOperator> enter() async {
       final line = await session.child.waitForLine(
         _setupToken,
@@ -48,6 +53,9 @@ final class DemoOperator implements ClientAuthKeyProvider {
       );
       client.authKeyProvider = DemoOperator._(admin.token, '');
       await client.people.invite(_operator, PersonRole.incidentOperator);
+      if (mail._viewerCode != null) {
+        await client.people.invite(demoViewer, PersonRole.viewer);
+      }
       await client.modules.serverpod_auth_core.status.signOutDevice();
       client.authKeyProvider = null;
 
@@ -59,8 +67,9 @@ final class DemoOperator implements ClientAuthKeyProvider {
       )).token;
       client.authKeyProvider = DemoOperator._(token, '');
       final person = await client.me.get();
-      client.authKeyProvider = null;
-      return DemoOperator._(token, 'person:${person.id}');
+      final operator = DemoOperator._(token, 'person:${person.id}');
+      client.authKeyProvider = operator;
+      return operator;
     }
 
     try {
@@ -72,17 +81,21 @@ final class DemoOperator implements ClientAuthKeyProvider {
   }
 }
 
-/// A loopback mail server that keeps the newest code for each address.
+/// A loopback mail server that keeps the first code for each address.
 final class DemoMailbox {
-  DemoMailbox._(this._server) {
+  DemoMailbox._(this._server, this._viewerCode) {
     _server.listen(_serve);
   }
 
-  /// Listens on a free loopback port.
-  static Future<DemoMailbox> start() async =>
-      DemoMailbox._(await ServerSocket.bind(InternetAddress.loopbackIPv4, 0));
+  /// Listens on a free loopback port. [viewerCode] always holds the newest code
+  /// mailed to [demoViewer], for the person at this computer.
+  static Future<DemoMailbox> start({File? viewerCode}) async => DemoMailbox._(
+    await ServerSocket.bind(InternetAddress.loopbackIPv4, 0),
+    viewerCode,
+  );
 
   final ServerSocket _server;
+  final File? _viewerCode;
   final _open = <Socket>{};
   final _codes = <String, Completer<String>>{};
 
@@ -119,10 +132,7 @@ final class DemoMailbox {
           while (await lines.moveNext() && lines.current != '.') {
             message.add(lines.current);
           }
-          if (_code(message) case final code?
-              when !_slot(recipient).isCompleted) {
-            _slot(recipient).complete(code);
-          }
+          if (_code(message) case final code?) await _keep(recipient, code);
           reply('250 kept');
         } else if (line == 'QUIT') {
           reply('221 bye');
@@ -140,6 +150,21 @@ final class DemoMailbox {
     }
   }
 
+  Future<void> _keep(String recipient, String code) async {
+    if (_viewerCode case final file? when recipient == demoViewer) {
+      final next = File('${file.path}.new')..writeAsStringSync('');
+      final private = await Process.run('/usr/bin/chmod', ['600', next.path]);
+      if (private.exitCode != 0) {
+        throw FileSystemException('Could not protect the code', next.path);
+      }
+      next
+        ..writeAsStringSync('$code\n')
+        ..renameSync(file.path);
+    } else if (!_slot(recipient).isCompleted) {
+      _slot(recipient).complete(code);
+    }
+  }
+
   static String? _code(List<String> message) {
     final split = message.indexOf('');
     final head = message.take(split).join('\n').toLowerCase();
@@ -150,11 +175,12 @@ final class DemoMailbox {
     return RegExp(r'code is ([0-9]{6})').firstMatch(text)?[1];
   }
 
-  /// Stops listening and drops open connections.
+  /// Stops listening, drops open connections and removes the viewer's code.
   Future<void> close() async {
     await _server.close();
     for (final socket in [..._open]) {
       socket.destroy();
     }
+    if (_viewerCode case final file? when file.existsSync()) file.deleteSync();
   }
 }

@@ -8,7 +8,7 @@ rules or a draft, without changing any state.
 
 ### Requirement: Simulate one event against active or draft rules
 
-The system SHALL offer a read-only simulation on the local console API. Its input is exactly one of: a canonical event as CloudEvent JSON, or a stored event's ID and `observed_at`, with an optional disposition. An optional draft matcher section is also accepted. Without a draft it SHALL use the active snapshot's matcher section. A draft SHALL use only the active outputs and secrets, and SHALL always count as new matcher content.
+The system SHALL offer a read-only simulation for operators and admins on the local console API. Its input is exactly one of: a canonical event as CloudEvent JSON, or a stored event's ID and `observed_at`, with an optional disposition. An optional draft matcher section is also accepted. Without a draft it SHALL use the active snapshot's matcher section. A draft SHALL use only the active outputs and secrets, and SHALL always count as new matcher content.
 
 #### Scenario: Simulate a pasted event against the active rules
 - **WHEN** an operator submits a valid CloudEvent JSON event with no draft while a matcher snapshot is active
@@ -73,6 +73,10 @@ The system SHALL offer a read-only simulation on the local console API. Its inpu
 #### Scenario: Refused outside the local console policy
 - **WHEN** the request does not satisfy the console access policy the mapping preview uses
 - **THEN** the simulation is refused with the console access error and evaluates nothing
+
+#### Scenario: AC10 No lookup for viewers
+- **WHEN** a viewer submits an unknown stored key or invalid draft
+- **THEN** the method denies access without returning validation errors or a trace
 
 ### Requirement: Stored event keys and members
 

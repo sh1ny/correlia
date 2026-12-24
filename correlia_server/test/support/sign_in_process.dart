@@ -22,10 +22,12 @@ final class SignInProcess extends TestPeople {
   /// Starts a server.
   Future<ChildServer> start({
     String role = 'all',
+    String mode = 'test',
     bool wait = true,
     Map<String, String> overrides = const {},
   }) => operator.start(
     role: role,
+    mode: mode,
     wait: wait,
     overrides: {
       'SERVERPOD_AUTH_COOKIE_SECURE': 'false',

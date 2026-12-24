@@ -9,7 +9,9 @@ mise run demo:enrichment
 
 The command builds a private Flutter console, starts embedded PostgreSQL and JetStream, and sends synthetic Alertmanager, Thanos, Icinga 2 and generic webhooks. It checks delivered events, matcher and query enrichment, the simulator CLI and both dead-letter replays. It verifies `503` with `Retry-After` under inbox and storage pressure, checks the two reasons in protected queue status, then verifies recovery. It does not connect to your monitoring feeds, database or broker.
 
-The queue status, both dead-letter lists and both replays need a signed-in operator. The command starts its own mailbox on this computer, claims the first admin, invites an operator and signs them in with the emailed code. It then closes the mailbox, and no mail leaves the computer. The codes and the session stay in memory. If the sign-in fails, the command stops with `Could not sign in the demo operator`.
+The alert list, the rule simulator, the queue status, both dead-letter lists and both replays need a signed-in person. The command starts its own mailbox on this computer, claims the first admin, invites an operator and signs them in with the emailed code. No mail leaves the computer. The operator's codes and session stay in memory. If the sign-in fails, the command stops with `Could not sign in the demo operator`.
+
+For you, the command also invites `demo-viewer@example.test`, who may read the lists. It keeps the mailbox open while the console runs and writes the newest code for that address to a file only your user can read. The command prints the file's path, never the code, and deletes the file when it stops.
 
 The interactive server uses ports 8080 for the API, 8081 for Insights and 8082 for the console. If one is occupied, the command fails without taking over the listener. Stop your own existing development server before starting this demo.
 
@@ -19,7 +21,8 @@ Use `localhost` as printed. If the demo runs in WSL, open `http://localhost:8082
 
 ## Check the live console
 
-1. Wait for the firing table and the `Console:` line. Open that URL. Check that the live console lists these four alerts:
+1. Wait for the firing table and the `Console:` line. Open that URL. The console shows the sign-in page.
+2. Enter `demo-viewer@example.test` and choose "Send me a code". Read the code in the file named in the line `Sign in as demo-viewer@example.test.` and enter it. Each new code replaces the last one in that file. The console opens Incidents. Choose Alerts. Check that the live console lists these four alerts:
 
    | Alert | Live severity |
    |---|---|
@@ -30,8 +33,8 @@ Use `localhost` as printed. If the demo runs in WSL, open `http://localhost:8082
 
    The terminal table shows delivered severity. The matcher raises the checkout event to Critical before delivery. The live console shows the original source severity, Warning.
 
-2. Press Enter in the terminal. The command sends four recovery webhooks and checks all eight retained observations. The same console page should clear all four alerts without a reload.
-3. Press Ctrl-C. Wait for `Released demo run` before starting another run. If the command reports `Kept` instead, leave that run folder and its lock file in place. The command could not prove that the private processes stopped safely.
+3. Press Enter in the terminal. The command sends four recovery webhooks and checks all eight retained observations. The same console page should clear all four alerts without a reload.
+4. Press Ctrl-C. Wait for `Released demo run` before starting another run. If the command reports `Kept` instead, leave that run folder and its lock file in place. The command could not prove that the private processes stopped safely.
 
 While the demo is running, copy the printed `Inspect JetStream:` command to a second terminal. Keep its `--tls-ca` argument so the read can only use that run's broker. To limit the read, append `--count N`; an incomplete read fails. Without a count, it reads the snapshot captured at the start of the command. The read has a 30-second limit. Set a shorter limit with `--deadline`, for example `--deadline 5s`.
 
@@ -41,6 +44,6 @@ While the demo is running, copy the printed `Inspect JetStream:` command to a se
 mise run demo:enrichment --check
 ```
 
-Check mode sends recoveries without waiting for input, verifies the same eight observations and the empty live snapshot, and stops its private processes. It reports success after cleanup. It selects local ports automatically and retries verified startup collisions. It does not require Chrome.
+Check mode sends recoveries without waiting for input, verifies the same eight observations and the empty live snapshot, and closes the mailbox after the operator's sign-in. It invites no viewer. It stops its private processes. It reports success after cleanup. It selects local ports automatically and retries verified startup collisions. It does not require Chrome.
 
 The demo does not exercise Icinga 2 Event Streams or force retention expiry or partition cutover. It does not replace the milestone check with a day of real feeds.

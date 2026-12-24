@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:test/test.dart';
 import 'package:yaml/yaml.dart';
@@ -7,19 +6,14 @@ import 'package:yaml/yaml.dart';
 import 'install.dart';
 
 const _browserGuard = Timeout(Duration(minutes: 8));
-final _chromeProbe = File('evaluation/test/browser.mjs').absolute.path;
 const _demo = 'CorreliaEvaluation';
 const _source = 'a63282a7-6aa6-4d61-97c3-66ff84362db1';
 
-Future<void> _chrome(EvaluationInstall install, [String? expected]) async {
-  final chrome = await install.execute('node', [
-    _chromeProbe,
-    '${install.directory.path}/chrome-${DateTime.now().microsecondsSinceEpoch}',
-    ?expected,
-  ]);
-  expect(chrome.exitCode, 0, reason: '${chrome.stderr}');
-  expect('${chrome.stdout}', contains('upgraded the local wake-up WebSocket'));
-}
+Future<void> _chrome(EvaluationInstall install, [String? expected]) async =>
+    expect(
+      await install.browse(expected),
+      contains('upgraded the local wake-up WebSocket'),
+    );
 
 Future<String> _retainedOutput(EvaluationInstall install) =>
     install.broker([_demo]);
@@ -27,7 +21,7 @@ Future<String> _retainedOutput(EvaluationInstall install) =>
 void main() {
   test('chrome_reads_and_opens_local_stream', () async {
     final install = await EvaluationInstall.create();
-    await install.start();
+    await install.startSignedIn();
     await _chrome(install);
   }, timeout: _browserGuard);
 
@@ -35,7 +29,7 @@ void main() {
     'real_alertmanager_delivers_incident_and_nats_output_and_restart',
     () async {
       final install = await EvaluationInstall.create();
-      await install.start();
+      final session = await install.startSignedIn();
       expect(
         (await install.execute('chmod', ['700', 'send-example'])).exitCode,
         0,
@@ -67,6 +61,7 @@ void main() {
         18080,
         '/incidentConsole/members',
         payload: {'incidentId': id},
+        bearer: session,
       );
       expect(members.status, 200);
       expect(members.body, contains(_demo));
@@ -108,6 +103,7 @@ void main() {
         18080,
         '/incidentConsole/members',
         payload: {'incidentId': id},
+        bearer: session,
       );
       expect(restored.status, 200);
       expect(restored.body, contains(_demo));

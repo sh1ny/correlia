@@ -24,7 +24,7 @@ void main() {
   late FakeSessionApi session;
 
   setUp(() {
-    session = FakeSessionApi();
+    session = FakeSessionApi(who: person('ada@example.org'));
     alerts = FakeConsoleApi()
       ..initial = AlertSnapshot(
         alerts: [
@@ -63,7 +63,7 @@ void main() {
         timerFactory: timers.create,
       ),
     );
-    await tester.pump();
+    await settle(tester);
     return provider;
   }
 
@@ -577,7 +577,7 @@ void main() {
       if (state == 'Offline') {
         incidents.streams.single.addError(TimeoutException('transport gone'));
       }
-      await tester.pump();
+      await tester.pumpAndSettle();
       expect(find.text(state), findsOneWidget);
       expect(
         find.byType(ConsoleWarning),
@@ -650,6 +650,11 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    bool onSignOut() =>
+        FocusManager.instance.primaryFocus?.context
+            ?.findAncestorWidgetOfExactType<OutlinedButton>() !=
+        null;
+
     Future<void> back() async {
       await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
       await key(LogicalKeyboardKey.tab);
@@ -661,6 +666,8 @@ void main() {
     await key(LogicalKeyboardKey.tab);
     expect(hasPrimaryFocus(incidentsTab), isTrue);
     await key(LogicalKeyboardKey.tab);
+    expect(onSignOut(), isTrue);
+    await key(LogicalKeyboardKey.tab);
     expect(
       FocusManager.instance.primaryFocus?.context
           ?.findAncestorWidgetOfExactType<IncidentRow>()
@@ -669,13 +676,19 @@ void main() {
       '1',
     );
     await back();
+    expect(onSignOut(), isTrue);
+    await back();
     expect(hasPrimaryFocus(incidentsTab), isTrue);
+    await key(LogicalKeyboardKey.tab);
+    expect(onSignOut(), isTrue);
     await key(LogicalKeyboardKey.tab);
     await key(LogicalKeyboardKey.tab);
     expect(hasPrimaryFocus(alertsTab), isTrue);
     await key(LogicalKeyboardKey.enter);
     await key(LogicalKeyboardKey.tab);
     expect(hasPrimaryFocus(incidentsTab), isTrue);
+    await key(LogicalKeyboardKey.tab);
+    expect(onSignOut(), isTrue);
     await key(LogicalKeyboardKey.tab);
     expect(
       tester
@@ -685,7 +698,11 @@ void main() {
       isTrue,
     );
     await back();
+    expect(onSignOut(), isTrue);
+    await back();
     expect(hasPrimaryFocus(incidentsTab), isTrue);
+    await key(LogicalKeyboardKey.tab);
+    expect(onSignOut(), isTrue);
     await key(LogicalKeyboardKey.tab);
     bool inAlerts() =>
         FocusManager.instance.primaryFocus?.context
@@ -878,36 +895,6 @@ void main() {
     expect(find.text('Late alert'), findsNothing);
   });
 
-  testWidgets('direct form links leave both live lists public', (tester) async {
-    for (final (path, heading) in [
-      ('/sign-in', 'Sign in'),
-      ('/first-admin', 'Create the first admin'),
-    ]) {
-      await openConsole(tester, session, path);
-      expect(find.byKey(const ValueKey('sign-in-card')), findsOneWidget);
-      expect(find.text(heading), findsWidgets);
-      expect(find.byKey(const ValueKey('tab-alerts')), findsNothing);
-    }
-    final browser = await openConsole(tester, session, '/first-admin');
-    await press(tester, 'Sign in');
-    expect(browser.value.uri.path, '/sign-in');
-    expect(find.text('Email address'), findsOneWidget);
-
-    for (final (path, page) in [
-      ('/', AlertListPage),
-      ('/alerts', AlertListPage),
-      ('/incidents', IncidentListPage),
-    ]) {
-      await tester.pumpWidget(const SizedBox());
-      await start(tester, path: path);
-      await tester.pump();
-      expect(find.byKey(const ValueKey('sign-in-card')), findsNothing);
-      expect(find.byType(page), findsOneWidget);
-      expect(find.byKey(const ValueKey('person')), findsNothing);
-      expect(find.text('Live'), findsWidgets);
-    }
-  });
-
   const signedOut = 'You are signed out.';
   const signOutUnconfirmed =
       'Correlia did not confirm the sign-out. Your session may still be active, and reloading the page may show you as signed in again.';
@@ -969,43 +956,254 @@ void main() {
     expect(session.count('requestCode') + session.count('signIn'), 0);
   });
 
-  testWidgets('the lists open before the server says who this is', (
-    tester,
-  ) async {
+  void expectNoListWork() {
+    expect((alerts.snapshots, incidents.snapshots), (0, 0));
+    expect([...alerts.streams, ...incidents.streams], isEmpty);
+    expect(timers.timers, isEmpty);
+    expect(find.text('Offline'), findsNothing);
+    expect(find.byKey(const ValueKey('person')), findsNothing);
+  }
+
+  testWidgets('direct list links require a confirmed person', (tester) async {
+    session.who = null;
+    for (final (path, heading) in [
+      ('/sign-in', 'Sign in'),
+      ('/first-admin', 'Create the first admin'),
+      ('/', 'Sign in'),
+      ('/alerts', 'Sign in'),
+      ('/incidents', 'Sign in'),
+    ]) {
+      final browser = await reload(tester, path);
+      expect(browser.value.uri.path, path == '/' ? '/alerts' : path);
+      expect(find.byKey(const ValueKey('sign-in-card')), findsOneWidget);
+      expect(find.text(heading), findsWidgets);
+      expect(find.byKey(const ValueKey('tab-alerts')), findsNothing);
+      expectNoListWork();
+    }
+    await reload(tester, '/first-admin');
+    await press(tester, 'Sign in');
+    expect(find.text(signInAddress), findsOneWidget);
+
+    // A confirmed entry opens Incidents, also from the Alerts address.
+    final browser = await reload(tester, '/alerts');
+    await typeInto(tester, signInAddress, 'ada@example.org');
+    await press(tester, 'Send me a code');
+    session.failures['signIn'] = lostReply;
+    await typeInto(tester, 'Code', '123456');
+    await press(tester, 'Sign in');
+    expect(find.text('Not confirmed'), findsOneWidget);
+    expectNoListWork();
+    session.failures.clear();
+    await press(tester, 'Start again');
+    await press(tester, 'Send me a code');
     session.who = ada;
+    await typeInto(tester, 'Code', '123456');
+    await press(tester, 'Sign in');
+    expectList(browser, '/incidents');
+    expect((alerts.snapshots, incidents.snapshots), (1, 1));
+  });
+
+  testWidgets('no list work before confirmation', (tester) async {
+    session
+      ..who = ada
+      ..stored = accepted();
     final answer = session.hold('currentPerson');
     await reload(tester, '/alerts');
-    expect(find.text('Disk full'), findsOneWidget);
-    expect(find.byKey(const ValueKey('person')), findsNothing);
+    expect(find.text('Checking who is signed in'), findsOneWidget);
+    expectNoListWork();
     answer.complete();
     await tester.pumpAndSettle();
     expect(find.text('ada@example.org · admin'), findsOneWidget);
-    expect(alerts.snapshots, 1, reason: 'the answer keeps the open list');
+    expect(find.text('Disk full'), findsOneWidget);
+    expect((alerts.snapshots, incidents.snapshots), (1, 1));
   });
 
-  testWidgets('a refused or failed identity is not a denied list', (
+  for (final (name, failure, text) in [
+    ('unanswered', lostReply, unknownPerson),
+    (
+      'too early',
+      ConsoleAccessDeniedException(message: 'server_starting'),
+      unknownPerson,
+    ),
+    ('missing', noSession, signInAddress),
+    (
+      'refused',
+      ConsoleAccessDeniedException(message: 'Console access denied'),
+      'This console does not have access',
+    ),
+  ]) {
+    testWidgets('no list work after a check that is $name', (tester) async {
+      session
+        ..stored = accepted()
+        ..failures['currentPerson'] = failure;
+      final browser = await reload(tester, '/incidents');
+      expect(find.text(text), findsOneWidget);
+      expect(find.textContaining('server_starting'), findsNothing);
+      expect(find.text(signedOut), findsNothing);
+      expectNoListWork();
+      if (name != 'refused') return;
+
+      expect(textFocused(tester, text), isTrue);
+      expect(find.text('No access'), findsOneWidget);
+      session.failures.clear();
+      await press(tester, 'Try again');
+      expectList(browser, '/incidents');
+      expect(find.byKey(const ValueKey('incident-1')), findsOneWidget);
+    });
+  }
+
+  /// Runs the retry that both lists scheduled after losing their streams.
+  Future<void> retryAfter(WidgetTester tester, int seconds) async {
+    for (final timer in [
+      ...timers.timers.where(
+        (timer) =>
+            timer.isActive && timer.duration == Duration(seconds: seconds),
+      ),
+    ]) {
+      timer.fire();
+    }
+    await tester.pumpAndSettle();
+  }
+
+  for (final place in ['check', 'list read', 'open panel', 'stream']) {
+    testWidgets('ui25 a starting server is retried, not refused: $place', (
+      tester,
+    ) async {
+      session.who = ada;
+      incidents.details.add(() async => members([member('10')]));
+      await reload(tester, '/incidents');
+      await tester.tap(find.byKey(const ValueKey('incident-1')));
+      await tester.pumpAndSettle();
+
+      final starting = ConsoleAccessDeniedException(message: 'server_starting');
+      switch (place) {
+        case 'check':
+          session.failures['currentPerson'] = starting;
+          incidents.streams.last.addError(lostReply);
+          await tester.pumpAndSettle();
+          await retryAfter(tester, 1);
+        case 'list read':
+          incidents.pages.add(() async => throw starting);
+          await retryAfter(tester, 10);
+        case 'open panel':
+          incidents.pages.add(
+            () async => changes(window([incident('1', version: 2)])),
+          );
+          incidents.pendingRefreshes.add(() async => throw starting);
+          await retryAfter(tester, 10);
+        case 'stream':
+          incidents.streams.last.addError(starting);
+          await tester.pumpAndSettle();
+      }
+      expect(find.text('Offline'), findsOneWidget);
+      expect(find.text('Alert on node'), findsOneWidget);
+      expect(find.text('ada@example.org · admin'), findsOneWidget);
+      expect(find.text('This console does not have access'), findsNothing);
+      expect(find.textContaining('server_starting'), findsNothing);
+
+      session.failures.clear();
+      await retryAfter(tester, place == 'check' ? 2 : 1);
+      expect(find.text('Live'), findsOneWidget);
+      expect(find.text('Alert on node'), findsOneWidget);
+      expect(session.count('signOutDevice'), 0);
+    });
+  }
+
+  testWidgets('two broken streams share one check before they reopen', (
     tester,
   ) async {
+    session.who = ada;
     await reload(tester, '/alerts');
-    expect(find.text('Disk full'), findsOneWidget);
-    expect(find.text(unknownPerson), findsNothing);
+    final answer = session.hold('currentPerson');
+    alerts.streams.single.addError(lostReply);
+    incidents.streams.single.addError(lostReply);
+    await tester.pumpAndSettle();
+    await retryAfter(tester, 1);
+    expect(session.count('currentPerson'), 2);
+    expect((alerts.streams.length, incidents.streams.length), (1, 1));
+    answer.complete();
+    await tester.pumpAndSettle();
+    expect(session.count('currentPerson'), 2);
+    expect((alerts.streams.length, incidents.streams.length), (2, 2));
+    expect(find.text('Live'), findsOneWidget);
 
-    session.failures['currentPerson'] = lostReply;
-    await reload(tester, '/alerts');
-    expect(find.text('Disk full'), findsOneWidget);
-    expect(find.text(unknownPerson), findsOneWidget);
-
-    alerts.failure = ConsoleAccessDeniedException(message: 'denied');
-    await reload(tester, '/alerts');
-    expect(find.text('This console does not have access'), findsOneWidget);
-    expect(
-      find.text(
-        'Correlia answers this console only on the computer that runs the server, and only in development or test mode. Open it there, using the address from your setup instructions. Signing in does not change this.',
-      ),
-      findsOneWidget,
-    );
-    expect(find.text(unknownPerson), findsNothing);
+    // Another tab may have signed in someone else in the meantime.
+    session.who = person(
+      'grace@example.org',
+    ).copyWith(id: const Uuid().v4obj());
+    await tester.enterText(find.byType(TextField), 'CPU');
+    alerts.streams.last.addError(lostReply);
+    await tester.pumpAndSettle();
+    await retryAfter(tester, 1);
+    expect(find.text('grace@example.org · viewer'), findsOneWidget);
+    expect(find.text('Disk full'), findsOneWidget, reason: 'no old filter');
+    expect(alerts.streams, hasLength(3), reason: 'only the new list opened');
   });
+
+  for (final place in [
+    'Alerts read',
+    'Alerts stream',
+    'Incidents read',
+    'panel',
+    'check after a broken stream',
+  ]) {
+    testWidgets('either list can end the session for both: $place', (
+      tester,
+    ) async {
+      session
+        ..who = ada
+        ..stored = accepted();
+      final browser = await reload(tester, '/alerts');
+      await tab(tester, 'incidents');
+      final late = Completer<FeedPage>();
+      if (!place.startsWith('Alerts')) {
+        alerts.pending = late;
+        alerts.streams.single.add(FeedWakeUp());
+        await tester.pump();
+      }
+      switch (place) {
+        case 'Alerts read':
+          alerts.failure = noSession;
+          alerts.streams.single.add(FeedWakeUp());
+        case 'Alerts stream':
+          alerts.streams.single.addError(noSession);
+        case 'Incidents read':
+          incidents.pages.add(() async => throw noSession);
+          await retryAfter(tester, 10);
+        case 'panel':
+          incidents.details.add(() async => throw noSession);
+          await tester.tap(find.byKey(const ValueKey('incident-1')));
+        case 'check after a broken stream':
+          session.failures['currentPerson'] = noSession;
+          incidents.streams.single.addError(lostReply);
+          await tester.pumpAndSettle();
+          expect(find.byKey(const ValueKey('incident-1')), findsOneWidget);
+          await retryAfter(tester, 1);
+      }
+      await tester.pumpAndSettle();
+
+      Future<void> expectEnded() async {
+        expect(find.byKey(const ValueKey('sign-in-card')), findsOneWidget);
+        expect(find.text(signedOut), findsOneWidget);
+        expect(find.byKey(const ValueKey('person')), findsNothing);
+        expect(find.byKey(const ValueKey('incident-1')), findsNothing);
+        expect(timers.timers.where((timer) => timer.isActive), isEmpty);
+        expect((alerts.streams.length, incidents.streams.length), (1, 1));
+        expect((alerts.snapshots, incidents.snapshots), (1, 1));
+      }
+
+      await expectEnded();
+      expect(browser.value.uri.path, '/incidents');
+      expect(session.stored, isNull);
+      expect(session.count('signOutDevice'), 0);
+      if (!late.isCompleted) {
+        late.complete(page([alertView(9, summary: 'Late alert')]));
+      }
+      await browseTo(tester, browser, '/alerts');
+      expect(find.text('Late alert'), findsNothing);
+      await expectEnded();
+    });
+  }
 
   testWidgets('sign-out discards both list states even on Back', (
     tester,
@@ -1037,21 +1235,26 @@ void main() {
 
     expect(find.text(signedOut), findsOneWidget);
     expect(browser.value.uri.path, '/incidents');
-    expect(find.text('Alert on node'), findsNothing);
-    expect((alerts.snapshots, incidents.snapshots), (2, 2));
-    await browseTo(tester, browser, '/alerts');
-    expect(find.text('Disk full'), findsOneWidget);
-    expect(find.text('For the old person'), findsNothing);
-    expect(
-      tester.widget<EditableText>(find.byType(EditableText)).controller.text,
-      isEmpty,
-    );
-    expect(session.count('signOutDevice'), 1);
-
+    for (final path in ['/incidents', '/alerts']) {
+      await browseTo(tester, browser, path);
+      expect(find.byKey(const ValueKey('sign-in-card')), findsOneWidget);
+      expect(find.text('Alert on node'), findsNothing);
+      expect(find.text('For the old person'), findsNothing);
+    }
     await reload(tester, '/incidents');
+    expect(find.byKey(const ValueKey('sign-in-card')), findsOneWidget);
     expect(find.byKey(const ValueKey('person')), findsNothing);
     expect(find.text(signedOut), findsNothing);
-    expect(find.byKey(const ValueKey('incident-1')), findsOneWidget);
+    expect((alerts.snapshots, incidents.snapshots), (1, 1));
+    expect(session.count('signOutDevice'), 1);
+
+    // The same person comes back to fresh lists.
+    session.who = ada;
+    await reload(tester, '/alerts');
+    expect(find.text('Disk full'), findsOneWidget);
+    expect(find.text('CPU high'), findsOneWidget);
+    await tab(tester, 'incidents');
+    expect(find.text('Alert on node'), findsNothing);
   });
 
   for (final lost in [false, true]) {
@@ -1060,8 +1263,10 @@ void main() {
       (tester) async {
         session
           ..who = ada
-          ..signOutConfirmed = false;
-        if (lost) session.failures['signOutDevice'] = lostReply;
+          ..stored = accepted()
+          ..failures['signOutDevice'] = lost
+              ? lostReply
+              : ServerpodClientInternalServerError();
         final browser = await reload(tester, '/alerts');
         await tester.tap(signOut);
         await tester.pumpAndSettle();
@@ -1070,22 +1275,13 @@ void main() {
         expect(find.byKey(const ValueKey('person')), findsNothing);
         expect(session.stored, isNull);
 
-        // The connection drops and comes back.
-        alerts.streams.last.addError(lostReply);
-        await tester.pump();
-        timers.timers
-            .singleWhere(
-              (timer) =>
-                  timer.isActive &&
-                  timer.duration == const Duration(seconds: 1),
-            )
-            .fire();
-        await tester.pumpAndSettle();
-        expect(alerts.streams, hasLength(3), reason: 'the list reconnected');
-        expect(find.text(signOutUnconfirmed), findsOneWidget);
+        expect(timers.timers.where((timer) => timer.isActive), isEmpty);
         expect(session.count('currentPerson'), 1);
 
-        await browseTo(tester, browser, '/sign-in');
+        for (final path in ['/incidents', '/sign-in']) {
+          await browseTo(tester, browser, path);
+          expect(find.text(signOutUnconfirmed), findsOneWidget);
+        }
         session.who = person('grace@example.org');
         await typeInto(tester, signInAddress, 'grace@example.org');
         await press(tester, 'Send me a code');
@@ -1103,22 +1299,6 @@ void main() {
       },
     );
   }
-
-  testWidgets('a denied list keeps the unconfirmed sign-out warning', (
-    tester,
-  ) async {
-    session
-      ..who = ada
-      ..signOutConfirmed = false;
-    await reload(tester, '/alerts');
-    alerts.failure = ConsoleAccessDeniedException(
-      message: 'Console access denied',
-    );
-    await tester.tap(signOut);
-    await tester.pumpAndSettle();
-    expect(find.text('This console does not have access'), findsOneWidget);
-    expect(find.text(signOutUnconfirmed), findsOneWidget);
-  });
 
   testWidgets('the longest address leaves room for the list on a small phone', (
     tester,
@@ -1158,39 +1338,23 @@ void main() {
     );
   });
 
-  for (final (list, control, row) in [
-    ('alerts', find.byType(TextField), find.text('Disk full')),
-    (
-      'incidents',
-      find.byKey(const ValueKey('incident-1')),
-      find.byKey(const ValueKey('incident-1')),
-    ),
-  ]) {
-    testWidgets(
-      'an unconfirmed sign-out leaves $list usable on a small phone',
-      (
-        tester,
-      ) async {
-        await useLargeText(tester);
-        await tester.binding.setSurfaceSize(const Size(320, 568));
-        session
-          ..who = ada
-          ..signOutConfirmed = false;
-        await reload(tester, '/$list');
-        expect(tester.takeException(), isNull, reason: 'signed in');
-        await tester.tap(signOut);
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull, reason: 'not confirmed');
-        await tester.drag(
-          find.text(signOutUnconfirmed),
-          const Offset(0, -2000),
-        );
-        await tester.pumpAndSettle();
-        expect(control.hitTestable(at: Alignment.topCenter), findsOneWidget);
-        expect(row.hitTestable(at: Alignment.topCenter), findsOneWidget);
-      },
-    );
-  }
+  testWidgets('an unconfirmed sign-out leaves the form usable on a phone', (
+    tester,
+  ) async {
+    await useLargeText(tester);
+    await tester.binding.setSurfaceSize(const Size(320, 568));
+    session
+      ..who = ada
+      ..failures['signOutDevice'] = lostReply;
+    await reload(tester, '/alerts');
+    expect(tester.takeException(), isNull, reason: 'signed in');
+    await tester.tap(signOut);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull, reason: 'not confirmed');
+    await typeInto(tester, signInAddress, 'ada@example.org');
+    await press(tester, 'Send me a code');
+    expect(find.text('Enter the code'), findsOneWidget);
+  });
 
   testWidgets('Back while signing out still shows an unconfirmed sign-out', (
     tester,
@@ -1249,7 +1413,7 @@ void main() {
               greaterThanOrEqualTo(width < 700 ? 44 : 32),
             );
           }
-          session.signOutConfirmed = false;
+          session.failures['signOutDevice'] = lostReply;
           final reply = session.hold('signOutDevice');
           await tester.tap(signOut);
           await tester.pump();

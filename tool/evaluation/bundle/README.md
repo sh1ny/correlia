@@ -10,14 +10,14 @@ Compose uses the image named in `image-reference`. It does not pull or build tha
 
 Correlia needs its own PostgreSQL server, and this bundle starts one. If other software shared that server and kept a write transaction open, new alerts and incidents would appear late in the live lists, though none would be lost.
 
-Prepare the private files and start the stack:
+Prepare the private files and start the stack with its mailbox:
 
 ```sh
 ./setup
-docker compose up --wait
+docker compose -f compose.yaml -f compose.mail.yaml up --wait
 ```
 
-Open `http://127.0.0.1:18082/incidents`. If the first Windows request fails, check that the Linux stack is ready and retry: WSL may not have registered the IPv4 port yet. Do not forward the ports to another machine.
+Become the first admin as described in [Sign in](#sign-in). Then open `http://127.0.0.1:18082/incidents`. If the first Windows request fails, check that the Linux stack is ready and retry: WSL may not have registered the IPv4 port yet. Do not forward the ports to another machine.
 
 Use the bundle's `correlia-eval` project. Leave `COMPOSE_PROJECT_NAME` unset and do not pass `-p` to Compose. Run setup as the install folder's owner with access to Docker. Do not run `sudo ./setup` in a folder owned by your normal account. Keep `.private/` and `ingest.yaml` in that folder. Setup will not rotate credentials or replace missing credentials for an existing data volume. Restore the matching files from backup if they are missing.
 
@@ -43,7 +43,7 @@ Do not add `-v` to `docker compose down`. The existing installation owns the Pos
 
 ## Send an alert
 
-Run `./send-example`. This starts a real Alertmanager on `127.0.0.1:19093`, submits a fixture to Alertmanager, and lets it send the authenticated webhook. Open the console and look for `CorreliaEvaluation`. The sample rule opens an incident on the first alert and groups by `labels.alertname`. Stop the sender when finished:
+Run `./send-example`. This starts a real Alertmanager on `127.0.0.1:19093`, submits a fixture to Alertmanager, and lets it send the authenticated webhook. Sign in to the console and look for `CorreliaEvaluation`. The sample rule opens an incident on the first alert and groups by `labels.alertname`. Stop the sender when finished:
 
 ```sh
 docker compose -f compose.yaml -f compose.alertmanager.yaml stop alertmanager
@@ -66,7 +66,7 @@ To replay a recorded day, keep the original and replay a private copy through th
 
 ## Sign in
 
-You can read the console on this computer without signing in. Working on incidents and failed deliveries needs an operator or admin. Start the stack with the bundled mailbox to receive sign-in codes:
+Everyone signs in before they can read Alerts or Incidents. Working on incidents and failed deliveries needs an operator or admin. Start the stack with the bundled mailbox to receive sign-in codes:
 
 ```sh
 docker compose -f compose.yaml -f compose.mail.yaml up --wait

@@ -84,15 +84,17 @@ void main() {
     final listener = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(listener.close);
     final port = listener.port;
-    final fd = File('${scratch.path}/unrelated').openSync(mode: FileMode.write);
-    final List<FileSystemEntity> entries;
-    try {
-      entries = Directory('/proc/self/fd').listSync(followLinks: false);
-    } finally {
-      fd.closeSync();
-    }
+    // Other suites share this process and can reuse a closed descriptor number,
+    // so the vanished entry is a link that only this test can create.
+    final vanished = Link('${scratch.path}/vanished')..createSync('unrelated');
+    final links = [
+      vanished,
+      ...Directory(
+        '/proc/self/fd',
+      ).listSync(followLinks: false).whereType<Link>(),
+    ];
+    vanished.deleteSync();
 
-    final links = entries.whereType<Link>();
     final tcp = File('/proc/net/tcp').readAsStringSync();
     final tcp6 = File('/proc/net/tcp6').readAsStringSync();
     final live = readSocketDescriptors(links);

@@ -855,11 +855,11 @@ sync before the status returns to `connected`.
 
 Each stream source SHALL have a durable status without secrets: state, connection id, connected and last event
 times, current and last sync with outcome and counts, unserved sync requests, consecutive sync timeouts, gap
-count, oversize-line count, current lag and last error class. It SHALL be readable through a read-only API method under the console access policy, and every state
+count, oversize-line count, current lag and last error class. It SHALL be readable through a read-only API method for operators and admins under the console access policy, and every state
 change SHALL be logged.
 
 #### Scenario: Status read locally
-- **WHEN** the status method is called in development mode from loopback while a consumer is `connected`
+- **WHEN** a signed-in operator calls the status method in development mode from loopback while a consumer is `connected`
 - **THEN** it returns that source's status with no password, CA bytes or commitment
 
 #### Scenario: Holder died with no replacement
@@ -869,6 +869,10 @@ change SHALL be logged.
 #### Scenario: Status method in production
 - **WHEN** the status method is called in production mode
 - **THEN** it is refused as the console access policy refuses it, and the consumer's state changes are in the log
+
+#### Scenario: AC8 No status for viewers
+- **WHEN** a viewer requests a known or unknown source
+- **THEN** access is refused without revealing whether that source exists
 
 ### Requirement: Gaps counted once per connection
 
