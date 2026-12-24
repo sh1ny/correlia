@@ -403,7 +403,15 @@ void main() {
     );
     await show(
       tester,
-      window([unknown, incident('2', status: 'closed', firing: 0)]),
+      window([
+        unknown,
+        incident('2', status: 'closed', firing: 0).copyWith(closedAt: testNow),
+        incident('3').copyWith(
+          owner: 'person:6d0f',
+          acknowledgedAt: testNow,
+        ),
+        incident('4'),
+      ]),
     );
     expect(
       find.descendant(of: row('1'), matching: find.text('Open')),
@@ -444,6 +452,249 @@ void main() {
       ),
       findsOneWidget,
     );
+    final clock = consoleClock(testNow);
+    for (final (id, inRow, fact, status) in [
+      ('2', 'Not acknowledged', 'Nobody', 'Closed by hand at $clock.'),
+      ('3', 'person:6d0f', 'person:6d0f at $clock', null),
+      ('4', 'Not acknowledged', 'Nobody yet', null),
+    ]) {
+      await expand(tester, id);
+      expect(
+        find.descendant(of: row(id), matching: find.text(inRow)),
+        findsOneWidget,
+      );
+      for (final text in [fact, ?status]) {
+        expect(find.text(text), findsOneWidget);
+      }
+    }
+    expect(find.textContaining('Person removed'), findsNothing);
+    expect(find.textContaining('since removed'), findsNothing);
+  });
+
+  for (final width in [1440.0, 390.0]) {
+    testWidgets('Owner address at ${width.toInt()} light', (tester) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        await tester.runAsync(() async {
+          final font = FontLoader('Atkinson Hyperlegible Next')
+            ..addFont(
+              rootBundle.load('assets/fonts/AtkinsonHyperlegibleNext.ttf'),
+            );
+          await font.load();
+        });
+        final owners = [
+          ('network-operations-east@example.test', false),
+          ('network-operations-west@example.test', true),
+          ('${'long-' * 48}a@example.test', true),
+        ];
+        expect(owners.last.$1, hasLength(254));
+        await show(
+          tester,
+          window([
+            for (final (index, (address, removed)) in owners.indexed)
+              incident('${index + 1}').copyWith(
+                owner: address,
+                ownerRemoved: removed,
+                acknowledgedAt: testNow,
+              ),
+          ]),
+          width: width,
+          shippedTheme: true,
+        );
+        final clock = consoleClock(testNow);
+        final short = consoleClock(testNow, seconds: false);
+        for (final (index, (address, removed)) in owners.indexed) {
+          final id = '${index + 1}';
+          final suffix = removed ? ' (since removed from Correlia)' : '';
+          final shown = find.descendant(
+            of: row(id),
+            matching: find.text(address),
+          );
+          final line = tester.renderObject<RenderParagraph>(
+            find.descendant(of: shown, matching: find.byType(RichText)),
+          );
+          expect(line.didExceedMaxLines, isTrue);
+          final second = find.descendant(
+            of: row(id),
+            matching: find.text('Person removed'),
+          );
+          expect(second, removed ? findsOneWidget : findsNothing);
+          if (removed) {
+            final first = tester.getRect(shown);
+            expect(tester.getTopLeft(second).dx, first.left);
+            expect(tester.getTopLeft(second).dy, first.bottom);
+            final icon = find.descendant(
+              of: row(id),
+              matching: find.byWidgetPredicate(
+                (widget) =>
+                    widget is ConsoleGlyph &&
+                    widget.symbol == ConsoleSymbol.person,
+              ),
+            );
+            expect(tester.getCenter(icon).dy, first.center.dy);
+          }
+          expect(
+            find.bySemanticsLabel(
+              'Incident $id, Open. Severity warning. 2 of 2 firing. '
+              'Rule service-down, host = host-$id. '
+              'Acknowledged by $address$suffix. '
+              'Opened $short, last change $short.',
+            ),
+            findsOneWidget,
+          );
+          await expand(tester, id);
+          expect(find.text('$address$suffix at $clock'), findsOneWidget);
+          controller.collapse(id);
+          await tester.pumpAndSettle();
+        }
+        expect(find.bySemanticsLabel(RegExp('…|Person removed')), findsNothing);
+        await show(
+          tester,
+          api.initial,
+          width: 1200,
+          scale: 1.3,
+          shippedTheme: true,
+        );
+        final wrapped = tester.renderObject<RenderParagraph>(
+          find.descendant(
+            of: find.descendant(
+              of: row('2'),
+              matching: find.text(owners[1].$1),
+            ),
+            matching: find.byType(RichText),
+          ),
+        );
+        final lines = wrapped.getBoxesForSelection(
+          TextSelection(baseOffset: 0, extentOffset: owners[1].$1.length),
+        );
+        expect(lines.length, greaterThan(1));
+        for (final line in lines) {
+          expect(line.right, closeTo(wrapped.size.width, 1));
+        }
+      } finally {
+        semantics.dispose();
+      }
+    });
+  }
+
+  for (final (width, sticks) in [(1440.0, true), (390.0, false)]) {
+    testWidgets('An open row of normal height at ${width.toInt()} '
+        '${sticks ? 'stays under the headers' : 'scrolls away'}', (
+      tester,
+    ) async {
+      api.details.add(
+        () async => members([
+          for (var n = 1; n <= 50; n++) member('$n', summary: 'Alert $n'),
+        ]),
+      );
+      await show(
+        tester,
+        window([incident('1', members: 50)]),
+        width: width,
+        shippedTheme: true,
+      );
+      await expand(tester, '1');
+      await tester.scrollUntilVisible(find.text('Alert 40'), 300);
+      await tester.pumpAndSettle();
+      expect(find.text('Alert 40').hitTestable(), findsOneWidget);
+      if (sticks) {
+        expect(row('1').hitTestable(), findsOneWidget);
+        expect(
+          tester.getTopLeft(row('1')).dy,
+          tester.getBottomLeft(find.byType(IncidentHeaders)).dy,
+        );
+      } else {
+        expect(row('1').hitTestable(), findsNothing);
+      }
+    });
+  }
+
+  testWidgets('A long enlarged owner scrolls away from the facts', (
+    tester,
+  ) async {
+    final address = '${'long-' * 48}a@example.test';
+    await show(
+      tester,
+      window([
+        incident('1').copyWith(
+          owner: address,
+          ownerRemoved: true,
+          acknowledgedAt: testNow,
+        ),
+      ]),
+      width: 2048,
+      scale: 2,
+      shippedTheme: true,
+    );
+    // The middle of this row is outside the window.
+    await tester.tapAt(tester.getTopLeft(row('1')) + const Offset(40, 40));
+    await tester.pumpAndSettle();
+    expect(tester.getSize(row('1')).height, greaterThan(900));
+    for (final text in [
+      find.text('Person removed'),
+      find.textContaining('$address (since removed from Correlia) at '),
+    ]) {
+      await tester.ensureVisible(text);
+      await tester.pumpAndSettle();
+      expect(text.hitTestable(), findsOneWidget);
+    }
+  });
+
+  testWidgets('Live owner and removal replace an open row', (tester) async {
+    final semantics = tester.ensureSemantics();
+    try {
+      final first = incident('1').copyWith(
+        owner: 'ada@example.test',
+        acknowledgedAt: testNow,
+      );
+      await show(tester, window([incident('2'), first]));
+      await expand(tester, '1');
+      final clock = consoleClock(testNow);
+      void shows(String address, {required bool removed}) {
+        final name =
+            '$address${removed ? ' (since removed from Correlia)' : ''}';
+        expect(
+          find.descendant(of: row('1'), matching: find.text(address)),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: row('1'), matching: find.text('Person removed')),
+          removed ? findsOneWidget : findsNothing,
+        );
+        expect(find.text('$name at $clock'), findsOneWidget);
+        expect(
+          find.bySemanticsLabel(RegExp(RegExp.escape('by $name. Opened'))),
+          findsOneWidget,
+        );
+        expect(controller.panel('1'), isNotNull);
+        expect(
+          tester.getTopLeft(row('2')).dy,
+          lessThan(tester.getTopLeft(row('1')).dy),
+        );
+        expect(find.text('Show changes'), findsNothing);
+      }
+
+      shows('ada@example.test', removed: false);
+      final taken = first.copyWith(owner: 'marta@example.test', version: '2');
+      api.initial = window([incident('2'), taken]);
+      api.streams.last.add(FeedWakeUp());
+      await tester.pump();
+      timers.timers
+          .lastWhere((t) => t.duration == const Duration(milliseconds: 500))
+          .fire();
+      await tester.pumpAndSettle();
+      shows('marta@example.test', removed: false);
+
+      api.initial = window([
+        incident('2'),
+        taken.copyWith(ownerRemoved: true),
+      ]);
+      timers.fireSafety();
+      await tester.pumpAndSettle();
+      shows('marta@example.test', removed: true);
+    } finally {
+      semantics.dispose();
+    }
   });
 
   testWidgets('ui10_resolved_is_conditional_on_observed_time_and_rule_state', (
@@ -486,30 +737,82 @@ void main() {
         incident(
           '1',
           status: 'closed',
-        ).copyWith(closedAt: testNow, closedBy: 'closer', firingAtClose: 2),
+        ).copyWith(
+          closedAt: testNow,
+          closedBy: 'closer@example.test',
+          firingAtClose: 2,
+          owner: 'owner@example.test',
+          ownerRemoved: true,
+        ),
         incident(
           '2',
           status: 'closed',
           firing: 0,
-        ).copyWith(closedAt: testNow, closedBy: 'closer', firingAtClose: 0),
+        ).copyWith(
+          closedAt: testNow,
+          closedBy: 'closer@example.test',
+          closedByRemoved: true,
+          firingAtClose: 0,
+          owner: 'owner@example.test',
+        ),
         incident(
           '3',
           status: 'closed',
           firing: 0,
-        ).copyWith(closedAt: testNow, closedBy: 'merger', mergedInto: '1'),
+        ).copyWith(
+          closedAt: testNow,
+          closedBy: 'merger@example.test',
+          closedByRemoved: true,
+          mergedInto: '1',
+          mergedMembers: 2,
+        ),
       ]),
     );
+    final clock = consoleClock(testNow);
     await expand(tester, '1');
-    expect(find.textContaining('2 alerts were still firing.'), findsOneWidget);
+    expect(
+      find.text(
+        'Closed by closer@example.test at $clock. 2 alerts were still firing. '
+        'They stay here, and new alerts do not join it.',
+      ),
+      findsOneWidget,
+    );
     controller.collapse('1');
     await tester.pump();
     await expand(tester, '2');
-    expect(find.textContaining('No alert was firing.'), findsOneWidget);
+    expect(
+      find.text(
+        'Closed by closer@example.test (since removed from Correlia) '
+        'at $clock. No alert was firing.',
+      ),
+      findsOneWidget,
+    );
     controller.collapse('2');
     await tester.pump();
     await expand(tester, '3');
     expect(
-      find.textContaining('The alerts that were firing moved there.'),
+      find.text(
+        'Merged into \uFFFC by merger@example.test '
+        '(since removed from Correlia) at $clock. '
+        'The 2 alerts that were firing moved there.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('incident 1'), findsOneWidget);
+    await update(
+      tester,
+      window([
+        incident('3', status: 'closed', firing: 0).copyWith(
+          closedAt: testNow,
+          mergedInto: '9',
+        ),
+      ]),
+    );
+    expect(
+      find.text(
+        'Merged into incident 9 (not in this list) at $clock. '
+        'The alerts that were firing moved there.',
+      ),
       findsOneWidget,
     );
   });
@@ -692,7 +995,11 @@ void main() {
     (tester) async {
       final semantics = tester.ensureSemantics();
       try {
-        final split = incident('1').copyWith(splitFrom: '2', splitBy: 'bridge');
+        final split = incident('1').copyWith(
+          splitFrom: '2',
+          splitBy: 'ada@example.test',
+          splitByRemoved: true,
+        );
         api.details.add(
           () async => members([], related: [relation('2', 'split')]),
         );
@@ -700,6 +1007,14 @@ void main() {
         await expand(tester, '1');
         final link = find.bySemanticsLabel('incident 2');
         expect(link, findsOneWidget);
+        expect(
+          find.text(
+            'Open. Split off from \uFFFC by ada@example.test '
+            '(since removed from Correlia) at ${consoleClock(testNow)}. '
+            'New alerts do not join it automatically.',
+          ),
+          findsOneWidget,
+        );
         expect(find.text('Related'), findsNothing);
         final text = find.text('incident 2');
         final style = tester.widget<Text>(text).style;
@@ -717,6 +1032,7 @@ void main() {
         expect(link, findsOneWidget);
         expect(find.text('Related'), findsOneWidget);
         expect(find.text('Resolved. It does not reopen.'), findsOneWidget);
+        expect(find.textContaining('ada@example.test'), findsNothing);
       } finally {
         semantics.dispose();
       }

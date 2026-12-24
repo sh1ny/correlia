@@ -131,6 +131,9 @@ final class _SignInPageState extends State<SignInPage> {
     if (address.length > _longestAddress || !_addressShape.hasMatch(address)) {
       return _fail(_Field.address, _fullAddress);
     }
+    // Disabling the button would return focus to the last field, which would
+    // then compete with a refused one for the next keystroke.
+    FocusManager.instance.primaryFocus?.unfocus();
     final result = await (_firstAdmin
         ? widget.session.requestFirstAdminCode(token, address)
         : widget.session.requestCode(address));

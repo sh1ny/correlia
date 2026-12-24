@@ -80,6 +80,19 @@ void main() {
       await requestCode(tester);
       expect(find.text(refusedToken), findsOneWidget);
       expect(fieldFocused(tester, tokenLabel), isTrue);
+
+      final reply = session.hold('requestFirstAdminCode');
+      await typeInto(tester, adminAddress, 'jonas@example.net');
+      await press(tester, 'Send me a code');
+      expect(session.count('requestFirstAdminCode'), 2);
+      expect(fieldFocused(tester, adminAddress), isFalse);
+      reply.complete();
+      await settle(tester);
+      expect(fieldFocused(tester, tokenLabel), isTrue);
+      tester.testTextInput.enterText('corrected');
+      await tester.pump();
+      expect(fieldText(tester, tokenLabel), 'corrected');
+      expect(fieldText(tester, adminAddress), 'jonas@example.net');
     });
 
     testWidgets('a refused address names the address field', (tester) async {

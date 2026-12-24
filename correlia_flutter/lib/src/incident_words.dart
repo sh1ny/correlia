@@ -13,6 +13,13 @@ String incidentStatus(ConsoleIncidentView row) => switch (row) {
   _ => 'Open',
 };
 
+/// The line under the address of an owner who no longer has access.
+const personRemoved = 'Person removed';
+
+/// The full name of an actor, saying when that person no longer has access.
+String actorName(String actor, {required bool removed}) =>
+    removed ? '$actor (since removed from Correlia)' : actor;
+
 /// The grouping values in their stored order, with redaction markers.
 String grouping(ConsoleIncidentView row, {required bool expanded}) => row.parts
     .map((part) {
@@ -89,7 +96,7 @@ IncidentStatusText incidentExplanation(
       incidentId: target,
       capitalized: false,
       after:
-          '${actor == null ? '' : ' by $actor'}${at == null ? '' : ' ${actionTime(at)}'}. $moved',
+          '${actor == null ? '' : ' by ${actorName(actor, removed: row.closedByRemoved)}'}${at == null ? '' : ' ${actionTime(at)}'}. $moved',
     );
   }
   if (row.status == 'closed') {
@@ -104,7 +111,7 @@ IncidentStatusText incidentExplanation(
         ' ${consoleCount(count)} alerts were still firing. They stay here, and new alerts do not join it.',
     };
     return plain(
-      'Closed${who == null ? ' by hand' : ' by $who'}${when == null ? '' : ' ${actionTime(when)}'}.$firing',
+      'Closed${who == null ? ' by hand' : ' by ${actorName(who, removed: row.closedByRemoved)}'}${when == null ? '' : ' ${actionTime(when)}'}.$firing',
     );
   }
   if (row.status == 'resolved') {
@@ -140,7 +147,7 @@ IncidentStatusText incidentExplanation(
       incidentId: predecessor,
       capitalized: false,
       after:
-          '${who == null ? '' : ' by $who'}${at == null ? '' : ' ${actionTime(at)}'}. New alerts do not join it automatically.',
+          '${who == null ? '' : ' by ${actorName(who, removed: row.splitByRemoved)}'}${at == null ? '' : ' ${actionTime(at)}'}. New alerts do not join it automatically.',
     );
   }
   final history = !row.wasReopened

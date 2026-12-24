@@ -27,6 +27,7 @@ abstract class ConsoleIncidentView
     this.currentSeverity,
     this.peakSeverity,
     this.owner,
+    bool? ownerRemoved,
     this.acknowledgedAt,
     required this.firing,
     this.firingAtClose,
@@ -35,6 +36,7 @@ abstract class ConsoleIncidentView
     this.resolvedAt,
     this.closedAt,
     this.closedBy,
+    bool? closedByRemoved,
     this.lastChange,
     this.reopenedAt,
     this.previousResolveAt,
@@ -45,9 +47,12 @@ abstract class ConsoleIncidentView
     this.admissionEnd,
     this.splitFrom,
     this.splitBy,
+    bool? splitByRemoved,
     this.mergedInto,
     this.mergedMembers,
-  });
+  }) : ownerRemoved = ownerRemoved ?? false,
+       closedByRemoved = closedByRemoved ?? false,
+       splitByRemoved = splitByRemoved ?? false;
 
   factory ConsoleIncidentView({
     required String id,
@@ -60,6 +65,7 @@ abstract class ConsoleIncidentView
     String? currentSeverity,
     String? peakSeverity,
     String? owner,
+    bool? ownerRemoved,
     DateTime? acknowledgedAt,
     required int firing,
     int? firingAtClose,
@@ -68,6 +74,7 @@ abstract class ConsoleIncidentView
     DateTime? resolvedAt,
     DateTime? closedAt,
     String? closedBy,
+    bool? closedByRemoved,
     DateTime? lastChange,
     DateTime? reopenedAt,
     DateTime? previousResolveAt,
@@ -78,6 +85,7 @@ abstract class ConsoleIncidentView
     String? admissionEnd,
     String? splitFrom,
     String? splitBy,
+    bool? splitByRemoved,
     String? mergedInto,
     int? mergedMembers,
   }) = _ConsoleIncidentViewImpl;
@@ -97,6 +105,9 @@ abstract class ConsoleIncidentView
       currentSeverity: jsonSerialization['currentSeverity'] as String?,
       peakSeverity: jsonSerialization['peakSeverity'] as String?,
       owner: jsonSerialization['owner'] as String?,
+      ownerRemoved: jsonSerialization['ownerRemoved'] == null
+          ? null
+          : _is.BoolJsonExtension.fromJson(jsonSerialization['ownerRemoved']),
       acknowledgedAt: jsonSerialization['acknowledgedAt'] == null
           ? null
           : _is.DateTimeJsonExtension.fromJson(
@@ -115,6 +126,11 @@ abstract class ConsoleIncidentView
           ? null
           : _is.DateTimeJsonExtension.fromJson(jsonSerialization['closedAt']),
       closedBy: jsonSerialization['closedBy'] as String?,
+      closedByRemoved: jsonSerialization['closedByRemoved'] == null
+          ? null
+          : _is.BoolJsonExtension.fromJson(
+              jsonSerialization['closedByRemoved'],
+            ),
       lastChange: jsonSerialization['lastChange'] == null
           ? null
           : _is.DateTimeJsonExtension.fromJson(jsonSerialization['lastChange']),
@@ -135,6 +151,9 @@ abstract class ConsoleIncidentView
       admissionEnd: jsonSerialization['admissionEnd'] as String?,
       splitFrom: jsonSerialization['splitFrom'] as String?,
       splitBy: jsonSerialization['splitBy'] as String?,
+      splitByRemoved: jsonSerialization['splitByRemoved'] == null
+          ? null
+          : _is.BoolJsonExtension.fromJson(jsonSerialization['splitByRemoved']),
       mergedInto: jsonSerialization['mergedInto'] as String?,
       mergedMembers: jsonSerialization['mergedMembers'] as int?,
     );
@@ -160,6 +179,8 @@ abstract class ConsoleIncidentView
 
   String? owner;
 
+  bool ownerRemoved;
+
   DateTime? acknowledgedAt;
 
   int firing;
@@ -175,6 +196,8 @@ abstract class ConsoleIncidentView
   DateTime? closedAt;
 
   String? closedBy;
+
+  bool closedByRemoved;
 
   DateTime? lastChange;
 
@@ -196,6 +219,8 @@ abstract class ConsoleIncidentView
 
   String? splitBy;
 
+  bool splitByRemoved;
+
   String? mergedInto;
 
   int? mergedMembers;
@@ -214,6 +239,7 @@ abstract class ConsoleIncidentView
     String? currentSeverity,
     String? peakSeverity,
     String? owner,
+    bool? ownerRemoved,
     DateTime? acknowledgedAt = const _is.$UndefinedDateTime(),
     int? firing,
     int? firingAtClose,
@@ -222,6 +248,7 @@ abstract class ConsoleIncidentView
     DateTime? resolvedAt = const _is.$UndefinedDateTime(),
     DateTime? closedAt = const _is.$UndefinedDateTime(),
     String? closedBy,
+    bool? closedByRemoved,
     DateTime? lastChange = const _is.$UndefinedDateTime(),
     DateTime? reopenedAt = const _is.$UndefinedDateTime(),
     DateTime? previousResolveAt = const _is.$UndefinedDateTime(),
@@ -232,6 +259,7 @@ abstract class ConsoleIncidentView
     String? admissionEnd,
     String? splitFrom,
     String? splitBy,
+    bool? splitByRemoved,
     String? mergedInto,
     int? mergedMembers,
   });
@@ -249,6 +277,7 @@ abstract class ConsoleIncidentView
       if (currentSeverity != null) 'currentSeverity': currentSeverity,
       if (peakSeverity != null) 'peakSeverity': peakSeverity,
       if (owner != null) 'owner': owner,
+      'ownerRemoved': ownerRemoved,
       if (acknowledgedAt != null) 'acknowledgedAt': acknowledgedAt?.toJson(),
       'firing': firing,
       if (firingAtClose != null) 'firingAtClose': firingAtClose,
@@ -257,6 +286,7 @@ abstract class ConsoleIncidentView
       if (resolvedAt != null) 'resolvedAt': resolvedAt?.toJson(),
       if (closedAt != null) 'closedAt': closedAt?.toJson(),
       if (closedBy != null) 'closedBy': closedBy,
+      'closedByRemoved': closedByRemoved,
       if (lastChange != null) 'lastChange': lastChange?.toJson(),
       if (reopenedAt != null) 'reopenedAt': reopenedAt?.toJson(),
       if (previousResolveAt != null)
@@ -268,6 +298,7 @@ abstract class ConsoleIncidentView
       if (admissionEnd != null) 'admissionEnd': admissionEnd,
       if (splitFrom != null) 'splitFrom': splitFrom,
       if (splitBy != null) 'splitBy': splitBy,
+      'splitByRemoved': splitByRemoved,
       if (mergedInto != null) 'mergedInto': mergedInto,
       if (mergedMembers != null) 'mergedMembers': mergedMembers,
     };
@@ -287,6 +318,7 @@ abstract class ConsoleIncidentView
       if (currentSeverity != null) 'currentSeverity': currentSeverity,
       if (peakSeverity != null) 'peakSeverity': peakSeverity,
       if (owner != null) 'owner': owner,
+      'ownerRemoved': ownerRemoved,
       if (acknowledgedAt != null) 'acknowledgedAt': acknowledgedAt?.toJson(),
       'firing': firing,
       if (firingAtClose != null) 'firingAtClose': firingAtClose,
@@ -295,6 +327,7 @@ abstract class ConsoleIncidentView
       if (resolvedAt != null) 'resolvedAt': resolvedAt?.toJson(),
       if (closedAt != null) 'closedAt': closedAt?.toJson(),
       if (closedBy != null) 'closedBy': closedBy,
+      'closedByRemoved': closedByRemoved,
       if (lastChange != null) 'lastChange': lastChange?.toJson(),
       if (reopenedAt != null) 'reopenedAt': reopenedAt?.toJson(),
       if (previousResolveAt != null)
@@ -306,6 +339,7 @@ abstract class ConsoleIncidentView
       if (admissionEnd != null) 'admissionEnd': admissionEnd,
       if (splitFrom != null) 'splitFrom': splitFrom,
       if (splitBy != null) 'splitBy': splitBy,
+      'splitByRemoved': splitByRemoved,
       if (mergedInto != null) 'mergedInto': mergedInto,
       if (mergedMembers != null) 'mergedMembers': mergedMembers,
     };
@@ -331,6 +365,7 @@ class _ConsoleIncidentViewImpl extends ConsoleIncidentView {
     String? currentSeverity,
     String? peakSeverity,
     String? owner,
+    bool? ownerRemoved,
     DateTime? acknowledgedAt,
     required int firing,
     int? firingAtClose,
@@ -339,6 +374,7 @@ class _ConsoleIncidentViewImpl extends ConsoleIncidentView {
     DateTime? resolvedAt,
     DateTime? closedAt,
     String? closedBy,
+    bool? closedByRemoved,
     DateTime? lastChange,
     DateTime? reopenedAt,
     DateTime? previousResolveAt,
@@ -349,6 +385,7 @@ class _ConsoleIncidentViewImpl extends ConsoleIncidentView {
     String? admissionEnd,
     String? splitFrom,
     String? splitBy,
+    bool? splitByRemoved,
     String? mergedInto,
     int? mergedMembers,
   }) : super._(
@@ -362,6 +399,7 @@ class _ConsoleIncidentViewImpl extends ConsoleIncidentView {
          currentSeverity: currentSeverity,
          peakSeverity: peakSeverity,
          owner: owner,
+         ownerRemoved: ownerRemoved,
          acknowledgedAt: acknowledgedAt,
          firing: firing,
          firingAtClose: firingAtClose,
@@ -370,6 +408,7 @@ class _ConsoleIncidentViewImpl extends ConsoleIncidentView {
          resolvedAt: resolvedAt,
          closedAt: closedAt,
          closedBy: closedBy,
+         closedByRemoved: closedByRemoved,
          lastChange: lastChange,
          reopenedAt: reopenedAt,
          previousResolveAt: previousResolveAt,
@@ -380,6 +419,7 @@ class _ConsoleIncidentViewImpl extends ConsoleIncidentView {
          admissionEnd: admissionEnd,
          splitFrom: splitFrom,
          splitBy: splitBy,
+         splitByRemoved: splitByRemoved,
          mergedInto: mergedInto,
          mergedMembers: mergedMembers,
        );
@@ -399,6 +439,7 @@ class _ConsoleIncidentViewImpl extends ConsoleIncidentView {
     Object? currentSeverity = _Undefined,
     Object? peakSeverity = _Undefined,
     Object? owner = _Undefined,
+    bool? ownerRemoved,
     DateTime? acknowledgedAt = const _is.$UndefinedDateTime(),
     int? firing,
     Object? firingAtClose = _Undefined,
@@ -407,6 +448,7 @@ class _ConsoleIncidentViewImpl extends ConsoleIncidentView {
     DateTime? resolvedAt = const _is.$UndefinedDateTime(),
     DateTime? closedAt = const _is.$UndefinedDateTime(),
     Object? closedBy = _Undefined,
+    bool? closedByRemoved,
     DateTime? lastChange = const _is.$UndefinedDateTime(),
     DateTime? reopenedAt = const _is.$UndefinedDateTime(),
     DateTime? previousResolveAt = const _is.$UndefinedDateTime(),
@@ -417,6 +459,7 @@ class _ConsoleIncidentViewImpl extends ConsoleIncidentView {
     Object? admissionEnd = _Undefined,
     Object? splitFrom = _Undefined,
     Object? splitBy = _Undefined,
+    bool? splitByRemoved,
     Object? mergedInto = _Undefined,
     Object? mergedMembers = _Undefined,
   }) {
@@ -433,6 +476,7 @@ class _ConsoleIncidentViewImpl extends ConsoleIncidentView {
           : this.currentSeverity,
       peakSeverity: peakSeverity is String? ? peakSeverity : this.peakSeverity,
       owner: owner is String? ? owner : this.owner,
+      ownerRemoved: ownerRemoved ?? this.ownerRemoved,
       acknowledgedAt: acknowledgedAt is _is.UndefinedSentinel
           ? this.acknowledgedAt
           : acknowledgedAt,
@@ -445,6 +489,7 @@ class _ConsoleIncidentViewImpl extends ConsoleIncidentView {
           : resolvedAt,
       closedAt: closedAt is _is.UndefinedSentinel ? this.closedAt : closedAt,
       closedBy: closedBy is String? ? closedBy : this.closedBy,
+      closedByRemoved: closedByRemoved ?? this.closedByRemoved,
       lastChange: lastChange is _is.UndefinedSentinel
           ? this.lastChange
           : lastChange,
@@ -461,6 +506,7 @@ class _ConsoleIncidentViewImpl extends ConsoleIncidentView {
       admissionEnd: admissionEnd is String? ? admissionEnd : this.admissionEnd,
       splitFrom: splitFrom is String? ? splitFrom : this.splitFrom,
       splitBy: splitBy is String? ? splitBy : this.splitBy,
+      splitByRemoved: splitByRemoved ?? this.splitByRemoved,
       mergedInto: mergedInto is String? ? mergedInto : this.mergedInto,
       mergedMembers: mergedMembers is int? ? mergedMembers : this.mergedMembers,
     );

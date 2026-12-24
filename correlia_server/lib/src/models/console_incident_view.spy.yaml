@@ -10,6 +10,7 @@ fields:
   currentSeverity: String?
   peakSeverity: String?
   owner: String?
+  ownerRemoved: bool, default=false
   acknowledgedAt: DateTime?
   firing: int
   firingAtClose: int?
@@ -18,6 +19,7 @@ fields:
   resolvedAt: DateTime?
   closedAt: DateTime?
   closedBy: String?
+  closedByRemoved: bool, default=false
   lastChange: DateTime?
   reopenedAt: DateTime?
   previousResolveAt: DateTime?
@@ -28,5 +30,6 @@ fields:
   admissionEnd: String?
   splitFrom: String?
   splitBy: String?
+  splitByRemoved: bool, default=false
   mergedInto: String?
   mergedMembers: int?

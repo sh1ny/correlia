@@ -6,6 +6,7 @@ import 'package:correlia_client/correlia_client.dart';
 import 'package:postgres/postgres.dart';
 import 'package:test/test.dart';
 
+import '../support/incident_operator_process.dart' show recordedCalls;
 import '../support/output_process.dart';
 import '../support/sign_in_process.dart';
 import '../support/smtp_receiver.dart';
@@ -23,12 +24,6 @@ Future<int> _sessions(Connection pg) async =>
           'SELECT count(*) FROM serverpod_auth_core_session',
         )).single.single!
         as int;
-
-/// Everything Serverpod recorded about calls, as text.
-Future<String> _recorded(Connection pg) async => [
-  for (final table in ['session_log', 'log', 'query_log', 'message_log'])
-    '${await pg.execute('SELECT t::text FROM serverpod_$table t')}',
-].join();
 
 void main() {
   test(
@@ -68,7 +63,7 @@ void main() {
               .token;
       expect((await p.client(child, session).me.get()).email, _sam);
 
-      final recorded = await _recorded(await p.operator.connect());
+      final recorded = await recordedCalls(await p.operator.connect());
       // The oldest line still there shows the check covers the whole log.
       expect(child.output, contains('Run mode: test'));
       for (final secret in [...codes.map(wholeCode), session, admin]) {

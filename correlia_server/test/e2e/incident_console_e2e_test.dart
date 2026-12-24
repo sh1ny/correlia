@@ -11,7 +11,9 @@ import 'package:test/test.dart';
 
 import '../support/child_server.dart';
 import '../support/incident_operator_process.dart';
+import '../support/readable_feed.dart';
 import '../support/retired_operators.dart';
+import '../support/test_people.dart';
 
 Future<OperatorWireReply> _read(
   ChildServer child,
@@ -53,7 +55,58 @@ String? _exception(OperatorWireReply reply) => switch (jsonDecode(reply.body)) {
   _ => null,
 };
 
+/// Lists [incident] in the console, owned by the stored [owner].
+Future<void> _list(Connection pg, int incident, {String? owner}) => pg.execute(
+  Sql.named('''
+    UPDATE incidents SET crossed_seconds=opened_seconds,crossed_nanos=opened_nanos,
+      crossed_version=1,owner_ref=@owner WHERE id=@id
+  '''),
+  parameters: {'id': incident, 'owner': owner},
+);
+
 void main() {
+  test(
+    'Incident readers see the people who acted',
+    () => withOperatorProcess((p) async {
+      final api = await p.start();
+      final pg = await p.connect();
+      await fixOperatorClock(pg);
+      final id = await operatorIncident(pg);
+      await _list(pg, id);
+      final operator = await p.join(api, 'operator');
+      final viewer = await p.reader(api);
+      final cursor = (await viewer.alertConsole.snapshot()).cursor;
+      final reply = await operatorRpc(
+        api,
+        'acknowledge',
+        actionArgs(id, 1, 1),
+        token: operator.token,
+      );
+      expect(reply.status, HttpStatus.ok, reason: reply.body);
+      await readableFeed(viewer, cursor);
+      final snapshot = await viewer.incidentConsole.snapshot();
+      final page = await viewer.incidentConsole.feed(cursor, 100);
+      for (final row in [
+        snapshot.rows.single,
+        page.window.rows.single,
+        page.updates.single,
+      ]) {
+        expect(
+          (row.owner, row.ownerRemoved),
+          ('operator@example.test', false),
+        );
+      }
+      final entry = page.entries.single;
+      expect(entry.kind, 'acknowledged');
+      expect(
+        jsonEncode(entry),
+        isNot(anyOf(contains('operator@'), contains('${operator.id}'))),
+      );
+      final stored = await pg.execute('SELECT owner_ref FROM incidents');
+      expect(stored.single.single, operator.actor);
+    }),
+  );
+
   test(
     'cf1_local_reads_are_separate_from_operator_access',
     () => withOperatorProcess((p) async {
@@ -86,6 +139,8 @@ void main() {
       final viewer = await p.join(api, 'reader', PersonRole.viewer);
       final removed = await p.join(api, 'removed', PersonRole.viewer);
       await (await p.admin(api)).remove('removed@example.test');
+      final pg = await p.connect();
+      await _list(pg, await operatorIncident(pg), owner: removed.actor);
       final worker = await p.start(role: 'worker');
       for (final (target, host, origin, token, admitted) in [
         (api, 'bad.example', 'http://localhost', viewer.token, true),
@@ -97,6 +152,7 @@ void main() {
         for (final (method, args) in <(String, Map<String, Object?>)>[
           ('snapshot', {}),
           ('feed', {'cursor': 'not-valid', 'limit': 10}),
+          ('feed', {'cursor': 'v1.0.0', 'limit': 10}),
           ('members', {'incidentId': 'not-valid'}),
           (
             'refresh',
@@ -127,7 +183,17 @@ void main() {
           } else {
             expect(reply.status, HttpStatus.unauthorized, reason: reason);
           }
-          expect(reply.body, isNot(contains('not-valid')), reason: reason);
+          expect(
+            reply.body,
+            isNot(
+              anyOf(
+                contains('not-valid'),
+                contains('removed@example.test'),
+                contains('ownerRemoved'),
+              ),
+            ),
+            reason: reason,
+          );
         }
       }
     }),
@@ -142,13 +208,19 @@ void main() {
       const group = 'console-display-731';
       const note = 'private-note-263';
       const digest = 'group-digest-142';
+      const address = 'departed-owner-841@example.test';
+      final person = await pg.execute("""
+        INSERT INTO person("authUserId",email,role,active)
+        VALUES (gen_random_uuid(),'$address','viewer',false) RETURNING id::text
+      """);
       final id = await operatorIncident(pg, group: digest);
       await pg.execute(
         Sql.named('''
       UPDATE incidents SET display_parts='[{"selector":"labels.grp","value":"$group","truncated":false,"digest":false}]',
-        crossed_seconds=opened_seconds,crossed_nanos=opened_nanos,crossed_version=1 WHERE id=@id
+        crossed_seconds=opened_seconds,crossed_nanos=opened_nanos,crossed_version=1,
+        owner_ref=@owner WHERE id=@id
     '''),
-        parameters: {'id': id},
+        parameters: {'id': id, 'owner': 'person:${person.single.single}'},
       );
       await pg.execute(
         Sql.named('''
@@ -164,6 +236,10 @@ void main() {
       final reply = await _read(api, 'snapshot', {}, token: token);
       expect(reply.status, 200);
       expect(reply.body, contains(group));
+      expect(
+        reply.body,
+        allOf(contains('"owner":"$address"'), contains('"ownerRemoved":true')),
+      );
       expect(
         reply.body,
         isNot(
@@ -184,8 +260,17 @@ void main() {
       await api.stop();
       expect(
         api.output,
-        isNot(anyOf(contains(group), contains(note), contains(digest))),
+        isNot(
+          anyOf(
+            contains(group),
+            contains(note),
+            contains(digest),
+            contains(address),
+          ),
+        ),
       );
+      expect(api.output, contains('Run mode: test'));
+      expect(await recordedCalls(pg), isNot(contains(address)));
     }),
   );
 
