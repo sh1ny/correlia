@@ -15,7 +15,7 @@ TIER: FULL
 
 ## Context
 
-The two questions in [proposal.md](proposal.md) are **Important: yes** because they change what people learn about others. The draft uses the recommendations. The owner has not approved the answers, drawing or build.
+On 2026-12-24 the owner approved the drawing, plan and build on item 636 and added the first-admin cursor fix. [S2 to S5](proposal.md#decision-making) record the answers. These decisions came after the last design review. See [review.md](review.md) for its scope.
 
 Paths below use `S` for `correlia_server/lib/src`, `F` for `correlia_flutter/lib/src` and `R` for `S/console/incident_console_reader.dart`, all at `ea2e6d72`.
 
@@ -25,7 +25,7 @@ Paths below use `S` for `correlia_server/lib/src`, `F` for `correlia_flutter/lib
 
 `S/models/person.spy.yaml:1-13` keeps a stable person ID, unique module user, unique email, role and active flag. `S/people/people.dart:83-113,128-171,193-212` deactivates the row, removes pending codes and revokes sessions. It does not erase the address, role or either ID. An invite trims and lowercases the address (`S/people/sign_in_runtime.dart:55-63`). The same address restores that row with the newly specified role, not the old sessions. An unseen address creates a new user and person. An already active address is refused. There is no email edit among the three admin methods (`S/endpoints/people_endpoint.dart:15-31`). Current means the address on the matching row in this read. No rename, alias or historical mailbox service.
 
-`S/endpoints/me_endpoint.dart:14-21` returns only the caller's own ID, role and email. The viewer can read both lists but cannot read private notes, manage people or fetch profiles (`openspec/specs/call-access/spec.md:9-24`, `docs/sign-in.md:131-149`). The recommendations expose the actor's address and removal state, not their role, sign-in identity or other invitees. The server would disclose these labels to a direct authenticated API caller as well as a browser. If the owner excludes viewers, revise the server projection and role tests first. Hiding text in Flutter would still disclose it.
+`S/endpoints/me_endpoint.dart:14-21` returns only the caller's own ID, role and email. The viewer can read both lists but cannot read private notes, manage people or fetch profiles (`openspec/specs/call-access/spec.md:9-24`, `docs/sign-in.md:131-149`). All admitted roles receive the actor's address and removal state, not their role, sign-in identity or other invitees. Direct API callers get the same facts as the browser.
 
 ### Calls and places on screen
 
@@ -53,7 +53,7 @@ At 700 to 1,239 both facts use one column, with 58 and 24 margins and a 132 labe
 
 ### Drawing reference
 
-Claude's `/mnt/f/Dev/study/correlia-actor-emails/`, drawn against `d9494bfc`. Start with `notes.md` and `overview.png`. **Pending owner approval.** Once approved, the look and wording of the selected states bind the build, including placement, spacing, sizes, colours, type, icons and marks. `alternative.html` is the crossed-icon option only. `?people=ids` shows the old list.
+The owner approved Claude's `/mnt/f/Dev/study/correlia-actor-emails/` on 2026-12-24, item 636. Drawn against `d9494bfc`. Start with `notes.md` and `overview.png`. The look and wording of all 14 chosen states bind the build, including placement, spacing, sizes, colours, type, icons and marks. Exclude the rejected `alternative.html` and the old `?people=ids` views.
 
 The coordinator chose today's one-line ellipsis over a custom cut. Approval includes the ambiguity in `similar.html`. Do not measure addresses, compare rows or add a tooltip. Enlarged text still wraps. Opening by click, tap, Enter or Space shows the full address. Keep both new texts in `F/incident_words.dart`. In `IncidentRow` let the muted 13 px second line wrap, align the existing icon with the address and keep the 700 to 1,000 layout icon-free. The drawing shows removed rows at 45, 56, 67 and 148 px for widths 1,440, 1,050, 820 and 390. These are comparison sizes, not fixed heights. See AE11 for the correction to the reading-position assumption in the notes.
 
@@ -102,7 +102,7 @@ Place the joins after `split ON true` and before `WHERE` at R:211-215. The refer
 - **Choice:** Pair `owner`, `closedBy` and `splitBy` with `ownerRemoved`, `closedByRemoved` and `splitByRemoved` in `S/models/console_incident_view.spy.yaml`. Each new field is `bool, default=false`. No table. Generate both models. Flutter owns the wording in AE8 to AE10.
 - **Rejected:** A single string hides removal when cut. Parsing it in Flutter risks misidentifying a machine. Each actor can differ, so one flag for the incident is insufficient. Three booleans need no new type, people map or second ID.
 - **Reversal cost:** low. Old clients read the strings and ignore extra keys, so they cannot indicate removal. New clients reading old replies show stored references without a notice. Neither direction breaks decoding. Consumers relying on IDs must heed the proposal.
-- **Important:** no for transport. The owner decides disclosure.
+- **Important:** no for transport. S3 and S4 govern disclosure.
 - **Chosen by:** agent.
 
 | Stored actor at this site | String in the reply | Paired flag |
@@ -119,16 +119,22 @@ Only the admitted server read sets these facts. Never use them for identity, aut
 | # | Decision | Choice | Rejected | Reversal cost | Important | Chosen by |
 |---|---|---|---|---|---|---|
 | S1 | Scope | Current email in existing places | Rewrite or directory | low | yes | user |
+| S2 | Drawing, plan and build | Approved, existing cut | Custom cut | low | yes | user |
+| S3 | Removed person | Address and notice | Icon or address alone | high | yes | user |
+| S4 | Readers | Every signed-in role | IDs for viewers | high | yes | user |
+| S5 | First-admin refusal | Fix token focus here | Leave focus on email | low | yes | user |
 | D1 | Resolution | Three joins in the existing query | Second query or client lookup | low | no | agent |
 | D2 | Transport | Display strings and three independent flags | Combined text or a shared flag | low | no | agent |
 
 ## Assumptions
 
-None. The recommendations in the proposal are pending owner choices, not assumptions of approval.
+A1, task 3.1 only. After token refusal `F/sign_in_pages.dart:108-145` requests focus after the frame. The email field may regain focus as both fields leave read-only mode. The PR 4 pictures show the result, not the cause. Trace it before moving the request. Stop and ask the coordinator if moving it is insufficient.
+
+The approved `04-refused-token` drawing still binds this fix. See `openspec/changes/archive/2026-12-24-signed-in-console-access/tasks.md:131-137` for the drawing and hashes and `evidence/visual-review.md:73` there for all four pairs. No layout or wording changes.
 
 ## Carried constraints
 
-- C1. Invariant: actor addresses and removal facts are for approved, signed-in incident reads only. IDs remain authoritative in writes and records. Destination: ADR 0049, or the next free number at apply.
+- C1. Invariant: every admitted viewer, operator and admin receives actor addresses and removal facts on incident reads. IDs remain authoritative in writes and records. Destination: ADR 0049, or the next free number at apply.
 - C2. Invariant: match only an exact person reference and keep unknown references and old machines. Destination: `spec: specs/change-feed/spec.md → Requirement: Resolve people only for signed-in incident views`.
 
 ## Diagrams (FULL)
@@ -208,7 +214,7 @@ A removal writes no incident activity. A visible current row reflects it on the 
 
 ## Risks / Trade-offs
 
-- An address can identify a former colleague or a reassigned mailbox. The owner chooses disclosure. The label is not proof of identity. ADR 0046:44-49 describes unwanted code requests.
+- An address can identify a former colleague or a reassigned mailbox. The label is not proof of identity. ADR 0046:44-49 describes unwanted code requests.
 - Keep both addresses and removal facts out of errors, log parameters, telemetry, browser storage, exports, outputs and demo recordings. The SQL session already disables logging (`S/console/incident_read_budget.dart:48-68`). Never log rows or complete replies. The demo reads replay IDs directly (`correlia_server/tool/demo/private_database.dart:62`, `enrichment_demo.dart:458-461`).
 - The production-mode lane may also touch the ADR number, `openspec/architecture.md`, `docs/sign-in.md`, `docs/console-feed.md` and incident access tests. Reconcile those paths without changing admission. No expected overlap with the evaluation README or `drive.py`.
 

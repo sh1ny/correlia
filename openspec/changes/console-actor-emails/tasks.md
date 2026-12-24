@@ -2,15 +2,15 @@
 
 ## Test map
 
-Round 1 requested changes. Do not apply. The coordinator runs the final review of the fixes. The owner decides both disclosure questions and approves the drawing and design before giving separate build permission.
+The owner approved S2 to S5 on 2026-12-24. The review record distinguishes the reviewed plan from the later cursor task.
 
 `S` means `correlia_server/test`, `F` means `correlia_flutter/test`. R1 is `change-feed` → Resolve people only for signed-in incident views. R2 is `change-feed` → Keep actor emails out of stored and exported data. R3 is `operator-console` → Show who acted in incident rows and details. Red means proposed coverage, not an observed failure.
 
 | Requirement | Scenario | Test file | Test name | State |
 |---|---|---|---|---|
 | R1 | AE1 Another operator acts | `S/e2e/incident_console_e2e_test.dart` | `Incident readers see the people who acted` | red |
-| R1 | AE2 The person leaves and an address returns | `S/db/incident_console_feed_test.dart` | `Only exact person references resolve` | red |
-| R1 | AE3 Old and unmatched references | `S/db/incident_console_feed_test.dart` | `Only exact person references resolve` | red |
+| R1 | AE2 The person leaves and an address returns | `S/db/incident_console_feed_test.dart` | `Only exact person references resolve across removal and reinvitation` | red |
+| R1 | AE3 Old and unmatched references | `S/db/incident_console_feed_test.dart` | `Only exact person references resolve across removal and reinvitation` | red |
 | R1 | AE4 The window is full | `S/db/incident_console_feed_test.dart` | `cf10_boundary_replacements_need_no_client_guess` | red |
 | R1 | AE5 The reader has no access | `S/e2e/incident_console_e2e_test.dart` | `cf2_denied_requests_do_not_inspect_incidents` | red |
 | R2 | AE6 Authorship survives a read | `S/e2e/incident_console_e2e_test.dart` | `Incident readers see the people who acted` | red |
@@ -20,9 +20,10 @@ Round 1 requested changes. Do not apply. The coordinator runs the final review o
 | R3 | AE10 A split changes state | `F/incident_console_test.dart` | `ui12 split origin moves from Status to Related only when ended` | red |
 | R3 | AE11 The owner changes while reading | `F/incident_console_test.dart` | `Live owner and removal replace an open row` | red |
 | R3 | AE12 Not every reference is an email | `F/incident_console_test.dart` | `ui9_ownership_and_severity_are_separate_from_status` | red |
-| R3 | AE13 The reader compares the screens | Owner comparison | 3.3 | user |
+| R3 | AE13 The reader compares the screens | Owner comparison | 4.3 | user |
+| `operator-console` → Required console entry and Claim the first admin in the console | CS2 Forms fit and errors are accessible, CS8 Setup refused or unfinished | `F/first_admin_page_test.dart`, `tool/evaluation/test/console_sign_in.mjs` | `a refused token names the token field`, `typing after a refused setup token corrects the token, not the email` | red |
 
-Five new tests: one database, one end-to-end and three widgets. Six extensions: one database, two end-to-end and three widgets. That makes 11 distinct automated cases and one owner comparison. AE2 and AE3 share a database fixture. AE1 and AE6 share a process. Keep existing coverage.
+Six new cases: one database, one end-to-end, three widgets and one browser. Seven extensions: one database, two end-to-end and four widgets. That makes 13 automated cases and one owner comparison. AE2 and AE3 share a database fixture. AE1 and AE6 share a process. CS2 and CS8 already require focus on the offending field and identification of a refused token, so the fix needs no new spec behavior.
 
 Only self-contained fixtures or shipped executable inputs. Never read a README, prose, drawing or screenshot as test input. Use the existing `withServerpod` db tag, one injected clock across reads, writes and SQL, isolated resources and explicit events. Wait for order, completion and exit, never runner speed. No sleeps, elapsed-time pass limits or retries. Use generous outer hang guards. Fix a failed test or its cause before running it again. Each end-to-end case starts independently of its shard and earlier cases.
 
@@ -39,14 +40,18 @@ Only self-contained fixtures or shipped executable inputs. Never read a README, 
 
 Use the database fixture's `readable` barrier. For AE1 take the shared cursor from the alert snapshot before acknowledgement. After the action await `readableFeed` from `S/support/readable_feed.dart` on the signed-in client and that cursor, then read the incident feed from the same cursor.
 
-## 3. Check every place a reader sees the actor
+## 3. Return focus to the refused setup token
 
-- [ ] 3.1 Write AE8 to AE12 first using the checks below. Implement the approved row, accessible name and expanded facts in `incident_widgets.dart` and both new texts and Status sentences in `incident_words.dart`. Follow the drawing's alignment: right-align the second line between 700 and 1,000 px inclusive. At other widths start it under the address. Run the mapped widgets.
-- [ ] 3.2 [evidence] Verify the approved hashes in [design.md](design.md#drawing-reference). Before the owner walk or PR capture each approved state with synthetic people and real signed-in calls. Pair planned left and built right at matching 1,440 and 390 widths in both themes with comparable data. Link the pairs. Also check 820, 1,050, enlarged text and 1,001 px where `Person removed` has 93 px and must wrap rather than clip. Record keyboard and real screen reader results, including the full name once before opening. Name every visible difference. Fix and recapture or seek individual acceptance. Stop for an approved replacement if the drawing must change. → evidence/visual-review.md
-- [ ] 3.3 [user] Check AE13 against the pairs in 3.2. Accept or reject each remaining difference by name. Only the owner ticks this task. No PR before the answer and resolution of every rejection.
-- [ ] 3.4 Recount the actual diff by category and tests by name. Run `mise exec -- openspec validate console-actor-emails --strict` and the affected checks. Confirm the final test map, comparison evidence and owner answer agree. Send the size and evidence locations to the coordinator. Stop at the proposal's size limits.
+- [ ] 3.1 Trace A1 first in a browser. Hold the first-admin request and trace primary focus and the active input through refusal without recording field values. If the cause needs more than moving the focus request, stop and ask the coordinator. Extend the widget test with `FakeSessionApi.hold('requestFirstAdminCode')`, submit after entering the address, pump the busy frame and release the refusal. Keep the immediate case. Add the browser case with a synthetic bad token, button submission and held response. Wait for the error and type without clicking. In `sign_in_pages.dart` focus the mounted token field before the editable fields rebuild on refusal. Keep post-frame focus for newly mounted fields. No timed refocus or retry. Verify primary focus, the first keystroke correcting only the token, address errors and "Use another address". Compare all four `04-refused-token` pairs in 4.2.
 
-Widget checks for 3.1:
+## 4. Check every place a reader sees the actor
+
+- [ ] 4.1 Write AE8 to AE12 first using the checks below. Implement the approved row, accessible name and expanded facts in `incident_widgets.dart` and both new texts and Status sentences in `incident_words.dart`. Follow the drawing's alignment: right-align the second line between 700 and 1,000 px inclusive. At other widths start it under the address. Run the mapped widgets.
+- [ ] 4.2 [evidence] Verify the approved hashes in [design.md](design.md#drawing-reference). Before the owner walk or PR capture each approved incident state with synthetic people and real signed-in calls. Pair planned left and built right at matching 1,440 and 390 widths in both themes with comparable data. Include `04-refused-token` at 1,280 × 900 and 390 × 844 in both themes with synthetic inputs. Link the pairs. For incidents also check 820, 1,050, enlarged text and 1,001 px where `Person removed` has 93 px and must wrap rather than clip. Record keyboard and real screen reader results, including the full name once before opening. Name every visible difference. Fix and recapture or seek individual acceptance. Stop for an approved replacement if the drawing must change. → evidence/visual-review.md
+- [ ] 4.3 [user] Check AE13 and `04-refused-token` against the pairs in 4.2. Accept or reject each remaining difference by name. Only the owner ticks this task. No PR before the answer and resolution of every rejection.
+- [ ] 4.4 Recount the actual diff by category and tests by name. Run `mise exec -- openspec validate console-actor-emails --strict` and the affected checks. Confirm the final test map, comparison evidence and owner answer agree. Send the size and evidence locations to the coordinator. Stop at the proposal's size limits.
+
+Widget checks for 4.1:
 
 - AE8: shipped light theme, similar addresses and a 254-character address. Check the second line, full expanded text with time and exact row name once, without the cut text or `Person removed` in semantics.
 - AE9 and AE10: extend ui11 and ui12 with one active close and the removed close, merge and split sentences verbatim. Vary ownership independently. Keep links, counts, times and ended precedence.
@@ -58,4 +63,4 @@ Widget checks for 3.1:
 - The builder is a new Opus 5.6 worker. Use `AGENTS.md` and the named Dart, Serverpod and Flutter skills for each group. Run the gaming check before heavy work. Wait on exit 1. Never overlap heavy suites, touch another lane's resources, use privileged containers or open visible windows. Run the repository's required pre-push gate only at the authorized shipping step.
 - Astra reviews code, never Claude. At most three rounds. For sh1ny/specwright#392, do not rely on `--prompt-file` for pre-ship. Supply the actual instructions through the reviewer's direct input, for example a coordinator-dispatched Astra review with the full prompt. Capture the prompt actually sent, verify the model, head, scope, rules and accessible picture pairs before counting round one. A code-only review cannot pass. Preserve the required Specwright review result and validation. If the route cannot prove these, stop for the coordinator.
 - Include the relevant text of `simplest-first.md`, `libraries-first.md`, `review-scope.md`, `plan-size.md`, `design-fidelity.md`, `test-inputs.md` and `windows-ci-tests.md` in that prompt. Include the threat model and exclusions. Require concrete steps for a broken requirement, in-scope harm or regression. Other findings are notes once. No new machinery without an owner decision. Later rounds check fixes and their effects only. At the cap return all remaining blockers together.
-- Never start a Specwright PR watch. `pr.merge: agent` would merge automatically. The owner merges. After authorized publication, find all five new tests by exact name in the CI logs for the final commit, across both end-to-end shards, Database tests and Check gate. Report each job and passing result. A missing, skipped or unproven case is not a pass. Fix failures, never rerun for luck.
+- Never start a Specwright PR watch. `pr.merge: agent` would merge automatically. The owner merges. After authorized publication, find the five new Dart tests by exact name in the final commit's CI logs across both end-to-end shards, Database tests and Check gate. Report each job and result. CI does not run `console_sign_in.mjs` (`docs/sign-in.md:202-222`). Record the browser case by name on that commit separately and report the CI gap to the coordinator. A missing, skipped or unproven case is not a pass. Fix failures, never rerun for luck.
