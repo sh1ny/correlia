@@ -577,6 +577,38 @@ void main() {
     });
   }
 
+  for (final (width, sticks) in [(1440.0, true), (390.0, false)]) {
+    testWidgets('An open row of normal height at ${width.toInt()} '
+        '${sticks ? 'stays under the headers' : 'scrolls away'}', (
+      tester,
+    ) async {
+      api.details.add(
+        () async => members([
+          for (var n = 1; n <= 50; n++) member('$n', summary: 'Alert $n'),
+        ]),
+      );
+      await show(
+        tester,
+        window([incident('1', members: 50)]),
+        width: width,
+        shippedTheme: true,
+      );
+      await expand(tester, '1');
+      await tester.scrollUntilVisible(find.text('Alert 40'), 300);
+      await tester.pumpAndSettle();
+      expect(find.text('Alert 40').hitTestable(), findsOneWidget);
+      if (sticks) {
+        expect(row('1').hitTestable(), findsOneWidget);
+        expect(
+          tester.getTopLeft(row('1')).dy,
+          tester.getBottomLeft(find.byType(IncidentHeaders)).dy,
+        );
+      } else {
+        expect(row('1').hitTestable(), findsNothing);
+      }
+    });
+  }
+
   testWidgets('A long enlarged owner scrolls away from the facts', (
     tester,
   ) async {

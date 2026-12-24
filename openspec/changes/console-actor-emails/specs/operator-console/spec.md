@@ -37,3 +37,51 @@ The console SHALL show the person's current email wherever the incident already 
 #### Scenario: AE13 The reader compares the screens
 - **WHEN** the owner compares the changed states with the approved drawings at matching desktop and phone sizes in light and dark themes
 - **THEN** layout, placement, spacing, sizes, colors, type, icons, marks, elements and wording match except for font rasterization and differences the owner accepts individually
+
+## MODIFIED Requirements
+
+### Requirement: Read member alerts without losing the reading position
+
+An expansion SHALL page firing and departed memberships in the incident's scroll area. It SHALL show each member's available summary, source, join and departure facts and other crossed active incidents. Loaded rows SHALL keep their place through changes; new memberships wait for “Show them.” A stale page SHALL never append duplicated or skipped members.
+
+#### Scenario: UI15 one alert and a complete small membership
+- **WHEN** a reader opens an incident with one alert, then one with 2 to 50
+- **THEN** the rule sentence and count pluralize correctly, all members appear in the initial order, and the expanded incident row sticks under the headers except on phones and when it takes more than half of the list
+
+#### Scenario: UI16 later pages add members without losing focus
+- **WHEN** a reader opens a large incident and presses “Show 200 more”
+- **THEN** 50 rows appear first and up to 200 more per press in the same scroll, the shown and total counts are accurate, focus moves to the first newly shown row, and “Collapse incident” returns focus to the parent
+
+#### Scenario: UI17 expanded memberships change in place
+- **WHEN** an expanded incident gains new members, an existing firing member clears and another returns while a later page is open or in flight
+- **THEN** existing member rows keep their position and update state, both join times are available on a return, and genuinely new memberships wait behind “Show them” with their count; activating it focuses the alert count heading
+
+#### Scenario: UI18 member loading and retry retain usable data
+- **WHEN** an initial page is pending or fails, a later page fails, or an order change invalidates a continuation during a later read
+- **THEN** the facts already available stay visible; loading uses at most 50 member skeleton lines, first failure reports that alerts did not load, and a later failure says “The next alerts did not load. The [shown count] above loaded earlier and may have changed since.” with “Try again” and “Collapse incident”
+- **AND** after a stale continuation, pressing “Try again” restarts at the first page, keeps the displayed rows and scroll anchor, and merges subsequent pages by alert ID without missing or repeating a member in the refreshed cohort
+
+#### Scenario: A failed refresh warns beside the loaded incident alerts
+- **WHEN** a refresh of loaded incident alerts fails while the incident list is current
+- **THEN** the panel keeps its alert rows, the incident facts and totals keep updating from the list, and the connection still reads “Live”
+- **AND** above the alert table, a warning says “These alerts did not update. They loaded earlier and may have changed since.” or “This alert did not update. It loaded earlier and may have changed since.” for one shown alert, with “Try again” below; this replaces any next-page warning and leaves focus where it was
+- **AND** “Try again” restarts at the first page, merges by alert ID without dropping rows or moving the reader, and retains focus on the button while the read runs and if it fails
+- **AND** a complete retry or automatic refresh clears the warning, announces the number of loaded alerts, and returns focus to the incident row if the retry button had focus
+- **AND** closing and reopening the incident retains an unresolved warning, but connection loss and denied access use the whole-console notices instead
+
+#### Scenario: UI19 missing alert details do not erase membership
+- **WHEN** the member read contains a stored membership with no underlying alert details, or an older departure has no known reason or destination
+- **THEN** the row says “Details of this alert have expired” and “Unknown” source with no source link if details are missing, retains the membership facts, and says “Left” or “Moved” without an invented destination as appropriate
+
+#### Scenario: UI20 other memberships and long text remain usable
+- **WHEN** a member belongs to several crossed incidents and its summary, source, rule, group values or owner is long
+- **THEN** loaded incident numbers link in place, omitted numbers are plain, alert summaries wrap without clipping, source IDs follow the source display rules, and abbreviated rule, group and owner text is available in full in the expansion and row's accessible name
+- **AND** a moved alert shows its destination once. “Also in” still lists its other incidents.
+
+#### Scenario: UI34 accept new members in bounded pages
+- **WHEN** more than 200 new members are waiting behind “Show them”, another joins during that action and a later page of the accepted interval fails
+- **THEN** the first batch adds up to 200, the remaining interval can resume without repeating an alert, and the extra join waits for the next acceptance; a failed page preserves every earlier accepted row and its reading position
+
+#### Scenario: UI35 rebases and late responses preserve the newer page
+- **WHEN** an ordering change makes a continuation stale during rebase, or a requested page returns after collapse, eviction, denial or a newer accepted member response
+- **THEN** an unsuccessful rebase preserves the loaded rows and scroll anchor, and the superseded response adds or replaces no member

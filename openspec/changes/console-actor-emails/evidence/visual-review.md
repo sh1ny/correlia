@@ -30,7 +30,7 @@ Incident pictures are 1,440 and 390 pixels wide, and `removed` also 1,050, 1,001
 - **Enlarged text:** 130% at 390 and 820, and 200% at 390 and 1,440. Addresses and `Person removed` wrap. Nothing is clipped.
 - **Keyboard:** Tab reaches the first row, five arrow presses reach 1038, Enter opens it and Escape closes it. Focus stays on the row.
 - **Accessible names:** read from the browser for all 14 rows. Each has the full address once. A removed owner has "(since removed from Correlia)". No name has the cut address or `Person removed`.
-- **Screen reader:** none was used.
+- **Screen reader:** no real one was used, although task 4.2 asks for it. The owner accepted that. See below.
 
 Found and left alone, because this change does not touch it: links to other incidents grow twice with enlarged text.
 
@@ -39,6 +39,22 @@ Found and left alone, because this change does not touch it: links to other inci
 With enlarged text, a wrapped address started on the left while `Person removed` below it was on the right. This happened in the layout for widths of 700 to 1,000 pixels. The console divides the window width by the text size, so at 130% that is a window of about 910 to 1,300 pixels. `0bf103ac` ends both on the right. The owner knew of this fix before it was made.
 
 Both builds got the same data in the same way. At normal text size all six `removed` pictures at 820, 1,001 and 1,050 are identical byte for byte, and so are the four of the first admin page. At 1,200 pixels with 130% text only the addresses in the list moved. The [before and after picture](file:///mnt/f/Dev/study/correlia-actor-emails-pairs/enlarged/enlarged-130-1200-before-after.png) shows the row.
+
+## Row that scrolls away
+
+With 200% text in a window of 2,048 pixels, a 254-character address made an open row taller than the list. The row stayed under the headers and covered its own details. Since `df279e07` a row that takes more than half of the list scrolls away. Every other row still stays, except on phones. The [before and after picture](file:///mnt/f/Dev/study/correlia-actor-emails-pairs/enlarged/enlarged-200-2048-tall-row-before-after.png) shows it. The other pictures taken again after this fix are identical byte for byte.
+
+## Owner answers
+
+All three are on item 636.
+
+| Question | Answer |
+|---|---|
+| "Do you accept these nine picture differences?" | "Accept all nine" |
+| "Let a row that fills more than half of the list scroll away instead of staying pinned?" | "Yes, keep the fix" |
+| "May the builder tick off your picture check, without a real screen reader test?" | "Yes, tick it" |
+
+The nine are the first nine rows of the table above. The scrolling row is a separate yes. The third answer covers task 4.3 and the missing screen reader test.
 
 ## Pictures
 
