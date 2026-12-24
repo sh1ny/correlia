@@ -20,13 +20,13 @@ mise exec -- dart test test/dead_letters_test.dart -r expanded
 
 The refused sign-out passes today because the script already handles it. The next table shows that the test fails when that handling is broken.
 
-## With the fix from design D1, and with parts of it broken
+## With the fix from design D5, and with parts of it broken
 
 Undo each edit before the next one.
 
 | Script | Tests that fail |
 |---|---|
-| The fix from D1 | none, all five pass, 15 runs in a row |
+| The fix from D5 | none, all five pass, 15 runs in a row |
 | Today's script without the fix, status ignored: `token)[0] == 200` becomes `token)[0] > 0` | all five, the refused sign-out included |
 | The fix, status ignored in the same way | the refused sign-out |
 | The fix, no warning: the `print` of the warning becomes `pass` | the three dropped and the refused sign-out |

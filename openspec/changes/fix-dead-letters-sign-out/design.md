@@ -34,13 +34,23 @@ The script always calls 127.0.0.1:18080 (`tool/evaluation/bundle/dead-letters:15
 
 ## Decisions
 
-### D1: Catch the failed sign-out where it happens
+### D1: What the person sees
 
-- **Choice:** Around the sign-out call, catch `Failed` and treat it as not signed out. The existing warning and exit code then apply, and Python raises the earlier error from `run` again after the `finally` block. In `read_code`, catch `EOFError` and treat it as an empty code.
-- **Rejected:** Moving the sign-out out of `finally` and collecting errors in variables. It restructures `main` for the same result. Also rejected: giving `call` a second message for the sign-out. The message would still replace the earlier error.
+- **Choice:** After a dropped sign-out the warning appears and an earlier error stays visible. Ctrl-D at the code prompt no longer prints a Python error.
+- **Rejected:** Leaving the script as it is.
 - **Reversal cost:** low
 - **Important:** yes, it changes what users see.
-- **Chosen by:** open. The behaviour comes from the coordinator's brief: "whenever the sign-out is not confirmed, the warning appears, the earlier error still appears if there was one, a completed replay is not put in doubt, and the exit code stays 1". The brief also allows the existing message for Ctrl-D. The owner agreed to fix the leftovers (S1) but has not been quoted on this behaviour. The way the script catches the errors is the planner's choice.
+- **Chosen by:** user ("Fix the small leftovers in the script and docs? → Own small PR, alongside PR 4 (recommended)", 2026-12-24). The text above that question said: "If the connection drops while the new `./dead-letters` script signs out, it doesn't warn that the session may still be open. It can also hide the real error." and "Pressing Ctrl-D at its code prompt prints a Python error."
+
+Both message texts and exit code 1 are what main has today, so they are not decisions. `experiment.md` shows exit code 1 in all of these cases on today's script.
+
+### D5: Catch the errors where they happen
+
+- **Choice:** Around the sign-out call, catch `Failed` and treat it as not signed out. The existing warning and exit code then apply, and Python raises the earlier error from `run` again after the `finally` block. A completed replay is not put in doubt, because the warning replaces "Correlia did not answer. List the failures again before you repeat a replay." there. In `read_code`, catch `EOFError` and treat it as an empty code.
+- **Rejected:** Moving the sign-out out of `finally` and collecting errors in variables. It restructures `main` for the same result. Also rejected: giving `call` a second message for the sign-out. The message would still replace the earlier error.
+- **Reversal cost:** low
+- **Important:** no, D1 holds the part that users see.
+- **Chosen by:** agent (the coordinator asked that a completed replay is not put in doubt; the planner chose how the script catches the errors)
 
 The changed parts of the script:
 
@@ -109,7 +119,8 @@ The sentence in `docs/ingest-pipeline.md:532-533` becomes "No message includes t
 | S1 | One small pull request | The five leftovers, next to sign-in pull request 4 | Adding them to pull request 4 | low | yes | user |
 | S2 | Two follow-ups stay out | Email lookup, issue 154 | Doing either one here | low | no | user |
 | S3 | No other cleanup | Only the five leftovers | Every outdated mention at once | low | no | agent |
-| D1 | The script fix | Catch the failed sign-out and the missing code where they happen | Restructuring `main`; a second message in `call` | low | yes | open, from the coordinator's brief |
+| D1 | What the person sees | The warning after a dropped sign-out, the earlier error kept, no Python error on Ctrl-D | Leaving the script as it is | low | yes | user |
+| D5 | How the script does it | Catch the failed sign-out and the missing code where they happen; a completed replay is not put in doubt | Restructuring `main`; a second message in `call` | low | no | agent |
 | Open | Ctrl-C | Waiting for the owner | | | yes | open |
 | D2 | The tests | The shipped file as a process, connections sent to a fake server in the test | A script option; a copy with the port replaced; a network namespace; port 18080; the Docker suite | low | no | agent |
 | D3 | R23 | A note at the end of its Reason cell | Rewriting the choice; a new row | low | no | agent |
