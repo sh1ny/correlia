@@ -15,7 +15,18 @@ After [PR 158](https://github.com/sh1ny/correlia/pull/158), a reader sees a long
 These are proposals, not decisions. The draft specs and estimates use the recommendations. Record the answers before approving the design. The build needs separate permission.
 
 1. **What should readers see after someone leaves?** Recommend the address with `Person removed` beneath it in the row and ` (since removed from Correlia)` after it elsewhere. Readers can tell former operators apart and see who lost access. A crossed person icon saves height but needs explanation. The address alone hides removal, a generic label hides who acted and an ID is hard to read. Removal keeps the person, address and ID. Inviting the same address restores that account, so the indication goes away even on old incidents. A different new address inherits nothing. Reusing a mailbox does not prove the same human controls it.
+
+   Nothing in Correlia deletes a person's address. If the address stays visible after removal, there is no way to take it off old incidents later.
+
+   **Only if the owner chooses no removal notice:** keep the email alone and drop all three flags, their generated code, both new texts, the second line and the corresponding checks.
+
 2. **May viewers see these addresses too?** Recommend yes, on incidents they can already read. Today a viewer can see their own email and role, other actors' IDs and old machine names. They cannot list people or read private notes. This adds other actors' addresses and, with the first recommendation, whether they have been removed. This includes the incident views in feed replies, not just the rows in sight. A viewer could collect those addresses and request sign-in codes for them. The alternative is to keep IDs for viewers and show addresses only to operators and admins. That needs a server-side distinction and leaves viewers unable to tell who took an incident. No setting or new role.
+
+   **Only if the owner says no to viewers:**
+
+   `IncidentConsoleEndpoint.snapshot` and `feed` use the person that `People.admit` already returns. They tell the reader whether that person is an operator or admin. For a viewer the three joins match nobody, so the reply keeps the stored references and all three flags stay false. A role change counts from the next read. AE1 and AE2 apply to operators and admins. A new scenario checks that a viewer receives neither an address nor a true flag in `rows`, `window` or `updates`.
+
+   In that case revise C1, both spec deltas, the test map and both guides before building. Use an operator for the picture pairs and for the successful reads in AE6 and AE7. Test both operator and viewer replies. Allow about 6 more product lines and 15 test lines.
 
 Claude's [drawing and hashes](design.md#drawing-reference) await approval. Approval includes keeping today's one-line cut. Two long addresses can look the same until the reader opens the row. The accessible name always gives the full address.
 
@@ -40,13 +51,13 @@ One PR against `ea2e6d72`. Count additions and deletions.
 |---|---:|
 | Tasks and groups | 9 in 3 groups |
 | New and changed specs | 0 new, 2 changed |
-| Hand-written product lines, including model YAML | 205 |
-| Test lines | 455 |
+| Hand-written product lines, including model YAML | 150 |
+| Test lines | 240 |
 | ADR and guide lines | 55 |
 | Generated lines, both models | 100 |
 | Planning lines including review and evidence | 500 |
-| Diff size | 95 kB |
-| Input tokens for one code review including instructions | 35,000 |
+| Diff size | 80 kB |
+| Input tokens for one code review including instructions | 30,000 |
 
 Stop for growth of 50% or more, over 12 tasks or about 1,000 hand-written lines including tests.
 

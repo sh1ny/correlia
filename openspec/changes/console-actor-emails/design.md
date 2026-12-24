@@ -7,10 +7,10 @@ TIER: FULL
 | Trigger | Applies? | Evidence |
 |---|---|---|
 | T1 Components | Yes | PostgreSQL, the incident reader and Flutter share the projection below. |
-| T2 State | No | The lookup lasts one read. No new persistent state or state machine. |
+| T2 State | No | The joins add no persistent state or state machine. |
 | T3 Concurrency | Yes | Removal and incident writes can race a live read. |
 | T4 Boundaries | Yes | Three reply strings change meaning and gain separate removal flags. |
-| T5 Volume | No | The additional work has a page limit, even with more people. |
+| T5 Volume | No | The page stays bounded. Join cost also depends on the number of people. |
 | T6 Risk | Yes | A reader learns another person's email. |
 
 ## Context
@@ -85,17 +85,17 @@ aca6a428580965d2297d1b718042dd427c2a9443ece3b0d02d758e161e0c4030  assets/fonts/A
 
 ## Decisions
 
-### D1: Read all named people once in the existing transaction
+### D1: Join the named people in the existing query
 
-- **Choice:** In `R:_view`, use the selected crossed rows, not all activity or a list of people. Collect distinct person UUIDs from the three source fields while walking `rowMaps`. Resolve a splitter only for an open split child. Keep the existing reference on an ended child, even if the same person owns another row in the batch. Skip an empty set. Use one bound `SELECT id::text, email, active FROM person WHERE id = ANY(@ids::text[]::uuid[])` via the same `IncidentReadSql.query`. Build a map for this read keyed by the complete canonical reference. `_project` uses the match or the original value. Never serialize the map.
-- **Rejected:** A client lookup would require a new permission and disclose an arbitrary account lookup. Three joins repeat the mixed text and UUID conversion in SQL. Per-row reads consume the shared deadline. No cache invalidation or new call is needed.
-- **Reversal cost:** low. The batch is private to the reader.
-- **Important:** no, implements the requested page bound within the existing reader.
+- **Choice:** In `R:_view`, add three left joins to the existing query that reads the selected crossed rows. Join `person` once each for `i.owner_ref`, `i.closed_by` and `split.actor_ref`, on `'person:' || person.id::text` being equal to the stored reference. The splitter join also requires `i.status = 'open'`. Select `COALESCE(person.email, <stored reference>)` for the text and `person.active IS FALSE` for the flag. `_project` copies the three strings and the three flags.
+- **Rejected:** A second query needs Dart code to parse references, a map and a test that counts queries. A client lookup would require a new permission and disclose an arbitrary account lookup. Per-row reads consume the shared deadline.
+- **Reversal cost:** low. The joins are private to the reader.
+- **Important:** no, the existing query already selects all three references.
 - **Chosen by:** agent.
 
-Use the installed `uuid` package's `Uuid.isValidUUIDFormat` on the suffix after the exact `person:` prefix. Only accept canonical lowercase, dashed text. Compare the complete key exactly, never normalize a bad reference to somebody's ID. A bare UUID can be a machine name (`docs/adr/0047-signed-in-operators.md:26-38`). No match, including malformed text, keeps the original reference. Null stays null. A database failure is not a missing person.
+The join compares complete text and never converts a stored reference to a UUID. PostgreSQL writes a UUID in lowercase with dashes, so an uppercase, malformed or unknown reference and a bare UUID match nobody and stay as they are. A missing reference stays null. A person's ID is the primary key, so the joins cannot add rows.
 
-The existing Serverpod 4.1.0 and PostgreSQL stack already binds arrays in this transaction (`R:214-228`, `S/console/incident_read_budget.dart:117-133`, `package:serverpod_database/src/query_parameters.dart:2-23`). `PersonRow.db.find` with `inSet` can read people but does not use this private statement budget or project just these columns. `uuid` 4.6.0 checks the dashed shape (`package:uuid/validation.dart:72-92`). Both are pinned in `correlia_server/pubspec.yaml:23-28`. No package or setting knows Correlia's mixed actor convention. Keep the existing dependencies unchanged, with no new license, advisory or transitive dependency to accept.
+Place the joins after `split ON true` and before `WHERE` at R:211-215. The references are nullable text (`correlia_server/schema/0023_incidents.sql:29,50` and `0002_activity.sql:10`). The UUID key, email and active flag are non-null (`correlia_server/migrations/20261222021726623-people-and-sign-in/migration.sql:50-56`). Existing PostgreSQL and Serverpod support this directly. No new dependency.
 
 ### D2: Send the address and removal separately
 
@@ -119,7 +119,7 @@ Only the admitted server read sets these facts. Never use them for identity, aut
 | # | Decision | Choice | Rejected | Reversal cost | Important | Chosen by |
 |---|---|---|---|---|---|---|
 | S1 | Scope | Current email in existing places | Rewrite or directory | low | yes | user |
-| D1 | Resolution | One bounded batch | Per-row reads or client lookup | low | no | agent |
+| D1 | Resolution | Three joins in the existing query | Second query or client lookup | low | no | agent |
 | D2 | Transport | Display strings and three independent flags | Combined text or a shared flag | low | no | agent |
 
 ## Assumptions
@@ -174,7 +174,6 @@ flowchart LR
 |---|---|---|---|
 | Person | People service | Retained across removal and reinvite | `person`, `openspec/architecture.md:121` |
 | Attribution | Incident writers | Existing lifecycle and retained activity | Stored references, never labels |
-| UUID set and results | Reader | Discard on reply or failure | Same database snapshot |
 | Displayed labels | Incident controller and its derived page | Replace with each current read. Clear on session loss. | Last successful window, not per-entry history |
 
 ## Failure & Visibility (FULL)
@@ -189,21 +188,21 @@ flowchart LR
 
 | Work | Bound and response at the limit | At 10x or 100x |
 |---|---|---|
-| Page and map | 500 window rows plus at most 1,000 changed IDs, 200 requested by Flutter. At most 4,500 candidate references before deduplication. No unbounded invitation list. R:10-12,65-98,183-188 and `S/endpoints/incident_console_endpoint.dart:25-40`. | Same cap. Older incidents stay out of the window, more activity pages by cursor. Keep the UUID column indexable. |
+| Page | 500 window rows plus at most 1,000 changed IDs, 200 requested by Flutter. Three joins to the invited people. No extra query. R:10-12,65-98,183-188 and `S/endpoints/incident_console_endpoint.dart:25-40`. | Same cap. Older incidents stay out of the window, more activity pages by cursor. |
 | Transfer | Three booleans and up to three emails of at most 254 ASCII characters per view (`S/people/sign_in_runtime.dart:51-63`). No actor facts in entries or wake-ups. | Same caps, including duplicates between window and updates. |
-| Read | Two admitted reads per API process, two seconds total including connection and statements. No new queue or timeout (`S/console/incident_read_budget.dart:7-8,21-40,102-133`). | Busy or failed read, not partial results. Check work counts, not a wall-clock assertion. |
+| Read | Two admitted reads per API process, two seconds total including connection and statements. No new queue or timeout (`S/console/incident_read_budget.dart:7-8,21-40,102-133`). | Busy or failed read, not partial results. |
 
 ## Flow & State Gaps (FULL)
 
 A removal writes no incident activity. A visible current row reflects it on the next successful snapshot or feed whose database view starts after commit. The controller pulls on wake-ups and has a ten-second safety pull, not a ten-second delivery guarantee (`F/incident_feed_controller.dart:112,273-283,365-388`). `_acceptView` replaces the row even at equal version while order waits. `_different` controls tint, not replacement (`F/incident_list_page.dart:191-234,256-262`). A held row outside the window or a frozen expansion can keep its last facts until current again or discarded. Member refresh alone cannot change them. This is separate from revoking the reader's own access under ADR 0048.
 
-**AE11 correction to `notes.md`:** The list does not automatically preserve the reading position for a quiet removal. `_acceptView` replaces rows without `_apply` while the reader is busy. The calls at `F/incident_list_page.dart:110,351,503,864` cover source, order and panel changes, not this case. Test a growing row above the reader. If the reader moves, reuse `_reading.preserve(_scroll)` before layout on the removal change. If that is insufficient, stop and ask the coordinator. A one-off 5 to 20 px increase is acceptable. Do not build another scroll mechanism.
+**AE11 correction to `notes.md`:** The list does not preserve the reading position for a quiet removal. `_acceptView` replaces rows without `_apply` while the reader is busy. A removal above the reader can therefore move the page once by 5 to 20 px. That is accepted. Add no code and no test for it.
 
 ## Mechanism Ledger (FULL)
 
 | Mechanism | Build? | Reason and reconsideration |
 |---|---|---|
-| Exact match and one batch | Yes | An old bare UUID can collide and bad casts can fail a page. A full window must not issue hundreds of queries. |
+| Exact match in three joins | Yes | An old bare UUID must stay a machine name, and a bad reference must not fail the page. |
 | People endpoint, cache, extra wake-up or new retry | No | Current windows already refresh. Reconsider only for a separately approved freshness or directory requirement. |
 | Email storage or client actor selection | No | Both contradict the attribution contract. |
 
