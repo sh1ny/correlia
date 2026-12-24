@@ -17,10 +17,10 @@ All tests are in `tool/test/dead_letters_test.dart`. "Green" rows pass on today'
 
 ## 1. The script and its tests
 
-- [ ] 1.1 Add `tool/test/dead_letters_test.dart` from `experiment.md`. Write C3 in the doc comment of `_redirect`: the script has no setting for its address, so the tests redirect its connections. Verify: on the unchanged script, seven tests fail as the first table of `experiment.md` says, and `a refused sign-out ...` and `an interrupted replay signs out` pass.
-- [ ] 1.2 In `tool/evaluation/bundle/dead-letters`, make the two edits of design D5 and nothing else. Verify: all nine tests pass, and `git diff` shows about ten changed lines in the script.
-- [ ] 1.3 [evidence] Repeat the broken variants in the second table of `experiment.md` and the run without the interrupt, undoing each edit before the next. Record for each which tests failed, plus the output of 1.1 and 1.2 → evidence/broken-variants.md
-- [ ] 1.4 Check C1 and C2 at their destinations. C1 is in "Say how a maintenance run ended" and C2 is in "End an interrupted maintenance run", both in this change's `specs/evaluation-packaging/spec.md`. Verify: both texts are there and match the script, and `mise exec -- openspec validate fix-dead-letters-sign-out --strict` passes.
+- [x] 1.1 Add `tool/test/dead_letters_test.dart` from `experiment.md`. Write C3 in the doc comment of `_redirect`: the script has no setting for its address, so the tests redirect its connections. Verify: on the unchanged script, seven tests fail as the first table of `experiment.md` says, and `a refused sign-out ...` and `an interrupted replay signs out` pass.
+- [x] 1.2 In `tool/evaluation/bundle/dead-letters`, make the two edits of design D5 and nothing else. Verify: all nine tests pass, and `git diff` shows about ten changed lines in the script.
+- [x] 1.3 [evidence] Repeat the broken variants in the second table of `experiment.md` and the run without the interrupt, undoing each edit before the next. Record for each which tests failed, plus the output of 1.1 and 1.2 → evidence/broken-variants.md
+- [x] 1.4 Check C1 and C2 at their destinations. C1 is in "Say how a maintenance run ended" and C2 is in "End an interrupted maintenance run", both in this change's `specs/evaluation-packaging/spec.md`. Verify: both texts are there and match the script, and `mise exec -- openspec validate fix-dead-letters-sign-out --strict` passes.
 
 ## 2. The three outdated lines
 
