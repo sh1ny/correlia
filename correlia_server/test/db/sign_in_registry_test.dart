@@ -92,20 +92,19 @@ class _Endpoint extends Endpoint {
 final class _Later {
   int ran = 0;
 
-  Map<String, EndpointMethodConnector> get _methods => {
-    'peek': MethodConnector(
-      name: 'peek',
-      params: {},
-      call: (_, _) async => ++ran,
-    ),
-    'watch': MethodStreamConnector(
-      name: 'watch',
-      params: {},
-      streamParams: {},
-      returnType: MethodStreamReturnType.streamType,
-      call: (_, _, _) => Stream<int>.fromFuture(Future.sync(() => ++ran)),
-    ),
-  };
+  MethodConnector _call(String name) => MethodConnector(
+    name: name,
+    params: {},
+    call: (_, _) async => ++ran,
+  );
+
+  MethodStreamConnector _stream(String name) => MethodStreamConnector(
+    name: name,
+    params: {},
+    streamParams: {},
+    returnType: MethodStreamReturnType.streamType,
+    call: (_, _, _) => Stream<int>.fromFuture(Future.sync(() => ++ran)),
+  );
 
   void _extend(EndpointDispatch dispatch, String name, {bool login = false}) {
     final existing = dispatch.connectors[name];
@@ -113,7 +112,11 @@ final class _Later {
       name: name,
       endpoint: existing?.endpoint ?? _Endpoint(requireLogin: login)
         ..initialize(server, name, null),
-      methodConnectors: {...?existing?.methodConnectors, ..._methods},
+      methodConnectors: {
+        ...?existing?.methodConnectors,
+        'peek': _call('peek'),
+        'watch': _stream('watch'),
+      },
     );
   }
 
@@ -146,11 +149,11 @@ final class _Later {
     wrong['me'] = EndpointConnector(
       name: 'me',
       endpoint: root.connectors['me']!.endpoint,
-      methodConnectors: {'get': _methods['peek']!},
+      methodConnectors: {'get': _call('get')},
     );
     root.connectors['alertConsole']!.methodConnectors
-      ..['snapshot'] = _methods['watch']!
-      ..['wakeUps'] = _methods['peek']!;
+      ..['snapshot'] = _stream('snapshot')
+      ..['wakeUps'] = _call('wakeUps');
   }
 }
 

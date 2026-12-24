@@ -22,9 +22,11 @@ All six tests pass.
 
 ## The kind of a call is ignored
 
-Edit: `experiment.md`, "A call of the wrong kind", in `sign_in_module.dart`. `sign_in_registry_test.dart` was already final then. The later `DELETE` line is in the other file.
+Two edits to the check in `sign_in_module.dart`, one at a time. The first is the one in `experiment.md`, "A call of the wrong kind". The second also accepts either kind, but looks up the name that the connector carries (`call.name`) and not the name it is registered under.
 
-`a call nobody listed does not run, even for an admin` fails at the comparison of the calls that are left. The actual set still has `alertConsole.snapshot (stream)` and `alertConsole.wakeUps`. The other test in the file passes.
+`a call nobody listed does not run, even for an admin` fails both times at the comparison of the calls that are left. The actual set still has `alertConsole.snapshot (stream)` and `alertConsole.wakeUps`. The other test in the file passes.
+
+First edit:
 
 ```text
 00:00 +0: only the listed calls survive a start and a rebuild
@@ -33,8 +35,29 @@ Edit: `experiment.md`, "A call of the wrong kind", in `sign_in_module.dart`. `si
               'alertConsole.snapshot (stream)',
               'alertConsole.wakeUps',
      Which: larger than expected
-  test/db/sign_in_registry_test.dart 202:5  main.<fn>
+  test/db/sign_in_registry_test.dart 205:5  main.<fn>
 00:02 +1 -1: Some tests failed.
+```
+
+Second edit:
+
+```text
+00:00 +0: only the listed calls survive a start and a rebuild
+00:01 +1: a call nobody listed does not run, even for an admin
+00:02 +1 -1: a call nobody listed does not run, even for an admin [E]
+              'alertConsole.snapshot (stream)',
+              'alertConsole.wakeUps',
+     Which: larger than expected
+  test/db/sign_in_registry_test.dart 205:5  main.<fn>
+00:02 +1 -1: Some tests failed.
+```
+
+The first version of the new test passed with the second edit, because its connectors carried the names `watch` and `peek`. The pre-ship review found that. That version's result with the second edit:
+
+```text
+00:00 +0: only the listed calls survive a start and a rebuild
+00:02 +1: a call nobody listed does not run, even for an admin
+00:03 +2: All tests passed!
 ```
 
 ## The prompt end is off

@@ -45,7 +45,7 @@ The e2e test stays as it is. It still proves that a list ends in a real installa
 
 ### D2: Put the wrong kind under the listed names of the alert list
 
-- **Choice:** In the test's later registrations, `alertConsole.snapshot` becomes a stream and `alertConsole.wakeUps` becomes a plain call. Both names are listed there with the other kind (`correlia_server/lib/src/people/sign_in_module.dart:78`, `:103`). The test expects the server to drop exactly these two and to refuse both when called. `alertConsole.feed` stays, so the endpoint does too.
+- **Choice:** In the test's later registrations, `alertConsole.snapshot` becomes a stream and `alertConsole.wakeUps` becomes a plain call. Both names are listed there with the other kind (`correlia_server/lib/src/people/sign_in_module.dart:78`, `:103`). Each connector also carries the listed name itself, as generated ones do, so a check that reads the connector's own name cannot drop them for that. The test expects the server to drop exactly these two and to refuse both when called. `alertConsole.feed` stays, so the endpoint does too.
 - **Rejected:** Using `me.get`, because the same test needs the real one (`correlia_server/test/db/sign_in_registry_test.dart:209`).
 - **Reversal cost:** low
 - **Important:** no

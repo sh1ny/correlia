@@ -35,7 +35,7 @@ None. The tests prove AC3 and AC6 of `call-access` as they are written today. `.
 | `tool/evaluation/bundle/setup` | 1 | 1 |
 | `docs/console-feed.md` | 4 | 2 |
 | `docs/verification/m2-real-feeds/drive.py` | 6 | 4 |
-| `correlia_server/test/db/sign_in_registry_test.dart` | 16 | 7 |
+| `correlia_server/test/db/sign_in_registry_test.dart` | 35 | 23 |
 | `correlia_server/test/db/feed_watermark_test.dart` | 60 | 0 |
 
 `changes.patch` in this folder holds all of it. The plan has seven tasks in two groups and no spec change. With the planning files, the pre-ship review prompt should stay under 20,000 tokens.

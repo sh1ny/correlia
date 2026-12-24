@@ -84,10 +84,57 @@ index 5ff6acab..250f7a13 100644
      rollbackDatabase: RollbackDatabase.disabled,
      testGroupTagsOverride: ['db'],
 diff --git a/correlia_server/test/db/sign_in_registry_test.dart b/correlia_server/test/db/sign_in_registry_test.dart
-index fda77f50..befd5b19 100644
+index fda77f50..0edd0409 100644
 --- a/correlia_server/test/db/sign_in_registry_test.dart
 +++ b/correlia_server/test/db/sign_in_registry_test.dart
-@@ -141,15 +141,16 @@ final class _Later {
+@@ -92,20 +92,19 @@ class _Endpoint extends Endpoint {
+ final class _Later {
+   int ran = 0;
+ 
+-  Map<String, EndpointMethodConnector> get _methods => {
+-    'peek': MethodConnector(
+-      name: 'peek',
+-      params: {},
+-      call: (_, _) async => ++ran,
+-    ),
+-    'watch': MethodStreamConnector(
+-      name: 'watch',
+-      params: {},
+-      streamParams: {},
+-      returnType: MethodStreamReturnType.streamType,
+-      call: (_, _, _) => Stream<int>.fromFuture(Future.sync(() => ++ran)),
+-    ),
+-  };
++  MethodConnector _call(String name) => MethodConnector(
++    name: name,
++    params: {},
++    call: (_, _) async => ++ran,
++  );
++
++  MethodStreamConnector _stream(String name) => MethodStreamConnector(
++    name: name,
++    params: {},
++    streamParams: {},
++    returnType: MethodStreamReturnType.streamType,
++    call: (_, _, _) => Stream<int>.fromFuture(Future.sync(() => ++ran)),
++  );
+ 
+   void _extend(EndpointDispatch dispatch, String name, {bool login = false}) {
+     final existing = dispatch.connectors[name];
+@@ -113,7 +112,11 @@ final class _Later {
+       name: name,
+       endpoint: existing?.endpoint ?? _Endpoint(requireLogin: login)
+         ..initialize(server, name, null),
+-      methodConnectors: {...?existing?.methodConnectors, ..._methods},
++      methodConnectors: {
++        ...?existing?.methodConnectors,
++        'peek': _call('peek'),
++        'watch': _stream('watch'),
++      },
+     );
+   }
+ 
+@@ -141,15 +144,16 @@ final class _Later {
          login: name == 'laterSignedIn',
        );
      }
@@ -97,17 +144,18 @@ index fda77f50..befd5b19 100644
      wrong['me'] = EndpointConnector(
        name: 'me',
        endpoint: root.connectors['me']!.endpoint,
-       methodConnectors: {'get': _methods['peek']!},
+-      methodConnectors: {'get': _methods['peek']!},
++      methodConnectors: {'get': _call('get')},
      );
 -    root.connectors['me']!.methodConnectors['get (stream)'] =
 -        _methods['watch']!;
 +    root.connectors['alertConsole']!.methodConnectors
-+      ..['snapshot'] = _methods['watch']!
-+      ..['wakeUps'] = _methods['peek']!;
++      ..['snapshot'] = _stream('snapshot')
++      ..['wakeUps'] = _call('wakeUps');
    }
  }
  
-@@ -198,7 +199,13 @@ void main() {
+@@ -198,7 +202,13 @@ void main() {
      });
      restrictCalls(pod);
      expect(await fixture.start(), isA<Started>());
@@ -122,7 +170,7 @@ index fda77f50..befd5b19 100644
  
      final session = await pod.createSession(enableLogging: false);
      addTearDown(session.close);
-@@ -254,7 +261,8 @@ void main() {
+@@ -254,7 +264,8 @@ void main() {
        }
      }
      expect(await send('POST', 'serverpod_auth_idp.me/get', {}), refused);
@@ -132,7 +180,7 @@ index fda77f50..befd5b19 100644
      await session.storage.storeFile(
        storageId: 'public',
        path: 'a',
-@@ -279,8 +287,9 @@ void main() {
+@@ -279,8 +290,9 @@ void main() {
      later.register(pod.server, pod.endpoints);
      expect(await send('POST', 'later/peek', {}), 200);
      expect(await send('POST', 'laterModule.later/peek', {}), 200);
