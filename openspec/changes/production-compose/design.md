@@ -15,7 +15,7 @@ TIER: FULL
 
 ## Context
 
-Scope and approval status: [proposal](proposal.md). See the [test map](test-map.md) for proof details. The coordinator's Opus 5.6 review of 1675b9a03e on 2026-12-25 returned REVISE. Round 2 checks the fixes only. The owner chose an empty install and a separate SMTP file. The three open decisions below are not approvals.
+Scope and approval status: [proposal](proposal.md). See the [test map](test-map.md) for proof details. The coordinator's Opus 5.6 review of 1675b9a03e on 2026-12-25 returned REVISE. Round 2 checks the fixes only. The owner chose an empty install and a separate SMTP file and closed Q1–Q3 on 2026-12-25.
 
 ### Where main differs from the earlier plan
 
@@ -71,9 +71,9 @@ Remove `inside-relay`, `host-relay`, `relay-sockets`, their mounts, cleanup and 
 
 **Correlia needs its own PostgreSQL server.** Another application's long write transaction can delay live lists. Keep that sentence and reason in the guide. Stock PostgreSQL 16 already listens on the bridge and requires SCRAM for host connections. Remove `pg-hba.conf`, `pg-ready`, the command override, init arguments, their mounts and health tmpfs. Use `pg_isready -h 127.0.0.1 -U postgres -d correlia` inside PostgreSQL. Temporary socket-only initialization cannot pass. This checks TCP readiness, not login. Correlia must authenticate. Run operator and test `psql` only inside PostgreSQL. See [pg_isready](https://www.postgresql.org/docs/16/app-pg-isready.html).
 
-Set NATS `listen` to `0.0.0.0:4222`, no monitoring listener. Keep `/data`, the store caps and local PING/PONG health. Stream retention awaits Q2. Run `stream-init` on the bridge. `E/helper/broker.go:13-54` creates `CORRELIA_EVENTS` only when absent. Check exactly `correlia.v1.ev.>` and `correlia.v1.incident.>`, file storage, limits retention, acknowledgements, at least ten minutes of deduplication, no sealing, mirror or sources. Refuse mismatches without edits. See [NATS server settings](https://docs.nats.io/running-a-nats-service/configuration).
+Set NATS `listen` to `0.0.0.0:4222`, no monitoring listener. Keep `/data`, the store caps and local PING/PONG health. Run `stream-init` on the bridge. `E/helper/broker.go:13-54` creates `CORRELIA_EVENTS` only when absent. Set `MaxBytes: 900 * 1024 * 1024` and `Discard: jetstream.DiscardOld` on creation. Require both values on an existing stream, alongside exactly `correlia.v1.ev.>` and `correlia.v1.incident.>`, file storage, limits retention, acknowledgements, at least ten minutes of deduplication, no sealing, mirror or sources. Refuse mismatches without edits. See [NATS server settings](https://docs.nats.io/running-a-nats-service/configuration) and [stream limits](https://docs.nats.io/nats-concepts/jetstream/streams).
 
-Use Compose health and completion conditions in order: database, NATS, stream check, `correlia` with migrations and role `all` in `production`. Keep direct app dependencies on both stores for shutdown. No external destination gates startup. Preserve `init: true`, read-only root, no capabilities, no privilege gain, non-executable scratch, the fixed image user, log rotation and stop grace periods. Keep the image entrypoint with `command: [--mode, production]`. Keep `restart: 'no'` for the one-shot job and demo services. Q1 covers the three long-running services. Run only stream setup in the job. The server checks plugin bytes at launch. Keep CLI verification in native tests, not in startup.
+Use Compose health and completion conditions in order: database, NATS, stream check, `correlia` with migrations and role `all` in `production`. Keep direct app dependencies on both stores for shutdown. No external destination gates startup. Preserve `init: true`, read-only root, no capabilities, no privilege gain, non-executable scratch, the fixed image user, log rotation and stop grace periods. Keep the image entrypoint with `command: [--mode, production]`. Keep `restart: 'no'` on every service, with no switch to override it. Run only stream setup in the job. The server checks plugin bytes at launch. Keep CLI verification in native tests, not in startup.
 
 ### D3: Keep the package and development console separate
 
@@ -153,6 +153,38 @@ Pass no SMTP keys from the base. The demo sets just `CORRELIA_SMTP_PORT=1025` an
 
 Create `.private/smtp.password` as a regular file, mode 0600, `sudo chown 10001:10001 .private/smtp.password`. Bind it read-only at `/run/smtp.password` with `create_host_path: false` and set `CORRELIA_SMTP_PASSWORD_FILE` to that path. The base and demo never see it. No interpolation of the password itself. Missing bind source stops Compose. Invalid mounted credentials disable mail only. The server names the setting, never its value, checks one ASCII line and never falls back (`S/lib/src/people/sign_in_mail.dart:86-156`). Use `sudo` for later edits and recreate Correlia after replacing the file. Keep instructions in `E/bundle/README.md`, with links from `README.md:30-32`, `docs/sign-in.md:31,233-251` and `P/README.md:3,44-55,67`.
 
+### Q1: Start by hand after a reboot or crash
+
+- **Choice:** "No, I start it by hand" (owner, 2026-12-25). Keep PK19 and case 12 unchanged.
+- **Rejected:** The reviewer recommended `unless-stopped` for PostgreSQL, NATS and Correlia to restore service automatically. The owner chose manual recovery and accepts the interruption.
+- **Reversal cost:** low
+- **Important:** yes, alert intake stops until someone restarts the stack.
+- **Chosen by:** user
+
+Put this warning and the commands in the install guide: After a host reboot, a Docker restart or a Correlia crash, Correlia takes no alerts until you start it. From the installation folder, repeat the command for the same Compose files and settings you used at install:
+
+| Installation | Command |
+|---|---|
+| Authenticated mail | `docker compose -f compose.yaml -f compose.smtp.yaml up -d --wait` |
+| Demo mailbox | `docker compose -f compose.yaml -f compose.mail.yaml up -d --wait` |
+| No mail | `docker compose -f compose.yaml up -d --wait` |
+
+### Q2: Keep the newest 900 MiB in JetStream
+
+- **Choice:** "Yes, keep the newest 900 MiB" (owner, 2026-12-25). The guide must say that the bundled stream drops the oldest messages first to keep the newest 900 MiB. This does not affect incidents in PostgreSQL.
+- **Rejected:** Without a stream limit, the 1 GiB store eventually refuses new messages until manual cleanup.
+- **Reversal cost:** high
+- **Important:** yes, consumers cannot recover evicted messages from the stream.
+- **Chosen by:** user
+
+### Q3: Keep one pull request
+
+- **Choice:** "Yes, keep it whole" (owner, 2026-12-25). Allow this change to exceed 4,000 hand-written lines because about 3,500 lines are deletions.
+- **Rejected:** Dividing the work would delay removal of obsolete packaging or leave an intermediate installation to support.
+- **Reversal cost:** low
+- **Important:** yes, the exception applies only to this estimate. Stop if the build grows by half.
+- **Chosen by:** user
+
 ### Decision summary
 
 | # | Decision | Choice | Rejected | Reversal cost | Important | Chosen by |
@@ -169,6 +201,9 @@ Create `.private/smtp.password` as a regular file, mode 0600, `sudo chown 10001:
 | D5 | Durability | Separate stable project | Reuse evaluation | medium | no | agent |
 | D6 | Server files | One ownership change, read-only binds | Startup copies | medium | no | agent |
 | D7 | Submission | Required values and separate file bind | Empty interpolation | medium | no | agent |
+| Q1 | Restart | Manual on every service | `unless-stopped` | low | yes | user |
+| Q2 | Stream | Newest 900 MiB | Fill the store | high | yes | user |
+| Q3 | Size | One PR, deletion exception | Separate changes | low | yes | user |
 
 ## Assumptions
 
@@ -206,8 +241,8 @@ stateDiagram-v2
   Starting --> Serving: startup and web answer
   Serving --> Pressure: storage watermark
   Pressure --> Serving: space available
-  Serving --> Stopped: operator stop
-  Pressure --> Stopped: operator stop
+  Serving --> Stopped: stop, crash or reboot
+  Pressure --> Stopped: stop, crash or reboot
   Failed --> Starting: operator repairs and starts
 ```
 
@@ -247,7 +282,7 @@ sequenceDiagram
 | Host bindings | Docker | Running service | Release on stop, fail on conflict | Live port mappings |
 | Packaged API URL | Stage build | Image | Rebuild image | Served config asset |
 | Incidents, roles and sessions | Correlia via PostgreSQL | Across starts | Existing lifecycle and revocation | Dedicated database |
-| Stream and retained records | JetStream | Across starts | Initialize absent stream only | Broker store |
+| Stream and retained records | JetStream | Across starts | Create only when absent, evict oldest above 900 MiB | Broker store |
 | Demo messages | Demo catcher | Demo container | Discard on removal | Private inbox |
 | Production inputs | Installer and initial setup | Across releases | Explicit edits or matching restore | `.private` and `ingest.yaml` |
 | Server secrets | UID 10001 after setup | Across releases | Privileged edit or matching restore | `.private/server` and optional `.private/smtp.password` |
@@ -258,7 +293,7 @@ sequenceDiagram
 |---|---|---|---|---|
 | Engine, missing image or occupied port | Setup or Compose exits nonzero, no alternate bind | Correct prerequisite or free port | Manual | Operator sees version, image or port |
 | Database or stream | App stays down | Repair intended dependency | Recheck, never reset | Health output or stream-init exit |
-| Migration or app | No successful readiness | Correct failure, follow Q1 policy | Existing migration rules | Compose status and sanitized logs |
+| Migration or app | No successful readiness | Correct failure and start by hand | Existing migration rules | Compose status and sanitized logs |
 | Output unavailable | Local stack can start, delivery remains observable | Existing delivery policy | Existing identity and deduplication | Signed-in operator |
 | Demo inbox unavailable | No usable code | Start demo inbox, request a new code | No auth bypass | Operator and user |
 | SMTP configuration or transport | Empty substitution blocks Compose. Runtime error disables sending or fails the attempt. | Correct settings, recreate, request fresh code | Never resend automatically | Compose or sanitized server log |
@@ -269,7 +304,7 @@ sequenceDiagram
 | Queue / buffer / transfer | Bound | At the bound | Timeout | At 10x / 100x |
 |---|---|---|---|---|
 | Service logs | 2 files of 5 MB per service | Rotate | None | Shorter history, same cap |
-| JetStream | 64 MiB memory, 1 GiB file | Q2 open: a full store refuses publishes without stream eviction | Existing client policy | Faster turnover or earlier exhaustion |
+| JetStream | 64 MiB memory, 1 GiB file store, 900 MiB stream | Drop oldest stream messages, leave PostgreSQL incidents intact | Existing client policy | Shorter history at the same byte limit |
 | Stream setup | One connection, one stream | Exit nonzero | 4 s connect, 10 s operation | No fan-out |
 | Stop | App and NATS 120 s, PG 60 s | Docker can kill overdue process | Per service | Test a held delivery, not a throughput threshold |
 | Browser and CI | One project per fixed port pair per host | Refuse collision | Generous hang guards only | Separate runners, not extra listeners |
@@ -309,6 +344,4 @@ Compose may reserve ports before migration succeeds. Never treat a mapping or a 
 
 ## Open Questions
 
-- **Q1 (Important: yes, owner pending).** After a reboot or crash, recommend `unless-stopped` for `postgres`, `nats` and `correlia`. Otherwise alerts stop until manual startup. Keep one-shot and demo services off automatic restart. PK19 and case 12 retain the main baseline until the answer.
-- **Q2 (Important: yes, owner pending).** Recommend `MaxBytes: 900 MiB` with oldest-first discard for `CORRELIA_EVENTS`, below the 1 GiB store. Otherwise publish stops at capacity until manual cleanup and dead deliveries can expire after 14 days. The choice affects retained output. Update stream creation, compatibility, the guide and the broker proof together.
-- **Q3 (Important: yes, owner pending).** The estimate exceeds 4,000 lines because it removes evaluation code and tests. Recommend keeping one change instead of carrying the Go setup through a second PR. See the split in `tasks.md`. No exception assumed.
+None. Q1–Q3 are recorded above.

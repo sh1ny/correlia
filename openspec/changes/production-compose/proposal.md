@@ -4,12 +4,13 @@
 
 The evaluation stack puts PostgreSQL, NATS and Correlia on one isolated loopback interface. That blocks outgoing connections and takes two relays to serve a browser on the same machine. M10 foundations needs the compiled production image to run under Compose on both Linux CPUs. The owner judges the combined Compose and systemd installation and recovery exercise at milestone close, when both packages exist (`openspec/roadmap.md:157-175`).
 
-**Planning status:** Opus 5.6 returned REVISE in round 1. The coordinator runs the final review of the fixes. Restart policy, stream retention and the size exception await the owner. The build needs separate approval.
+**Planning status:** Opus 5.6 returned REVISE in round 1. The owner settled restart, retention and size on 2026-12-25. The coordinator runs the final review of the fixes. The build needs separate approval.
 
 ## What Changes
 
 - **BREAKING** Replace the evaluation stack in `tool/evaluation` with production Compose. Use the existing Linux image, a normal project bridge, Docker Engine 28.3.3 or newer and only two host bindings: `127.0.0.1:18080` and `127.0.0.1:18082`. Delete both Go relays and their socket volume.
-- Allow direct outbound connections. Keep PostgreSQL, JetStream and the optional demo services off host ports. Retain ordered Compose startup and console access under storage pressure.
+- Allow direct outbound connections. Keep PostgreSQL, JetStream and the optional demo services off host ports. Retain ordered Compose startup, manual restart and console access under storage pressure.
+- Keep the newest 900 MiB in the bundled JetStream stream. Discarding older messages does not remove incidents from PostgreSQL.
 - Replace the credential generator and startup copy with shell setup and read-only mounts. Editing server secrets now needs `sudo`. A wrong database password can fail at application login after PostgreSQL initializes.
 - **BREAKING** Start empty under `correlia-production`. There is no upgrade from evaluation. Never adopt or change its files or volumes. Preserve production data across restarts, recreation and upgrades from 0.1.0 onward.
 - Select authenticated mail with `compose.smtp.yaml` and a private password file. Keep the optional local demo catcher in `compose.mail.yaml`. The base stack selects neither.

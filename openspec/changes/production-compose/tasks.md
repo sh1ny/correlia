@@ -2,7 +2,7 @@
 
 ## Test map
 
-**Planning only. Do not apply.** Round 1 returned REVISE. Resolve Q1–Q3 with the owner before the coordinator's final Opus 5.6 review of the fixes. Require the review receipt and separate owner build approval before ticking anything.
+**Planning only. Do not apply.** Round 1 returned REVISE. The owner closed Q1–Q3 on 2026-12-25. The coordinator runs the final Opus 5.6 review of the fixes. Require the review receipt and separate owner build approval before ticking anything.
 
 IDs refer to the [counted inventory](test-map.md), which gives the exact test names, paths, fixture constraints and retained assertions. `E` = `tool/evaluation/test`, `P` = `tool/packaging/test`, `S` = `correlia_server/test/unit`, `T` = `tool/test`. Dart stems end in `_test.dart`. Green means unchanged coverage on main, not a run of the proposed stack. Start new or changed behavior red. Turn each red row green only after its named cases pass. Keep the existing passing controls throughout.
 
@@ -13,6 +13,7 @@ IDs refer to the [counted inventory](test-map.md), which gives the exact test na
 | Standalone evaluation bundle | PC1 | E/bundle | 06 supported daemon | red |
 | Receive and process same-host alerts | PK6 | E/receive | 22 real Alertmanager, console and JetStream | red |
 | Receive and process same-host alerts | PK7 | E/receive | 23 absent or bad bearer | green |
+| Receive and process same-host alerts | PC9 | E/lifecycle | 10 effective byte limit, oldest-first discard and mismatch refusals | red |
 | Accept only private runtime credentials | PK8 | E/credentials, E/receive | 47–48 matching inputs, 22 reuse | red |
 | Accept only private runtime credentials | PK9 | E/lifecycle, P/native_image.py | 09 app authentication, 34 wrong key owner | red |
 | Accept only private runtime credentials | PK10 | E/bundle, P/image_inputs.py, E/credentials | 02, 04, 51 build and runtime canaries | red |
@@ -20,7 +21,7 @@ IDs refer to the [counted inventory](test-map.md), which gives the exact test na
 | Start, stop and retain state in dependency order | PK11 | E/lifecycle | 08 dependency barriers | red |
 | Start, stop and retain state in dependency order | PK12 | E/lifecycle | 09–11 DB authentication, stream and migration failures | red |
 | Start, stop and retain state in dependency order | PK13 | E/receive | 22 real sender and persistence | red |
-| Start, stop and retain state in dependency order | PK19 | E/lifecycle | 12 crash and daemon restart, Q1 pending | red |
+| Start, stop and retain state in dependency order | PK19 | E/lifecycle | 12 manual recovery after crash and daemon restart | green |
 | Start, stop and retain state in dependency order | PK24 | E/lifecycle | 13 storage pressure | green |
 | Start, stop and retain state in dependency order | PK25 | E/lifecycle | 14 held delivery | red |
 | Keep the install identity stable | PK28 | E/receive, E/lifecycle | 22 stop and recreate, 46 resolved volumes | red |
@@ -54,28 +55,28 @@ IDs refer to the [counted inventory](test-map.md), which gives the exact test na
 
 ## Size and review limits
 
-16 tasks, 6 groups, 0 new and 3 changed capabilities, 43 delta scenarios. 58 automated cases (6 new, 24 changed, 28 retained), 23 removed and one separate browser walkthrough. Count a case once across scenarios, CPUs and jobs. No tracked generated output. Count scripts, config, fixtures, ADRs and instructions as hand-written. Count Specwright files and spec sync separately.
+16 tasks, 6 groups, 0 new and 3 changed capabilities, 44 delta scenarios. 58 automated cases (6 new, 23 changed, 29 retained), 23 removed and one separate browser walkthrough. Count a case once across scenarios, CPUs and jobs. No tracked generated output. Count scripts, config, fixtures, ADRs and instructions as hand-written. Count Specwright files and spec sync separately.
 
 | Group | Code/docs added | Code/docs deleted | Test lines added | Test lines deleted | Hand-written |
 |---|---:|---:|---:|---:|---:|
-| 1 Decisions and install guide | 118 | 154 | 0 | 0 | 272 |
+| 1 Decisions and install guide | 124 | 154 | 0 | 0 | 278 |
 | 2 Image and assembly | 43 | 74 | 25 | 110 | 252 |
 | 3 Identity, private inputs and retiring evaluation upgrades | 58 | 638 | 176 | 1,657 | 2,529 |
-| 4 Bridge and lifecycle | 65 | 298 | 291 | 303 | 957 |
+| 4 Bridge and lifecycle | 69 | 298 | 291 | 303 | 961 |
 | 5 Mail and demo | 32 | 15 | 212 | 15 | 274 |
 | 6 Native proofs and CI | 20 | 32 | 306 | 206 | 564 |
-| Total | 336 | 1,211 | 1,010 | 2,291 | 4,848 |
+| Total | 346 | 1,211 | 1,010 | 2,291 | 4,858 |
 
-Estimate: **1,346 additions and 3,502 deletions**, a net reduction of 2,156 lines. Test additions include 176 for shell setup, ownership and cleanup, 291 for the peer and lifecycle checks, 212 for TLS, overlays and the sender, 306 for the two native launches and CI and 25 for assembly. Major deletions include about 890 lines of `E/upgrade_test.dart`, Go credential code and tests (336 + 260), most of the 182-line dispatcher, the relay and tests (202 + 133), `upgrade-check.sql` and `start-correlia` (80 + 18) and the separate native fixture (105 + 27).
+Estimate: **1,356 additions and 3,502 deletions**, a net reduction of 2,146 lines. Test additions include 176 for shell setup, ownership and cleanup, 291 for the peer and lifecycle checks, 212 for TLS, overlays and the sender, 306 for the two native launches and CI and 25 for assembly. The stream checks in 10 take the lines previously allowed for changes to 12. Major deletions include about 890 lines of `E/upgrade_test.dart`, Go credential code and tests (336 + 260), most of the 182-line dispatcher, the relay and tests (202 + 133), `upgrade-check.sql` and `start-correlia` (80 + 18) and the separate native fixture (105 + 27).
 
-Allow about 1,150 planning lines including review and synchronized specs. At 50 bytes per hand-written line, 100 per planning line and 20 kB of context, expect about 377 kB and 135,000 review tokens including related sources. Recount before build. Stop for the owner above 20 tasks, 8 groups, about 4,000 hand-written lines, 3 new specs, 1 MB or 250,000 review tokens, or if the build grows by half.
+Allow about 1,200 planning lines including review and synchronized specs. At 50 bytes per hand-written line, 100 per planning line and 20 kB of context, expect about 383 kB and 135,000 review tokens including related sources.
 
-**Q3 open.** The excess is 848 lines. Recommend one PR because deleting the obsolete tests alone accounts for more. If the owner splits, first ship production Compose with the local demo and keep the independent native proof. Run the shipped stack on both x86-64 pairs with the compiled socket and binding checks. Then add the SMTP overlay and TLS case and move both native jobs to the shipped stack. The first PR keeps the existing native gate and a working sign-in route. The second keeps the demo and drops the duplicate fixture. Move the native-specific harness changes, mail tests and related instructions together, about 950 lines, leaving about 3,900 in the first PR. No release between them.
+**Size exception, 2026-12-25:** The owner answered "Yes, keep it whole" for one PR of about 4,850 lines, about 3,500 of them deletions. The exception covers this change only. Recount before build. Stop for the owner if the build grows by half or more (7,287 hand-written lines), or above 20 tasks, 8 groups, 3 new specs, 1 MB or 250,000 review tokens.
 
 ## 1. Decisions and operator instructions
 
 - [ ] 1.1 Write the next free ADR superseding 0044, update the architecture sections and index, and add C3 verbatim from the design to ADR 0049. Record C1, C2, C4, C5 and C6 at their named spec destinations in the deltas. Update the stale evaluation purpose at sync. Verify `mise exec -- openspec validate production-compose --strict` and the live decision links.
-- [ ] 1.2 Update the bundle guide, root README, packaging README and sign-in instructions per D1–D7. Include no evaluation upgrade, distinct project, dedicated database and why, minimum Engine and NAT, one mail file, fixed URL, `sudo` for server secrets, demo mailbox recreation and the owner's Q1/Q2 answers. Keep D5's short stopped backup, restore and plugin-version step with one manual query, no script. Add one line to `docs/verification/m3-recorded-day/README.md`: "`full-day` requires the old `correlia-eval` bundle and does not start production Compose." Check the sequence in 5.3 and 6.2 without testing prose.
+- [ ] 1.2 Update the bundle guide, root README, packaging README and sign-in instructions per D1–D7. Include no evaluation upgrade, distinct project, dedicated database and why, minimum Engine and NAT, one mail file, fixed URL, `sudo` for server secrets and demo mailbox recreation. Include Q1's alert outage warning and exact restart commands with the same files. Explain Q2's newest 900 MiB and why dropping older messages leaves PostgreSQL incidents intact. Keep D5's short stopped backup, restore and plugin-version step with one manual query, no script. Add one line to `docs/verification/m3-recorded-day/README.md`: "`full-day` requires the old `correlia-eval` bundle and does not start production Compose." Check the sequence in 5.3 and 6.2 without testing prose.
 
 ## 2. One local image and packaged console
 
@@ -90,9 +91,9 @@ Allow about 1,150 planning lines including review and synchronized specs. At 50 
 
 ## 4. Bridge, dependency order and failure cases
 
-- [ ] 4.1 Write 06–12, 14–19 and 25–26 before changing the stack. Use one old and one supported daemon response in 06. For 15 retain the separate peer, working controls, route and binding checks, without firewall counter matching. Establish failures against the old namespace, startup, publications or compiled bind as appropriate.
-- [ ] 4.2 Implement D1–D2. Delete both relay services, commands, socket volume, health transport, cleanup and three relay tests. Use Docker publications, `curl`, service DNS, stock PostgreSQL and TCP `pg_isready`. Remove `pg-ready`, custom HBA, init arguments and health tmpfs. Keep `stream-init` solely for the stream and implement the chosen Q2 policy. Adapt broker probes, startup barriers, collision and real migration failure fixtures. Check 06–14, 16, 18–19 and 55. Reserve daemon and decoy cases for CI. Verify 15, 17 and 25–26 with the demo and native runs.
-- [ ] 4.3 Re-run 35–37 and 44–45 for direct production and non-packaging loopback behavior. Confirm 12 reflects Q1, 13 and 14 prove pressure and held-delivery outcomes without using timeouts as evidence, and log limits and stop grace periods remain in force.
+- [ ] 4.1 Write 06–11, 14–19 and 25–26 before changing the stack. Use one old and one supported daemon response in 06. In 10 check the stream's byte limit and discard mode and prove each mismatch blocks startup without edits. For 15 retain the separate peer, working controls, route and binding checks, without firewall counter matching. Establish failures against the old namespace, startup, publications or compiled bind as appropriate.
+- [ ] 4.2 Implement D1–D2. Delete both relay services, commands, socket volume, health transport, cleanup and three relay tests. Use Docker publications, `curl`, service DNS, stock PostgreSQL and TCP `pg_isready`. Remove `pg-ready`, custom HBA, init arguments and health tmpfs. In `stream-init` set and verify `MaxBytes` of 943718400 and `jetstream.DiscardOld`. Adapt broker probes, startup barriers, collision and real migration failure fixtures. Check 06–14, 16, 18–19 and 55. Reserve daemon and decoy cases for CI. Verify 15, 17 and 25–26 with the demo and native runs.
+- [ ] 4.3 Keep `restart: 'no'` on every service without an option. Keep PK19 and case 12 unchanged. Re-run 35–37 and 44–45 for direct production and non-packaging loopback behavior. Confirm 13 and 14 prove pressure and held-delivery outcomes without using timeouts as evidence, and log limits and stop grace periods remain in force.
 
 ## 5. Mail, demo and signed-in callers
 
@@ -104,4 +105,4 @@ Allow about 1,150 planning lines including review and synchronized specs. At 50 
 
 - [ ] 6.1 Adapt the native harness to consume the shipped bundle. Exercise 24–34 first, showing a missing wildcard override fails 25 and a wrong host publication fails 26. Keep LP1 in a test-only unexposed launch. Keep the wrong-owner test at the actual runtime boundary. Delete the separate native Compose and ingest fixture once the shipped stack proves the same behavior.
 - [ ] 6.2 Run the checked assembly on native amd64 and arm64. Verify 24–34 including real PID sockets and actual host publications. Keep both supported Docker pairs, the single build prerequisite and all result and verification outputs. Run 38–41 and the isolated bundle checks. Confirm failures or missing results still block Linux verification and each runner cleans up only its own resources.
-- [ ] 6.3 Reconcile the test map with the final names and receipts. Check all 43 scenarios, the size limits, `mise exec -- openspec validate production-compose --strict` and the installation instructions against the verified commands. No push, publication, HTTPS or systemd work belongs to this task.
+- [ ] 6.3 Reconcile the test map with the final names and receipts. Check all 44 scenarios, the size limits, `mise exec -- openspec validate production-compose --strict` and the installation instructions against the verified commands. No push, publication, HTTPS or systemd work belongs to this task.

@@ -19,7 +19,7 @@ The bundle SHALL run the locally loaded Linux production image with its compiled
 
 ### Requirement: Receive and process same-host alerts
 
-A same-host Alertmanager sender or replay process SHALL be able to submit an authenticated webhook without opening a remote listener. A matching alert SHALL cross the configured incident threshold and appear in the signed-in console. The installed plugin SHALL deliver configured output to JetStream without changing stream ownership.
+A same-host Alertmanager sender or replay process SHALL be able to submit an authenticated webhook without opening a remote listener. A matching alert SHALL cross the configured incident threshold and appear in the signed-in console. The installed plugin SHALL deliver configured output to JetStream without changing stream ownership. The bundled `CORRELIA_EVENTS` stream SHALL keep the newest 900 MiB by discarding the oldest messages first. Stream eviction SHALL NOT remove PostgreSQL incidents.
 
 #### Scenario: PK6 A real Alertmanager alert reaches the console and JetStream
 - **WHEN** the operator starts the optional demo and sends the example through the real Alertmanager on the project bridge
@@ -29,6 +29,11 @@ A same-host Alertmanager sender or replay process SHALL be able to submit an aut
 #### Scenario: PK7 Unauthenticated input does not create an incident
 - **WHEN** a local sender omits the source credential or sends a wrong one
 - **THEN** ingress refuses the request before admission and creates no incident or JetStream record for that delivery
+
+#### Scenario: PC9 The bundled stream has a fixed retention policy
+- **WHEN** the stack initializes a missing `CORRELIA_EVENTS` stream
+- **THEN** JetStream reports `max_bytes` of 943718400 and `discard` of `old`
+- **AND** if an existing stream differs in either setting, stream setup refuses it without changing its configuration or records and the app does not start
 
 ### Requirement: Accept only private runtime credentials
 
@@ -52,7 +57,7 @@ One setup command SHALL generate private passwords, a source bearer and a storag
 
 ### Requirement: Start, stop and retain state in dependency order
 
-Correlia SHALL wait for the intended database and JetStream setup and apply pending migrations before serving incident reads or accepting webhooks. An orderly stop SHALL exit cleanly before its dependencies stop. A failed startup SHALL be visible without discarding data. The stack SHALL preserve PostgreSQL and JetStream data across stops and require a manual start after a crash or daemon restart.
+Correlia SHALL wait for the intended database and JetStream setup and apply pending migrations before serving incident reads or accepting webhooks. An orderly stop SHALL exit cleanly before its dependencies stop. A failed startup SHALL be visible without discarding data. The stack SHALL preserve PostgreSQL and JetStream data across stops and require a manual start after a crash or daemon restart. Every service SHALL use `restart: 'no'`.
 
 #### Scenario: PK11 First start waits for dependencies and schema
 - **WHEN** the database is paused in startup or creation of the JetStream stream is held, and the stack is then allowed to continue
