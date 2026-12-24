@@ -41,7 +41,7 @@
 | integration-generic-webhook → Mapping preview | AC9 Preview is not ingestion | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC9 Preview is not ingestion` | green |
 | operator-console → Required console entry | CS1 Direct entry without a session | `correlia_flutter/test/console_shell_test.dart` | `direct list links require a confirmed person` | green |
 | operator-console → Required console entry | CS2 Forms fit and errors are accessible | `correlia_flutter/test/sign_in_layout_test.dart` | `both steps fit and expose focus labels and errors` | green |
-| operator-console → Required console entry | CS3 Compare every state | `6.4` | `Owner compares every planned and built state` | user |
+| operator-console → Required console entry | CS3 Compare every state | `6.4` | `Owner compares every planned and built state` | green |
 | operator-console → Required console entry | CS15 Check before connecting | `correlia_flutter/test/console_shell_test.dart` | `no list work before confirmation` | green |
 | operator-console → Navigate between live read-only console lists | UI1 switch tabs and return to the same place | `correlia_flutter/test/console_shell_test.dart` | `ui1_switch_tabs_and_return_to_the_same_place` | green |
 | operator-console → Navigate between live read-only console lists | UI2 direct navigation and the existing alert list | `correlia_flutter/test/console_shell_test.dart`, `correlia_flutter/test/alert_list_page_test.dart` | `ui2_direct_navigation_and_the_existing_alert_list`, `filter_narrows_the_list`, `filter_matches_nothing`, `a partial filter reports loaded matches and the full total` | green |
@@ -124,7 +124,7 @@ Green rows carry existing coverage. Rerun each in its owning group, including un
 - [x] 6.1 Change PK3 and PK5 checks first. Migrate current-image browser, network, startup, receive, pressure, credentials and upgrade readers. Verify PK3-5, PK18, PK20 and existing upgrade and restore assertions with retained data, fresh mail and unchanged source credentials in isolated Linux CI. Update bundle and recorded-day rerun instructions. Correct obsolete console and evaluation Purpose text with the spec changes.
 - [x] 6.2 [evidence] Run CS12 and the signed-in, rejected, removed, transport loss, expired-cookie, sign-out and re-entry cases in Chromium, Firefox and WebKit. Verify HttpOnly cookie attributes, no usable secrets, no list traffic before confirmation, both live views, no reconnect after refusal and no false logout warning. Record sanitized results and the final four-PR proof against coverage.md → evidence/browser.md
 - [x] 6.3 [evidence] Before 6.4 compare every changed screen and state including errors, as specified below. Provide accessible side-by-side pictures and list each difference and disposition for the owner and reviewers → evidence/visual-review.md
-- [ ] 6.4 [user] Before a walk or PR, judge CS3 using the pictures from 6.3. Accept each visible difference individually or send it back. Only the owner ticks this box.
+- [x] 6.4 [user] Before a walk or PR, judge CS3 using the pictures from 6.3. Accept each visible difference individually or send it back. Only the owner ticks this box.
 - [x] 6.5 Recount the diff, run strict change validation, `mise run check`, changed DB and independent e2e cases and the existing evaluation jobs. Check every mapped case and outstanding owner point, document any gap and stop if one remains.
 
 ## Visual reference for 6.3

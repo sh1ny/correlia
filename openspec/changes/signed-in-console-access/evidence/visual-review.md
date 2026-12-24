@@ -1,6 +1,6 @@
 # Picture comparison (CS3)
 
-Captured on 2026-12-24 in Chromium 161.0.8219.4. The owner accepted all nine list differences in `differences.md` on 2026-12-24. That covers the pictures as they are. If a later fix changes how a screen looks, that screen needs new pairs and a new answer.
+Captured on 2026-12-24 in Chromium 161.0.8219.4. The owner accepted all nine list differences in `differences.md` on 2026-12-24 (task 6.4). That covers the pictures of commit `e348bec7` as they are. If a later fix changes how a screen looks, that screen needs new pairs and a new answer.
 
 ## Sources
 
@@ -12,7 +12,7 @@ The three drawing files were hashed again before the pictures were taken. All ma
 | `assets/rec.js` | `243159de603875dc49e50039b9a2da89772953045118a5d905de786df80ba2d9` |
 | `assets/new.js` | `2e05fa0e53023729005337c57e3b347b5cd2b09c1d905213c7c9efc9f3a43900` |
 
-The built side is image `correlia-eval:86884797946b-bAuGjphj` with the console source of this commit. The left side of the forms is the drawing. The left side of the lists is the console built from `1d9e9130`, reading the same install. Both sides of a list pair use the same alerts, session and fixed clock. Today's console with nobody signed in needs a server that still answers without a session, so that one picture reads the lists with a viewer's cookie and an identity check answered with 401.
+The built side is image `correlia-eval:86884797946b-bAuGjphj` with the console source of commit `e348bec7`. The left side of the forms is the drawing. The left side of the lists is the console built from `1d9e9130`, reading the same install. Both sides of a list pair use the same alerts, session and fixed clock. Today's console with nobody signed in needs a server that still answers without a session, so that one picture reads the lists with a viewer's cookie and an identity check answered with 401.
 
 The browser held, dropped or answered single calls to reach the waiting, unanswered, refused and ended states. Refused codes and the refused setup token came from the server.
 
