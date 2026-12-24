@@ -307,17 +307,19 @@ void main() {
     final files = install.privateFiles();
     await install.checked(['down']);
     await _upgrade(install);
-    await install.checked(['up', '--wait']);
+    await install.withMail(['up', '--wait']);
     expect(
       await install.sql(
         'SELECT count(*) FROM correlia_schema_versions WHERE version=26',
       ),
       '1',
     );
+    final session = await install.signInAdmin();
     final snapshot = await install.http(
       18080,
       '/incidentConsole/snapshot',
       payload: {},
+      bearer: session,
     );
     expect(snapshot.status, 200);
     final window = jsonDecode(snapshot.body) as Map<String, Object?>;
@@ -332,6 +334,7 @@ void main() {
       18080,
       '/incidentConsole/members',
       payload: {'incidentId': before},
+      bearer: session,
     );
     expect(members.status, 200);
     final page = jsonDecode(members.body) as Map<String, Object?>;
@@ -401,7 +404,8 @@ void main() {
       ),
       '1',
     );
-    await install.checked(['down']);
+    // Left running, the mailbox would keep the network of the old containers.
+    await install.withMail(['down']);
     await install.checked(['up', '--wait']);
     expect(
       await install.sql(
@@ -504,11 +508,14 @@ void main() {
     );
     await install.checked(['down']);
     await _upgrade(install);
-    await install.checked(['up', '--wait']);
+    await install.withMail(['up', '--wait']);
+    // The restored volumes hold no person.
+    final signedInAgain = await install.signInAdmin();
     final state = await install.http(
       18080,
       '/incidentConsole/snapshot',
       payload: {},
+      bearer: signedInAgain,
     );
     expect(state.status, 200);
     final data = jsonDecode(state.body) as Map<String, Object?>;
@@ -520,6 +527,7 @@ void main() {
         18080,
         '/incidentConsole/feed',
         payload: {'cursor': cursor, 'limit': 100},
+        bearer: signedInAgain,
       );
       expect(result.status, 200);
       final page = jsonDecode(result.body) as Map<String, Object?>;
@@ -532,6 +540,7 @@ void main() {
         18080,
         '/incidentConsole/members',
         payload: {'incidentId': afterRestore},
+        bearer: signedInAgain,
       )).status,
       200,
     );
@@ -645,11 +654,12 @@ void main() {
         reason: run,
       );
       if (run == 'first') await install.claimAdmin(email);
+      final session = await install.signIn(email);
       final me = await install.http(
         18080,
         '/me/get',
         payload: {},
-        bearer: await install.signIn(email),
+        bearer: session,
       );
       expect(me.body, contains(email));
       final listed = await install.deadLetters(email, ['list']);
@@ -660,6 +670,7 @@ void main() {
         18080,
         '/incidentConsole/members',
         payload: {'incidentId': incident},
+        bearer: session,
       );
       expect(members.body, contains(name));
       expect(await _message(install, name), output);

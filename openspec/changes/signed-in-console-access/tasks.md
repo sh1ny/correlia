@@ -20,9 +20,9 @@
 | change-feed → Bound incident read work without blocking correlation | CF26 the read deadline closes its transaction | `correlia_server/test/db/incident_console_read_budget_test.dart` | `cf26_the_read_deadline_closes_its_transaction` | green |
 | code-sign-in → Health and alert intake stay separate | E10 Existing clients | `correlia_server/test/e2e/people_rpc_test.dart` | `health and intake stay separate from signed reads` | green |
 | code-sign-in → Health and alert intake stay separate | E11 Existing restrictions | `correlia_server/test/e2e/people_rpc_test.dart` | `retired files are inert and process restrictions hold` | green |
-| evaluation-packaging → Keep network access local | PK3 Console reads and streams work from the host | `tool/evaluation/test/receive_test.dart` | `chrome_reads_and_opens_local_stream` | red |
+| evaluation-packaging → Keep network access local | PK3 Console reads and streams work from the host | `tool/evaluation/test/receive_test.dart` | `chrome_reads_and_opens_local_stream` | green |
 | evaluation-packaging → Keep network access local | PK4 A separate peer cannot dial the stack | `tool/evaluation/test/network_test.dart` | `separate_peer_cannot_dial_any_listener` | green |
-| evaluation-packaging → Keep network access local | PK5 Native and container console policy stays strict | `tool/evaluation/test/network_test.dart`; `correlia_server/test/unit/console/console_access_policy_test.dart` | `forwarding_never_bypasses_console_guard`; existing native policy tests` | red |
+| evaluation-packaging → Keep network access local | PK5 Native and container console policy stays strict | `tool/evaluation/test/network_test.dart`; `correlia_server/test/unit/console/console_access_policy_test.dart` | `forwarding_never_bypasses_console_guard`; existing native policy tests` | green |
 | evaluation-packaging → Keep network access local | PK18 Internal output works without an outbound path | `tool/evaluation/test/network_test.dart`; `tool/evaluation/test/receive_test.dart` | `separate_peer_cannot_dial_any_listener`; `real_alertmanager_delivers_incident_and_nats_output_and_restart` | green |
 | evaluation-packaging → Keep network access local | PK20 An occupied port prevents the local relay from starting | `tool/evaluation/test/network_test.dart` | `either_port_collision_fails_without_partial_listener` | green |
 | icinga2-event-streams → Consumer status | Status read locally | `correlia_server/test/e2e/icinga2_stream_consumer_e2e_test.dart` | `status_read_locally` | green |
@@ -55,7 +55,7 @@
 | operator-console → Confirm the browser session | CS9 Restore the current person | `correlia_flutter/test/console_shell_test.dart` | `reload shows the current role on both live lists` | green |
 | operator-console → Confirm the browser session | CS10 Missing or rejected proof | `correlia_flutter/test/console_session_test.dart` | `old metadata and a rejected cookie cannot confirm entry` | green |
 | operator-console → Confirm the browser session | CS11 Interrupted or overlapping submissions | `correlia_flutter/test/console_session_test.dart` | `abandoned or unanswered submissions never replay or redirect` | green |
-| operator-console → Confirm the browser session | CS12 Cookie and live connection | `tool/evaluation/test/console_sign_in.mjs` | `real forms survive reload and reconnect without exposing credentials` | red |
+| operator-console → Confirm the browser session | CS12 Cookie and live connection | `tool/evaluation/test/console_sign_in.mjs` | `real forms survive reload and reconnect without exposing credentials` | green |
 | operator-console → Sign out this browser once | CS13 Confirmed sign-out | `correlia_flutter/test/console_shell_test.dart` | `sign-out discards both list states even on Back` | green |
 | operator-console → Sign out this browser once | CS14 Lost sign-out reply | `correlia_flutter/test/console_shell_test.dart` | `clear locally and warn once without replay` | green |
 | operator-console → Sign out this browser once | CS17 Already signed out | `correlia_flutter/test/console_session_test.dart` | `already ended is not an uncertain sign-out` | green |
@@ -121,11 +121,11 @@ Green rows carry existing coverage. Rerun each in its owning group, including un
 
 ## 6. Prove the installed result
 
-- [ ] 6.1 Change PK3 and PK5 checks first. Migrate current-image browser, network, startup, receive, pressure, credentials and upgrade readers. Verify PK3-5, PK18, PK20 and existing upgrade and restore assertions with retained data, fresh mail and unchanged source credentials in isolated Linux CI. Update bundle and recorded-day rerun instructions. Correct obsolete console and evaluation Purpose text with the spec changes.
-- [ ] 6.2 [evidence] Run CS12 and the signed-in, rejected, removed, transport loss, expired-cookie, sign-out and re-entry cases in Chromium, Firefox and WebKit. Verify HttpOnly cookie attributes, no usable secrets, no list traffic before confirmation, both live views, no reconnect after refusal and no false logout warning. Record sanitized results and the final four-PR proof against coverage.md → evidence/browser.md
-- [ ] 6.3 [evidence] Before 6.4 compare every changed screen and state including errors, as specified below. Provide accessible side-by-side pictures and list each difference and disposition for the owner and reviewers → evidence/visual-review.md
+- [x] 6.1 Change PK3 and PK5 checks first. Migrate current-image browser, network, startup, receive, pressure, credentials and upgrade readers. Verify PK3-5, PK18, PK20 and existing upgrade and restore assertions with retained data, fresh mail and unchanged source credentials in isolated Linux CI. Update bundle and recorded-day rerun instructions. Correct obsolete console and evaluation Purpose text with the spec changes.
+- [x] 6.2 [evidence] Run CS12 and the signed-in, rejected, removed, transport loss, expired-cookie, sign-out and re-entry cases in Chromium, Firefox and WebKit. Verify HttpOnly cookie attributes, no usable secrets, no list traffic before confirmation, both live views, no reconnect after refusal and no false logout warning. Record sanitized results and the final four-PR proof against coverage.md → evidence/browser.md
+- [x] 6.3 [evidence] Before 6.4 compare every changed screen and state including errors, as specified below. Provide accessible side-by-side pictures and list each difference and disposition for the owner and reviewers → evidence/visual-review.md
 - [ ] 6.4 [user] Before a walk or PR, judge CS3 using the pictures from 6.3. Accept each visible difference individually or send it back. Only the owner ticks this box.
-- [ ] 6.5 Recount the diff, run strict change validation, `mise run check`, changed DB and independent e2e cases and the existing evaluation jobs. Check every mapped case and outstanding owner point, document any gap and stop if one remains.
+- [x] 6.5 Recount the diff, run strict change validation, `mise run check`, changed DB and independent e2e cases and the existing evaluation jobs. Check every mapped case and outstanding owner point, document any gap and stop if one remains.
 
 ## Visual reference for 6.3
 

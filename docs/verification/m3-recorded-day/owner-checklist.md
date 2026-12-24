@@ -10,7 +10,7 @@ Correlia received every alert of one day, from midnight to midnight, and grouped
 
 If the same problem returns within 30 minutes after its incident resolved, the old incident opens again. After that, a new incident starts and links to the old one.
 
-Open `http://127.0.0.1:18082/incidents`. The entries below are in the order of that list. Click a row to see its alerts. Tick an entry if the incident holds the alerts it should hold, and write a note if it does not.
+Open `http://127.0.0.1:18082/incidents`. If the console asks who you are, [sign in](../../../tool/evaluation/bundle/README.md#sign-in) first. The entries below are in the order of that list. Click a row to see its alerts. Tick an entry if the incident holds the alerts it should hold, and write a note if it does not.
 
 The replay squeezed the day into 72 minutes, so each entry gives two times: when it began in the story, and the "Opened" time in the console.
 

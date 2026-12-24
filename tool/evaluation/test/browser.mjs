@@ -1,9 +1,11 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { text } from 'node:stream/consumers';
 import readline from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 
-const [profile, expected, email, code] = process.argv.slice(2);
+const [profile, expected] = process.argv.slice(2);
+const { email, code } = JSON.parse(await text(process.stdin));
 const chrome = spawn(process.env.CHROME_EXECUTABLE || 'google-chrome', [
   '--headless=new', '--force-renderer-accessibility', '--remote-debugging-port=0',
   '--disable-background-networking', '--disable-extensions', '--no-first-run',
@@ -20,8 +22,11 @@ function check(condition, what) {
   if (!condition) throw Error(`Sign-in check failed: ${what}`);
 }
 
-/** Drives the real cookie from the console page. console_sign_in.mjs drives the forms. */
-async function cookieSurvivesReloadButNotSignOut(send, firstCookie, email, code) {
+/**
+ * Signs in from the console page and opens Incidents with the real cookie.
+ * console_sign_in.mjs drives the forms.
+ */
+async function signIn(send, firstCookie, listed) {
   const evaluate = async expression => {
     const { result, exceptionDetails } = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
     if (exceptionDetails) throw Error(`The page failed: ${exceptionDetails.exception?.description}`);
@@ -54,8 +59,13 @@ async function cookieSurvivesReloadButNotSignOut(send, firstCookie, email, code)
   check(await readsSelf(), 'access after sign-in');
   check((await call('me/get', {}, {})).status === 401, 'the cookie alone is not enough');
 
-  await send('Page.reload');
-  await evaluate("new Promise(done => document.readyState === 'complete' ? done() : addEventListener('load', () => done()))");
+  check(!listed(), 'no list before sign-in');
+  await send('Page.navigate', { url: 'http://127.0.0.1:18082/incidents' });
+  return { call, cookie, cookies, readsSelf, visible };
+}
+
+/** Continues on the page that [signIn] opened. */
+async function cookieSurvivesReloadButNotSignOut(send, { call, cookie, cookies, readsSelf, visible }) {
   check(await readsSelf(), 'access after reload');
   check(!(await visible()).includes(cookie.value), 'script and storage hide the session after reload');
   check((await call('codeSignIn/signIn', { email, code })).status === 400, 'a used code is refused');
@@ -97,9 +107,11 @@ try {
   const snapshot = Promise.withResolvers();
   const upgrade = Promise.withResolvers();
   const loading = Promise.withResolvers();
+  let listed = false;
   const firstCookie = Promise.withResolvers();
-  const connected = Promise.all([snapshot.promise, upgrade.promise, loading.promise]);
+  const connected = Promise.all([snapshot.promise, upgrade.promise]);
   connected.catch(() => {});
+  loading.promise.catch(() => {});
   socket.addEventListener('close', () => {
     const stopped = new Error('Chrome debugger closed before the test completed');
     snapshot.reject(stopped);
@@ -117,8 +129,12 @@ try {
     }
     if (method === 'Network.webSocketCreated') {
       const url = new URL(params.url);
-      if (url.origin === 'ws://127.0.0.1:18080' && url.pathname === '/v1/websocket') sockets.add(params.requestId);
+      if (url.origin === 'ws://127.0.0.1:18080' && url.pathname === '/v1/websocket') {
+        sockets.add(params.requestId);
+        listed = true;
+      }
     }
+    if (method === 'Network.requestWillBeSent' && /^\/(alert|incident)Console\//.test(new URL(params.request.url).pathname)) listed = true;
     if (method === 'Network.webSocketHandshakeResponseReceived' && sockets.has(params.requestId) && params.response.status === 101) {
       upgrade.resolve();
     }
@@ -137,9 +153,11 @@ try {
   await send('Page.enable');
   await send('Accessibility.enable');
   await send('Page.navigate', { url: 'http://127.0.0.1:18082/incidents' });
+  await loading.promise;
+  const session = await signIn(send, firstCookie.promise, () => listed);
   const [snapshotRequest] = await connected;
   if (expected === '--sign-in') {
-    await cookieSurvivesReloadButNotSignOut(send, firstCookie.promise, email, code);
+    await cookieSurvivesReloadButNotSignOut(send, session);
   } else if (expected) {
     const { body, base64Encoded } = await send('Network.getResponseBody', { requestId: snapshotRequest });
     const data = base64Encoded ? Buffer.from(body, 'base64').toString() : body;

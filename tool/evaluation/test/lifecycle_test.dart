@@ -94,7 +94,7 @@ void main() {
     'clean_folder_starts_loaded_image_and_reads_initialized_schema',
     () async {
       final install = await EvaluationInstall.create();
-      await install.start();
+      final session = await install.startSignedIn();
       expect(
         await install.sql('SELECT max(version) FROM correlia_schema_versions'),
         '26',
@@ -108,6 +108,7 @@ void main() {
         18080,
         '/incidentConsole/snapshot',
         payload: {},
+        bearer: session,
       );
       expect(snapshot.status, 200);
       expect(jsonDecode(snapshot.body), containsPair('openTotal', 0));
@@ -144,6 +145,8 @@ services:
     final startup = install.checked([
       '-f',
       'compose.yaml',
+      '-f',
+      'compose.mail.yaml',
       '-f',
       'compose.fixture.yaml',
       'up',
@@ -186,6 +189,7 @@ services:
         18080,
         '/incidentConsole/snapshot',
         payload: {},
+        bearer: await install.signInAdmin(),
       )).status,
       200,
     );
@@ -327,7 +331,7 @@ services:
 
   test('under_pressure_console_reads_and_webhook_reports_retry', () async {
     final install = await EvaluationInstall.create();
-    await install.start();
+    final session = await install.startSignedIn();
     const webhook = '/hooks/alertmanager/a63282a7-6aa6-4d61-97c3-66ff84362db1';
     const name = 'StoredBeforePressure';
     final bearer =
@@ -359,6 +363,7 @@ services:
       18080,
       '/incidentConsole/snapshot',
       payload: {},
+      bearer: session,
     );
     expect(snapshot.status, 200);
     expect(snapshot.body, contains(name));
@@ -366,6 +371,7 @@ services:
       18080,
       '/incidentConsole/members',
       payload: {'incidentId': incident},
+      bearer: session,
     );
     expect(members.status, 200);
     expect(members.body, contains(name));

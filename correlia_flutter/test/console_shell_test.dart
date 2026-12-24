@@ -1184,7 +1184,7 @@ void main() {
 
       Future<void> expectEnded() async {
         expect(find.byKey(const ValueKey('sign-in-card')), findsOneWidget);
-        expect(find.byKey(const ValueKey('session-notice')), findsNothing);
+        expect(find.text(signedOut), findsOneWidget);
         expect(find.byKey(const ValueKey('person')), findsNothing);
         expect(find.byKey(const ValueKey('incident-1')), findsNothing);
         expect(timers.timers.where((timer) => timer.isActive), isEmpty);

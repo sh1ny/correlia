@@ -86,7 +86,7 @@ The trial's install is in `~/correlia-m3-day`. This command starts it again, wit
 cd ~/correlia-m3-day && docker compose down && docker compose up --wait
 ```
 
-The console is at `http://127.0.0.1:18082/incidents`. The seven-day limit applies when Correlia receives an alert (`classifyEvidence` in `pipeline.dart`). It matters only for a new replay. Loaded incidents stay as they are.
+The console is at `http://127.0.0.1:18082/incidents`. The trial's release opens it without a sign-in. If the install has a newer release, stop and start it with the mailbox and [sign in](../../../tool/evaluation/bundle/README.md#sign-in) first. Replaying and comparing need no sign-in, because `send.py` uses the sources' own credentials and `compare.py` reads the database. The seven-day limit applies when Correlia receives an alert (`classifyEvidence` in `pipeline.dart`). It matters only for a new replay. Loaded incidents stay as they are.
 
 Compare again with `python3 compare.py <run folder>`. The run folder is the one given to `send.py start`, and the trial's is `~/correlia-m3-day-trial`.
 
@@ -97,6 +97,8 @@ Compare again with `python3 compare.py <run folder>`. The run folder is the one 
 ```sh
 ./full-day <bundle folder> ["YYYY-MM-DD 00:00"]
 ```
+
+With a release that needs a sign-in, start the mailbox after `full-day` finishes and become the first admin. The replay keeps running meanwhile.
 
 This deletes the trial's data and moves its folder aside, makes a fresh install with the normal windows, and starts the sender. The tested install part took 39 seconds. A start time must be at least 10 minutes away, and the script checks it before it deletes anything. Without a time, the day begins at once. If it begins at midnight, the console shows the day's own times.
 

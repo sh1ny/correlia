@@ -92,7 +92,7 @@ final class SignedIn extends Identity {
 final class SignedOut extends Identity {
   const SignedOut({this.confirmed = false});
 
-  /// Whether a sign-out from this page just ended the session.
+  /// Whether the server confirmed that this page's session ended.
   final bool confirmed;
 }
 
@@ -191,7 +191,9 @@ final class ConsoleSession extends ChangeNotifier {
     _listEpoch++;
     if (reason == ConsoleStop.ended) unawaited(_clearMetadata());
     _show(
-      reason == ConsoleStop.ended ? const SignedOut() : const AccessRefused(),
+      reason == ConsoleStop.ended
+          ? const SignedOut(confirmed: true)
+          : const AccessRefused(),
     );
   }
 

@@ -8,8 +8,12 @@ final _bundlePath = Platform.environment['CORRELIA_EVAL_TEST_BUNDLE'];
 final _jetStreamProbe = File(
   'evaluation/test/jetstream_probe.py',
 ).absolute.path;
+final _browser = File('evaluation/test/browser.mjs').absolute.path;
 const _python =
     'python:3.13-alpine@sha256:8451adc2cf05f2fb0c76ef80e3a9f9b6866b1d20137f6d39e9dc955c41cb7f56';
+
+/// The person every fixture claims as first admin.
+const installer = 'installer@example.test';
 
 /// Builds a synthetic Alertmanager firing or resolution.
 Map<String, Object?> fixturePayload(
@@ -247,6 +251,30 @@ final class EvaluationInstall {
     expect(claimed.status, 200, reason: claimed.body);
   }
 
+  /// Makes [installer] the first admin of a stack started with its mailbox and
+  /// returns the token of a new session.
+  Future<String> signInAdmin() async {
+    await claimAdmin(installer);
+    return signIn(installer);
+  }
+
+  /// Signs [installer] in on the console page of a headless Chrome and returns
+  /// what `browser.mjs` reports for [expected].
+  Future<String> browse([String? expected]) async {
+    final code = await mailedCode('codeSignIn', {'email': installer});
+    final chrome = await Process.start('node', [
+      _browser,
+      '${directory.path}/chrome-${DateTime.now().microsecondsSinceEpoch}',
+      ?expected,
+    ], workingDirectory: directory.path);
+    final out = chrome.stdout.transform(utf8.decoder).join();
+    final err = chrome.stderr.transform(utf8.decoder).join();
+    chrome.stdin.write(jsonEncode({'email': installer, 'code': code}));
+    await chrome.stdin.close();
+    expect(await chrome.exitCode, 0, reason: await err);
+    return out;
+  }
+
   /// Runs setup without exposing its contents in the arguments.
   Future<ProcessResult> setup() => execute('./setup', const []);
 
@@ -255,6 +283,15 @@ final class EvaluationInstall {
     final generated = await setup();
     expect(generated.exitCode, 0, reason: '${generated.stderr}');
     await checked(['up', '--wait']);
+  }
+
+  /// Starts a clean evaluation project with its mailbox and signs its first
+  /// admin in.
+  Future<String> startSignedIn() async {
+    final generated = await setup();
+    expect(generated.exitCode, 0, reason: '${generated.stderr}');
+    await withMail(['up', '--wait']);
+    return signInAdmin();
   }
 
   /// Runs the fixture against only the owned broker inside its private namespace.
