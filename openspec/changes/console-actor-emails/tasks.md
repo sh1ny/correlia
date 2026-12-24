@@ -29,7 +29,7 @@ Only self-contained fixtures or shipped executable inputs. Never read a README, 
 
 ## 1. Record the approved boundary
 
-- [ ] 1.1 Record C1 in the next free ADR, update `openspec/architecture.md` and check its index link. Verify the approved roles and removal rule against the owner's answers and ADRs 0046 to 0048. Keep stored IDs and admission unchanged. Check C2 against AE3 before coding.
+- [x] 1.1 Record C1 in the next free ADR, update `openspec/architecture.md` and check its index link. Verify the approved roles and removal rule against the owner's answers and ADRs 0046 to 0048. Keep stored IDs and admission unchanged. Check C2 against AE3 before coding.
 
 ## 2. Resolve actors on current reads
 

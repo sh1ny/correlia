@@ -179,7 +179,9 @@ stopped-volume backup before upgrade. See [ADR 0044](../docs/adr/0044-local-cont
 - **Console reads and live updates:** a signed-in viewer reads both lists. Icinga status, the mapping
   preview and the rule simulator need an operator or admin. The one stream carries wake-ups only, and the
   server ends it within a minute after its person or session loses access
-  ([ADR 0048](../docs/adr/0048-signed-in-console-access.md)).
+  ([ADR 0048](../docs/adr/0048-signed-in-console-access.md)). Incident reads give every signed-in role the
+  current address of the people an incident names and whether they were removed. Records keep the ID
+  ([ADR 0049](../docs/adr/0049-addresses-of-incident-actors.md)).
 - **Change feed:** `(txid, id)` cursors over the activity ledger with the xmin watermark (ADR 0017).
   Processing keeps the ten-second deadline. Reserve eight seconds for required work if incidents
   can change and two otherwise. Never extend the deadline for a lock wait (ADR 0040).
@@ -349,6 +351,7 @@ Accepted ADRs only.
 | [0046](../docs/adr/0046-people-roles-and-code-sign-in.md) | People and roles live in Correlia and are read on every call; the module proves the mailbox and keeps sessions; invite only, one first-admin claim, at least one admin | 0009 domain admission, token command, scope-based permissions and audit timing only |
 | [0047](../docs/adr/0047-signed-in-operators.md) | Incident and queue operator calls need a signed-in operator or admin, read on every call; new records name `person:<id>` and old machine records stay as they are | Machine credentials and machine attribution in 0035 and 0042 only (extends 0046) |
 | [0048](../docs/adr/0048-signed-in-console-access.md) | One list of calls and live views with a minimum role; nothing else runs, even for an admin; live views end within a minute of lost access; local access still needs sign-in | Anonymous local reads in 0044, 0046 and 0047 only (extends 0046 and 0047) |
+| [0049](../docs/adr/0049-addresses-of-incident-actors.md) | Incident reads show every signed-in role the current address of the people an incident names and whether they were removed; records keep `person:<id>` | none (extends 0046, 0047 and 0048) |
 
 ### Superseded ADRs
 
