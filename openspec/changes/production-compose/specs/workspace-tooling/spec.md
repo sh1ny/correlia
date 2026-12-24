@@ -15,6 +15,18 @@ NATS-backed tests SHALL start their own embedded JetStream server on a free loop
 - **WHEN** the packaging check starts the shipped stack on a disposable runner with control listeners on the host's PostgreSQL and NATS ports
 - **THEN** authenticated requests and internal delivery use the project's database and broker, neither control receives traffic from the stack and both controls still answer after teardown
 
+### Requirement: Gate the evaluation image on Linux
+
+`Linux verification` SHALL require the production bundle to build on Linux without registry publication. CI SHALL run the shipped bundle on both supported x86-64 Docker Engine and Compose pairs and verify standalone startup, webhook-to-console delivery, network isolation, credentials, restart and recreation. No Docker container, network or volume from another installation SHALL be used or removed by these checks.
+
+#### Scenario: PK16 Every supported pair verifies the built bundle
+- **WHEN** a pull request or a push to `main` runs Linux verification
+- **THEN** each supported pair records its actual versions and passes the shipped-bundle checks, including a real Alertmanager, a real signed-in browser, a separate network peer and an isolated PostgreSQL 16 container
+
+#### Scenario: PK17 A missing or failed evaluation check blocks Linux verification
+- **WHEN** a required bundle build or check fails, is cancelled or skipped, or records no passing check on a supported version pair
+- **THEN** `Linux verification` fails and names the failed or missing prerequisite
+
 ### Requirement: Native Linux image proof
 The packaging check SHALL exercise the shipped Compose bundle on native Linux x86-64 and arm64 for the same revision without publishing the image. Each run SHALL use only its own isolated services, private files and volumes. `Linux verification` SHALL require both native results as well as the bundle build and both supported x86-64 Engine/Compose jobs.
 

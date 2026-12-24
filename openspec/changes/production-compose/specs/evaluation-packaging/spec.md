@@ -58,11 +58,52 @@ Correlia SHALL wait for the intended database and JetStream setup and apply pend
 - **WHEN** Docker stops the stack while a NATS delivery is held in flight and then allowed to finish or defer via the existing shutdown path
 - **THEN** Correlia exits cleanly before PostgreSQL or NATS stops, and the delivery is either acknowledged in JetStream or stays queued for restart
 
+### Requirement: Keep the install identity stable
+
+Production SHALL start empty in a separate folder with project `correlia-production` and its own named volumes. It SHALL NOT adopt or change an evaluation installation. From 0.1.0 onward production upgrades SHALL reuse the same production project, credentials and both data volumes. Setup SHALL NOT generate replacements if either volume already exists.
+
+#### Scenario: PK28 Replacing bundle artifacts preserves an existing installation
+- **WHEN** an operator stops production, replaces only shipped files in its folder and recreates the stack without removing volumes
+- **THEN** the same credentials, storage key, configuration, sign-in identity, incident, member and retained output remain usable without resubmitting the alert
+
+#### Scenario: PK29 Existing data cannot silently acquire new credentials
+- **WHEN** either production data volume exists and setup cannot find the matching private files or ingest configuration
+- **THEN** setup fails, leaves volumes and files unchanged and directs the operator to recover the existing configuration and key
+
+#### Scenario: PC4 Evaluation stays separate
+- **WHEN** a clean production install runs beside stopped evaluation data
+- **THEN** it uses only `correlia-production_postgres-data` and `correlia-production_nats-data` for durable service data and starts unclaimed with no imported incidents or messages
+- **AND** evaluation data and files stay unchanged, and an attempt to run setup with the evaluation project name or a development password file fails without converting it
+
+### Requirement: Prepare sign-in without opening the installation
+
+Setup SHALL create distinct private email and session hashing values under `production:`. They SHALL survive restart and repeated setup without disclosure. Only the server user SHALL own the read-only runtime copies of the app's private inputs. The operator's originals SHALL keep their ownership and permissions.
+
+#### Scenario: B1 Fresh setup
+- **WHEN** an installer runs setup, starts the image with the demo catcher, stops it and repeats setup and startup
+- **THEN** the two distinct private values survive unchanged, a real code arrives and signs the installer in, neither value appears in the image, arguments, output or logs, and the catcher has no published port
+
+#### Scenario: B2 Existing installation
+- **WHEN** the same production installation starts again with its original private inputs
+- **THEN** the runtime directory belongs to 10001 with mode 0700, the private copies belong to 10001 with mode 0600, the app cannot write them and sign-in still succeeds
+
+#### Scenario: B3 Incomplete inputs
+- **WHEN** one or both hashing values are missing, malformed or equal, or the required production files are missing, unsafe or inconsistent
+- **THEN** setup does not repair or replace credentials and startup stops before database initialization, naming the field or file but no secret value
+
 ## REMOVED Requirements
 
 ### Requirement: Keep network access local
 **Reason**: The offline namespace prohibits direct outbound connections and requires a separate relay. Its Host and peer assumptions do not describe production access.
 **Migration**: Use the production bridge requirement below. PK3, PK4, PK5, PK18 and PK20 keep their IDs. The server still publishes only on host loopback.
+
+### Requirement: Upgrade with all old processes stopped
+**Reason**: Production starts empty. No evaluation release is a supported predecessor. Retire PK14, PK15, PK26, PK27, PK30 and PK31 from packaging only.
+**Migration**: Leave evaluation intact. Use a new folder and the production volumes in PK28–PK29 and PC4. Back up stopped production before future production upgrades.
+
+### Requirement: Maintain queues as a signed-in person
+**Reason**: PK33 and PK34 describe an evaluation upgrade and release-specific replay that no longer exist. Signed-in queue maintenance still applies.
+**Migration**: Use the production queue requirement below and the same signed-in recipe. Existing command exit and interruption behavior stays in force.
 
 ## ADDED Requirements
 
@@ -86,11 +127,41 @@ Compose SHALL use its default bridge with NAT and direct routing off. Only Corre
 - **AND** a browser cannot sign in from an unlisted origin, and a cookie alone without cookie mode does not authorize an RPC
 
 #### Scenario: PK18 Direct connections by name
-- **WHEN** Correlia starts with the bundled services and an external destination is unavailable, then a configured TLS destination becomes reachable by DNS name
-- **THEN** startup and internal delivery do not depend on that destination, PostgreSQL accepts authenticated service traffic, the local output reaches `nats:4222` and the external destination receives the matching output over verified TLS
+- **WHEN** Correlia starts with a configured external submission server unavailable and that server later becomes reachable by name
+- **THEN** startup and internal delivery do not depend on that destination, PostgreSQL accepts authenticated service traffic, the local output reaches `nats:4222` and the submission server receives a requested code after verified TLS and login
 - **AND** production HTTP destinations still require HTTPS
 
 #### Scenario: PK20 An occupied port prevents startup
 - **WHEN** a different local process holds either of the two loopback ports before startup
 - **THEN** startup identifies that port, does not move to a new address or port, and neither Correlia host listener remains open
 - **AND** the process that owns the occupied port is left alone
+
+### Requirement: Select one mail destination
+
+The base service SHALL pass no `CORRELIA_SMTP_*` settings. The optional `compose.mail.yaml` SHALL select only the local catcher. `compose.smtp.yaml` SHALL select authenticated submission with required nonblank settings and a private password supplied by file only. An invalid remote configuration SHALL NOT select the catcher.
+
+#### Scenario: PC5 No accidental remote settings
+- **WHEN** all SMTP names exist in the operator environment with empty values and the base and demo configurations are rendered separately
+- **THEN** none is passed by the base, and the demo passes only a nonempty sender and port, reaches its own catcher and exposes no host listener
+
+#### Scenario: PC6 Authenticated mail by file
+- **WHEN** an installer selects the SMTP file, supplies the host, port, sender and username and places a private password file in the install directory's `.private` folder
+- **THEN** the server reads the private runtime file as UID 10001, delivers a usable code over authenticated TLS and starts no demo inbox
+- **AND** the password is absent from rendered Compose settings, image, container metadata, arguments and logs
+
+#### Scenario: PC7 Incomplete mail selection
+- **WHEN** the SMTP file is selected with a required substitution missing or empty
+- **THEN** Compose refuses the configuration and identifies the setting before it can pass an empty value to the server
+- **AND** if settings reach the server but the password is missing, unsafe or invalid, the app stays up without sending codes, names the invalid setting without its value and never uses an earlier copy or a local fallback
+
+### Requirement: Maintain production queues as a signed-in person
+
+The bundle SHALL support listing and replaying dead deliveries locally with a current operator or admin session obtained by email code. It SHALL NOT create, stage or use an operator credential pair.
+
+#### Scenario: PK32 Maintenance with a code
+- **WHEN** an invited operator obtains a code through the private mailbox, lists dead deliveries with the shipped recipe and replays one eligible occurrence after repairing its destination
+- **THEN** the original delivery reaches the destination, the replay names that person and no session or code appears in command arguments, output or logs of the recipe
+
+#### Scenario: PC8 Maintenance refuses other credentials
+- **WHEN** a viewer, a caller with a wrong code or a holder of a machine token tries to list or replay deliveries
+- **THEN** the caller gets no queue data, nothing is replayed and the bundle never generates or stages queue secrets
