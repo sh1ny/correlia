@@ -52,19 +52,6 @@ The browser SHALL use a host-only HttpOnly session cookie for calls. Script SHAL
 - **WHEN** a caller has no session, uses a machine credential as a person, or sends a cookie from a disallowed browser origin
 - **THEN** the server returns no person details and permits no people changes
 
-### Requirement: Staged access
-
-Only the two operator APIs SHALL move from machine credentials to person sessions at this stage. Other local reads, live updates, health checks and alert intake SHALL retain their existing access rules. People and sign-in calls SHALL serve only on a ready local API or all process. The server SHALL ignore both retired operator file settings and SHALL NOT use them to grant access.
-
-#### Scenario: E10 Existing clients
-- **WHEN** a local client without a session opens both lists and follows live updates, checks health and submits an alert with the correct source credential
-- **THEN** the reads, stream, health checks and intake succeed without identifying a person, but neither a source credential nor a retired operator credential allows operator calls
-- **AND** a person session alone cannot submit an alert
-
-#### Scenario: E11 Existing restrictions
-- **WHEN** the server starts with obsolete operator settings pointing at unreadable or malformed files, or a caller requests a code on an unready or worker-only server
-- **THEN** the obsolete settings neither prevent startup nor grant access, no file contents appear in diagnostics and the unready or worker process sends no code
-
 ### Requirement: Private mail settings
 Correlia SHALL use only installer settings for sign-in mail. Setting any of `CORRELIA_SMTP_HOST`, `CORRELIA_SMTP_USERNAME` or `CORRELIA_SMTP_PASSWORD_FILE` SHALL require all three plus `CORRELIA_SMTP_PORT` and `CORRELIA_SMTP_SENDER`. Correlia SHALL read the password only from the private file at startup. Invalid settings SHALL disable only mail, never select another destination.
 
@@ -111,3 +98,16 @@ Correlia SHALL give each local or remote send one 15-second wait, with no shorte
 #### Scenario: E20 Private failure
 - **WHEN** a server refuses login or mail and echoes private values in its reply
 - **THEN** the ordinary caller gets the same status and body as an unknown address, no session starts, and the operator sees the failure category without the echoed values
+
+### Requirement: Health and alert intake stay separate
+
+The API root health response and `/livez`, `/readyz` and `/startupz` SHALL retain their public health semantics. Alert intake SHALL require its existing source bearer or HMAC. The server SHALL ignore both retired operator file settings. People and sign-in calls remain local to a ready API or all process.
+
+#### Scenario: E10 Existing clients
+- **WHEN** a caller without a session checks health, submits an alert with the correct source credential and tries to read both lists and follow live updates
+- **THEN** health and intake respond as before but neither a source nor a retired operator credential allows protected calls or the stream
+- **AND** a person session alone cannot submit an alert
+
+#### Scenario: E11 Existing restrictions
+- **WHEN** the server starts with obsolete operator settings pointing at unreadable or malformed files, or a caller requests a code on an unready or worker-only server
+- **THEN** the obsolete settings neither prevent startup nor grant access, no file contents appear in diagnostics and the unready or worker process sends no code

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Run a local Correlia evaluation with durable storage and a real Alertmanager sender, without a development checkout or network access to the unauthenticated console from other machines.
+Run a local Correlia evaluation with durable storage and a real Alertmanager sender, without a development checkout. The console needs sign-in and stays unreachable from other machines.
 
 ## Requirements
 
@@ -20,11 +20,11 @@ One slim Linux OCI image SHALL include the `all` server, built Flutter console, 
 
 ### Requirement: Keep network access local
 
-The setup SHALL serve API at `http://127.0.0.1:18080` and web at `http://127.0.0.1:18082` from successful startup until shutdown, with the console access policy unchanged. No separate network peer SHALL reach a Correlia listener via any host or container address. Insights SHALL NOT start. PostgreSQL and NATS SHALL NOT have host listeners. Correlia SHALL NOT have a network path to external sources, enrichment services or brokers.
+The setup SHALL serve API at `http://127.0.0.1:18080` and web at `http://127.0.0.1:18082` from successful startup until shutdown, with the local restrictions and sign-in requirements intact. No separate network peer SHALL reach a Correlia listener via any host or container address. Insights SHALL NOT start. PostgreSQL and NATS SHALL NOT have host listeners. Correlia SHALL NOT have a network path to external sources, enrichment services or brokers.
 
 #### Scenario: PK3 Console reads and streams work from the host
 - **WHEN** a browser on the Docker host opens the local evaluation URL
-- **THEN** it loads `http://127.0.0.1:18082/incidents`, completes a snapshot and opens the wake-up stream without a sign-in or a console access exception
+- **THEN** it loads `http://127.0.0.1:18082/incidents`, and shows sign-in, then completes a snapshot and opens the wake-up stream only after confirming a signed-in person, without a console access exception
 
 #### Scenario: PK4 A separate peer cannot dial the stack
 - **WHEN** a separate network peer can reach a control listener on the Docker host and tries the host's non-loopback addresses and all assigned Correlia container addresses
