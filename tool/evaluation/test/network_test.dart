@@ -43,16 +43,17 @@ void main() {
         client.destroy();
       });
     }
-    await install.start();
+    final session = await install.startSignedIn();
     expect(
       (await install.http(
         18080,
         '/incidentConsole/snapshot',
         payload: {},
+        bearer: session,
       )).status,
       200,
     );
-    await install.checked(['down']);
+    await install.withMail(['down']);
     expect(connections, isEmpty);
     for (final decoy in decoys) {
       final socket = await Socket.connect(
@@ -70,14 +71,18 @@ void main() {
 
   test('forwarding_never_bypasses_console_guard', () async {
     final install = await EvaluationInstall.create();
-    await install.start();
-    final allowed = await install.http(
-      18080,
-      '/incidentConsole/snapshot',
-      payload: {},
-      origin: 'http://127.0.0.1:18082',
-    );
-    expect(allowed.status, 200);
+    final session = await install.startSignedIn();
+    for (final (bearer, status) in [(null, 401), (session, 200)]) {
+      final read = await install.http(
+        18080,
+        '/incidentConsole/snapshot',
+        payload: {},
+        origin: 'http://127.0.0.1:18082',
+        bearer: bearer,
+      );
+      expect(read.status, status);
+      expect(read.body.contains('openTotal'), bearer != null);
+    }
     for (final (host, origin) in [
       ('not-loopback.invalid', 'http://127.0.0.1:18082'),
       ('127.0.0.1:18080', 'https://not-loopback.invalid'),
@@ -88,6 +93,7 @@ void main() {
         payload: {},
         host: host,
         origin: origin,
+        bearer: session,
       );
       expect(blocked.status, isNot(200));
       expect(blocked.body, isNot(contains('openTotal')));

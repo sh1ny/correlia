@@ -148,7 +148,7 @@ Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
         ? const NoSignInMail()
         : await SmtpSignInMail.fromEnvironment(environment, log),
   );
-  restrictSignInModule(pod);
+  restrictCalls(pod);
   if (stop != null) {
     // Serverpod 4.1 has no production option to delegate its signal watchers.
     // Override only this instance's streams; Correlia handles the real signals

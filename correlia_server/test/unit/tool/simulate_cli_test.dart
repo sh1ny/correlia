@@ -673,24 +673,36 @@ void main() {
     expect(text, contains(r'field: x\nerror: forged\u{1b}[2J'));
   });
 
-  test('a thrown call failure exits 1 with the message', () async {
-    final err = StringBuffer();
-    final code = await runSimulate(
-      ['--event-id', _id, '--observed-at', 'T'],
-      ({
-        String? eventJson,
-        String? eventId,
-        String? observedAt,
-        String? disposition,
-        String? draftMatcher,
-        String? draftCorrelation,
-        bool? includeCorrelation,
-      }) => throw Exception('connection refused'),
-      StringBuffer(),
-      err,
-    );
-    expect(code, 1);
-    expect(err.toString(), contains('connection refused'));
+  test('a failed call prints one fixed line', () async {
+    const failed = 'error: the simulation request failed';
+    for (final (failure, line) in <(Exception, String)>[
+      (const SignInFailure(), 'Correlia could not sign you in.'),
+      (
+        rpc.ConsoleAccessDeniedException(message: 'Console access denied'),
+        'Sign in as an operator or admin.',
+      ),
+      (rpc.ServerpodClientUnauthorized(), 'Sign in as an operator or admin.'),
+      (rpc.ConsoleAccessDeniedException(message: 'server_starting'), failed),
+      (rpc.ServerpodClientInternalServerError(), failed),
+      (Exception('refused 654321\x1b[2J'), failed),
+    ]) {
+      final (out, err) = (StringBuffer(), StringBuffer());
+      final code = await runSimulate(
+        ['--event-id', _id, '--observed-at', 'T'],
+        ({
+          String? eventJson,
+          String? eventId,
+          String? observedAt,
+          String? disposition,
+          String? draftMatcher,
+          String? draftCorrelation,
+          bool? includeCorrelation,
+        }) => throw failure,
+        out,
+        err,
+      );
+      expect((code, '$out', '$err'), (1, '', '$line\n'));
+    }
   });
 }
 

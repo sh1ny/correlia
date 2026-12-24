@@ -1,13 +1,14 @@
 @Timeout(Duration(minutes: 5))
 library;
 
+import 'dart:convert';
 import 'dart:io' show Platform, Process;
 
 import 'package:correlia_client/correlia_client.dart' as rpc;
-import 'package:correlia_server/src/feed/feed_runtime.dart';
+import 'package:correlia_server/src/generated/protocol.dart' show PersonRole;
 import 'package:correlia_server/src/ingest/config_repository.dart';
+import 'package:correlia_server/src/people/sign_in_mail.dart';
 import 'package:correlia_server/src/pipeline/pipeline.dart';
-import 'package:correlia_server/src/runtime/process_options.dart';
 import 'package:serverpod/serverpod.dart';
 import 'package:test/test.dart';
 
@@ -16,11 +17,43 @@ import '../integration/test_tools/serverpod_test_tools.dart';
 import '../support/icinga2_pipeline.dart' show clearPipelineTables;
 import '../support/ingest_schema.dart';
 import '../support/secret_fixture.dart';
+import '../support/sign_in_fixture.dart';
 import '../unit/ingest/alertmanager_decoder_test.dart' as payload;
 import 'ingest_config_test.dart' as fixture;
 import 'pipeline_test.dart' as support;
 
 const _output = '33333333-3333-4333-8333-333333333333';
+
+typedef _Run = ({int status, String out, String err});
+
+/// Runs the real command and answers its prompts with [email] and what [typed]
+/// makes of the newest mailed code.
+Future<_Run> _command(
+  Session session,
+  List<String> args, {
+  String email = '',
+  String Function()? typed,
+}) async {
+  final process = await Process.start(Platform.resolvedExecutable, [
+    // Without `run`, which writes its own progress to stderr.
+    'tool/simulate.dart',
+    '--server',
+    'http://127.0.0.1:${session.serverpod.server.port}/',
+    ...args,
+  ]);
+  final out = process.stdout.transform(utf8.decoder).join();
+  final err = StringBuffer();
+  final answers = {'Email address: ': () => email, 'Six-digit code: ': ?typed};
+  await for (final text in process.stderr.transform(utf8.decoder)) {
+    err.write(text);
+    for (final prompt in [...answers.keys]) {
+      if ('$err'.contains(prompt)) {
+        process.stdin.writeln(answers.remove(prompt)!());
+      }
+    }
+  }
+  return (status: await process.exitCode, out: await out, err: '$err');
+}
 
 Future<void> _publish(Session session) async {
   final repository = IngestConfigRepository(
@@ -78,19 +111,21 @@ void main() {
     (builder, _) {
       late Session session;
       late rpc.Client client;
+      late RecordingMail mail;
+
+      Future<Object?> sessions() async => (await session.db.unsafeQuery(
+        'SELECT count(*) FROM serverpod_auth_core_session',
+      )).single.single;
 
       setUp(() async {
         session = builder.build();
         await initializeIngestSchema(session);
         await clearPipelineTables(session);
         await _publish(session);
-        client = rpc.Client(
-          'http://127.0.0.1:${session.serverpod.server.port}/',
+        (:client, :mail, token: _) = await signedInCaller(
+          session,
+          PersonRole.incidentOperator,
         );
-        addTearDown(client.close);
-        final previous = FeedRuntime.role;
-        FeedRuntime.role = ProcessRole.api;
-        addTearDown(() => FeedRuntime.role = previous);
       });
 
       test('trace_a_stored_event', () async {
@@ -181,23 +216,97 @@ void main() {
           'SELECT event_id::text, observed_at FROM events',
         )).single;
 
-        // The real entry point, its --server option and its own client.
-        final run = await Process.run(Platform.resolvedExecutable, [
-          'run',
-          'tool/simulate.dart',
-          '--server',
-          'http://127.0.0.1:${session.serverpod.server.port}/',
+        final email = '${const Uuid().v4()}@example.test';
+        await addPerson(session, email, role: PersonRole.incidentOperator);
+        final before = await sessions();
+        final key = [
           '--event-id',
           event[0]! as String,
           '--observed-at',
           (event[1]! as DateTime).toUtc().toIso8601String(),
-        ]);
+        ];
 
-        expect(run.exitCode, 0, reason: '${run.stderr}');
-        final text = '${run.stdout}';
-        expect(text, contains('rule label-it: matched'));
-        expect(text, contains('action 0 label team = ops: staged (applied)'));
-        expect(text, contains('stored snapshot:'));
+        // The real entry point, its --server option and its own session.
+        final run = await _command(
+          session,
+          key,
+          email: email,
+          typed: () => mail.codeFor(email),
+        );
+
+        expect(
+          (run.status, run.err),
+          (0, 'Email address: Six-digit code: '),
+        );
+        expect(run.out, contains('rule label-it: matched'));
+        expect(
+          run.out,
+          contains('action 0 label team = ops: staged (applied)'),
+        );
+        expect(run.out, contains('stored snapshot:'));
+        expect(run.out, isNot(contains(mail.codeFor(email))));
+        expect(await sessions(), before, reason: 'the run ends its session');
+      });
+
+      test('refused command prints no trace or secret', () async {
+        final viewer = '${const Uuid().v4()}@example.test';
+        final operator = '${const Uuid().v4()}@example.test';
+        await addPerson(session, viewer);
+        await addPerson(session, operator, role: PersonRole.incidentOperator);
+        final before = await sessions();
+        const prompts = 'Email address: Six-digit code: ';
+        const noSignIn = '${prompts}Correlia could not sign you in.\n';
+
+        Future<void> refused(
+          String email,
+          String Function() typed,
+          String err,
+        ) async {
+          final run = await _command(
+            session,
+            [
+              '--json',
+              '--event-id',
+              '11111111-1111-4111-8111-111111111111',
+              '--observed-at',
+              '2026-11-10T12:00:00Z',
+            ],
+            email: email,
+            typed: typed,
+          );
+          expect(run, (status: 1, out: '', err: err));
+          expect(await sessions(), before);
+        }
+
+        await refused(
+          viewer,
+          () => mail.codeFor(viewer),
+          '${prompts}Sign in as an operator or admin.\n',
+        );
+        await refused(
+          operator,
+          () => wrongCode(mail.codeFor(operator)),
+          noSignIn,
+        );
+        final delivered = mail.sent.length;
+        await refused('stranger@example.test', () => '123456', noSignIn);
+        mail.beforeSend = () => throw const SignInMailFailure('refused');
+        await refused(operator, () => '123456', noSignIn);
+        expect(mail.sent, hasLength(delivered));
+      });
+
+      test('help and local errors ask for no sign-in', () async {
+        for (final (args, status) in [
+          (['--help'], 0),
+          (['--event-id', 'x'], 64),
+          (['--event', '/nonexistent/event.json'], 64),
+        ]) {
+          final run = await _command(session, args);
+          expect(run.status, status, reason: run.err);
+          expect(run.out + run.err, contains('Usage: '));
+          expect(run.err, isNot(contains('Email address:')));
+        }
+        expect(mail.sent, isEmpty);
       });
     },
     rollbackDatabase: RollbackDatabase.disabled,

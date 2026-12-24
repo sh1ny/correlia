@@ -97,7 +97,7 @@ void main() {
         routeInformationProvider: urls,
         alertsApi: alerts,
         incidentsApi: incidents,
-        sessionApi: FakeSessionApi(),
+        sessionApi: FakeSessionApi(who: person('ada@example.org')),
         clock: () => testNow,
         timerFactory: timers.create,
       ),

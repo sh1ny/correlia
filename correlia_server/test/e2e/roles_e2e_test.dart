@@ -124,6 +124,7 @@ void main() {
   test('api_role_does_not_start_a_configured_stream', () async {
     final scenario = await Icinga2StreamChild.create();
     final child = await scenario.start(role: 'api', revision: 1);
+    final operator = await scenario.people.join(child, 'operator');
     final http = HttpClient();
     addTearDown(() => http.close(force: true));
     final request = await http.post(
@@ -132,6 +133,7 @@ void main() {
       '/icinga2Stream/status',
     );
     request.headers.contentType = ContentType.json;
+    request.headers.set('Authorization', 'Bearer ${operator.token}');
     request.write(jsonEncode({'sourceId': icinga2DbSourceId}));
     final response = await request.close();
     expect(response.statusCode, HttpStatus.ok);

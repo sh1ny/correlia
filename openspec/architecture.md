@@ -87,13 +87,15 @@ run in every role unless they are switched off:
 - future calls would also execute in the api role; it sets `futureCall.executionEnabled: false`, applied by
   the first change that adds a future call;
 - the generated RPC endpoints are served on the API port in the worker role too, beside the health
-  endpoints.
+  endpoints. Every call refuses there. In every role the server drops all calls outside the access list
+  before it serves the first request ([ADR 0048](../docs/adr/0048-signed-in-console-access.md)).
 
 ### Local evaluation containers
 
 The evaluation image runs the `all` role with PostgreSQL 16 and NATS JetStream in a shared private
 loopback namespace. Two fixed host IPv4 loopback ports forward through private Unix sockets. The
-console's access policy stays unchanged, Insights is off, and there is no outbound route. This is the
+console's access policy stays unchanged and the console needs sign-in like everywhere else (ADR 0048).
+Insights is off, and there is no outbound route. This is the
 evaluation-only exception to the embedded development and test services. One fixed Compose project
 keeps both data volumes. Stop all old processes, drain work pinned to a replaced plugin and take a
 stopped-volume backup before upgrade. See [ADR 0044](../docs/adr/0044-local-container-evaluation.md).
@@ -174,6 +176,10 @@ stopped-volume backup before upgrade. See [ADR 0044](../docs/adr/0044-local-cont
 - **Identities:** source, transport delivery, observation (event id) and alert (fingerprint), with one
   canonical encoding (ADRs [0024](../docs/adr/0024-identities-and-upstream-evidence.md), [0021](../docs/adr/0021-canonical-event-v1-contract.md)). The fixed UUIDv5
   namespace is `f36aac0f-16fa-46db-951b-bb578b323aed`, distinct from operator alert namespace strings.
+- **Console reads and live updates:** a signed-in viewer reads both lists. Icinga status, the mapping
+  preview and the rule simulator need an operator or admin. The one stream carries wake-ups only, and the
+  server ends it within a minute after its person or session loses access
+  ([ADR 0048](../docs/adr/0048-signed-in-console-access.md)).
 - **Change feed:** `(txid, id)` cursors over the activity ledger with the xmin watermark (ADR 0017).
   Processing keeps the ten-second deadline. Reserve eight seconds for required work if incidents
   can change and two otherwise. Never extend the deadline for a lock wait (ADR 0040).
@@ -338,10 +344,11 @@ Accepted ADRs only.
 | [0041](../docs/adr/0041-retryable-webhook-refusals.md) | `503` for shared inbox pressure and Alertmanager source-rate refusals | Inbox HTTP status in 0016 and 0035, and Alertmanager rate-refusal status in 0029 only |
 | [0042](../docs/adr/0042-incident-operator-actions.md) | Atomic manual incident actions, deadline, retry receipts, private notes and subscriber copies | One-incident operator limit in 0039 and 0040; fulfils the deadline handoff in 0039 |
 | [0043](../docs/adr/0043-incident-console-history.md) | Exact prospective console history, activity visibility and member page ordering | none (extends 0017, 0039, 0040 and 0042) |
-| [0044](../docs/adr/0044-local-container-evaluation.md) | Local-only evaluation containers, stable volumes and offline upgrades with physical backup and restore | none (evaluation-only exception to 0014; extends 0035 and 0043) |
+| [0044](../docs/adr/0044-local-container-evaluation.md) | Local-only evaluation containers, stable volumes and offline upgrades with physical backup and restore. Partly superseded by 0048: the console needs sign-in | none (evaluation-only exception to 0014; extends 0035 and 0043) |
 | [0045](../docs/adr/0045-plugin-install-layout-lockfile-and-config-format-3.md) | Versioned plugin installs, a shared checksum lockfile and config format 3 with pinned platform checksums | none (extends 0020) |
 | [0046](../docs/adr/0046-people-roles-and-code-sign-in.md) | People and roles live in Correlia and are read on every call; the module proves the mailbox and keeps sessions; invite only, one first-admin claim, at least one admin | 0009 domain admission, token command, scope-based permissions and audit timing only |
 | [0047](../docs/adr/0047-signed-in-operators.md) | Incident and queue operator calls need a signed-in operator or admin, read on every call; new records name `person:<id>` and old machine records stay as they are | Machine credentials and machine attribution in 0035 and 0042 only (extends 0046) |
+| [0048](../docs/adr/0048-signed-in-console-access.md) | One list of calls and live views with a minimum role; nothing else runs, even for an admin; live views end within a minute of lost access; local access still needs sign-in | Anonymous local reads in 0044, 0046 and 0047 only (extends 0046 and 0047) |
 
 ### Superseded ADRs
 

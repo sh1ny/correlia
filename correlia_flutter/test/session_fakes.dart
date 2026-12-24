@@ -40,9 +40,6 @@ final class FakeSessionApi implements SessionApi {
   /// Failures by method name, thrown until removed.
   final failures = <String, Object>{};
 
-  /// Whether the server confirms a sign-out.
-  bool signOutConfirmed = true;
-
   /// Every call with its arguments, in order.
   final calls = <String>[];
 
@@ -102,9 +99,5 @@ final class FakeSessionApi implements SessionApi {
       _call('claim', accepted, [token, address, code]);
 
   @override
-  Future<bool> signOutDevice() => _call('signOutDevice', () {
-    if (signOutConfirmed) who = null;
-    stored = null;
-    return signOutConfirmed;
-  });
+  Future<void> signOutDevice() => _call('signOutDevice', () => who = null);
 }

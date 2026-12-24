@@ -2,7 +2,7 @@
 
 Correlia is invite only. A person signs in with a six-digit code sent to their email. There are no passwords and nobody can register.
 
-The console has two sign-in pages, `/sign-in` and `/first-admin`. The lists and live updates work without signing in for now. Changing an incident, reading its notes and working with failed deliveries need a session, as [Who may do what](#who-may-do-what) shows. Every call on this page answers only on this computer, on a server that has finished starting in run mode `development` or `test`, with the `api` or `all` role.
+The console has two sign-in pages, `/sign-in` and `/first-admin`. Every other page and call needs a session, as [Who may do what](#who-may-do-what) shows. Only the health checks, alert intake and the calls that sign someone in work without one. Every call on this page answers only on this computer, on a server that has finished starting in run mode `development` or `test`, with the `api` or `all` role.
 
 ## Mail settings
 
@@ -29,6 +29,17 @@ Correlia waits up to 15 seconds for the mail server to accept a message. After t
 A failed delivery is logged as `Could not send a sign-in code:` with the reason. The caller still gets the ordinary answer. The log never contains the address, the code or the mail server's reply. `the mail server refused the message` can also mean that the server offers neither LOGIN nor PLAIN.
 
 The evaluation bundle includes a mailbox for trying this out. Its private network cannot reach a mail server outside. See [its instructions](../tool/evaluation/bundle/README.md#sign-in).
+
+### A mailbox for local development
+
+This starts a mailbox that only this computer can reach. It sends nothing onward and forgets its mail when it stops:
+
+```sh
+docker run -d --rm --name correlia-dev-mail \
+  -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 axllent/mailpit:v1.35.1
+```
+
+Start Correlia with `CORRELIA_SMTP_PORT=1025` and `CORRELIA_SMTP_SENDER=correlia@localhost`, and read the codes at `http://127.0.0.1:8025`. Stop the mailbox with `docker stop correlia-dev-mail`.
 
 ## Private values
 
@@ -87,9 +98,19 @@ The page uses two calls. `codeSignIn.requestCode` takes an email and always give
 
 ## Sign out
 
-Choose "Sign out" next to your address on either list. It signs out this browser only, not your other devices. The lists close, start again without your filters and open rows, and stay readable, because they do not need a sign-in yet.
+Choose "Sign out" next to your address on either list. It signs out this browser only, not your other devices. Both lists close, and the sign-in page says "You are signed out." If the session had already ended, the page says the same.
 
-If the page says that Correlia did not confirm the sign-out, the server's answer did not arrive or was a failure. Your session may still be active. The page does not try again on its own. Open Incidents or Alerts and reload the page there. If your address comes back, choose "Sign out" again. If the page says that it could not check who is signed in, reload again later.
+If the page says that Correlia did not confirm the sign-out, the server's answer did not arrive or was a failure. Your session may still be active. The page does not try again on its own. Open Incidents or Alerts and reload the page there. If your address comes back, choose "Sign out" again.
+
+## When the console stops showing the lists
+
+The console opens Alerts and Incidents only after Correlia confirms who is signed in.
+
+- The sign-in page appears in place of a list. You have no session, or yours ended while the page was open. In the second case the page also says "You are signed out." Sign in again.
+- "Correlia could not check who is signed in. Reload the page to check again." Correlia did not answer or is still starting. This does not mean that you are signed out.
+- "This console does not have access". You opened the console from another computer or at an address the server does not accept. Signing in does not change this. After you correct the address, choose "Try again".
+
+If the connection drops while a list is open, the rows stay and the console reconnects by itself.
 
 ## Manage people
 
@@ -111,12 +132,17 @@ A refused call returns a `PeopleException` with one of these reasons: `notAdmin`
 
 | Calls | Nobody signed in | `viewer` | `incidentOperator` | `admin` |
 |---|---|---|---|---|
-| Alert and incident lists, live updates | yes | yes | yes | yes |
+| `firstAdmin`, `codeSignIn` | yes | yes | yes | yes |
+| `me.get`, `status.signOutDevice` | no | yes | yes | yes |
+| Alert and incident lists, live updates | no | yes | yes | yes |
+| `ruleSimulator`, `mappingPreview`, `icinga2Stream` | no | no | yes | yes |
 | `incidentOperator`, all eight calls including `listNotes` | no | no | yes | yes |
 | `deadLetter`, all four calls | no | no | yes | yes |
 | `people` | no | no | no | yes |
 
-Correlia reads the role on every call, so a change applies from the person's next call, even if they repeat one that already worked. Without a valid session the answer is HTTP 401. A viewer gets `operator_access_denied`.
+Correlia reads the role on every call, so a change applies from the person's next call, even if they repeat one that already worked. Without a valid session the answer is HTTP 401. A viewer gets `operator_access_denied` from `incidentOperator` and `deadLetter`, and `ConsoleAccessDeniedException` from the simulator, the mapping preview and the Icinga 2 status.
+
+A server answers only the calls in this table. Every other call, including the ones Serverpod and its modules add, is answered as if it did not exist, for admins too.
 
 Alert sources use their own credentials. A source credential opens none of these calls, and a session cannot deliver alerts.
 
@@ -124,7 +150,7 @@ New history entries, owners and notes name the person as `person:` and their ID,
 
 ## Sign in from a tool
 
-A tool signs in with a code too, so it needs an invited address and access to that mailbox. Nothing else opens the operator calls, and there is no permanent token yet. This Dart program asks for a code and prints how many alerts are waiting:
+A tool signs in with a code too, so it needs an invited address and access to that mailbox. Nothing else opens the calls in the table above, and there is no permanent token yet. This Dart program asks for a code and prints how many alerts are waiting:
 
 ```dart
 import 'dart:io';
@@ -175,7 +201,7 @@ Do not run both versions at the same time. There is no database change in this s
 
 ## Check sign-in in real browsers
 
-`tool/evaluation/test/console_sign_in.mjs` uses the built console in Chromium, Firefox and WebKit. For each browser it starts a new evaluation install with a mailbox, becomes the first admin, invites a reader and signs in with the mailed codes. It then changes a role, reloads, restarts the server, loses a sign-out reply and refuses a cookie. It checks that no session, code or token shows up where page scripts or logs can read it, and prints none of them. It removes each install when it ends.
+`tool/evaluation/test/console_sign_in.mjs` uses the built console in Chromium, Firefox and WebKit. For each browser it starts a new evaluation install with a mailbox, becomes the first admin, invites a reader and signs in with the mailed codes. It then changes a role, reloads, restarts the server, loses a sign-out reply, refuses a cookie, loses a cookie and removes the reader while a list is open. It checks that no list is read before a person is confirmed or after a session ends. It also checks that no session, code or token shows up where page scripts or logs can read it, and prints none of them. It removes each install when it ends.
 
 You need Docker, Node.js 22 or newer and Playwright 1.66.1. Ports 18080 and 18082 must be free, so stop any other evaluation install first. Run these commands from the repository root:
 

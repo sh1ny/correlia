@@ -167,8 +167,9 @@ class Reader {
 
   shows = (email, role) => this.sees(`Signed in as ${email}, ${role}`);
 
-  /** Waits for a list that holds data, with or without a person. */
-  readsLists = () => this.page.getByText(/^Last update /).waitFor();
+  /** Counts the list calls and live connections this browser has started. */
+  listTraffic = () => this.sockets.length +
+    this.requests.filter(request => /^\/(alert|incident)Console\//.test(new URL(request.url()).pathname)).length;
 
   /** Waits until one alert stream opened after the first [skipped] connections has brought [count] messages. */
   delivers = (count, skipped) => new Promise((resolve, reject) => {
@@ -197,9 +198,20 @@ class Reader {
     return identity;
   }
 
-  async noPerson() {
-    await this.readsLists();
-    assert.equal(await this.button('Sign out').count(), 0, 'nobody is shown');
+  /** Requires the sign-in form in place of the lists, and no list traffic since the first [before] requests. */
+  async mustSignIn(before) {
+    await this.page.getByLabel('Email address', { exact: true }).waitFor();
+    for (const text of [/Signed in as/, /^Last update /]) {
+      assert.equal(await this.page.getByText(text).count(), 0, 'no person and no list is shown');
+    }
+    assert.equal(this.listTraffic(), before, 'no list is read before sign-in');
+  }
+
+  /** Requires the form with the notice of a confirmed end, and no warning. */
+  async isSignedOut(before) {
+    await this.sees('You are signed out.');
+    await this.mustSignIn(before);
+    assert.equal(await this.page.getByText('did not confirm the sign-out').count(), 0, 'no false warning');
   }
 
   async type(label, text) {
@@ -330,8 +342,13 @@ async function prove(engine) {
     const signOut = 'serverpod_auth_core.status/signOutDevice';
     const token = await install.setupToken();
 
-    const admin = await Reader.open(browser, '/incidents');
-    await admin.noPerson();
+    const admin = await Reader.open(browser, '/');
+    await admin.mustSignIn(0);
+    for (const route of ['/alerts', '/incidents']) {
+      await admin.reload(() => admin.visit(route));
+      await admin.mustSignIn(0);
+    }
+    console.log('  every list address showed the sign-in form and read no list');
     await admin.visit('/first-admin');
     const claim = await enter(install, admin, {
       address: installer, token, entry: 'firstAdmin/claim', button: 'Create the admin',
@@ -377,24 +394,26 @@ async function prove(engine) {
     await person.delivers(2, lost);
     await person.sees('AfterReconnect', false);
     await person.shows(reader, 'operator');
-    console.log('  after a server restart the list reconnected in cookie mode and showed a new alert');
+    await person.page.getByRole('button', { name: /^Incidents/ }).click();
+    await person.sees('AfterReconnect', false);
+    console.log('  after a server restart both lists reconnected in cookie mode and showed a new alert');
 
     await person.page.route(`**/${signOut}`, route => route.abort());
     await person.button('Sign out').click();
     await person.sees('Correlia did not confirm the sign-out.', false);
-    await person.noPerson();
+    await person.mustSignIn(person.listTraffic());
     await person.page.unroute(`**/${signOut}`);
     await person.reload();
     await person.shows(reader, 'operator');
     assert.equal(person.calls(signOut), 1, 'an interrupted sign-out is not repeated');
     assert.equal((await person.press('Sign out', signOut)).status(), 200);
-    await person.sees('You are signed out.');
-    await person.noPerson();
+    let reads = person.listTraffic();
+    await person.isSignedOut(reads);
     assert.equal(await person.person(), 401);
     await person.context.addCookies([cookie]);
     assert.equal(await person.person(), 401, 'the old cookie is worthless');
     await person.reload();
-    await person.noPerson();
+    await person.mustSignIn(reads);
     assert.equal(person.calls(signOut), 2);
     console.log('  an interrupted sign-out was reported and not repeated, a confirmed one ended the session');
 
@@ -430,11 +449,31 @@ async function prove(engine) {
     codes.push(again.code);
     await person.shows(reader, 'operator');
     await person.keepsSessionPrivate(again.reply);
-    await person.context.clearCookies();
-    await person.reload();
-    await person.noPerson();
     assert.equal(person.calls(signOut), 2, 'a later sign-in causes no sign-out');
-    console.log('  a refused cookie was not shown as success, a new sign-in worked, a deleted cookie showed nobody');
+    await person.context.clearCookies();
+    assert.equal((await person.press('Sign out', signOut)).status(), 401);
+    reads = person.listTraffic();
+    await person.isSignedOut(reads);
+    await person.reload();
+    await person.mustSignIn(reads);
+    console.log('  a refused cookie was not shown as success, a new sign-in worked, an expired cookie signed out without a warning');
+
+    codes.push((await signIn(install, person)).code);
+    await person.shows(reader, 'operator');
+    await person.sees('AfterReconnect', false);
+    assert.equal((await admin.call('people/remove', { email: reader })).status, 200);
+    await person.sees('You are signed out.');
+    reads = person.listTraffic();
+    await install.sendAlert('AfterRemoval');
+    await admin.sees('AfterRemoval', false);
+    await person.isSignedOut(reads);
+    assert.equal(await person.page.getByText('AfterReconnect').count(), 0, 'the rows are gone');
+    assert.equal(await person.person(), 401);
+    assert.equal((await admin.call('people/invite', { email: reader, role: 'viewer' })).status, 200);
+    codes.push((await signIn(install, person)).code);
+    await person.shows(reader, 'viewer');
+    await person.sees('AfterRemoval', false);
+    console.log('  removal cleared the open list and stopped it for good, and a new invitation let the reader back in');
 
     await person.close(codes);
     await admin.close([token, claim.code]);

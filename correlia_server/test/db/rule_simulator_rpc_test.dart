@@ -8,6 +8,7 @@ import 'dart:typed_data';
 import 'package:correlia_client/correlia_client.dart' as rpc;
 import 'package:correlia_server/event.dart';
 import 'package:correlia_server/src/feed/feed_runtime.dart';
+import 'package:correlia_server/src/generated/protocol.dart' show PersonRole;
 import 'package:correlia_server/src/ingest/config_repository.dart';
 import 'package:correlia_server/src/ingest/ingest_startup.dart';
 import 'package:correlia_server/src/pipeline/pipeline.dart';
@@ -19,6 +20,7 @@ import '../integration/test_tools/serverpod_test_tools.dart';
 import '../support/icinga2_pipeline.dart' show clearPipelineTables;
 import '../support/ingest_schema.dart';
 import '../support/secret_fixture.dart';
+import '../support/sign_in_fixture.dart';
 import '../unit/correlation/fixture.dart';
 import '../unit/event/fixture.dart';
 import '../unit/ingest/alertmanager_decoder_test.dart' as payload;
@@ -124,6 +126,7 @@ void main() {
     (builder, _) {
       late Session session;
       late rpc.Client client;
+      late String token;
 
       setUp(() async {
         session = builder.build();
@@ -137,13 +140,12 @@ void main() {
             ]),
           ]),
         );
-        client = rpc.Client(
-          'http://127.0.0.1:${session.serverpod.server.port}/',
+        final caller = await signedInCaller(
+          session,
+          PersonRole.incidentOperator,
         );
-        addTearDown(client.close);
-        final previous = FeedRuntime.role;
-        FeedRuntime.role = ProcessRole.api;
-        addTearDown(() => FeedRuntime.role = previous);
+        client = caller.client;
+        token = caller.token;
       });
 
       test('existing RPC callers see no correlation fields', () async {
@@ -281,6 +283,7 @@ void main() {
           ),
         );
         request.headers.contentType = ContentType.json;
+        request.headers.set('Authorization', 'Bearer $token');
         request.write(body);
         final response = await request.close();
         expect(response.statusCode, 200);

@@ -122,7 +122,7 @@ PY
 chmod 600 "$DEMO_DIR/token" "$DEMO_DIR/secrets.json" "$DEMO_DIR/correlia-secret.key"
 ```
 
-Start the server in a **second terminal**, from the repository root. Replace `DEMO_DIR` with the path printed by `echo "$DEMO_DIR"` in the first terminal; it contains no credential itself. Keep this terminal open and wait for startup and migrations to finish. Server output is redirected to a file so the process does not lose its logging pipe.
+Start the [local mailbox](../sign-in.md#a-mailbox-for-local-development) for the sign-in code. Then start the server in a **second terminal**, from the repository root. Replace `DEMO_DIR` with the path printed by `echo "$DEMO_DIR"` in the first terminal; it contains no credential itself. Keep this terminal open and wait for startup and migrations to finish. Server output is redirected to a file so the process does not lose its logging pipe.
 
 ```bash
 export DEMO_DIR=/tmp/correlia-am-e2e-REPLACE_ME
@@ -134,6 +134,8 @@ export SERVERPOD_API_SERVER_PORT=18080 SERVERPOD_INSIGHTS_SERVER_PORT=18081
 export SERVERPOD_WEB_SERVER_PORT=18082 SERVERPOD_DATABASE_PORT=0
 export SERVERPOD_DATABASE_DATA_PATH="$DEMO_DIR/pgdata"
 export CORRELIA_TEST_CONSOLE_DIR="$DEMO_DIR/web"
+export CORRELIA_SMTP_PORT=1025 CORRELIA_SMTP_SENDER=correlia@localhost
+export SERVERPOD_AUTH_COOKIE_SECURE=false SERVERPOD_ALLOWED_ORIGINS=http://localhost:18082
 (cd correlia_server && mise exec -- dart bin/main.dart --mode test --apply-migrations) >"$DEMO_DIR/server.log" 2>&1
 ```
 
@@ -176,7 +178,7 @@ print(json.dumps([{'labels': {'alertname': 'CompatibilityDemo', 'instance': 'dem
 PY
 ```
 
-Open <http://localhost:18082/> in a local browser. Confirm the `compatibility demo` summary appears in the firing alert list, and `"$DEMO_DIR/sub.log"` contains its `correlia.v1.ev...` canonical CloudEvent. A 202 from ingress alone is not proof of processing. The release-specific instance label prevents the preceding release's resolved fence from making a quick second run's firing evidence stale. Resolve the same alert and confirm a resolved event reaches the subscriber and the firing alert disappears from the console:
+Open <http://localhost:18082/first-admin> in a local browser and [become the first admin](../sign-in.md#become-the-first-admin) with the token from `"$DEMO_DIR/server.log"`. Choose Alerts. Confirm the `compatibility demo` summary appears in the firing alert list, and `"$DEMO_DIR/sub.log"` contains its `correlia.v1.ev...` canonical CloudEvent. A 202 from ingress alone is not proof of processing. The release-specific instance label prevents the preceding release's resolved fence from making a quick second run's firing evidence stale. Resolve the same alert and confirm a resolved event reaches the subscriber and the firing alert disappears from the console:
 
 ```bash
 export ENDS_AT="$(date -u -d '1 second ago' +%Y-%m-%dT%H:%M:%SZ)"
@@ -210,7 +212,7 @@ Remove the container (`docker rm -f "$AM_CONTAINER"`), set `AM_VERSION=v0.27.0`,
 
 ## Teardown
 
-Stop the server in its terminal with Ctrl-C and wait for it and its embedded PostgreSQL to exit before deleting its data. In the first terminal, remove only this demo's container and images, stop the subscriber and close natsdev's stdin, and remove its private directory:
+Stop the mailbox with `docker stop correlia-dev-mail`. Stop the server in its terminal with Ctrl-C and wait for it and its embedded PostgreSQL to exit before deleting its data. In the first terminal, remove only this demo's container and images, stop the subscriber and close natsdev's stdin, and remove its private directory:
 
 ```bash
 docker rm -f "$AM_CONTAINER" 2>/dev/null || true

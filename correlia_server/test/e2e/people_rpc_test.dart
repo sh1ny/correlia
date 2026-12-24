@@ -11,7 +11,6 @@ import 'package:test/test.dart';
 
 import '../support/incident_operator_process.dart';
 import '../support/output_process.dart';
-import '../support/readable_feed.dart';
 import '../support/retired_operators.dart';
 import '../support/sign_in_process.dart';
 
@@ -245,8 +244,8 @@ void main() {
       }, 403);
       await refused({'origin': 'http://attacker.example', ...jar}, 401);
 
-      // An open stream keeps going when its session expires. A new call, which
-      // is checked when it starts, does not.
+      // An open stream is no use of a session, so it ends with it. Only the
+      // timed check can notice an expiry.
       final token = await p.signIn(child, _admin);
       final client = p.client(child, token);
       final wakes = StreamIterator(client.alertConsole.wakeUps());
@@ -259,10 +258,9 @@ void main() {
       );
       await expectLater(client.me.get(), _unauthorized);
       expect((await me({..._browser, ...jar})).status, 401);
-      final still = wakes.moveNext();
-      await postOutputAlert(child);
-      expect(await still, isTrue);
-      await wakes.cancel();
+      await expectLater(() async {
+        while (await wakes.moveNext()) {}
+      }(), throwsA(anything));
 
       // Signing out ends this session only, and only for a person.
       final here = p.client(child, await p.signIn(child, _admin));
@@ -278,7 +276,7 @@ void main() {
   );
 
   test(
-    'local reads and intake remain separate from operators',
+    'health and intake stay separate from signed reads',
     () => withSignInProcess((p) async {
       final child = await p.start(
         overrides: await retiredOperatorFiles(
@@ -286,14 +284,7 @@ void main() {
         ),
       );
       final pg = await p.operator.connect();
-      final anonymous = p.client(child);
-      final snapshot = await anonymous.alertConsole.snapshot();
-      final wake = anonymous.alertConsole.wakeUps().first;
       await postOutputAlert(child);
-      await wake;
-      final page = await readableFeed(anonymous, snapshot.cursor);
-      expect(page.alerts, hasLength(1));
-      await anonymous.incidentConsole.snapshot();
       for (final path in ['/livez', '/readyz', '/startupz']) {
         expect(await child.statusOf(path), 200, reason: path);
       }
@@ -308,6 +299,9 @@ void main() {
         retiredIncidentToken,
       ]) {
         for (final (endpoint, method, args) in [
+          ('alertConsole', 'snapshot', const <String, Object?>{}),
+          ('alertConsole', 'feed', {'cursor': 'v1.0.0', 'limit': 10}),
+          ('incidentConsole', 'snapshot', const <String, Object?>{}),
           ('incidentOperator', 'acknowledge', actionArgs(id, 1, 1)),
           ('deadLetter', 'status', const <String, Object?>{}),
         ]) {
@@ -320,6 +314,10 @@ void main() {
           );
           expect(reply.status, 401, reason: '$endpoint ${reply.body}');
         }
+        await expectLater(
+          p.client(child, token).alertConsole.wakeUps(),
+          emitsError(anything),
+        );
       }
       final incident = await pg.execute(
         'SELECT version,owner_ref FROM incidents',
@@ -327,7 +325,9 @@ void main() {
       expect(incident.single.toList(), [1, null]);
 
       final person = await p.join(child, 'sam');
-      await p.client(child, person.token).deadLetter.status();
+      final signedIn = p.client(child, person.token);
+      await signedIn.deadLetter.status();
+      await signedIn.alertConsole.snapshot();
       for (final token in [
         person.token,
         retiredQueueToken,

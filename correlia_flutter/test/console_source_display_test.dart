@@ -61,7 +61,7 @@ void main() {
       CorreliaApp(
         alertsApi: alerts,
         incidentsApi: incidents,
-        sessionApi: FakeSessionApi(),
+        sessionApi: FakeSessionApi(who: person('ada@example.org')),
         timerFactory: timers.create,
         clock: () => testNow,
       ),

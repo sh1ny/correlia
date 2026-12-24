@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'package:correlia_client/correlia_client.dart' as rpc;
 import 'package:correlia_server/event.dart';
 import 'package:correlia_server/src/feed/feed_runtime.dart';
+import 'package:correlia_server/src/generated/protocol.dart' show PersonRole;
 import 'package:correlia_server/src/ingest/bootstrap.dart';
 import 'package:correlia_server/src/ingest/generic_decoder.dart';
 import 'package:correlia_server/src/ingest/mapping_preview.dart';
@@ -19,6 +20,7 @@ import '../integration/test_tools/serverpod_test_tools.dart';
 import '../support/generic_pipeline_fixture.dart';
 import '../support/generic_webhook_fixture.dart';
 import '../support/icinga2_pipeline.dart' show clearPipelineTables;
+import '../support/sign_in_fixture.dart';
 
 final _now = DateTime.utc(2026, 11, 24, 12, 0, 0, 123);
 const _nil = '00000000-0000-0000-0000-000000000000';
@@ -36,13 +38,10 @@ void main() {
         session = builder.build();
         await clearPipelineTables(session);
         input = await publishGenericConfig(session, now: _now);
-        client = rpc.Client(
-          'http://127.0.0.1:${session.serverpod.server.port}/',
-        );
-        addTearDown(client.close);
-        final previous = FeedRuntime.role;
-        FeedRuntime.role = ProcessRole.api;
-        addTearDown(() => FeedRuntime.role = previous);
+        client = (await signedInCaller(
+          session,
+          PersonRole.incidentOperator,
+        )).client;
       });
 
       Future<rpc.MappingPreviewResult> preview(

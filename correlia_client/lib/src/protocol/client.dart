@@ -52,7 +52,7 @@ import 'package:serverpod_auth_idp_client/serverpod_auth_idp_client.dart'
 import 'package:serverpod_client/serverpod_client.dart' as _isc;
 import 'protocol.dart' as _il2as5qe;
 
-/// Development-only snapshot, durable feed and wake-up API.
+/// The alert list, its activity and its wake-ups for signed-in people.
 /// {@category Endpoint}
 class EndpointAlertConsole extends _isc.EndpointRef {
   EndpointAlertConsole(_isc.EndpointCaller caller) : super(caller);
@@ -81,7 +81,11 @@ class EndpointAlertConsole extends _isc.EndpointRef {
     },
   );
 
-  /// Emits wake-ups while this client is subscribed.
+  /// Emits wake-ups while this client is subscribed and its session lasts.
+  ///
+  /// Listening is not activity: an open stream never keeps an idle session
+  /// alive. The checks behind it look for the exact session that opened it, so
+  /// another session of the same person cannot stand in for that one.
   _ida.Stream<_in8k0z4e.FeedWakeUp> wakeUps() =>
       caller.callStreamingServerEndpoint<
         _ida.Stream<_in8k0z4e.FeedWakeUp>,
@@ -223,7 +227,7 @@ class EndpointFirstAdmin extends _isc.EndpointRef {
   );
 }
 
-/// Local operator status for Icinga2 Event Streams.
+/// Icinga2 Event Streams status for signed-in operators and admins.
 /// {@category Endpoint}
 class EndpointIcinga2Stream extends _isc.EndpointRef {
   EndpointIcinga2Stream(_isc.EndpointCaller caller) : super(caller);
@@ -241,7 +245,7 @@ class EndpointIcinga2Stream extends _isc.EndpointRef {
   );
 }
 
-/// Local, read-only incident list and activity.
+/// The incident list, its activity and its members for signed-in people.
 /// {@category Endpoint}
 class EndpointIncidentConsole extends _isc.EndpointRef {
   EndpointIncidentConsole(_isc.EndpointCaller caller) : super(caller);
@@ -448,7 +452,8 @@ class EndpointIncidentOperator extends _isc.EndpointRef {
   );
 }
 
-/// Read-only preview of an active or draft generic mapping on the local console.
+/// Read-only preview of an active or draft generic mapping, for signed-in
+/// operators and admins.
 /// {@category Endpoint}
 class EndpointMappingPreview extends _isc.EndpointRef {
   EndpointMappingPreview(_isc.EndpointCaller caller) : super(caller);
@@ -531,7 +536,8 @@ class EndpointPeople extends _isc.EndpointRef {
   );
 }
 
-/// Read-only simulation of one event, with an opt-in correlation preview.
+/// Read-only simulation of one event for signed-in operators and admins, with
+/// an opt-in correlation preview.
 /// {@category Endpoint}
 class EndpointRuleSimulator extends _isc.EndpointRef {
   EndpointRuleSimulator(_isc.EndpointCaller caller) : super(caller);
@@ -545,9 +551,9 @@ class EndpointRuleSimulator extends _isc.EndpointRef {
   /// [eventId] with [observedAt] and an optional [disposition] (a stored
   /// event). [draftMatcher] is an optional matcher section as JSON text; without
   /// it the active snapshot's rules run. Input and lookup failures are a
-  /// [SimulationError] in the result. The console access policy throws, and an
-  /// infrastructure failure, such as a database timeout, reaches the caller as
-  /// an RPC error.
+  /// [SimulationError] in the result. A caller without access gets an
+  /// exception, and an infrastructure failure, such as a database timeout,
+  /// reaches the caller as an RPC error.
   ///
   /// [includeCorrelation] previews the published rules; [draftCorrelation]
   /// supplies a replacement JSON section and implies opt-in.

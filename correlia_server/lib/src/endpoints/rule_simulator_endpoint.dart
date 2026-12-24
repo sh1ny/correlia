@@ -1,12 +1,15 @@
 import 'package:serverpod/serverpod.dart';
 
-import '../console/console_access_policy.dart';
-import '../feed/feed_runtime.dart';
 import '../generated/protocol.dart';
 import '../ingest/ingest_startup.dart';
+import '../people/people.dart';
 
-/// Read-only simulation of one event, with an opt-in correlation preview.
+/// Read-only simulation of one event for signed-in operators and admins, with
+/// an opt-in correlation preview.
 class RuleSimulatorEndpoint extends Endpoint {
+  @override
+  bool get requireLogin => true;
+
   /// A simulation writes no session log, like the mapping preview.
   @override
   bool get logSessions => false;
@@ -17,9 +20,9 @@ class RuleSimulatorEndpoint extends Endpoint {
   /// [eventId] with [observedAt] and an optional [disposition] (a stored
   /// event). [draftMatcher] is an optional matcher section as JSON text; without
   /// it the active snapshot's rules run. Input and lookup failures are a
-  /// [SimulationError] in the result. The console access policy throws, and an
-  /// infrastructure failure, such as a database timeout, reaches the caller as
-  /// an RPC error.
+  /// [SimulationError] in the result. A caller without access gets an
+  /// exception, and an infrastructure failure, such as a database timeout,
+  /// reaches the caller as an RPC error.
   ///
   /// [includeCorrelation] previews the published rules; [draftCorrelation]
   /// supplies a replacement JSON section and implies opt-in.
@@ -32,11 +35,10 @@ class RuleSimulatorEndpoint extends Endpoint {
     String? draftMatcher,
     bool? includeCorrelation,
     String? draftCorrelation,
-  }) {
-    ConsoleAccessPolicy.check(
-      session.serverpod.runMode,
-      FeedRuntime.role,
-      session.request,
+  }) async {
+    await People.admitOperator(
+      session,
+      denied: ConsoleAccessDeniedException(message: 'Console access denied'),
     );
     return IngestStartup.simulatorFor(session.serverpod).simulate(
       session,

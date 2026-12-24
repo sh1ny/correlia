@@ -74,7 +74,9 @@ every request, and a person reads and acts only on incidents of their teams.
      credentials separate. Prerequisites: change 1b.
    - **1d.** `signed-in-console-access` - enforce current roles on all remaining calls and live views,
      deny unlisted access, end removed users' views within one minute and sign in the demo and remaining
-     tests (SEC-4). Keep listeners local. Prerequisites: change 1c.
+     tests (SEC-4). Keep listeners local (ADR 0048). Production mode, public names and HTTPS belong to
+     packaging, which keeps the whole list of calls. After 1d merges, close pull request #132 without
+     merging it. Prerequisites: change 1c.
 2. `teams-and-team-scope` - teams and their members, managed through a command or the API until M4b adds
    the screens. A grouping rule may name a team, and an incident belongs to the team of the rule version
    that opened it. One access check decides whether a caller may take an action on a resource, and every

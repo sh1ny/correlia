@@ -1,0 +1,48 @@
+# call-access Specification
+
+## Purpose
+Limit local calls and live data to the people entitled to use them, including after a role change or removal.
+
+## Requirements
+
+### Requirement: Exact access list
+
+Only the calls and data views below SHALL be available. Each protected call SHALL require a valid session and an active person with at least the listed role, read from the server on this call before business work. Admin includes operator, operator includes viewer. No client claim, cached role, retired key or source credential SHALL substitute. A new endpoint, method, module, stream or data view SHALL grant nobody access until explicitly listed.
+
+#### Scenario: AC1 Admitted calls
+- **WHEN** a caller meets the minimum on a ready local development or test API or all process
+- **THEN** the following calls reach their existing input and business rules:
+  - Public: `codeSignIn.requestCode`, `codeSignIn.signIn`
+  - Installer token: `firstAdmin.requestCode`, `firstAdmin.claim` (claim also requires the matching code)
+  - Viewer: `me.get`, `serverpod_auth_core.status.signOutDevice`, `alertConsole.snapshot`, `alertConsole.feed`, `alertConsole.wakeUps` (stream), `incidentConsole.snapshot`, `incidentConsole.feed`, `incidentConsole.members`, `incidentConsole.refresh`
+  - Viewer: live Alerts and live Incidents including expanded members, no private note text
+  - Operator: `incidentOperator.acknowledge`, `incidentOperator.unacknowledge`, `incidentOperator.close`, `incidentOperator.merge`, `incidentOperator.split`, `incidentOperator.link`, `incidentOperator.addNote`, `incidentOperator.listNotes`
+  - Operator: `deadLetter.list`, `deadLetter.status`, `deadLetter.replay`, `deadLetter.replayBatch`, `icinga2Stream.status`, `mappingPreview.preview`, `ruleSimulator.simulate`
+  - Admin: `people.invite`, `people.changeRole`, `people.remove`
+
+#### Scenario: AC2 Refused calls
+- **WHEN** an anonymous or lower-role caller asks for a protected method, opens the stream or follows a direct link to protected data
+- **THEN** no protected result, notification or business effect follows, including for a syntactically valid request with a bad cursor, unknown source or invalid draft
+- **AND** protected unary calls without a valid session return 401 on an otherwise eligible server
+
+#### Scenario: AC3 Absent even for admins
+- **WHEN** an admin requests an unlisted call or live view, including a new method beside a public one, through any supported dispatch form
+- **THEN** it cannot run, return data or accept files
+- **AND** this includes `serverpod_auth_core.status.isSignedIn`, `serverpod_auth_core.status.signOutAllDevices`, `serverpod_auth_core.userProfileInfo.get`, every identity provider, and `serverpod_cloud_storage.file`, `serverpod_cloud_storage.upload` and `serverpod_cloud_storage.temporaryFile`
+
+#### Scenario: AC4 Installation boundary
+- **WHEN** an otherwise qualified caller uses a worker, production mode, a server still starting, a nonlocal address or an unacceptable host or origin
+- **THEN** it cannot use the listed application calls or views there, and a valid session never widens the listener boundary
+
+### Requirement: Changes take effect without another sign-in
+
+The next protected call after a committed role change or removal SHALL follow the new authority. Live subscriptions SHALL stop within 60 seconds of removal, revocation of that session or expiry, even without activity. A live subscription alone SHALL NOT extend an idle session.
+
+#### Scenario: AC5 Same session
+- **WHEN** a viewer becomes an operator and then a viewer again
+- **THEN** the same session can use operator calls only in the middle interval, and both lists remain available throughout
+
+#### Scenario: AC6 Removal, sign-out or expiry
+- **WHEN** a person with both lists open loses access, including during stream opening or a quiet period
+- **THEN** the next call fails, a new stream cannot open and the server stops the affected subscriptions within one minute, with no later wake-up even on resume
+- **AND** signing out one device leaves another valid device working, while removal ends both

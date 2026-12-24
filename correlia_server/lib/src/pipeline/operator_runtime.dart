@@ -1,9 +1,7 @@
 import 'package:serverpod/serverpod.dart';
 
-import '../generated/protocol.dart';
 import '../incident/incident_writer.dart' show IncidentOperatorProbe;
 import '../people/people.dart';
-import '../people/sign_in_runtime.dart';
 import '../runtime/process_options.dart';
 import '../runtime/subsystem.dart';
 import '../secrets/secret_store.dart';
@@ -56,14 +54,9 @@ final class OperatorRuntime extends Subsystem {
     Session session, {
     required SerializableException denied,
   }) async {
-    SignInRuntime.check(session);
-    final person = await People.require(session);
-    final allowed = switch (person.role) {
-      PersonRole.incidentOperator || PersonRole.admin => true,
-      PersonRole.viewer => false,
-    };
+    final person = await People.admitOperator(session, denied: denied);
     final runtime = _instances[session.serverpod];
-    if (!allowed || runtime == null) throw denied;
+    if (runtime == null) throw denied;
     // The colon keeps people apart from every machine name in old records.
     return ('person:${person.id!}', runtime);
   }

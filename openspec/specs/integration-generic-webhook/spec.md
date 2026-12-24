@@ -250,7 +250,7 @@ not name stored as `*`; under `count` unmapped leaves are counted on the raw out
 
 ### Requirement: Mapping preview
 
-A read-only method under the console access policy SHALL map a sample (1 MiB, 100 alerts) with the active or a draft
+A read-only method for operators and admins under the console access policy SHALL map a sample (1 MiB, 100 alerts) with the active or a draft
 mapping and return events and decode failures, labelled as computed with preview metadata, and diagnostics ordered
 by alert (body first), path bytes, code: at most 100 entries and 64 KiB, kept bounded while collected, with an
 overflow count. It writes nothing and gives no row-budget estimate.
@@ -290,3 +290,7 @@ overflow count. It writes nothing and gives no row-budget estimate.
 #### Scenario: Preview outside the console access policy
 - **WHEN** the method is called from a client the console access policy does not admit
 - **THEN** the call is refused and no sample is decoded
+
+#### Scenario: AC9 Preview is not ingestion
+- **WHEN** a viewer or a caller with only a source credential submits an invalid sample or draft
+- **THEN** the call refuses access without reporting sample or mapping errors

@@ -16,6 +16,9 @@ abstract final class SignInRuntime {
 
   /// Throws [ConsoleAccessDeniedException] unless a ready local server with the
   /// `api` or `all` role got this call from this computer.
+  ///
+  /// A caller that would be let in once the server has started gets
+  /// `server_starting`, so the console can wait instead of giving up.
   static void check(Session session) {
     ConsoleAccessPolicy.check(
       session.serverpod.runMode,
@@ -23,7 +26,7 @@ abstract final class SignInRuntime {
       session.request,
     );
     if (!ready()) {
-      throw ConsoleAccessDeniedException(message: 'Console access denied');
+      throw ConsoleAccessDeniedException(message: 'server_starting');
     }
   }
 

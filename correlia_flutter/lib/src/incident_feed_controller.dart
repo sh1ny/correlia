@@ -97,13 +97,14 @@ final class IncidentFeedController extends ChangeNotifier {
     required this._api,
     DateTime Function()? clock,
     TimerFactory? timerFactory,
-    ValueNotifier<bool>? access,
+    ValueNotifier<ConsoleStop?>? access,
+    this._recheck,
     ConsoleSourceIds? sourceIds,
   }) : clock = clock ?? DateTime.now,
        sourceIds = sourceIds ?? ConsoleSourceIds(),
        _ownsSourceIds = sourceIds == null,
        _timer = timerFactory ?? Timer.new,
-       _access = access ?? ValueNotifier(false),
+       _access = access ?? ValueNotifier(null),
        _ownsAccess = access == null {
     _access.addListener(_accessChanged);
   }
@@ -112,7 +113,10 @@ final class IncidentFeedController extends ChangeNotifier {
   static const _wakeInterval = Duration(milliseconds: 500);
   final IncidentConsoleApi _api;
   final TimerFactory _timer;
-  final ValueNotifier<bool> _access;
+  final ValueNotifier<ConsoleStop?> _access;
+
+  /// Asks who is signed in before a broken stream is opened again.
+  final Future<void> Function()? _recheck;
   final bool _ownsAccess;
   final bool _ownsSourceIds;
 
@@ -175,17 +179,13 @@ final class IncidentFeedController extends ChangeNotifier {
   Future<void> start() {
     if (_started || _disposed) return _running ?? Future.value();
     _started = true;
-    if (_access.value) {
-      _accessChanged();
-      return Future.value();
-    }
     _connect();
     _armSafety();
     _armDelay();
     return pull();
   }
 
-  bool get _enabled => !_disposed && !_access.value;
+  bool get _enabled => !_disposed && _access.value == null;
   bool get _offline => _phase == ConsolePhase.offline;
 
   /// Coalesces a requested list read into the one incident request queue.
@@ -213,23 +213,22 @@ final class IncidentFeedController extends ChangeNotifier {
         },
         onError: (Object error, StackTrace stack) {
           if (generation != _streamEpoch || !_enabled) return;
-          if (consoleDenied(error)) {
-            _access.value = true;
-          } else {
-            _lost();
-          }
+          if (!_stopFor(error)) _lost();
         },
         onDone: () {
           if (generation == _streamEpoch && _enabled) _lost();
         },
       );
     } catch (error) {
-      if (consoleDenied(error)) {
-        _access.value = true;
-      } else {
-        _lost();
-      }
+      if (!_stopFor(error)) _lost();
     }
+  }
+
+  /// Stops both lists when [error] says that the reader may not go on.
+  bool _stopFor(Object error) {
+    final stop = consoleStop(error);
+    if (stop != null) _access.value = stop;
+    return stop != null;
   }
 
   void _cancelStream() {
@@ -250,10 +249,20 @@ final class IncidentFeedController extends ChangeNotifier {
     _phase = ConsolePhase.offline;
     _retry?.cancel();
     final delay = _retryDelay = consoleBackoff(_failures++);
-    _retry = _timer(delay, () {
+    _retry = _timer(delay, () async {
       if (!_enabled) return;
       _phase = ConsolePhase.reconnecting;
       notifyListeners();
+      if (_recheck case final recheck?) {
+        final generation = _epoch;
+        try {
+          await recheck();
+        } catch (error) {
+          if (_valid(generation) && !_stopFor(error)) _lost();
+          return;
+        }
+        if (!_valid(generation)) return;
+      }
       _connect();
       if (!_offline) unawaited(pull());
     });
@@ -428,8 +437,8 @@ final class IncidentFeedController extends ChangeNotifier {
       }
     } catch (error) {
       if (!_valid(generation)) return;
-      if (consoleDenied(error)) {
-        _access.value = true;
+      if (_stopFor(error)) {
+        return;
       } else if (error is IncidentConsoleException &&
           error.code == 'console_read_busy') {
         _confirmTransport();
@@ -575,10 +584,9 @@ final class IncidentFeedController extends ChangeNotifier {
       }
       if (active()) panel._failed = null;
     } catch (error) {
-      if (!active()) return;
-      if (consoleDenied(error)) {
-        _access.value = true;
-      } else if (error is IncidentConsoleException &&
+      // A lost session concerns both lists, even if this panel was collapsed.
+      if (!_valid(generation) || _stopFor(error) || !active()) return;
+      if (error is IncidentConsoleException &&
           error.code == 'console_read_busy') {
         _details.addFirst(job);
         requeued = true;
@@ -735,13 +743,12 @@ final class IncidentFeedController extends ChangeNotifier {
       notifyListeners();
     } catch (error) {
       if (!_valid(generation) ||
+          _stopFor(error) ||
           !_hasPanel(panel) ||
           revision != panel._revision) {
         return;
       }
-      if (consoleDenied(error)) {
-        _access.value = true;
-      } else if (error is IncidentConsoleException &&
+      if (error is IncidentConsoleException &&
           error.code == 'console_read_busy') {
         _refresh.add(panel);
         _waitBusy();
@@ -758,40 +765,32 @@ final class IncidentFeedController extends ChangeNotifier {
   }
 
   void _accessChanged() {
-    if (_disposed) return;
-    if (_access.value) {
-      _epoch++;
-      _cancelStream();
-      _safety?.cancel();
-      _retry?.cancel();
-      _delay?.cancel();
-      _wake?.cancel();
-      _wake = null;
-      _due = false;
-      _busy = false;
-      _failures = 0;
-      for (final job in _details) {
-        job.finished.complete();
-      }
-      _details.clear();
-      _refresh.clear();
-      _panels.clear();
-      _collapsedStale.clear();
-      sourceIds.clearSeen();
-      _current = const {};
-      _window = null;
-      _lastRead = null;
-      _retryDelay = null;
-      _wantSnapshot = true;
-      _phase = ConsolePhase.denied;
-      notifyListeners();
-    } else if (_started) {
-      _phase = ConsolePhase.loading;
-      _connect();
-      _armSafety();
-      _armDelay();
-      unawaited(pull());
+    if (_enabled || _disposed) return;
+    _epoch++;
+    _cancelStream();
+    _safety?.cancel();
+    _retry?.cancel();
+    _delay?.cancel();
+    _wake?.cancel();
+    _wake = null;
+    _due = false;
+    _busy = false;
+    _failures = 0;
+    for (final job in _details) {
+      job.finished.complete();
     }
+    _details.clear();
+    _refresh.clear();
+    _panels.clear();
+    _collapsedStale.clear();
+    sourceIds.clearSeen();
+    _current = const {};
+    _window = null;
+    _lastRead = null;
+    _retryDelay = null;
+    _wantSnapshot = true;
+    _phase = ConsolePhase.denied;
+    notifyListeners();
   }
 
   @override

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Show operators, in the Flutter web console, a live list of alerts that follows the change feed without a reload, and define who may read that list before the console has access control.
+Show operators, in the Flutter web console, live lists of alerts and incidents that follow the change feed without a reload, and open those lists only for a signed-in person.
 
 ## Requirements
 
@@ -69,31 +69,6 @@ When the wake-up stream drops or transport for an Alerts feed read fails, the co
 - **WHEN** the server answers a feed read with an invalid-cursor error
 - **THEN** the console takes a new snapshot and replaces its list with it
 
-### Requirement: Development-only unauthenticated read access
-
-Until the console has authentication, its read API and wake-up stream SHALL answer only when all of these hold:
-- the run mode is `development` or `test`;
-- the peer address is loopback;
-- the role is `api` or `all`.
-
-Every other request SHALL be refused with an authorization error and return no alert data. Ingest webhooks SHALL be unaffected.
-
-#### Scenario: Local development access
-- **WHEN** the server runs in `development` mode in role `all` and a loopback client calls the snapshot read
-- **THEN** it receives the alert snapshot
-
-#### Scenario: Production mode refuses
-- **WHEN** the server runs in `production` mode and a loopback client calls the snapshot read or opens the stream
-- **THEN** the call is refused with an authorization error and no alert data is returned
-
-#### Scenario: Non-loopback peer refuses
-- **WHEN** the server runs in `development` mode and a client from a non-loopback address calls the feed read
-- **THEN** the call is refused with an authorization error and no alert data is returned
-
-#### Scenario: Worker role refuses
-- **WHEN** the server runs in role `worker` and a client calls the snapshot read
-- **THEN** the call is refused with an authorization error
-
 ### Requirement: Console usability baseline
 
 As ADR 0003 requires from day one, the alert list SHALL:
@@ -116,7 +91,7 @@ As ADR 0003 requires from day one, the alert list SHALL:
 
 ### Requirement: Navigate between live read-only console lists
 
-The console SHALL open Alerts at `/` and `/alerts` and Incidents at `/incidents`. Both lists SHALL stay live while either tab is hidden. Incidents SHALL expand in place and expose no incident mutation, notes, search, filters or settings.
+For a confirmed person the console SHALL open Alerts at `/` and `/alerts` and Incidents at `/incidents`. Both lists SHALL stay live while either tab is hidden. Incidents SHALL expand in place and expose no incident mutation, notes, search, filters or settings.
 
 #### Scenario: UI1 switch tabs and return to the same place
 - **WHEN** a reader opens an incident, pages its alerts, scrolls, uses Alerts and returns by tab or browser history
@@ -283,7 +258,7 @@ The console SHALL distinguish a lost connection, retry, catch-up, a stalled read
 - **AND** an alert change, snapshot reload or clear held-back flag ends the Alerts episode, and current incident rows stay Live on successful reads even while the ledger has held-back entries
 
 #### Scenario: UI27 refusal clears the whole console session
-- **WHEN** access is denied by a list, member or stream request while a previous reply is still in flight
+- **WHEN** the local policy denies access to a list, member or stream request while a previous reply is still in flight
 - **THEN** rows, expansions, counts and selections clear, focus goes to the access heading, late replies cannot restore the data, and no retry is attempted until “Try again” is pressed
 
 #### Scenario: UI28 server errors do not look like denied access
@@ -297,6 +272,11 @@ The console SHALL distinguish a lost connection, retry, catch-up, a stalled read
 #### Scenario: UI33 busy incident reads do not clear a list
 - **WHEN** the server temporarily returns busy on a list or member read while the tab also has another read queued
 - **THEN** the console keeps its current data and reading place, coalesces outstanding reads and retries promptly without displaying the server-error banner for busy
+
+#### Scenario: CS16 Session ends during use
+- **WHEN** either list, a panel or live recovery establishes that the session has ended
+- **THEN** both lists clear, including hidden state and the person's identity, sign-in appears, and late responses, Back, pending retries and wake-ups cannot restart either list without a new confirmation
+- **AND** an interrupted stream by itself does not establish that the session ended
 
 ### Requirement: Keep the approved layout accessible at every width
 
@@ -368,23 +348,6 @@ The console SHALL explain the grouping scope of an expanded incident using its e
 - **AND** a matching suffix from a different source ID in either list or an incident namespace makes all those IDs full, including in otherwise short folded rows
 - **AND** access denial clears the remembered IDs, and a late reply from the denied generation does not restore them
 
-### Requirement: Optional sign-in pages
-
-The console SHALL serve `/sign-in` and `/first-admin` directly without requiring a session. The approved `console.html?#/signin` and `console.html?person=jonas#/first-admin` drawings dated 2026-12-22 bind the layout, placement, spacing, sizes, colors, type, icons, marks, controls and wording except for owner-approved corrections. Exclude the mockup bar and explanatory annotations. Both lists and live updates SHALL keep their existing local access rules until enforcement.
-
-#### Scenario: CS1 Direct entry without a session
-- **WHEN** a local reader opens and reloads each page, follows "Sign in" from first admin, or opens `/`, `/alerts` and `/incidents` without a session
-- **THEN** the two forms open outside the list shell, the link opens `/sign-in`, and the three list paths still show Alerts, Alerts and Incidents respectively with live updates and no person
-
-#### Scenario: CS2 Forms fit and errors are accessible
-- **WHEN** someone uses either step of either form with the keyboard or touch, in light or dark, at desktop or phone width, including enlarged text and an invalid field
-- **THEN** the controls and messages remain reachable without clipping or horizontal page scroll, labels and errors are available to assistive technology, and focus moves to the new step or offending field
-- **AND** email and code fields offer their respective autofill hints, and the installer token has no autofill or spellcheck
-
-#### Scenario: CS3 Compare every state
-- **WHEN** the owner compares each built screen and state, including errors, with its planned counterpart at the same size and with comparable data
-- **THEN** the two match apart from font rasterization and differences the owner accepts individually, and the owner can distinguish newly drawn states from the original references
-
 ### Requirement: Request and enter a code
 
 The console SHALL take an email address and then a six-digit code at `/sign-in`. It SHALL give the same response for every ordinary acknowledgement without revealing invitation status or promising delivery. On either page, "Use another address" SHALL return to the previous step with the address filled in and the old code cleared. Sending again requires a new user action. A successful entry confirmed as the requested person SHALL open `/incidents`.
@@ -425,7 +388,7 @@ The console SHALL show only the email and current role returned for this browser
 
 #### Scenario: CS10 Missing or rejected proof
 - **WHEN** the browser refuses a new cookie, loses it, or reloads with an expired or revoked session and old sign-in metadata
-- **THEN** no unconfirmed identity or successful entry appears and list access still works locally
+- **THEN** no unconfirmed identity or successful entry appears and neither list connects without confirmation
 - **AND** a fresh sign-in can establish a new session
 
 #### Scenario: CS11 Interrupted or overlapping submissions
@@ -440,13 +403,39 @@ The console SHALL show only the email and current role returned for this browser
 
 ### Requirement: Sign out this browser once
 
-On either list, signing out SHALL clear the person's console state and request an end to this browser's session once. Only a confirmed server sign-out SHALL count as success. The console SHALL NOT remember an attempt for retry. A later reload uses the actual cookie, not an earlier sign-out intention.
+On either list, signing out SHALL clear the person's console state and request an end to this browser's session once. Only a confirmed sign-out or confirmation that this session has already ended SHALL count as signed out. The console SHALL NOT remember an attempt for retry. A later reload uses the actual cookie, not an earlier sign-out intention.
 
 #### Scenario: CS13 Confirmed sign-out
 - **WHEN** a reader signs out after filtering Alerts and expanding an incident, then revisits both lists by history or reload
-- **THEN** the old session no longer returns a person, both lists remain available locally, and neither the identity nor the reader's selections, filter or expansion returns
+- **THEN** the old session no longer returns a person, both list links show sign-in, and neither the identity nor the reader's selections, filter or expansion returns
 
 #### Scenario: CS14 Lost sign-out reply
 - **WHEN** the connection fails during sign-out and then returns
 - **THEN** personal state clears, the reader sees that server sign-out was not confirmed and the session may still be active, and no automatic sign-out follows reconnect, reload or another sign-in
 - **AND** reloading can restore the old person only if the server still accepts the cookie
+
+#### Scenario: CS17 Already signed out
+- **WHEN** the server confirms the session is no longer valid during sign-out
+- **THEN** the browser shows sign-in with the signed-out notice, no warning about a possibly active session and no personal state
+
+### Requirement: Required console entry
+
+The console SHALL serve `/sign-in` and `/first-admin` directly without requiring a session. The approved `console.html?#/signin` and `console.html?person=jonas#/first-admin` drawings dated 2026-12-22 bind the layout, placement, spacing, sizes, colors, type, icons, marks, controls and wording except for owner-approved corrections. Exclude the mockup bar and explanatory annotations. Both lists SHALL wait for a confirmed person.
+
+#### Scenario: CS1 Direct entry without a session
+- **WHEN** a local reader opens and reloads each page, follows "Sign in" from first admin, or opens `/`, `/alerts` and `/incidents` without a session
+- **THEN** the two forms open outside the list shell, the link opens `/sign-in`, and the three list paths show sign-in without opening a list or live subscription
+
+#### Scenario: CS2 Forms fit and errors are accessible
+- **WHEN** someone uses either step of either form with the keyboard or touch, in light or dark, at desktop or phone width, including enlarged text and an invalid field
+- **THEN** the controls and messages remain reachable without clipping or horizontal page scroll, labels and errors are available to assistive technology, and focus moves to the new step or offending field
+- **AND** email and code fields offer their respective autofill hints, and the installer token has no autofill or spellcheck
+
+#### Scenario: CS3 Compare every state
+- **WHEN** the owner compares each built screen and state, including errors, with its planned counterpart at the same size and with comparable data
+- **THEN** the two match apart from font rasterization and differences the owner accepts individually, and the owner can distinguish newly drawn states from the original references
+
+#### Scenario: CS15 Check before connecting
+- **WHEN** a reader opens a list with old metadata and a pending, failed or refused identity check
+- **THEN** neither list sends a request or flashes Offline, and no personal data appears
+- **AND** an unanswered check offers recovery without claiming sign-out, a missing session shows sign-in, and a valid check opens the requested list
