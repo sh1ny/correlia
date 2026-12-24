@@ -107,8 +107,10 @@ current before migrating a notification-only source.
 First sync reads projected host and service results. A 403 indicates a refused
 request; a 404 is ambiguous and fails sync even for an empty collection. Populate
 the instance and verify both object query grants rather than treating 404 as an
-empty successful sync. The status call uses the same policy as the console in
-every run mode; operators can also read database status and state-change logs.
+empty successful sync. Local operators and admins can read the
+source's status in every run mode, production included, as
+[below](#read-icinga-2-event-streams-status). The database and the state-change
+logs show it too.
 
 The verified Event Streams releases are 2.13.14, 2.14.10, 2.15.7 and 2.16.6
 on Linux x64. Older releases and unlisted releases are not covered by the
