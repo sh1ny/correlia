@@ -3,13 +3,17 @@ library;
 
 import 'dart:async';
 
+import 'package:correlia_client/correlia_client.dart' as rpc;
 import 'package:correlia_server/src/feed/feed_reader.dart';
+import 'package:correlia_server/src/feed/feed_runtime.dart';
 import 'package:correlia_server/src/feed/feed_watermark_subsystem.dart';
 import 'package:correlia_server/src/generated/protocol.dart';
 import 'package:test/test.dart';
 
 import '../integration/test_tools/serverpod_test_tools.dart';
 import '../support/ingest_schema.dart';
+import '../support/sign_in_fixture.dart';
+import '../support/test_people.dart';
 
 void main() {
   withServerpod(
@@ -95,6 +99,62 @@ VALUES (now(), 'alert', 42, 1, 'created', 'pipeline')
           await poller.stop();
         }
       });
+      for (final (name, end) in <(String, Future<void> Function(rpc.Client))>[
+        (
+          'signing out',
+          (caller) => caller.modules.serverpod_auth_core.status.signOutDevice(),
+        ),
+        (
+          'removal',
+          (caller) async {
+            final email = (await caller.me.get()).email;
+            final admin = rpc.Client(caller.host)
+              ..authKeyProvider = SessionBearer(
+                await signedInPerson(builder.build(), PersonRole.admin),
+              );
+            addTearDown(admin.close);
+            await admin.people.remove(email);
+          },
+        ),
+      ]) {
+        test('$name ends a live list without a timed check', () async {
+          final session = builder.build();
+          await initializeIngestSchema(session);
+          Future<void> record() => session.db.unsafeExecute('''
+INSERT INTO activity (occurred_at, entity_kind, entity_id, entity_version, change_kind, actor_kind)
+VALUES (now(), 'alert', 1, 1, 'created', 'pipeline')
+''');
+          final (:client, token: _, mail: _) = await signedInCaller(
+            session,
+            PersonRole.viewer,
+          );
+          final before = FeedRuntime.watermark;
+          // A client cannot tell the timed check from the prompt end, so the
+          // clock stands still and the timed check never comes due.
+          final feed = FeedRuntime.watermark = FeedWatermarkSubsystem(
+            openSession: () async => builder.build(),
+            log: (_) {},
+            elapsed: () => Duration.zero,
+          );
+          addTearDown(() async {
+            FeedRuntime.watermark = before;
+            await feed.stop();
+          });
+          await feed.start();
+          await session.db.unsafeExecute('DELETE FROM activity');
+          await record();
+          final wakes = StreamIterator(client.alertConsole.wakeUps());
+          expect(await wakes.moveNext(), isTrue);
+
+          await end(client);
+          // A list that is still open would report this.
+          await record();
+          await expectLater(
+            wakes.moveNext(),
+            throwsA(isA<rpc.ConnectionClosedException>()),
+          );
+        });
+      }
     },
     rollbackDatabase: RollbackDatabase.disabled,
     testGroupTagsOverride: ['db'],
