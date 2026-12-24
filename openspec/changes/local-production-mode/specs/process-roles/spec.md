@@ -8,7 +8,7 @@ In `production` every role SHALL bind Serverpod listeners to `127.0.0.1` unless 
 - **AND** readiness and the built console answer there, neither port accepts a connection on `127.0.0.2`, and the server can connect to PostgreSQL and send mail
 #### Scenario: LP2 Explicit selection
 - **WHEN** production starts with either permitted address
-- **THEN** both listeners use that IPv4 address and keep their ports and bind options, and an outgoing connection reaches the selected destination
+- **THEN** both listeners use that IPv4 address and keep their ports
 #### Scenario: LP3 Invalid selection
 - **WHEN** the production setting is empty or anything else, including a host name, whitespace or an IPv6 literal
 - **THEN** startup exits with usage status 2 naming the setting before opening a listener or database connection

@@ -44,11 +44,16 @@ The Serverpod team maintains both packages. [Pub](https://pub.dev/packages/serve
 - **Important:** yes, people see the URL and installation rules.
 - **Chosen by:** user, packaging section 3 and ADRs 0046-0048.
 ### D4: Check the two public methods before code work
-- **Choice:** In `ConsoleAccessPolicy.check` require a request and `api` or `all` in all admitted modes. Return for production after these checks. Preserve the development/test peer, Host and Origin checks and refuse staging. Retain `SignInRuntime.check` and its `server_starting` result (`lib/src/people/sign_in_runtime.dart:17-28`). Route both `CodeSignInEndpoint` methods through one helper that also checks Origin in production before calling `CodeSignIn` (`lib/src/endpoints/code_sign_in_endpoint.dart:11-24`). Native omission passes. Require exactly one raw value when present and compare it directly to the effective `session.serverpod.config.allowedOrigins`. Fail closed on no match, repeated or joined values, including `null` as text. Use the existing console denial. Use [Serverpod settings](https://docs.serverpod.dev/concepts/lookups/configuration-reference) for `SERVERPOD_ALLOWED_ORIGINS` and `SERVERPOD_AUTH_COOKIE_SECURE` (`serverpod_shared/lib/src/config.dart:1996-2042`). Never infer origin or authority from Host, a peer or forwarded headers. Keep both installer proofs and page cookie requirements.
+- **Choice:** Route both `CodeSignInEndpoint` methods through one helper before calling `CodeSignIn` (`lib/src/endpoints/code_sign_in_endpoint.dart:11-24`). Check Origin when supplied. Native omission passes. Require POST first, because browsers send no Origin on a simple GET and Serverpod accepts arguments in the URL.
+- In every mode refuse a missing request or non-POST with the existing console denial before checking Origin. Then call `SignInRuntime.check` and retain `server_starting` (`lib/src/people/sign_in_runtime.dart:17-28`). In `ConsoleAccessPolicy.check` keep the request and `api` or `all` requirements. Return for production after these checks. Preserve the development/test peer, Host and Origin checks, including in evaluation. Refuse staging.
+- Only in production, compare a present Origin directly to `session.serverpod.config.allowedOrigins`. Require exactly one raw matching value. Reject repeated or joined values and `null` as text. Use [Serverpod settings](https://docs.serverpod.dev/concepts/lookups/configuration-reference) for `SERVERPOD_ALLOWED_ORIGINS` and `SERVERPOD_AUTH_COOKIE_SECURE` (`serverpod_shared/lib/src/config.dart:1996-2042`). Never infer authority from Host, peer or forwarded headers. Keep both installer proofs and page cookie requirements.
 - **Rejected:** CORS response headers do not prevent mail. [Serverpod 4.1.0](https://github.com/serverpod/serverpod/blob/4.1.0/packages/serverpod/lib/src/server/server.dart#L332-L352) uses the first value, normalizes it and gates [WebSockets](https://github.com/serverpod/serverpod/blob/4.1.0/packages/serverpod/lib/src/server/server.dart#L441-L450) and [marked calls](https://github.com/serverpod/serverpod/blob/4.1.0/packages/serverpod/lib/src/server/server.dart#L539-L559). Keep those checks. A path filter would miss alternate RPC encodings. Relic supplies raw headers, not the method policy. No URI parser or second allow-list.
+- [Server.addMiddleware](https://github.com/serverpod/serverpod/blob/4.1.0/packages/serverpod/lib/src/server/server.dart#L168-L172) could check every API request but would need the same POST rule. Applying it globally would also affect health and WebSocket GETs. Scoping it by URL would repeat the dispatch rules for both RPC forms (`serverpod/lib/src/server/server.dart:507-524`). The helper runs after dispatch and only on these two calls.
 - **Reversal cost:** medium
-- **Important:** yes, this changes browser access.
-- **Chosen by:** user, packaging section 3.
+- **Important:** yes, this changes how clients may submit codes.
+- **Chosen by:** user for the production origin rule in packaging section 3. The coordinator requested POST in every mode after review B1 and will put that extension to the owner with build approval.
+
+No repository caller needs GET. `correlia_client/lib/src/protocol/client.dart:103-130` uses Serverpod's native and browser POST transports (`serverpod_client/lib/src/serverpod_client_io.dart:58`, `serverpod_client/lib/src/serverpod_client_browser.dart:71`). That covers Flutter, the demo, simulator and native tests (`correlia_flutter/lib/src/console_session.dart:55-59`, `correlia_server/tool/demo/operator.dart:62-65`, `correlia_server/tool/simulate.dart:102-104`, `test/support/test_people.dart:61-64`). Raw callers post bodies too: `test/support/sign_in_process.dart:44-59`, `test/support/enrichment_demo_process.py:165-188`, `docs/verification/m2-real-feeds/drive.py:37,87-94`, `tool/evaluation/bundle/dead-letters:28,48-52`, `tool/evaluation/test/browser.mjs:37-50`, `tool/evaluation/test/install.dart:147,180-185,351-353` and `P/test/probe.py:17-25`.
 ### Decision summary
 | # | Decision | Choice | Rejected | Reversal cost | Important | Chosen by |
 |---|---|---|---|---|---|---|
@@ -56,13 +61,13 @@ The Serverpod team maintains both packages. [Pub](https://pub.dev/packages/serve
 | D1 | Listener | Loopback default, private container option | Advertised host or proxy alone | medium | yes | user |
 | D2 | Implementation | Scoped Dart hook on 4.1.0 | Upgrade or fork | low | no | agent |
 | D3 | Identity | Existing setup, cookies and roles | New auth path | medium | yes | user |
-| D4 | Origin | One public-method comparison | CORS or path filter alone | medium | yes | user |
+| D4 | Public code methods | POST first, then the mode's origin policy | CORS or API-wide middleware | medium | yes | user for production origin, coordinator for POST pending owner confirmation |
 ## Assumptions
 - **A1:** The scoped override reaches both sockets in the compiled Linux candidate. The earlier test ran from source and cannot establish this. Task 3.2 checks the actual executable before task 3.3 relies on it. If either socket escapes the override, stop rather than widen access.
 ## Carried constraints
 - **C1:** Never deploy the wildcard directly on a host. Access from another machine requires the later HTTPS boundary, Secure cookies and #148 first. Kind: deliberate gap. Destination: ADR 0049
 - **C2:** A native HTTP adapter bypasses the Dart hook. Repeat the compiled check before changing adapters or SDK versions. Kind: invariant. Destination: doc comment: correlia_server/lib/src/runtime/serverpod_adapter.dart ServerpodAdapter.start
-- **C3:** Neither request nor exchange may rely on a cookie marker for the origin check. Kind: invariant. Destination: spec: specs/code-sign-in/spec.md → Requirement: Local production sign-in
+- **C3:** Both ordinary methods require POST before the origin check. Neither may rely on a cookie marker for that check. Kind: invariant. Destination: spec: specs/code-sign-in/spec.md → Requirement: Local production sign-in
 ## Diagrams (FULL)
 ```mermaid
 flowchart LR
@@ -94,7 +99,7 @@ sequenceDiagram
 flowchart LR
   Page[127.0.0.1:18082] -->|Origin| API[127.0.0.1:18080]
   Native -->|No Origin| API
-  API -->|Ordinary code calls| Comparison --> OTP
+  API -->|Ordinary code calls| POST --> Origin --> OTP
   API -->|Cookie or stream| Serverpod --> Session --> Role
   API -->|First admin| Token --> OTP
 ```
@@ -123,7 +128,7 @@ Before readiness even an eligible session cannot read. Startup replaces pending 
 | Mechanism | Build? | Reason and reconsideration |
 |---|---|---|
 | Scoped bind | Yes | The default socket accepts remote traffic before any endpoint runs. Remove when the SDK can bind both listeners directly and LP1 passes. |
-| Public origin check | Yes | A cross-origin request can send mail before the browser discards the reply. Remove when Serverpod enforces LP7 without a marker. |
+| Public POST and origin check | Yes | A page can send an originless GET. Remove when Serverpod enforces LP7 without a marker. |
 | Peer filter, proxy, extra session checks or retries | No | The listener limits reach and existing auth decides access. Revisit network policy only with the later deployment changes. |
 ## Risks / Trade-offs
 A healthy image can still lack working native hashing. Keep the mailed sign-in and delivery checks. A private network can hide wildcard sockets. Inspect both kernel socket tables, not only published ports. The local HTTP exception does not protect against a compromised host.
