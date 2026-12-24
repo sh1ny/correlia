@@ -548,6 +548,29 @@ void main() {
           await tester.pumpAndSettle();
         }
         expect(find.bySemanticsLabel(RegExp('…|Person removed')), findsNothing);
+        await show(
+          tester,
+          api.initial,
+          width: 1200,
+          scale: 1.3,
+          shippedTheme: true,
+        );
+        final wrapped = tester.renderObject<RenderParagraph>(
+          find.descendant(
+            of: find.descendant(
+              of: row('2'),
+              matching: find.text(owners[1].$1),
+            ),
+            matching: find.byType(RichText),
+          ),
+        );
+        final lines = wrapped.getBoxesForSelection(
+          TextSelection(baseOffset: 0, extentOffset: owners[1].$1.length),
+        );
+        expect(lines.length, greaterThan(1));
+        for (final line in lines) {
+          expect(line.right, closeTo(wrapped.size.width, 1));
+        }
       } finally {
         semantics.dispose();
       }

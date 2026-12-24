@@ -739,6 +739,13 @@ final class IncidentRow extends StatelessWidget {
                                 acknowledged,
                                 maxLines: owner == null || enlarged ? null : 1,
                                 overflow: owner == null ? null : overflow,
+                                textAlign:
+                                    owner != null &&
+                                        enlarged &&
+                                        width >= 700 &&
+                                        width <= 1000
+                                    ? TextAlign.end
+                                    : null,
                                 style: TextStyle(
                                   color: owner == null && row.status != 'open'
                                       ? colors.muted
