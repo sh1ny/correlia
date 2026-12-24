@@ -15,14 +15,15 @@ The change has no spec scenarios of its own. These tests prove scenarios that `o
 ## 1. The two tests
 
 - [ ] 1.1 Apply the part of `changes.patch` for `correlia_server/test/db/sign_in_registry_test.dart` (design D2). Verify: the file's tests pass.
-- [ ] 1.2 Apply the part for `correlia_server/test/db/feed_watermark_test.dart` (design D1). For C1, check that the comment at the frozen `elapsed` says that a client cannot tell the timed check from the prompt end. Verify: the file's tests pass, `dart analyze --fatal-infos` and the format check are clean, and nothing under `lib/` changed.
+- [ ] 1.2 Apply the part for `correlia_server/test/db/feed_watermark_test.dart` (design D1). For C1, check that the comment at the frozen `elapsed` says that a client cannot tell the timed check from the prompt end. Check that each new test clears `activity` before its first entry. Verify: the file's tests pass, `dart analyze --fatal-infos` and the format check are clean, and nothing under `lib/` changed.
 - [ ] 1.3 [evidence] Repeat both broken variants from `experiment.md`, one at a time, and undo each before the next. Record which tests failed and with what message, and the output of 1.1 and 1.2 → evidence/broken-variants.md
 
 ## 2. The text
 
-- [ ] 2.1 Apply the rest of `changes.patch`: `tool/evaluation/bundle/README.md` (design D3), `docs/console-feed.md` and `docs/verification/m2-real-feeds/drive.py`. Verify: read every `docker compose` command in the README again. Each one that stops, removes or starts the whole stack names both files or says when to. Add no test that reads the README or a docs page.
-- [ ] 2.2 Run the e2e test `the lab reads status and alerts as a signed-in person` alone. Verify: it passes.
-- [ ] 2.3 Check the whole change. Verify: `mise run check` passes, and `git diff --stat main` lists only the five files in the proposal's Impact table and this change folder.
+- [ ] 2.1 Apply these parts of `changes.patch`: `tool/evaluation/bundle/README.md` (design D3), `docs/console-feed.md` and `docs/verification/m2-real-feeds/drive.py`. Verify: read every `docker compose` command in the README again. Each one that stops, removes or starts the whole stack names both files or says when to. Add no test that reads the README or a docs page.
+- [ ] 2.2 Apply the part for `tool/evaluation/bundle/setup` (proposal S3, design D4). Verify: only that line changes, it prints the start command of the README, `bash -n` accepts the script, and no test expects the old line.
+- [ ] 2.3 Run the e2e test `the lab reads status and alerts as a signed-in person` alone. Verify: it passes.
+- [ ] 2.4 Check the whole change. Verify: `mise run check` passes, and `git diff --stat main` lists only the six files in the proposal's Impact table and this change folder.
 
 ## Workflow follow-up
 

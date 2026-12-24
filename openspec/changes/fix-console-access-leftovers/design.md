@@ -2,14 +2,14 @@
 
 ## Triage
 
-No shipped code changes. The change edits three text passages, the wording of one message in a lab script, and two test files.
+The only shipped change is the text of one line that `./setup` prints. The change also edits three text passages, the wording of one message in a lab script, and two test files.
 
 | Trigger | Applies? | Evidence |
 |---|---|---|
 | T1 Components (new component, or 3+ with directed relationships) | no | Nothing is added outside two existing test files |
 | T2 State (persistent state, caches, 3+ state machine) | no | No stored or cached state changes |
 | T3 Concurrency (background work, workers/isolates, async, retries) | no | The timed check and the feed poller stay as they are. The new tests only use the clock parameter that the poller already has (`correlia_server/lib/src/feed/feed_watermark_subsystem.dart:20`) |
-| T4 Boundaries (data format, migration, shared interface, IPC, external) | no | No call, format or setting changes |
+| T4 Boundaries (data format, migration, shared interface, IPC, external) | no | No call, format or setting changes. The line that `./setup` prints (`tool/evaluation/bundle/setup:28`) is text for a person. No script or test in the repository reads the start command from it: the one test that checks this output looks for the console address (`tool/evaluation/test/credentials_test.dart:45`), and that stays |
 | T5 Volume (grows without a fixed bound) | no | Nothing grows |
 | T6 Risk (security, money, data loss, unrecoverable user data) | no | Who may call what stays the same. The tests get stricter, and the README's warning not to delete volumes stays (`tool/evaluation/bundle/README.md:42`) |
 
@@ -18,6 +18,8 @@ TIER: LIGHT
 ## Context
 
 **README.** A normal start uses `compose.yaml` and `compose.mail.yaml` (`tool/evaluation/bundle/README.md:17`, `:72`), and the README asks for both files with `stop` and `down` too (`:75`). These commands leave the mailbox out: `:31`, `:38-39`, both in `:63`, and in the upgrade and restore steps `:135`, `:140`, `:177` and `:212`. In a small Compose project, `stop` and `down` without the second file left the second container running (`openspec/changes/fix-console-access-leftovers/experiment.md`, "Compose").
+
+**Setup.** The script's last line prints `Start with: docker compose up --wait` (`tool/evaluation/bundle/setup:28`). That starts the stack without the mailbox.
 
 **Startup.** `docs/console-feed.md:50-51` says that streams opened during startup are kept. The endpoint checks readiness before it opens a stream (`correlia_server/lib/src/endpoints/alert_console_endpoint.dart:31-33`), and every list read does the same (`correlia_server/lib/src/people/people.dart:40-43`). Until the server is ready, the check throws `ConsoleAccessDeniedException` with `server_starting` (`correlia_server/lib/src/people/sign_in_runtime.dart:28-30`). An open list treats that as an outage and not as a refusal (`correlia_flutter/lib/src/console_connection.dart:41-57`) and tries again after a delay (`correlia_flutter/lib/src/alert_feed_controller.dart:185-205`). A page opened during startup does not retry. It asks the reader to reload (`correlia_flutter/lib/main.dart:269`). So the new text speaks only of a list that is already open.
 
@@ -33,7 +35,7 @@ Existing cheaper tests cover the timed check with a hand-moved clock (`correlia_
 
 ### D1: Test the prompt end in the server process, with the timed check standing still
 
-- **Choice:** Two tests in `correlia_server/test/db/feed_watermark_test.dart`. Each opens a list over a real connection to a real server and database, with a `FeedWatermarkSubsystem` whose `elapsed` always returns zero. The first wake-up proves that the list is open and was let in. Then the person signs out, or an admin removes them, and one more activity entry is written. The client must see the connection close. A list that is still open reports the entry instead, so a broken prompt end fails the test at once and not through a time limit.
+- **Choice:** Two tests in `correlia_server/test/db/feed_watermark_test.dart`. Each opens a list over a real connection to a real server and database, with a `FeedWatermarkSubsystem` whose `elapsed` always returns zero. The first wake-up proves that the list is open and was let in. Then the person signs out, or an admin removes them, and one more activity entry is written. The client must see the connection close. A list that is still open reports the entry instead, so a broken prompt end fails the test at once and not through a time limit. Each test clears `activity` before its first entry, as the older tests in the file do (`correlia_server/test/db/feed_watermark_test.dart:22`, `:72`). Without that, an open transaction of another test can cause a second wake-up and fail a correct run (`openspec/changes/fix-console-access-leftovers/experiment.md`, "An open transaction elsewhere").
 - **Rejected:** Changing the e2e test. Its server is a separate process, so the test can only set the clock through a new test-only option in shipped code. Reading the server's log for the timed check's error needs no option, but on a slow machine that check could come first and turn a correct run red.
 - **Reversal cost:** low
 - **Important:** no
@@ -57,15 +59,25 @@ The e2e test stays as it is. It still proves that a list ends in a real installa
 - **Important:** no, the README already tells people to pass both files.
 - **Chosen by:** agent
 
+### D4: Print the README's start command from setup
+
+- **Choice:** Change only the command text in `tool/evaluation/bundle/setup:28` to `docker compose -f compose.yaml -f compose.mail.yaml up --wait`. Add no test for this line.
+- **Rejected:** Pointing to the README instead of printing a command.
+- **Reversal cost:** low
+- **Important:** no, the owner decided the change itself (S3).
+- **Chosen by:** agent (the coordinator, in the instruction for S3)
+
 ### Decision summary
 
 | # | Decision | Choice | Rejected | Reversal cost | Important | Chosen by |
 |---|---|---|---|---|---|---|
 | S1 | One small pull request | All six notes | Leaving them for later | low | yes | user |
 | S2 | What stays out | Email for who acted, issues 154 and 157, other cleanup | Correcting other outdated text too | low | no | agent |
+| S3 | Setup message | Print the start command with both files | Leaving the old command | low | yes | user |
 | D1 | Prompt end | Two database tests with the timed check standing still | An option in shipped code; reading the server's log | low | no | agent |
 | D2 | Wrong kind | Swap the kinds of two listed names | Using `me.get` | low | no | agent |
 | D3 | README commands | Both files in each whole-stack command | `COMPOSE_FILE` in a shipped file | low | no | agent |
+| D4 | Setup message | Change the command text only, no test | Pointing to the README | low | no | agent |
 
 ## Assumptions
 

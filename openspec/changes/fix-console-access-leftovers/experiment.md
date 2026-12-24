@@ -1,6 +1,6 @@
 # Experiment: how the two tests behave when the check they name is broken
 
-Run on 2026-12-24 on main at ea2e6d72, in WSL, with Dart from mise and the embedded test database. Every edit was undone afterwards. `changes.patch` in this folder is the complete change that was tested. Apply it with `git apply`.
+Run on 2026-12-24 on main at ea2e6d72, in WSL, with Dart from mise and the embedded test database. Every edit was undone afterwards. The planner tested `changes.patch` before the build added two things to it: the line that clears `activity` in the two new list tests, and the start command in `setup`. The file now holds the complete change with both. Apply it with `git apply`.
 
 Run the tests from `correlia_server/`:
 
@@ -43,6 +43,21 @@ The new tests start the server through `withServerpod`, which does not wrap `sig
 ## Stability
 
 Both files passed 8 of 8 runs on an idle computer, and 5 of 5 runs with 12 busy processes on 6 cores. These runs were made before one comment in the test was reworded.
+
+## An open transaction elsewhere
+
+Run during the build, with the test text of the commit. All database tests share one Postgres server and run in parallel. The feed holds back an entry while any older transaction on that server is open, also one in another database.
+
+A temporary copy of the test file opened a connection to the database `postgres` on the same server. It started a transaction there, took a transaction ID and kept the transaction open during the first poll. Then it committed, waited for two more polls and went on with the sign-out or removal.
+
+| Version of the two new tests | Result on unbroken code |
+|---|---|
+| Without `DELETE FROM activity` | both fail: `Expected: throws <Instance of 'ConnectionClosedException'>`, `Which: emitted <true>` |
+| With `DELETE FROM activity` before the first entry | both pass |
+
+Without the line, rows from earlier tests in the file cause the first wake-up while the new entry is held back. The new entry then causes a second one, and the test reads that where it expects the closed connection.
+
+A test in another file cannot write rows that these tests see. `withServerpod` creates a database with a random name for each group and drops it afterwards, unless the group sets `ephemeralDatabase: false`, and this group does not (serverpod_test 4.1.0, `lib/src/test_serverpod.dart` and `lib/src/test_database_manager.dart`). The two runs of the temporary copy printed `sp_test_647998_cb082940682fb752` and `sp_test_648112_48cfe2e2c25e3ea6`. Tests in the same file run one after another, and the test server starts none of the subsystems that write activity.
 
 ## What a client can see
 
