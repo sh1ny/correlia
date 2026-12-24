@@ -47,7 +47,6 @@ async function signIn(send, firstCookie, listed) {
 
   check(await evaluate('location.origin') === 'http://127.0.0.1:18082', 'page origin');
   check(!await readsSelf(), 'no access before sign-in');
-  check(!listed(), 'no list before sign-in');
   const signedIn = await call('codeSignIn/signIn', { email, code });
   check(signedIn.status === 200, `sign-in answered ${signedIn.status}`);
   const [cookie, ...others] = await cookies();
@@ -60,6 +59,7 @@ async function signIn(send, firstCookie, listed) {
   check(await readsSelf(), 'access after sign-in');
   check((await call('me/get', {}, {})).status === 401, 'the cookie alone is not enough');
 
+  check(!listed(), 'no list before sign-in');
   await send('Page.navigate', { url: 'http://127.0.0.1:18082/incidents' });
   return { call, cookie, cookies, readsSelf, visible };
 }
