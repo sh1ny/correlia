@@ -14,9 +14,9 @@ The change has no spec scenarios of its own. These tests prove scenarios that `o
 
 ## 1. The two tests
 
-- [ ] 1.1 Apply the part of `changes.patch` for `correlia_server/test/db/sign_in_registry_test.dart` (design D2). Verify: the file's tests pass.
-- [ ] 1.2 Apply the part for `correlia_server/test/db/feed_watermark_test.dart` (design D1). For C1, check that the comment at the frozen `elapsed` says that a client cannot tell the timed check from the prompt end. Check that each new test clears `activity` before its first entry. Verify: the file's tests pass, `dart analyze --fatal-infos` and the format check are clean, and nothing under `lib/` changed.
-- [ ] 1.3 [evidence] Repeat both broken variants from `experiment.md`, one at a time, and undo each before the next. Record which tests failed and with what message, and the output of 1.1 and 1.2 → evidence/broken-variants.md
+- [x] 1.1 Apply the part of `changes.patch` for `correlia_server/test/db/sign_in_registry_test.dart` (design D2). Verify: the file's tests pass.
+- [x] 1.2 Apply the part for `correlia_server/test/db/feed_watermark_test.dart` (design D1). For C1, check that the comment at the frozen `elapsed` says that a client cannot tell the timed check from the prompt end. Check that each new test clears `activity` before its first entry. Verify: the file's tests pass, `dart analyze --fatal-infos` and the format check are clean, and nothing under `lib/` changed.
+- [x] 1.3 [evidence] Repeat both broken variants from `experiment.md`, one at a time, and undo each before the next. Record which tests failed and with what message, and the output of 1.1 and 1.2 → evidence/broken-variants.md
 
 ## 2. The text
 

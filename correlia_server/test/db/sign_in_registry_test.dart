@@ -141,15 +141,16 @@ final class _Later {
         login: name == 'laterSignedIn',
       );
     }
-    // A listed name of the wrong kind or in the wrong module is a new call.
+    // A listed name in the wrong module or of the wrong kind is a new call.
     final wrong = root.modules['serverpod_auth_idp']!.connectors;
     wrong['me'] = EndpointConnector(
       name: 'me',
       endpoint: root.connectors['me']!.endpoint,
       methodConnectors: {'get': _methods['peek']!},
     );
-    root.connectors['me']!.methodConnectors['get (stream)'] =
-        _methods['watch']!;
+    root.connectors['alertConsole']!.methodConnectors
+      ..['snapshot'] = _methods['watch']!
+      ..['wakeUps'] = _methods['peek']!;
   }
 }
 
@@ -198,7 +199,13 @@ void main() {
     });
     restrictCalls(pod);
     expect(await fixture.start(), isA<Started>());
-    expect(_calls(pod.endpoints), _listed);
+    expect(
+      _calls(pod.endpoints),
+      _listed.difference({
+        'alertConsole.snapshot',
+        'alertConsole.wakeUps (stream)',
+      }),
+    );
 
     final session = await pod.createSession(enableLogging: false);
     addTearDown(session.close);
@@ -254,7 +261,8 @@ void main() {
       }
     }
     expect(await send('POST', 'serverpod_auth_idp.me/get', {}), refused);
-    expect(await open('me', 'get (stream)'), isA<Exception>());
+    expect(await open('alertConsole', 'snapshot'), isA<Exception>());
+    expect(await send('POST', 'alertConsole/wakeUps', {}), refused);
     await session.storage.storeFile(
       storageId: 'public',
       path: 'a',
@@ -279,8 +287,9 @@ void main() {
     later.register(pod.server, pod.endpoints);
     expect(await send('POST', 'later/peek', {}), 200);
     expect(await send('POST', 'laterModule.later/peek', {}), 200);
-    expect(await open('codeSignIn', 'watch'), 3);
-    expect(later.ran, 3);
+    expect(await send('POST', 'alertConsole/wakeUps', {}), 200);
+    expect(await open('codeSignIn', 'watch'), 4);
+    expect(later.ran, 4);
     pod.endpoints.connectors[_storage] = storage;
     expect(await send('GET', stored('file')), 200);
     expect(await send('POST', stored('upload')), HttpStatus.forbidden);
