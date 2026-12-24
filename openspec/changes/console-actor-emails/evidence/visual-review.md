@@ -1,6 +1,6 @@
 # Picture comparison (AE8 to AE13 and `04-refused-token`)
 
-Captured on 2026-12-24 in Chromium 161. The owner has not answered yet (task 4.3). If a later fix changes how a screen looks, that screen needs new pairs and a new answer.
+Captured on 2026-12-24 in Chromium 161. The owner accepted all nine differences below on 2026-12-24 (item 636). If a later fix changes how a screen looks, that screen needs new pairs and a new answer.
 
 ## Sources
 
@@ -14,14 +14,15 @@ Incident pictures are 1,440 and 390 pixels wide, and `removed` also 1,050, 1,001
 
 | Difference | Where | Reason | Disposition |
 |---|---|---|---|
-| Some long addresses are cut one letter earlier | list rows | Flutter draws the letters slightly wider than the browser | Waits for the owner |
-| Some lines break one word earlier. The 254-character address takes one line more at 1,440 | open incident | Same reason | Waits for the owner |
-| `Person removed` fits on one line where the drawing wraps it | 1,001 and 1,050 | Same font, different rounding. Nothing is clipped, and the text may wrap | Waits for the owner |
-| `Related` and "except those merged in" on 1038 | `removed` | Shipped behaviour after a real merge and split. The drawing left it out | Waits for the owner |
-| "To 1051, 14:24" under the joined time | `removed` at 820 | Shipped behaviour. The drawing left it out | Waits for the owner |
-| Each alert is a few pixels taller | open incident at 390 | Shipped spacing | Waits for the owner |
-| Lighter outlined severity bars at 390, darker joined time of departed alerts at 1,440 | rows and alert table | Shipped look | Waits for the owner |
-| Alerts tab says 25 instead of 1, different source ID | everywhere | Test data | Waits for the owner |
+| Some long addresses are cut one letter earlier | list rows | Flutter draws the letters slightly wider than the browser | Accepted by the owner |
+| Some lines break one word earlier. The 254-character address takes one line more at 1,440 | open incident | Same reason | Accepted by the owner |
+| `Person removed` fits on one line where the drawing wraps it | 1,001 and 1,050 | Same font, different rounding. Nothing is clipped, and the text may wrap | Accepted by the owner |
+| `Related` and "except those merged in" on 1038 | `removed` | Shipped behaviour after a real merge and split. The drawing left it out | Accepted by the owner |
+| "To 1051, 14:24" under the joined time | `removed` at 820 | Shipped behaviour. The drawing left it out | Accepted by the owner |
+| Each alert is a few pixels taller | open incident at 390 | Shipped spacing | Accepted by the owner |
+| Lighter outlined severity bars at 390, darker joined time of departed alerts at 1,440 | rows and alert table | Shipped look | Accepted by the owner |
+| Alerts tab says 25 instead of 1, different source ID | everywhere | Test data | Accepted by the owner |
+| The highlighted tab stays one line high when the top bar takes two | 820 | Shipped look. The same picture from `d23f8c2b` is identical | Accepted by the owner |
 | Approved wording with one line more at 1,280, finer letters | `04-refused-token` | Accepted by the owner for the sign-in pages before | Nothing new to judge |
 
 ## Other checks
@@ -31,7 +32,13 @@ Incident pictures are 1,440 and 390 pixels wide, and `removed` also 1,050, 1,001
 - **Accessible names:** read from the browser for all 14 rows. Each has the full address once. A removed owner has "(since removed from Correlia)". No name has the cut address or `Person removed`.
 - **Screen reader:** none was used.
 
-Found and left alone, because this change does not touch them: links to other incidents grow twice with enlarged text, and a wrapped enlarged address between 700 and 1,000 pixels starts on the left of its right-aligned cell.
+Found and left alone, because this change does not touch it: links to other incidents grow twice with enlarged text.
+
+## Alignment fix after the pictures
+
+With enlarged text, a wrapped address started on the left while `Person removed` below it was on the right. This happened in the layout for widths of 700 to 1,000 pixels. The console divides the window width by the text size, so at 130% that is a window of about 910 to 1,300 pixels. `0bf103ac` ends both on the right. The owner knew of this fix before it was made.
+
+Both builds got the same data in the same way. At normal text size all six `removed` pictures at 820, 1,001 and 1,050 are identical byte for byte, and so are the four of the first admin page. At 1,200 pixels with 130% text only the addresses in the list moved. The [before and after picture](file:///mnt/f/Dev/study/correlia-actor-emails-pairs/enlarged/enlarged-130-1200-before-after.png) shows the row.
 
 ## Pictures
 
