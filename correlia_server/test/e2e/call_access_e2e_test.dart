@@ -454,7 +454,8 @@ void main() {
       await deskList.over.future;
       await refused(desk);
       await phoneList.next(child);
-      expect((await readableFeed(phone, cursor)).entries, isNotEmpty);
+      // A late wake-up for an earlier alert can end that wait too soon.
+      while ((await phone.alertConsole.feed(cursor, 100)).entries.isEmpty) {}
 
       // Removal ends the rest. The other server gets no notice of it, so its
       // stream ends at its next check.
