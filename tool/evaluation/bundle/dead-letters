@@ -35,7 +35,10 @@ def call(method, body, token=None):
 
 
 def read_code():
-    code = getpass.getpass('Code: ') if sys.stdin.isatty() else sys.stdin.readline()
+    try:
+        code = getpass.getpass('Code: ') if sys.stdin.isatty() else sys.stdin.readline()
+    except EOFError:
+        code = ''
     if not re.fullmatch('[0-9]{6}', code.strip()):
         raise Failed('That is not a six-digit code. Nothing was listed or replayed.')
     return code.strip()
@@ -84,7 +87,10 @@ def main():
         try:
             run(args, token)
         finally:
-            signed_out = call('serverpod_auth_core.status/signOutDevice', {}, token)[0] == 200
+            try:
+                signed_out = call('serverpod_auth_core.status/signOutDevice', {}, token)[0] == 200
+            except (Failed, KeyboardInterrupt):
+                signed_out = False
             if not signed_out:
                 print('Could not sign out. The session stays valid until it expires.', file=sys.stderr)
         if not signed_out:

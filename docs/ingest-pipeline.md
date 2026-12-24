@@ -530,9 +530,9 @@ Manual close sends `closed`. Merge sends `merged_out` for the closed source and
 `merged_in` for the open target. Split sends `split_out` for the source and `split_opened`
 for the new incident. An action that first reaches the threshold sends a separate
 `threshold_crossed` version. Operator messages use `cause_event_id: null`; only the four
-move messages include `related_incident_id`. No message includes the machine name,
-note text or request key. Acknowledge, unacknowledge, standalone link, notes and
-`already_closed` emit nothing.
+move messages include `related_incident_id`. No message includes the ID of the
+person who acted, note text or request key. Acknowledge, unacknowledge, standalone link,
+notes and `already_closed` emit nothing.
 
 Correlia saves a close or move and all its subscriber copies in one commit. If any
 subscribed output or shared storage is full, Correlia refuses the action without
