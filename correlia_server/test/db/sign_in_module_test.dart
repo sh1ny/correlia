@@ -184,6 +184,57 @@ void main() {
         expect(told, isNotEmpty);
       });
 
+      test('only the exact live session is listed as current', () async {
+        final time = MovableClock();
+        await time.run(() async {
+          final manager =
+              AuthServices.getTokenManager<ServerSideSessionsTokenManager>();
+          final person = await addPerson(session, 'devices@example.test');
+          Future<UuidValue> issue() async {
+            final token = (await manager.issueToken(
+              session,
+              authUserId: person.authUserId,
+              method: 'email',
+              scopes: const {},
+            )).token;
+            final caller = await authenticate(session, token);
+            return caller!.serverSideSessionId;
+          }
+
+          final expired = await issue();
+          time.advance(const Duration(hours: 13));
+          final revoked = await issue();
+          await manager.revokeToken(session, tokenId: revoked.uuid);
+          final phone = await issue();
+          final desk = await issue();
+
+          Future<List<ServerSideSessionInfo>> listed({bool? expired}) =>
+              manager.serverSideSessions.listSessions(
+                session,
+                authUserId: person.authUserId,
+                expired: expired,
+              );
+          Future<Map<UuidValue, DateTime>> lastUses() async => {
+            for (final row in await listed()) row.id: row.lastUsed,
+          };
+
+          // Past the minute after which a real call would save its use.
+          time.advance(const Duration(minutes: 5));
+          final uses = await lastUses();
+          expect(uses.keys, unorderedEquals([expired, phone, desk]));
+          expect(
+            (await listed(expired: false)).map((row) => row.id),
+            unorderedEquals([phone, desk]),
+          );
+          expect(await lastUses(), uses);
+
+          await manager.revokeToken(session, tokenId: phone.uuid);
+          expect((await listed(expired: false)).single.id, desk);
+          time.advance(const Duration(hours: 12));
+          expect(await listed(expired: false), isEmpty);
+        });
+      });
+
       test('old rows stay until something deletes them', () async {
         final time = MovableClock();
         await time.run(() async {

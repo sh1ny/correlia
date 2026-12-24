@@ -92,8 +92,8 @@ Green rows carry existing coverage. Rerun each in its owning group, including un
 
 ## 1. Record the boundary
 
-- [ ] 1.1 Write ADR 0048 with C3, superseding only the temporary local-read clauses in 0044, 0046 and 0047. Update the architecture index and roadmap sequencing, not accepted ADRs. Check references against AC1-4 and the packaging handoff.
-- [ ] 1.2 Check A1 before D3: inspect `sign_in_module_test.dart` retained rows and run a small DB fixture with expired, revoked and multiple current sessions for one person. Verify only the exact live ID qualifies without touching last use. Record the per-user cost and pilot assumption. Stop for drift if a bounded lookup is necessary.
+- [x] 1.1 Write ADR 0048 with C3, superseding only the temporary local-read clauses in 0044, 0046 and 0047. Update the architecture index and roadmap sequencing, not accepted ADRs. Check references against AC1-4 and the packaging handoff.
+- [x] 1.2 Check A1 before D3: inspect `sign_in_module_test.dart` retained rows and run a small DB fixture with expired, revoked and multiple current sessions for one person. Verify only the exact live ID qualifies without touching last use. Record the per-user cost and pilot assumption. Stop for drift if a bounded lookup is necessary.
 
 ## 2. Close dispatch and admit current people
 
