@@ -4,21 +4,22 @@
 
 ### Requirement: Resolve people only for signed-in incident views
 
-The incident snapshot and feed SHALL supply current email labels for the people shown as owner, closer, merger or splitter. Only an admitted viewer, operator or admin may receive them. The server SHALL use the stored actor, never the reader or a client claim. It SHALL resolve the page together in the same database view as the incidents. It SHALL NOT publish a directory or add actors to activity summaries.
+Only admitted viewers, operators and admins SHALL receive actor facts in incident snapshots and feeds. Resolve stored actors together in the incidents' database view, never from a client claim. For displayed people, `owner`, `closedBy` and `splitBy` SHALL hold current emails alone. Each paired flag (`ownerRemoved`, `closedByRemoved`, `splitByRemoved`) SHALL report removal independently and default to false if omitted. Do not expose a directory or add actors to summaries.
 
 #### Scenario: AE1 Other people acted
 - **WHEN** a signed-in reader requests the list after different people acknowledged, closed, merged and split incidents
-- **THEN** each displayed actor has the address of the matching person, including both the owner and the closer when they differ
-- **AND** these labels agree across the snapshot, feed window and current updates for the same data, while entries contain no actor or address
+- **THEN** each displayed actor has the matching address and a false flag while active, including when owner and closer differ
+- **AND** addresses and flags agree across the snapshot, feed window and current updates for the same data, while entries contain neither
+- **AND** an ended split child retains the original `splitBy` reference and false flag even if the same person appears elsewhere
 
 #### Scenario: AE2 The person leaves and an address returns
 - **WHEN** an admin removes an actor and invites a different new address
-- **THEN** the next current read identifies the original actor by their retained email and indicates removal, never transferring the work to the new person
-- **AND** after an invitation to the original address the next read shows that address without the removal indication, even without an incident write
+- **THEN** the next current read keeps the original address unchanged and sets only that person's displayed flags to true
+- **AND** inviting the original address again clears those flags on the next read without an incident write
 
 #### Scenario: AE3 Old and unmatched references
 - **WHEN** a page includes an old machine name identical to a person's bare UUID, an unmatched person ID, a malformed person reference and an absent actor
-- **THEN** the machine name and unmatched or malformed references remain unchanged, the absent actor stays absent and other people on the page still resolve
+- **THEN** the machine and unmatched or malformed references remain unchanged, the absent actor stays null, all those flags are false and other people still resolve
 
 #### Scenario: AE4 The window is full
 - **WHEN** a page contains 500 listed incidents and an update for an incident outside that window
@@ -26,11 +27,11 @@ The incident snapshot and feed SHALL supply current email labels for the people 
 
 #### Scenario: AE5 The reader has no access
 - **WHEN** a caller without a valid session or a removed reader requests either list operation against data with known actors
-- **THEN** the server refuses the call without returning actor data or an address in the error
+- **THEN** the server refuses the call without returning addresses or removal facts, including in the error
 
 ### Requirement: Keep actor emails out of stored and exported data
 
-Resolving an actor SHALL NOT change stored events, incidents, notes, receipts, activity or output. Actor emails SHALL NOT enter logs, metrics, errors, exports, subscriber messages or demo recordings through these reads.
+Resolving an actor SHALL NOT change stored events, incidents, notes, receipts, activity or output. Actor emails and removal facts SHALL NOT enter logs, metrics, errors, exports, subscriber messages or demo recordings through these reads.
 
 #### Scenario: AE6 Authorship survives a read
 - **WHEN** a person acts with a false actor claim and a reader then opens the incident and reads changes
@@ -38,4 +39,4 @@ Resolving an actor SHALL NOT change stored events, incidents, notes, receipts, a
 
 #### Scenario: AE7 A read fails
 - **WHEN** a successful read of an attributed incident is followed by a failed request
-- **THEN** the success shows the address but the failure and the server's recorded diagnostics contain none of it
+- **THEN** the success supplies the address and removal flag but the failure and recorded diagnostics contain neither

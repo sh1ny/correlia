@@ -10,4 +10,4 @@ Use the scope, risks and exclusions in the proposal. Include the project Dart an
 
 A blocker must name a broken requirement, concrete harm within this installation's threat model, or a regression against main, with the steps that cause it. Report other notes once. Round two checks fixes and what they touched. Send outstanding blockers to the owner together. Do not introduce new machinery to settle a finding without the owner's decision.
 
-The coordinator returns the findings to the planner. Record the actual review, resolve the two disclosure questions and attach Claude's drawing reference before treating the plan as approved. The owner approves design and build separately.
+The coordinator returns the findings to the planner. Record the review and the owner's answers to both disclosure questions. The [drawing](design.md#drawing-reference) still needs owner approval. The owner approves design and build separately.
