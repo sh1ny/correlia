@@ -24,9 +24,9 @@ All tests are in `tool/test/dead_letters_test.dart`. "Green" rows pass on today'
 
 ## 2. The three outdated lines
 
-- [ ] 2.1 In `docs/ingest-pipeline.md:532-533`, change the sentence to "No message includes the ID of the person who acted, note text or request key." In `openspec/strategy.md:129`, add the sentence from design D3 to the end of the Reason cell of R23 and leave its Choice cell alone. Verify by reading the diff. Add no test that reads either page.
-- [ ] 2.2 In `openspec/specs/dead-letter-operations/spec.md:4`, change "Let an authorized machine inspect" to "Let a signed-in operator or admin inspect" (design D4). Verify: `mise exec -- openspec validate dead-letter-operations --type spec --strict` passes.
-- [ ] 2.3 Run `mise run check` for the whole change. Verify: it passes, its output shows that `test/dead_letters_test.dart` ran, and `git status` lists only the files that the proposal's Impact table names and this change folder.
+- [x] 2.1 In `docs/ingest-pipeline.md:532-533`, change the sentence to "No message includes the ID of the person who acted, note text or request key." In `openspec/strategy.md:129`, add the sentence from design D3 to the end of the Reason cell of R23 and leave its Choice cell alone. Verify by reading the diff. Add no test that reads either page.
+- [x] 2.2 In `openspec/specs/dead-letter-operations/spec.md:4`, change "Let an authorized machine inspect" to "Let a signed-in operator or admin inspect" (design D4). Verify: `mise exec -- openspec validate dead-letter-operations --type spec --strict` passes.
+- [x] 2.3 Check the whole change. The full `mise run check` did not run on this computer, because the owner was using it. It runs in the CI job "Check gate" on the pull request (`.github/workflows/ci.yml`), which must pass on the final commit. These parts passed here on 2026-12-24: `openspec validate --all --strict`, the format check and `dart analyze --fatal-infos` on the new test file, `tool/test/dead_letters_test.dart`, and the five test files that read `docs/ingest-pipeline.md`. `git status` lists only the files that the proposal's Impact table names and this change folder.
 
 ## Workflow follow-up
 

@@ -1,7 +1,7 @@
 # dead-letter-operations Specification
 
 ## Purpose
-Let an authorized machine inspect and replay retained pipeline failures and delivery dead letters without reading their payloads or changing delivery identity. Expose pressure and maintenance state to operators and the M2 demo.
+Let a signed-in operator or admin inspect and replay retained pipeline failures and delivery dead letters without reading their payloads or changing delivery identity. Expose pressure and maintenance state to operators and the M2 demo.
 
 ## Requirements
 
