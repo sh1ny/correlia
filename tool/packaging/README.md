@@ -41,12 +41,18 @@ The server and the plugin run as user and group `10001`. `test/compose.yaml` is 
 | `/run/correlia` | read-only | `passwords.yaml`, plus the config, secrets and storage key that the `CORRELIA_*` variables name. User `10001` must own the secrets and the storage key, and no one else may read them. |
 | `/tmp` | private tmpfs, `mode=1777,nosuid,nodev,noexec` | A scratch directory for each plugin start. Delivery fails without it. |
 
-The image does not choose a run mode. The test passes `--mode development`.
+The image does not choose a run mode. It contains `config/production.yaml` only, so pass `--mode production`, as the test does. `passwords.yaml` needs a `production:` section. [Production on one machine](../../docs/sign-in.md#production-on-one-machine) lists the private values, the mail settings and the address to open.
+
+## The listening address
+
+In production mode the server listens on `127.0.0.1` only, with the API on port 18080 and the console and webhooks on port 18082. Leave `CORRELIA_LISTEN_ADDRESS` unset to keep that.
+
+The only other accepted value is `0.0.0.0`. It is for a container on its own private network whose ports are published on the host's `127.0.0.1`. **Never use it for a server that runs directly on a host.** It would let other machines reach the sign-in, which is not ready for that ([ADR 0049](../../docs/adr/0049-local-production-listeners.md)). Other run modes ignore the setting.
 
 ## Limits
 
 - The console calls `http://127.0.0.1:18080/`. It works only from the machine that runs the server.
-- The server runs in development mode. Do not use a candidate in production.
+- A candidate is for testing. Run it in production mode with test data only. There is no supported install yet.
 - An arm64 image must be built and tested on an arm64 machine. An emulator does not count as a test.
 
 ## Test
@@ -58,7 +64,7 @@ mise run package:candidate:check -- build/packaging/candidate.tar
 
 The first command checks the build. It starts with tiny broken inputs, then builds everything in a separate clone with private test values in it. Expect a few minutes.
 
-The second command builds the image for this machine's CPU and runs it with PostgreSQL 16, JetStream and a mailbox. These services share one private network that has only its own loopback address. The test claims the first admin, signs in with a mailed code, sends an alert and reads the event and incident back from the stream. A second stack proves that the server does not start when another user owns the storage key. Expect about a minute.
+The second command builds the image for this machine's CPU and runs it with PostgreSQL 16, JetStream and a mailbox. These services share one private network that has only its own loopback address. The test runs in production mode. It requires that the server listens on `127.0.0.1` only. It claims the first admin, signs in with a mailed code, sends an alert and reads the event and incident back from the stream. A second stack proves that the server does not start when another user owns the storage key. Expect about a minute.
 
 Both commands remove their containers, volumes and images. If you interrupt the second one, find its project name and remove only that project:
 

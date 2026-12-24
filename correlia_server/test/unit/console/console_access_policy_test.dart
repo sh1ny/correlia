@@ -8,14 +8,17 @@ Request _request({
   String peer = '127.0.0.1',
   String host = 'localhost:8080',
   String? origin,
+  List<String>? origins,
   String? forwarded,
+  Method method = Method.get,
 }) => RequestInternal.create(
-  Method.get,
+  method,
   Uri.parse('http://localhost:8080/'),
   Object(),
   headers: Headers.fromMap({
     'host': [host],
     if (origin != null) 'origin': [origin],
+    'origin': ?origins,
     if (forwarded != null) 'x-forwarded-for': [forwarded],
   }),
   connectionInfo: ConnectionInfo(
@@ -32,8 +35,67 @@ void main() {
   }) => ConsoleAccessPolicy.check(mode, role, request);
   final denied = throwsA(isA<ConsoleAccessDeniedException>());
 
-  test('production_mode_refuses', () {
-    expect(() => check(mode: 'production', request: _request()), denied);
+  test('production_requires_request_and_serving_role', () {
+    // Production listens on this computer only, so the policy leaves the
+    // caller's address and host to the listener and the session check.
+    for (final role in [ProcessRole.api, ProcessRole.all]) {
+      for (final request in [
+        _request(),
+        _request(peer: '192.0.2.1'),
+        _request(host: 'correlia.example'),
+      ]) {
+        expect(
+          () => check(mode: 'production', role: role, request: request),
+          returnsNormally,
+        );
+      }
+      expect(() => check(mode: 'production', role: role), denied);
+    }
+    expect(
+      () => check(
+        mode: 'production',
+        role: ProcessRole.worker,
+        request: _request(),
+      ),
+      denied,
+    );
+    expect(() => check(mode: 'staging', request: _request()), denied);
+
+    const page = 'http://127.0.0.1:18082';
+    void code(String mode, Request? request) =>
+        ConsoleAccessPolicy.checkCodeCall(mode, request, const [page]);
+    for (final mode in ['development', 'test', 'production']) {
+      expect(() => code(mode, null), denied);
+      for (final method in [Method.get, Method.head, Method.put]) {
+        expect(
+          () => code(mode, _request(method: method, origin: page)),
+          denied,
+          reason: '$mode $method',
+        );
+      }
+      for (final origin in [null, page]) {
+        expect(
+          () => code(mode, _request(method: Method.post, origin: origin)),
+          returnsNormally,
+        );
+      }
+    }
+    for (final origins in [
+      [page, 'http://evil.example'],
+      [page, page],
+      ['$page, http://evil.example'],
+      ['http://localhost:18082'],
+      ['null'],
+    ]) {
+      expect(
+        () => code(
+          'production',
+          _request(method: Method.post, origins: origins),
+        ),
+        denied,
+        reason: '$origins',
+      );
+    }
   });
   test('non_loopback_peer_refuses', () {
     expect(() => check(request: _request(peer: '192.0.2.1')), denied);

@@ -6,11 +6,9 @@ Limit local calls and live data to the people entitled to use them, including af
 ## Requirements
 
 ### Requirement: Exact access list
-
 Only the calls and data views below SHALL be available. Each protected call SHALL require a valid session and an active person with at least the listed role, read from the server on this call before business work. Admin includes operator, operator includes viewer. No client claim, cached role, retired key or source credential SHALL substitute. A new endpoint, method, module, stream or data view SHALL grant nobody access until explicitly listed.
-
 #### Scenario: AC1 Admitted calls
-- **WHEN** a caller meets the minimum on a ready local development or test API or all process
+- **WHEN** a caller meets the minimum on a ready local development, test or production `api` or `all` process
 - **THEN** the following calls reach their existing input and business rules:
   - Public: `codeSignIn.requestCode`, `codeSignIn.signIn`
   - Installer token: `firstAdmin.requestCode`, `firstAdmin.claim` (claim also requires the matching code)
@@ -19,20 +17,22 @@ Only the calls and data views below SHALL be available. Each protected call SHAL
   - Operator: `incidentOperator.acknowledge`, `incidentOperator.unacknowledge`, `incidentOperator.close`, `incidentOperator.merge`, `incidentOperator.split`, `incidentOperator.link`, `incidentOperator.addNote`, `incidentOperator.listNotes`
   - Operator: `deadLetter.list`, `deadLetter.status`, `deadLetter.replay`, `deadLetter.replayBatch`, `icinga2Stream.status`, `mappingPreview.preview`, `ruleSimulator.simulate`
   - Admin: `people.invite`, `people.changeRole`, `people.remove`
-
 #### Scenario: AC2 Refused calls
 - **WHEN** an anonymous or lower-role caller asks for a protected method, opens the stream or follows a direct link to protected data
 - **THEN** no protected result, notification or business effect follows, including for a syntactically valid request with a bad cursor, unknown source or invalid draft
 - **AND** protected unary calls without a valid session return 401 on an otherwise eligible server
-
 #### Scenario: AC3 Absent even for admins
 - **WHEN** an admin requests an unlisted call or live view, including a new method beside a public one, through any supported dispatch form
 - **THEN** it cannot run, return data or accept files
 - **AND** this includes `serverpod_auth_core.status.isSignedIn`, `serverpod_auth_core.status.signOutAllDevices`, `serverpod_auth_core.userProfileInfo.get`, every identity provider, and `serverpod_cloud_storage.file`, `serverpod_cloud_storage.upload` and `serverpod_cloud_storage.temporaryFile`
-
 #### Scenario: AC4 Installation boundary
-- **WHEN** an otherwise qualified caller uses a worker, production mode, a server still starting, a nonlocal address or an unacceptable host or origin
-- **THEN** it cannot use the listed application calls or views there, and a valid session never widens the listener boundary
+- **WHEN** an otherwise qualified caller uses a worker, staging, an absent request context or a server still starting
+- **THEN** the listed application calls and views are refused, with `server_starting` only for an otherwise eligible caller during startup
+- **AND** development and test still reject a non-loopback peer, a nonlocal Host or a present Origin outside the local HTTP policy, regardless of forwarded headers or session validity
+#### Scenario: LP5 Production request
+- **WHEN** a request reaches a ready production `api` or `all` process
+- **THEN** the listener limits network access, and peer, Host and forwarding headers neither confer authority nor impose the development checks
+- **AND** a valid session can read according to AC1, while another Host without a session still gets 401 for a protected unary call
 
 ### Requirement: Changes take effect without another sign-in
 

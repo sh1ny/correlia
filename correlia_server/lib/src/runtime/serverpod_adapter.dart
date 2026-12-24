@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:serverpod/serverpod.dart';
 
 import '../schema/schema_steps.dart';
@@ -13,6 +16,7 @@ final class ServerpodAdapter implements ServerpodPort {
     this.partitionCutoverTimeoutSeconds = defaultPartitionCutoverTimeoutSeconds,
     this.startGateForTest,
     this.startInGuardedZone = true,
+    this.listenAddress,
   });
 
   /// The wrapped server.
@@ -33,6 +37,9 @@ final class ServerpodAdapter implements ServerpodPort {
   /// teardown, just as it does when a ready server stops.
   final bool startInGuardedZone;
 
+  /// The IPv4 address for Serverpod's listeners, or null for its own default.
+  final String? listenAddress;
+
   static int _taskCounter = 0;
 
   @override
@@ -45,13 +52,23 @@ final class ServerpodAdapter implements ServerpodPort {
   /// subsystems mount none (the `worker` role) gets a catch-all route that
   /// answers 404, so its web port still listens and a console request is
   /// answered with 404 rather than refused (D11).
+  ///
+  /// Serverpod 4.1 has no setting for its listening address, so [listenAddress]
+  /// works through `dart:io`. A native HTTP adapter, the default from Serverpod
+  /// 4.2, ignores it. Before you change the adapter or the Serverpod version,
+  /// check the sockets of the compiled server again
+  /// (`tool/packaging/test/native_image.py`).
   @override
   Future<void> start() async {
     if (!pod.webServer.hasApp) {
       pod.webServer.addRoute(_NotFoundRoute(), '/**');
     }
     if (startGateForTest case final gate?) await gate();
-    await pod.start(runInGuardedZone: startInGuardedZone);
+    Future<void> startPod() => pod.start(runInGuardedZone: startInGuardedZone);
+    await switch (listenAddress) {
+      final address? => _bindingTo(InternetAddress(address), startPod),
+      null => startPod(),
+    };
     final session = await pod.createSession(enableLogging: false);
     try {
       await initializeSchema(
@@ -62,6 +79,31 @@ final class ServerpodAdapter implements ServerpodPort {
     } finally {
       await session.close();
     }
+  }
+
+  /// Runs [action] so that its wildcard listeners bind to [address] instead.
+  static Future<void> _bindingTo(
+    InternetAddress address,
+    Future<void> Function() action,
+  ) {
+    final parent = Zone.current;
+    return IOOverrides.runZoned(
+      action,
+      serverSocketBind:
+          (requested, port, {backlog = 0, v6Only = false, shared = false}) =>
+              parent.run(
+                () => ServerSocket.bind(
+                  requested == InternetAddress.anyIPv6 ||
+                          requested == InternetAddress.anyIPv4
+                      ? address
+                      : requested,
+                  port,
+                  backlog: backlog,
+                  v6Only: v6Only,
+                  shared: shared,
+                ),
+              ),
+    );
   }
 
   @override

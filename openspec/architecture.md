@@ -90,6 +90,14 @@ run in every role unless they are switched off:
   endpoints. Every call refuses there. In every role the server drops all calls outside the access list
   before it serves the first request ([ADR 0048](../docs/adr/0048-signed-in-console-access.md)).
 
+### Local production
+
+In production mode the API and web server listen on `127.0.0.1` in every role. `CORRELIA_LISTEN_ADDRESS`
+can select `0.0.0.0` for a private container network, and nothing else. The database is a local
+PostgreSQL 16, Insights is off, and people sign in as in every other mode. Access from other machines
+waits for HTTPS and the sign-in limit in [#148](https://github.com/sh1ny/correlia/issues/148). See
+[ADR 0049](../docs/adr/0049-local-production-listeners.md).
+
 ### Local evaluation containers
 
 The evaluation image runs the `all` role with PostgreSQL 16 and NATS JetStream in a shared private
@@ -348,7 +356,8 @@ Accepted ADRs only.
 | [0045](../docs/adr/0045-plugin-install-layout-lockfile-and-config-format-3.md) | Versioned plugin installs, a shared checksum lockfile and config format 3 with pinned platform checksums | none (extends 0020) |
 | [0046](../docs/adr/0046-people-roles-and-code-sign-in.md) | People and roles live in Correlia and are read on every call; the module proves the mailbox and keeps sessions; invite only, one first-admin claim, at least one admin | 0009 domain admission, token command, scope-based permissions and audit timing only |
 | [0047](../docs/adr/0047-signed-in-operators.md) | Incident and queue operator calls need a signed-in operator or admin, read on every call; new records name `person:<id>` and old machine records stay as they are | Machine credentials and machine attribution in 0035 and 0042 only (extends 0046) |
-| [0048](../docs/adr/0048-signed-in-console-access.md) | One list of calls and live views with a minimum role; nothing else runs, even for an admin; live views end within a minute of lost access; local access still needs sign-in | Anonymous local reads in 0044, 0046 and 0047 only (extends 0046 and 0047) |
+| [0048](../docs/adr/0048-signed-in-console-access.md) | One list of calls and live views with a minimum role; nothing else runs, even for an admin; live views end within a minute of lost access; local access still needs sign-in. Partly superseded by 0049: production answers too | Anonymous local reads in 0044, 0046 and 0047 only (extends 0046 and 0047) |
+| [0049](../docs/adr/0049-local-production-listeners.md) | Production listens on `127.0.0.1` unless a private container network selects `0.0.0.0`; it uses the same sign-in and roles; code calls need POST and, from a page in production, a listed origin | The development and test limit in 0048 only (extends 0046 and 0048) |
 
 ### Superseded ADRs
 
