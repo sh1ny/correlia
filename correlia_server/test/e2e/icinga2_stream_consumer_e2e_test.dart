@@ -111,13 +111,19 @@ void main() {
   test('status_method_in_production', () async {
     final child = await scenario.start(revision: 1, mode: 'production');
     await scenario.waitState('connected');
-    // The session is real, so only the run mode can refuse it.
-    final api = await scenario.start(role: 'api');
-    final operator = await scenario.people.join(api, 'operator');
-    expect((await _status(api, operator.token)).$1, HttpStatus.ok);
+    final operator = await scenario.people.join(child, 'operator');
     final (code, body) = await _status(child, operator.token);
-    expect(code, isNot(HttpStatus.ok));
-    expect(body, contains('Console access denied'));
+    expect(code, HttpStatus.ok, reason: body);
+    final data = jsonDecode(body) as Map<String, Object?>;
+    expect(data, containsPair('sourceId', _source));
+    expect(data, containsPair('state', 'connected'));
+    for (final secret in [
+      'fixture password',
+      'BEGIN CERTIFICATE',
+      'commitment',
+    ]) {
+      expect(body, isNot(contains(secret)));
+    }
     await child.waitForOutput(_connectedLine, timeout: null);
     expect(await child.stop(deadline: null), 0, reason: child.output);
   }, timeout: _timeout);

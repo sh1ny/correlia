@@ -58,6 +58,61 @@ void main() {
     });
   });
 
+  test('invalid production address is a usage error', () {
+    const setting = 'CORRELIA_LISTEN_ADDRESS';
+    const production = {'SERVERPOD_RUN_MODE': 'production'};
+    for (final value in [
+      '',
+      ' ',
+      ' 127.0.0.1',
+      'localhost',
+      '127.0.0.2',
+      '::1',
+      '::',
+    ]) {
+      for (final (args, env) in [
+        (['--mode', 'production'], const <String, String>{}),
+        (const <String>[], production),
+      ]) {
+        final result = ProcessOptions.parse(
+          args,
+          environment: {...env, setting: value},
+        );
+        expect(
+          result,
+          isA<ProcessOptionsError>()
+              .having((e) => e.exitCode, 'exitCode', 2)
+              .having((e) => e.message, 'message', contains(setting)),
+          reason: '"$value"',
+        );
+      }
+    }
+    for (final value in ['127.0.0.1', '0.0.0.0']) {
+      expect(
+        _parsed([], env: {...production, setting: value}).listenAddress,
+        value,
+      );
+    }
+    expect(_parsed([], env: production).listenAddress, '127.0.0.1');
+    expect(
+      _parsed([], env: production).startupLine,
+      'Run mode: production; process role: all; listen address: 127.0.0.1',
+    );
+    expect(
+      _parsed([], env: {...production, setting: '0.0.0.0'}).startupLine,
+      allOf(contains('listen address: 0.0.0.0'), contains('WARNING')),
+    );
+    expect(
+      _parsed([], env: {}).startupLine,
+      'Run mode: development; process role: all',
+    );
+    expect(
+      _parsed([], env: {setting: 'localhost'}).listenAddress,
+      isNull,
+      reason: 'only production reads the setting',
+    );
+  });
+
   group('--process-role', () {
     test('defaults to all', () {
       expect(_parsed([]).role, ProcessRole.all);

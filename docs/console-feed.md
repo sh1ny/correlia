@@ -2,10 +2,16 @@
 
 Everyone who reads the console feed is signed in. Viewers, operators and admins may
 read it; a call without a valid session gets HTTP 401. [Sign in](sign-in.md)
-describes the roles and how a session ends. A session does not replace the local
-checks below. The console is still **not for production use**: only `development`
-and `test` mode answer it, and in those modes only the `api` and `all` roles.
-Every snapshot, feed and wake-up request must come from a loopback TCP peer,
+describes the roles and how a session ends. Only the `api` and `all` roles answer
+the console, in `development`, `test` and `production` mode.
+
+In production the server listens on `127.0.0.1` only and does not check the peer or
+the Host. A WebSocket stream, and every call that carries the cookie marker, is
+refused with HTTP 403 when its Origin is not in `allowedOrigins`. See
+[Production on one machine](sign-in.md#production-on-one-machine).
+
+In development and test a session does not replace these local checks. Every
+snapshot, feed and wake-up request must come from a loopback TCP peer,
 including IPv4-mapped IPv6 loopback peers; forwarded-address headers are never trusted. The Host must name `localhost`,
 `127.0.0.1` or `[::1]`. If present, Origin must be an HTTP origin with one of
 those hosts. These checks also apply to WebSocket streams. Worker processes and

@@ -1,4 +1,4 @@
-# 0049. Everyone who is signed in sees who acted on an incident
+# 0050. Everyone who is signed in sees who acted on an incident
 
 - Status: accepted (2026-12-24)
 - Supersedes: none.

@@ -134,7 +134,7 @@ The approved `04-refused-token` drawing still binds this fix. See `openspec/chan
 
 ## Carried constraints
 
-- C1. Invariant: every admitted viewer, operator and admin receives actor addresses and removal facts on incident reads. IDs remain authoritative in writes and records. Destination: ADR 0049, or the next free number at apply.
+- C1. Invariant: every admitted viewer, operator and admin receives actor addresses and removal facts on incident reads. IDs remain authoritative in writes and records. Destination: ADR 0050.
 - C2. Invariant: match only an exact person reference and keep unknown references and old machines. Destination: `spec: specs/change-feed/spec.md → Requirement: Resolve people only for signed-in incident views`.
 
 ## Diagrams (FULL)

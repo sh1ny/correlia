@@ -28,7 +28,7 @@ flutter pub get --enforce-lockfile
 
 (cd correlia_flutter && flutter build web --no-pub --release --base-href / \
   --dart-define=SERVER_URL=http://127.0.0.1:18080/ --no-web-resources-cdn --output "$stage/common/web/app")
-cp -- tool/evaluation/development.yaml "$stage/common/config/development.yaml"
+cp -- correlia_server/config/production.yaml "$stage/common/config/production.yaml"
 (cd correlia_server && find migrations schema -type f \
   \( -name '*.sql' -o -name '*.json' -o -name migration_registry.txt \) -exec cp --parents -t "$stage/common" -- {} +)
 

@@ -93,17 +93,13 @@ Operator incident entries SHALL identify the authenticated actor, effect, incide
 - **THEN** the subsequent feed has no entry from the failed call and returns the alert change when the watermark passes it
 
 ### Requirement: Read incidents through the local console boundary
-
-Incident console reads SHALL use the existing development and test console access policy and require a current viewer before validating incident inputs or reading data. Replies SHALL contain only console display fields and the metadata needed to page and follow changes. They SHALL NOT contain note text, raw or canonical payloads, rule bodies, fingerprints, credentials, or database diagnostics.
-
+Incident console reads SHALL follow the installation rules in `call-access` and require a current viewer before validating incident inputs or reading data. Replies SHALL contain only console display fields and the metadata needed to page and follow changes. They SHALL NOT contain note text, raw or canonical payloads, rule bodies, fingerprints, credentials, or database diagnostics.
 #### Scenario: CF1 local reads are separate from operator access
-- **WHEN** a loopback client with an allowed Host and Origin uses an API or all process in development or test as a signed-in viewer
+- **WHEN** a signed-in viewer uses an admitted local `api` or `all` process, including production
 - **THEN** it can read the incident console and cannot use that read access for an operator mutation or a private note read
-
 #### Scenario: CF2 denied requests do not inspect incidents
-- **WHEN** a request has a non-loopback peer, a refused Host or Origin, an absent request context, a disallowed run mode the worker role or no current viewer
+- **WHEN** the installation policy refuses a request or the caller lacks a current viewer session
 - **THEN** each new read refuses access before inspecting identifiers or reading incident data, and returns no incident data; a forwarded address does not change the result
-
 #### Scenario: CF3 sensitive fields stay inside their boundaries
 - **WHEN** an incident has shared values, an operator note, associated raw and canonical events, and output subscribers
 - **THEN** the authorized console receives the approved display values but no private or raw content, the values and notes do not appear in transport output, logs or errors, and the change does not add or modify any delivery intent

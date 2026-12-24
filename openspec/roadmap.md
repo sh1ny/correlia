@@ -165,12 +165,15 @@ change. Work that those features would change waits for the M10 final pass.
    freezes only the output part of `correlia.plugin.v1` (D36), and M4, M4b and M9 add no external
    plugin. Prerequisites: none.
 2. `production-packaging` - the production container image (non-root, multi-arch, signed) and compose
-   file, hardening M3's minimal ones; a systemd unit for the single binary; versioned releases with
-   changelogs. The image takes change 1's plugin layout. In this lane because the image packages the
-   server binary, the console build and the plugins, and later features change what is built, not how it
-   is packaged. Every listener stays unreachable from other machines (owner, 2026-12-18); access from
-   other machines with TLS is in the final pass. Helm is in the final pass with multi-instance.
-   Prerequisites: change 1.
+   file, hardening M3's minimal ones; a systemd unit for the folder with the server, its libraries, the
+   console and the plugins; versioned releases with changelogs. The image takes change 1's plugin
+   layout. In this lane because the image packages the server binary, the console build and the
+   plugins, and later features change what is built, not how it is packaged. Every listener stays
+   unreachable from other machines (owner, 2026-12-18) until this change's HTTPS part, which also
+   brings the sign-in limit and the early reply of [issue
+   #148](https://github.com/sh1ny/correlia/issues/148). The seven parts (owner, 2026-12-23) are the
+   image, sign-in mail, local production (ADR 0049), Compose, HTTPS, signed releases and systemd. Helm
+   is in the final pass with multi-instance. Prerequisites: change 1.
 3. `observability` - OpenTelemetry traces and metrics for the pipeline, relays and plugins, a Prometheus
    metrics endpoint, structured logs, and Correlia monitoring itself with heartbeat alerts. In this lane
    because the pipeline, relays and plugin host are done, and later features add their own metrics through
@@ -249,11 +252,6 @@ team check as people.
   - multi-instance api and worker (Redis for Serverpod streams where needed) and the Helm chart (D12),
     after M4b adds its streams and its once-a-minute queue sample; a request limit per operator credential
     across replicas if the foundations change for issue #120 finds it needed;
-  - access from other machines with TLS, after M4b's API keys
-    (owner, 2026-12-18: access from other machines comes with encryption in M10);
-  - simultaneous sign-ins no longer stall alert intake
-    ([issue #148](https://github.com/sh1ny/correlia/issues/148)), required before other machines get access
-    (owner, 2026-12-22);
   - retention settings in the console, after M4b's read-only retention panel;
   - migration tests on a populated database (UPG-1), on the final 1.0 schema, and a check that every
     growing table is registered for partition maintenance;

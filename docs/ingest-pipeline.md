@@ -107,8 +107,10 @@ current before migrating a notification-only source.
 First sync reads projected host and service results. A 403 indicates a refused
 request; a 404 is ambiguous and fails sync even for an empty collection. Populate
 the instance and verify both object query grants rather than treating 404 as an
-empty successful sync. Local development/test status uses the same policy as
-the console; production operators can read database status and state-change logs.
+empty successful sync. Local operators and admins can read the
+source's status in development, test and production, as
+[below](#read-icinga-2-event-streams-status). The database and the state-change
+logs show it too.
 
 The verified Event Streams releases are 2.13.14, 2.14.10, 2.15.7 and 2.16.6
 on Linux x64. Older releases and unlisted releases are not covered by the
@@ -182,10 +184,10 @@ can create a new alert.
 
 ### Read Icinga 2 Event Streams status
 
-From a local development or test `api` or `all` process, call
+On an `api` or `all` process, call
 `icinga2Stream.status(sourceId)` as a [signed-in](sign-in.md#sign-in-from-a-tool)
-operator or admin. The endpoint is read-only and answers only on the same computer,
-like the alert console. For production, use the
+operator or admin. The endpoint is read-only and answers under the same rules as
+the [alert console](console-feed.md), in production too. Without a session, use the
 `icinga2-stream` state-change logs or run this read-only query in PostgreSQL:
 
 ```sql
@@ -1603,7 +1605,7 @@ payloads are private operational data; do not paste them into diagnostics.
 
 The `incidentOperator` RPC needs the session of a signed-in person with the role
 `incidentOperator` or `admin`. It answers only on this computer, on a ready `api` or `all`
-process in development or test. Correlia checks the person and the role on every call. [People
+process. Correlia checks the person and the role on every call. [People
 and sign-in](sign-in.md#sign-in-from-a-tool) shows how a tool signs in and how to
 [upgrade from machine credentials](sign-in.md#upgrade-from-machine-credentials). The actor in
 history is `person:` and the person's ID, never a value supplied by the caller. Older entries

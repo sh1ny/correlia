@@ -3,22 +3,61 @@ import 'package:relic_core/relic_core.dart';
 import '../generated/protocol.dart';
 import '../runtime/process_options.dart';
 
-/// Restricts the console to local development and test use.
+/// Restricts which calls reach the console and the sign-in endpoints.
 ///
 /// It checks where a call comes from, never who makes it. A call that passes
-/// still needs a signed-in person.
+/// still needs a signed-in person, except to sign in.
 abstract final class ConsoleAccessPolicy {
-  /// Throws [ConsoleAccessDeniedException] unless the request is local and safe.
+  /// Throws [ConsoleAccessDeniedException] unless this process serves the
+  /// console and may answer [request].
+  ///
+  /// In development and test the request must also be local and safe. In
+  /// production the listening address decides who can reach the server.
   static void check(String runMode, ProcessRole role, Request? request) {
-    if ((runMode != 'development' && runMode != 'test') ||
-        (role != ProcessRole.api && role != ProcessRole.all) ||
-        request == null ||
-        !_loopback(request.connectionInfo.remote.address) ||
-        !_allowedHost(request.headers['host']) ||
-        !_allowedOrigin(request.headers['origin'])) {
-      throw ConsoleAccessDeniedException(message: 'Console access denied');
+    if (request == null ||
+        (role != ProcessRole.api && role != ProcessRole.all)) {
+      _deny();
+    }
+    switch (runMode) {
+      case 'production':
+        return;
+      case 'development' || 'test'
+          when _loopback(request.connectionInfo.remote.address) &&
+              _allowedHost(request.headers['host']) &&
+              _allowedOrigin(request.headers['origin']):
+        return;
+      default:
+        _deny();
     }
   }
+
+  /// Throws [ConsoleAccessDeniedException] unless [request] may ask for or use
+  /// a sign-in code.
+  ///
+  /// It must be a POST in every run mode, because a browser sends no Origin
+  /// with a simple GET and Serverpod reads arguments from the URL. In
+  /// production an Origin, when there is one, must be exactly one of
+  /// [allowedOrigins]. Serverpod itself checks it only on calls that carry the
+  /// cookie marker.
+  static void checkCodeCall(
+    String runMode,
+    Request? request,
+    List<String>? allowedOrigins,
+  ) {
+    if (request?.method != Method.post) _deny();
+    if (runMode != 'production') return;
+    switch (request?.headers['origin']?.toList()) {
+      case null:
+        return;
+      case [final origin] when allowedOrigins?.contains(origin) ?? false:
+        return;
+      default:
+        _deny();
+    }
+  }
+
+  static Never _deny() =>
+      throw ConsoleAccessDeniedException(message: 'Console access denied');
 
   static bool _loopback(IPAddress address) {
     final bytes = address.bytes;

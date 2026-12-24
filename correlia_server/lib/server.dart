@@ -54,7 +54,7 @@ Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
     );
   }
   void log(String line) => stderr.writeln('[correlia] $line');
-  log('Run mode: ${options.runMode}; process role: ${options.role.name}');
+  log(options.startupLine);
 
   final stop = environment['CORRELIA_EXIT_ON_STDIN_CLOSE'] == '1'
       ? Completer<void>()
@@ -185,6 +185,7 @@ Future<void> run(List<String> args, {DemoLifecycle? demo}) async {
     port: ServerpodAdapter(
       pod,
       startInGuardedZone: stop == null,
+      listenAddress: options.listenAddress,
       schemaLockTimeout: switches.schemaLockTimeout ?? defaultSchemaLockTimeout,
       partitionCutoverTimeoutSeconds: options.partitionCutoverTimeoutSeconds,
       startGateForTest: _testStartGate(

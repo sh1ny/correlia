@@ -348,7 +348,6 @@ void main() {
         const foreign = {'host': 'bad.example'};
         for (final (who, server, headers, message) in [
           ('worker', worker, const <String, String>{}, denied),
-          ('production', production, const <String, String>{}, denied),
           ('unready', unready, const <String, String>{}, starting),
           ('host', api, foreign, denied),
           // Somebody who may not call at all learns nothing about the start.
@@ -387,6 +386,15 @@ void main() {
         await gate.close();
       }
       await p.client(api, person.token).me.get();
+      // Production serves a signed-in person under any host name.
+      await p.client(production, person.token).me.get();
+      final anonymous = await rawCall(
+        production,
+        'me/get',
+        const {},
+        headers: {'host': 'bad.example'},
+      );
+      expect(anonymous.status, 401, reason: anonymous.body);
     }),
   );
 
@@ -446,7 +454,8 @@ void main() {
       await deskList.over.future;
       await refused(desk);
       await phoneList.next(child);
-      expect((await readableFeed(phone, cursor)).entries, isNotEmpty);
+      // A late wake-up for an earlier alert can end that wait too soon.
+      while ((await phone.alertConsole.feed(cursor, 100)).entries.isEmpty) {}
 
       // Removal ends the rest. The other server gets no notice of it, so its
       // stream ends at its next check.
