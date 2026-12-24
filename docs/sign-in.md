@@ -2,7 +2,7 @@
 
 Correlia is invite only. A person signs in with a six-digit code sent to their email. There are no passwords and nobody can register.
 
-The console has two sign-in pages, `/sign-in` and `/first-admin`. Every other page and call needs a session, as [Who may do what](#who-may-do-what) shows. Only the health checks, alert intake and the calls that sign someone in work without one. Every call on this page answers only on this computer, on a server that has finished starting in run mode `development` or `test`, with the `api` or `all` role.
+The console has two sign-in pages, `/sign-in` and `/first-admin`. Every other page and call needs a session, as [Who may do what](#who-may-do-what) shows. Only the health checks, alert intake and the calls that sign someone in work without one. Every call on this page needs a server that has finished starting, with the `api` or `all` role. In run mode `development` or `test` it also answers only on this computer and only under a local host name. In `production` the server checks no caller address or host name. It listens only on this computer, and [Production on one machine](#production-on-one-machine) explains why it must stay that way.
 
 ## Mail settings
 
@@ -55,7 +55,26 @@ A browser session is a cookie that page scripts cannot read. The server refuses 
 
 `secure: false` is acceptable only while the console and the server are both on this computer over plain HTTP.
 
-`correlia_server/config/development.yaml` lists the server's own console on port 8082 and `flutter run` on port 8083. To use another port, set `SERVERPOD_ALLOWED_ORIGINS` to a comma-separated list, which replaces the one in the file.
+`correlia_server/config/development.yaml` lists the server's own console on port 8082 and `flutter run` on port 8083. `production.yaml` lists `http://127.0.0.1:18082`. To use another port, set `SERVERPOD_ALLOWED_ORIGINS` to a comma-separated list, which replaces the one in the file.
+
+`codeSignIn.requestCode` and `codeSignIn.signIn` accept only POST in every run mode. Any other method gets `ConsoleAccessDeniedException` and uses up no request and no try. In production both also refuse a page whose origin is not listed, whether or not it asks for the cookie. A tool that sends no `Origin` header is not affected.
+
+## Production on one machine
+
+`config/production.yaml` runs Correlia for people who sit at the server itself. Open the console at exactly `http://127.0.0.1:18082`. The console calls the server at `http://127.0.0.1:18080`. `http://localhost:18082` shows the pages but cannot sign in, because a browser treats it as another origin and the server does not list it.
+
+Before the first start, provide these:
+
+- PostgreSQL 16 on `127.0.0.1:5432` with a database `correlia` and the user `postgres`.
+- A `production:` section in the private `config/passwords.yaml` with `database`, `serviceSecret` and the two [private values](#private-values).
+- The storage key and the ingest files, as in [Ingest pipeline](ingest-pipeline.md).
+- [Mail settings](#mail-settings) for your mail server.
+
+Start the server with `--mode production` and [become the first admin](#become-the-first-admin) with the token from its log.
+
+The connection has no TLS and the cookie is sent over plain HTTP, which is safe only because nothing leaves this computer. Do not publish either port, put a proxy in front of them or set `CORRELIA_LISTEN_ADDRESS=0.0.0.0` on the machine itself. That value is for an isolated container whose ports are published on `127.0.0.1` only. Access from other computers needs HTTPS and a limit on sign-in requests, which this version does not have.
+
+If the console is served over HTTPS, set `SERVERPOD_AUTH_COOKIE_SECURE=true` and list its origin in `SERVERPOD_ALLOWED_ORIGINS`. These two settings alone do not make remote access safe.
 
 ## Become the first admin
 
@@ -168,7 +187,7 @@ final class SessionToken implements ClientAuthKeyProvider {
 
 Future<void> main() async {
   const email = 'operator@example.test';
-  final client = Client('http://127.0.0.1:8080/');
+  final client = Client('http://127.0.0.1:8080/'); // 18080 in production
   await client.codeSignIn.requestCode(email);
   stdout.write('Code from the mailbox: ');
   final code = stdin.readLineSync()!.trim();

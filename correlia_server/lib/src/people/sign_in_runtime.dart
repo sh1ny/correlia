@@ -14,8 +14,8 @@ abstract final class SignInRuntime {
   /// Receives lines for the operator. Set by the process.
   static void Function(String line) log = (_) {};
 
-  /// Throws [ConsoleAccessDeniedException] unless a ready local server with the
-  /// `api` or `all` role got this call from this computer.
+  /// Throws [ConsoleAccessDeniedException] unless this server is ready and
+  /// [ConsoleAccessPolicy.check] admits the call.
   ///
   /// A caller that would be let in once the server has started gets
   /// `server_starting`, so the console can wait instead of giving up.

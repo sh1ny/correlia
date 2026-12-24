@@ -150,7 +150,7 @@ source until the upgrade is complete.
 
 ## Preview a mapping
 
-From loopback in development or test mode on an `api` or `all` process, call
+From the server's own computer, on an `api` or `all` process, call
 `mappingPreview.preview(sourceId, sample, draftMapping: ...)` using the
 generated client, [signed in](../sign-in.md#sign-in-from-a-tool) as an operator
 or admin. `sample` is JSON text (at most 1 MiB decoded and 100

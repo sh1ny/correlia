@@ -94,7 +94,7 @@ List<Subsystem> buildSubsystemRegistry({
             },
     ),
     watermark,
-    if (runMode == 'development' || runMode == 'test')
+    if (const {'development', 'test', 'production'}.contains(runMode))
       FirstAdminSubsystem(
         openSession: () => pod.createSession(enableLogging: false),
         log: log,
