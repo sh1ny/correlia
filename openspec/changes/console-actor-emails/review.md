@@ -30,6 +30,16 @@ For CS2 and CS8, "red" is an exception to the test map's general definition. The
 
 `Reader.type` checks the active element and whether Flutter has taken over editing. It does not check `readOnly`. The new browser case must add that check and wait without clicking.
 
-## Verdict scope
+## Confirmation after round 3
 
-PASS applies to `6b0284b5db` only. Round 3 returned REVISE at `550ddb269a`. The four replacements in task 3.1, the CS2 and CS8 row, A1 and S5 went in after round 3. No reviewer has confirmed them yet.
+The owner authorized the check on item 636 with "Yes, check and build". Claude Opus 5.6 reported PASS at `fa4f46396a` in `correlia-console-actor-emails-review-4.md`. This was a word-for-word comparison, not a fourth design review.
+
+The reviewer applied the four replacements from the round 3 report to `550ddb269a` and confirmed an exact match at `fa4f46396a`: task 3.1, the last cell of the CS2 and CS8 row, the first A1 paragraph and the reversal cost of S5. Nothing else in the proposal, design or tasks changed. The specs were unchanged.
+
+## Verdict
+
+The three design reviews and the confirmation together cover the current proposal, specs, design and tasks at `fa4f46396a`. No blocker remains.
+
+VERDICT: APPROVE
+
+CHANGES_APPLIED: n/a
