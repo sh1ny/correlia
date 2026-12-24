@@ -2,10 +2,10 @@
 
 ## Metadata
 
-- **Round:** 2
-- **Prior round:** round 1, APPROVE_WITH_CHANGES
+- **Round:** 2, re-check of the two Required Changes
+- **Prior round:** round 2, APPROVE_WITH_CHANGES
 - **Reviewer:** cross-model CLI (OMP, GPT-6.3 Astra)
-- **Reviewed:** `proposal.md`, `design.md`, `experiment.md`, `review.md` and `specs/evaluation-packaging/spec.md` under `openspec/changes/fix-dead-letters-sign-out/`; `tool/evaluation/bundle/dead-letters`; all ranges cited by the design; ADRs 0044 and 0047; the requested `AGENTS.md` sections; `dart-add-unit-test/SKILL.md`; the existing evaluation-packaging requirements.
+- **Reviewed:** `review.md` and `specs/evaluation-packaging/spec.md` under `openspec/changes/fix-dead-letters-sign-out/`.
 
 ## Findings
 
@@ -29,6 +29,8 @@ PK39 also says the run “signs out” even when sign-out is unconfirmed. The ob
 
 The implementation sketch and four interrupt tests are correct. Only the specification needs correction.
 
+**Re-check: C2 is now fixed.** Both required replacements match exactly, and PK39 retains its warning assertion.
+
 ### Moderate
 
 **M1 — Fixed.** D1 records the outcome the owner requested, D5 records the implementation chosen by the agent, and D6 quotes the owner's interrupt decision. The decision summary and the S2/S3 split preserve those distinctions.
@@ -50,9 +52,14 @@ VERDICT: APPROVE_WITH_CHANGES
 ## Required Changes
 
 1. In `specs/evaluation-packaging/spec.md`, replace the first sentence of *Say how a maintenance run ended* with: “When the maintenance recipe cannot confirm that it signed out, it SHALL warn that the session stays valid until it expires and exit with 1, except that an earlier interruption of the listing or replay SHALL retain exit code 130.”
+
+   **Applied:** Yes. The first sentence matches exactly.
+
 2. In PK39, replace “the run signs out and exits with 130” with “the run requests sign-out and exits with 130 whether or not sign-out is confirmed”. Keep the warning assertion.
 
-CHANGES_APPLIED: no
+   **Applied:** Yes. The THEN line matches exactly, and the AND warning assertion is intact.
+
+CHANGES_APPLIED: yes
 
 ## Rebuttals
 
