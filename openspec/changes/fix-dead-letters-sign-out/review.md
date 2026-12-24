@@ -2,64 +2,46 @@
 
 ## Metadata
 
-- **Round:** 1
-- **Prior round:** none
+- **Round:** 2
+- **Prior round:** round 1, APPROVE_WITH_CHANGES
 - **Reviewer:** cross-model CLI (OMP, GPT-6.3 Astra)
-- **Reviewed:** `proposal.md`, `design.md`, `experiment.md` and `specs/evaluation-packaging/spec.md` under `openspec/changes/fix-dead-letters-sign-out/`; `tool/evaluation/bundle/dead-letters`; all cited source, test, workflow, schema and documentation ranges; ADRs 0044 and 0047; the requested `AGENTS.md` sections; `dart-add-unit-test/SKILL.md`; existing evaluation and M2 lab coverage; relevant main specs.
+- **Reviewed:** `proposal.md`, `design.md`, `experiment.md`, `review.md` and `specs/evaluation-packaging/spec.md` under `openspec/changes/fix-dead-letters-sign-out/`; `tool/evaluation/bundle/dead-letters`; all ranges cited by the design; ADRs 0044 and 0047; the requested `AGENTS.md` sections; `dart-add-unit-test/SKILL.md`; the existing evaluation-packaging requirements.
 
 ## Findings
 
-**What would an experienced operator set up here?** Keep the existing `finally`, catch sign-out failures locally and reuse the existing validation message for EOF. Use the existing Dart test runner, a loopback `HttpServer` on an ephemeral port and Python's standard-library terminal support. No existing script setting redirects the fixed address. The test-only redirect meets the requirement without changing the shipped interface.
+**What would an experienced operator set up here?** Keep the existing `finally`, catch sign-out failures locally and preserve the original exception. The standard-library fake server, connection redirect and terminal support remain appropriate. The revisions need no additional machinery.
 
-**What can we delete?** Delete the unsupported historical claims about previous Purpose edits and decision-table annotations. Neither determines the proposed edit. Keep the six test cases: they distinguish outcomes that matter. The change to Ctrl-C's exit status needs an explicit decision rather than being presented as one the owner already made.
+**What can we delete?** Nothing further. The unsupported historical claims are gone. The additional interrupt cases distinguish outcomes the owner explicitly chose. No new work outside the brief remains.
 
 ### Critical (blocking)
 
-**C1. The proposed tests can pass without attempting sign-out.** Breaks (a) and (b): the tests must check the behaviour they name.
+**C1 — Fixed.** `_run` now requires the exact four requests in order, including exactly one sign-out authenticated with `Bearer session`. The interrupt handler prints `^C` before raising `KeyboardInterrupt`, and all four interrupt tests require that marker.
 
-In `experiment.md`, `_run` checks the authorization header only inside the sign-out request handler. Nothing requires that handler to run.
+The reported mutations establish both distinctions: omitting sign-out fails all eight authenticated tests, and omitting the interrupt fails all four interrupt tests. An ordinary connection timeout no longer satisfies an interrupt test.
 
-Replace D1's sign-out call with `signed_out = False`, leaving the warning and exit handling intact. All five sign-out tests receive their expected output and exit status. None drops, refuses or interrupts a sign-out request. The script would leave every session open.
+**C2 — Partly fixed. The two requirements still prescribe different exit codes for the same run.** Breaks (a): the spec must express the owner's chosen outcome consistently.
 
-The interrupt case has another false-positive path: its callback ignores the result of `script.kill(ProcessSignal.sigint)`. Without a delivered interrupt, the unanswered request can reach the script's 30-second timeout and produce the same expected warning and exit status.
+Press Ctrl-C while awaiting the replay, then drop the sign-out connection. D5, D6, the failure table, carried constraint C2 and the revised experiment agree: the script warns and exits with 130.
 
-Require the expected requests, including exactly one authenticated sign-out, in order. Require evidence that the interrupt was delivered rather than accepting the ordinary connection-failure outcome as proof.
+But *Say how a maintenance run ended* still requires every unconfirmed sign-out to exit with 1, without an exception. *End an interrupted maintenance run* requires 130 for that same case. A builder following the first requirement could reverse the precedence the owner just settled.
 
-**C2. An interrupted operation followed by a failed sign-out still exits 130.** Breaks (a): the proposed requirement says an unconfirmed sign-out exits with 1.
+PK39 also says the run “signs out” even when sign-out is unconfirmed. The observable guarantee is that it asks to sign out, not that the server closes the session.
 
-Press Ctrl-C while `run` awaits the replay response, then drop the sign-out connection. D1 catches the sign-out failure and prints the warning. Python then propagates the pending `KeyboardInterrupt` out of `finally`, skipping `if not signed_out: raise SystemExit(1)`. The outer handler at `dead-letters:94-95` exits with 130.
-
-D1 explicitly preserves 130 for earlier interruptions, but the new requirement has no such exception. The failure table also promises 1. Settle the precedence and cover this combination. An earlier interruption followed by a **confirmed** sign-out should retain today's 130.
+The implementation sketch and four interrupt tests are correct. Only the specification needs correction.
 
 ### Moderate
 
-**M1. D1 attributes an important exit-code decision to the owner without evidence.**
+**M1 — Fixed.** D1 records the outcome the owner requested, D5 records the implementation chosen by the agent, and D6 quotes the owner's interrupt decision. The decision summary and the S2/S3 split preserve those distinctions.
 
-The brief specifies the outcome of an unconfirmed sign-out. It does not explicitly settle Ctrl-C during sign-out or its precedence over an earlier interruption. D1 acknowledges that the planner supplied the interpretation but records the entire decision as `Chosen by: user`.
+**M2 — Fixed.** Dart teardown now returns `script.exitCode` after requesting termination. The terminal wrapper closes the terminal and waits for its child before exiting. The experiment also records cleanup after a forced failure before entering a code. No sleep or additional timeout was introduced.
 
-The distinction matters because an existing caller can distinguish interruption (130) from operational failure (1). Under the repository's important-decision rule, obtain the owner's decision on that change and record it accurately in D1 and the summary.
+**M3 — Fixed.** The coverage paragraph correctly distinguishes the unchanged Docker recipe from the M2 lab's port-rewritten copy. The cited assertions establish session cleanup after both listing and viewer refusal. The verification driver is identified, and the unsupported historical claims are gone.
 
-**M2. Test teardown does not confirm process exit on failure.**
-
-`_start` registers `addTearDown(script.kill)`. On the normal path each test awaits exit, but an assertion failure or hang can reach teardown first. The callback then returns a Boolean, not confirmation that the child exited. The terminal case also has a `pty.spawn` wrapper responsible for another process.
-
-Make cleanup await termination when needed, including the terminal child. Keep the single generous hang guard. No sleeps or retry loop are necessary.
-
-**M3. The existing-coverage claim overlooks the M2 lab.**
-
-`design.md` says only the Docker install runs this script. `docs/verification/m2-real-feeds/drive.py:149-150` invokes it. `correlia_server/test/e2e/m2_lab_dead_list_e2e_test.dart` runs a copy with the fixed port replaced and checks that successful listing and viewer refusal both end their sessions.
-
-The distinction matters when deciding which existing tests protect confirmed sign-out. Cite that coverage and distinguish it from executing the unchanged file. It does not replace the proposed failure tests.
-
-**M4. The carried constraints omit the interruption contract.**
-
-C1 and C2 each have one destination. Neither records the exit-code precedence that D1 changes or preserves. A future simplification of the exception handlers could silently reverse that decision. Once settled, carry it to the new evaluation-packaging requirement.
+**M4 — Fixed.** Carried constraint C2 records the exit-code precedence and names exactly one destination, *End an interrupted maintenance run*. The remaining conflict is in the other requirement, as described under C2 above.
 
 ### Suggestions
 
-- The warning says the session *stays* valid, although the design correctly describes a lost reply after successful sign-out. “The session may still be valid until it expires” would be more accurate. This is existing wording, not a blocker for this change.
-- The separate stdout and stderr assertions establish warning-before-earlier-error order, but not relative order across streams. PK36 and PK37 do not specify that relative order. Avoid claiming the tests establish it.
-- The proposed documentation corrections agree with ADR 0047, the incident snapshot fields and the schema's direct-Purpose-edit rule. No additional documentation cleanup is needed.
+None from the revised material.
 
 ## Verdict
 
@@ -67,11 +49,8 @@ VERDICT: APPROVE_WITH_CHANGES
 
 ## Required Changes
 
-1. Amend D1 and its summary after obtaining the owner's decision on Ctrl-C exit semantics. Make the requirement, failure table and implementation sketch agree. Cover an interrupted operation followed by both confirmed and unconfirmed sign-out.
-2. Amend `_run` in `experiment.md` to assert the exact request sequence and one authenticated sign-out. Require evidence of interrupt delivery in PK37. Add experiment mutations that omit sign-out and omit the interrupt; the corresponding tests must fail.
-3. Replace kill-only teardown with cleanup that confirms process exit, including the terminal child on failure.
-4. Correct the existing-coverage paragraph using the M2 lab references. Remove the unsupported historical claims in D3 and D4.
-5. Record the settled interruption precedence as a carried constraint with one destination in the evaluation-packaging requirement.
+1. In `specs/evaluation-packaging/spec.md`, replace the first sentence of *Say how a maintenance run ended* with: “When the maintenance recipe cannot confirm that it signed out, it SHALL warn that the session stays valid until it expires and exit with 1, except that an earlier interruption of the listing or replay SHALL retain exit code 130.”
+2. In PK39, replace “the run signs out and exits with 130” with “the run requests sign-out and exits with 130 whether or not sign-out is confirmed”. Keep the warning assertion.
 
 CHANGES_APPLIED: no
 

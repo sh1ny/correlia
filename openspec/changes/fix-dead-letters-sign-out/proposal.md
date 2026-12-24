@@ -10,8 +10,8 @@ These are leftovers of M4 change 1c, `signed-in-operators`. This change advances
 
 - Whenever the script cannot confirm its sign-out, it warns that the session stays valid, still shows an earlier error, does not put a completed replay in doubt, and exits with 1.
 - Ctrl-D at the empty code prompt gives the message that an empty code already gets, and exit code 1.
-- New tests run the shipped script against a small fake server. They cover a sign-out that is dropped or refused, and Ctrl-D in a real terminal.
-- Open: what Ctrl-C does during the sign-out, and before a sign-out that fails. The owner is being asked (design, "Open: Ctrl-C").
+- New tests run the shipped script against a small fake server. They cover a sign-out that is dropped, refused or interrupted, an interrupted replay, and Ctrl-D in a real terminal.
+- Ctrl-C during the sign-out gives the same warning and exit code 1 instead of 130. Ctrl-C earlier in the run keeps exit code 130.
 - Correct three outdated lines: `docs/ingest-pipeline.md:532`, decision R23 in `openspec/strategy.md:129`, and the Purpose in `openspec/specs/dead-letter-operations/spec.md:4`.
 
 ## Capabilities
@@ -22,7 +22,7 @@ None.
 
 ### Modified Capabilities
 
-- `evaluation-packaging`: add one requirement for how a run of the maintenance recipe ends when it cannot sign out or gets no code.
+- `evaluation-packaging`: add two requirements for how a run of the maintenance recipe ends: one when it cannot sign out or gets no code, one when the operator interrupts it.
 
 The Purpose of `dead-letter-operations` changes too. None of its requirements do, so it has no delta file (design D4).
 
@@ -31,14 +31,14 @@ The Purpose of `dead-letter-operations` changes too. None of its requirements do
 | File | Change | Lines added and removed, about |
 |---|---|---:|
 | `tool/evaluation/bundle/dead-letters` | the two fixes | 10 |
-| `tool/test/dead_letters_test.dart` | new, five tests | 172 |
+| `tool/test/dead_letters_test.dart` | new, nine tests | 210 |
 | `docs/ingest-pipeline.md` | one sentence | 4 |
 | `openspec/strategy.md` | the Reason cell of R23 | 2 |
 | `openspec/specs/dead-letter-operations/spec.md` | the Purpose | 2 |
 
-Archiving also adds the new requirement to `openspec/specs/evaluation-packaging/spec.md`. The API, the server, dependencies, CI files and the bundle README do not change.
+Archiving also adds the two requirements to `openspec/specs/evaluation-packaging/spec.md`. The API, the server, dependencies, CI files and the bundle README do not change.
 
-The plan has one changed capability and no new one. Covering Ctrl-C would add up to three tests and about 30 lines. The code, test and doc lines above are about 10 kB. With the planning files, the pre-ship review prompt should stay under 25,000 tokens.
+The plan has seven tasks in two groups, one changed capability and no new one. The code, test and doc lines above are about 10 kB. With the planning files, the pre-ship review prompt should stay under 25,000 tokens.
 
 ## Decision Making
 

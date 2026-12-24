@@ -46,10 +46,10 @@ Both message texts and exit code 1 are what main has today, so they are not deci
 
 ### D5: Catch the errors where they happen
 
-- **Choice:** Around the sign-out call, catch `Failed` and treat it as not signed out. The existing warning and exit code then apply, and Python raises the earlier error from `run` again after the `finally` block. A completed replay is not put in doubt, because the warning replaces "Correlia did not answer. List the failures again before you repeat a replay." there. In `read_code`, catch `EOFError` and treat it as an empty code.
+- **Choice:** Around the sign-out call, catch `Failed` and `KeyboardInterrupt` and treat both as not signed out. The existing warning and exit code then apply, and Python raises the earlier error from `run` again after the `finally` block. A completed replay is not put in doubt, because the warning replaces "Correlia did not answer. List the failures again before you repeat a replay." there. In `read_code`, catch `EOFError` and treat it as an empty code.
 - **Rejected:** Moving the sign-out out of `finally` and collecting errors in variables. It restructures `main` for the same result. Also rejected: giving `call` a second message for the sign-out. The message would still replace the earlier error.
 - **Reversal cost:** low
-- **Important:** no, D1 holds the part that users see.
+- **Important:** no, D1 and D6 hold the parts that users see.
 - **Chosen by:** agent (the coordinator asked that a completed replay is not put in doubt; the planner chose how the script catches the errors)
 
 The changed parts of the script:
@@ -65,22 +65,20 @@ The changed parts of the script:
         finally:
             try:
                 signed_out = call('serverpod_auth_core.status/signOutDevice', {}, token)[0] == 200
-            except Failed:
+            except (Failed, KeyboardInterrupt):
                 signed_out = False
             if not signed_out:
 ```
 
-### Open: Ctrl-C
+### D6: Ctrl-C
 
-The owner has not decided this yet, so the fix, the tests and the requirement leave it out. It concerns two cases: Ctrl-C during the sign-out, and Ctrl-C earlier in the run followed by a sign-out that fails. Today the first exits with 130 and no warning. With the fix above, the second gives the warning and exits with 130.
+- **Choice:** Ctrl-C during the sign-out gives the warning, still shows an earlier error and ends with exit code 1. Ctrl-C earlier in the run keeps exit code 130, also when the sign-out after it fails. In that case the warning appears too, which follows from D1.
+- **Rejected:** The warning with exit code 130. Leaving Ctrl-C as it is, with no warning.
+- **Reversal cost:** low
+- **Important:** yes, it changes what users see and an exit code that another script could read.
+- **Chosen by:** user ("What should Ctrl-C do while ./dead-letters is signing out?" → "Warn, end with code 1", 2026-12-24). The text above that question said: "you see the warning, and an earlier error still shows" and "If you press Ctrl-C earlier, while it lists or replays, the exit code stays 130 in all three."
 
-| Option | Ctrl-C during the sign-out | Earlier Ctrl-C, then a failed sign-out |
-|---|---|---|
-| A | warning, exit code 1 | warning, exit code 130 |
-| B | warning, exit code 130 | warning, exit code 130 |
-| C, not part of this change | as today: no warning, exit code 130 | warning, exit code 130, with no test or requirement |
-
-The planner recommends A. After the answer, this section becomes a decision. For A or B, the requirement records which exit code wins, a carried constraint points to it, and tests cover both cases and an earlier Ctrl-C with a confirmed sign-out.
+An earlier Ctrl-C keeps 130 because Python raises it again after the `finally` block, before the script reaches `raise SystemExit(1)`.
 
 ### D2: Test the shipped script as its own process, against a fake server in the test
 
@@ -120,8 +118,8 @@ The sentence in `docs/ingest-pipeline.md:532-533` becomes "No message includes t
 | S2 | Two follow-ups stay out | Email lookup, issue 154 | Doing either one here | low | no | user |
 | S3 | No other cleanup | Only the five leftovers | Every outdated mention at once | low | no | agent |
 | D1 | What the person sees | The warning after a dropped sign-out, the earlier error kept, no Python error on Ctrl-D | Leaving the script as it is | low | yes | user |
-| D5 | How the script does it | Catch the failed sign-out and the missing code where they happen; a completed replay is not put in doubt | Restructuring `main`; a second message in `call` | low | no | agent |
-| Open | Ctrl-C | Waiting for the owner | | | yes | open |
+| D5 | How the script does it | Catch the failed or interrupted sign-out and the missing code where they happen; a completed replay is not put in doubt | Restructuring `main`; a second message in `call` | low | no | agent |
+| D6 | Ctrl-C | During the sign-out: warning and exit code 1. Earlier: exit code 130 | Exit code 130 in both cases; leaving it as it is | low | yes | user |
 | D2 | The tests | The shipped file as a process, connections sent to a fake server in the test | A script option; a copy with the port replaced; a network namespace; port 18080; the Docker suite | low | no | agent |
 | D3 | R23 | A note at the end of its Reason cell | Rewriting the choice; a new row | low | no | agent |
 | D4 | The Purpose | A direct edit of the main spec | A delta file | low | no | agent |
@@ -133,7 +131,8 @@ None
 ## Carried constraints
 
 - **C1:** An unconfirmed sign-out never replaces an earlier error or puts a completed replay in doubt. Kind: invariant. Destination: spec: specs/evaluation-packaging/spec.md → Requirement: Say how a maintenance run ended
-- **C2:** The script has no setting for its address. The tests redirect its connections instead. Kind: deliberate gap. Destination: doc comment: tool/test/dead_letters_test.dart `_redirect`
+- **C2:** Ctrl-C during the sign-out ends with 1. Ctrl-C before it ends with 130, whatever happens to the sign-out. Kind: invariant. Destination: spec: specs/evaluation-packaging/spec.md → Requirement: End an interrupted maintenance run
+- **C3:** The script has no setting for its address. The tests redirect its connections instead. Kind: deliberate gap. Destination: doc comment: tool/test/dead_letters_test.dart `_redirect`
 
 ## Diagrams (FULL)
 
@@ -149,7 +148,7 @@ None. T6 is the only trigger that applies.
 
 | Component | Fails / dies mid-operation → | Recovery | Retry safe? | Who finds out |
 |---|---|---|---|---|
-| Sign-out request | dropped or refused: the session may still be open (Ctrl-C: open, see above) | it expires | no retry is built | the person, from the warning and exit code 1 |
+| Sign-out request | dropped, refused or interrupted: the session may still be open | it expires | no retry is built | the person, from the warning and exit code 1, or 130 if they pressed Ctrl-C before the sign-out |
 | Replay request | dropped: the replay is in doubt | the person lists the failures again | only after listing | the person, from the existing message |
 | Code prompt | Ctrl-D: no code | run the script again | yes, nothing happened | the person, from the existing message |
 
@@ -166,12 +165,12 @@ Nothing new. Each request keeps its limit of 30 seconds (`tool/evaluation/bundle
 
 | Mechanism | Built? | Why (harm nobody catches / expensive later) | Evidence that would change the call |
 |---|---|---|---|
-| Catching a failed sign-out | yes | Otherwise nobody is told that the session may still be open | none |
+| Catching a failed or interrupted sign-out | yes | Otherwise nobody is told that the session may still be open | none |
 | Retrying the sign-out | no | The warning tells the person, and the session expires | People often see the warning on a working install |
 
 ## Risks / Trade-offs
 
-- [The redirect depends on `http.client` using `socket.create_connection`] → If that changes, the script contacts 18080 instead, and all five tests fail because the fake server never sees the expected calls.
+- [The redirect depends on `http.client` using `socket.create_connection`] → If that changes, the script contacts 18080 instead, and all nine tests fail because the fake server never sees the expected calls.
 - [The tests need `python3`] → The script needs it too. Other CI jobs already call it on the same runner image (`.github/workflows/evaluation-build.yml:86`, `:14`).
 
 ## ADRs
