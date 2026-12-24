@@ -93,6 +93,9 @@ enum _ConsoleRoute {
   const _ConsoleRoute(this.path, this.title);
   final String path;
   final String title;
+
+  /// Whether this address belongs to a list, which needs a confirmed person.
+  bool get isList => this == alerts || this == incidents;
 }
 
 final class _ConsoleParser extends RouteInformationParser<_ConsoleRoute> {
@@ -144,44 +147,38 @@ final class _ConsoleRouter extends RouterDelegate<_ConsoleRoute>
       switch (_route) {
         _ConsoleRoute.alerts || _ConsoleRoute.incidents => _InstantPage(
           key: const ValueKey('console-shell'),
-          child: ListenableBuilder(
-            listenable: session,
-            builder: (context, _) => session.identity is SigningOut
-                ? const _SigningOut()
-                : _Lists(
-                    key: ValueKey(session.listEpoch),
-                    app: app,
-                    session: session,
-                    route: _route,
-                    onTab: (route) => _go(context, route),
-                  ),
+          child: _ListEntry(
+            app: app,
+            session: session,
+            route: _route,
+            form: _form(context, SignInForm.signIn),
+            onTab: (route) => _go(context, route),
           ),
         ),
-        _ConsoleRoute.signIn => _form(context, _route, SignInForm.signIn),
-        _ConsoleRoute.firstAdmin => _form(
-          context,
-          _route,
-          SignInForm.firstAdmin,
+        _ConsoleRoute.signIn => _InstantPage(
+          key: const ValueKey(SignInForm.signIn),
+          child: _form(context, SignInForm.signIn),
+        ),
+        _ConsoleRoute.firstAdmin => _InstantPage(
+          key: const ValueKey(SignInForm.firstAdmin),
+          child: _form(context, SignInForm.firstAdmin),
         ),
       },
     ],
     onDidRemovePage: (_) {},
   );
 
-  Page<void> _form(
-    BuildContext context,
-    _ConsoleRoute route,
-    SignInForm form,
-  ) => _InstantPage(
-    key: ValueKey(form),
-    child: _FormPage(
+  Widget _form(BuildContext context, SignInForm form) {
+    final route = _route;
+    return _FormPage(
       session: session,
       page: SignInPage(
         form: form,
         session: session,
         onEntered: () {
           // Back changes the route a frame before this page goes away.
-          if (_route == route) _go(context, _ConsoleRoute.incidents);
+          final stayed = _route == route || route.isList && _route.isList;
+          if (stayed) _go(context, _ConsoleRoute.incidents);
         },
         onCheck: () {
           _go(context, _ConsoleRoute.incidents);
@@ -189,8 +186,8 @@ final class _ConsoleRouter extends RouterDelegate<_ConsoleRoute>
         },
         onSignIn: () => _go(context, _ConsoleRoute.signIn),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// A page without a transition, so that a page the reader left is gone at once.
@@ -205,6 +202,74 @@ final class _InstantPage extends Page<void> {
     reverseTransitionDuration: Duration.zero,
     pageBuilder: (context, _, _) =>
         (ModalRoute.settingsOf(context)! as _InstantPage).child,
+  );
+}
+
+/// Opens the lists only while the server confirms a person.
+final class _ListEntry extends StatefulWidget {
+  const _ListEntry({
+    required this.app,
+    required this.session,
+    required this.route,
+    required this.form,
+    required this.onTab,
+  });
+  final CorreliaApp app;
+  final ConsoleSession session;
+  final _ConsoleRoute route;
+  final Widget form;
+  final ValueChanged<_ConsoleRoute> onTab;
+
+  @override
+  State<_ListEntry> createState() => _ListEntryState();
+}
+
+final class _ListEntryState extends State<_ListEntry> {
+  var _formOpen = false;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.session,
+    builder: (context, _) {
+      final identity = widget.session.identity;
+      // An unconfirmed entry keeps the form, which says what to do next.
+      _formOpen = switch (identity) {
+        SignedOut() || SignOutUnconfirmed() => true,
+        UnknownIdentity() => _formOpen,
+        _ => false,
+      };
+      if (_formOpen) return widget.form;
+      return switch (identity) {
+        SignedIn() => _Lists(
+          key: ValueKey(widget.session.listEpoch),
+          app: widget.app,
+          session: widget.session,
+          route: widget.route,
+          onTab: widget.onTab,
+        ),
+        AccessRefused() => _Shell(
+          route: widget.route,
+          session: widget.session,
+          onTab: widget.onTab,
+        ),
+        SigningOut() => const _WithoutLists(
+          title: 'Signing out',
+          text: 'Signing out',
+        ),
+        CheckingIdentity() => _WithoutLists(
+          title: widget.route.title,
+          text: 'Checking who is signed in',
+        ),
+        SignedOut() ||
+        SignOutUnconfirmed() ||
+        UnknownIdentity() => _WithoutLists(
+          title: widget.route.title,
+          text:
+              'Correlia could not check who is signed in. Reload the page to check again.',
+          warning: true,
+        ),
+      };
+    },
   );
 }
 
@@ -227,66 +292,83 @@ final class _Lists extends StatefulWidget {
 }
 
 final class _ListsState extends State<_Lists> {
-  final _denied = ValueNotifier(false);
+  final _access = ValueNotifier<ConsoleStop?>(null);
   final _sourceIds = ConsoleSourceIds();
   late final AlertFeedController _alerts;
   late final IncidentFeedController _incidents;
+  late final int _epoch;
+  Future<void>? _rechecking;
 
   @override
   void initState() {
     super.initState();
     final app = widget.app;
+    _epoch = widget.session.listEpoch;
     _alerts = AlertFeedController(
       api: app.alertsApi ?? ServerConsoleApi(client),
       clock: app.clock,
       timerFactory: app.timerFactory,
-      access: _denied,
+      access: _access,
+      recheck: _recheck,
       sourceIds: _sourceIds,
     );
     _incidents = IncidentFeedController(
       api: app.incidentsApi ?? ServerIncidentConsoleApi(client),
       clock: app.clock,
       timerFactory: app.timerFactory,
-      access: _denied,
+      access: _access,
+      recheck: _recheck,
       sourceIds: _sourceIds,
     );
+    // Both controllers listen first, so they stop before the page changes.
+    _access.addListener(_stopped);
+    widget.session.addListener(_replaced);
     unawaited(_alerts.start());
     unawaited(_incidents.start());
   }
 
+  /// Runs one check for both lists, however many streams broke.
+  Future<void> _recheck() => _rechecking ??= widget.session
+      .recheck()
+      .whenComplete(() => _rechecking = null);
+
+  void _stopped() => widget.session.stop(_access.value!);
+
+  void _replaced() {
+    if (widget.session.listEpoch != _epoch) {
+      _access.value ??= ConsoleStop.replaced;
+    }
+  }
+
   @override
   void dispose() {
+    widget.session.removeListener(_replaced);
     _alerts.dispose();
     _incidents.dispose();
     _sourceIds.dispose();
-    _denied.dispose();
+    _access.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) => _Shell(
     route: widget.route,
-    alerts: _alerts,
-    incidents: _incidents,
-    denied: _denied,
+    lists: (alerts: _alerts, incidents: _incidents),
     session: widget.session,
     onTab: widget.onTab,
   );
 }
 
+/// The console bar above both lists, or above the refusal without [lists].
 final class _Shell extends StatelessWidget {
   const _Shell({
     required this.route,
-    required this.alerts,
-    required this.incidents,
-    required this.denied,
+    this.lists,
     required this.session,
     required this.onTab,
   });
   final _ConsoleRoute route;
-  final AlertFeedController alerts;
-  final IncidentFeedController incidents;
-  final ValueNotifier<bool> denied;
+  final ({AlertFeedController alerts, IncidentFeedController incidents})? lists;
   final ConsoleSession session;
   final ValueChanged<_ConsoleRoute> onTab;
 
@@ -304,33 +386,35 @@ final class _Shell extends StatelessWidget {
             final phone = width < 700;
             return ListenableBuilder(
               listenable: Listenable.merge([
-                alerts,
-                incidents,
-                denied,
+                lists?.alerts,
+                lists?.incidents,
                 session,
               ]),
               builder: (context, _) {
-                final locked = denied.value;
-                final phase = locked
-                    ? ConsolePhase.denied
-                    : route == _ConsoleRoute.alerts
-                    ? (alerts.heldDelay ? ConsolePhase.delayed : alerts.phase)
-                    : incidents.phase;
+                final phase = switch (lists) {
+                  null => ConsolePhase.denied,
+                  (:final alerts, incidents: _)
+                      when route == _ConsoleRoute.alerts =>
+                    alerts.heldDelay ? ConsolePhase.delayed : alerts.phase,
+                  (alerts: _, :final incidents) => incidents.phase,
+                };
                 final tabs = [
                   _tab(
                     context,
                     colors,
                     _ConsoleRoute.alerts,
-                    locked || alerts.lastRead == null
-                        ? null
-                        : alerts.alerts.length + alerts.omittedCount,
+                    switch (lists?.alerts) {
+                      final alerts? when alerts.lastRead != null =>
+                        alerts.alerts.length + alerts.omittedCount,
+                      _ => null,
+                    },
                     phone,
                   ),
                   _tab(
                     context,
                     colors,
                     _ConsoleRoute.incidents,
-                    locked ? null : incidents.window?.openTotal,
+                    lists?.incidents.window?.openTotal,
                     phone,
                   ),
                 ];
@@ -399,122 +483,112 @@ final class _Shell extends StatelessWidget {
                             35 >
                         constraints.maxWidth - 2 * gutter;
                 return ConsoleTopAndRest(
-                  top: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      ColoredBox(
-                        color: colors.shell,
-                        child: Column(
-                          children: [
-                            Padding(
-                              padding: EdgeInsets.symmetric(horizontal: gutter),
-                              child: ConstrainedBox(
-                                constraints: BoxConstraints(
-                                  minHeight: phone ? 44 : 48,
-                                ),
-                                child: separate
-                                    ? Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          vertical: 8,
+                  top: ColoredBox(
+                    color: colors.shell,
+                    child: Column(
+                      children: [
+                        Padding(
+                          padding: EdgeInsets.symmetric(horizontal: gutter),
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              minHeight: phone ? 44 : 48,
+                            ),
+                            child: separate
+                                ? Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 8,
+                                    ),
+                                    child: Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        spacing: 6,
+                                        children: [caption, dev, state],
+                                      ),
+                                    ),
+                                  )
+                                : Row(
+                                    children: [
+                                      Padding(
+                                        padding: EdgeInsets.only(
+                                          right: phone ? 14 : 32,
                                         ),
+                                        child: caption,
+                                      ),
+                                      if (!phone) ...tabs,
+                                      Expanded(
                                         child: Align(
-                                          alignment: Alignment.centerLeft,
-                                          child: Column(
-                                            mainAxisSize: MainAxisSize.min,
+                                          alignment: Alignment.centerRight,
+                                          child: Wrap(
+                                            spacing: phone ? 14 : 20,
+                                            runSpacing: 4,
+                                            alignment: WrapAlignment.end,
                                             crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            spacing: 6,
-                                            children: [caption, dev, state],
-                                          ),
-                                        ),
-                                      )
-                                    : Row(
-                                        children: [
-                                          Padding(
-                                            padding: EdgeInsets.only(
-                                              right: phone ? 14 : 32,
-                                            ),
-                                            child: caption,
-                                          ),
-                                          if (!phone) ...tabs,
-                                          Expanded(
-                                            child: Align(
-                                              alignment: Alignment.centerRight,
-                                              child: Wrap(
+                                                WrapCrossAlignment.center,
+                                            children: [
+                                              if (!phone) ?person,
+                                              Wrap(
                                                 spacing: phone ? 14 : 20,
                                                 runSpacing: 4,
                                                 alignment: WrapAlignment.end,
                                                 crossAxisAlignment:
                                                     WrapCrossAlignment.center,
-                                                children: [
-                                                  if (!phone) ?person,
-                                                  Wrap(
-                                                    spacing: phone ? 14 : 20,
-                                                    runSpacing: 4,
-                                                    alignment:
-                                                        WrapAlignment.end,
-                                                    crossAxisAlignment:
-                                                        WrapCrossAlignment
-                                                            .center,
-                                                    children: [dev, state],
-                                                  ),
-                                                ],
+                                                children: [dev, state],
                                               ),
-                                            ),
+                                            ],
                                           ),
-                                        ],
+                                        ),
                                       ),
-                              ),
-                            ),
-                            if (phone && person != null)
-                              Padding(
-                                padding: EdgeInsets.fromLTRB(
-                                  gutter,
-                                  0,
-                                  gutter,
-                                  8,
-                                ),
-                                child: person,
-                              ),
-                            if (phone)
-                              IntrinsicHeight(
-                                child: Row(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    for (final tab in tabs)
-                                      Expanded(child: tab),
-                                  ],
-                                ),
-                              ),
-                          ],
+                                    ],
+                                  ),
+                          ),
                         ),
-                      ),
-                      if (!locked || session.identity is SignOutUnconfirmed)
-                        ?_sessionNotice(session.identity, width),
-                    ],
+                        if (phone && person != null)
+                          Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              gutter,
+                              0,
+                              gutter,
+                              8,
+                            ),
+                            child: person,
+                          ),
+                        if (phone)
+                          IntrinsicHeight(
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                for (final tab in tabs) Expanded(child: tab),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
-                  rest: locked
-                      ? _AccessDenied(
-                          width: width,
-                          onRetry: () => denied.value = false,
-                        )
-                      : IndexedStack(
-                          index: route.index,
-                          sizing: StackFit.expand,
-                          children: [
-                            ExcludeFocus(
-                              excluding: route != _ConsoleRoute.alerts,
-                              child: AlertListPage(controller: alerts),
-                            ),
-                            ExcludeFocus(
-                              excluding: route != _ConsoleRoute.incidents,
-                              child: IncidentListPage(
-                                controller: incidents,
-                              ),
-                            ),
-                          ],
+                  rest: switch (lists) {
+                    null => _AccessDenied(
+                      width: width,
+                      onRetry: () => unawaited(session.check()),
+                    ),
+                    (:final alerts, :final incidents) => IndexedStack(
+                      index: route.index,
+                      sizing: StackFit.expand,
+                      children: [
+                        ExcludeFocus(
+                          excluding: route != _ConsoleRoute.alerts,
+                          child: AlertListPage(controller: alerts),
                         ),
+                        ExcludeFocus(
+                          excluding: route != _ConsoleRoute.incidents,
+                          child: IncidentListPage(
+                            controller: incidents,
+                          ),
+                        ),
+                      ],
+                    ),
+                  },
                 );
               },
             );
@@ -589,36 +663,28 @@ final class _Shell extends StatelessWidget {
   );
 }
 
-/// What the reader must know about a session that is not simply on or off.
-Widget? _sessionNotice(Identity identity, double width) {
-  final (text, tone) = switch (identity) {
-    SignedOut(confirmed: true) => ('You are signed out.', ConsoleTone.plain),
-    SignOutUnconfirmed() => (
-      'Correlia did not confirm the sign-out. Your session may still be active, and reloading the page may show you as signed in again.',
-      ConsoleTone.warning,
-    ),
-    UnknownIdentity() => (
-      'Correlia could not check who is signed in. Reload the page to check again.',
-      ConsoleTone.warning,
-    ),
-    SignedOut() || CheckingIdentity() || SignedIn() || SigningOut() => (
-      null,
-      ConsoleTone.plain,
-    ),
-  };
-  return text == null
-      ? null
-      : ConsoleStatusLine(
-          key: const ValueKey('session-notice'),
-          width: width,
-          live: true,
-          tone: tone,
-          warning: tone == ConsoleTone.warning,
-          child: Text(text),
-        );
-}
+/// How the last sign-out ended, above the form that follows it.
+Widget? _signOutNotice(Identity identity, double width) => switch (identity) {
+  SignedOut(confirmed: true) => _notice('You are signed out.', width),
+  SignOutUnconfirmed() => _notice(
+    'Correlia did not confirm the sign-out. Your session may still be active, and reloading the page may show you as signed in again.',
+    width,
+    warning: true,
+  ),
+  _ => null,
+};
 
-/// A form, below the warning about a sign-out that the reader went Back from.
+Widget _notice(String text, double width, {bool warning = false}) =>
+    ConsoleStatusLine(
+      key: const ValueKey('session-notice'),
+      width: width,
+      live: true,
+      tone: warning ? ConsoleTone.warning : ConsoleTone.plain,
+      warning: warning,
+      child: Text(text),
+    );
+
+/// A form, below what the reader must know about their last sign-out.
 final class _FormPage extends StatelessWidget {
   const _FormPage({required this.session, required this.page});
   final ConsoleSession session;
@@ -631,13 +697,10 @@ final class _FormPage extends StatelessWidget {
       builder: (context, constraints) => ListenableBuilder(
         listenable: session,
         builder: (context, page) => ConsoleTopAndRest(
-          top: switch (session.identity) {
-            final SignOutUnconfirmed identity => _sessionNotice(
-              identity,
-              consoleLayoutWidth(context, constraints.maxWidth),
-            ),
-            _ => null,
-          },
+          top: _signOutNotice(
+            session.identity,
+            consoleLayoutWidth(context, constraints.maxWidth),
+          ),
           rest: page!,
         ),
         child: page,
@@ -646,15 +709,21 @@ final class _FormPage extends StatelessWidget {
   );
 }
 
-/// Replaces the lists until the server answers a sign-out.
-final class _SigningOut extends StatelessWidget {
-  const _SigningOut();
+/// Takes the place of the lists while nobody is confirmed.
+final class _WithoutLists extends StatelessWidget {
+  const _WithoutLists({
+    required this.title,
+    required this.text,
+    this.warning = false,
+  });
+  final String title, text;
+  final bool warning;
 
   @override
   Widget build(BuildContext context) {
     final colors = ConsoleColors.of(context);
     return Title(
-      title: 'Signing out · Correlia',
+      title: '$title · Correlia',
       color: colors.shell,
       child: Scaffold(
         body: LayoutBuilder(
@@ -672,11 +741,7 @@ final class _SigningOut extends StatelessWidget {
                   alignment: AlignmentDirectional.centerStart,
                   child: Text('Correlia', style: _captionStyle(colors)),
                 ),
-                ConsoleStatusLine(
-                  width: width,
-                  live: true,
-                  child: const Text('Signing out'),
-                ),
+                _notice(text, width, warning: warning),
               ],
             );
           },

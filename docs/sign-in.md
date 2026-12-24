@@ -98,9 +98,19 @@ The page uses two calls. `codeSignIn.requestCode` takes an email and always give
 
 ## Sign out
 
-Choose "Sign out" next to your address on either list. It signs out this browser only, not your other devices. The lists close, start again without your filters and open rows, and stay readable, because they do not need a sign-in yet.
+Choose "Sign out" next to your address on either list. It signs out this browser only, not your other devices. Both lists close, and the sign-in page says "You are signed out." If the session had already ended, the page says the same.
 
-If the page says that Correlia did not confirm the sign-out, the server's answer did not arrive or was a failure. Your session may still be active. The page does not try again on its own. Open Incidents or Alerts and reload the page there. If your address comes back, choose "Sign out" again. If the page says that it could not check who is signed in, reload again later.
+If the page says that Correlia did not confirm the sign-out, the server's answer did not arrive or was a failure. Your session may still be active. The page does not try again on its own. Open Incidents or Alerts and reload the page there. If your address comes back, choose "Sign out" again.
+
+## When the console stops showing the lists
+
+The console opens Alerts and Incidents only after Correlia confirms who is signed in.
+
+- The sign-in page appears in place of a list. You have no session, or yours ended while the page was open. Sign in again.
+- "Correlia could not check who is signed in. Reload the page to check again." Correlia did not answer or is still starting. This does not mean that you are signed out.
+- "This console does not have access". You opened the console from another computer or at an address the server does not accept. Signing in does not change this. After you correct the address, choose "Try again".
+
+If the connection drops while a list is open, the rows stay and the console reconnects by itself.
 
 ## Manage people
 
