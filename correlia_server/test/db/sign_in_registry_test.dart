@@ -92,20 +92,19 @@ class _Endpoint extends Endpoint {
 final class _Later {
   int ran = 0;
 
-  Map<String, EndpointMethodConnector> get _methods => {
-    'peek': MethodConnector(
-      name: 'peek',
-      params: {},
-      call: (_, _) async => ++ran,
-    ),
-    'watch': MethodStreamConnector(
-      name: 'watch',
-      params: {},
-      streamParams: {},
-      returnType: MethodStreamReturnType.streamType,
-      call: (_, _, _) => Stream<int>.fromFuture(Future.sync(() => ++ran)),
-    ),
-  };
+  MethodConnector _call(String name) => MethodConnector(
+    name: name,
+    params: {},
+    call: (_, _) async => ++ran,
+  );
+
+  MethodStreamConnector _stream(String name) => MethodStreamConnector(
+    name: name,
+    params: {},
+    streamParams: {},
+    returnType: MethodStreamReturnType.streamType,
+    call: (_, _, _) => Stream<int>.fromFuture(Future.sync(() => ++ran)),
+  );
 
   void _extend(EndpointDispatch dispatch, String name, {bool login = false}) {
     final existing = dispatch.connectors[name];
@@ -113,7 +112,11 @@ final class _Later {
       name: name,
       endpoint: existing?.endpoint ?? _Endpoint(requireLogin: login)
         ..initialize(server, name, null),
-      methodConnectors: {...?existing?.methodConnectors, ..._methods},
+      methodConnectors: {
+        ...?existing?.methodConnectors,
+        'peek': _call('peek'),
+        'watch': _stream('watch'),
+      },
     );
   }
 
@@ -141,15 +144,16 @@ final class _Later {
         login: name == 'laterSignedIn',
       );
     }
-    // A listed name of the wrong kind or in the wrong module is a new call.
+    // A listed name in the wrong module or of the wrong kind is a new call.
     final wrong = root.modules['serverpod_auth_idp']!.connectors;
     wrong['me'] = EndpointConnector(
       name: 'me',
       endpoint: root.connectors['me']!.endpoint,
-      methodConnectors: {'get': _methods['peek']!},
+      methodConnectors: {'get': _call('get')},
     );
-    root.connectors['me']!.methodConnectors['get (stream)'] =
-        _methods['watch']!;
+    root.connectors['alertConsole']!.methodConnectors
+      ..['snapshot'] = _stream('snapshot')
+      ..['wakeUps'] = _call('wakeUps');
   }
 }
 
@@ -198,7 +202,13 @@ void main() {
     });
     restrictCalls(pod);
     expect(await fixture.start(), isA<Started>());
-    expect(_calls(pod.endpoints), _listed);
+    expect(
+      _calls(pod.endpoints),
+      _listed.difference({
+        'alertConsole.snapshot',
+        'alertConsole.wakeUps (stream)',
+      }),
+    );
 
     final session = await pod.createSession(enableLogging: false);
     addTearDown(session.close);
@@ -254,7 +264,8 @@ void main() {
       }
     }
     expect(await send('POST', 'serverpod_auth_idp.me/get', {}), refused);
-    expect(await open('me', 'get (stream)'), isA<Exception>());
+    expect(await open('alertConsole', 'snapshot'), isA<Exception>());
+    expect(await send('POST', 'alertConsole/wakeUps', {}), refused);
     await session.storage.storeFile(
       storageId: 'public',
       path: 'a',
@@ -279,8 +290,9 @@ void main() {
     later.register(pod.server, pod.endpoints);
     expect(await send('POST', 'later/peek', {}), 200);
     expect(await send('POST', 'laterModule.later/peek', {}), 200);
-    expect(await open('codeSignIn', 'watch'), 3);
-    expect(later.ran, 3);
+    expect(await send('POST', 'alertConsole/wakeUps', {}), 200);
+    expect(await open('codeSignIn', 'watch'), 4);
+    expect(later.ran, 4);
     pod.endpoints.connectors[_storage] = storage;
     expect(await send('GET', stored('file')), 200);
     expect(await send('POST', stored('upload')), HttpStatus.forbidden);

@@ -28,15 +28,15 @@ If a first setup was interrupted and setup reports `ingest.yaml` without `.priva
 Stop the stack and inspect its exit status:
 
 ```sh
-docker compose stop
-docker compose ps -a
+docker compose -f compose.yaml -f compose.mail.yaml stop
+docker compose -f compose.yaml -f compose.mail.yaml ps -a
 ```
 
 Docker does not restart this evaluation automatically. To start again after a crash or daemon restart, remove the stopped containers without removing their volumes:
 
 ```sh
-docker compose down
-docker compose up --wait
+docker compose -f compose.yaml -f compose.mail.yaml down
+docker compose -f compose.yaml -f compose.mail.yaml up --wait
 ```
 
 Do not add `-v` to `docker compose down`. The existing installation owns the PostgreSQL and JetStream volumes.
@@ -60,7 +60,7 @@ docker compose exec -T --user postgres postgres psql -X -v ON_ERROR_STOP=1 -At -
   -c 'SELECT c.revision, c."snapshotId" FROM ingest_active_config a JOIN ingest_config_snapshot c ON c."snapshotId"=a."snapshotId" WHERE a.singleton=1;'
 ```
 
-Stop the stack with `docker compose down` before publishing changes. Set `revision` to the next integer and `expected_active_snapshot` to the ID you just read. For a new source, generate its own 32-byte random credential in unpadded base64url form. Add its reference and value to the private import JSON file and give the value to the sender through a private file. Do not copy the value into `ingest.yaml`. Run `docker compose up --wait`. If the guard is stale, reconcile with the actual current revision rather than forcing publication. A restart with no config change preserves the current revision.
+Stop the stack with `docker compose -f compose.yaml -f compose.mail.yaml down` before publishing changes. Set `revision` to the next integer and `expected_active_snapshot` to the ID you just read. For a new source, generate its own 32-byte random credential in unpadded base64url form. Add its reference and value to the private import JSON file and give the value to the sender through a private file. Do not copy the value into `ingest.yaml`. Run `docker compose -f compose.yaml -f compose.mail.yaml up --wait`. If the guard is stale, reconcile with the actual current revision rather than forcing publication. A restart with no config change preserves the current revision.
 
 To replay a recorded day, keep the original and replay a private copy through the matching local sources. Observations more than seven days old do not change alert or incident state. If necessary, shift the real firing and recovery times by the same offset so the latest timestamp is at or before replay start. Keep their order, spacing and any absent or sentinel values. On `429` or `503`, honor `Retry-After` and retry that request before sending the next one.
 
@@ -132,12 +132,12 @@ Use the existing installation folder and the fixed `correlia-eval` project. Stag
    Do not replace the old executable while the check reports pending work or a replayable delivery that still needs it. A full JetStream volume can leave work queued. Restore space or repair the original destination without deleting pending work, then rerun the check.
 2. If a failed delivery still blocks the upgrade, fix its destination and replay it on the **old** stack. Use the instructions that came with the old release, because each release has its own way in. If that release has `./dead-letters`, follow [Replay a failed delivery](#replay-a-failed-delivery). If it has `compose.queue-ops.yaml`, its own README describes the queue tools. Wait for the delivery to reach JetStream and rerun the check. If the destination cannot be repaired, wait for normal dead-letter expiry. The default is 14 days. Expiry records an undelivered output and does not remove its incident. Do not delete queue rows or reduce the retention period.
 3. Stop and verify the exit of **every** old Correlia process sharing this database. For this stack, run `docker compose stop host-relay inside-relay correlia` and inspect `docker compose ps -a`. Rerun the same drain check while PostgreSQL is still running. Record the current revision and snapshot ID. Keep old writers stopped. The new image checks again before migration, but it does not support a mixed-version upgrade.
-4. Save the two stopped data volumes as described below. Then run `docker compose down` without `-v`. Replace only shipped bundle files in the original installation. If the plugin checksum changed, set the output definition's `sha256` in the retained `ingest.yaml` to `digest`, set the next revision, and use the recorded snapshot ID as its guard. Run `./setup`. On the first upgrade to a release with sign-in it adds the two sign-in values and leaves every other value alone. Startup never adds them. Then start the stack with the mailbox, as in [Sign in](#sign-in). Do not pass `compose.queue-ops.yaml` any more. The new image applies migrations before opening the two local ports. Step 0026 rejects the old writer markers. It does not prevent an old process from starting, so never start an old binary against migrated volumes.
+4. Save the two stopped data volumes as described below. Then run `docker compose down` without `-v`. If the old release has `compose.mail.yaml`, run `docker compose -f compose.yaml -f compose.mail.yaml down` instead. Replace only shipped bundle files in the original installation. If the plugin checksum changed, set the output definition's `sha256` in the retained `ingest.yaml` to `digest`, set the next revision, and use the recorded snapshot ID as its guard. Run `./setup`. On the first upgrade to a release with sign-in it adds the two sign-in values and leaves every other value alone. Startup never adds them. Then start the stack with the mailbox, as in [Sign in](#sign-in). Do not pass `compose.queue-ops.yaml` any more. The new image applies migrations before opening the two local ports. Step 0026 rejects the old writer markers. It does not prevent an old process from starting, so never start an old binary against migrated volumes.
 
    After the upgrade, sign in as described in [Sign in](#sign-in). On the first upgrade to a release with sign-in you claim the first admin there. Then run `./dead-letters you@example.test list` with your address and send one alert from an existing source. A healthy stack does not show that either works.
 5. Remove what the new release no longer uses from the installation folder: `compose.queue-ops.yaml`, `.private/queue-auth.json` and `.private/queue-authorization.header`. An older release may have left them there. They no longer give access to anything. Keep the copies in your private backup, because the old release needs them if you go back.
 
-If the new release stops with `upgrade blocked` or another refusal from the drain check, it has not changed the database. To finish the old work, run `docker compose down` and put back the old bundle files, `ingest.yaml` and `.private/` from your private backup, all three together. Start the old stack, finish the work, then repeat the steps from the drain check, including `./setup`. Once the log shows `Applied database migration`, never start the old release on these volumes. Use the restore steps below instead.
+If the new release stops with `upgrade blocked` or another refusal from the drain check, it has not changed the database. To finish the old work, run `docker compose -f compose.yaml -f compose.mail.yaml down` and put back the old bundle files, `ingest.yaml` and `.private/` from your private backup, all three together. Start the old stack, finish the work, then repeat the steps from the drain check, including `./setup`. Once the log shows `Applied database migration`, never start the old release on these volumes. Use the restore steps below instead.
 
 ### Back up the stopped volumes
 
@@ -174,7 +174,7 @@ Keep both archives. Correlia stores PostgreSQL table OIDs and transaction IDs, w
 
 This replaces both current data volumes with the saved pair, not just the database. Leave senders stopped. Use the `archive_volume` function from the backup steps and the same project in the same install folder.
 
-1. With the **current** bundle still in place, run `docker compose down` without `-v`. Confirm the selected Docker context and the exact `correlia-eval_postgres-data` and `correlia-eval_nats-data` volumes. Check both pre-upgrade archives and save separate copies of the **current** volumes before removing either one:
+1. With the **current** bundle still in place, run `docker compose -f compose.yaml -f compose.mail.yaml down` without `-v`. Confirm the selected Docker context and the exact `correlia-eval_postgres-data` and `correlia-eval_nats-data` volumes. Check both pre-upgrade archives and save separate copies of the **current** volumes before removing either one:
    ```sh
    set -euo pipefail
    umask 077
@@ -199,7 +199,7 @@ This replaces both current data volumes with the saved pair, not just the databa
    docker compose create --no-build --pull never postgres nats
    ```
    `create` does not start either service.
-3. Restore both archives before starting anything:
+3. Restore both archives before starting anything. If the previous release has `compose.mail.yaml`, make the last command `docker compose -f compose.yaml -f compose.mail.yaml up --wait`:
    ```sh
    restore_volume() {
      docker run --rm -i --pull never --network none --user 0:0 --entrypoint tar \
