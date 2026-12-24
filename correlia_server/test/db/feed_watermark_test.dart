@@ -50,7 +50,7 @@ void main() {
 INSERT INTO activity (occurred_at, entity_kind, entity_id, entity_version, change_kind, actor_kind)
 VALUES (now(), 'alert', 1, 1, 'created', 'pipeline')
 ''');
-          subscription = poller.wakeUps().listen((_) {
+          subscription = poller.wakeUps(check: () async {}).listen((_) {
             if (!wake.isCompleted) wake.complete();
           });
           await firstPoll.future;
@@ -78,7 +78,7 @@ VALUES (now(), 'alert', 1, 1, 'created', 'pipeline')
           pollInterval: const Duration(milliseconds: 20),
           log: (_) {},
         );
-        final subscription = poller.wakeUps().listen((_) {
+        final subscription = poller.wakeUps(check: () async {}).listen((_) {
           if (!wake.isCompleted) wake.complete();
         });
         try {

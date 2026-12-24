@@ -55,6 +55,29 @@ abstract final class People {
     };
   }
 
+  /// Throws unless the person behind the session is still active and the very
+  /// session that opened this call has neither ended nor expired.
+  ///
+  /// Unlike a new call, this does not count as use of the session.
+  static Future<void> requireLive(Session session) async {
+    final caller = session.authenticated!;
+    // Both start now, so a caller who gives up meanwhile causes no later query.
+    final sessions =
+        AuthServices.getTokenManager<ServerSideSessionsTokenManager>()
+            .serverSideSessions
+            .listSessions(
+              session,
+              authUserId: caller.authUserId,
+              expired: false,
+            );
+    await Future.wait([require(session), sessions]);
+    if (!(await sessions).any(
+      (live) => live.id == caller.serverSideSessionId,
+    )) {
+      throw _notSignedIn;
+    }
+  }
+
   /// Lets [email] sign in with [role].
   ///
   /// Inviting a removed person again gives them the new role, never the old

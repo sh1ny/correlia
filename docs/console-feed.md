@@ -1,8 +1,10 @@
 # Console change feed
 
-The console read API is a development-only, unauthenticated interface. It is **not
-for production use**; authentication and production exposure belong to M4. In
-`development` or `test` mode, only the `api` and `all` roles accept requests.
+Everyone who reads the console feed is signed in. Viewers, operators and admins may
+read it; a call without a valid session gets HTTP 401. [Sign in](sign-in.md)
+describes the roles and how a session ends. A session does not replace the local
+checks below. The console is still **not for production use**: only `development`
+and `test` mode answer it, and in those modes only the `api` and `all` roles.
 Every snapshot, feed and wake-up request must come from a loopback TCP peer,
 including IPv4-mapped IPv6 loopback peers; forwarded-address headers are never trusted. The Host must name `localhost`,
 `127.0.0.1` or `[::1]`. If present, Origin must be an HTTP origin with one of
@@ -36,6 +38,14 @@ are subscribed, each API instance polls the watermark at least every 500 ms and
 coalesces wake-ups; a transaction that wrote no activity can release held-back
 entries. Pull the feed on a wake-up and periodically even while the stream is
 connected. After a dropped stream, reconnect and resume from the last cursor.
+
+A stream belongs to the session that opened it. Sign-out on that device,
+removal or expiry closes it with an error, within a minute at the latest. Correlia
+checks the session every 30 seconds and closes the stream if 60 seconds pass
+without a successful check, for example because the database does not answer.
+Listening alone does not keep a session alive, but every snapshot and feed read
+does. When a stream ends, ask `me.get` who is signed in before you open a new one.
+After a new sign-in the last cursor still works.
 
 Streams opened while the API is still starting are retained: starting the
 watermark subsystem schedules polling for those existing subscribers too.
@@ -74,8 +84,8 @@ Select **Show changes** when it appears to apply the new order.
 
 The browser cannot change incidents or read notes. Use the separate
 [incident operator RPC](ingest-pipeline.md#incident-operator-rpc) for those
-operations, as a signed-in operator or admin. Incident reads use the same local-only guard as Alerts before
-validating the request and do not need a session.
+operations, as a signed-in operator or admin. Incident reads need the same session and
+pass the same local checks as Alerts before Correlia validates the request.
 
 ### Incident read API
 
@@ -148,8 +158,11 @@ Both lists use `alertConsole.wakeUps()`.
   replaces its position with a fresh snapshot. A successful current incident
   read is live even when `heldBack` is true. Only Alerts shows the held-back
   notice, after 30 seconds of successful, held-back reads with no alert
-  change or snapshot reload. Access refusal clears both tabs until the
-  reader explicitly retries.
+  change or snapshot reload. The console asks `me.get` before it opens a
+  broken stream again. An ended session clears both tabs and opens the sign-in
+  page. A refusal by the local checks clears both tabs until the reader chooses
+  **Try again**. The console treats the reply `server_starting` as a lost
+  connection, keeps its rows and tries again.
 
 Last change is the recorded time of the latest visible incident version,
 not the row's write time. A manual link moves it; a note does not. Reopen times

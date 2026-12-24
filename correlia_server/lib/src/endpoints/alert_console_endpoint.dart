@@ -23,9 +23,15 @@ class AlertConsoleEndpoint extends Endpoint {
     return FeedReader(session).feed(cursor, limit);
   }
 
-  /// Emits wake-ups while this client is subscribed.
+  /// Emits wake-ups while this client is subscribed and its session lasts.
+  ///
+  /// Listening is not activity: an open stream never keeps an idle session
+  /// alive. The checks behind it look for the exact session that opened it, so
+  /// another session of the same person cannot stand in for that one.
   Stream<FeedWakeUp> wakeUps(Session session) async* {
     SignInRuntime.check(session);
-    yield* FeedRuntime.watermark!.wakeUps();
+    yield* FeedRuntime.watermark!.wakeUps(
+      check: () => People.requireLive(session),
+    );
   }
 }

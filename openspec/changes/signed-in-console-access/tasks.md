@@ -9,10 +9,10 @@
 | call-access → Exact access list | AC3 Absent even for admins | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC3 Absent even for admins` | green |
 | call-access → Exact access list | AC4 Installation boundary | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC4 Installation boundary` | green |
 | call-access → Changes take effect without another sign-in | AC5 Same session | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC5 Same session` | green |
-| call-access → Changes take effect without another sign-in | AC6 Removal, sign-out or expiry | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC6 Removal, sign-out or expiry` | red |
+| call-access → Changes take effect without another sign-in | AC6 Removal, sign-out or expiry | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC6 Removal, sign-out or expiry` | green |
 | change-feed → Wake-up stream liveness | UI-3b blocker without activity | `correlia_server/test/db/feed_watermark_test.dart` | `ui_3b_blocker_without_activity` | green |
 | change-feed → Wake-up stream liveness | Stream dropped and resumed | `correlia_server/test/e2e/live_feed_e2e_test.dart` | `stream_dropped_and_resumed` | green |
-| change-feed → Wake-up stream liveness | AC7 A quiet stream loses authority | `correlia_server/test/unit/feed/live_access_test.dart` | `quiet, blocked and paused streams expire` | red |
+| change-feed → Wake-up stream liveness | AC7 A quiet stream loses authority | `correlia_server/test/unit/feed/live_access_test.dart` | `quiet, blocked and paused streams expire` | green |
 | change-feed → Read incidents through the local console boundary | CF1 local reads are separate from operator access | `correlia_server/test/e2e/incident_console_e2e_test.dart` | `cf1_local_reads_are_separate_from_operator_access` | green |
 | change-feed → Read incidents through the local console boundary | CF2 denied requests do not inspect incidents | `correlia_server/test/e2e/incident_console_e2e_test.dart` | `cf2_denied_requests_do_not_inspect_incidents` | green |
 | change-feed → Read incidents through the local console boundary | CF3 sensitive fields stay inside their boundaries | `correlia_server/test/e2e/incident_console_e2e_test.dart` | `cf3_sensitive_fields_stay_inside_their_boundaries` | green |
@@ -104,8 +104,8 @@ Green rows carry existing coverage. Rerun each in its owning group, including un
 
 ## 3. End live access
 
-- [ ] 3.1 Write failing AC6-7 cases with an injected clock and held completions: open/remove race, different process or missed notice, healthy quiet and busy subscribers, pause/resume, stalled poll and lookup, stale success, lookup failure, cancellation and shutdown. Test idle and absolute expiry without renewal. Replace the old assertion that an expired stream continues.
-- [ ] 3.2 Implement D3 and C2 at `AlertConsoleEndpoint.wakeUps`. Run the deterministic cases through each deadline, then DB watermark and real stream tests. Prove prompt framework revocation, per-device sign-out, removal of both sessions, next-call refusal, no late sends, no blocked peer, signed reconnect and cursor recovery. Update the feed guide.
+- [x] 3.1 Write failing AC6-7 cases with an injected clock and held completions: open/remove race, different process or missed notice, healthy quiet and busy subscribers, pause/resume, stalled poll and lookup, stale success, lookup failure, cancellation and shutdown. Test idle and absolute expiry without renewal. Replace the old assertion that an expired stream continues.
+- [x] 3.2 Implement D3 and C2 at `AlertConsoleEndpoint.wakeUps`. Run the deterministic cases through each deadline, then DB watermark and real stream tests. Prove prompt framework revocation, per-device sign-out, removal of both sessions, next-call refusal, no late sends, no blocked peer, signed reconnect and cursor recovery. Update the feed guide.
 
 ## 4. Gate the console
 

@@ -10,12 +10,22 @@ import 'feed_cursor.dart';
 /// Polls for newly readable activity while local stream subscribers exist.
 final class FeedWatermarkSubsystem extends Subsystem {
   /// Creates a poller with its own sessions and an injectable interval.
+  ///
+  /// [elapsed] is a time that only moves forward, by default from a stopwatch.
   FeedWatermarkSubsystem({
     required this.openSession,
     required this.log,
     this.pollInterval = const Duration(milliseconds: 500),
     this.onPoll,
-  });
+    Duration Function()? elapsed,
+  }) : _elapsed = elapsed ?? _runningTime();
+
+  static Duration Function() _runningTime() {
+    final watch = Stopwatch()..start();
+    return () => watch.elapsed;
+  }
+
+  final Duration Function() _elapsed;
 
   /// Opens an independent database session.
   final Future<Session> Function() openSession;
@@ -29,7 +39,7 @@ final class FeedWatermarkSubsystem extends Subsystem {
   /// Called after a successful poll, for deterministic tests.
   final void Function()? onPoll;
 
-  final Set<_Subscriber> _subscribers = {};
+  final Set<LiveAccess> _subscribers = {};
   Timer? _timer;
   Future<void>? _inFlight;
   FeedCursor? _last;
@@ -49,27 +59,20 @@ final class FeedWatermarkSubsystem extends Subsystem {
     _schedule(Duration.zero);
   }
 
-  /// Subscribes to coalesced wake-ups until cancellation.
-  Stream<FeedWakeUp> wakeUps() {
-    late _Subscriber subscriber;
-    late StreamController<FeedWakeUp> controller;
-    controller = StreamController<FeedWakeUp>(
-      sync: true,
-      onListen: () {
+  /// Subscribes to coalesced wake-ups for as long as [check] keeps succeeding.
+  ///
+  /// [check] throws when the caller may no longer listen. The stream then
+  /// reports that error and ends. See [LiveAccess] for the time limits.
+  Stream<FeedWakeUp> wakeUps({required Future<void> Function() check}) {
+    late final LiveAccess subscriber;
+    return (subscriber = LiveAccess(
+      check: check,
+      elapsed: _elapsed,
+      onOpen: () {
         _subscribers.add(subscriber);
         _schedule(Duration.zero);
       },
-      onPause: () {
-        subscriber.paused = true;
-      },
-      onResume: () {
-        subscriber.paused = false;
-        if (subscriber.pending) {
-          subscriber.pending = false;
-          controller.add(FeedWakeUp());
-        }
-      },
-      onCancel: () {
+      onEnd: () {
         _subscribers.remove(subscriber);
         if (_subscribers.isEmpty) {
           _timer?.cancel();
@@ -79,9 +82,7 @@ final class FeedWatermarkSubsystem extends Subsystem {
           _warned = false;
         }
       },
-    );
-    subscriber = _Subscriber(controller);
-    return controller.stream;
+    )).stream;
   }
 
   void _schedule(Duration delay) {
@@ -134,11 +135,7 @@ SELECT (SELECT txid::text FROM activity WHERE txid < CAST(@watermark AS xid8) OR
               (current.txid == previous.txid && current.id > previous.id))) {
         _last = current;
         for (final subscriber in _subscribers.toList()) {
-          if (subscriber.paused) {
-            subscriber.pending = true;
-          } else {
-            subscriber.controller.add(FeedWakeUp());
-          }
+          subscriber.wake();
         }
       }
       if (row['held'] as bool) {
@@ -170,15 +167,111 @@ SELECT (SELECT txid::text FROM activity WHERE txid < CAST(@watermark AS xid8) OR
     _timer = null;
     await _inFlight;
     for (final subscriber in _subscribers.toList()) {
-      unawaited(subscriber.controller.close());
+      subscriber.end();
     }
-    _subscribers.clear();
   }
 }
 
-final class _Subscriber {
-  _Subscriber(this.controller);
-  final StreamController<FeedWakeUp> controller;
-  bool paused = false;
-  bool pending = false;
+/// One wake-up stream that ends when its caller loses access.
+///
+/// Serverpod ends the stream of a revoked session at once, but that message can
+/// get lost and never comes for an expired one. So the access is checked when
+/// the stream opens and every [renewAfter] from then on. No wake-up passes
+/// before the first success or while a later check is due. The stream ends at
+/// the first failure, and at the latest [limit] after the start of the last
+/// check that succeeded, even if the next one never answers.
+final class LiveAccess {
+  /// Calls [onOpen] when someone listens and [onEnd] once when the stream ends.
+  LiveAccess({
+    required this._check,
+    required this._elapsed,
+    required this._onOpen,
+    required this._onEnd,
+  });
+
+  /// The age at which a successful check has to be repeated.
+  static const renewAfter = Duration(seconds: 30);
+
+  /// The longest a stream lives on one successful check.
+  static const limit = Duration(seconds: 60);
+
+  final Future<void> Function() _check;
+  final Duration Function() _elapsed;
+  final void Function() _onOpen;
+  final void Function() _onEnd;
+
+  late final _controller = StreamController<FeedWakeUp>(
+    sync: true,
+    onListen: () {
+      _provenAt = _elapsed();
+      _onOpen();
+      _advance();
+    },
+    onResume: _advance,
+    onCancel: _close,
+  );
+
+  /// When the last successful check started, or the stream was opened.
+  late Duration _provenAt;
+  Timer? _timer;
+  bool _admitted = false;
+  bool _checking = false;
+  bool _owed = false;
+  bool _ended = false;
+
+  /// The wake-ups. Several that could not be delivered arrive as one.
+  Stream<FeedWakeUp> get stream => _controller.stream;
+
+  /// Delivers a wake-up as soon as the listener and the access allow it.
+  void wake() {
+    _owed = true;
+    _advance();
+  }
+
+  /// Ends the stream, reporting [error] if there is one.
+  void end([Object? error, StackTrace? stackTrace]) {
+    if (_ended) return;
+    _close();
+    if (error != null) _controller.addError(error, stackTrace);
+    unawaited(_controller.close());
+  }
+
+  void _advance() {
+    if (_ended) return;
+    final age = _elapsed() - _provenAt;
+    if (age >= limit) return end();
+    final current = _admitted && age < renewAfter;
+    _timer?.cancel();
+    _timer = Timer((current ? renewAfter : limit) - age, _advance);
+    if (!current) {
+      if (!_checking) unawaited(_renew());
+    } else if (_owed && !_controller.isPaused) {
+      _owed = false;
+      _controller.add(FeedWakeUp());
+    }
+  }
+
+  Future<void> _renew() async {
+    _checking = true;
+    final started = _elapsed();
+    try {
+      await _check();
+    } catch (error, stackTrace) {
+      return end(error, stackTrace);
+    }
+    _checking = false;
+    // An answer that comes too late proves nothing about now.
+    if (_elapsed() - _provenAt < limit) {
+      _admitted = true;
+      _provenAt = started;
+    }
+    _advance();
+  }
+
+  void _close() {
+    if (_ended) return;
+    _ended = true;
+    _timer?.cancel();
+    _onEnd();
+  }
 }

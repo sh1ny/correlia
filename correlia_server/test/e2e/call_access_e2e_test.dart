@@ -2,6 +2,7 @@
 @Timeout(Duration(minutes: 5))
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:correlia_client/correlia_client.dart';
@@ -11,6 +12,7 @@ import 'package:test/test.dart';
 import '../support/child_server.dart';
 import '../support/incident_operator_process.dart';
 import '../support/output_process.dart';
+import '../support/readable_feed.dart';
 import '../support/sign_in_process.dart';
 import '../support/test_people.dart';
 
@@ -413,6 +415,58 @@ void main() {
   );
 
   test(
+    'AC6 Removal, sign-out or expiry',
+    () => withSignInProcess((p) async {
+      final other = await p.start(role: 'api');
+      final child = await p.start();
+      final sam = await p.join(child, 'sam', PersonRole.viewer);
+      final desk = p.client(child, sam.token);
+      final phone = p.client(
+        child,
+        await p.signIn(child, 'sam@example.test'),
+      );
+      final beside = p.client(other, await p.signIn(child, 'sam@example.test'));
+
+      final deskList = await _LiveList.open(desk, child);
+      final phoneList = await _LiveList.open(phone, child);
+      final farList = await _LiveList.open(beside, child);
+      Future<void> refused(Client client) async {
+        final unauthorized = throwsA(isA<ServerpodClientUnauthorized>());
+        await expectLater(client.alertConsole.snapshot(), unauthorized);
+        await expectLater(client.incidentConsole.snapshot(), unauthorized);
+        await expectLater(
+          client.alertConsole.wakeUps().first,
+          throwsA(isA<Exception>()),
+        );
+      }
+
+      // Signing one device out leaves the others working.
+      final cursor = (await phone.alertConsole.snapshot()).cursor;
+      await desk.modules.serverpod_auth_core.status.signOutDevice();
+      await deskList.over.future;
+      await refused(desk);
+      await phoneList.next(child);
+      expect((await readableFeed(phone, cursor)).entries, isNotEmpty);
+
+      // Removal ends the rest. The other server gets no notice of it, so its
+      // stream ends at its next check.
+      await (await p.admin(child)).remove('sam@example.test');
+      await refused(phone);
+      await refused(beside);
+      await phoneList.over.future;
+      await farList.over.future;
+      final seen = [deskList.wakes, phoneList.wakes, farList.wakes];
+
+      // A new session picks the feed up where the old one left it.
+      final reader = await p.reader(child);
+      final readerList = await _LiveList.open(reader, child);
+      expect((await readableFeed(reader, cursor)).entries, isNotEmpty);
+      expect([deskList.wakes, phoneList.wakes, farList.wakes], seen);
+      await readerList.close();
+    }),
+  );
+
+  test(
     'AC8 No status for viewers',
     () => withSignInProcess((p) async {
       final child = await p.start();
@@ -474,3 +528,50 @@ int _rank(PersonRole role) => switch (role) {
   PersonRole.incidentOperator => 1,
   PersonRole.admin => 2,
 };
+
+/// One device's open wake-up stream.
+final class _LiveList {
+  _LiveList._(this._client) {
+    _subscription = _client.alertConsole.wakeUps().listen(
+      (_) => wakes++,
+      onError: (Object _) {},
+      onDone: over.complete,
+    );
+  }
+
+  final Client _client;
+
+  /// Opens the stream and waits until it has delivered a wake-up.
+  static Future<_LiveList> open(Client client, ChildServer child) async {
+    final list = _LiveList._(client);
+    await list.next(child);
+    return list;
+  }
+
+  late final StreamSubscription<FeedWakeUp> _subscription;
+
+  /// Completes when the server has ended the stream.
+  final over = Completer<void>();
+
+  /// The number of wake-ups received.
+  int wakes = 0;
+
+  /// Sends [child] alerts until one brings a wake-up.
+  ///
+  /// The first can arrive before the server knows this stream.
+  Future<void> next(ChildServer child) async {
+    final before = wakes;
+    var cursor = (await _client.alertConsole.snapshot()).cursor;
+    while (wakes == before) {
+      await postOutputAlert(child);
+      var page = await _client.alertConsole.feed(cursor, 100);
+      while (wakes == before && page.entries.isEmpty) {
+        page = await _client.alertConsole.feed(cursor, 100);
+      }
+      cursor = page.nextCursor;
+    }
+  }
+
+  /// Stops listening.
+  Future<void> close() => _subscription.cancel();
+}

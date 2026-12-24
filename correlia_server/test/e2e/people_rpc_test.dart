@@ -244,8 +244,8 @@ void main() {
       }, 403);
       await refused({'origin': 'http://attacker.example', ...jar}, 401);
 
-      // An open stream keeps going when its session expires. A new call, which
-      // is checked when it starts, does not.
+      // An open stream is no use of a session, so it ends with it. Only the
+      // timed check can notice an expiry.
       final token = await p.signIn(child, _admin);
       final client = p.client(child, token);
       final wakes = StreamIterator(client.alertConsole.wakeUps());
@@ -258,10 +258,9 @@ void main() {
       );
       await expectLater(client.me.get(), _unauthorized);
       expect((await me({..._browser, ...jar})).status, 401);
-      final still = wakes.moveNext();
-      await postOutputAlert(child);
-      expect(await still, isTrue);
-      await wakes.cancel();
+      await expectLater(() async {
+        while (await wakes.moveNext()) {}
+      }(), throwsA(anything));
 
       // Signing out ends this session only, and only for a person.
       final here = p.client(child, await p.signIn(child, _admin));
