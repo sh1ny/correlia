@@ -1,10 +1,14 @@
-"""Send passive check results or change the lab metric. Never prints credentials."""
+"""Send passive check results, change the lab metric or read Correlia as a signed-in person.
+
+Never prints credentials.
+"""
 
 import argparse
 import base64
 import collections
 import concurrent.futures
 import datetime
+import getpass
 import json
 import os
 import ssl
@@ -77,6 +81,35 @@ def sample(name):
     }]}
 
 
+def read_signed_in(email, path, data):
+    """Print one Correlia answer, read in a session that ends with this call."""
+    refused = 'Correlia could not sign you in.'
+    sign_in = f'{API}/codeSignIn'
+    if post(f'{sign_in}/requestCode', {'email': email})[0] != 200:
+        raise SystemExit(refused)
+    if sys.stdin.isatty():
+        code = getpass.getpass('Six-digit code: ')
+    else:
+        print('Six-digit code: ', end='', file=sys.stderr, flush=True)
+        code = sys.stdin.readline()
+    status, _, body = post(f'{sign_in}/signIn', {'email': email, 'code': code.strip()})
+    if status != 200:
+        raise SystemExit(refused)
+    session = 'Bearer ' + json.loads(body)['token']
+    try:
+        status, _, body = post(f'{API}/{path}', data, session)
+        if status == 200:
+            print(body)
+    finally:
+        # 401: the session had already ended.
+        if post(f'{API}/serverpod_auth_core.status/signOutDevice', {}, session)[0] not in (200, 401):
+            print('Could not sign out. The session stays valid until it expires.', file=sys.stderr)
+    if status in (400, 401):
+        raise SystemExit('Sign in as an operator or admin.')
+    if status != 200:
+        raise SystemExit(f'{path}: HTTP {status}')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='command', required=True)
@@ -89,8 +122,11 @@ def main():
     metric = sub.add_parser('metric')
     metric.add_argument('value', type=int)
     for name in ('ack', 'clear-ack', 'downtime', 'end-downtime', 'flap', 'rate', 'queue', 'probe',
-                 'dead', 'status', 'snapshot'):
+                 'dead'):
         sub.add_parser(name)
+    for name in ('status', 'snapshot'):
+        read = sub.add_parser(name, help='asks for a sign-in code')
+        read.add_argument('--email', required=True, help='your invited address')
     dead_list = sub.add_parser('dead-list', help='asks for a sign-in code')
     dead_list.add_argument('email', help='the address of the lab admin')
     args = parser.parse_args()
@@ -149,9 +185,9 @@ def main():
             raise SystemExit(subprocess.run([sys.executable, DEAD_LETTERS, args.email, 'list',
                                              '--kind', 'raw', '--scope', SOURCE + '5']).returncode)
         case 'status':
-            print(post(f'{API}/icinga2Stream/status', {'sourceId': SOURCE + '2'})[2])
+            read_signed_in(args.email, 'icinga2Stream/status', {'sourceId': SOURCE + '2'})
         case 'snapshot':
-            print(post(f'{API}/alertConsole/snapshot', {})[2])
+            read_signed_in(args.email, 'alertConsole/snapshot', {})
 
 
 if __name__ == '__main__':

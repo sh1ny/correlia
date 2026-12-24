@@ -2,6 +2,7 @@
 
 import errno
 import fcntl
+import json
 import os
 import pathlib
 import pty
@@ -14,6 +15,8 @@ import socket
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.request
 
 
 HERE = pathlib.Path.cwd().absolute()
@@ -22,6 +25,7 @@ LOCKS = HERE / '.serverpod' / 'demo-locks'
 DEADLINE = 480
 PROMPT = 'then press Enter to send recoveries.'
 DONE = 'Verified all eight delivered observations. The live console is clear.'
+VIEWER = 'demo-viewer@example.test'
 DRIVER = 'test/support/enrichment_demo_driver.dart'
 
 
@@ -152,6 +156,54 @@ def foreground(starting):
         released(terminal)
         if not starting:
             require_stopped(8080, 8081, 8082, terminal.broker_port)
+
+
+def call(method, body, token=None):
+    headers = {'Content-Type': 'application/json'}
+    if token:
+        headers['Authorization'] = f'Bearer {token}'
+    request = urllib.request.Request(f'http://127.0.0.1:8080/{method}', json.dumps(body).encode(), headers)
+    try:
+        with urllib.request.urlopen(request, timeout=60) as reply:
+            return reply.status, json.loads(reply.read() or 'null')
+    except urllib.error.HTTPError as refused:
+        with refused:
+            return refused.code, None
+
+
+def signed_in_checks():
+    with Terminal() as terminal:
+        terminal.until(PROMPT)
+        printed = re.search(rf'^Sign in as {re.escape(VIEWER)}\. Read the latest code in (.+)\. Choose Alerts\.$',
+                            terminal.text, re.M)
+        file = pathlib.Path(printed[1])
+        assert file.parent == terminal.run and not file.exists()
+        assert call('alertConsole/snapshot', {})[0] == 401
+        codes = []
+        for _ in range(2):
+            assert call('codeSignIn/requestCode', {'email': VIEWER})[0] == 200
+            assert file.stat().st_mode & 0o777 == 0o600
+            codes.append(file.read_text().strip())
+            assert re.fullmatch('[0-9]{6}', codes[-1])
+        status, session = call('codeSignIn/signIn', {'email': VIEWER, 'code': codes[-1]})
+        assert status == 200, status
+        token = session['token']
+        assert len(call('alertConsole/snapshot', {}, token)[1]['alerts']) == 4
+        assert call('deadLetter/status', {}, token)[0] == 400
+        simulated = list(terminal.run.glob('simulate-*.out'))
+        assert len(simulated) == 3 and all(json.loads(trace.read_text()) for trace in simulated)
+        shown = [terminal.text]
+        for log in [*terminal.run.glob('*.out'), *terminal.run.glob('*.log')]:
+            text = log.read_text(errors='replace')
+            # Only the server's own log holds the setup token, for the installer.
+            shown.append(re.sub(r'First admin setup token: [\w-]{43}', '', text))
+        for text in shown:
+            assert token not in text
+            assert not any(code in re.split(r'[^0-9]+', text) for code in codes)
+            assert not re.search(r'c2Fz[\w-]{20}', text), 'a log holds a session'
+        terminal.send(b'\x03')
+        assert terminal.join() in (0, 130)
+        released(terminal)
 
 
 def interrupt_check(interrupt):
@@ -328,6 +380,8 @@ if __name__ == '__main__':
     scenario = sys.argv[1]
     if scenario == 'startup-ctrl-c':
         foreground(True)
+    elif scenario == 'signed-in-checks':
+        signed_in_checks()
     elif scenario == 'ready-ctrl-c':
         foreground(False)
     elif scenario == 'check-sigint':

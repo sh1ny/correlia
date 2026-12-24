@@ -12,6 +12,9 @@ import 'package:path/path.dart' as p;
 import 'owned_http.dart';
 import 'run_directory.dart';
 
+/// Holds the run's session header for the demo's own simulator child.
+const demoSessionVariable = 'CORRELIA_DEMO_SESSION';
+
 /// The three distinct TCP listeners of one Serverpod attempt.
 typedef DemoPorts = ({int api, int web, int insights});
 
@@ -53,7 +56,7 @@ final class DemoServer {
     'XDG_DATA_HOME',
   };
 
-  /// Starts one phase and checks ownership, the served asset and the real RPC.
+  /// Starts one phase and checks ownership, startup health and the served asset.
   ///
   /// Check mode may retry a proved pre-ready bind rollback within one phase
   /// deadline. Interactive mode always uses the same fixed ports.
@@ -218,10 +221,6 @@ final class DemoServer {
             startupLimit - clock.elapsed,
           );
           if (stopRequested?.call() == true) throw const DemoStartCancelled();
-          await session.rpc.alertConsole.snapshot().timeout(
-            startupLimit - clock.elapsed,
-          );
-          if (stopRequested?.call() == true) throw const DemoStartCancelled();
           if (!session._exited && ownsListeners()) return true;
           throw StateError('The server lost its listeners during readiness');
         }
@@ -230,6 +229,11 @@ final class DemoServer {
     }
     return false;
   }
+
+  Map<String, String> get _toolchain => {
+    for (final entry in _parentEnvironment.entries)
+      if (_toolchainEnvironment.contains(entry.key)) entry.key: entry.value,
+  };
 
   List<String> _dartArgs(String entry, List<String> args) => [
     '--packages=${p.join(_serverRoot.absolute.path, '..', '.dart_tool', 'package_config.json')}',
@@ -317,8 +321,7 @@ final class DemoServer {
       workingDirectory: directory,
       startupTimeout: startupTimeout,
       environment: {
-        for (final entry in _parentEnvironment.entries)
-          if (_toolchainEnvironment.contains(entry.key)) entry.key: entry.value,
+        ..._toolchain,
         'CORRELIA_EXIT_ON_STDIN_CLOSE': '1',
         if (consoleDirectory != null)
           'CORRELIA_DEMO_CONSOLE_DIR': consoleDirectory.absolute.path,
@@ -403,7 +406,8 @@ final class DemoServerSession {
   /// Transport for ready-server HTTP calls.
   final OwnedHttpClient http;
 
-  /// Client for generated Serverpod RPCs on the same verified transport.
+  /// Client for generated Serverpod RPCs on the same verified transport. The
+  /// runner signs it in.
   late final Client rpc;
 
   /// Confirms the runtime asset served by the owned web process names this API.
@@ -426,21 +430,28 @@ final class DemoServerSession {
     }
   }
 
-  /// Starts the normal simulator command with a private owned connection.
-  Future<DemoChild> launchSimulator(String name, List<String> arguments) =>
-      _server._run.launch(
-        name,
-        DemoLaunchMode.guard,
-        Platform.resolvedExecutable,
-        _server._dartArgs('simulator_entry.dart', [
-          '${owner.pid}',
-          '${owner.started}',
-          '$api',
-          '--server',
-          '$api',
-          ...arguments,
-        ]),
-      );
+  /// Starts the normal simulator command with a private owned connection and
+  /// the session of [rpc].
+  Future<DemoChild> launchSimulator(
+    String name,
+    List<String> arguments,
+  ) async => _server._run.launch(
+    name,
+    DemoLaunchMode.guard,
+    Platform.resolvedExecutable,
+    _server._dartArgs('simulator_entry.dart', [
+      '${owner.pid}',
+      '${owner.started}',
+      '$api',
+      '--server',
+      '$api',
+      ...arguments,
+    ]),
+    environment: {
+      ..._server._toolchain,
+      demoSessionVariable: ?await rpc.authKeyProvider?.authHeaderValue,
+    },
+  );
 
   /// Closes stdin once and requires shutdown evidence for this attempt.
   ///

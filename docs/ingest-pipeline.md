@@ -945,7 +945,8 @@ RPC error.
 `correlia_server/tool/simulate.dart` calls the endpoint through the generated client against a running server
 (`--server <url>`, default `http://localhost:8080/`; the server must run as the local console). The URL must
 use `http` or `https` and have no query or fragment; anything else is a usage error. Run it from
-`correlia_server`:
+`correlia_server`. It asks for the email address of an invited operator or admin and for the six-digit code
+mailed there ([sign-in](sign-in.md)). It signs out when it ends. `--help` and usage errors ask for nothing:
 
 ```sh
 # A stored event: its ID, its observed_at, and optionally --disposition
@@ -966,16 +967,18 @@ For a matching `site` rule, the trace starts with `correlation: active` and
 key fields and threshold. Use `--draft-correlation correlation.json` to show
 the draft instead and `--json` for the same decisions as structured data.
 
-It prints the rule source and snapshot, then each rule with its outcome, the condition tree (each leaf with its
-field, operator, outcome and reason), each action's effect, and the final kind, labels with origins, links,
-severity, routes (added ones marked hypothetical) and notes; for a stored event it adds the stored labels, errors
-and snapshot. `--json` prints the result document instead. The `--observed-at` text goes to the simulator as typed,
-so a timestamp it rejects comes back as its `invalid_input` error for `observedAt`. A simulator error prints
-`error: <code>` and `field: <field>` on stderr, plus `output: <id>` when a draft routes to an unknown output, and
-exits 1; a usage error prints the usage and exits 64. The readable output writes a newline, carriage return and
-tab as `\n`, `\r` and `\t`, every other control character as `\u{hex}`, and a backslash as `\\`, so a value
-holding the text `\n` reads apart from one holding a newline. `--json` writes DEL and the C1 control characters as
-`\u00XX` escapes, so the document decodes to the same values and cannot drive a terminal.
+It prints the rule source and snapshot, then each rule with its outcome, the condition tree (each leaf with
+its field, operator, outcome and reason), each action's effect, and the final kind, labels with origins,
+links, severity, routes (added ones marked hypothetical) and notes; for a stored event it adds the stored
+labels, errors and snapshot. `--json` prints the result document instead. The `--observed-at` text goes to the
+simulator as typed, so a timestamp it rejects comes back as its `invalid_input` error for `observedAt`. A
+simulator error prints `error: <code>` and `field: <field>` on stderr, plus `output: <id>` when a draft routes
+to an unknown output, and exits 1; a usage error prints the usage and exits 64. The tool also exits 1, without
+a trace, when it could not sign you in, when your role is viewer and when the request failed. Each prints one
+line on stderr. The readable output writes a newline, carriage return and tab as `\n`, `\r` and `\t`, every
+other control character as `\u{hex}`, and a backslash as `\\`, so a value holding the text `\n` reads apart
+from one holding a newline. `--json` writes DEL and the C1 control characters as `\u00XX` escapes, so the
+document decodes to the same values and cannot drive a terminal.
 
 #### Documented examples
 

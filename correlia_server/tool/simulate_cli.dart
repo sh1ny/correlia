@@ -17,6 +17,12 @@ const simulationFailedExit = 1;
 /// The exit code of a command-line usage error.
 const usageExit = 64;
 
+/// The email or the code signed nobody in, or the code request failed.
+final class SignInFailure implements Exception {
+  /// Carries no reason, because the server gives none.
+  const SignInFailure();
+}
+
 /// The default server URL.
 const defaultServer = 'http://localhost:8080/';
 
@@ -124,7 +130,8 @@ bool isServerUrl(String server) => switch (Uri.tryParse(server)) {
 /// [simulate], and writes the trace to [out] or, with
 /// `--json`, the result document. Errors go to [err]: `error: <code>` and
 /// `field: <field>`, exit [simulationFailedExit]; a usage error prints the
-/// usage and exits [usageExit]. The operator's text, `observed_at` included,
+/// usage and exits [usageExit]. A [SignInFailure], a refused caller and any
+/// other failed call each print one fixed line. The operator's text, `observed_at` included,
 /// reaches the simulator unchanged.
 Future<int> runSimulate(
   List<String> args,
@@ -227,8 +234,18 @@ Future<int> runSimulate(
       includeCorrelation: results.flag('correlation') ? true : null,
       draftCorrelation: draftCorrelation,
     );
+  } on SignInFailure {
+    err.writeln('Correlia could not sign you in.');
+    return simulationFailedExit;
   } on Exception catch (e) {
-    _EscapingSink(err).writeln('error: the simulate call failed: $e');
+    // Never the text of the failure, which can repeat what the caller sent.
+    err.writeln(switch (e) {
+      ServerpodClientUnauthorized() ||
+      ConsoleAccessDeniedException(
+        message: != 'server_starting',
+      ) => 'Sign in as an operator or admin.',
+      _ => 'error: the simulation request failed',
+    });
     return simulationFailedExit;
   }
   if (results.flag('json')) {

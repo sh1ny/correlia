@@ -16,6 +16,7 @@ const _lab = 'docs/verification/m2-real-feeds/drive.py';
 const _recipe = 'tool/evaluation/bundle/dead-letters';
 const _labSource = '11111111-1111-4111-8111-111111111115';
 const _api = "('127.0.0.1', 18080)";
+const _labApi = 'http://127.0.0.1:18080';
 
 typedef _Run = ({int status, String out, String err});
 
@@ -25,11 +26,13 @@ Directory _scripts(ChildServer child) {
   addTearDown(() => files.deleteSync(recursive: true));
   for (final path in [_lab, _recipe]) {
     final shipped = File('../$path').readAsStringSync();
-    if (path == _recipe) expect(shipped, contains(_api));
+    expect(shipped, contains(path == _recipe ? _api : _labApi));
     File('${files.path}/$path')
       ..createSync(recursive: true)
       ..writeAsStringSync(
-        shipped.replaceFirst(_api, "('127.0.0.1', ${child.apiPort})"),
+        shipped
+            .replaceFirst(_api, "('127.0.0.1', ${child.apiPort})")
+            .replaceFirst(_labApi, 'http://127.0.0.1:${child.apiPort}'),
       );
   }
   // A leftover of the retired machine access.
@@ -129,6 +132,69 @@ void main() {
       expect((viewer.status, viewer.out), (1, ''));
       expect(viewer.err, contains('Correlia refused.'));
       expect(await sessions(), signedIn);
+    });
+  }, timeout: const Timeout(Duration(minutes: 4)));
+
+  test('the lab reads status and alerts as a signed-in person', () async {
+    await withOperatorProcess((p) async {
+      final child = await p.start();
+      final pg = await p.connect();
+      const viewer = 'viewer@example.test';
+      const operator = 'operator@example.test';
+      await p.join(child, 'viewer', PersonRole.viewer);
+      await p.join(child, 'operator');
+      final files = _scripts(child);
+      Future<Object?> sessions() async => (await pg.execute(
+        'SELECT count(*) FROM serverpod_auth_core_session',
+      )).single.single;
+      final before = await sessions();
+
+      Future<_Run> read(
+        String command,
+        String email, [
+        String Function(String mailed)? typed,
+      ]) async {
+        final run = await Process.start(
+          'python3',
+          [_lab, command, '--email', email],
+          workingDirectory: files.path,
+          environment: {'LAB': files.path},
+        );
+        final out = run.stdout.transform(utf8.decoder).join();
+        final err = StringBuffer();
+        await for (final text in run.stderr.transform(utf8.decoder)) {
+          if (err.isEmpty) {
+            final code = p.mail.codesFor(email).last;
+            run.stdin.writeln(typed?.call(code) ?? code);
+          }
+          err.write(text);
+        }
+        expect(await sessions(), before, reason: 'the run ends its session');
+        return (status: await run.exitCode, out: await out, err: '$err');
+      }
+
+      const prompt = 'Six-digit code: ';
+      final snapshot = await read('snapshot', viewer);
+      expect((snapshot.status, snapshot.err), (0, prompt));
+      expect(
+        AlertSnapshot.fromJson(
+          jsonDecode(snapshot.out) as Map<String, Object?>,
+        ).alerts,
+        isEmpty,
+      );
+      final status = await read('status', operator);
+      expect((status.status, status.err), (0, prompt));
+
+      expect(await read('status', viewer), (
+        status: 1,
+        out: '',
+        err: '${prompt}Sign in as an operator or admin.\n',
+      ));
+      expect(await read('snapshot', viewer, (_) => 'x'), (
+        status: 1,
+        out: '',
+        err: '${prompt}Correlia could not sign you in.\n',
+      ));
     });
   }, timeout: const Timeout(Duration(minutes: 4)));
 }

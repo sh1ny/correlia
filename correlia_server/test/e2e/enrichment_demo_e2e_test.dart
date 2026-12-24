@@ -116,6 +116,7 @@ void main() {
   );
   for (final (scenario, title) in [
     ('startup-ctrl-c', 'foreground Ctrl-C during startup stops owned children'),
+    ('signed-in-checks', 'demo checks sign in without leaking proof'),
     ('ready-ctrl-c', 'foreground Ctrl-C after Enter stops owned children'),
     ('check-sigint', 'SIGINT before --check verification fails after cleanup'),
     (

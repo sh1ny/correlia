@@ -5,12 +5,14 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:correlia_client/correlia_client.dart';
 import 'package:correlia_server/src/runtime/process_options.dart';
 import 'package:correlia_tool/correlia_tool.dart';
 import 'package:path/path.dart' as p;
 import 'package:postgres/postgres.dart';
 import 'package:test/test.dart';
 
+import '../../tool/demo/operator.dart';
 import '../../tool/demo/private_server.dart';
 import '../../tool/demo/run_directory.dart';
 
@@ -45,6 +47,19 @@ void main() {
     await run.release();
     checkout.deleteSync(recursive: true);
   });
+
+  /// The alerts of [ready], which gives them only to a signed-in person.
+  Future<List<AlertView>> alerts(
+    DemoServerSession ready,
+    DemoMailbox mail,
+  ) async {
+    await expectLater(
+      ready.rpc.alertConsole.snapshot(),
+      throwsA(isA<ServerpodClientUnauthorized>()),
+    );
+    await DemoOperator.signIn(ready, mail, limit: const Duration(minutes: 5));
+    return (await ready.rpc.alertConsole.snapshot()).alerts;
+  }
 
   Future<DemoChild> launch(String attempt, DemoPorts ports) async {
     final child = await server.launch(attempt, ports, ProcessRole.api);
@@ -364,6 +379,8 @@ finally:
           socket.destroy();
         }
       });
+      final mail = await DemoMailbox.start();
+      addTearDown(mail.close);
       final bundle = Directory(p.join(run.directory.path, 'console'))
         ..createSync();
       File(p.join(bundle.path, 'index.html')).writeAsStringSync('demo');
@@ -377,6 +394,7 @@ finally:
         consoleDirectory: bundle,
         checkMode: true,
         startupLimit: const Duration(minutes: 5),
+        mailPort: mail.port,
         pickPortsForTest: () async => (
           api: await _port(),
           web: ++selections == 1 ? thief.port : await _port(),
@@ -388,7 +406,7 @@ finally:
       expect(ready.web.port, isNot(thief.port));
       expect(record('web-collision-a1', 'stop').existsSync(), isTrue);
       expect(record('web-collision-a1', 'rollback').existsSync(), isFalse);
-      expect((await ready.rpc.alertConsole.snapshot()).alerts, isEmpty);
+      expect(await alerts(ready, mail), isEmpty);
       expect(await ready.stop(), 0);
       expect(thiefBytes, 0);
     },
@@ -412,6 +430,8 @@ finally:
           socket.destroy();
         }
       });
+      final mail = await DemoMailbox.start();
+      addTearDown(mail.close);
       final bundle = Directory(p.join(run.directory.path, 'console'))
         ..createSync();
       File(p.join(bundle.path, 'index.html')).writeAsStringSync('demo');
@@ -428,6 +448,7 @@ finally:
         consoleDirectory: bundle,
         checkMode: true,
         startupLimit: const Duration(minutes: 5),
+        mailPort: mail.port,
         pickPortsForTest: () async => (
           api: ++selected == 1 ? thief.port : await _port(),
           web: web,
@@ -441,8 +462,7 @@ finally:
         'apiUrl': 'http://localhost:${ready.api.port}/',
       });
       expect(record('retry-a1', 'verified').existsSync(), isTrue);
-      final snapshot = await ready.rpc.alertConsole.snapshot();
-      expect(snapshot.alerts, isEmpty);
+      expect(await alerts(ready, mail), isEmpty);
       expect(await ready.stop(), 0);
       expect(thiefBytes, 0);
     },

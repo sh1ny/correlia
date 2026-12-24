@@ -182,7 +182,6 @@ final class _Demo {
   final Directory console;
   final DemoServer _server;
   DemoServerSession? _session;
-  Client? _operatorClient;
   DemoMailbox? _mail;
   DemoOperator? _operator;
   DemoChild? _broker;
@@ -201,7 +200,8 @@ final class _Demo {
   String get _natsdev => p.join(_root, 'natsdev');
   DemoServerSession get _ready => _session!;
   DemoLoopbacks get _fixture => _fixtures!;
-  EndpointDeadLetter get _queue => _operatorClient!.deadLetter;
+  EndpointDeadLetter get _queue => _ready.rpc.deadLetter;
+  File get _viewerCode => File(p.join(_root, 'viewer-code'));
 
   Future<void> exercise() async {
     _cancel.check();
@@ -255,7 +255,7 @@ final class _Demo {
     _cancel.check();
     await inputs.prepare();
     _fixtures = await DemoLoopbacks.start(inputs.signingKey);
-    _mail = await DemoMailbox.start();
+    _mail = await DemoMailbox.start(viewerCode: check ? null : _viewerCode);
     await _startBroker();
 
     final rev1 = await _revision(1, null);
@@ -466,6 +466,11 @@ final class _Demo {
     await _checkLive(firing);
     _table(firing);
     stdout.writeln('Console: ${_ready.consoleUrl}');
+    if (!check) {
+      stdout.writeln(
+        'Sign in as $demoViewer. Read the latest code in ${_viewerCode.path}. Choose Alerts.',
+      );
+    }
     stdout.writeln(
       'Inspect JetStream: ${_quote(_natsdev)} consume --url ${_quote('$_nats')} --tls-ca ${_quote(_natsCA.path)}',
     );
@@ -555,30 +560,25 @@ final class _Demo {
         }
       }),
     );
-    final client = _operatorClient = Client(
-      '${session.api}',
-      httpClientOverride: session.http,
-    );
-    client.authKeyProvider = _operator ??= await _signIn(session, client);
-  }
-
-  Future<DemoOperator> _signIn(DemoServerSession session, Client client) async {
     try {
-      final operator = await DemoOperator.signIn(
-        session,
-        client,
-        _mail!,
-        limit: _stageLimit,
-        typedCodeForTest: typedCodeForTest,
-      );
-      stdout.writeln('Signed in the demo operator with an emailed code.');
-      return operator;
-    } on StateError {
+      if (_operator case final operator?) {
+        session.rpc.authKeyProvider = operator;
+      } else {
+        _operator = await DemoOperator.signIn(
+          session,
+          _mail!,
+          limit: _stageLimit,
+          typedCodeForTest: typedCodeForTest,
+        );
+        stdout.writeln('Signed in the demo operator with an emailed code.');
+        // An interactive run mails the viewer's codes later.
+        if (check) await _closeMail();
+      }
+      await session.rpc.alertConsole.snapshot().timeout(_stageLimit);
+    } on Object {
       // An interrupt or a lost process is the real cause.
       _cancel.check();
       rethrow;
-    } finally {
-      await _closeMail();
     }
   }
 
@@ -594,8 +594,6 @@ final class _Demo {
     // Disarm this exact attempt before closing its lease. A late exit cannot
     // cancel a later phase.
     _session = null;
-    _operatorClient?.close();
-    _operatorClient = null;
     final code = await session.stop(requireIntentional: check);
     requireDemo(code, 0, 'Serverpod', 'clean exit code');
   }
