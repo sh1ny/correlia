@@ -43,6 +43,12 @@ The server and the plugin run as user and group `10001`. `test/compose.yaml` is 
 
 The image does not choose a run mode. The test passes `--mode development`.
 
+## The listening address
+
+In production mode the server listens on `127.0.0.1` only, with the API on port 18080 and the console and webhooks on port 18082. Leave `CORRELIA_LISTEN_ADDRESS` unset to keep that.
+
+The only other accepted value is `0.0.0.0`. It is for a container on its own private network whose ports are published on the host's `127.0.0.1`. **Never use it for a server that runs directly on a host.** It would let other machines reach the sign-in, which is not ready for that ([ADR 0049](../../docs/adr/0049-local-production-listeners.md)). Other run modes ignore the setting.
+
 ## Limits
 
 - The console calls `http://127.0.0.1:18080/`. It works only from the machine that runs the server.

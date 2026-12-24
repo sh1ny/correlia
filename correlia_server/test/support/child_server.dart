@@ -187,15 +187,18 @@ final class ChildServer {
         ..._args,
       ],
       workingDirectory: _serverDir.path,
-      // Only a test's own mail settings count, never those of the shell.
+      // Only a test's own mail, listener and browser settings count, never
+      // those of the shell.
       includeParentEnvironment: false,
       environment: {
         for (final MapEntry(:key, :value) in Platform.environment.entries)
-          if (!key.startsWith('CORRELIA_SMTP_')) key: value,
+          if (!_ownSettings.any(key.startsWith)) key: value,
         ..._environment,
         'SERVERPOD_API_SERVER_PORT': '$apiPort',
         'SERVERPOD_WEB_SERVER_PORT': '$webPort',
-        'SERVERPOD_INSIGHTS_SERVER_PORT': '$insightsPort',
+        // Production has no Insights, and a port alone would configure half of it.
+        if (!_args.contains('production'))
+          'SERVERPOD_INSIGHTS_SERVER_PORT': '$insightsPort',
         'CORRELIA_EXIT_ON_STDIN_CLOSE': '1',
       },
     );
@@ -256,6 +259,14 @@ final class ChildServer {
       _logDirectory.deleteSync(recursive: true);
     }
   }
+
+  static const _ownSettings = [
+    'CORRELIA_SMTP_',
+    'CORRELIA_LISTEN_ADDRESS',
+    'SERVERPOD_ALLOWED_ORIGINS',
+    'SERVERPOD_AUTH_COOKIE_',
+    'SERVERPOD_INSIGHTS_',
+  ];
 
   // Port 0 is released before compilation; only the exit handler retries a
   // lost reservation. Parsing logs cannot supply a port before startup.

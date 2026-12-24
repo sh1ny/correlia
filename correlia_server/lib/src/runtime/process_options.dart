@@ -50,6 +50,7 @@ final class ProcessOptions extends ProcessOptionsResult {
   const ProcessOptions._({
     required this.role,
     required this.runMode,
+    required this.listenAddress,
     required this.partitionCutoverTimeoutSeconds,
     required this.serverpodArgs,
   });
@@ -60,6 +61,12 @@ final class ProcessOptions extends ProcessOptionsResult {
   /// The effective run mode: `--mode`, else `SERVERPOD_RUN_MODE`, else
   /// `development`.
   final String runMode;
+
+  /// The IPv4 address every listener uses in `production`, else null.
+  ///
+  /// `CORRELIA_LISTEN_ADDRESS` selects it. Unset means `127.0.0.1`. The only
+  /// other value, `0.0.0.0`, is for a private container network (ADR 0049).
+  final String? listenAddress;
 
   /// Client deadline in seconds for the offline partition script only.
   final int partitionCutoverTimeoutSeconds;
@@ -77,6 +84,10 @@ final class ProcessOptions extends ProcessOptionsResult {
   static const String _roleOption = 'process-role';
   static const _cutoverTimeoutSetting =
       'CORRELIA_PARTITION_CUTOVER_TIMEOUT_SECONDS';
+
+  static const _listenAddressSetting = 'CORRELIA_LISTEN_ADDRESS';
+  static const _loopback = '127.0.0.1';
+  static const _containerNetwork = '0.0.0.0';
 
   static const List<String> _runModes = [
     'development',
@@ -138,6 +149,16 @@ final class ProcessOptions extends ProcessOptionsResult {
       );
     }
 
+    final listenAddress = runMode == 'production'
+        ? environment[_listenAddressSetting] ?? _loopback
+        : null;
+    if (listenAddress case != null && != _loopback && != _containerNetwork) {
+      return const ProcessOptionsError(
+        '$_listenAddressSetting must be $_loopback, or $_containerNetwork in a '
+        'private container network.',
+      );
+    }
+
     final cutoverTimeout = switch (environment[_cutoverTimeoutSetting]) {
       final value? => int.tryParse(value, radix: 10),
       null => defaultPartitionCutoverTimeoutSeconds,
@@ -154,6 +175,7 @@ final class ProcessOptions extends ProcessOptionsResult {
     return ProcessOptions._(
       role: role,
       runMode: runMode,
+      listenAddress: listenAddress,
       partitionCutoverTimeoutSeconds: cutoverTimeout,
       serverpodArgs: results.wasParsed('role')
           ? forwarded

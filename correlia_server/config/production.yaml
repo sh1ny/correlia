@@ -1,69 +1,39 @@
-# This is the configuration file for your production environment.
-# Typically, you will want to route the traffic through a load balancer
-# which adds SSL security through https. If you use Serverpod's standard
-# Terraform scripts to deploy your server, all you need to change in
-# this file is the examplepod.com domain name.
+# Correlia in production on one machine (ADR 0049). `docs/sign-in.md` explains
+# the sign-in settings. Private values go into the `production:` section of
+# config/passwords.yaml, never into this file.
 
-# Configuration for the main API server.
+# The server listens on 127.0.0.1 only. The console is built to call port 18080
+# at this address, and its pages come from port 18082.
 apiServer:
-  port: 8080
-  publicHost: api.examplepod.com
-  publicPort: 443
-  publicScheme: https
-
-# Configuration for the Insights server.
-insightsServer:
-  port: 8081
-  publicHost: insights.examplepod.com
-  publicPort: 443
-  publicScheme: https
-
-# Configuration for the web server.
+  port: 18080
+  publicHost: 127.0.0.1
+  publicPort: 18080
+  publicScheme: http
 webServer:
-  port: 8082
-  publicHost: app.examplepod.com
-  publicPort: 443
-  publicScheme: https
+  port: 18082
+  publicHost: 127.0.0.1
+  publicPort: 18082
+  publicScheme: http
 
-# This is the database setup for your servers. The default for the Google Cloud
-# Engine Terraform configuration is to connect on a private IP address.
-# If you are connecting on a public IP (e.g. on AWS or Google Cloud Run), you
-# connect on the public IP of the database e.g. database.examplepod.com.
+# A PostgreSQL 16 on this machine.
 database:
-  host: database.private-production.examplepod.com
+  host: 127.0.0.1
   port: 5432
-  name: serverpod
+  name: correlia
   user: postgres
-  requireSsl: true
-  #isUnixSocket: true # defaults to false
-  #maxConnectionCount: 10 # Defaults to 10, a negative or null value removes the limit
+  requireSsl: false
 
-
-maxRequestSize: 524288 # The maximum size of requests allowed in bytes
+maxRequestSize: 2621440 # JSON-escaped mapping preview sample and draft
 
 sessionLogs:
+  persistentEnabled: false
   consoleEnabled: false
-# persistentEnabled: true
-# consoleLogFormat: json # Defaults to "json", options are "text" or "json"
 
-#futureCall:
-#  enabled: true # Defaults to true, set to false to disable scheduling and running future calls
-#  executionEnabled: true # Defaults to true
-#  concurrencyLimit: 1 # Defaults to 1, a negative or null value removes the limit
-#  scanInterval: 5000 # Unit in milliseconds, defaults to 5000
-
-# Recommended when serving web clients: keeps auth tokens in httpOnly
-# cookies. Without this, web tokens live in JavaScript-readable storage,
-# where any XSS can steal them. Web clients opt in with
-# `client.cookieAuth = true`. Requires `allowedOrigins`; browsers from
-# origins not in the list lose cross-origin access, including to public
-# endpoints.
-#authCookie:
-#  sameSite: lax # Defaults to "lax", options are "strict" or "none"
-#  #name: serverpod_auth # Defaults to "serverpod_auth"
-#  #refreshName: serverpod_auth_refresh # Defaults to "<name>_refresh"
-#  #domain: examplepod.com # Defaults to host-only; set to share across subdomains
-#  #path: / # Defaults to "/"
-#  #secure: true # Defaults to true; the cookie is only sent over https
-#allowedOrigins:
-#  - https://app.examplepod.com # The origin serving your Flutter web app
+# Browser sessions live in httpOnly cookies. Plain http is for this machine only:
+# set SERVERPOD_AUTH_COOKIE_SECURE=true when the console uses https.
+# Pages can sign in only from the listed origins. `localhost` is another origin.
+# SERVERPOD_ALLOWED_ORIGINS replaces the list.
+authCookie:
+  secure: false
+allowedOrigins:
+  - http://127.0.0.1:18082
