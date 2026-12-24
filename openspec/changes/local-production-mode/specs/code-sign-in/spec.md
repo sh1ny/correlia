@@ -1,7 +1,7 @@
 # Spec Delta
 ## ADDED Requirements
 ### Requirement: Local production sign-in
-Both ordinary code methods SHALL require POST in every mode. Production `api` and `all` processes SHALL run first-admin setup under the `people` rules. Workers SHALL NOT issue installer tokens. In production a present Origin on either method SHALL be a single value matching Serverpod `allowedOrigins` even without cookie mode. Native POSTs MAY omit Origin. Browser sessions SHALL use host-only HttpOnly cookies with SameSite=Lax and Path=/, with Secure off only for local HTTP.
+Both ordinary code methods SHALL require POST in every mode before checking Origin. Production `api` and `all` processes SHALL run first-admin setup under the `people` rules. Workers SHALL NOT issue installer tokens. In production a present Origin on either method SHALL be one value in Serverpod `allowedOrigins` even without cookie mode. Native POSTs MAY omit Origin. Browser sessions SHALL use host-only HttpOnly cookies with SameSite=Lax and Path=/, with Secure off only for local HTTP.
 #### Scenario: LP6 Claim across restarts
 - **WHEN** an unclaimed production server restarts and the installer tries the old token, then the new one
 - **THEN** the old token sends no mail and cannot claim, the new token and matching mailed code sign in one admin, and only the installer token may appear in the private log

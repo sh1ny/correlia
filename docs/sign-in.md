@@ -70,7 +70,17 @@ Before the first start, provide these:
 - The storage key and the ingest files, as in [Ingest pipeline](ingest-pipeline.md).
 - [Mail settings](#mail-settings) for your mail server.
 
-Start the server with `--mode production` and [become the first admin](#become-the-first-admin) with the token from its log.
+The [Linux candidate image](../tool/packaging/README.md) contains the right console and creates the database tables itself, so it needs only `--mode production`. If you start the server directly:
+
+- Build the console for the production address first. `mise run build:web` alone builds it for port 8080:
+
+  ```sh
+  mise run build:web -- --dart-define=SERVER_URL=http://127.0.0.1:18080/
+  ```
+
+- Start the server with `--mode production --apply-migrations`, which creates or updates the tables.
+
+Then [become the first admin](#become-the-first-admin) with the token from the server log.
 
 The connection has no TLS and the cookie is sent over plain HTTP, which is safe only because nothing leaves this computer. Do not publish either port, put a proxy in front of them or set `CORRELIA_LISTEN_ADDRESS=0.0.0.0` on the machine itself. That value is for an isolated container whose ports are published on `127.0.0.1` only. Access from other computers needs HTTPS and a limit on sign-in requests, which this version does not have.
 

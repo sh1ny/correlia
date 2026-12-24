@@ -108,7 +108,7 @@ First sync reads projected host and service results. A 403 indicates a refused
 request; a 404 is ambiguous and fails sync even for an empty collection. Populate
 the instance and verify both object query grants rather than treating 404 as an
 empty successful sync. Local operators and admins can read the
-source's status in every run mode, production included, as
+source's status in development, test and production, as
 [below](#read-icinga-2-event-streams-status). The database and the state-change
 logs show it too.
 
