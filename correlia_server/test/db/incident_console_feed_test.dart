@@ -43,6 +43,7 @@ void main() {
           (id: id, version: (await h.incident(id))['version'] as int);
       Future<MembershipActionResult> action(
         MembershipAction action, {
+        String actor = 'console-history-test',
         Completer<void>? staged,
         Future<void>? release,
         DateTime? recordedAt,
@@ -51,7 +52,7 @@ void main() {
             .changeMembership(
               tx,
               action,
-              actor: const OperatorActor('console-history-test'),
+              actor: OperatorActor(actor),
               now: recordedAt ?? h.now,
             );
         staged?.complete();
@@ -101,6 +102,36 @@ void main() {
 
       Iterable<String> ids(ConsoleIncidentSnapshot s) =>
           s.rows.map((r) => r.id);
+
+      Future<PersonRow> person(String name) => PersonRow.db.insertRow(
+        session,
+        PersonRow(
+          authUserId: const Uuid().v4obj(),
+          email: '$name@example.test',
+          role: PersonRole.incidentOperator,
+          active: true,
+        ),
+      );
+
+      /// The owner, closer and splitter of every incident, each with the flag
+      /// for a removed person, once all three current views agree on them.
+      Future<Map<String, List<(String?, bool)>>> actors() async {
+        Map<String, List<(String?, bool)>> of(
+          Iterable<ConsoleIncidentView> rows,
+        ) => {
+          for (final row in rows)
+            row.id: [
+              (row.owner, row.ownerRemoved),
+              (row.closedBy, row.closedByRemoved),
+              (row.splitBy, row.splitByRemoved),
+            ],
+        };
+        final page = await readable('v1.0.0', limit: 1000);
+        final shown = of((await snapshot()).rows);
+        expect(of(page.window.rows), shown);
+        expect(of(page.updates), shown);
+        return shown;
+      }
 
       test('cf4_both_sides_of_the_500_boundary', () async {
         await session.db.unsafeExecute('''
@@ -305,6 +336,16 @@ void main() {
           SELECT g,'default','r',g::text,g,'[]','open',true,g,0,'legacy','observations',1,0,1,1,0,0,'warning',@time,@time
           FROM generate_series(1,501) g
         ''', parameters: QueryParameters.named({'time': h.now}));
+        final people = [await person('even'), await person('odd')];
+        for (final (index, owner) in people.indexed) {
+          await session.db.unsafeExecute(
+            'UPDATE incidents SET owner_ref=@owner WHERE id%2=@index',
+            parameters: QueryParameters.named({
+              'owner': 'person:${owner.id}',
+              'index': index,
+            }),
+          );
+        }
         final initial = await snapshot();
         expect(ids(initial).last, '2');
         await session.db.unsafeExecute(
@@ -315,7 +356,98 @@ void main() {
         expect((page.window.openTotal, page.window.endedTotal), (500, 1));
         expect(ids(page.window).last, '1');
         expect(page.updates.map((i) => i.id), ['2']);
+        for (final row in [...page.window.rows, ...page.updates]) {
+          expect(row.owner, people[int.parse(row.id) % 2].email);
+        }
       });
+
+      test(
+        'Only exact person references resolve across removal and reinvitation',
+        () async {
+          final [ann, bob, cid, dee] = [
+            for (final name in ['ann', 'bob', 'cid', 'dee']) await person(name),
+          ];
+          String named(PersonRow person) => 'person:${person.id}';
+          final odd = [
+            'oncall-bridge',
+            '${ann.id}',
+            named(ann).toUpperCase(),
+            'person:${'${ann.id}'.toUpperCase()}',
+            'person:${const Uuid().v4()}',
+            'person:not-a-uuid',
+            null,
+          ];
+          h.publish([incidentRule('r', count: 1)]);
+          final names = [
+            'closed',
+            'merged',
+            'target',
+            for (final (index, _) in odd.indexed) 'odd$index',
+          ];
+          for (final (t, name) in names.indexed) {
+            await h.fire(name, t: t, labels: {'grp': name});
+          }
+          final [closed, merged, target, ...others] = await h.incidentIds();
+          await h.acknowledge(closed, named(ann));
+          await h.close(closed, actor: named(bob));
+          await action(
+            MergeIncidents(await ref(merged), await ref(target)),
+            actor: named(cid),
+          );
+          final split = await action(
+            SplitIncident(await ref(target), await h.alertId('merged')),
+            actor: named(dee),
+          );
+          final child = split.target.id;
+          for (final (index, id) in others.indexed) {
+            await session.db.unsafeExecute(
+              'UPDATE incidents SET owner_ref=@owner WHERE id=@id',
+              parameters: QueryParameters.named({
+                'owner': odd[index],
+                'id': id,
+              }),
+            );
+          }
+          const nobody = (null, false);
+          Map<String, List<(String?, bool)>> shown([PersonRow? removed]) {
+            (String?, bool) by(PersonRow person) =>
+                (person.email, person == removed);
+            return {
+              '$closed': [by(ann), by(bob), nobody],
+              '$merged': [nobody, by(cid), nobody],
+              '$target': [nobody, nobody, nobody],
+              '$child': [nobody, nobody, by(dee)],
+              for (final (index, id) in others.indexed)
+                '$id': [(odd[index], false), nobody, nobody],
+            };
+          }
+
+          expect(await actors(), shown());
+          final versions = [
+            for (final row in (await snapshot()).rows) row.version,
+          ];
+          for (final leaver in [ann, bob, cid, dee]) {
+            Future<void> active(bool value) => PersonRow.db.updateRow(
+              session,
+              leaver.copyWith(active: value),
+            );
+            await active(false);
+            await person('after-${leaver.id}');
+            expect(await actors(), shown(leaver));
+            await active(true);
+            expect(await actors(), shown());
+          }
+          expect((await snapshot()).rows.map((row) => row.version), versions);
+
+          await h.close(child, actor: named(ann));
+          await PersonRow.db.updateRow(session, dee.copyWith(active: false));
+          expect((await actors())['$child'], [
+            nobody,
+            (ann.email, false),
+            (named(dee), false),
+          ]);
+        },
+      );
 
       test('cf11_cursor_rejection_and_stopped_watermark', () async {
         final current = await snapshot();

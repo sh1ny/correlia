@@ -146,7 +146,7 @@ A server answers only the calls in this table. Every other call, including the o
 
 Alert sources use their own credentials. A source credential opens none of these calls, and a session cannot deliver alerts.
 
-New history entries, owners and notes name the person as `person:` and their ID, which `me.get` returns. Entries that a machine made before this rule keep the machine's name.
+New history entries, owners and notes name the person as `person:` and their ID, which `me.get` returns. In the incident list Correlia replaces the ID with the person's email address. Everyone who is signed in sees that address, also after the person was removed. The list then says so. [Incident read API](console-feed.md#incident-read-api) describes the fields. Entries that a machine made before this rule keep the machine's name.
 
 ## Sign in from a tool
 

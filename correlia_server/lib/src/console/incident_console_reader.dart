@@ -183,16 +183,21 @@ final class IncidentConsoleReader {
       ordered.addAll(ended.map((r) => r[0] as int));
     }
     final selected = {...ordered, ...changed};
+    // Only a complete stored reference names a person. Old machine names and
+    // unknown or damaged references match nobody and stay as they are.
     final rows = selected.isEmpty
         ? const <DatabaseResultRow>[]
         : await _sql.query(
             '''
       SELECT i.id,i.version,i.status,i.rule_id,i.snapshot_id,i.group_namespace,i.display_parts::text,
-        i.current_severity,i.peak_severity,i.owner_ref,i.acknowledged_at,i.active_members,
-        i.opened_seconds,i.opened_nanos,i.resolved_seconds,i.resolved_nanos,i.closed_at,i.closed_by,
+        i.current_severity,i.peak_severity,i.acknowledged_at,i.active_members,
+        i.opened_seconds,i.opened_nanos,i.resolved_seconds,i.resolved_nanos,i.closed_at,
         i.reopened_seconds,i.reopened_nanos,i.prior_resolved_seconds,i.prior_resolved_nanos,
         i.reopen_seconds,i.max_open_seconds,i.admission_end,i.split_from_id,i.merged_into_id,i.merged_member_count,
-        v.occurred_at AS last_change,split.actor_ref AS split_by,
+        v.occurred_at AS last_change,
+        COALESCE(owner.email,i.owner_ref) AS owner,owner.active IS FALSE AS owner_removed,
+        COALESCE(closer.email,i.closed_by) AS closed_by,closer.active IS FALSE AS closed_by_removed,
+        COALESCE(splitter.email,split.actor_ref) AS split_by,splitter.active IS FALSE AS split_by_removed,
         (i.reopened_seconds IS NOT NULL OR EXISTS (SELECT 1 FROM activity a
           WHERE a.entity_kind='incident' AND a.entity_id=i.id AND a.change_kind='reopened')) AS was_reopened,
         members.total AS members,
@@ -210,6 +215,9 @@ final class IncidentConsoleReader {
       LEFT JOIN LATERAL (SELECT actor_ref FROM activity a
         WHERE i.split_from_id IS NOT NULL AND a.entity_kind='incident' AND a.entity_id=i.id
           AND a.change_kind='split_opened' AND a.entity_version=1 LIMIT 1) split ON true
+      LEFT JOIN person owner ON 'person:'||owner.id::text=i.owner_ref
+      LEFT JOIN person closer ON 'person:'||closer.id::text=i.closed_by
+      LEFT JOIN person splitter ON 'person:'||splitter.id::text=split.actor_ref AND i.status='open'
       WHERE i.tenant=@tenant AND i.id=ANY(@ids::bigint[]) AND i.crossed_version IS NOT NULL
     ''',
             {'tenant': _tenant, 'ids': selected.toList()},
@@ -311,7 +319,8 @@ ConsoleIncidentView _project(_Row row, String ruleId, String? ruleState) =>
       ],
       currentSeverity: row['current_severity'] as String?,
       peakSeverity: row['peak_severity'] as String?,
-      owner: row['owner_ref'] as String?,
+      owner: row['owner'] as String?,
+      ownerRemoved: row['owner_removed'] as bool,
       acknowledgedAt: row['acknowledged_at'] as DateTime?,
       firing: row['active_members'] as int,
       // An active member of a manually closed incident was firing at close.
@@ -322,6 +331,7 @@ ConsoleIncidentView _project(_Row row, String ruleId, String? ruleState) =>
       resolvedAt: _time(row, 'resolved'),
       closedAt: row['closed_at'] as DateTime?,
       closedBy: row['closed_by'] as String?,
+      closedByRemoved: row['closed_by_removed'] as bool,
       lastChange: row['last_change'] as DateTime?,
       reopenedAt: _time(row, 'reopened'),
       previousResolveAt: _time(row, 'prior_resolved'),
@@ -332,6 +342,7 @@ ConsoleIncidentView _project(_Row row, String ruleId, String? ruleState) =>
       admissionEnd: row['admission_end'] as String?,
       splitFrom: _decimal(row['split_from_id']),
       splitBy: row['split_by'] as String?,
+      splitByRemoved: row['split_by_removed'] as bool,
       mergedInto: _decimal(row['merged_into_id']),
       mergedMembers: row['merged_member_count'] as int?,
     );
