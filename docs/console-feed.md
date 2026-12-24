@@ -47,8 +47,10 @@ Listening alone does not keep a session alive, but every snapshot and feed read
 does. When a stream ends, ask `me.get` who is signed in before you open a new one.
 After a new sign-in the last cursor still works.
 
-Streams opened while the API is still starting are retained: starting the
-watermark subsystem schedules polling for those existing subscribers too.
+While the API is still starting, it refuses a signed-in caller's snapshots,
+feed reads and new streams with `ConsoleAccessDeniedException` and the message
+`server_starting`. Wait a moment and try again. A list that is already open in
+the console does this by itself.
 
 ## Source IDs
 

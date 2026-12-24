@@ -20,10 +20,10 @@ The change has no spec scenarios of its own. These tests prove scenarios that `o
 
 ## 2. The text
 
-- [ ] 2.1 Apply these parts of `changes.patch`: `tool/evaluation/bundle/README.md` (design D3), `docs/console-feed.md` and `docs/verification/m2-real-feeds/drive.py`. Verify: read every `docker compose` command in the README again. Each one that stops, removes or starts the whole stack names both files or says when to. Add no test that reads the README or a docs page.
-- [ ] 2.2 Apply the part for `tool/evaluation/bundle/setup` (proposal S3, design D4). Verify: only that line changes, it prints the start command of the README, `bash -n` accepts the script, and no test expects the old line.
-- [ ] 2.3 Run the e2e test `the lab reads status and alerts as a signed-in person` alone. Verify: it passes.
-- [ ] 2.4 Check the whole change. Verify: `mise run check` passes, and `git diff --stat main` lists only the six files in the proposal's Impact table and this change folder.
+- [x] 2.1 Apply these parts of `changes.patch`: `tool/evaluation/bundle/README.md` (design D3), `docs/console-feed.md` and `docs/verification/m2-real-feeds/drive.py`. Verify: read every `docker compose` command in the README again. Each one that stops, removes or starts the whole stack names both files or says when to. Add no test that reads the README or a docs page.
+- [x] 2.2 Apply the part for `tool/evaluation/bundle/setup` (proposal S3, design D4). Verify: only that line changes, it prints the start command of the README, `bash -n` accepts the script, and no test expects the old line.
+- [x] 2.3 Run the e2e test `the lab reads status and alerts as a signed-in person` alone. Verify: it passes.
+- [x] 2.4 Check the whole change. Verify: `mise run check` passes, and `git diff --stat main` lists only the six files in the proposal's Impact table and this change folder.
 
 ## Workflow follow-up
 

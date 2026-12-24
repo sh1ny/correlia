@@ -81,7 +81,7 @@ def sample(name):
     }]}
 
 
-def read_signed_in(email, path, data):
+def read_signed_in(email, path, data, role):
     """Print one Correlia answer, read in a session that ends with this call."""
     refused = 'Correlia could not sign you in.'
     sign_in = f'{API}/codeSignIn'
@@ -105,7 +105,7 @@ def read_signed_in(email, path, data):
         if post(f'{API}/serverpod_auth_core.status/signOutDevice', {}, session)[0] not in (200, 401):
             print('Could not sign out. The session stays valid until it expires.', file=sys.stderr)
     if status in (400, 401):
-        raise SystemExit('Sign in as an operator or admin.')
+        raise SystemExit(f'Sign in as {role}.')
     if status != 200:
         raise SystemExit(f'{path}: HTTP {status}')
 
@@ -185,9 +185,11 @@ def main():
             raise SystemExit(subprocess.run([sys.executable, DEAD_LETTERS, args.email, 'list',
                                              '--kind', 'raw', '--scope', SOURCE + '5']).returncode)
         case 'status':
-            read_signed_in(args.email, 'icinga2Stream/status', {'sourceId': SOURCE + '2'})
+            read_signed_in(args.email, 'icinga2Stream/status', {'sourceId': SOURCE + '2'},
+                           'an operator or admin')
         case 'snapshot':
-            read_signed_in(args.email, 'alertConsole/snapshot', {})
+            read_signed_in(args.email, 'alertConsole/snapshot', {},
+                           'a viewer, operator or admin')
 
 
 if __name__ == '__main__':
