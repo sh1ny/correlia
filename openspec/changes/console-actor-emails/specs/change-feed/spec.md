@@ -20,6 +20,7 @@ Only admitted viewers, operators and admins SHALL receive actor facts in inciden
 #### Scenario: AE3 Old and unmatched references
 - **WHEN** a page includes an old machine name identical to a person's bare UUID, an unmatched person ID, a malformed person reference and an absent actor
 - **THEN** the machine and unmatched or malformed references remain unchanged, the absent actor stays null, all those flags are false and other people still resolve
+- **AND** only the complete stored text `person:` followed by the person's lowercase, hyphenated ID resolves, so the same reference with uppercase letters or extra spaces remains unchanged
 
 #### Scenario: AE4 The window is full
 - **WHEN** a page contains 500 listed incidents and an update for an incident outside that window

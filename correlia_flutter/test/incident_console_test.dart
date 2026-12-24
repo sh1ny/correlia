@@ -577,6 +577,37 @@ void main() {
     });
   }
 
+  testWidgets('A long enlarged owner scrolls away from the facts', (
+    tester,
+  ) async {
+    final address = '${'long-' * 48}a@example.test';
+    await show(
+      tester,
+      window([
+        incident('1').copyWith(
+          owner: address,
+          ownerRemoved: true,
+          acknowledgedAt: testNow,
+        ),
+      ]),
+      width: 2048,
+      scale: 2,
+      shippedTheme: true,
+    );
+    // The middle of this row is outside the window.
+    await tester.tapAt(tester.getTopLeft(row('1')) + const Offset(40, 40));
+    await tester.pumpAndSettle();
+    expect(tester.getSize(row('1')).height, greaterThan(900));
+    for (final text in [
+      find.text('Person removed'),
+      find.textContaining('$address (since removed from Correlia) at '),
+    ]) {
+      await tester.ensureVisible(text);
+      await tester.pumpAndSettle();
+      expect(text.hitTestable(), findsOneWidget);
+    }
+  });
+
   testWidgets('Live owner and removal replace an open row', (tester) async {
     final semantics = tester.ensureSemantics();
     try {
