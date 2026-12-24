@@ -82,7 +82,7 @@ Operator incident entries SHALL identify the authenticated actor, effect, incide
 
 #### Scenario: Operator moves and notes carry metadata only
 - **WHEN** an authorized operator adds a note, links two incidents and moves membership by merge or split
-- **THEN** the committed ledger records each affected incident's version, change kind, authenticated machine and timestamp and identifies the related incidents, without an alert cause or note text
+- **THEN** the committed ledger records each affected incident's version, change kind, authenticated person ID and timestamp and identifies the related incidents, without an alert cause or note text
 
 #### Scenario: A rollback leaves no feed marker for private data
 - **WHEN** a note or move rolls back after the activity insertion and an independent writer commits an alert change
@@ -93,7 +93,7 @@ Operator incident entries SHALL identify the authenticated actor, effect, incide
 Incident console reads SHALL use the existing development and test console access policy before validating incident inputs or reading data. Replies SHALL contain only console display fields and the metadata needed to page and follow changes. They SHALL NOT contain note text, raw or canonical payloads, rule bodies, fingerprints, credentials, or database diagnostics.
 
 #### Scenario: CF1 local reads are separate from operator access
-- **WHEN** a loopback client with an allowed Host and Origin uses an API or all process in development or test without any machine credential
+- **WHEN** a loopback client with an allowed Host and Origin uses an API or all process in development or test without signing in
 - **THEN** it can read the incident console and cannot use that read access for an operator mutation or a private note read
 
 #### Scenario: CF2 denied requests do not inspect incidents

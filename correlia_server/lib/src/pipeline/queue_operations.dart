@@ -480,7 +480,7 @@ final class QueueOperations {
       await tx.execute(
         '''
         INSERT INTO activity (occurred_at,entity_kind,entity_id,entity_version,change_kind,actor_kind,actor_ref,cause_raw_id)
-        VALUES (@now,@kind,@occurrence,@count,'dead_letter_replayed','machine',@actor,@raw_id::uuid)
+        VALUES (@now,@kind,@occurrence,@count,'dead_letter_replayed','operator',@actor,@raw_id::uuid)
       ''',
         parameters: QueryParameters.named({
           'now': now,

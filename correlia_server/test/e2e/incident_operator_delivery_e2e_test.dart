@@ -120,7 +120,9 @@ Future<List<Fields>> _assertCopies(
             contains('sender-secret'),
             contains('private-group'),
             contains('note-secret'),
-            contains('alpha'),
+            contains('person:'),
+            contains('${f.person.id}'),
+            contains('alpha@'),
             contains('df96d72d'),
           ),
         ),
@@ -1095,7 +1097,7 @@ void main() {
       (await ops.replayOne(
         QueueFailureKind.delivery,
         dead.occurrence,
-        'test-machine',
+        'person:test',
       )).queued,
       1,
     );

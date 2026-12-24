@@ -5,28 +5,12 @@ Lets an authorized operator correct incident membership and record ownership and
 
 ## Requirements
 
-### Requirement: Authenticate incident operators separately
-
-Only a ready API or all process SHALL serve incident calls. Calls SHALL be disabled unless a private incident credential file configures machine bearer credentials. Dead-letter credentials SHALL NOT grant incident access. The actor SHALL be the verified incident machine name, never a request field. Unknown, missing and malformed credentials SHALL receive `operator_access_denied` without querying incident state.
-
-#### Scenario: An incident credential identifies the actor
-- **WHEN** a caller uses a valid incident machine credential on a ready API process and acknowledges an open incident
-- **THEN** the action succeeds, and the owner and ledger actor are the machine name associated with that credential
-
-#### Scenario: Access is denied before incident lookup
-- **WHEN** a caller uses no credential, an invalid or repeated bearer header, a dead-letter credential, or a valid credential on an unready or worker-only process, or the incident credential file is not configured
-- **THEN** the call reports `operator_access_denied` whether or not its incident exists and writes nothing
-
-#### Scenario: Bad credential configuration fails closed
-- **WHEN** startup reads a malformed, nonprivate or oversized incident credential file, or a token digest appears in both that file and the dead-letter credential file
-- **THEN** no incident mutation or note read is enabled, and startup reports the configuration error without exposing any digest or token
-
 ### Requirement: One versioned action per call
 
 The API SHALL accept one merge, split, link, acknowledge, unacknowledge, close or add-note action per mutation call. It SHALL require the version seen for each existing incident named by the action. It SHALL return the IDs and versions at commit. Acknowledgement SHALL claim for the caller; unacknowledgement SHALL clear ownership. Errors SHALL use stable codes without exposing SQL or supplied text.
 
 #### Scenario: Another operator claims ownership
-- **WHEN** two machine operators acknowledge the same open incident in turn using the current version, then the second unacknowledges it
+- **WHEN** two signed-in operators acknowledge the same open incident in turn using the current version, then the second unacknowledges it
 - **THEN** the owner changes to the first, then the second, then none; status and membership are unchanged, and each action has one ledger entry with its actor and time and no output intent
 
 #### Scenario: A stale side prevents the entire action
@@ -103,9 +87,30 @@ Incident operators SHALL be able to append and page through plain-text notes on 
 - **THEN** only the exact-fit text is stored; each invalid input reports a sanitized refusal without echoing any text or writing a ledger entry
 
 #### Scenario: Note paging and denied reads
-- **WHEN** an incident has more notes than one requested page and a second caller without an incident credential tries to read it
+- **WHEN** an incident has more notes than one requested page and a second caller without operator access tries to read it
 - **THEN** an authorized reader following the next cursor sees each note once, while the other caller receives no text, authors or note count
 
 #### Scenario: Invalid note list parameters do not expose notes
 - **WHEN** an authorized caller supplies a malformed cursor or a page limit outside 1 to 100, or requests a valid page for an unknown incident
 - **THEN** the call reports `invalid_input` or `not_found`, respectively, without returning any note text or count
+
+### Requirement: Authorize incident calls by current person
+
+All eight `incidentOperator` calls SHALL require a valid session and an active operator or admin on a ready local API or all process. The server SHALL read the current person and role before looking up an incident, receipt or note. It SHALL use only the person's stable ID as the actor, distinct from every former machine. No address, client-supplied actor, role claim or machine credential grants permission or supplies attribution.
+
+#### Scenario: I1 The person takes responsibility
+- **WHEN** an operator or admin acknowledges an open incident, adds a note, reads notes and performs the other five actions with valid inputs, even with a false actor in the request
+- **THEN** each call succeeds and all new owners, authors, closing actors, activity and receipts identify that person, not their address or the supplied actor
+
+#### Scenario: I2 Denial precedes lookup
+- **WHEN** a caller tries each action and note read anonymously, as a viewer, after removal or with only a source or retired operator credential, or a signed-in operator calls outside the ready local API or all boundary
+- **THEN** access fails for both known and unknown incidents, without protected data, note counts, action results or changes to incident, history, receipt or delivery state
+
+#### Scenario: I3 A retry needs current authority
+- **WHEN** an admin demotes an operator to viewer after a committed action and the same session retries the action, requests notes or tries a new action
+- **THEN** all three are denied, including the saved result, and promoting the viewer again allows the same session to retrieve the committed result once more
+
+#### Scenario: I4 People and machines never share receipts
+- **WHEN** an incident has a machine owner, note, activity and committed request and a person sends that request with its now stale version
+- **THEN** the person gets `stale_version`, not the saved result or a key conflict, and the original owner, note author, activity and receipt remain unchanged
+- **AND** with a current version the same UUID is available to that person, whose next authorized session can replay the new result but another person cannot

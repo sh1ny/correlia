@@ -1,31 +1,37 @@
-import 'dart:convert';
-import 'dart:io';
-
 import 'package:correlia_client/correlia_client.dart';
+import 'package:correlia_server/src/feed/feed_runtime.dart';
+import 'package:correlia_server/src/generated/protocol.dart' as server;
+import 'package:correlia_server/src/people/sign_in_module.dart';
+import 'package:correlia_server/src/people/sign_in_runtime.dart';
 import 'package:correlia_server/src/pipeline/operator_runtime.dart';
 import 'package:correlia_server/src/pipeline/pipeline.dart';
-import 'package:crypto/crypto.dart';
 import 'package:serverpod/serverpod.dart' show QueryParameters, Session;
 import 'package:test/test.dart';
 
-import 'incident_operator_process.dart' show actionKey, alphaToken;
+import 'incident_operator_process.dart' show actionKey;
 import 'incident_pipeline.dart';
 import 'ingest_schema.dart';
 import 'pod_fixture.dart';
 import 'secret_fixture.dart';
+import 'sign_in_fixture.dart';
 import 'storage_budget.dart';
-
-final class _Machine implements ClientAuthKeyProvider {
-  const _Machine();
-  @override
-  Future<String> get authHeaderValue async => 'Bearer $alphaToken';
-}
+import 'test_people.dart';
 
 /// The real HTTP endpoint and a directly scheduled real pipeline worker.
 final class OperatorPipeline {
-  OperatorPipeline._(this.client, this.p, this.runtime, this.origin);
+  OperatorPipeline._(
+    this.client,
+    this.person,
+    this.p,
+    this.runtime,
+    this.origin,
+  );
 
+  /// The generated client, signed in as [person].
   final Client client;
+
+  /// The operator who makes every call.
+  final TestPerson person;
   final IncidentPipeline p;
   final OperatorRuntime runtime;
   final DateTime origin;
@@ -35,28 +41,20 @@ final class OperatorPipeline {
   static Future<OperatorPipeline> open() async {
     final fixture = await PodFixture.create([]);
     addTearDown(fixture.shutdown);
-    final folder = await Directory.systemTemp.createTemp(
-      'correlia-incident-api-',
-    );
-    addTearDown(() => folder.delete(recursive: true));
-    final credentials = await File('${folder.path}/operator.json')
-        .writeAsString(
-          jsonEncode({
-            'alpha': sha256
-                .convert(base64Url.decode('$alphaToken='))
-                .toString(),
-          }),
-        );
-    expect((await Process.run('chmod', ['600', credentials.path])).exitCode, 0);
+    final mail = RecordingMail();
+    initializeSignIn(fixture.pod, mail);
+    final (role, ready) = (FeedRuntime.role, SignInRuntime.ready);
+    addTearDown(() {
+      FeedRuntime.role = role;
+      SignInRuntime.ready = ready;
+    });
+    FeedRuntime.role = PodFixture.role;
+    SignInRuntime.ready = () => fixture.startup.isReady;
     final runtime = OperatorRuntime(
       fixture.pod,
-      path: null,
-      incidentPath: credentials.path,
-      ready: () => fixture.startup.isReady,
       secretStore: () => testSecretStore,
     );
     runtime.incidentBudgetForTest = const Duration(minutes: 2);
-    OperatorRuntime.mountIncidentHeaderGuard(fixture.pod);
     await fixture.start();
     await runtime.start();
     addTearDown(runtime.stop);
@@ -65,10 +63,19 @@ final class OperatorPipeline {
     await initializeIngestSchema(session);
     final p = IncidentPipeline(session);
     await installStorageFixture(session, p.now);
-    final client = Client('http://127.0.0.1:${fixture.apiPort}/')
-      ..authKeyProvider = const _Machine();
+    const email = 'alpha@example.test';
+    final row = await addPerson(
+      session,
+      email,
+      role: server.PersonRole.incidentOperator,
+    );
+    final client = Client('http://127.0.0.1:${fixture.apiPort}/');
     addTearDown(client.close);
-    return OperatorPipeline._(client, p, runtime, p.now);
+    await client.codeSignIn.requestCode(email);
+    final signedIn = await client.codeSignIn.signIn(email, mail.codeFor(email));
+    client.authKeyProvider = SessionBearer(signedIn.token);
+    final person = (token: signedIn.token, id: row.id!);
+    return OperatorPipeline._(client, person, p, runtime, p.now);
   }
 
   /// Returns the backend of an observed lock wait on the fixture database.

@@ -36,7 +36,7 @@ class Terminal:
                 os.chdir(HERE.parent)
                 argv = ['mise', 'run', 'demo:enrichment'] + (['--check'] if check else [])
             else:
-                argv = ['mise', 'exec', '--', 'dart', DRIVER, driver]
+                argv = ['mise', 'exec', '--', 'dart', 'run', '--verbosity=error', DRIVER, driver]
             os.execvp(argv[0], argv)
 
     def __enter__(self):
@@ -297,6 +297,18 @@ def loses_server(check):
         require_stopped(port)
 
 
+def refused_sign_in():
+    with Terminal(driver='refused-sign-in') as terminal:
+        assert terminal.join() > 0
+        assert 'Demo failed: Bad state: Could not sign in the demo operator' in terminal.text
+        for claim in (DONE, 'HTTP 503', 'dead letter', 'replay', 'First admin setup token'):
+            assert claim not in terminal.text, claim
+        assert not re.search(r'(?<![\w.#-])\d{6}(?![\w-])', terminal.text)
+        assert not re.search(r'c2Fz[\w-]{20}|(?<![\w-])[\w-]{43}(?![\w-])', terminal.text), \
+            'the demo printed a session or the setup token'
+        released(terminal)
+
+
 def concurrent_checks():
     with Terminal(check=True) as one, Terminal(check=True) as two:
         while one.status is None or two.status is None:
@@ -326,6 +338,8 @@ if __name__ == '__main__':
         fixed_collision()
     elif scenario == 'parent-killed':
         parent_dies()
+    elif scenario == 'refused-sign-in':
+        refused_sign_in()
     elif scenario == 'concurrent-checks':
         concurrent_checks()
     elif scenario == 'broker-loss-on-enter':

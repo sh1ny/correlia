@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -99,7 +100,11 @@ final class EvaluationInstall {
         await entity.copy('${directory.path}/$name');
       }
     }
-    expect((await execute('chmod', ['700', 'setup'])).exitCode, 0);
+    // A bundle downloaded from a CI artifact has lost its executable bits.
+    expect(
+      (await execute('chmod', ['700', 'setup', 'dead-letters'])).exitCode,
+      0,
+    );
   }
 
   /// Returns an installation-relative file.
@@ -137,7 +142,12 @@ final class EvaluationInstall {
   Future<String> mailedCode(String call, Map<String, String> payload) async {
     final asked = await http(18080, '/$call/requestCode', payload: payload);
     expect(asked.status, 200, reason: asked.body);
-    final text = await withMail([
+    return _latestCode(payload['email']!);
+  }
+
+  /// Reads the code from the newest message, which must be for [email].
+  Future<String> _latestCode(String email) async {
+    Future<String> mailbox(String path) => withMail([
       'exec',
       '-T',
       'mail',
@@ -145,9 +155,80 @@ final class EvaluationInstall {
       '-q',
       '-O',
       '-',
-      'http://127.0.0.1:8025/view/latest.txt',
+      'http://127.0.0.1:8025/$path',
     ]);
-    return RegExp(r'code is ([0-9]{6})\.').firstMatch(text)![1]!;
+    final message =
+        jsonDecode(await mailbox('api/v1/message/latest'))
+            as Map<String, Object?>;
+    expect(
+      (message['To']! as List<Object?>).cast<Map<String, Object?>>().map(
+        (to) => to['Address'],
+      ),
+      [email],
+    );
+    return RegExp(
+      r'code is ([0-9]{6})\.',
+    ).firstMatch(message['Text']! as String)![1]!;
+  }
+
+  /// Signs [email] in with a mailed code and returns the session token.
+  Future<String> signIn(String email) async {
+    final code = await mailedCode('codeSignIn', {'email': email});
+    final signedIn = await http(
+      18080,
+      '/codeSignIn/signIn',
+      payload: {'email': email, 'code': code},
+    );
+    expect(signedIn.status, 200, reason: signedIn.body);
+    return (jsonDecode(signedIn.body) as Map<String, Object?>)['token']!
+        as String;
+  }
+
+  /// Runs the shipped `dead-letters` recipe and types the mailed code.
+  ///
+  /// With [wrongCode] a different code is typed. The output must hold neither,
+  /// nor a session token.
+  Future<({int status, String out, String err})> deadLetters(
+    String email,
+    List<String> args, {
+    bool wrongCode = false,
+  }) async {
+    final recipe = await Process.start('./dead-letters', [
+      email,
+      ...args,
+    ], workingDirectory: directory.path);
+    final out = recipe.stdout.transform(utf8.decoder).join();
+    final err = StringBuffer();
+    final asked = Completer<void>();
+    final drained = recipe.stderr.transform(utf8.decoder).listen((text) {
+      err.write(text);
+      if (!asked.isCompleted && '$err'.contains('Code requested.\n')) {
+        asked.complete();
+      }
+    }).asFuture<void>();
+    await Future.any([asked.future, drained]);
+    if (asked.isCompleted) {
+      final mailed = await _latestCode(email);
+      final typed = wrongCode
+          ? '${(int.parse(mailed) + 1) % 1000000}'.padLeft(6, '0')
+          : mailed;
+      recipe.stdin.writeln(typed);
+      await recipe.stdin.close();
+      await drained;
+      final printed = '${await out}$err';
+      expect(
+        printed.contains(mailed) || printed.contains(typed),
+        isFalse,
+        reason: 'the recipe printed a code',
+      );
+      expect(
+        printed.contains(RegExp(r'c2Fz[\w-]{20}')),
+        isFalse,
+        reason: 'the recipe printed a session token',
+      );
+    }
+    await drained;
+    return (status: await recipe.exitCode, out: await out, err: '$err');
   }
 
   /// Makes [email] the first admin with the token from the server log.

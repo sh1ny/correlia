@@ -77,6 +77,11 @@ String _outputOf(String name, String incident) =>
   OR convert_from(o.payload, 'UTF8')::jsonb->'data'->>'incident_id' = '$incident'
 )""";
 
+const _oldHeader = 'queue-authorization.header';
+const _deliveries = {
+  'filter': {'kind': 'delivery'},
+  'limit': 10,
+};
 const _initialOutputs = ['event', 'opened', 'threshold_crossed'];
 
 Future<List<int>> _dead(
@@ -640,20 +645,15 @@ void main() {
         reason: run,
       );
       if (run == 'first') await install.claimAdmin(email);
-      final code = await install.mailedCode('codeSignIn', {'email': email});
-      final signedIn = await install.http(
-        18080,
-        '/codeSignIn/signIn',
-        payload: {'email': email, 'code': code},
-      );
-      expect(signedIn.status, 200, reason: signedIn.body);
       final me = await install.http(
         18080,
         '/me/get',
         payload: {},
-        bearer: (jsonDecode(signedIn.body) as Map)['token'] as String,
+        bearer: await install.signIn(email),
       );
       expect(me.body, contains(email));
+      final listed = await install.deadLetters(email, ['list']);
+      expect(listed.status, 0, reason: listed.err);
 
       expect(await _incidence(install, name), incident);
       final members = await install.http(
@@ -669,6 +669,118 @@ void main() {
       await install.withMail(['down']);
     }
   }, timeout: const Timeout(Duration(minutes: 10)));
+
+  test('signed_in_maintenance_uses_the_shipped_recipe', () async {
+    const admin = 'installer@example.test';
+    const operator = 'operator@example.test';
+    const viewer = 'viewer@example.test';
+    const name = 'RepairedDestination';
+    final install = await EvaluationInstall.create();
+    expect((await install.setup()).exitCode, 0);
+    await install.withMail(['up', '--wait']);
+    await install.claimAdmin(admin);
+    final token = await install.signIn(admin);
+    for (final (email, role) in [
+      (operator, 'incidentOperator'),
+      (viewer, 'viewer'),
+    ]) {
+      final invited = await install.http(
+        18080,
+        '/people/invite',
+        payload: {'email': email, 'role': role},
+        bearer: token,
+      );
+      expect(invited.status, 200, reason: invited.body);
+    }
+    await _holdOutput(install);
+    await _fixture(install, name);
+    final incident = await _incidence(install, name);
+    final occurrences = await _dead(install, name, incident);
+    Future<String> sessions() =>
+        install.sql('SELECT count(*) FROM serverpod_auth_core_session');
+    Future<String> replays() => install.sql(
+      "SELECT actor_ref FROM activity WHERE change_kind='dead_letter_replayed'",
+    );
+    final signedIn = await sessions();
+
+    final chosen = occurrences.first;
+    for (final args in [
+      ['list'],
+      ['replay', '$chosen'],
+    ]) {
+      final wrong = await install.deadLetters(viewer, args, wrongCode: true);
+      expect(wrong, (
+        status: 1,
+        out: '',
+        err:
+            'Code requested.\nSign-in failed. Nothing was listed or replayed.\n',
+      ));
+      final denied = await install.deadLetters(viewer, args);
+      expect((denied.status, denied.out), (1, ''));
+      expect(denied.err, contains('Correlia refused.'));
+    }
+    expect(await replays(), isEmpty);
+
+    final found = <int>[];
+    String? continuation;
+    do {
+      final listed = await install.deadLetters(operator, [
+        'list',
+        '--limit',
+        '2',
+        if (continuation != null) ...['--continuation', continuation],
+      ]);
+      expect(listed.status, 0, reason: listed.err);
+      expect(listed.err, 'Code requested.\n');
+      final page = jsonDecode(listed.out) as Map<String, Object?>;
+      expect(page.keys, {
+        '__className__',
+        'failures',
+        if (page.containsKey('continuation')) 'continuation',
+      });
+      final failures = (page['failures']! as List<Object?>)
+          .cast<Map<String, Object?>>();
+      expect(failures.length, lessThanOrEqualTo(2));
+      found.addAll(failures.map((failure) => failure['occurrence']! as int));
+      continuation = page['continuation'] as String?;
+    } while (continuation != null);
+    expect(found, unorderedEquals(occurrences));
+
+    final [delivery, original] = (await install.sql('''
+      SELECT o.delivery_id, encode(sha256(o.payload), 'hex')
+      FROM outbox o JOIN pipeline_dead_letter l
+        ON (l.work_at,l.work_id)=(o.created_at,o.delivery_id)
+      WHERE l.kind='delivery' AND l.occurrence_id=$chosen;
+    ''')).split('|');
+    await _releaseOutput(install);
+    final replayed = await install.deadLetters(operator, ['replay', '$chosen']);
+    expect(replayed.status, 0, reason: replayed.err);
+    expect(replayed.err, 'Code requested.\n');
+    expect(jsonDecode(replayed.out), {
+      '__className__': 'QueueReplayResult',
+      'queued': 1,
+      'refused': 0,
+      'items': [
+        {
+          '__className__': 'QueueReplayItem',
+          'occurrence': chosen,
+          'outcome': 'queued',
+        },
+      ],
+    });
+    await install.observe(() async {
+      final status = await install.sql(
+        "SELECT status FROM outbox WHERE delivery_id='$delivery'",
+      );
+      return status == 'delivered' ? true : null;
+    });
+    expect(jsonDecode(await install.broker(['--digests'])), [original]);
+    final person = await install.sql(
+      "SELECT 'person:' || id FROM person WHERE email='$operator'",
+    );
+    expect(await replays(), person);
+    expect(await sessions(), signedIn, reason: 'every run ends its session');
+  }, timeout: _guard);
 
   test('old_plugin_replay_then_new_plugin_publishes', () async {
     final install = await EvaluationInstall.create();
@@ -748,19 +860,13 @@ void main() {
       '--wait',
     ]);
     await _releaseOutput(install);
-    final header =
-        (await install
-                .file('.private/queue-authorization.header')
-                .readAsString())
-            .trim();
+    final header = (await install.file('.private/$_oldHeader').readAsString())
+        .trim();
     final bearer = header.substring('Authorization: Bearer '.length);
     final listed = await install.http(
       18080,
       '/deadLetter/list',
-      payload: {
-        'filter': {'kind': 'delivery'},
-        'limit': 10,
-      },
+      payload: _deliveries,
       bearer: bearer,
     );
     expect(listed.status, 200);
@@ -794,16 +900,34 @@ void main() {
     await install.file('ingest.yaml').writeAsString(updated);
     final repeated = await install.setup();
     expect(repeated.exitCode, 0, reason: '${repeated.stderr}');
-    await install.checked(['up', '--wait']);
+    await install.withMail(['up', '--wait']);
     expect(
       await install.sql('SELECT max(version) FROM correlia_schema_versions'),
       '26',
     );
     expect(await _message(install, 'ReplayOnOldPlugin'), oldMessage);
+    // The old header is still there and no longer opens anything.
+    expect(await install.file('.private/$_oldHeader').exists(), isTrue);
+    for (final (call, payload) in [
+      ('list', _deliveries),
+      ('replay', {'kind': 'delivery', 'occurrence': occurrences.first}),
+    ]) {
+      final refused = await install.http(
+        18080,
+        '/deadLetter/$call',
+        payload: payload,
+        bearer: bearer,
+      );
+      expect(refused.status, 401, reason: call);
+    }
+    const admin = 'installer@example.test';
+    await install.claimAdmin(admin);
+    final signedIn = await install.deadLetters(admin, ['list']);
+    expect(signedIn.status, 0, reason: signedIn.err);
     await _fixture(install, 'PublishedOnNewPlugin');
     await _waitForOutput(install, 'PublishedOnNewPlugin');
     expect(await _message(install, 'PublishedOnNewPlugin'), isNot(oldMessage));
-    await install.checked(['down']);
+    await install.withMail(['down']);
     await install.checked(['up', '--wait']);
     expect(await _message(install, 'ReplayOnOldPlugin'), oldMessage);
   }, timeout: const Timeout(Duration(minutes: 14)));

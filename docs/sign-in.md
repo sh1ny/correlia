@@ -2,7 +2,7 @@
 
 Correlia is invite only. A person signs in with a six-digit code sent to their email. There are no passwords and nobody can register.
 
-The console has two sign-in pages, `/sign-in` and `/first-admin`. Signing in is optional for now. The lists, live updates and machine calls work as before without it. Every call on this page answers only on this computer, on a server that has finished starting, with the `api` or `all` role.
+The console has two sign-in pages, `/sign-in` and `/first-admin`. The lists and live updates work without signing in for now. Changing an incident, reading its notes and working with failed deliveries need a session, as [Who may do what](#who-may-do-what) shows. Every call on this page answers only on this computer, on a server that has finished starting in run mode `development` or `test`, with the `api` or `all` role.
 
 ## Mail settings
 
@@ -106,6 +106,72 @@ To let a removed person back in, invite them again with the role they should hav
 The last admin cannot be removed or given another role. Make someone else an admin first.
 
 A refused call returns a `PeopleException` with one of these reasons: `notAdmin`, `invalidEmail`, `alreadyInvited`, `notFound` or `lastAdmin`.
+
+## Who may do what
+
+| Calls | Nobody signed in | `viewer` | `incidentOperator` | `admin` |
+|---|---|---|---|---|
+| Alert and incident lists, live updates | yes | yes | yes | yes |
+| `incidentOperator`, all eight calls including `listNotes` | no | no | yes | yes |
+| `deadLetter`, all four calls | no | no | yes | yes |
+| `people` | no | no | no | yes |
+
+Correlia reads the role on every call, so a change applies from the person's next call, even if they repeat one that already worked. Without a valid session the answer is HTTP 401. A viewer gets `operator_access_denied`.
+
+Alert sources use their own credentials. A source credential opens none of these calls, and a session cannot deliver alerts.
+
+New history entries, owners and notes name the person as `person:` and their ID, which `me.get` returns. Entries that a machine made before this rule keep the machine's name.
+
+## Sign in from a tool
+
+A tool signs in with a code too, so it needs an invited address and access to that mailbox. Nothing else opens the operator calls, and there is no permanent token yet. This Dart program asks for a code and prints how many alerts are waiting:
+
+```dart
+import 'dart:io';
+
+import 'package:correlia_client/correlia_client.dart';
+
+final class SessionToken implements ClientAuthKeyProvider {
+  SessionToken(this._token);
+
+  final String _token;
+
+  @override
+  Future<String?> get authHeaderValue async => 'Bearer $_token';
+}
+
+Future<void> main() async {
+  const email = 'operator@example.test';
+  final client = Client('http://127.0.0.1:8080/');
+  await client.codeSignIn.requestCode(email);
+  stdout.write('Code from the mailbox: ');
+  final code = stdin.readLineSync()!.trim();
+  final session = await client.codeSignIn.signIn(email, code);
+  client.authKeyProvider = SessionToken(session.token);
+  try {
+    print((await client.deadLetter.status()).pendingRows);
+  } finally {
+    await client.modules.serverpod_auth_core.status.signOutDevice();
+    client.close();
+  }
+}
+```
+
+Keep the token in memory. Do not print it, save it or pass it as an argument. Sign out when the tool is done.
+
+## Upgrade from machine credentials
+
+Earlier versions let machines call `incidentOperator` and `deadLetter` with tokens from two files. Correlia no longer reads those files. A setting or file that is still there has no effect, even if the file is damaged.
+
+1. Set up [mail](#mail-settings) and test that messages arrive. Without mail nobody can sign in to replay failed work.
+2. Pause the senders. Finish open work on the old version with its own instructions and credentials.
+3. Stop every Correlia process and back up the database, the configuration and the private files.
+4. Remove `CORRELIA_INCIDENT_OPERATOR_CREDENTIALS_FILE` and `CORRELIA_DEAD_LETTER_CREDENTIALS_FILE` from the settings. Keep the source credentials, the storage key and the [private values](#private-values).
+5. Start the new version. If there is no admin yet, [become the first admin](#become-the-first-admin). Then invite the operators.
+6. Sign in as an operator and call `deadLetter.status`. Send a test alert with its source credential.
+7. Delete the old credential files. Keep the copy in the backup private.
+
+Do not run both versions at the same time. There is no database change in this step.
 
 ## Check sign-in in real browsers
 

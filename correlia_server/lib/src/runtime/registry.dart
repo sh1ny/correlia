@@ -38,7 +38,6 @@ List<Subsystem> buildSubsystemRegistry({
     openSession: () => pod.createSession(enableLogging: false),
     log: log,
   );
-  OperatorRuntime.mountIncidentHeaderGuard(pod);
   FeedRuntime.role = role;
   SignInRuntime.ready = () => startup.isReady;
   SignInRuntime.log = log;
@@ -52,10 +51,6 @@ List<Subsystem> buildSubsystemRegistry({
     ingest,
     OperatorRuntime(
         pod,
-        path: environment['CORRELIA_DEAD_LETTER_CREDENTIALS_FILE'],
-        incidentPath:
-            environment['CORRELIA_INCIDENT_OPERATOR_CREDENTIALS_FILE'],
-        ready: () => startup.isReady,
         secretStore: () => ingest.secretStore,
         afterIncidentWriteGateForTest: testHooks
             ? environment['CORRELIA_TEST_INCIDENT_AFTER_WRITE_GATE']

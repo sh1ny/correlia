@@ -48,7 +48,13 @@ extension OutputFixtureStorage on Connection {
   });
 }
 
-Future<void> postOutputAlert(ChildServer child) async {
+/// Posts one alert with [token], by default the source's own, and expects
+/// [status].
+Future<void> postOutputAlert(
+  ChildServer child, {
+  String? token,
+  int status = 202,
+}) async {
   final client = HttpClient();
   try {
     final request = await client.postUrl(
@@ -57,7 +63,7 @@ Future<void> postOutputAlert(ChildServer child) async {
       ),
     );
     request.headers.contentType = ContentType.json;
-    request.headers.set('Authorization', 'Bearer $outputToken');
+    request.headers.set('Authorization', 'Bearer ${token ?? outputToken}');
     request.write(
       jsonEncode({
         'version': '4',
@@ -74,7 +80,7 @@ Future<void> postOutputAlert(ChildServer child) async {
     );
     final response = await request.close();
     await response.drain<void>();
-    expect(response.statusCode, 202);
+    expect(response.statusCode, status);
   } finally {
     client.close(force: true);
   }

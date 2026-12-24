@@ -1596,18 +1596,19 @@ payloads are private operational data; do not paste them into diagnostics.
 
 ### Incident operator RPC
 
-The `incidentOperator` RPC is off by default. To enable it on a ready `api` or `all`
-process, set `CORRELIA_INCIDENT_OPERATOR_CREDENTIALS_FILE` to an owner-only file
-(`chmod 600`). Use the credential format below with different tokens. A credential for
-one RPC has no access to the other. A digest in both files stops startup. The machine
-name in this file, not a value supplied by the caller, is the actor in history. M4 will
-replace these machine credentials with authenticated users and scoped automation.
+The `incidentOperator` RPC needs the session of a signed-in person with the role
+`incidentOperator` or `admin`. It answers only on this computer, on a ready `api` or `all`
+process in development or test. Correlia checks the person and the role on every call. [People
+and sign-in](sign-in.md#sign-in-from-a-tool) shows how a tool signs in and how to
+[upgrade from machine credentials](sign-in.md#upgrade-from-machine-credentials). The actor in
+history is `person:` and the person's ID, never a value supplied by the caller. Older entries
+keep the name of the machine that made them.
 
 Use `Client.incidentOperator`. Supply each incident ID and expected version as a positive
 decimal string, and each mutation's `requestId` as a lowercase, non-nil UUID. Store the
 key with the original inputs until you know the result. If the reply is lost, resend the
 same call with the same key. A committed request returns its original result, even if the
-incident has changed. Different input under the same machine and key fails with
+incident has changed. Different input under the same person and key fails with
 `idempotency_conflict`. On `stale_version`, reread the affected incidents before deciding
 what to do. `operator_busy` and `operator_deadline` are retryable. If you get
 `operations_unavailable`, retry the same key to check for a committed result.
@@ -1645,20 +1646,10 @@ versions. If an incident changed while you waited, reread it before retrying.
 
 ### Dead-letter operator RPC
 
-The `deadLetter` RPC is off by default. To enable it on an `api` or `all` process, set
-`CORRELIA_DEAD_LETTER_CREDENTIALS_FILE` to an owner-only JSON file (`chmod 600`). The file
-maps one to eight machine IDs to distinct lowercase SHA-256 digests. IDs start with a
-lowercase letter and use at most 64 lowercase letters, digits, underscores or hyphens.
-The file is limited to 4 KiB.
+The `deadLetter` RPC has the same access rule as the [incident operator
+RPC](#incident-operator-rpc). Webhook credentials do not grant this access.
 
-Generate 32 random bytes per machine. Store the SHA-256 hex digest of those **bytes**
-in the file, and give the machine the 43-character unpadded base64url encoding of the
-bytes. Send it in `Authorization: Bearer <token>` to the API port over TLS. Do not put
-the token in the URL or RPC arguments. Webhook credentials do not grant this access.
-Replace the file and restart each API replica to rotate credentials. A malformed file or a
-repeated machine ID stops startup.
-
-Use `Client.deadLetter` from `correlia_client` with the machine bearer:
+Use `Client.deadLetter` from `correlia_client` with the session token:
 
 | Method | Inputs and effects |
 |---|---|
@@ -1677,11 +1668,11 @@ committed occurrences, then releases that lock before replay takes any work lock
 continuation keeps the first page's upper time and occurrence ID bounds even if the clock moves
 back. Start a new listing to include failures committed after capture or revisit refused items.
 If capture times out, replay requeues nothing. No reply includes raw bodies, delivery
-payloads, destinations or signing references. Successful replay records the verified machine
-ID and queued count in `activity`.
+payloads, destinations or signing references. Successful replay records the person and the
+queued count in `activity`.
 
-Continuations are unsigned and do not grant access. A dedicated credential already lets its
-holder start a selection and replay any eligible failure. The RPC rejects malformed
+Continuations are unsigned and do not grant access. Correlia checks the caller again on every
+page. The RPC rejects malformed
 continuations with `invalid_continuation` before selecting work.
 
 Plugin dead letters use the `plugin_failure` category for listing and filters. The API does

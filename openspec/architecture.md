@@ -164,11 +164,12 @@ stopped-volume backup before upgrade. See [ADR 0044](../docs/adr/0044-local-cont
   automation and third parties: incidents, alerts, actions and rule import/export. API keys are scoped. Any
   malformed input (bad timestamp, naive datetime, unknown enum, oversize field) is a 400/422 with a field
   error (`application/problem+json`), never a 500 (legacy B7).
-- **Queue operator API:** opt-in typed Serverpod methods for dead-letter inspection, replay and pressure
-  status. Dedicated machine bearer credentials set the replay ledger actor. Replies contain operational
+- **Queue operator API:** typed Serverpod methods for dead-letter inspection, replay and pressure status.
+  Each call needs a signed-in operator or admin, who becomes the replay ledger actor
+  ([ADR 0047](../docs/adr/0047-signed-in-operators.md)). Replies contain operational
   metadata, not raw bodies, delivery payloads or secrets ([ADR 0035](../docs/adr/0035-durable-queue-operations.md)).
-- **Incident operator API:** separate opt-in machine credentials for close, merge, split, link, ownership and
-  private notes. Mutations require the versions seen and a request UUID. Close and moves commit with all
+- **Incident operator API:** close, merge, split, link, ownership and private notes, for a signed-in
+  operator or admin. Records name that person (ADR 0047). Mutations require the versions seen and a request UUID. Close and moves commit with all
   subscriber copies or fail without changing state ([ADR 0042](../docs/adr/0042-incident-operator-actions.md)).
 - **Identities:** source, transport delivery, observation (event id) and alert (fingerprint), with one
   canonical encoding (ADRs [0024](../docs/adr/0024-identities-and-upstream-evidence.md), [0021](../docs/adr/0021-canonical-event-v1-contract.md)). The fixed UUIDv5
@@ -340,6 +341,7 @@ Accepted ADRs only.
 | [0044](../docs/adr/0044-local-container-evaluation.md) | Local-only evaluation containers, stable volumes and offline upgrades with physical backup and restore | none (evaluation-only exception to 0014; extends 0035 and 0043) |
 | [0045](../docs/adr/0045-plugin-install-layout-lockfile-and-config-format-3.md) | Versioned plugin installs, a shared checksum lockfile and config format 3 with pinned platform checksums | none (extends 0020) |
 | [0046](../docs/adr/0046-people-roles-and-code-sign-in.md) | People and roles live in Correlia and are read on every call; the module proves the mailbox and keeps sessions; invite only, one first-admin claim, at least one admin | 0009 domain admission, token command, scope-based permissions and audit timing only |
+| [0047](../docs/adr/0047-signed-in-operators.md) | Incident and queue operator calls need a signed-in operator or admin, read on every call; new records name `person:<id>` and old machine records stay as they are | Machine credentials and machine attribution in 0035 and 0042 only (extends 0046) |
 
 ### Superseded ADRs
 

@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -25,10 +24,6 @@ const (
 	bearerName    = "alertmanager.bearer"
 	secretsName   = "secrets.json"
 	keyName       = "storage.key"
-	queueDigest   = "queue-auth.json"
-	queueHeader   = "queue-authorization.header"
-	queueActor    = "evaluation-operator"
-	queueBearer   = "Authorization: Bearer "
 	secretRef     = "evaluation-alertmanager"
 	maxImport     = 512 * 1024
 )
@@ -276,63 +271,6 @@ func validImport(imported map[string]any) bool {
 		}
 	}
 	return total <= 256*1024
-}
-
-func setupQueueOps(root string) error {
-	uid, err := setupOwner(root)
-	if err != nil {
-		return err
-	}
-	if err := validateCredentials(root); err != nil {
-		return err
-	}
-	dir := filepath.Join(root, ".private")
-	lock, err := os.Open(dir)
-	if err != nil {
-		return errors.New("could not open the private folder")
-	}
-	defer lock.Close()
-	if err := unix.Flock(int(lock.Fd()), unix.LOCK_EX); err != nil {
-		return errors.New("could not lock the private folder")
-	}
-	_, digestErr := os.Lstat(filepath.Join(dir, queueDigest))
-	_, headerErr := os.Lstat(filepath.Join(dir, queueHeader))
-	if !errors.Is(digestErr, os.ErrNotExist) || !errors.Is(headerErr, os.ErrNotExist) {
-		digest, digestRead := readPrivate(dir, queueDigest, uid, 128)
-		header, headerRead := readPrivate(dir, queueHeader, uid, int64(len(queueBearer)+44))
-		token, hasBearer := strings.CutPrefix(strings.TrimSuffix(string(header), "\n"), queueBearer)
-		var authorized map[string]string
-		if digestRead == nil && headerRead == nil && hasBearer && validSecret(token) &&
-			json.Unmarshal(digest, &authorized) == nil && len(authorized) == 1 {
-			raw, _ := base64.RawURLEncoding.DecodeString(token)
-			if authorized[queueActor] == fmt.Sprintf("%x", sha256.Sum256(raw)) {
-				return nil
-			}
-		}
-		return errors.New("queue credentials are incomplete, unsafe or do not match; stop Correlia, remove only .private/queue-auth.json and .private/queue-authorization.header, then rerun ./setup queue-ops")
-	}
-	stage, err := os.MkdirTemp(dir, ".queue-setup-")
-	if err != nil {
-		return errors.New("could not stage queue credentials")
-	}
-	defer os.RemoveAll(stage)
-	var raw [32]byte
-	_, _ = rand.Read(raw[:])
-	token := base64.RawURLEncoding.EncodeToString(raw[:])
-	digest := fmt.Appendf(nil, "{%q:\"%x\"}\n", queueActor, sha256.Sum256(raw[:]))
-	if err := os.WriteFile(filepath.Join(stage, queueDigest), digest, 0600); err != nil {
-		return errors.New("could not stage " + queueDigest)
-	}
-	if err := os.WriteFile(filepath.Join(stage, queueHeader), []byte(queueBearer+token+"\n"), 0600); err != nil {
-		return errors.New("could not stage " + queueHeader)
-	}
-	for _, name := range []string{queueDigest, queueHeader} {
-		if err := unix.Renameat2(unix.AT_FDCWD, filepath.Join(stage, name),
-			unix.AT_FDCWD, filepath.Join(dir, name), unix.RENAME_NOREPLACE); err != nil {
-			return fmt.Errorf("could not install %s without replacing an existing file", name)
-		}
-	}
-	return nil
 }
 
 func writeInstall(root string, config []byte, dataExists bool) error {

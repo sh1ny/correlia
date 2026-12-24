@@ -14,6 +14,7 @@ import 'evidence.dart';
 import 'inputs.dart';
 import 'loopbacks.dart';
 import 'observations.dart';
+import 'operator.dart';
 import 'owned_http.dart';
 import 'private_database.dart';
 import 'private_server.dart';
@@ -35,6 +36,7 @@ Future<void> runEnrichmentDemo(
   @visibleForTesting Future<int> Function(DemoChild)? brokerExitForTest,
   @visibleForTesting Future<void> Function(DemoChild)? beforeServerStopForTest,
   @visibleForTesting Future<int> Function(DemoChild)? serverExitForTest,
+  @visibleForTesting String Function(String)? typedCodeForTest,
 }) async {
   final check = switch (args) {
     [] => false,
@@ -70,6 +72,7 @@ Future<void> runEnrichmentDemo(
       brokerExitForTest: brokerExitForTest,
       beforeServerStopForTest: beforeServerStopForTest,
       serverExitForTest: serverExitForTest,
+      typedCodeForTest: typedCodeForTest,
     );
     await demo.exercise();
   } on DemoStartCancelled {
@@ -161,6 +164,7 @@ final class _Demo {
     this.brokerExitForTest,
     this.beforeServerStopForTest,
     this.serverExitForTest,
+    this.typedCodeForTest,
   }) : inputs = DemoInputs(_run.directory),
        _server = DemoServer(_run, _checkout),
        console = Directory(p.join(_run.directory.path, 'console'));
@@ -173,11 +177,14 @@ final class _Demo {
   final Future<int> Function(DemoChild)? brokerExitForTest;
   final Future<void> Function(DemoChild)? beforeServerStopForTest;
   final Future<int> Function(DemoChild)? serverExitForTest;
+  final String Function(String)? typedCodeForTest;
   final DemoInputs inputs;
   final Directory console;
   final DemoServer _server;
   DemoServerSession? _session;
   Client? _operatorClient;
+  DemoMailbox? _mail;
+  DemoOperator? _operator;
   DemoChild? _broker;
   LinuxProcess? _brokerOwner;
   bool _stoppingBroker = false;
@@ -248,6 +255,7 @@ final class _Demo {
     _cancel.check();
     await inputs.prepare();
     _fixtures = await DemoLoopbacks.start(inputs.signingKey);
+    _mail = await DemoMailbox.start();
     await _startBroker();
 
     final rev1 = await _revision(1, null);
@@ -447,6 +455,14 @@ final class _Demo {
       limit: _stageLimit,
       checkCancelled: _cancel.check,
     );
+    final actor = _operator!.actor;
+    requireDemo(
+      (await replayActors(_run, _ready)).toString(),
+      ['operator $actor', 'operator $actor'].toString(),
+      'replays',
+      'recorded person',
+    );
+    stdout.writeln('Both replays are recorded for the signed-in operator.');
     await _checkLive(firing);
     _table(firing);
     stdout.writeln('Console: ${_ready.consoleUrl}');
@@ -525,7 +541,7 @@ final class _Demo {
       ingestConfig: revision,
       secretKey: inputs.encryptionKey,
       secretImport: inputs.importer,
-      operatorCredentials: inputs.operatorFile,
+      mailPort: _mail?.port,
       pluginDirectory: _plugins,
       stopRequested: () => _cancel.requested,
     );
@@ -539,8 +555,37 @@ final class _Demo {
         }
       }),
     );
-    _operatorClient = Client('${_ready.api}', httpClientOverride: _ready.http)
-      ..authKeyProvider = inputs.operatorHeader;
+    final client = _operatorClient = Client(
+      '${session.api}',
+      httpClientOverride: session.http,
+    );
+    client.authKeyProvider = _operator ??= await _signIn(session, client);
+  }
+
+  Future<DemoOperator> _signIn(DemoServerSession session, Client client) async {
+    try {
+      final operator = await DemoOperator.signIn(
+        session,
+        client,
+        _mail!,
+        limit: _stageLimit,
+        typedCodeForTest: typedCodeForTest,
+      );
+      stdout.writeln('Signed in the demo operator with an emailed code.');
+      return operator;
+    } on StateError {
+      // An interrupt or a lost process is the real cause.
+      _cancel.check();
+      rethrow;
+    } finally {
+      await _closeMail();
+    }
+  }
+
+  Future<void> _closeMail() async {
+    final mail = _mail;
+    _mail = null;
+    await mail?.close();
   }
 
   Future<void> _stopServer() async {
@@ -891,6 +936,7 @@ final class _Demo {
         await _stopServer();
       });
     }
+    await stop('the mailbox', _closeMail);
     if (_fixtures case final fixtures?) {
       await stop('loopback fixtures', fixtures.close);
     }

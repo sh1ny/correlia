@@ -126,7 +126,7 @@ class EndpointCodeSignIn extends _isc.EndpointRef {
   );
 }
 
-/// Dedicated opt-in operator calls, separate from ingest and console access.
+/// Queue work for signed-in operators and admins.
 /// {@category Endpoint}
 class EndpointDeadLetter extends _isc.EndpointRef {
   EndpointDeadLetter(_isc.EndpointCaller caller) : super(caller);
@@ -307,7 +307,7 @@ class EndpointIncidentConsole extends _isc.EndpointRef {
   );
 }
 
-/// Opt-in incident actions and private notes for verified machine operators.
+/// Incident actions and private notes for signed-in operators and admins.
 /// {@category Endpoint}
 class EndpointIncidentOperator extends _isc.EndpointRef {
   EndpointIncidentOperator(_isc.EndpointCaller caller) : super(caller);
@@ -315,7 +315,7 @@ class EndpointIncidentOperator extends _isc.EndpointRef {
   @override
   String get name => 'incidentOperator';
 
-  /// Takes ownership for the machine authenticated on this call.
+  /// Takes ownership for the person who makes this call.
   _ida.Future<_ilk6s4j5.IncidentActionResult> acknowledge({
     required String incidentId,
     required String expectedVersion,

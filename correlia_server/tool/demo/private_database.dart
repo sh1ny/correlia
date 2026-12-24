@@ -53,6 +53,17 @@ Future<Map<int, ({String fingerprint, int version})>> consoleFingerprints(
   };
 });
 
+/// Reads who the committed replays are recorded for, oldest first.
+Future<List<String>> replayActors(
+  DemoRun run,
+  DemoServerSession server,
+) => _readPrivate(run, server, 'replays', (tx) async {
+  final rows = await tx.execute(
+    "SELECT actor_kind || ' ' || actor_ref FROM activity WHERE change_kind='dead_letter_replayed' ORDER BY id LIMIT 3",
+  );
+  return [for (final row in rows) row[0]! as String];
+});
+
 Future<T> _readPrivate<T>(
   DemoRun run,
   DemoServerSession server,

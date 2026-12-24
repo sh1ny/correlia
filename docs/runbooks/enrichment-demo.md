@@ -9,6 +9,8 @@ mise run demo:enrichment
 
 The command builds a private Flutter console, starts embedded PostgreSQL and JetStream, and sends synthetic Alertmanager, Thanos, Icinga 2 and generic webhooks. It checks delivered events, matcher and query enrichment, the simulator CLI and both dead-letter replays. It verifies `503` with `Retry-After` under inbox and storage pressure, checks the two reasons in protected queue status, then verifies recovery. It does not connect to your monitoring feeds, database or broker.
 
+The queue status, both dead-letter lists and both replays need a signed-in operator. The command starts its own mailbox on this computer, claims the first admin, invites an operator and signs them in with the emailed code. It then closes the mailbox, and no mail leaves the computer. The codes and the session stay in memory. If the sign-in fails, the command stops with `Could not sign in the demo operator`.
+
 The interactive server uses ports 8080 for the API, 8081 for Insights and 8082 for the console. If one is occupied, the command fails without taking over the listener. Stop your own existing development server before starting this demo.
 
 Use `localhost` as printed. If the demo runs in WSL, open `http://localhost:8082/` in your Windows browser. Do not substitute `127.0.0.1`; Windows may forward the WSL ports only over IPv6 loopback. Serverpod's development listeners are not limited to loopback. Run the demo on a trusted development host and do not forward those ports.

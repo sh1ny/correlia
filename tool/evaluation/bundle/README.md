@@ -66,7 +66,7 @@ To replay a recorded day, keep the original and replay a private copy through th
 
 ## Sign in
 
-Everything in the console works without signing in for now. To try sign-in, start the stack with the bundled mailbox:
+You can read the console on this computer without signing in. Working on incidents and failed deliveries needs an operator or admin. Start the stack with the bundled mailbox to receive sign-in codes:
 
 ```sh
 docker compose -f compose.yaml -f compose.mail.yaml up --wait
@@ -89,7 +89,33 @@ Open `http://127.0.0.1:18082/first-admin`, paste the token and enter an address 
 
 Later you sign in at `http://127.0.0.1:18082/sign-in` with the same address and a new code.
 
-`CORRELIA_SMTP_PORT` and `CORRELIA_SMTP_SENDER` in the environment of `docker compose` change the port and the sender address. The defaults are `1025` and `correlia@localhost`. The mail server must be inside the private network. Without one, no codes arrive and everything else keeps working.
+`CORRELIA_SMTP_PORT` and `CORRELIA_SMTP_SENDER` in the environment of `docker compose` change the port and the sender address. The defaults are `1025` and `correlia@localhost`. The mail server must be inside the private network. Without one, no codes arrive, so nobody new can sign in. Alerts still come in and outputs still go out.
+
+## Replay a failed delivery
+
+`./dead-letters` lists and replays failed deliveries. It needs Python 3 on this computer and nothing else. Give it the address of an operator or admin. Each run asks for a new code, does one thing and signs out again:
+
+```sh
+./dead-letters you@example.test list
+```
+
+It prints `Code requested.` and waits. Read the code from the mailbox in a second terminal and type it at the prompt. The prompt does not show what you type. Never put the code in the command itself.
+
+The reply is one page of up to ten failures. `--limit` changes the page size. If the reply has a `continuation`, pass it to see the next page:
+
+```sh
+./dead-letters you@example.test list --continuation VALUE
+```
+
+Repair the destination first. Then replay one failure by its `occurrence` number:
+
+```sh
+./dead-letters you@example.test replay NUMBER
+```
+
+`"queued": 1` means that Correlia sends the original delivery again. Check that it reached the destination. If the script says that Correlia did not answer, list the failures again before you repeat a replay.
+
+A script can pipe the code in. It starts `./dead-letters`, waits for the line `Code requested.` on standard error, reads the new message for that address and writes the code to standard input. A script without access to the mailbox cannot sign in.
 
 ## Upgrade without losing data
 
@@ -104,28 +130,12 @@ Use the existing installation folder and the fixed `correlia-eval` project. Stag
      -v candidate_sha256="$digest" -U postgres -d correlia < "$staged/upgrade-check.sql"
    ```
    Do not replace the old executable while the check reports pending work or a replayable delivery that still needs it. A full JetStream volume can leave work queued. Restore space or repair the original destination without deleting pending work, then rerun the check.
-2. If a failed delivery still blocks the upgrade, fix its destination and replay it on the **old** stack. Enable the existing queue tools only for this maintenance:
-   ```sh
-   ./setup queue-ops
-   docker compose down
-   docker compose -f compose.yaml -f compose.queue-ops.yaml up --wait
-   curl --fail-with-body --header @.private/queue-authorization.header \
-     --header 'Content-Type: application/json' --data '{"filter":{"kind":"delivery"},"limit":10}' \
-     http://127.0.0.1:18080/deadLetter/list
-   ```
-   Use the numeric `occurrence` from that reply. Replace `NUMBER` below with the occurrence you intend to replay:
-   ```sh
-   curl --fail-with-body --header @.private/queue-authorization.header \
-     --header 'Content-Type: application/json' --data '{"kind":"delivery","occurrence":NUMBER}' \
-     http://127.0.0.1:18080/deadLetter/replay
-   ```
-   To list more results, pass the returned `continuation` string in the next list request. Wait for the delivery to reach JetStream and rerun the check. If the destination cannot be repaired, wait for normal dead-letter expiry. The default is 14 days. Expiry records an undelivered output and does not remove its incident. Do not delete queue rows or reduce the retention period.
-
-   If queue setup was interrupted and reports an incomplete pair, stop Correlia. Remove only `.private/queue-auth.json` and `.private/queue-authorization.header`, then rerun `./setup queue-ops`. This replaces the maintenance token, not the database password, webhook bearer or storage key.
+2. If a failed delivery still blocks the upgrade, fix its destination and replay it on the **old** stack. Use the instructions that came with the old release, because each release has its own way in. If that release has `./dead-letters`, follow [Replay a failed delivery](#replay-a-failed-delivery). If it has `compose.queue-ops.yaml`, its own README describes the queue tools. Wait for the delivery to reach JetStream and rerun the check. If the destination cannot be repaired, wait for normal dead-letter expiry. The default is 14 days. Expiry records an undelivered output and does not remove its incident. Do not delete queue rows or reduce the retention period.
 3. Stop and verify the exit of **every** old Correlia process sharing this database. For this stack, run `docker compose stop host-relay inside-relay correlia` and inspect `docker compose ps -a`. Rerun the same drain check while PostgreSQL is still running. Record the current revision and snapshot ID. Keep old writers stopped. The new image checks again before migration, but it does not support a mixed-version upgrade.
-4. Save the two stopped data volumes as described below. Then run `docker compose down` without `-v`. Replace only shipped bundle files in the original installation. If the plugin checksum changed, set the output definition's `sha256` in the retained `ingest.yaml` to `digest`, set the next revision, and use the recorded snapshot ID as its guard. Run `./setup`. On the first upgrade to a release with sign-in it adds the two sign-in values and leaves every other value alone. Startup never adds them. Then run `docker compose up --wait` without the queue-tools override. The new image applies migrations before opening the two local ports. Step 0026 rejects the old writer markers. It does not prevent an old process from starting, so never start an old binary against migrated volumes.
+4. Save the two stopped data volumes as described below. Then run `docker compose down` without `-v`. Replace only shipped bundle files in the original installation. If the plugin checksum changed, set the output definition's `sha256` in the retained `ingest.yaml` to `digest`, set the next revision, and use the recorded snapshot ID as its guard. Run `./setup`. On the first upgrade to a release with sign-in it adds the two sign-in values and leaves every other value alone. Startup never adds them. Then start the stack with the mailbox, as in [Sign in](#sign-in). Do not pass `compose.queue-ops.yaml` any more. The new image applies migrations before opening the two local ports. Step 0026 rejects the old writer markers. It does not prevent an old process from starting, so never start an old binary against migrated volumes.
 
-   After the upgrade, prove sign-in as described in [Sign in](#sign-in). A healthy stack does not show that sign-in works.
+   After the upgrade, sign in as described in [Sign in](#sign-in). On the first upgrade to a release with sign-in you claim the first admin there. Then run `./dead-letters you@example.test list` with your address and send one alert from an existing source. A healthy stack does not show that either works.
+5. Remove what the new release no longer uses from the installation folder: `compose.queue-ops.yaml`, `.private/queue-auth.json` and `.private/queue-authorization.header`. An older release may have left them there. They no longer give access to anything. Keep the copies in your private backup, because the old release needs them if you go back.
 
 If the new release stops with `upgrade blocked` or another refusal from the drain check, it has not changed the database. To finish the old work, run `docker compose down` and put back the old bundle files, `ingest.yaml` and `.private/` from your private backup, all three together. Start the old stack, finish the work, then repeat the steps from the drain check, including `./setup`. Once the log shows `Applied database migration`, never start the old release on these volumes. Use the restore steps below instead.
 

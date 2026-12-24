@@ -8,6 +8,8 @@ import datetime
 import json
 import os
 import ssl
+import subprocess
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -17,6 +19,7 @@ from pathlib import Path
 API = 'http://127.0.0.1:18080'
 WEB = 'http://127.0.0.1:18082'
 SOURCE = '11111111-1111-4111-8111-11111111111'
+DEAD_LETTERS = Path(__file__).resolve().parents[3] / 'tool/evaluation/bundle/dead-letters'
 
 
 def post(url, data, authorization=None, context=None):
@@ -86,8 +89,10 @@ def main():
     metric = sub.add_parser('metric')
     metric.add_argument('value', type=int)
     for name in ('ack', 'clear-ack', 'downtime', 'end-downtime', 'flap', 'rate', 'queue', 'probe',
-                 'dead', 'dead-list', 'status', 'snapshot'):
+                 'dead', 'status', 'snapshot'):
         sub.add_parser(name)
+    dead_list = sub.add_parser('dead-list', help='asks for a sign-in code')
+    dead_list.add_argument('email', help='the address of the lab admin')
     args = parser.parse_args()
     lab = Path(os.environ['LAB'])
     obj = {'type': 'Service', 'filter': 'service.name == "disk"'}
@@ -141,12 +146,8 @@ def main():
             code, retry, _ = hook(lab, 5, {'version': '4', 'status': 'firing', 'alerts': [{'status': 'firing'}]})
             print(code, retry)
         case 'dead-list':
-            auth = 'Bearer ' + (lab / 'operator-token').read_text()
-            status, _, text = post(f'{API}/deadLetter/list',
-                                   {'filter': {'kind': 'raw', 'scopeId': SOURCE + '5'}, 'limit': 10}, auth)
-            if status != 200:
-                raise SystemExit(f'dead-letter list: HTTP {status} {text}')
-            print(text)
+            raise SystemExit(subprocess.run([sys.executable, DEAD_LETTERS, args.email, 'list',
+                                             '--kind', 'raw', '--scope', SOURCE + '5']).returncode)
         case 'status':
             print(post(f'{API}/icinga2Stream/status', {'sourceId': SOURCE + '2'})[2])
         case 'snapshot':

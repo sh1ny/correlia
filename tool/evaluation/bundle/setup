@@ -8,14 +8,11 @@ helper=(docker run --rm --network none --pull never --entrypoint /opt/correlia/e
 # Docker parses --mount as CSV. Quote the full source field for paths with commas.
 source=${PWD//\"/\"\"}
 mounted=(--user "$(id -u):$(id -g)" --mount "type=bind,\"source=$source\",target=/install")
-if (( $# > 1 )) || [[ ${1:-queue-ops} != queue-ops ]]; then
-  echo 'Usage: ./setup [queue-ops]' >&2
+if (( $# )); then
+  echo 'Usage: ./setup' >&2
   exit 2
 fi
 expected=$(docker compose -f compose.yaml config --format json | "${helper[@]}" -i "$image" volume-names)
-if (( $# )); then
-  exec "${helper[@]}" "${mounted[@]}" "$image" queue-ops /install
-fi
 existing=$(docker volume ls --format '{{.Name}}')
 while IFS= read -r volume; do
   if grep -Fqx -- "$volume" <<< "$existing"; then

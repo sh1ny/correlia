@@ -3,25 +3,17 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:correlia_server/src/incident/lock_key.dart';
-import 'package:crypto/crypto.dart';
 import 'package:postgres/postgres.dart';
 import 'package:test/test.dart';
 
 import 'child_server.dart';
 import 'output_process.dart';
-import 'queue_operator.dart';
 import 'shared_cluster.dart';
+import 'smtp_receiver.dart';
+import 'test_people.dart';
 
 /// The action time used by the API, incident fixtures and PostgreSQL workers.
 final operatorNow = DateTime.utc(2026, 11, 10, 12);
-
-final _alphaBytes = List<int>.filled(32, 71);
-final _bravoBytes = List<int>.filled(32, 113);
-String _token(List<int> bytes) => base64Url.encode(bytes).replaceAll('=', '');
-
-/// Test-only incident credentials, separate from the queue credential.
-final alphaToken = _token(_alphaBytes);
-final bravoToken = _token(_bravoBytes);
 
 /// Formats a distinct request key deterministically.
 String actionKey(int serial) =>
@@ -77,7 +69,7 @@ Future<OperatorWireReply> operatorRpc(
   String method,
   Map<String, Object?> arguments, {
   String? token,
-  String? secondToken,
+  Map<String, String> headers = const {},
   String endpoint = 'incidentOperator',
   Map<String, String>? query,
   String? requestBody,
@@ -95,9 +87,7 @@ Future<OperatorWireReply> operatorRpc(
     );
     request.headers.contentType = ContentType.json;
     if (token != null) request.headers.add('Authorization', 'Bearer $token');
-    if (secondToken != null) {
-      request.headers.add('Authorization', 'Bearer $secondToken');
-    }
+    headers.forEach(request.headers.set);
     request.write(requestBody ?? jsonEncode(arguments));
     final response = await request.close();
     return (
@@ -109,13 +99,15 @@ Future<OperatorWireReply> operatorRpc(
   }
 }
 
-/// One isolated PostgreSQL cluster database and the API replicas using it.
-final class OperatorProcess {
+/// One isolated PostgreSQL cluster database, the servers using it and the
+/// people who sign in to them.
+final class OperatorProcess extends TestPeople {
   OperatorProcess(
     this.database,
     this.environment,
     this.children,
     this.receiver,
+    super.mail,
   );
 
   final SharedClusterDatabase database;
@@ -124,10 +116,9 @@ final class OperatorProcess {
   final HttpServer receiver;
   final _connections = <Connection>[];
 
-  /// Starts an API, worker or all role with explicitly isolated credential files.
+  /// Starts an API, worker or all role that mails codes to [mail].
   Future<ChildServer> start({
     String role = 'api',
-    bool enabled = true,
     bool wait = true,
     Map<String, String> overrides = const {},
   }) async {
@@ -136,11 +127,7 @@ final class OperatorProcess {
       database: database,
       args: ['--mode', 'test', '--apply-migrations', '--process-role', role],
       vmArgs: const ['-Dcorrelia.testHooks=true'],
-      environment: {
-        ...environment,
-        if (!enabled) 'CORRELIA_INCIDENT_OPERATOR_CREDENTIALS_FILE': '',
-        ...overrides,
-      }..removeWhere((_, value) => value.isEmpty),
+      environment: {...environment, ...smtp, ...overrides},
     );
     children.add(child);
     if (wait) await child.waitForReadyEvent();
@@ -154,44 +141,30 @@ final class OperatorProcess {
     return connection;
   }
 
-  /// Writes the test-only credential file and restricts its permissions.
-  Future<File> credentials(String content, {String mode = '600'}) async {
-    final file = await File(
-      '${environment['TEST_GATE_PATH']}-incident',
-    ).writeAsString(content);
-    expect((await Process.run('chmod', [mode, file.path])).exitCode, 0);
-    return file;
+  @override
+  Future<void> close() async {
+    for (final connection in _connections) {
+      await connection.close();
+    }
+    await super.close();
   }
 }
 
-/// Supplies per-test credentials and a cleanup boundary for API processes.
+/// Runs [action] with its own database, mailbox and servers.
 Future<void> withOperatorProcess(
   Future<void> Function(OperatorProcess) action,
 ) => withOutputProcess((db, env, receiver, children) async {
-  final queue = await operatorCredentials('${env['TEST_GATE_PATH']}-queue');
-  final files = OperatorProcess(db, env, children, receiver);
-  final incident = await files.credentials(
-    jsonEncode({
-      'alpha': sha256.convert(_alphaBytes).toString(),
-      'bravo': sha256.convert(_bravoBytes).toString(),
-    }),
-  );
   final process = OperatorProcess(
     db,
-    {
-      ...env,
-      'CORRELIA_DEAD_LETTER_CREDENTIALS_FILE': queue.path,
-      'CORRELIA_INCIDENT_OPERATOR_CREDENTIALS_FILE': incident.path,
-    },
+    env,
     children,
     receiver,
+    await SmtpReceiver.start(),
   );
   try {
     await action(process);
   } finally {
-    for (final connection in process._connections) {
-      await connection.close();
-    }
+    await process.close();
   }
 });
 
@@ -228,6 +201,33 @@ Future<int> operatorIncident(
       'state': state,
       'key': groupLockKey(tenant: tenant, ruleId: rule, groupDigest: group),
     },
+  );
+  return rows.single[0] as int;
+}
+
+/// Gives [incident] a firing member and returns the alert's ID.
+Future<int> operatorMember(Connection pg, int incident, String name) async {
+  final rows = await pg.execute(
+    Sql.named('''
+    WITH alert AS (
+      INSERT INTO alerts(tenant,fingerprint,status,severity,summary,"sourceInstance","firingSince",
+        "fenceEffectiveSeconds","fenceEffectiveNanos","fenceObservedSeconds","fenceObservedNanos",
+        "fenceEventId","lastObservedAt",version,"createdAt","updatedAt")
+      VALUES ('default',@name,'firing','warning',@name,'test',correlia_now(),0,0,0,0,
+        '00000000-0000-4000-8000-000000000001',correlia_now(),1,correlia_now(),correlia_now())
+      RETURNING id
+    ), member AS (
+      INSERT INTO incident_alerts(incident_id,alert_id,rule_id,active,severity,
+        first_joined_seconds,first_joined_nanos,last_joined_seconds,last_joined_nanos,join_seq)
+      SELECT i.id,a.id,i.rule_id,true,'warning',i.opened_seconds,0,i.opened_seconds,0,
+        nextval('incident_join_seq')
+      FROM incidents i, alert a WHERE i.id=@incident
+    ), counted AS (
+      UPDATE incidents SET active_members=active_members+1,active_warning=active_warning+1,
+        current_severity='warning',peak_severity='warning' WHERE id=@incident
+    ) SELECT id FROM alert
+  '''),
+    parameters: {'incident': incident, 'name': name},
   );
   return rows.single[0] as int;
 }
