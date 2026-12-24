@@ -66,7 +66,7 @@ class Stack:
 
     def write_inputs(self):
         """Fills the private volume through standard input, so no secret is an argument."""
-        passwords = 'development:\n' + ''.join(f'  {name}: "{value}"\n' for name, value in (
+        passwords = 'production:\n' + ''.join(f'  {name}: "{value}"\n' for name, value in (
             ('database', self.password), ('serviceSecret', secrets.token_urlsafe(32)),
             ('emailSecretHashPepper', secrets.token_urlsafe(32)),
             ('serverSideSessionKeyHashPepper', secrets.token_urlsafe(32))))
@@ -202,6 +202,20 @@ class NativeImage(unittest.TestCase):
         packaged = (self.stage / 'common/migrations/migration_registry.txt').read_text().split()
         self.assertEqual(applied, packaged[-1])
 
+    def test_compiled_production_listeners(self):
+        """Reads the kernel's socket tables, because the private network would hide a wildcard listener."""
+        self.assertEqual(self.listeners('/opt/correlia/bin/main'),
+                         [('0100007F', 18080), ('0100007F', 18082)])  # 127.0.0.1 as the kernel writes it
+        for url in (f'{API}/readyz', f'{WEB}/', f'{WEB}/main.dart.js'):
+            with self.subTest(url):
+                self.assertEqual(self.stack.http(url)['status'], 200)
+        for port in (18080, 18082):
+            with self.subTest(port):
+                request = json.dumps({'url': f'http://127.0.0.2:{port}/'}).encode()
+                refused = self.stack.attempt('exec', '-T', 'probe', 'python', '/probe.py', 'http', data=request)
+                self.assertNotEqual(refused.returncode, 0)
+                self.assertIn('Connection refused', refused.stderr.decode())
+
     def test_published_pins_match_staged_lock(self):
         lock = (self.stage / 'plugins' / check.LOCKFILE).read_text()
         self.assertEqual(self.stack.shell(f'cat plugins/{check.LOCKFILE}'), lock)
@@ -325,6 +339,21 @@ class NativeImage(unittest.TestCase):
             name, _, status = part.partition('\n')
             result[name] = dict(line.split(':\t', 1) for line in status.splitlines() if ':\t' in line)
         return result
+
+    def listeners(self, executable):
+        """Returns the address and port of each TCP socket that [executable] listens on."""
+        sockets = set(re.findall(r'socket:\[(\d+)\]', self.stack.shell(
+            f'for p in /proc/[0-9]*; do if [ "$(readlink $p/exe)" = {executable} ]; then '
+            'for f in $p/fd/*; do readlink $f || :; done; fi; done')))
+        self.assertTrue(sockets, 'the server has no visible socket')
+        result = []
+        for line in self.stack.shell('cat /proc/net/tcp; if [ -e /proc/net/tcp6 ]; then cat /proc/net/tcp6; fi'
+                                     ).splitlines():
+            row = line.split()
+            if row[3] == '0A' and row[9] in sockets:  # 0A is LISTEN
+                address, port = row[1].split(':')
+                result.append((address, int(port, 16)))
+        return sorted(result)
 
     def require_restricted(self, processes):
         user = '\t'.join([str(check.RUNTIME_USER)] * 4)

@@ -89,7 +89,7 @@ services:
     security_opt: ['no-new-privileges:true']
     tmpfs: ['/tmp:mode=1777,nosuid,nodev,noexec']
     volumes: ['private:/run/correlia:ro']
-    command: [--mode, development]
+    command: [--mode, production]
     environment:
       CORRELIA_INGEST_CONFIG: /run/correlia/ingest.yaml
       CORRELIA_INGEST_SECRETS: /run/correlia/secrets.json
