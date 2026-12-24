@@ -88,7 +88,7 @@ A viewer who calls the API directly can go through every listed incident, includ
 
 - **Choice:** Fix the cursor on the first-admin page in this change too? -> Yes, add it here
 - **Rejected:** Leaving the cursor in the email field after token refusal risks changing the wrong value.
-- **Reversal cost:** low. Only the timing of the token focus request is in scope.
+- **Reversal cost:** low. Only focus during and after the code request is in scope.
 - **Important:** yes, the first keystroke after refusal must go to the offending field.
 - **Chosen by:** user, item 636, 2026-12-24.
 

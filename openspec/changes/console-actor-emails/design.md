@@ -128,7 +128,7 @@ Only the admitted server read sets these facts. Never use them for identity, aut
 
 ## Assumptions
 
-A1, task 3.1 only. After token refusal `F/sign_in_pages.dart:108-145` requests focus after the frame. The email field may regain focus as both fields leave read-only mode. The PR 4 pictures show the result, not the cause. Trace it before moving the request. Stop and ask the coordinator if moving it is insufficient.
+A1, task 3.1 only. After submission the email field regains focus when the button is disabled. On refusal it competes with the token as both fields leave read-only mode. Design review round 3 reproduced this in Chromium, Firefox and WebKit. Dropping focus when the request starts removes the competition, and the existing post-frame request in `F/sign_in_pages.dart:108-145` then focuses an editable token field. Focusing the token before the rebuild leaves its browser input read-only. Stop and ask the coordinator if dropping focus is insufficient.
 
 The approved `04-refused-token` drawing still binds this fix. See `openspec/changes/archive/2026-12-24-signed-in-console-access/tasks.md:131-137` for the drawing and hashes and `evidence/visual-review.md:73` there for all four pairs. No layout or wording changes.
 
