@@ -25,4 +25,4 @@ while IFS= read -r volume; do
 done <<< "$expected"
 
 "${helper[@]}" "${mounted[@]}" "$image" setup /install "${data_exists:-new-install}"
-printf '%s\n' 'Start with: docker compose up --wait' 'Console: http://127.0.0.1:18082'
+printf '%s\n' 'Start with: docker compose -f compose.yaml -f compose.mail.yaml up --wait' 'Console: http://127.0.0.1:18082'
