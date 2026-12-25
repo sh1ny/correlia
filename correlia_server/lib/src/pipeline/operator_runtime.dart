@@ -1,10 +1,20 @@
 import 'package:serverpod/serverpod.dart';
 
+import '../generated/protocol.dart' show PersonRole;
 import '../incident/incident_writer.dart' show IncidentOperatorProbe;
 import '../people/people.dart';
 import '../runtime/process_options.dart';
 import '../runtime/subsystem.dart';
 import '../secrets/secret_store.dart';
+
+/// The work a call does, which decides the roles it admits.
+enum OperatorArea {
+  /// Failed work and its replay, for admins only.
+  queue,
+
+  /// Incident work, for operators and admins.
+  incident,
+}
 
 /// Admits people to the queue and incident operator calls of one server, and
 /// holds what those calls share.
@@ -49,12 +59,14 @@ final class OperatorRuntime extends Subsystem {
   ///
   /// Await it before anything else in a call. It reads the role again every
   /// time, so a change counts from the person's next call, retries included.
-  /// Throws [denied] for a person whose role does not allow operating.
+  /// Throws [denied] for a person whose role does not allow work in [area].
   static Future<(String, OperatorRuntime)> admit(
-    Session session, {
+    Session session,
+    OperatorArea area, {
     required SerializableException denied,
   }) async {
     final person = await People.admitOperator(session, denied: denied);
+    if (area == .queue && person.role != PersonRole.admin) throw denied;
     final runtime = _instances[session.serverpod];
     if (runtime == null) throw denied;
     // The colon keeps people apart from every machine name in old records.

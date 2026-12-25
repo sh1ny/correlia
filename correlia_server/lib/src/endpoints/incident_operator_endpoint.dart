@@ -147,6 +147,7 @@ class IncidentOperatorEndpoint extends Endpoint {
   Future<(String, OperatorRuntime)> _admit(Session session) =>
       OperatorRuntime.admit(
         session,
+        .incident,
         denied: IncidentOperatorException(code: 'operator_access_denied'),
       );
 

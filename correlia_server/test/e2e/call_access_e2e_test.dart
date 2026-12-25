@@ -69,28 +69,6 @@ List<_Call> _protected(int incident) => [
       },
     ),
   (.incidentOperator, 'incidentOperator/listNotes', {'incidentId': 'bad-id'}),
-  (.incidentOperator, 'deadLetter/status', {}),
-  (
-    .incidentOperator,
-    'deadLetter/list',
-    {
-      'filter': {'kind': 'raw'},
-      'limit': -1,
-    },
-  ),
-  (
-    .incidentOperator,
-    'deadLetter/replay',
-    {'kind': 'raw', 'occurrence': 1},
-  ),
-  (
-    .incidentOperator,
-    'deadLetter/replayBatch',
-    {
-      'filter': {'kind': 'raw'},
-      'limit': -1,
-    },
-  ),
   (.incidentOperator, 'icinga2Stream/status', {'sourceId': _unknown}),
   (
     .incidentOperator,
@@ -98,6 +76,28 @@ List<_Call> _protected(int incident) => [
     {'sourceId': _unknown, 'sample': 'bad', 'draftMapping': 'bad'},
   ),
   (.incidentOperator, 'ruleSimulator/simulate', {'draftMatcher': 'bad'}),
+  (.admin, 'deadLetter/status', {}),
+  (
+    .admin,
+    'deadLetter/list',
+    {
+      'filter': {'kind': 'raw'},
+      'limit': -1,
+    },
+  ),
+  (
+    .admin,
+    'deadLetter/replay',
+    {'kind': 'raw', 'occurrence': 1},
+  ),
+  (
+    .admin,
+    'deadLetter/replayBatch',
+    {
+      'filter': {'kind': 'raw'},
+      'limit': -1,
+    },
+  ),
   (.admin, 'people/invite', {'email': 'bad', 'role': 'viewer'}),
   (.admin, 'people/changeRole', {'email': 'bad', 'role': 'viewer'}),
   (.admin, 'people/remove', {'email': 'bad'}),
@@ -402,23 +402,33 @@ void main() {
     'AC5 Same session',
     () => withSignInProcess((p) async {
       final child = await p.start();
+      final incident = await operatorIncident(await p.operator.connect());
       final sam = await p.join(child, 'sam', PersonRole.viewer);
       final client = p.client(child, sam.token);
       final people = await p.admin(child);
-      Future<void> lists() async {
+      Matcher refused<T>() => throwsA(isA<T>());
+
+      for (final role in <PersonRole>[
+        .viewer,
+        .incidentOperator,
+        .admin,
+        .incidentOperator,
+        .viewer,
+      ]) {
+        await people.changeRole('sam@example.test', role);
         await client.alertConsole.snapshot();
         await client.incidentConsole.snapshot();
+        await expectLater(
+          client.incidentOperator.listNotes(incidentId: '$incident'),
+          role == .viewer ? refused<IncidentOperatorException>() : completes,
+          reason: '$role',
+        );
+        await expectLater(
+          client.deadLetter.status(),
+          role == .admin ? completes : refused<QueueOperatorException>(),
+          reason: '$role',
+        );
       }
-
-      final refused = throwsA(isA<QueueOperatorException>());
-      await lists();
-      await expectLater(client.deadLetter.status(), refused);
-      await people.changeRole('sam@example.test', PersonRole.incidentOperator);
-      await lists();
-      await client.deadLetter.status();
-      await people.changeRole('sam@example.test', PersonRole.viewer);
-      await lists();
-      await expectLater(client.deadLetter.status(), refused);
     }),
   );
 

@@ -1209,7 +1209,7 @@ The latest patch of every minor from 0.16 through 0.35 is supported, proven by r
 
 Only version, status and alerts are required at group level. All recognised fields are type-checked. `routeLabels` and `notification_reason` stay raw-only; neither substitutes for alert evidence. The existing `externalURL` link mapping is unchanged.
 
-Unknown **top-level** fields are processed and flagged, not rejected. Unknown **per-alert** fields and wrong types on known fields still fail the complete delivery. The upgrade does not reprocess failed raw rows automatically. Operators can request replay of eligible failures through the [Operator RPC](#operator-rpc); replay uses the active compatible configuration.
+Unknown **top-level** fields are processed and flagged, not rejected. Unknown **per-alert** fields and wrong types on known fields still fail the complete delivery. The upgrade does not reprocess failed raw rows automatically. An admin can request replay of eligible failures through the [dead-letter RPC](#dead-letter-operator-rpc); replay uses the active compatible configuration.
 
 Every successful raw outcome includes `unknown_top_level_fields` and `unknown_top_level_overflow`, even when they are `[]` and `0`. The list contains the first 16 sorted unknown names matching `^[A-Za-z0-9_.-]{1,64}$`; all others, including oversized or control-character names, count toward overflow. Names remain restricted with the raw body; values are not copied into the outcome.
 
@@ -1653,8 +1653,10 @@ versions. If an incident changed while you waited, reread it before retrying.
 
 ### Dead-letter operator RPC
 
-The `deadLetter` RPC has the same access rule as the [incident operator
-RPC](#incident-operator-rpc). Webhook credentials do not grant this access.
+Only a signed-in admin can call the `deadLetter` RPC. Correlia reads the role on every call and
+answers viewers and incident operators with `operator_access_denied`. Webhook credentials do not
+grant this access. Where this document says "operator replay", it means a replay that a person
+starts by hand. The `incidentOperator` role does not allow it.
 
 Use `Client.deadLetter` from `correlia_client` with the session token:
 
@@ -1707,7 +1709,7 @@ publisher. The replica does not need the configuration or secret import files.
 
 Change 9's demo uses this API to find and replay a dead delivery and show pressure clearing.
 The DUR-4 console check stays with M4: the dead-letter view must identify the failed output,
-show its sanitized error class and let an authorized operator replay the exact occurrence.
+show its sanitized error class and let an admin replay the exact occurrence.
 
 ## Plugin batch delivery
 

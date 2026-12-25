@@ -170,10 +170,10 @@ A refused call returns a `PeopleException` with one of these reasons: `notAdmin`
 | Alert and incident lists, live updates | no | yes | yes | yes |
 | `ruleSimulator`, `mappingPreview`, `icinga2Stream` | no | no | yes | yes |
 | `incidentOperator`, all eight calls including `listNotes` | no | no | yes | yes |
-| `deadLetter`, all four calls | no | no | yes | yes |
+| `deadLetter`, all four calls | no | no | no | yes |
 | `people` | no | no | no | yes |
 
-Correlia reads the role on every call, so a change applies from the person's next call, even if they repeat one that already worked. Without a valid session the answer is HTTP 401. A viewer gets `operator_access_denied` from `incidentOperator` and `deadLetter`, and `ConsoleAccessDeniedException` from the simulator, the mapping preview and the Icinga 2 status.
+Correlia reads the role on every call, so a change applies from the person's next call, even if they repeat one that already worked. Without a valid session the answer is HTTP 401. A viewer gets `operator_access_denied` from `incidentOperator` and `deadLetter`, and `ConsoleAccessDeniedException` from the simulator, the mapping preview and the Icinga 2 status. An `incidentOperator` gets `operator_access_denied` from `deadLetter`.
 
 A server answers only the calls in this table. Every other call, including the ones Serverpod and its modules add, is answered as if it did not exist, for admins too.
 
@@ -183,7 +183,7 @@ New history entries, owners and notes name the person as `person:` and their ID,
 
 ## Sign in from a tool
 
-A tool signs in with a code too, so it needs an invited address and access to that mailbox. Nothing else opens the calls in the table above, and there is no permanent token yet. This Dart program asks for a code and prints how many alerts are waiting:
+A tool signs in with a code too, so it needs an invited address and access to that mailbox. Nothing else opens the calls in the table above, and there is no permanent token yet. This Dart program asks for a code and prints how many alerts are waiting. The address must belong to an admin, because the program calls `deadLetter.status`:
 
 ```dart
 import 'dart:io';
@@ -200,7 +200,7 @@ final class SessionToken implements ClientAuthKeyProvider {
 }
 
 Future<void> main() async {
-  const email = 'operator@example.test';
+  const email = 'admin@example.test';
   final client = Client('http://127.0.0.1:8080/'); // 18080 in production
   await client.codeSignIn.requestCode(email);
   stdout.write('Code from the mailbox: ');
@@ -222,12 +222,12 @@ Keep the token in memory. Do not print it, save it or pass it as an argument. Si
 
 Earlier versions let machines call `incidentOperator` and `deadLetter` with tokens from two files. Correlia no longer reads those files. A setting or file that is still there has no effect, even if the file is damaged.
 
-1. Set up [mail](#mail-settings) and test that messages arrive. Without mail nobody can sign in to replay failed work.
+1. Set up [mail](#mail-settings) and test that messages arrive. Without mail no admin can sign in to replay failed work.
 2. Pause the senders. Finish open work on the old version with its own instructions and credentials.
 3. Stop every Correlia process and back up the database, the configuration and the private files.
 4. Remove `CORRELIA_INCIDENT_OPERATOR_CREDENTIALS_FILE` and `CORRELIA_DEAD_LETTER_CREDENTIALS_FILE` from the settings. Keep the source credentials, the storage key and the [private values](#private-values).
 5. Start the new version. If there is no admin yet, [become the first admin](#become-the-first-admin). Then invite the operators.
-6. Sign in as an operator and call `deadLetter.status`. Send a test alert with its source credential.
+6. Sign in as an admin and call `deadLetter.status`. Send a test alert with its source credential.
 7. Delete the old credential files. Keep the copy in the backup private.
 
 Do not run both versions at the same time. There is no database change in this step.
