@@ -148,7 +148,7 @@ docker compose exec nginx nginx -t && docker compose exec nginx nginx -s reload
 
 If you replace `nginx.conf` with a new file, run `docker compose up -d --force-recreate --no-deps nginx` instead.
 
-Senders on the listed network post to `https://alerts.example.org/hooks/...` with the credential of their source. Prefer a header to a token in the address. To let in only webhooks, keep the two `if` lines, remove the `location` blocks and add these:
+Senders on the listed network post to `https://alerts.example.org/hooks/...` with the credential of their source. Prefer a header to a token in the address. To let in only webhooks, keep the two `if` lines, remove the `location` blocks and add these. With the packaged nginx write `correlia` instead of `127.0.0.1` here too:
 
 ```nginx
     location /hooks/ { proxy_pass http://127.0.0.1:18082; }
@@ -290,6 +290,8 @@ Restore into empty places only, with the image from the backup. Never start an o
 5. Sign in and check an incident you know before you resume the senders.
 
 ## Update
+
+If you installed before the choice was saved in `.env`, [save it there](#choose-your-setup-once) first. Otherwise the commands below start Correlia without your mail file, and nobody can sign in.
 
 1. Pause the senders. Read the current revision and snapshot ID as in [Change sources or rules](#change-sources-or-rules).
 2. Only if the release notes say that `output-nats` has a new version, finish the queued work with the old release. Repair and replay failed deliveries, then check:

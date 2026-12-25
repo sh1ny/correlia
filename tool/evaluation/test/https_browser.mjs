@@ -29,7 +29,7 @@ const send = (method, params = {}) => new Promise((resolve, reject) => {
   replies.set(++id, { resolve, reject });
   socket.send(JSON.stringify({ id, method, params }));
 });
-const seen = { hosts: new Set(), sockets: [], frames: 0 };
+const seen = { hosts: new Set(), sockets: [] };
 /** Finished POST calls by path, for the next [reply] that waits for one. */
 const calls = [];
 const waiting = new Set();
@@ -44,8 +44,6 @@ socket.addEventListener('message', ({ data }) => {
     if (verb === 'POST') calls.push({ id: params.requestId, path: new URL(url).pathname });
   } else if (method === 'Network.webSocketCreated') {
     seen.sockets.push(params.url);
-  } else if (method === 'Network.webSocketFrameReceived') {
-    seen.frames++;
   } else if (method === 'Network.responseReceived') {
     const call = calls.find(({ id }) => id === params.requestId);
     if (call) call.status = params.response.status;

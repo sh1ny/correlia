@@ -114,6 +114,14 @@ services:
     networks: {default: {ipv4_address: 198.18.36.11}}
 ''');
 
+  /// Replaces the first [from] in the site file.
+  Future<void> edit(Pattern from, String to) async {
+    final config = install.file('nginx.conf');
+    final text = await config.readAsString();
+    expect(text, contains(from));
+    await config.writeAsString(text.replaceFirst(from, to));
+  }
+
   Future<String> up() => install.checked(['up', '-d', '--wait']);
 
   /// Runs the site in the host's own network, as an operator's nginx.
@@ -154,24 +162,14 @@ services:
     bool together = false,
   }) async {
     final compose = ['compose', 'exec', '-T', from, 'python', '/probe.py'];
-    final client = await Process.start(
-      host == null ? 'docker' : 'python3',
-      [
-        ...host == null
-            ? [...compose, 'send', 'nginx']
-            : [_probe, 'send', '127.0.0.1'],
-        if (together) 'together',
-      ],
-      workingDirectory: install.directory.path,
-      environment: {'COMPOSE_PROJECT_NAME': install.project},
-    );
-    final out = client.stdout.transform(utf8.decoder).join();
-    final err = client.stderr.transform(utf8.decoder).join();
-    client.stdin.add(utf8.encode(jsonEncode(requests)));
-    await client.stdin.close();
-    expect(await client.exitCode, 0, reason: await err);
+    final replies = await feed(requests, host == null ? 'docker' : 'python3', [
+      ...host == null
+          ? [...compose, 'send', 'nginx']
+          : [_probe, 'send', '127.0.0.1'],
+      if (together) 'together',
+    ]);
     return [
-      for (final reply in jsonDecode(await out) as List)
+      for (final reply in jsonDecode(replies) as List)
         if (reply case {
           'status': final int status,
           'headers': final Map<String, Object?> headers,
@@ -179,6 +177,22 @@ services:
         })
           (status: status, headers: headers, body: body),
     ];
+  }
+
+  /// Runs [program] with [input] as JSON and returns its output.
+  Future<String> feed(Object? input, String program, List<String> args) async {
+    final client = await Process.start(
+      program,
+      args,
+      workingDirectory: install.directory.path,
+      environment: {'COMPOSE_PROJECT_NAME': install.project},
+    );
+    final out = client.stdout.transform(utf8.decoder).join();
+    final err = client.stderr.transform(utf8.decoder).join();
+    client.stdin.add(utf8.encode(jsonEncode(input)));
+    await client.stdin.close();
+    expect(await client.exitCode, 0, reason: await err);
+    return out;
   }
 
   Future<List<int>> statuses(
@@ -316,16 +330,15 @@ openssl x509 -in server.pem -pubkey -noout | openssl pkey -pubin -outform der |
   Future<List<Map<String, Object?>>> cookies(String url) async =>
       (await call('cookies', [url]) as List).cast<Map<String, Object?>>();
 
-  Future<({List<Object?> hosts, List<Object?> sockets, int frames})>
-  traffic() async => switch (await call('traffic')) {
-    {
-      'hosts': final List<Object?> hosts,
-      'sockets': final List<Object?> sockets,
-      'frames': final int frames,
-    } =>
-      (hosts: hosts, sockets: sockets, frames: frames),
-    final other => throw StateError('Unexpected answer: $other'),
-  };
+  Future<({List<Object?> hosts, List<Object?> sockets})> traffic() async =>
+      switch (await call('traffic')) {
+        {
+          'hosts': final List<Object?> hosts,
+          'sockets': final List<Object?> sockets,
+        } =>
+          (hosts: hosts, sockets: sockets),
+        final other => throw StateError('Unexpected answer: $other'),
+      };
 }
 
 const _attributes = {
@@ -546,13 +559,7 @@ void main() {
     final site = await _Site.prepare();
     final install = site.install;
     // The second sender is admitted too. Each has its own address.
-    final config = install.file('nginx.conf');
-    await config.writeAsString(
-      (await config.readAsString()).replaceFirst(
-        '$_admitted/32',
-        '198.18.36.10/31',
-      ),
-    );
+    await site.edit('$_admitted/32', '198.18.36.10/31');
     await site.up();
     final effective = await site.nginx(['-T']);
     expect(effective, contains('zone=correlia_signin:1m rate=10r/m;'));
@@ -813,23 +820,24 @@ void main() {
         'Forwarded': 'for=127.0.0.1',
         'X-Forwarded-For': '127.0.0.1',
       };
+      const viewer = 'viewer@example.test';
+      final admin = {...session, ...local, 'Origin': _origin};
       expect(
         await site.statuses([
-          _call(
-            '/rpc/me/get',
-            headers: {...session, ...local, 'Origin': _origin},
-          ),
           _call('/rpc/me/get', headers: local),
-          for (final call in [
-            'serverpod_auth_core.status/isSignedIn',
-            'absent/get',
-          ])
-            _call(
-              '/rpc/$call',
-              headers: {...session, ...local, 'Origin': _origin},
-            ),
+          _call('/rpc/me/get', headers: admin),
+          _call(
+            '/rpc/people/invite',
+            body: {'email': viewer, 'role': 'viewer'},
+            headers: admin,
+          ),
+          _call(
+            '/rpc/serverpod_auth_core.status/isSignedIn',
+            headers: admin,
+          ),
+          _call('/rpc/absent/get', headers: admin),
         ]),
-        [200, 401, 400, 404],
+        [401, 200, 200, 400, 404],
       );
       for (final origin in [
         'http://127.0.0.1:18082',
@@ -852,39 +860,28 @@ void main() {
         expect([for (final reply in refused) reply.status], [400, 403, 403]);
       }
 
-      // A tool sends no Origin and keeps its own session.
-      final code = await install.mailedCode('codeSignIn', {'email': installer});
+      // A viewer's tool sends no Origin and keeps its own session.
+      final code = await install.mailedCode('codeSignIn', {'email': viewer});
       final [native] = await site.ask([
-        _call(
-          '/rpc/codeSignIn/signIn',
-          body: {'email': installer, 'code': code},
-        ),
+        _call('/rpc/codeSignIn/signIn', body: {'email': viewer, 'code': code}),
       ]);
       final bearer = (jsonDecode(native.body) as Map)['token'] as String;
-
-      await browser.press('Sign out', signOut);
-      await browser('sees', ['You are signed out.']);
-      final ended = await browser.traffic();
-      await alert('AfterSignOut');
-      await install.observe(() async {
-        final [read] = await site.ask([
-          _call(
-            '/rpc/incidentConsole/snapshot',
-            headers: _bearer(bearer),
-          ),
-        ]);
-        expect(read.status, 200);
-        return read.body.contains('AfterSignOut') ? true : null;
-      });
-      final after = await browser.traffic();
-      expect(
-        (after.sockets.length, after.frames),
-        (ended.sockets.length, ended.frames),
+      final read = _call(
+        '/rpc/incidentConsole/snapshot',
+        headers: {..._bearer(bearer), ...local},
       );
-
-      expect(await site.statuses([_call('/rpc/me/get', headers: session)]), [
-        401,
+      final [seen, refused] = await site.ask([
+        read,
+        _call(
+          '/rpc/people/invite',
+          body: {'email': 'x@example.test', 'role': 'admin'},
+          headers: {..._bearer(bearer), ...local},
+        ),
       ]);
+      expect((seen.status, refused.status), (200, 400));
+      expect(refused.body, contains('notAdmin'));
+
+      // The server itself ends the viewer's open stream after the sign-out.
       final trust = SecurityContext()
         ..setTrustedCertificates(install.file('ca.pem').path);
       final trusting = HttpClient()
@@ -895,10 +892,46 @@ void main() {
           () {},
         );
       addTearDown(trusting.close);
+      const live = 'wss://$siteName';
+      final held = <String>[];
       expect(
-        await subscribe('wss://$siteName', headers: session, client: trusting),
-        'authenticationFailed',
+        await subscribe(live, bearer: bearer, client: trusting, held: held),
+        'success',
       );
+      Iterable<String> got(String type) =>
+          held.where((message) => message.contains('"type":"$type"'));
+      await alert('WhileHeld');
+      await install.observe(() async => got('msm').isEmpty ? null : true);
+      expect(
+        await site.statuses([_call('/rpc/$signOut', headers: _bearer(bearer))]),
+        [200],
+      );
+      await install.observe(() async => got('cmsc').isEmpty ? null : true);
+      final wakes = got('msm').length;
+      await alert('AfterSignOut');
+      await browser('sees', ['AfterSignOut']);
+      expect(got('msm'), hasLength(wakes));
+
+      await browser.press('Sign out', signOut);
+      await browser('sees', ['You are signed out.']);
+      expect(
+        await site.statuses([read, _call('/rpc/me/get', headers: session)]),
+        [401, 401],
+      );
+      for (final (token, headers) in [
+        (bearer, const <String, String>{}),
+        (null, session),
+      ]) {
+        expect(
+          await subscribe(
+            live,
+            bearer: token,
+            headers: headers,
+            client: trusting,
+          ),
+          'authenticationFailed',
+        );
+      }
     },
     timeout: _hangGuard,
   );
@@ -906,26 +939,15 @@ void main() {
   test('remote_https_only', () async {
     final site = await _Site.prepare();
     final install = site.install;
-    final config = install.file('nginx.conf');
-    final shipped = (await config.readAsString()).replaceFirst(
+    await site.edit(
       '$_admitted/32  1;',
       '$_admitted/32  1;\n    192.0.2.2/32  1;',
     );
-    await config.writeAsString(shipped);
 
     Future<void> fromOutside(String https, [Object? input]) async {
-      final probe = await Process.start('python3', [
-        _probe,
-        'remote',
-        install.project,
-        https,
-      ], workingDirectory: install.directory.path);
-      final measured = probe.stdout.transform(utf8.decoder).join();
-      final failure = probe.stderr.transform(utf8.decoder).join();
-      probe.stdin.write(jsonEncode(input));
-      await probe.stdin.close();
-      expect(await probe.exitCode, 0, reason: await failure);
-      stdout.write('HTTPS $https: ${await measured}');
+      final args = [_probe, 'remote', install.project, https];
+      final measured = await site.feed(input, 'python3', args);
+      stdout.write('HTTPS $https: $measured');
     }
 
     await site.select(packaged: false);
@@ -950,9 +972,8 @@ void main() {
     ]);
 
     // The guide's site for webhooks alone.
-    final first = shipped.indexOf('    location ');
-    await config.writeAsString(
-      '${shipped.substring(0, first)}'
+    await site.edit(
+      RegExp(r'    location [^]*'),
       '    location /hooks/ { proxy_pass http://correlia:18082; }\n'
       '    location / { return 404; }\n}\n',
     );

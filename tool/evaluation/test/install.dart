@@ -71,18 +71,27 @@ Map<String, Object?> fixturePayload(
   };
 }
 
-/// Asks [server] for the live wake-ups and returns how it answers.
+/// Asks [server] for the live wake-ups and returns how it answers. With [held]
+/// the subscription stays open and every later message goes there.
 Future<String> subscribe(
   String server, {
   String? bearer,
   Map<String, String> headers = const {},
   HttpClient? client,
+  List<String>? held,
 }) async {
   final socket = await WebSocket.connect(
     '$server/v1/websocket',
     headers: headers,
     customClient: client,
   );
+  final answer = Completer<String>();
+  socket.cast<String>().listen(
+    (message) =>
+        answer.isCompleted ? held?.add(message) : answer.complete(message),
+    onDone: () => answer.isCompleted ? null : answer.complete('null'),
+  );
+  if (held != null) addTearDown(socket.close);
   try {
     socket.add(
       jsonEncode({
@@ -98,12 +107,12 @@ Future<String> subscribe(
         },
       }),
     );
-    return switch (jsonDecode(await socket.first as String)) {
+    return switch (jsonDecode(await answer.future)) {
       {'type': 'omsr', 'data': {'res': final String response}} => response,
       final other => throw StateError('Unexpected answer: $other'),
     };
   } finally {
-    await socket.close();
+    if (held == null) await socket.close();
   }
 }
 
