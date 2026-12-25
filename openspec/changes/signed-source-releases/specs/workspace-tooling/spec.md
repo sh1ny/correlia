@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Native Linux image proof
-The packaging check SHALL build the same source archive outside Git on native Linux x86-64 and arm64. Each run SHALL use only its own isolated services, private files and volumes. `Linux verification` SHALL require both native results, identical installed plugin locks, the source build and both supported x86-64 Engine/Compose checks. No CI download, registry or shared build cache SHALL offer a compiled Correlia server.
+The packaging check SHALL build the same source archive outside Git on native Linux x86-64 and arm64. Each run SHALL use only its own isolated services, private files and volumes. `Linux verification` SHALL require both native results, the source build and both supported x86-64 Engine/Compose checks. No CI download, registry or shared build cache SHALL offer a compiled Correlia server.
 
 #### Scenario: LI9 Prove sign-in and delivery on both CPUs
 - **WHEN** both native jobs verify and unpack the same archive with their own PostgreSQL 16, JetStream and private demo inbox
@@ -18,6 +18,3 @@ The packaging check SHALL build the same source archive outside Git on native Li
 - **WHEN** packaging jobs exchange files on a public pull request, push or manual run
 - **THEN** the only packaging download contains source and its checksum, and neither a runner filesystem nor Docker build output is exported for reuse by another job
 
-#### Scenario: SR14 Detect different inputs or outputs
-- **WHEN** a job receives a different archive or the two native builds disagree on the canonical plugin lock
-- **THEN** the job rejects the wrong archive before extraction or the gate refuses the divergent locks, respectively

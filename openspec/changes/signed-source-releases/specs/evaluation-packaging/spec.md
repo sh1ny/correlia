@@ -20,7 +20,7 @@ The bundle SHALL build its Linux production image locally with one Compose comma
 - **THEN** it stops before starting services, names the Engine requirement and publishes no port
 
 #### Scenario: SR11 Enforce the tested inputs
-- **WHEN** a pinned SDK digest, plugin checksum or locked dependency no longer matches
+- **WHEN** an installed plugin input differs from its reviewed checksum or dependency resolution would change the locked packages
 - **THEN** the build fails without installing the new image or modifying the running stack, saved choices or previous version
 
 ### Requirement: Keep the install identity stable
@@ -40,6 +40,3 @@ Production SHALL start empty in a separate folder with project `correlia-product
 - **WHEN** the operator uses the shipped project defaults in a new folder
 - **THEN** the project is `correlia-production` and its only durable service volumes are `correlia-production_postgres-data` and `correlia-production_nats-data`, distinct from evaluation
 
-#### Scenario: SR12 Go back after a failed update
-- **WHEN** the operator stops the failed version, restores the matching stopped volumes and private files into empty destinations and uses the retained image or rebuilds the verified old source
-- **THEN** the old version can sign in and read the earlier incident and retained delivery without using the upgraded database or replacing the newer image

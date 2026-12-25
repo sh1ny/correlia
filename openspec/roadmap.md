@@ -164,8 +164,8 @@ change. Work that those features would change waits for the M10 final pass.
    checksums, and a protocol conformance suite that `output-nats` passes (D33). In this lane because 1.0
    freezes only the output part of `correlia.plugin.v1` (D36), and M4, M4b and M9 add no external
    plugin. Prerequisites: none.
-2. `production-packaging` - versioned source releases with reviewed changelogs, checksums and GitHub
-   attestations. No published image or compiled server (owner, 2026-12-25). On Linux x86-64 or arm64,
+2. `production-packaging` - versioned source releases with reviewed changelogs, checksums and a GitHub
+   signature. No published image or compiled server (owner, 2026-12-25). On Linux x86-64 or arm64,
    operators build the non-root image with Compose or build the native folder for systemd from the
    same source. Both include the server, its libraries, the console and change 1's plugin layout.
    Correlia stays on loopback on the host. Only optional nginx opens HTTPS to the listed network

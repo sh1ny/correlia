@@ -6,7 +6,7 @@ M10 foundations, change 2, part 6 of 7. Operators need a verified source downloa
 
 ## What Changes
 
-- Publish one source archive and `SHA256SUMS` with GitHub attestations and reviewed release notes. Require a manual run on verified `main` and the owner's approval of the commit, version and hashes before each publication.
+- Publish a Git archive and `SHA256SUMS` with reviewed notes. A manual run on `main` calls CI before the owner approves the commit, version and hashes. The proposed signature is GitHub's automatic immutable-release attestation.
 - **BREAKING** Replace the candidate tar and saved-image bundle with a native Compose build. Use the same Dockerfile for local builds and CI. Keep setup, the saved mail and HTTPS choices, manual starts and production data.
 - Test the exact archive outside Git on Linux x86-64 and arm64. Stop uploading compiled test builds. Keep both supported Docker pairs and `Linux verification`.
 - Update the install and recovery instructions, write the owner's release guide and correct the roadmap. This plan authorizes no build, settings change or publication.
@@ -20,11 +20,14 @@ M10 foundations, change 2, part 6 of 7. Operators need a verified source downloa
 ### Modified Capabilities
 
 - `evaluation-packaging`: local source build, setup, updates and return to a matching installation.
-- `workspace-tooling`: native archive checks and public CI downloads. The `linux-image` runtime and plugin guarantees stay in force.
+- `workspace-tooling`: native archive checks, reusable CI and public downloads.
+- `linux-image`: check CPU types and private inputs in the local build rather than in a candidate tar. Keep the runtime and plugin guarantees.
 
 ## Impact
 
 `tool/packaging`, `tool/evaluation`, `mise.toml`, `.gitattributes`, the packaging workflows and gate tests, release metadata and notices, READMEs, `docs/sign-in.md`, architecture and roadmap. No product API or database change. Keep the M4 demo local. Coordinate shared tests with `teams-and-team-scope` before implementation.
+
+Two recommendations await the owner: rely on GitHub's release signature alone and remove the staged file comparison. Neither this plan nor the review approves either change.
 
 ## Decision Making
 
