@@ -3,6 +3,7 @@
 - Status: accepted (2026-12-24)
 - Supersedes: anonymous local reading of the console in [ADR 0044](0044-local-container-evaluation.md), [ADR 0046](0046-people-roles-and-code-sign-in.md) and [ADR 0047](0047-signed-in-operators.md), listed below. The rest of all three stays in force.
 - Extends: [ADR 0046](0046-people-roles-and-code-sign-in.md) and [ADR 0047](0047-signed-in-operators.md).
+- Superseded in part by: [ADR 0049](0049-local-production-listeners.md) and [ADR 0052](0052-restricted-https-access.md), for the limit to local callers.
 - Chosen by: user (change `signed-in-console-access`: S1, S2, D1 and D4). D2, D3 and D5 are agent choices.
 
 ## Context

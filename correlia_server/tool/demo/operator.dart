@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:correlia_client/correlia_client.dart';
 
+import 'private_database.dart';
 import 'private_server.dart';
 
 const _admin = 'demo-admin@example.test';
@@ -37,6 +38,7 @@ final class DemoOperator implements ClientAuthKeyProvider {
     required Duration limit,
     String Function(String mailed)? typedCodeForTest,
   }) async {
+    mail.server = session;
     final client = session.rpc;
     Future<DemoOperator> enter() async {
       final line = await session.child.waitForLine(
@@ -82,6 +84,9 @@ final class DemoOperator implements ClientAuthKeyProvider {
 }
 
 /// A loopback mail server that keeps the first code for each address.
+///
+/// The server saves a code only after this one took the mail, so a code counts
+/// once [server] has it.
 final class DemoMailbox {
   DemoMailbox._(this._server, this._viewerCode) {
     _server.listen(_serve);
@@ -94,8 +99,13 @@ final class DemoMailbox {
     viewerCode,
   );
 
+  /// The running server that sends the mail.
+  DemoServerSession? server;
+
   final ServerSocket _server;
   final File? _viewerCode;
+  final _newest = <String, Object>{};
+  var _closed = false;
   final _open = <Socket>{};
   final _codes = <String, Completer<String>>{};
 
@@ -132,8 +142,12 @@ final class DemoMailbox {
           while (await lines.moveNext() && lines.current != '.') {
             message.add(lines.current);
           }
-          if (_code(message) case final code?) await _keep(recipient, code);
+          final kept = switch (_code(message)) {
+            final code? => await _whenSaved(recipient, code),
+            null => null,
+          };
           reply('250 kept');
+          kept?.call();
         } else if (line == 'QUIT') {
           reply('221 bye');
           return;
@@ -141,13 +155,41 @@ final class DemoMailbox {
           reply('250 ok');
         }
       }
-    } on IOException {
-      // The sender gave up.
+    } on Object {
+      // The sender gave up or the server stopped. No code is kept then.
     } finally {
       _open.remove(socket);
       await lines.cancel();
       socket.destroy();
     }
+  }
+
+  /// Notes the request saved before this [code] and returns what keeps the code
+  /// once the server has replaced that request.
+  Future<void Function()> _whenSaved(String recipient, String code) async {
+    final session = server!;
+    final message = _newest[recipient] = Object();
+    final earlier = await codeRequest(session, recipient);
+    Future<void> keep() async {
+      // A newer code, a stopped server or the end of the run makes this one
+      // useless.
+      while (!_closed &&
+          session.owner.isCurrent &&
+          identical(_newest[recipient], message)) {
+        try {
+          final saved = await codeRequest(session, recipient);
+          if (saved != null && saved != earlier) {
+            await _keep(recipient, code);
+            return;
+          }
+        } on TimeoutException {
+          // The database was slow to answer. Look again.
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+      }
+    }
+
+    return () => keep().ignore();
   }
 
   Future<void> _keep(String recipient, String code) async {
@@ -177,6 +219,7 @@ final class DemoMailbox {
 
   /// Stops listening, drops open connections and removes the viewer's code.
   Future<void> close() async {
+    _closed = true;
     await _server.close();
     for (final socket in [..._open]) {
       socket.destroy();

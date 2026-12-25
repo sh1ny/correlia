@@ -2,7 +2,7 @@
 
 Correlia is invite only. A person signs in with a six-digit code sent to their email. There are no passwords and nobody can register.
 
-The console has two sign-in pages, `/sign-in` and `/first-admin`. Every other page and call needs a session, as [Who may do what](#who-may-do-what) shows. Only the health checks, alert intake and the calls that sign someone in work without one. Every call on this page needs a server that has finished starting, with the `api` or `all` role. In run mode `development` or `test` it also answers only on this computer and only under a local host name. In `production` the server checks no caller address or host name. It listens only on this computer, and [Production on one machine](#production-on-one-machine) explains why it must stay that way.
+The console has two sign-in pages, `/sign-in` and `/first-admin`. Every other page and call needs a session, as [Who may do what](#who-may-do-what) shows. Only the health checks, alert intake and the calls that sign someone in work without one. Every call on this page needs a server that has finished starting, with the `api` or `all` role. In run mode `development` or `test` it also answers only on this computer and only under a local host name. In `production` the server checks no caller address or host name. It listens only on this computer. Other computers get in only through [HTTPS](#https-for-other-computers).
 
 ## Mail settings
 
@@ -82,9 +82,13 @@ The [Linux candidate image](../tool/packaging/README.md) contains the right cons
 
 Then [become the first admin](#become-the-first-admin) with the token from the server log.
 
-The connection has no TLS and the cookie is sent over plain HTTP, which is safe only because nothing leaves this computer. Do not publish either port, put a proxy in front of them or set `CORRELIA_LISTEN_ADDRESS=0.0.0.0` on the machine itself. That value is for an isolated container whose ports are published on `127.0.0.1` only. The first line of the server log names the listen address and warns about this value. Access from other computers needs HTTPS and a limit on sign-in requests, which this version does not have.
+The connection has no TLS and the cookie is sent over plain HTTP, which is safe only because nothing leaves this computer. Do not publish either port or set `CORRELIA_LISTEN_ADDRESS=0.0.0.0` on the machine itself. That value is for an isolated container whose ports are published on `127.0.0.1` only. The first line of the server log names the listen address and warns about this value.
 
-If the console is served over HTTPS, set `SERVERPOD_AUTH_COOKIE_SECURE=true` and list its origin in `SERVERPOD_ALLOWED_ORIGINS`. These two settings alone do not make remote access safe.
+### HTTPS for other computers
+
+Put nginx with the site file [`nginx.conf.example`](../tool/evaluation/bundle/nginx.conf.example) in front of the two local ports. It admits one listed network under one name, keeps the console, the API and the live updates on one origin, and limits sign-in calls per address. Set `SERVERPOD_AUTH_COOKIE_SECURE=true` and set `SERVERPOD_ALLOWED_ORIGINS` to exactly that origin. These two settings alone do not make remote access safe. The [bundle guide](../tool/evaluation/bundle/README.md#open-correlia-to-your-network-over-https) gives the steps, and [ADR 0052](adr/0052-restricted-https-access.md) the accepted limits.
+
+A caller over the site's limit gets HTTP 429 before Correlia sees the request.
 
 ## Become the first admin
 
@@ -113,7 +117,7 @@ Open `/sign-in` in the console, enter your email address and then the code from 
 
 The page shows the same next step for every address, so it cannot tell you whether an address was invited or whether mail was sent. If no code arrives, check the address, look in the server log for a failed delivery, and ask an admin whether you are invited. "Use another address" goes back so you can ask again.
 
-The page uses two calls. `codeSignIn.requestCode` takes an email and always gives the same answer, whether or not the address was invited. `codeSignIn.signIn` takes the email and the code. It gives one refusal for every kind of failure.
+The page uses two calls. `codeSignIn.requestCode` takes an email and always gives the same answer, whether or not the address was invited. The answer comes before the server looks at the address, so the mail follows a moment later. If the server stops in between, no usable code arrives. A mail can still come from a request that was lost, and its code does not work. Ask again. `codeSignIn.signIn` takes the email and the code. It gives one refusal for every kind of failure.
 
 - A code works once, for ten minutes, with at most five tries.
 - A new code replaces the previous one.
@@ -121,7 +125,7 @@ The page uses two calls. `codeSignIn.requestCode` takes an email and always give
 - The limit counts per address, not per caller. Anyone who can reach the server and knows an invited address can use up its requests or replace its code.
 - A session ends after 12 hours without a call, or after seven days. The time of the last call is saved at most once a minute.
 - If two calls for one address arrive at once, one of them may be refused or send no mail. Try again.
-- If about ten different people ask for a code or sign in at the same moment, every call can wait 15 seconds and then send no mail or be refused. Alerts that arrive in that time are accepted late. Try again. This is a known limit while Correlia answers only on this computer.
+- The server works on four sign-in calls at a time, setup included. More calls do not wait. A code request then gets the usual answer but no mail, asking for a setup code fails without marking the token as wrong, and an exchange is refused. None of these uses up a code, a try or a request. Try again.
 
 `me.get` returns your ID, email and current role. The console asks it on every load and shows nobody until it answers, so a changed role shows after a reload. `serverpod_auth_core.status.signOutDevice` signs this browser out. The other calls of the sign-in module are turned off.
 
@@ -248,4 +252,4 @@ CORRELIA_EVAL_TEST_BUNDLE=/tmp/correlia-bundle \
 
 Add `chromium`, `firefox` or `webkit` to the last command to run one browser. Afterwards stop the `correlia-playwright` container, delete the two folders in `/tmp`, and remove the image that `/tmp/correlia-bundle/image-reference` names.
 
-CI does not run this check. Its evaluation tests cover the cookie in Chrome, without the forms.
+CI does not run this check. Its evaluation tests cover the cookie in Chrome, and `https_access_test.dart` uses the real forms in Chrome behind the HTTPS site.

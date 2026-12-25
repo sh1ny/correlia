@@ -118,7 +118,7 @@ void main() {
     final install = await EvaluationInstall.create();
     final first = await install.setup();
     expect(first.exitCode, 0, reason: '${first.stderr}');
-    expect('${first.stdout}', contains('http://127.0.0.1:18082'));
+    expect('${first.stdout}', contains('README.md'));
     final initial = await install.privateFiles();
     expect(
       initial.map(
@@ -314,23 +314,40 @@ void main() {
 
   test('base_and_demo_pass_only_selected_settings', () async {
     final install = await EvaluationInstall.create();
-    const demo = ['-f', 'compose.yaml', '-f', 'compose.mail.yaml'];
+    const demo = ['compose.yaml', 'compose.mail.yaml'];
     final names = [..._smtp.keys, 'CORRELIA_SMTP_PASSWORD_FILE'];
     const selected = {
       'CORRELIA_SMTP_PORT': '1025',
       'CORRELIA_SMTP_SENDER': 'correlia@localhost',
     };
-    for (final decoy in ['', '2525']) {
-      final settings = {for (final name in names) name: decoy};
+    final decoys = [
+      for (final decoy in ['', '2525']) {for (final name in names) name: decoy},
+    ];
+    for (final settings in decoys) {
       expect(_mail(await _rendered(install, [], settings)), isEmpty);
-      expect(_mail(await _rendered(install, demo, settings)), selected);
     }
+    await install.select([
+      'compose.yaml',
+      'compose.smtp.yaml',
+    ], settings: _smtp);
+    expect(_mail(await _rendered(install, [], {})), {
+      ..._smtp,
+      'CORRELIA_SMTP_PASSWORD_FILE': '/run/smtp.password',
+      'mount': '/run/smtp.password',
+    });
+    await install.select(demo);
+    for (final settings in decoys) {
+      expect(_mail(await _rendered(install, [], settings)), selected);
+    }
+    final saved = await install.file('.env').readAsString();
     await install.prepare();
-    final up = await install.compose(
-      [...demo, 'up', '--wait'],
-      settings: {for (final name in names) name: '2525'},
-    );
+    expect(await install.file('.env').readAsString(), saved);
+    final up = await install.compose(['up', '--wait'], settings: decoys.last);
     expect(up.exitCode, 0, reason: '${up.stderr}');
+    expect(
+      (await install.checked(['ps', '--services'])).trim().split('\n'),
+      unorderedEquals(['postgres', 'nats', 'correlia', 'mail']),
+    );
     // The code arrives in the demo mailbox, or this throws.
     await install.claimAdmin(installer);
   }, timeout: const Timeout(Duration(minutes: 6)));

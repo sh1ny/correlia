@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:correlia_client/correlia_client.dart';
+import 'package:postgres/postgres.dart';
 
 import 'child_server.dart';
+import 'output_process.dart';
 import 'smtp_receiver.dart';
 
 /// One signed-in person: their session [token] and their stable [id].
@@ -57,11 +59,47 @@ class TestPeople {
     return _adminToken = (await caller.claim(token, email, code)).token;
   }
 
+  /// Runs [ask], which makes [child] mail the invited [email] a code, and
+  /// returns that code once it can be used.
+  ///
+  /// The server answers before it sends the mail and saves the code after that.
+  Future<String> codeAfter(
+    ChildServer child,
+    String email,
+    Future<void> Function() ask,
+  ) async {
+    final pg = await outputConnection(child.database);
+    Future<Object?> saved() async => (await pg.execute(
+      Sql.named(
+        'SELECT id::text FROM '
+        'serverpod_auth_idp_email_account_otp_login_request '
+        'WHERE email = @email',
+      ),
+      parameters: {'email': email},
+    )).firstOrNull?.first;
+    try {
+      final earlier = (await saved(), mail.codesFor(email).length);
+      await ask();
+      final codes = await mail.waitForCodes(email, earlier.$2 + 1);
+      while ({null, earlier.$1}.contains(await saved())) {}
+      return codes.last;
+    } finally {
+      await pg.close();
+    }
+  }
+
+  /// Asks [child] for a code for the invited [email] and returns it once it
+  /// can be used.
+  Future<String> mailedCode(ChildServer child, String email) => codeAfter(
+    child,
+    email,
+    () => client(child).codeSignIn.requestCode(email),
+  );
+
   /// Signs the invited [email] in and returns the session token.
   Future<String> signIn(ChildServer child, String email) async {
-    final caller = client(child).codeSignIn;
-    await caller.requestCode(email);
-    return (await caller.signIn(email, mail.codesFor(email).last)).token;
+    final code = await mailedCode(child, email);
+    return (await client(child).codeSignIn.signIn(email, code)).token;
   }
 
   /// The people calls of the first admin, claimed on [child] when nobody has.

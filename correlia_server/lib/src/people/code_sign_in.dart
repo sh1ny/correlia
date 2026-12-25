@@ -10,8 +10,8 @@ import 'sign_in_runtime.dart';
 abstract final class CodeSignIn {
   /// Mails a code to [email] when it belongs to an active person.
   ///
-  /// Always completes normally, so the caller learns nothing about the address,
-  /// the request limit or the delivery.
+  /// Always completes normally, once the code is saved or the request has
+  /// failed. The endpoint answers its caller before this starts.
   static Future<void> requestCode(Session session, String email) async {
     final address = signInAddress(email);
     if (address == null) return;

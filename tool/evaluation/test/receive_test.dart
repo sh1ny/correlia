@@ -42,6 +42,8 @@ void main() {
     'real_alertmanager_delivers_incident_and_nats_output_and_restart',
     () async {
       final install = await EvaluationInstall.create();
+      await install.select(['compose.yaml', 'compose.mail.yaml']);
+      final choice = await install.file('.env').readAsString();
       final session = await install.startSignedIn();
       const alertmanager = [
         ...['-f', 'compose.yaml', '-f', 'compose.alertmanager.yaml'],
@@ -95,6 +97,12 @@ void main() {
       }
 
       await install.checked([...alertmanager, 'stop', 'alertmanager']);
+      final running = await install.checked(['ps', '--services']);
+      expect(
+        running.trim().split('\n'),
+        unorderedEquals(['postgres', 'nats', 'correlia', 'mail']),
+      );
+      expect((await install.http(18082, '/incidents')).status, 200);
       await install.withMail(['stop']);
       final stopped = (await install.checked([
         'ps',
@@ -117,6 +125,7 @@ void main() {
       await install.withMail(['up', '--wait']);
       final again = await install.signIn(installer);
       await expectSameInstallation(again);
+      expect(await install.file('.env').readAsString(), choice);
       final accepted = await install.http(
         18082,
         '/hooks/alertmanager/$_source',

@@ -74,6 +74,16 @@ Future<void> waitForBlocked(Session session, int count) async {
       count) {}
 }
 
+/// Completes once the sign-in calls of this process hold [places] places.
+///
+/// A code request answers before its work. With no place held, every code is
+/// mailed and saved, or its request has failed.
+Future<void> signInWork([int places = 0]) async {
+  while (SignInRuntime.active != places) {
+    await Future<void>.delayed(Duration.zero);
+  }
+}
+
 /// The person a raw session [token] signs in, or null when it is refused.
 Future<AuthenticationInfo?> authenticate(Session session, String token) =>
     AuthServices.instance.authenticationHandler(session, token);

@@ -562,6 +562,7 @@ final class _Demo {
     );
     try {
       if (_operator case final operator?) {
+        _mail?.server = session;
         session.rpc.authKeyProvider = operator;
       } else {
         _operator = await DemoOperator.signIn(

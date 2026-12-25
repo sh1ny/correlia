@@ -2,7 +2,7 @@
 """List or replay failed work on this computer's Correlia as a signed-in operator.
 
 Asks for a new sign-in code each time. Type it at the prompt. An unattended caller waits for the
-line "Code requested." on stderr, reads the new message in the mailbox and writes the code to stdin.
+line "Code requested." on stderr, then for the new message in the mailbox, and writes the code to stdin.
 """
 
 import argparse

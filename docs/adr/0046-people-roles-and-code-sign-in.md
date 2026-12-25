@@ -2,6 +2,7 @@
 
 - Status: accepted (2026-12-22)
 - Supersedes: parts of [ADR 0009](0009-identity-and-access.md), listed below. The rest of 0009 stays in force.
+- Superseded in part by: [ADR 0052](0052-restricted-https-access.md), which ends the pool stall and allows restricted HTTPS access.
 - Chosen by: user (change `people-and-code-sign-in`: S1, S2, D1, D2 and D5). D3 and D4 are agent choices.
 
 ## Decision
