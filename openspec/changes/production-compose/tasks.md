@@ -97,9 +97,9 @@ Allow about 1,200 planning lines including review and synchronized specs. At 50 
 
 ## 5. Mail, demo and signed-in callers
 
-- [ ] 5.1 Write 20, 22 and 57–58 first. Confirm the old host sender, missing SMTP overlay or ambient demo settings cannot satisfy the new checks. Exercise A1 with the pinned sender's JSON POST and GET in 22.
-- [ ] 5.2 Implement D7 and the demo part of D3. Move the catcher to `service:correlia`, the real sender to the bridge, and `send-example` submission and acknowledgement off the host. Exercise 20 and 57–58 with the compiled package. Confirm exactly one TLS submission by DNS name, no accidental empty keys, no password in metadata and no password mount outside SMTP mode.
-- [ ] 5.3 Run 07–23 and 46–58 against the shipped stack on the two hosted pairs, including one combined stop/start and recreation proof (22). Check current roles before protected browser and native calls. Keep the separate M4 signed-in Chrome cases 42–43 and run the existing three-engine forms walkthrough headlessly. Verify the setup, demo, monitoring, stop and recreation steps from 1.2 without touching any installed project.
+- [x] 5.1 Write 20, 22 and 57–58 first. Confirm the old host sender, missing SMTP overlay or ambient demo settings cannot satisfy the new checks. Exercise A1 with the pinned sender's JSON POST and GET in 22.
+- [x] 5.2 Implement D7 and the demo part of D3. Move the catcher to `service:correlia`, the real sender to the bridge, and `send-example` submission and acknowledgement off the host. Exercise 20 and 57–58 with the compiled package. Confirm exactly one TLS submission by DNS name, no accidental empty keys, no password in metadata and no password mount outside SMTP mode.
+- [x] 5.3 Run 07–23 and 46–58 against the shipped stack on the two hosted pairs, including one combined stop/start and recreation proof (22). Check current roles before protected browser and native calls. Keep the separate M4 signed-in Chrome cases 42–43 and run the existing three-engine forms walkthrough headlessly. Verify the setup, demo, monitoring, stop and recreation steps from 1.2 without touching any installed project.
 
 ## 6. Native proof and required CI results
 

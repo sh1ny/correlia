@@ -2,7 +2,7 @@
 // docs/sign-in.md explains how to run it. Prints no code, token or cookie.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { chmod, cp, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { chmod, cp, mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -29,10 +29,6 @@ class Install {
       for (const name of await readdir(bundle)) {
         if (!/\.(tar|md)$/.test(name)) await cp(path.join(bundle, name), install.file(name));
       }
-      const layout = await readFile(install.file('compose.yaml'), 'utf8');
-      const named = layout.replace(/(&evaluation-project) .+/, `$1 ${install.project}`);
-      assert.notEqual(named, layout, 'the install has its own project');
-      await writeFile(install.file('compose.yaml'), named);
       await chmod(install.file('setup'), 0o700);
       await install.execute('./setup');
       await install.compose('up', '--wait');
@@ -101,6 +97,11 @@ class Install {
     try {
       await this.compose('down', '-v', '--remove-orphans');
     } finally {
+      // The server's private files belong to its own user.
+      const image = (await readFile(this.file('image-reference'), 'utf8')).trim();
+      await this.execute('docker', 'run', '--rm', '--pull', 'never', '--network', 'none', '--user', '0:0',
+        '--entrypoint', 'chown', '--mount', `type=bind,source=${this.directory},target=/install`,
+        image, '-R', `${process.getuid()}:${process.getgid()}`, '/install');
       await rm(this.directory, { recursive: true });
     }
   }
@@ -418,7 +419,9 @@ async function prove(engine) {
       }).then(() => true, () => false),
     });
     await install.compose('restart', 'correlia');
-    await install.compose('up', '--wait');
+    await install.compose('up', '--wait', 'correlia');
+    // The mailbox shares the network of the server's old process.
+    await install.compose('up', '--wait', '--force-recreate', '--no-deps', 'mail');
     await reopened;
     assert.ok(person.sockets.length > lost);
     // A new stream may start with one message about older activity, so only the second one proves a change.

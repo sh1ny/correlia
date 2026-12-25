@@ -1,0 +1,15 @@
+# Sends sign-in codes through your mail server. Never combine it with compose.mail.yaml.
+services:
+  correlia:
+    environment:
+      CORRELIA_SMTP_HOST: '${CORRELIA_SMTP_HOST:?set it in .env}'
+      CORRELIA_SMTP_PORT: '${CORRELIA_SMTP_PORT:?set it in .env}'
+      CORRELIA_SMTP_SENDER: '${CORRELIA_SMTP_SENDER:?set it in .env}'
+      CORRELIA_SMTP_USERNAME: '${CORRELIA_SMTP_USERNAME:?set it in .env}'
+      CORRELIA_SMTP_PASSWORD_FILE: /run/smtp.password
+    volumes:
+      - type: bind
+        source: ./.private/smtp.password
+        target: /run/smtp.password
+        read_only: true
+        bind: {create_host_path: false}
