@@ -2070,6 +2070,77 @@ void main() {
     },
   );
 
+  for (final (width, scale) in [(820.0, 1.0), (1440.0, 1.3), (390.0, 2.0)]) {
+    testWidgets(
+      'Inline incident text matches its sentence at $width px and $scale×',
+      (tester) async {
+        const source = '27e8a60d-b41f-4c73-9e52-0f9d38c6ab27';
+        api.details.add(
+          () async => members(
+            [
+              member(
+                '10',
+                active: false,
+                departure: 'split',
+                destination: '3',
+              ).copyWith(leftAt: testNow, alsoIn: ['2']),
+              member('11').copyWith(alsoIn: ['4', '5']),
+            ],
+            related: [relation('2', 'merge')],
+          ),
+        );
+        await show(
+          tester,
+          window([
+            incident('1').copyWith(namespace: source),
+            for (final id in ['2', '3', '4', '5']) incident(id),
+          ]),
+          width: width,
+          scale: scale,
+          shippedTheme: true,
+        );
+        await expand(tester, '1');
+
+        double size(RenderParagraph text) =>
+            text.textScaler.scale(text.text.style!.fontSize!);
+        final inline = <String>{};
+        for (final text
+            in tester.allRenderObjects.whereType<RenderParagraph>()) {
+          var parent = text.parent;
+          while (parent != null && parent is! RenderParagraph) {
+            parent = parent.parent;
+          }
+          if (parent is! RenderParagraph) continue;
+          final caption = text.text.toPlainText();
+          inline.add(caption);
+          expect(
+            size(text) * text.getTransformTo(parent).getMaxScaleOnAxis(),
+            closeTo(size(parent), .01),
+            reason: caption,
+          );
+        }
+        final wide = width == 1440;
+        expect(inline, {
+          'Incident 2',
+          for (final id in ['2', '3']) id,
+          // The second alert is below the fold of the enlarged phone page.
+          if (width != 390) ...['4', '5'],
+          if (wide) '38c6ab27.' else ...['27e8a60d-', 'b41f-', '4c73-'],
+          if (!wide) ...['9e52-', '0f9d38c6ab27.'],
+        });
+        if (!wide) return;
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer(
+          location: tester.getCenter(find.text('38c6ab27.')),
+        );
+        await tester.pumpAndSettle();
+        final tooltip = tester.renderObject<RenderParagraph>(find.text(source));
+        expect(tooltip.textScaler.scale(10), closeTo(13, .01));
+      },
+    );
+  }
+
   testWidgets('a moved alert links to its destination only once', (
     tester,
   ) async {

@@ -230,7 +230,7 @@ Do not run both versions at the same time. There is no database change in this s
 
 ## Check sign-in in real browsers
 
-`tool/evaluation/test/console_sign_in.mjs` uses the built console in Chromium, Firefox and WebKit. For each browser it starts a new Compose installation with a mailbox under its own project name, corrects a refused setup token, becomes the first admin, invites a reader and signs in with the mailed codes. It then changes a role, reloads, restarts the server, loses a sign-out reply, refuses a cookie, loses a cookie and removes the reader while a list is open. It checks that no list is read before a person is confirmed or after a session ends. It also checks that no session, code or token shows up where page scripts or logs can read it, and prints none of them. It removes each install when it ends.
+`tool/evaluation/test/console_sign_in.mjs` uses the built console in Chromium, Firefox and WebKit. For each browser it starts a new Compose installation with a mailbox under its own project name, corrects a refused setup token, becomes the first admin, invites a reader and signs in with the mailed codes. It then changes a role, reloads, restarts the server, loses a sign-out reply, refuses a cookie, loses a cookie and removes the reader while a list is open. It checks that no list is read before a person is confirmed or after a session ends. Typing after an error corrects only the rejected field. It also checks that no session, code or token shows up where page scripts or logs can read it, and prints none of them. It removes each install when it ends.
 
 You need Docker, Node.js 22 or newer and Playwright 1.66.1. Ports 18080 and 18082 must be free, so stop any other installation first. Run these commands from the repository root:
 

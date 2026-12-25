@@ -878,6 +878,8 @@ final class _OpeningGrouping extends StatelessWidget {
       (_, _, null, true) => ', and by the namespace of its source, ',
       _ => ', and come from sources in namespace ',
     };
+    // The sentence already applies the reader's text size to the ID. The tooltip
+    // is drawn outside the sentence, so it still scales by itself.
     WidgetSpan inline(Widget child) => WidgetSpan(
       child: child,
       alignment: PlaceholderAlignment.baseline,
@@ -897,13 +899,18 @@ final class _OpeningGrouping extends StatelessWidget {
               Tooltip(
                 message: id!,
                 excludeFromSemantics: true,
-                child: Text('$ending.'),
+                child: MediaQuery.withNoTextScaling(child: Text('$ending.')),
               ),
             )
           else if (id != null)
             for (final part in sourceIdSegments(id))
               inline(
-                Text(part.endsWith('-') ? part : '$part.', softWrap: false),
+                MediaQuery.withNoTextScaling(
+                  child: Text(
+                    part.endsWith('-') ? part : '$part.',
+                    softWrap: false,
+                  ),
+                ),
               )
           else
             TextSpan(text: '${namespace ?? ''}.'),
@@ -1654,6 +1661,7 @@ Widget _incidentLinkLine({
             caption: caption,
             onLink: onLink,
             order: before.isEmpty ? -.5 : .5,
+            fontSize: style?.fontSize,
           ),
         ),
         if (after.isNotEmpty)
@@ -1673,7 +1681,8 @@ Widget _incidentLinkLine({
 }
 
 WidgetSpan _incidentLinkSpan(_IncidentLink link) => WidgetSpan(
-  child: link,
+  // The surrounding text already applies the reader's text size.
+  child: MediaQuery.withNoTextScaling(child: link),
   alignment: PlaceholderAlignment.baseline,
   baseline: TextBaseline.alphabetic,
 );
@@ -1685,9 +1694,13 @@ final class _IncidentLink extends StatelessWidget {
     required this.caption,
     required this.onLink,
     this.order,
+    this.fontSize,
   });
   final String id, label, caption;
   final double? order;
+
+  /// The size of the sentence, when it differs from the surrounding text.
+  final double? fontSize;
   final ValueChanged<String> onLink;
   @override
   Widget build(BuildContext context) => Semantics(
@@ -1702,6 +1715,7 @@ final class _IncidentLink extends StatelessWidget {
           caption,
           style: TextStyle(
             color: ConsoleColors.of(context).link,
+            fontSize: fontSize,
             decoration: TextDecoration.underline,
           ),
         ),
