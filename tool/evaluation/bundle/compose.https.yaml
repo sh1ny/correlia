@@ -1,0 +1,29 @@
+# Settings for one HTTPS site. Only the profile https also starts the packaged nginx.
+services:
+  correlia:
+    environment:
+      SERVERPOD_ALLOWED_ORIGINS: '${SERVERPOD_ALLOWED_ORIGINS:?set it in .env}'
+      SERVERPOD_AUTH_COOKIE_SECURE: 'true'
+
+  nginx:
+    image: nginx:stable@sha256:3365b0811db5367912f2591c660ec6b4ec3795f3a9e02f675104d1bd25bbb652
+    profiles: [https]
+    restart: 'no'
+    depends_on:
+      # Only an explicit start that replaces Correlia restarts nginx too. A crash does not.
+      correlia: {condition: service_started, restart: true}
+    ports: ['443:443']
+    volumes:
+      - type: bind
+        source: ./nginx.conf
+        target: /etc/nginx/conf.d/default.conf
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ./tls
+        target: /etc/nginx/tls
+        read_only: true
+        bind: {create_host_path: false}
+    logging:
+      driver: json-file
+      options: {max-size: '5m', max-file: '2'}

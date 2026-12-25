@@ -49,21 +49,21 @@ Keep review IDs. Count each row once. Red means prove a new or changed behavior 
 | Publish locally and connect out through the production bridge | PK18, H21 | E/network | 43 `smtp_by_dns_and_tls` | green |
 | Publish locally and connect out through the production bridge | PK20 | E/network | 44 `either_port_collision_fails_without_partial_listener (18080)` | green |
 | Publish locally and connect out through the production bridge | PK20 | E/network | 45 `either_port_collision_fails_without_partial_listener (18082)` | green |
-| Enable HTTPS separately | H17, H18 | E/bundle | 46 `canaries_absent_from_context_image_history_args_and_logs` | red |
-| Enable HTTPS separately | H17, H20 | H | 47 `host site reaches only loopback with real SMTP selected` | red |
-| Enable HTTPS separately | H19 | H | 48 `missing origin site or key never opens a fallback` | red |
+| Enable HTTPS separately | H17, H18 | E/bundle | 46 `canaries_absent_from_context_image_history_args_and_logs` | green |
+| Enable HTTPS separately | H17, H20 | H | 47 `host site reaches only loopback with real SMTP selected` | green |
+| Enable HTTPS separately | H19 | H | 48 `missing origin site or key never opens a fallback` | green |
 | Enable HTTPS separately | H18, H20 | H | 49 `only nginx publishes 443 and follows app replacement` | red |
-| One name on one network | H1, H2, H3, H7 | H | 50 `site checks host and peer before pages config RPC stream and hooks` | red |
-| Limit each sign-in sender | H6 | E/network_probe.py | 52 `two_sender_burst` (wire evidence in 3.3) | red |
-| Preserve webhook delivery | H8 | H | 54 `bearer and signed bytes reach intake once` | red |
-| Preserve webhook delivery | H9 | H | 55 `refusals preserve retry advice and hide secrets` | red |
+| One name on one network | H1, H2, H3, H7 | H | 50 `site checks host and peer before pages config RPC stream and hooks` | green |
+| Limit each sign-in sender | H6 | E/network_probe.py | 52 `two_sender_burst` (wire evidence in 3.3) | green |
+| Preserve webhook delivery | H8 | H | 54 `bearer and signed bytes reach intake once` | green |
+| Preserve webhook delivery | H9 | H | 55 `refusals preserve retry advice and hide secrets` | green |
 | One browser origin and exact access list | H4, H5, H15, H16, H20 | H | 56 `built console claims signs in reloads receives a live alert and signs out` | red |
 | One name on one network | H2, H18 | E/network_probe.py | 58 `remote_https_only` (routed peer evidence in 4.3) | red |
 | Acknowledge ordinary requests before lookup | H13 caller | S/db/simulate_cli | 59 `the_executable_traces_a_stored_event` | green |
 | Private email admission | E2, H13 caller | S/db/simulate_cli | 60 `refused command prints no trace or secret` | green |
 | Acknowledge ordinary requests before lookup | H13 caller | S/e2e/m2_lab_dead_list_e2e | 61 `the lab lists its malformed row as a signed-in person` | green |
 | Acknowledge ordinary requests before lookup | H13 caller | S/e2e/m2_lab_dead_list_e2e | 62 `the lab reads status and alerts as a signed-in person` | green |
-| Save the installation choice once | H21, PC5 | E/credentials | 63 `base_and_demo_pass_only_selected_settings` | red |
+| Save the installation choice once | H21, PC5 | E/credentials | 63 `base_and_demo_pass_only_selected_settings` | green |
 | Save the installation choice once | H21, PK6 | E/receive | 64 `real_alertmanager_delivers_incident_and_nats_output_and_restart` | green |
 
 ## Size and checks
@@ -97,9 +97,9 @@ Use mise and the existing test tiers. Test shipped inputs and private fixtures, 
 
 ## 3. Ship the restricted site and optional service
 
-- [ ] 3.1 Write 46-50 and 54-55 against the assembled artifact. Show the missing site first. Use plain Compose with the D3 `.env` choices. In 63 render base alone without `.env`, then each mail file separately. Keep the decoy checks, verify setup preserves the choice. Run 43 with the SMTP fixture selected in `.env`, not via `mailFiles`. In 47 reuse that fixture with host nginx and check origin, Secure, host URLs and sockets. In 48 omit and empty the origin separately, then omit site and key. Require no fallback site. In 50 check wrong Host, five denied routes with forwarded headers, direct probes and GET on a sign-in RPC. Match the refused address and 403 in the log.
+- [x] 3.1 Write 46-50 and 54-55 against the assembled artifact. Show the missing site first. Use plain Compose with the D3 `.env` choices. In 63 render base alone without `.env`, then each mail file separately. Keep the decoy checks, verify setup preserves the choice. Run 43 with the SMTP fixture selected in `.env`, not via `mailFiles`. In 47 reuse that fixture with host nginx and check origin, Secure, host URLs and sockets. In 48 omit and empty the origin separately, then omit site and key. Require no fallback site. In 50 check wrong Host, five denied routes with forwarded headers, direct probes and GET on a sign-in RPC. Match the refused address and 403 in the log.
 - [ ] 3.2 Verify A1 in 49 on both Docker pairs. Force an app address change on full update. Check nginx restarts and serves a fresh read. Exercise password replacement, explicit nginx restart, plain stop and start. Stop on contrary results. In 64 use saved demo mail. Check only the sender stops, the app still answers and the selection survives restart. Correct `B/setup`'s success hint. Ship D3 and D4 as `B/compose.https.yaml` and `B/nginx.conf.example`, stage both as 0644 in `E/build.sh` and update 46's inventory. Leave base and Dockerfile untouched. Run 33-50 and 63-64, checking both `nginx -t` forms.
-- [ ] 3.3 [evidence] For 52 release mixed sign-in calls at a client barrier on a fresh zone. Record one sender's 429 across both endpoints and dispatch forms, the independent second sender and unrelated reads and hooks. Check effective settings with `nginx -T`, never a CI speed assertion. For 54-55 test real bearer, path token, exact signed bytes, idempotency, invalid proof and a person cookie alone. Use a fixture upstream for 503 and `Retry-After`. Check both statuses and duration on 202 and upstream failure. Exclude query, token, emailed code, cookie and other private canaries from logs. Record outcomes without secrets → evidence/site.md
+- [x] 3.3 [evidence] For 52 release mixed sign-in calls at a client barrier on a fresh zone. Record one sender's 429 across both endpoints and dispatch forms, the independent second sender and unrelated reads and hooks. Check effective settings with `nginx -T`, never a CI speed assertion. For 54-55 test real bearer, path token, exact signed bytes, idempotency, invalid proof and a person cookie alone. Use a fixture upstream for 503 and `Retry-After`. Check both statuses and duration on 202 and upstream failure. Exclude query, token, emailed code, cookie and other private canaries from logs. Record outcomes without secrets → evidence/site.md
 
 ## 4. Prove the installed console and external boundary
 

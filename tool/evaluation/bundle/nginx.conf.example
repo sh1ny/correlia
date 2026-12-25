@@ -1,0 +1,52 @@
+# The only way to open Correlia to other computers. README.md explains each step.
+# For the packaged nginx copy this file to nginx.conf and replace 127.0.0.1 with correlia
+# in every proxy_pass line. For your own nginx keep 127.0.0.1 and set your certificate paths.
+geo $correlia_client {
+    default       0;
+    192.0.2.0/24  1;    # Replace with the operator network.
+}
+map $uri $correlia_signin {
+    default "";
+    ~^/rpc/(codeSignIn|firstAdmin)(/|$) $binary_remote_addr;
+}
+# Omit queries and the optional token after the source ID.
+map $uri $correlia_path {
+    default -;
+    ~^(/hooks/[^/]+/[^/]+) $1;
+    ~^/(rpc|v1|assets)/ $uri;
+}
+log_format correlia '$remote_addr [$time_iso8601] $request_method $correlia_path $status upstream=$upstream_status $request_time';
+limit_req_zone $correlia_signin zone=correlia_signin:1m rate=10r/m;
+
+server {
+    listen 443 ssl;
+    server_name alerts.example.org;    # Replace with the public name.
+    ssl_certificate     /etc/nginx/tls/fullchain.pem;
+    ssl_certificate_key /etc/nginx/tls/key.pem;
+    access_log /var/log/nginx/access.log correlia;
+    error_log  /dev/null;              # Request errors repeat the full URL.
+
+    if ($host != $server_name) { return 421; }
+    if ($correlia_client = 0)  { return 403; }
+
+    client_max_body_size 2560k;
+    proxy_http_version 1.1;
+
+    location = /assets/assets/config.json {
+        default_type application/json;
+        return 200 '{"apiUrl":"https://$server_name/rpc/"}';
+    }
+    location /rpc/ {
+        limit_except POST { deny all; }
+        limit_req zone=correlia_signin burst=5 nodelay;
+        limit_req_status 429;
+        proxy_pass http://127.0.0.1:18080/;
+    }
+    location = /v1/websocket {
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection upgrade;
+        proxy_pass http://127.0.0.1:18080;
+    }
+    location ~ ^/(livez|readyz|startupz)/?$ { return 404; }
+    location / { proxy_pass http://127.0.0.1:18082; }
+}
