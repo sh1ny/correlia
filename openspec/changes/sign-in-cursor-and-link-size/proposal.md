@@ -7,7 +7,7 @@ Both sign-in pages can lose the next keystroke after an error. Enlarging text ma
 ## What Changes
 
 - Keep typing in the rejected field on `/sign-in` and `/first-admin`, including repeated local mistakes and refused six-digit codes.
-- Scale incident links and the source ID in the opening grouping explanation once. Keep the full ID tooltip enlarged. UI12 settles compact link size. The owner still needs to decide whether to accept smaller tap areas without padding. **No build yet.**
+- Scale incident links and the source ID in the opening grouping explanation once. Keep the full ID tooltip enlarged. Compact links follow the rule that UI12 sets for Status and Related.
 
 ## Capabilities
 
@@ -29,7 +29,9 @@ Estimate: 5 tasks in 2 groups, 0 new capabilities, 1 changed spec. About 25 prod
 
 DECISION_MAKING: important
 
-- **Source:** setting. The coordinator will put the tap-area recommendation to the owner with design approval.
+- **Source:** setting. The owner answered both questions on 2026-12-25 on item 657. The approval covered the change from 15 to 14 pixels in the narrow To and Moved to lines.
+  - "Approve the plan and build it?" -> "Approve and build"
+  - "Is it fine that the links get smaller tap areas with enlarged text?" -> "Yes, no padding"
 
 ### S1: Repair both forms and every instance of the same scaling fault
 
@@ -37,4 +39,4 @@ DECISION_MAKING: important
 - **Rejected:** Fixing only first-admin email and Related leaves measured failures with the same causes.
 - **Reversal cost:** low. Client only.
 - **Important:** yes, operators see the difference.
-- **Chosen by:** user, planning brief and clarification on 2026-12-25. This sets scope, not approval to build.
+- **Chosen by:** user, planning brief and clarification on 2026-12-25.
