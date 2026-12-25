@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Install and run Correlia on one Linux server with Docker Compose, without a development checkout. PostgreSQL and NATS JetStream store its data. The console needs sign-in, and other machines cannot reach any port of the installation. An optional demo adds a real Alertmanager sender.
+Install and run Correlia on one Linux server with Docker Compose, without a development checkout. PostgreSQL and NATS JetStream store its data. The console needs sign-in, and by default other machines cannot reach any port of the installation. An optional demo adds a real Alertmanager sender.
 
 ## Requirements
 

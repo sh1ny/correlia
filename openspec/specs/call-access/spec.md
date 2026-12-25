@@ -1,7 +1,7 @@
 # call-access Specification
 
 ## Purpose
-Limit local calls and live data to the people entitled to use them, including after a role change or removal.
+Limit calls and live data to the people entitled to use them, including after a role change or removal.
 
 ## Requirements
 
