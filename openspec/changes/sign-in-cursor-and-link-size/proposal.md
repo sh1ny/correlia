@@ -7,7 +7,7 @@ Both sign-in pages can lose the next keystroke after an error. Enlarging text ma
 ## What Changes
 
 - Keep typing in the rejected field on `/sign-in` and `/first-admin`, including repeated local mistakes and refused six-digit codes.
-- Scale incident links and the source ID in the opening grouping explanation once. The owner will decide the compact link size and whether to accept shorter targets with the design. **No build yet.**
+- Scale incident links and the source ID in the opening grouping explanation once. Keep the full ID tooltip enlarged. UI12 settles compact link size. The owner still needs to decide whether to accept smaller tap areas without padding. **No build yet.**
 
 ## Capabilities
 
@@ -21,15 +21,15 @@ None.
 
 ## Impact
 
-Only the two Flutter views, one existing browser script and one widget test file. No change to checks, requests, stored data, error wording, dependencies, settings or Flutter. No redesign, pinned-row change or unrelated cleanup.
+Two Flutter views, one existing browser script, two widget test files and a sentence in `docs/sign-in.md`. No change to checks, requests, stored data, error wording, dependencies, settings or Flutter. No redesign, pinned-row change or unrelated cleanup.
 
-Estimate: 5 tasks in 2 groups, 0 new capabilities, 1 changed spec. About 30 product lines, 175 test lines (115 browser, 60 widget), 0 generated and 250 planning lines. Allow 25,000 review tokens for the diff, plan, rules and context, plus pictures.
+Estimate: 5 tasks in 2 groups, 0 new capabilities, 1 changed spec. About 25 product lines, 145 test lines (65 browser, 10 focus widget, 70 sizing and tooltip widget), 0 generated and 260 planning lines. Allow 24,000 review tokens for the diff, plan, rules and context, plus pictures.
 
 ## Decision Making
 
 DECISION_MAKING: important
 
-- **Source:** setting. The coordinator will put both recommendations in design.md to the owner with design approval.
+- **Source:** setting. The coordinator will put the tap-area recommendation to the owner with design approval.
 
 ### S1: Repair both forms and every instance of the same scaling fault
 
