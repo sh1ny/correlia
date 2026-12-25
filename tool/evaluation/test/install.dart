@@ -10,7 +10,7 @@ final _jetStreamProbe = File(
 ).absolute.path;
 final _browser = File('evaluation/test/browser.mjs').absolute.path;
 const _python =
-    'python:3.13-alpine@sha256:8451adc2cf05f2fb0c76ef80e3a9f9b6866b1d20137f6d39e9dc955c41cb7f56';
+    'python:3.13-alpine@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e';
 
 /// The person every fixture claims as first admin.
 const installer = 'installer@example.test';
@@ -72,6 +72,7 @@ final class EvaluationInstall {
           await install.checked(['down', '-v', '--remove-orphans']);
         }
       } finally {
+        await install.reclaim();
         await directory.delete(recursive: true);
       }
     });
@@ -83,49 +84,98 @@ final class EvaluationInstall {
     return install;
   }
 
-  /// Copies the unmodified Compose file for configuration-only checks.
-  Future<void> copyShippedLayout(String path) =>
-      File('$_bundlePath/compose.yaml').copy(file(path).path);
-
   /// Replaces shipped files, leaving the operator's files and project intact.
-  Future<void> copyBundle(String bundle) async {
-    for (final entity in Directory(bundle).listSync().whereType<File>()) {
+  Future<void> copyBundle([String? bundle]) async {
+    for (final entity in Directory(
+      bundle ?? _bundlePath!,
+    ).listSync().whereType<File>()) {
       final name = entity.uri.pathSegments.last;
-      if (name == 'compose.yaml') {
-        final layout = (await entity.readAsString()).replaceFirst(
-          RegExp(
-            r'^x-evaluation-project: &evaluation-project [a-z0-9-]+$',
-            multiLine: true,
-          ),
-          'x-evaluation-project: &evaluation-project $project',
-        );
-        await file(name).writeAsString(layout);
-      } else if (name != 'correlia-image.tar' && !name.endsWith('.md')) {
+      if (name != 'correlia-image.tar' && !name.endsWith('.md')) {
         await entity.copy('${directory.path}/$name');
       }
     }
     // A bundle downloaded from a CI artifact has lost its executable bits.
     expect(
-      (await execute('chmod', ['700', 'setup', 'dead-letters'])).exitCode,
+      (await execute('chmod', [
+        '700',
+        'setup',
+        'dead-letters',
+        'send-example',
+      ])).exitCode,
       0,
     );
   }
+
+  /// The name of the image that the bundle runs.
+  String get image => file('image-reference').readAsStringSync().trim();
+
+  /// Runs a shell [script] as [user] in a disposable container that sees only
+  /// the private folder at [path].
+  Future<String> _private(
+    String script, {
+    String path = '.private/server',
+    String user = '10001:10001',
+    List<String> args = const [],
+    String input = '',
+  }) async {
+    final shell = await Process.start('docker', [
+      ...['run', '--rm', '-i', '--pull', 'never', '--network', 'none'],
+      ...['--user', user, '--entrypoint', 'sh', '--workdir', '/private'],
+      '--mount',
+      'type=bind,source=${directory.path}/$path,target=/private',
+      ...[image, '-euc', script, 'sh', ...args],
+    ]);
+    final out = shell.stdout.transform(utf8.decoder).join();
+    final err = shell.stderr.transform(utf8.decoder).join();
+    shell.stdin.write(input);
+    await shell.stdin.close();
+    expect(await shell.exitCode, 0, reason: await err);
+    return out;
+  }
+
+  /// Runs [script] as root on the whole private folder.
+  Future<String> privateFolder(String script, [List<String> args = const []]) =>
+      _private(script, path: '.private', user: '0:0', args: args);
+
+  /// Gives the private files back to the test's user, so it can delete them.
+  Future<void> reclaim() async {
+    if (!Directory('${directory.path}/.private').existsSync()) return;
+    final owner = await execute('stat', ['-c', '%u:%g', '.']);
+    await privateFolder(r'chown -R "$1" .', ['${owner.stdout}'.trim()]);
+  }
+
+  /// Reads the server's private file [name] as the server's user.
+  Future<String> readServerFile(String name) =>
+      _private(r'cat -- "$1"', args: [name]);
+
+  /// Replaces the content of the server's private file [name] in place.
+  Future<void> writeServerFile(String name, String content) =>
+      _private(r'cat > "$1"', args: [name], input: content);
+
+  /// The bearer that the bundled Alertmanager sends.
+  Future<String> bearer() async =>
+      (await file('.private/alertmanager.bearer').readAsString()).trim();
 
   /// Returns an installation-relative file.
   File file(String name) => File('${directory.path}/$name');
 
   /// Runs [program] in the installation with the same project identity as Compose.
-  Future<ProcessResult> execute(String program, List<String> args) =>
-      Process.run(
-        program,
-        args,
-        workingDirectory: directory.path,
-        environment: {'COMPOSE_PROJECT_NAME': project},
-      );
+  Future<ProcessResult> execute(
+    String program,
+    List<String> args, {
+    Map<String, String> settings = const {},
+  }) => Process.run(
+    program,
+    args,
+    workingDirectory: directory.path,
+    environment: {...settings, 'COMPOSE_PROJECT_NAME': project},
+  );
 
   /// Runs a Compose command against the owned stack.
-  Future<ProcessResult> compose(List<String> args) =>
-      execute('docker', ['compose', ...args]);
+  Future<ProcessResult> compose(
+    List<String> args, {
+    Map<String, String> settings = const {},
+  }) => execute('docker', ['compose', ...args], settings: settings);
 
   /// Runs a Compose command and returns its successful output.
   Future<String> checked(List<String> args) async {
@@ -138,9 +188,29 @@ final class EvaluationInstall {
     return '${result.stdout}';
   }
 
-  /// Runs a Compose command against the stack with its local mailbox.
+  /// Starts a stack whose app cannot become healthy, and gives up sooner than
+  /// the shipped health check does.
+  Future<ProcessResult> startDoomed() async {
+    await file('compose.doomed.yaml').writeAsString('''
+services:
+  correlia:
+    healthcheck: {retries: 5}
+''');
+    return compose([
+      ...['-f', 'compose.yaml', '-f', 'compose.doomed.yaml'],
+      ...['up', '--wait'],
+    ]);
+  }
+
+  /// The service whose mailbox receives the codes.
+  var mailbox = 'mail';
+
+  /// The Compose files of the stack with that mailbox.
+  var mailFiles = ['-f', 'compose.yaml', '-f', 'compose.mail.yaml'];
+
+  /// Runs a Compose command against the stack with its mailbox.
   Future<String> withMail(List<String> args) =>
-      checked(['-f', 'compose.yaml', '-f', 'compose.mail.yaml', ...args]);
+      checked([...mailFiles, ...args]);
 
   /// Asks for a sign-in code through [call] and reads it from the mailbox.
   Future<String> mailedCode(String call, Map<String, String> payload) async {
@@ -151,10 +221,10 @@ final class EvaluationInstall {
 
   /// Reads the code from the newest message, which must be for [email].
   Future<String> _latestCode(String email) async {
-    Future<String> mailbox(String path) => withMail([
+    Future<String> read(String path) => withMail([
       'exec',
       '-T',
-      'mail',
+      mailbox,
       'wget',
       '-q',
       '-O',
@@ -162,8 +232,7 @@ final class EvaluationInstall {
       'http://127.0.0.1:8025/$path',
     ]);
     final message =
-        jsonDecode(await mailbox('api/v1/message/latest'))
-            as Map<String, Object?>;
+        jsonDecode(await read('api/v1/message/latest')) as Map<String, Object?>;
     expect(
       (message['To']! as List<Object?>).cast<Map<String, Object?>>().map(
         (to) => to['Address'],
@@ -278,25 +347,28 @@ final class EvaluationInstall {
   /// Runs setup without exposing its contents in the arguments.
   Future<ProcessResult> setup() => execute('./setup', const []);
 
-  /// Sets up and starts a clean evaluation project.
-  Future<void> start() async {
+  /// Runs setup and requires that it succeeds.
+  Future<void> prepare() async {
     final generated = await setup();
     expect(generated.exitCode, 0, reason: '${generated.stderr}');
+  }
+
+  /// Sets up and starts a clean project without mail.
+  Future<void> start() async {
+    await prepare();
     await checked(['up', '--wait']);
   }
 
-  /// Starts a clean evaluation project with its mailbox and signs its first
-  /// admin in.
+  /// Starts a clean project with its mailbox and signs its first admin in.
   Future<String> startSignedIn() async {
-    final generated = await setup();
-    expect(generated.exitCode, 0, reason: '${generated.stderr}');
+    await prepare();
     await withMail(['up', '--wait']);
     return signInAdmin();
   }
 
-  /// Runs the fixture against only the owned broker inside its private namespace.
+  /// Runs the fixture against only the owned broker, inside its own namespace.
   Future<String> broker(List<String> args) async {
-    final id = (await checked(['ps', '-q', 'postgres'])).trim();
+    final id = (await checked(['ps', '-q', 'nats'])).trim();
     expect(id, matches(RegExp(r'^[0-9a-f]{12,64}$')));
     final result = await execute('docker', [
       'run',
@@ -344,6 +416,7 @@ final class EvaluationInstall {
     String? host,
     String? origin,
     String? bearer,
+    Map<String, String> headers = const {},
   }) async {
     final client = HttpClient()..findProxy = (_) => 'DIRECT';
     try {
@@ -351,6 +424,7 @@ final class EvaluationInstall {
       final request = payload == null
           ? await client.getUrl(uri)
           : await client.postUrl(uri);
+      headers.forEach(request.headers.set);
       if (host != null) request.headers.host = host;
       if (origin != null) request.headers.set('Origin', origin);
       if (bearer != null) {
@@ -381,11 +455,24 @@ final class EvaluationInstall {
     throw StateError('The fixture did not produce the expected observation');
   }
 
-  /// Reads the stable names of the files created by setup.
-  Map<String, String> privateFiles() => {
-    for (final file in Directory(
-      '${directory.path}/.private',
-    ).listSync().whereType<File>())
-      file.uri.pathSegments.last: base64Encode(file.readAsBytesSync()),
-  };
+  /// The owner, mode and, for a file, content digest of each private path.
+  Future<Map<String, String>> privateFiles() async {
+    final uid = '${(await execute('stat', ['-c', '%u', '.'])).stdout}'.trim();
+    final listing = await privateFolder(r'''
+      find . -mindepth 1 | sort | while read -r path; do
+        digest=
+        if [ -f "$path" ]; then digest=$(sha256sum < "$path"); fi
+        echo "${path#./} $(stat -c '%u %a' "$path") ${digest%% *}"
+      done
+    ''');
+    return {
+      for (final line in listing.trim().split('\n'))
+        if (line.trim().split(' ') case [
+          final name,
+          final owner,
+          ...final rest,
+        ])
+          name: [owner == uid ? 'installer' : owner, ...rest].join(' '),
+    };
+  }
 }

@@ -21,6 +21,8 @@ This folder holds the check of Milestone 3 against a whole day of alerts: the re
 | `full-day` | Starts a 24-hour replay in a fresh install. Not used. Tested except for the sending |
 | `results/` | The trial's comparison, sending log, resource use and a console screenshot |
 
+`full-day` requires the old `correlia-eval` bundle and does not start production Compose.
+
 The scripts need Python 3.12 with PyYAML. `expected.json` has not changed since its first commit. After that commit, `rules.yaml` changed once, before any replay, because Correlia refused two fields and an anchored pattern. The rules kept their meaning.
 
 ## How the day was recorded

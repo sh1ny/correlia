@@ -1,28 +1,72 @@
 #!/usr/bin/env bash
+# Checks Docker, then creates this folder's private files once. Never replaces them.
 set -euo pipefail
+umask 077
 
 cd -- "$(dirname -- "$0")"
-image=$(<image-reference)
-helper=(docker run --rm --network none --pull never --entrypoint /opt/correlia/evaluation)
-
-# Docker parses --mount as CSV. Quote the full source field for paths with commas.
-source=${PWD//\"/\"\"}
-mounted=(--user "$(id -u):$(id -g)" --mount "type=bind,\"source=$source\",target=/install")
+fail() {
+  printf '%s\n' "$@" >&2
+  exit 1
+}
 if (( $# )); then
   echo 'Usage: ./setup' >&2
   exit 2
 fi
-expected=$(docker compose -f compose.yaml config --format json | "${helper[@]}" -i "$image" volume-names)
-existing=$(docker volume ls --format '{{.Name}}')
-while IFS= read -r volume; do
-  if grep -Fqx -- "$volume" <<< "$existing"; then
-    if [[ ! -d .private || ! -f ingest.yaml ]]; then
-      echo "Recover the matching .private files and ingest.yaml for existing volume $volume; setup left it untouched." >&2
-      exit 1
-    fi
-    data_exists=existing-data
-  fi
-done <<< "$expected"
 
-"${helper[@]}" "${mounted[@]}" "$image" setup /install "${data_exists:-new-install}"
-printf '%s\n' 'Start with: docker compose -f compose.yaml -f compose.mail.yaml up --wait' 'Console: http://127.0.0.1:18082'
+engine=$(docker version --format '{{.Server.Version}}' 2>/dev/null) || engine=
+[[ $engine =~ ^([0-9]+)\.([0-9]+)\.([0-9]+) ]] &&
+  (( 10#${BASH_REMATCH[1]} * 1000000 + 10#${BASH_REMATCH[2]} * 1000 + 10#${BASH_REMATCH[3]} >= 28003003 )) ||
+  fail "Correlia needs Docker Engine 28.3.3 or newer. Found: ${engine:-no version, is Docker running?}"
+
+image=$(<image-reference)
+docker image inspect "$image" >/dev/null 2>&1 ||
+  fail "The image $image is not loaded. Run: docker load -i correlia-image.tar"
+
+next_step() {
+  printf '%s\n' 'Choose one mail file and start Correlia as README.md describes.' \
+    'Console: http://127.0.0.1:18082'
+}
+if [[ -d .private/server && -f .private/postgres.password && -f .private/alertmanager.bearer && -f ingest.yaml ]]; then
+  echo 'Setup already ran here. It changed nothing.'
+  next_step
+  exit
+fi
+
+volumes=$(docker volume ls --format '{{.Name}}')
+for data in postgres-data nats-data; do
+  volume=${COMPOSE_PROJECT_NAME:-correlia-production}_$data
+  if grep -Fqx -- "$volume" <<<"$volumes"; then
+    fail "The data volume $volume exists, but this folder does not have all of its private files." \
+      'Restore the matching .private folder and ingest.yaml from your backup. Setup changed nothing.'
+  fi
+done
+if [[ -e .private || -L .private || -e ingest.yaml || -L ingest.yaml ]]; then
+  fail 'An earlier setup did not finish, or some of its files are missing. No data volume exists yet.' \
+    'Start again with new files: sudo rm -rf .private ingest.yaml && ./setup'
+fi
+
+random() {
+  head -c 32 /dev/urandom | base64 -w 0 | tr '+/' '-_' | tr -d '='
+}
+database=$(random)
+bearer=$(random)
+service=$(random)
+email=$(random)
+session=$(random)
+key=$(random)
+# printf is a shell builtin, so no secret becomes the argument of a process.
+mkdir .private
+mkdir .private/server
+printf 'production:\n  database: "%s"\n  serviceSecret: "%s"\n  emailSecretHashPepper: "%s"\n  serverSideSessionKeyHashPepper: "%s"\n' \
+  "$database" "$service" "$email" "$session" >.private/server/passwords.yaml
+printf '{"alertmanager":"%s"}\n' "$bearer" >.private/server/secrets.json
+printf '%s\n' "$key" >.private/server/storage.key
+printf '%s\n' "$database" >.private/postgres.password
+printf '%s\n' "$bearer" >.private/alertmanager.bearer
+
+# The server runs as user 10001. Docker reads --mount as CSV, so quote the whole source.
+docker run --rm --pull never --network none --user 0:0 --entrypoint chown \
+  --mount "type=bind,\"source=${PWD//\"/\"\"}/.private/server\",target=/server" "$image" -R 10001:10001 /server
+# Last, because its presence marks a finished setup.
+install -m 0644 ingest.example.yaml ingest.yaml
+next_step

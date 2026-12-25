@@ -2,79 +2,64 @@
 
 ## Purpose
 
-Run a local Correlia evaluation with durable storage and a real Alertmanager sender, without a development checkout. The console needs sign-in and stays unreachable from other machines.
+Install and run Correlia on one Linux server with Docker Compose, without a development checkout. PostgreSQL and NATS JetStream store its data. The console needs sign-in, and other machines cannot reach any port of the installation. An optional demo adds a real Alertmanager sender.
 
 ## Requirements
 
 ### Requirement: Standalone evaluation bundle
 
-One slim Linux OCI image SHALL include the `all` server, built Flutter console, `output-nats`, dependencies and migrations. Compose SHALL run it with PostgreSQL 16 and NATS JetStream without a checkout, build tools or a Correlia registry. The image SHALL NOT be published. Supported pairs on Linux x86-64 are rootful Engine 29.6.0 with Compose 5.1.4 and Engine 29.10.2 with Compose 5.8.1.
+The bundle SHALL run the locally loaded Linux production image with its compiled `all` server, console, installed `output-nats`, runtime dependencies and migrations, a dedicated PostgreSQL 16 server and NATS JetStream. It SHALL NOT publish the image. Require rootful Linux Docker Engine 28.3.3 or later. The supported x86-64 Engine/Compose pairs are 29.6.0/5.1.4 and 29.10.2/5.8.1. Both x86-64 and arm64 SHALL run natively.
 
 #### Scenario: PK1 Start the shipped bundle in an empty folder
-- **WHEN** an operator loads the image and starts the shipped Compose bundle from a clean folder on a supported Docker version pair
+- **WHEN** an operator loads the image for the host CPU and starts the shipped Compose bundle from a clean folder on a supported Docker version pair
 - **THEN** the server, PostgreSQL 16 and NATS JetStream run without a source checkout, a Correlia registry or a build tool, and the web server serves the built console at `/incidents`
+- **AND** the console's packaged `assets/assets/config.json` contains `{"apiUrl":"http://127.0.0.1:18080/"}` and the browser uses that API
 
 #### Scenario: PK2 Start without loading the local image
 - **WHEN** the expected Correlia image has not been loaded
 - **THEN** startup fails and names the missing image without pulling a Correlia image or falling back to a build
 
-### Requirement: Keep network access local
-
-The setup SHALL serve API at `http://127.0.0.1:18080` and web at `http://127.0.0.1:18082` from successful startup until shutdown, with the local restrictions and sign-in requirements intact. No separate network peer SHALL reach a Correlia listener via any host or container address. Insights SHALL NOT start. PostgreSQL and NATS SHALL NOT have host listeners. Correlia SHALL NOT have a network path to external sources, enrichment services or brokers.
-
-#### Scenario: PK3 Console reads and streams work from the host
-- **WHEN** a browser on the Docker host opens the local evaluation URL
-- **THEN** it loads `http://127.0.0.1:18082/incidents`, and shows sign-in, then completes a snapshot and opens the wake-up stream only after confirming a signed-in person, without a console access exception
-
-#### Scenario: PK4 A separate peer cannot dial the stack
-- **WHEN** a separate network peer can reach a control listener on the Docker host and tries the host's non-loopback addresses and all assigned Correlia container addresses
-- **THEN** it cannot complete a TCP connection to API, web, Insights, PostgreSQL or NATS on the relevant ports; an HTTP error after connect is a failure of isolation
-- **AND** if Correlia has no non-loopback address, the check proves that no such address, network attachment or Docker port publication exists instead of silently omitting the direct-address case
-
-#### Scenario: PK5 Native and container console policy stays strict
-- **WHEN** a read or a stream has a refused Host or Origin, or a native run receives a non-loopback peer
-- **THEN** the console refuses access and returns no alert or incident data; a forwarded loopback address does not change the result
-
-#### Scenario: PK18 Internal output works without an outbound path
-- **WHEN** the stack is running and a reachable control service outside its private network is available by IP and by DNS
-- **THEN** Correlia can reach the bundled PostgreSQL and NATS over its private loopback, but cannot resolve or dial the external service, and an external pull, enrichment query or NATS destination cannot contact its server
-
-#### Scenario: PK20 An occupied port prevents the local relay from starting
-- **WHEN** a different local process holds either of the two loopback ports before startup
-- **THEN** startup identifies that port, does not move to a new address or port, and neither Correlia host listener remains open
-- **AND** the process that owns the occupied port is left alone
+#### Scenario: PC1 Old Docker daemon
+- **WHEN** setup finds a server version below 28.3.3 or cannot establish that the minimum is met
+- **THEN** it stops before starting services, names the Engine requirement and publishes no port
 
 ### Requirement: Receive and process same-host alerts
 
-A same-host Alertmanager sender or replay process SHALL be able to submit an authenticated webhook without opening a remote listener. A matching alert SHALL cross the configured incident threshold and appear in the console. With the evaluation output configured, the shipped plugin SHALL deliver the configured output to JetStream without changing stream ownership.
+A same-host Alertmanager sender or replay process SHALL be able to submit an authenticated webhook without opening a remote listener. A matching alert SHALL cross the configured incident threshold and appear in the signed-in console. The installed plugin SHALL deliver configured output to JetStream without changing stream ownership. The bundled `CORRELIA_EVENTS` stream SHALL keep the newest 900 MiB by discarding the oldest messages first. Stream eviction SHALL NOT remove PostgreSQL incidents.
 
 #### Scenario: PK6 A real Alertmanager alert reaches the console and JetStream
-- **WHEN** a real Alertmanager container on the Docker host sends an alert that matches the evaluation source and rule
-- **THEN** the console shows the matching crossed incident and member, and the configured JetStream stream retains the subscribed Correlia output with the matching alert or incident identity
+- **WHEN** the operator starts the optional demo and sends the example through the real Alertmanager on the project bridge
+- **THEN** the signed-in console shows the matching crossed incident and member, and the configured JetStream stream retains the matching event and incident output
+- **AND** no demo port is published and another bridge service cannot open the demo inbox
 
 #### Scenario: PK7 Unauthenticated input does not create an incident
 - **WHEN** a local sender omits the source credential or sends a wrong one
 - **THEN** ingress refuses the request before admission and creates no incident or JetStream record for that delivery
 
+#### Scenario: PC9 The bundled stream has a fixed retention policy
+- **WHEN** the stack initializes a missing `CORRELIA_EVENTS` stream
+- **THEN** JetStream reports `max_bytes` of 943718400 and `discard` of `old`
+- **AND** if an existing stream differs in either setting, stream setup refuses it without changing its configuration or records and the app does not start
+
 ### Requirement: Accept only private runtime credentials
 
-One setup command SHALL create private passwords, a webhook credential and a storage key, and supply an editable sample source and rule. It SHALL print `http://127.0.0.1:18082` but no secret. No generated value SHALL reach the build context, image, history, Compose arguments or logs. Startup SHALL refuse missing, invalid or sample credentials before initializing PostgreSQL. Restart SHALL preserve the files and key.
+One setup command SHALL generate private passwords, a source bearer and a storage key and install an editable sample source and rule. It SHALL print `http://127.0.0.1:18082` but no secret. No generated value SHALL reach the build context, image, history, Compose arguments or logs. Setup SHALL NOT overwrite existing credentials. Only the server user SHALL own its private directory and files. The app SHALL mount them read-only.
 
 #### Scenario: PK8 First use and restart keep private credentials
-- **WHEN** a fresh install prepares its runtime files and then stops and starts again with its data
-- **THEN** the setup command reports the IPv4 console URL, creates private non-sample values without printing them, and a repeated setup or restart leaves the files unchanged and can still authenticate as the configured source and open the same stored secrets
+- **WHEN** a fresh install prepares its files, repeats setup and restarts with its data
+- **THEN** setup reports the console URL, creates private nonsample values without printing them and leaves them unchanged on repeat, and the original source credential and stored secrets still work
 
 #### Scenario: PK9 Missing or invalid credentials fail closed
-- **WHEN** the passwords file or required secret is missing, malformed, still contains a sample value or disagrees with the corresponding database password file
-- **THEN** startup fails with a remedy that identifies the file or field, reveals no value, does not bring up Correlia and does not initialize PostgreSQL with the rejected credential
+- **WHEN** the server's database password fails authentication or its storage key has the wrong owner
+- **THEN** the stack cannot become ready and identifies the failing stage without disclosing credentials, even if PostgreSQL has initialized
 
 #### Scenario: PK10 Known runtime values do not leave private files
 - **WHEN** the test supplies unique credential values, builds and saves the image, and exercises successful and failed starts
 - **THEN** the values are absent from the transferred build context, image config and layer bytes, image build history, container arguments and the resulting logs
 
 #### Scenario: PK21 Interrupted setup leaves no usable partial credentials
-- **WHEN** setup is interrupted before it installs the complete private file set
-- **THEN** startup does not accept a partial set, and rerunning setup either completes a fresh install or diagnoses the files the operator must restore without overwriting existing credentials
+- **WHEN** first setup stops after creating private inputs but before installing the public configuration
+- **THEN** a repeat refuses to overwrite those inputs and the incomplete installation cannot serve requests
 
 ### Requirement: Publish edits to the evaluation configuration
 The operator SHALL be able to read the active revision and snapshot ID locally without opening PostgreSQL to the host. A restart SHALL use the normal guarded publication rules when the operator replaces the sample configuration with a higher revision.
@@ -89,19 +74,19 @@ The operator SHALL be able to read the active revision and snapshot ID locally w
 
 ### Requirement: Start, stop and retain state in dependency order
 
-Correlia SHALL wait for the intended database and JetStream setup and apply pending migrations before serving incident reads or accepting webhooks. An orderly stop SHALL exit cleanly before its dependencies stop. A failed startup SHALL be visible without discarding data. The stack SHALL preserve PostgreSQL and JetStream data across stops and require a manual start after a crash or daemon restart.
+Correlia SHALL wait for the intended database and JetStream setup and apply pending migrations before serving incident reads or accepting webhooks. An orderly stop SHALL exit cleanly before its dependencies stop. A failed startup SHALL be visible without discarding data. The stack SHALL preserve PostgreSQL and JetStream data across stops and require a manual start after a crash or daemon restart. Every service SHALL use `restart: 'no'`.
 
 #### Scenario: PK11 First start waits for dependencies and schema
 - **WHEN** the database is paused in startup or creation of the JetStream stream is held, and the stack is then allowed to continue
-- **THEN** Correlia does not report ready before both dependencies are ready, and its first successful webhook and console read use the initialized schema
+- **THEN** Correlia does not report ready before both dependencies are ready, and its first successful webhook and signed-in console read use the initialized schema
 
 #### Scenario: PK12 A bad startup does not become ready
 - **WHEN** database authentication, migration or JetStream setup fails
 - **THEN** the start does not report ready, the failing stage is identified without secrets, and the stack does not erase any data or start against another service
 
 #### Scenario: PK13 Clean stop and restart preserve data
-- **WHEN** the operator stops the evaluation stack after an incident and an output have committed, then starts it again with the same project and volumes
-- **THEN** Correlia exits cleanly before its dependencies stop, and the same incident and retained output are readable after restart without resubmitting the alert
+- **WHEN** the operator stops the stack after an incident and an output have committed, then starts it again with the same project and volumes
+- **THEN** Correlia exits cleanly before its dependencies stop, and the signed-in person can read the same incident and the broker retains the same output without resubmitting the alert
 
 #### Scenario: PK19 A crash or daemon restart requires manual startup
 - **WHEN** the Correlia process fails or the Docker daemon is stopped and started
@@ -109,90 +94,43 @@ Correlia SHALL wait for the intended database and JetStream setup and apply pend
 
 #### Scenario: PK24 A restart under storage pressure leaves the console readable
 - **WHEN** the stack restarts with a functioning database whose storage is at its watermark
-- **THEN** the console can read stored incidents, `/readyz` reports pressure, and a new authenticated webhook gets `503` with `Retry-After`
+- **THEN** the signed-in console can read stored incidents, `/readyz` reports pressure, and a new authenticated webhook gets `503` with `Retry-After`
 
 #### Scenario: PK25 A stop completes with a delivery in flight
 - **WHEN** Docker stops the stack while a NATS delivery is held in flight and then allowed to finish or defer via the existing shutdown path
 - **THEN** Correlia exits cleanly before PostgreSQL or NATS stops, and the delivery is either acknowledged in JetStream or stays queued for restart
 
-### Requirement: Upgrade with all old processes stopped
-
-An evaluation upgrade SHALL reuse preserved data, require a backup and a stop of all old Correlia processes before step 0026, and apply pending migrations before admitting work. A different plugin binary SHALL NOT start while queued or replayable work needs the old executable. An upgraded database SHALL reject the old pipeline and operator writer markers. Downgrade in place SHALL NOT be supported.
-
-#### Scenario: PK14 Offline upgrade retains pre-0026 incidents
-- **WHEN** the old Correlia processes are gone and the new image starts against a backed-up database with committed pre-0026 incident state
-- **THEN** startup applies step 0026 once, the new console reads the same incident and member without inventing missing history, and a later start does not reapply the step
-
-#### Scenario: PK15 Old writers cannot mutate upgraded state
-- **WHEN** processing or an operator write uses its pre-0026 marker after the upgrade
-- **THEN** PostgreSQL rejects the write and retains the incident and queue state; recovery uses the upgraded image or restores the pre-upgrade backup before running an old image
-
-#### Scenario: PK26 Both plugin versions deliver their work across an upgrade
-- **WHEN** the installed and candidate bundles contain different NATS executables, the operator delivers the old bundle's queued and replayed work, stops all writers and stages the candidate checksum and next guarded revision
-- **THEN** the new bundle starts on the same volumes, and JetStream retains the acknowledged old delivery and receives a new delivery from the new executable
-- **AND** stopping and starting the upgraded bundle again with the unchanged configuration succeeds
-
-#### Scenario: PK27 Old plugin work or a mismatched pin blocks replacement
-- **WHEN** a candidate has a different plugin binary and pending input, queued or delivering output, or a retained dead delivery still needs the old binary, including work enqueued just before the old process stopped
-- **THEN** the candidate fails before applying migrations and names the blocker category without payloads, and the previous bundle can still finish the work
-- **AND** if the staged checksum does not match the candidate executable, startup refuses the bundle without changing the active configuration or queue
-
-#### Scenario: PK30 Normal dead-letter expiry can clear a blocked upgrade
-- **WHEN** a failed NATS delivery cannot be repaired and the old installation processes normal expiry for it
-- **THEN** the expiry records an undelivered discard without removing the incident, and with no other pinned work the drain check allows replacement
-- **AND** the bundle does not provide an abandon action, shorten retention or report an acknowledgement for the expired delivery
-
-#### Scenario: PK31 Restore the pre-upgrade backup
-- **WHEN** an operator follows the restore instructions after an upgrade, using the matching old bundle, configuration, key, database volume archive and JetStream copy
-- **THEN** the old bundle starts under the same project name, and the pre-upgrade incident and retained output are readable
-- **AND** restored pending input can finish, retention can delete an expired restored row, and the console feed does not report restored activity as held back
-- **AND** if the database archive or JetStream copy is missing or unreadable, the procedure stops before removing either current volume
-
 ### Requirement: Keep the install identity stable
 
-The provided Compose project SHALL have a fixed name and reuse its volumes across bundle upgrades in the same folder. Setup SHALL NOT create new credentials if either data volume already exists and the original files are missing. It SHALL identify the missing inputs without altering the volumes.
+Production SHALL start empty in a separate folder with project `correlia-production` and its own named volumes. It SHALL NOT adopt or change an evaluation installation. From 0.1.0 onward production upgrades SHALL reuse the same production project, credentials and both data volumes. Setup SHALL NOT generate replacements if either volume already exists.
 
 #### Scenario: PK28 Replacing bundle artifacts preserves an existing installation
-- **WHEN** an operator replaces only the bundle's shipped files in its existing folder
-- **THEN** Compose uses the same project identity, PostgreSQL and NATS volumes, ingest config and private files
+- **WHEN** an operator stops production, replaces only shipped files in its folder and recreates the stack without removing volumes
+- **THEN** the same credentials, storage key, configuration, sign-in identity, incident, member and retained output remain usable without resubmitting the alert
 
 #### Scenario: PK29 Existing data cannot silently acquire new credentials
-- **WHEN** the fixed project already has a PostgreSQL or JetStream data volume and setup is run without its matching private files
-- **THEN** setup fails, leaves both volumes and files unchanged, and directs the operator to recover the existing configuration and key
+- **WHEN** either production data volume exists and setup would otherwise generate new credentials
+- **THEN** setup fails, leaves volumes and files unchanged and directs the operator to recover the existing configuration and key
+
+#### Scenario: PC4 Evaluation stays separate
+- **WHEN** the operator uses the shipped project defaults in a new folder
+- **THEN** the project is `correlia-production` and its only durable service volumes are `correlia-production_postgres-data` and `correlia-production_nats-data`, distinct from evaluation
 
 ### Requirement: Prepare sign-in without opening the installation
-Setup SHALL provide separate private values for email and session hashing. They SHALL survive restart and repeated setup without disclosure. An upgrade from a complete pre-auth install SHALL add only the missing pair and preserve intake credentials, storage keys and data. A local SMTP receiver SHALL be usable without external network access or a new published port.
+
+Setup SHALL create distinct private email and session hashing values under `production:`. They SHALL survive restart and repeated setup without disclosure. The app SHALL use the server-owned files directly.
 
 #### Scenario: B1 Fresh setup
-- **WHEN** an installer runs setup, starts the image with a local mail receiver, stops it and repeats setup and startup
-- **THEN** two distinct private values survive unchanged, a real code arrives and signs the installer in, and neither value appears in the image, command arguments, output or logs
-- **AND** the console still opens at `http://127.0.0.1:18082` and no external network path opens
+- **WHEN** an installer runs setup, starts the image with the demo catcher, stops it and repeats setup and startup
+- **THEN** the two distinct private values survive unchanged, a real code arrives and signs the installer in, neither value appears in the image, arguments, output or logs, and the catcher has no published port
 
 #### Scenario: B2 Existing installation
-- **WHEN** the stopped previous installation contains an incident, member, retained output and its original credentials and the installer prepares and starts the new bundle twice
-- **THEN** sign-in succeeds, the migration runs once, and the original intake credentials, storage keys, incident, member and output remain usable
+- **WHEN** the same production installation starts again with its original private inputs
+- **THEN** `.private/server` belongs to 10001 with mode 0700, its three files belong to 10001 with mode 0600, the app cannot write them and sign-in still succeeds
 
 #### Scenario: B3 Incomplete inputs
-- **WHEN** only one new value is present, one is malformed, or the previous private files are missing with existing data
-- **THEN** setup refuses to replace credentials and startup fails before database initialization with the field or file named but no secret value
-
-### Requirement: Maintain queues as a signed-in person
-
-The bundle SHALL support listing and replaying dead deliveries locally with a current operator or admin session obtained by email code. It SHALL NOT create, stage or use an operator credential pair. Upgrading SHALL preserve source access, sign-in inputs and data without granting any rights through retired files. The stack that owns unfinished work SHALL finish it before replacement.
-
-#### Scenario: PK32 Maintenance with a code
-- **WHEN** an invited operator obtains a code through the private mailbox, lists dead deliveries with the shipped recipe and replays one eligible occurrence after repairing its destination
-- **THEN** the original delivery reaches the destination, the replay names that person and no session or code appears in command arguments, output or logs of the recipe
-- **AND** a refused code or a viewer session yields no queue data and replays nothing
-
-#### Scenario: PK33 Retired secrets have no effect
-- **WHEN** a stopped installation with the old queue files upgrades, runs setup and starts with its existing private files and volumes
-- **THEN** old tokens cannot read or replay anything, current operator access works, source authentication and stored data survive and no retired file is regenerated, copied into runtime inputs or needed for a restart
-- **AND** a fresh setup creates no queue secrets and rejects the former queue setup command
-
-#### Scenario: PK34 Finish with the matching release
-- **WHEN** an earlier bundle still needs its own plugin to replay an output and the candidate refuses to start before migration
-- **THEN** the earlier bundle can finish with its matching configuration and private files using its own access rules, and the replacement accepts only signed-in operators or admins for queue work
+- **WHEN** the server lacks a required private input such as a usable storage key
+- **THEN** startup does not become ready, the error identifies the input without its contents, and no new credential replaces the original
 
 ### Requirement: Say how a maintenance run ended
 
@@ -223,3 +161,62 @@ An operator's interrupt during the sign-out SHALL count as a sign-out that is no
 - **WHEN** the operator presses Ctrl-C while the replay is unanswered
 - **THEN** the run requests sign-out and exits with 130 whether or not sign-out is confirmed
 - **AND** it prints the warning only if the sign-out is not confirmed
+
+### Requirement: Publish locally and connect out through the production bridge
+
+Compose SHALL use its default bridge with NAT and direct routing off. Only Correlia SHALL publish ports, exactly `127.0.0.1:18080:18080` for API and `127.0.0.1:18082:18082` for web and hooks over TCP. No outside machine SHALL reach a service through host or container addresses. Insights SHALL stay off. Outgoing connections SHALL use ordinary DNS, ports and existing trust settings without requiring an external service for startup.
+
+#### Scenario: PK3 Console reads and streams work from the host
+- **WHEN** a browser on the Docker host opens `http://127.0.0.1:18082/incidents` without a session
+- **THEN** it shows sign-in without loading protected lists or subscribing to their streams
+- **AND** after sign-in and confirmation of the person it completes a snapshot and opens the wake-up stream, including after reload
+
+#### Scenario: PK4 A separate peer cannot dial the stack
+- **WHEN** a separate peer reaches a control listener on the Docker host and tries the host's non-loopback addresses and the stack's assigned container addresses via that host
+- **THEN** it cannot complete a TCP connection to API, web, Insights, PostgreSQL, NATS, monitoring, the demo inbox, its delivery port or Alertmanager; even an HTTP error after connect fails isolation
+- **AND** the running stack has exactly the two IPv4 loopback publications, including with the demo services running
+
+#### Scenario: PK5 Production access requires a person
+- **WHEN** a client sends a protected read or stream request without a session but with local-looking Host and forwarding headers
+- **THEN** the server returns no list or stream data, while an authorized person can read and subscribe through the bridge
+- **AND** a browser cannot sign in from an unlisted origin, and a cookie alone without cookie mode does not authorize an RPC
+
+#### Scenario: PK18 Direct connections by name
+- **WHEN** Correlia starts with a configured external submission server unavailable and that server later becomes reachable by name
+- **THEN** startup and internal delivery do not depend on that destination, PostgreSQL accepts authenticated service traffic, the local output reaches `nats:4222` and the submission server receives a requested code after verified TLS and login
+- **AND** production HTTP destinations still require HTTPS
+
+#### Scenario: PK20 An occupied port prevents startup
+- **WHEN** a different local process holds either of the two loopback ports before startup
+- **THEN** startup identifies that port, does not move to a new address or port, and neither Correlia host listener remains open
+- **AND** the process that owns the occupied port is left alone
+
+### Requirement: Select one mail destination
+
+The base service SHALL pass no `CORRELIA_SMTP_*` settings. The optional `compose.mail.yaml` SHALL select only the local catcher. `compose.smtp.yaml` SHALL select authenticated submission with required nonblank settings and a private password supplied by file only. An invalid remote configuration SHALL NOT select the catcher.
+
+#### Scenario: PC5 No accidental remote settings
+- **WHEN** all SMTP names exist in the operator environment with empty values and the base and demo configurations are rendered separately
+- **THEN** none is passed by the base, and the demo passes only a nonempty sender and port, reaches its own catcher and exposes no host listener
+
+#### Scenario: PC6 Authenticated mail by file
+- **WHEN** an installer selects the SMTP file, supplies the host, port, sender and username and places a private password file in the install directory's `.private` folder
+- **THEN** the server reads that file through a read-only mount as UID 10001, delivers a usable code over authenticated TLS and starts no demo inbox
+- **AND** the password is absent from rendered Compose settings, image, container metadata, arguments and logs
+
+#### Scenario: PC7 Incomplete mail selection
+- **WHEN** the SMTP file is selected with a required substitution missing or empty
+- **THEN** Compose refuses the configuration and identifies the setting before it can pass an empty value to the server
+- **AND** a missing password bind source prevents startup without creating a directory, while a whitespace-only setting or invalid mounted password disables only mail and names the setting without its value or a local fallback
+
+### Requirement: Maintain production queues as a signed-in person
+
+The bundle SHALL support listing and replaying dead deliveries locally with a current operator or admin session obtained by email code. It SHALL NOT create, stage or use an operator credential pair.
+
+#### Scenario: PK32 Maintenance with a code
+- **WHEN** an invited operator obtains a code through the private mailbox, lists dead deliveries with the shipped recipe and replays one eligible occurrence after repairing its destination
+- **THEN** the original delivery reaches the destination, the replay names that person and no session or code appears in command arguments, output or logs of the recipe
+
+#### Scenario: PC8 Maintenance refuses other credentials
+- **WHEN** a viewer, a caller with a wrong code or a holder of a machine token tries to list or replay deliveries
+- **THEN** the caller gets no queue data, nothing is replayed and the bundle never generates or stages queue secrets

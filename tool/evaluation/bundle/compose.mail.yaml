@@ -1,11 +1,17 @@
+# A mailbox for trying Correlia. It sends nothing. Never combine it with compose.smtp.yaml.
 services:
+  correlia:
+    environment:
+      CORRELIA_SMTP_PORT: '1025'
+      CORRELIA_SMTP_SENDER: correlia@localhost
+
   mail:
     image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
-    # Shares the private network. The mailbox opens no port on this computer.
-    network_mode: service:postgres
+    # Shares Correlia's own loopback. The mailbox opens no port on this computer.
+    network_mode: service:correlia
     restart: 'no'
     depends_on:
-      postgres: {condition: service_healthy}
+      correlia: {condition: service_healthy}
     environment:
       MP_SMTP_BIND_ADDR: 127.0.0.1:1025
       MP_UI_BIND_ADDR: 127.0.0.1:8025

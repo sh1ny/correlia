@@ -1,6 +1,6 @@
 # 0044. Keep container evaluation local and upgrades offline
 
-- Status: accepted (2026-12-17)
+- Status: superseded by [0051](0051-production-compose-stack.md) (2026-12-25), accepted 2026-12-17
 - Extends: [0014](0014-linux-first-platform.md), [0035](0035-durable-queue-operations.md) and [0043](0043-incident-console-history.md).
 - Chosen by: user (change `minimal-container-packaging`).
 

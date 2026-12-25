@@ -27,7 +27,9 @@ cd -- "$source"
 flutter pub get --enforce-lockfile
 
 (cd correlia_flutter && flutter build web --no-pub --release --base-href / \
-  --dart-define=SERVER_URL=http://127.0.0.1:18080/ --no-web-resources-cdn --output "$stage/common/web/app")
+  --no-web-resources-cdn --output "$stage/common/web/app")
+# The console reads its API address from this file when it starts.
+printf '%s\n' '{"apiUrl":"http://127.0.0.1:18080/"}' > "$stage/common/web/app/assets/assets/config.json"
 cp -- correlia_server/config/production.yaml "$stage/common/config/production.yaml"
 (cd correlia_server && find migrations schema -type f \
   \( -name '*.sql' -o -name '*.json' -o -name migration_registry.txt \) -exec cp --parents -t "$stage/common" -- {} +)

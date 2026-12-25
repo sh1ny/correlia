@@ -74,7 +74,7 @@ searches the full ID. The console does not show a source name or kind.
 For a local checkout, run `mise run build:web`, then start the server with
 `mise run run`. If you built the console after starting the server, restart
 the server. Open `http://localhost:8082/incidents` or use your configured web
-port. The [evaluation bundle](../tool/evaluation/bundle/README.md) already
+port. The [Compose bundle](../tool/evaluation/bundle/README.md) already
 includes the console and uses port 18082.
 
 Select **Incidents** to switch from Alerts. The root path `/` opens Alerts.

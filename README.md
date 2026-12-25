@@ -27,11 +27,11 @@ The canonical event payload contract is generated and checked with
 `docs/event-contract-tooling.md` for the generation, compatibility and offline
 cache behavior.
 
-## Container evaluation
+## Install with Docker Compose
 
-Run `mise run package:build` on Linux x86-64 to create a local image archive and a Compose bundle. Copy the bundle to a folder outside the development checkout and follow its [setup and upgrade instructions](tool/evaluation/bundle/README.md). The console and webhooks are accessible only from the same computer. The evaluation can send output to its own JetStream but cannot connect to external systems.
+Run `mise run package:build` on Linux x86-64 to create a Compose bundle with its image archive. Copy the bundle to a new, empty folder outside the development checkout and follow its [guide](tool/evaluation/bundle/README.md). It explains setup, mail, backup and updates. You need Docker Engine 28.3.3 or newer. The console and webhooks open only on the same computer, and Correlia can connect out to your mail server and other systems. There is no upgrade path from the evaluation bundle.
 
-Images for Linux x86-64 and arm64 are being prepared separately. They are test candidates and are not published. See [how to build and check them](tool/packaging/README.md).
+The images for Linux x86-64 and arm64 are test candidates and are not published. See [how to build and check them](tool/packaging/README.md).
 
 ## Local ingest setup
 

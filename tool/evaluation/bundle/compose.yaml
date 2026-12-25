@@ -1,5 +1,4 @@
-x-evaluation-project: &evaluation-project correlia-eval
-name: *evaluation-project
+name: correlia-production
 
 x-app-image: &app-image
   image: '@CORRELIA_IMAGE@'
@@ -13,35 +12,14 @@ x-healthcheck: &healthcheck
   interval: 2s
   timeout: 10s
   retries: 90
-x-install: &install
-  type: bind
-  source: .
-  target: /install
-  read_only: true
-  bind: {create_host_path: false}
 
 services:
-  preflight:
-    <<: [*app-image, *service]
-    network_mode: none
-    entrypoint: [/opt/correlia/evaluation, preflight, /install]
-    environment:
-      CORRELIA_EVAL_EXPECTED_PROJECT: *evaluation-project
-      CORRELIA_EVAL_PROJECT: '${COMPOSE_PROJECT_NAME}'
-    volumes: [*install]
-
   postgres:
     <<: *service
-    image: postgres:16-bookworm@sha256:3f9514d13b464ba211d65cc5b5da2d934fd76504ed9f798f84690fc43ad6c65e
-    network_mode: none
-    depends_on:
-      preflight: {condition: service_completed_successfully}
+    image: postgres:16-bookworm@sha256:13549a9e842d6c688c77087e518976f54fa998fb961eeb642e9f86ff0af27caa
     environment:
       POSTGRES_DB: correlia
-      POSTGRES_USER: postgres
       POSTGRES_PASSWORD_FILE: /run/input/postgres.password
-      POSTGRES_INITDB_ARGS: --auth-local=peer --auth-host=scram-sha-256
-    command: [postgres, -c, 'listen_addresses=127.0.0.1', -c, 'hba_file=/run/input/pg-hba.conf']
     volumes:
       - postgres-data:/var/lib/postgresql/data
       - type: bind
@@ -49,26 +27,15 @@ services:
         target: /run/input/postgres.password
         read_only: true
         bind: {create_host_path: false}
-      - type: bind
-        source: ./pg-hba.conf
-        target: /run/input/pg-hba.conf
-        read_only: true
-        bind: {create_host_path: false}
-      - type: bind
-        source: ./pg-ready
-        target: /run/input/pg-ready
-        read_only: true
-        bind: {create_host_path: false}
-    tmpfs: [/run/db-health:mode=0700]
     healthcheck:
       <<: *healthcheck
-      test: [CMD, /bin/sh, /run/input/pg-ready]
+      # Over TCP, so the temporary server that creates the database does not count.
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, postgres, -d, correlia]
     stop_grace_period: 60s
 
   nats:
     <<: *service
-    image: nats:2.15.3-alpine@sha256:4d116f873a8aa17a0903b01a73b670c1d48d8164dbd18b92641b6b2bea3ca576
-    network_mode: service:postgres
+    image: nats:2.15.3-alpine@sha256:558394a23dd3c36f2d3a64b51865fd09908010e80a542cea5e75c2af543ed62a
     depends_on:
       postgres: {condition: service_healthy}
     command: [--config, /run/input/nats.conf]
@@ -86,59 +53,53 @@ services:
 
   stream-init:
     <<: [*app-image, *service]
-    network_mode: service:postgres
     depends_on:
       nats: {condition: service_healthy}
     entrypoint: [/opt/correlia/evaluation, stream-init]
 
   correlia:
     <<: [*app-image, *service]
-    network_mode: service:postgres
     depends_on:
       postgres: {condition: service_healthy}
       nats: {condition: service_healthy}
       stream-init: {condition: service_completed_successfully}
     init: true
-    entrypoint: [/bin/sh, /install/start-correlia]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    tmpfs: ['/tmp:mode=1777,nosuid,nodev,noexec']
+    command: [--mode, production]
     environment:
-      CORRELIA_INGEST_CONFIG: /install/ingest.yaml
-      CORRELIA_INGEST_SECRETS: /run/evaluation/secrets.json
-      CORRELIA_SECRET_KEY_FILE: /run/evaluation/storage.key
-      CORRELIA_PLUGIN_DIR: /opt/correlia/plugins
-      CORRELIA_SMTP_PORT: '${CORRELIA_SMTP_PORT:-1025}'
-      CORRELIA_SMTP_SENDER: '${CORRELIA_SMTP_SENDER:-correlia@localhost}'
-    volumes: [*install]
-    tmpfs: [/run/evaluation:mode=0700]
+      # Every address inside the container. Only the two ports below leave it, and only to this computer.
+      CORRELIA_LISTEN_ADDRESS: 0.0.0.0
+      SERVERPOD_DATABASE_HOST: postgres
+      CORRELIA_INGEST_CONFIG: /etc/correlia/ingest.yaml
+      CORRELIA_INGEST_SECRETS: /run/correlia/secrets.json
+      CORRELIA_SECRET_KEY_FILE: /run/correlia/storage.key
+    ports:
+      - '127.0.0.1:18080:18080'
+      - '127.0.0.1:18082:18082'
+    volumes:
+      - type: bind
+        source: ./.private/server
+        target: /run/correlia
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ./ingest.yaml
+        target: /etc/correlia/ingest.yaml
+        read_only: true
+        bind: {create_host_path: false}
     healthcheck:
       <<: *healthcheck
-      test: [CMD, /opt/correlia/evaluation, healthy]
+      # Not /readyz: it also fails while storage is full, when the console must stay up.
+      test:
+        - CMD-SHELL
+        - >-
+          test "$$(curl --noproxy '*' --silent --output /dev/null --output /dev/null --write-out '%{http_code}'
+          http://127.0.0.1:18080/startupz http://127.0.0.1:18082/incidents)" = 200200
     stop_grace_period: 120s
-
-  inside-relay:
-    <<: [*app-image, *service]
-    network_mode: service:postgres
-    depends_on:
-      correlia: {condition: service_healthy}
-    entrypoint: [/opt/correlia/evaluation, inside-relay]
-    volumes: [relay-sockets:/run/correlia-relay]
-    healthcheck:
-      <<: *healthcheck
-      test: [CMD, /opt/correlia/evaluation, healthy-sockets]
-    stop_grace_period: 30s
-
-  host-relay:
-    <<: [*app-image, *service]
-    network_mode: host
-    depends_on:
-      inside-relay: {condition: service_healthy}
-    entrypoint: [/opt/correlia/evaluation, host-relay]
-    volumes: [relay-sockets:/run/correlia-relay:ro]
-    healthcheck:
-      <<: *healthcheck
-      test: [CMD, /opt/correlia/evaluation, healthy]
-    stop_grace_period: 30s
 
 volumes:
   postgres-data:
   nats-data:
-  relay-sockets:

@@ -7,7 +7,7 @@ route:
 receivers:
   - name: correlia
     webhook_configs:
-      - url: http://127.0.0.1:18082/hooks/alertmanager/a63282a7-6aa6-4d61-97c3-66ff84362db1
+      - url: http://correlia:18082/hooks/alertmanager/a63282a7-6aa6-4d61-97c3-66ff84362db1
         send_resolved: true
         http_config:
           authorization:
