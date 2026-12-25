@@ -30,7 +30,7 @@ On an x86-64 or arm64 machine, this builds the image for that machine's CPU, che
 bash tool/packaging/image.sh build/packaging/candidate.tar correlia-candidate:local
 ```
 
-Docker must use the containerd image store. The check runs before the image is loaded. It requires one image manifest for the right CPU, compares every file under `/opt/correlia` with the staged file, checks owners and modes, and reads every layer.
+You need Docker Engine 28.3.3 or newer with the containerd image store. The check runs before the image is loaded. It requires one image manifest for the right CPU, compares every file under `/opt/correlia` with the staged file, checks owners and modes, and reads every layer.
 
 ## Assemble the Compose bundle
 

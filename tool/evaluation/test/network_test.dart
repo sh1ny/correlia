@@ -282,15 +282,18 @@ services:
     final ids = (await install.withMail(['ps', '-a', '-q'])).trim().split('\n');
     final inspected = await install.execute('docker', ['inspect', ...ids]);
     expect(inspected.exitCode, 0);
-    final arguments = await install.checked([
+    // A health check that is just starting cannot be read. The server can.
+    final processes = await install.checked([
       ...['exec', '-T', 'correlia', 'sh', '-c'],
-      'cat /proc/[0-9]*/cmdline /proc/[0-9]*/environ',
+      'cat /proc/[0-9]*/cmdline /proc/[0-9]*/environ 2>/dev/null || true',
     ]);
+    expect(processes, contains('/opt/correlia/bin/main'));
+    expect(processes, contains('CORRELIA_SMTP_PASSWORD_FILE='));
     for (final (place, captured) in [
       ('metadata', '${inspected.stdout}'),
       ('rendered settings', await install.withMail(['config'])),
       ('logs', await install.withMail(['logs', '--no-log-prefix'])),
-      ('processes', arguments),
+      ('processes', processes),
     ]) {
       expect(captured.contains(password), isFalse, reason: place);
     }
