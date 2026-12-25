@@ -2,55 +2,55 @@
 
 ## Test map
 
-**Planning only. Do not apply.** Round 1 returned REVISE. The owner closed Q1–Q3 on 2026-12-25. The coordinator runs the final Opus 5.6 review of the fixes. Require the review receipt and separate owner build approval before ticking anything.
+The design passed its second review, and the owner approved the build on 2026-12-25 ("Yes, build it").
 
-IDs refer to the [counted inventory](test-map.md), which gives the exact test names, paths, fixture constraints and retained assertions. `E` = `tool/evaluation/test`, `P` = `tool/packaging/test`, `S` = `correlia_server/test/unit`, `T` = `tool/test`. Dart stems end in `_test.dart`. Green means unchanged coverage on main, not a run of the proposed stack. Start new or changed behavior red. Turn each red row green only after its named cases pass. Keep the existing passing controls throughout.
+IDs refer to the [counted inventory](test-map.md), which gives the exact test names, paths, fixture constraints and retained assertions. `E` = `tool/evaluation/test`, `P` = `tool/packaging/test`, `S` = `correlia_server/test/unit`, `T` = `tool/test`. Dart stems end in `_test.dart`. Green means that the named cases pass on the finished stack on x86-64. Cases 12, 15 and 16 need a disposable GitHub runner and pass only there. CI also repeats the native cases on arm64.
 
 | Requirement | Scenario | Test file | Test name | State |
 |---|---|---|---|---|
-| Standalone evaluation bundle | PK1 | E/lifecycle, P/native_image.py | 07 clean folder, 29 served assets | red |
+| Standalone evaluation bundle | PK1 | E/lifecycle, P/native_image.py | 07 clean folder, 29 served assets | green |
 | Standalone evaluation bundle | PK2 | E/bundle | 01 missing local image | green |
-| Standalone evaluation bundle | PC1 | E/bundle | 06 supported daemon | red |
-| Receive and process same-host alerts | PK6 | E/receive | 22 real Alertmanager, console and JetStream | red |
+| Standalone evaluation bundle | PC1 | E/bundle | 06 supported daemon | green |
+| Receive and process same-host alerts | PK6 | E/receive | 22 real Alertmanager, console and JetStream | green |
 | Receive and process same-host alerts | PK7 | E/receive | 23 absent or bad bearer | green |
-| Receive and process same-host alerts | PC9 | E/lifecycle | 10 effective byte limit, oldest-first discard and mismatch refusals | red |
-| Accept only private runtime credentials | PK8 | E/credentials, E/receive | 47–48 matching inputs, 22 reuse | red |
-| Accept only private runtime credentials | PK9 | E/lifecycle, P/native_image.py | 09 app authentication, 34 wrong key owner | red |
-| Accept only private runtime credentials | PK10 | E/bundle, P/image_inputs.py, E/credentials | 02, 04, 51 build and runtime canaries | red |
-| Accept only private runtime credentials | PK21 | E/credentials | 47 shell setup refuses partial layout | red |
-| Start, stop and retain state in dependency order | PK11 | E/lifecycle | 08 dependency barriers | red |
-| Start, stop and retain state in dependency order | PK12 | E/lifecycle | 09–11 DB authentication, stream and migration failures | red |
-| Start, stop and retain state in dependency order | PK13 | E/receive | 22 real sender and persistence | red |
+| Receive and process same-host alerts | PC9 | E/lifecycle | 10 effective byte limit, oldest-first discard and mismatch refusals | green |
+| Accept only private runtime credentials | PK8 | E/credentials, E/receive | 47–48 matching inputs, 22 reuse | green |
+| Accept only private runtime credentials | PK9 | E/lifecycle, P/native_image.py | 09 app authentication, 34 wrong key owner | green |
+| Accept only private runtime credentials | PK10 | E/bundle, P/image_inputs.py, E/credentials | 02, 04, 51 build and runtime canaries | green |
+| Accept only private runtime credentials | PK21 | E/credentials | 47 shell setup refuses partial layout | green |
+| Start, stop and retain state in dependency order | PK11 | E/lifecycle | 08 dependency barriers | green |
+| Start, stop and retain state in dependency order | PK12 | E/lifecycle | 09–11 DB authentication, stream and migration failures | green |
+| Start, stop and retain state in dependency order | PK13 | E/receive | 22 real sender and persistence | green |
 | Start, stop and retain state in dependency order | PK19 | E/lifecycle | 12 manual recovery after crash and daemon restart | green |
 | Start, stop and retain state in dependency order | PK24 | E/lifecycle | 13 storage pressure | green |
-| Start, stop and retain state in dependency order | PK25 | E/lifecycle | 14 held delivery | red |
-| Keep the install identity stable | PK28 | E/receive, E/lifecycle | 22 stop and recreate, 46 resolved volumes | red |
+| Start, stop and retain state in dependency order | PK25 | E/lifecycle | 14 held delivery | green |
+| Keep the install identity stable | PK28 | E/receive, E/lifecycle | 22 stop and recreate, 46 resolved volumes | green |
 | Keep the install identity stable | PK29 | E/credentials | 52–53 existing production volumes | green |
-| Keep the install identity stable | PC4 | E/lifecycle | 46 production project and volumes | red |
-| Prepare sign-in without opening the installation | B1 | E/credentials | 47 fresh files, 49 real code | red |
-| Prepare sign-in without opening the installation | B2 | E/credentials | 49, 51 bound server inputs, modes and sign-in | red |
+| Keep the install identity stable | PC4 | E/lifecycle | 46 production project and volumes | green |
+| Prepare sign-in without opening the installation | B1 | E/credentials | 47 fresh files, 49 real code | green |
+| Prepare sign-in without opening the installation | B2 | E/credentials | 49, 51 bound server inputs, modes and sign-in | green |
 | Prepare sign-in without opening the installation | B3 | P/native_image.py | 34 unusable key | green |
 | Publish locally and connect out through the production bridge | PK3 | E/receive | 21 Chrome snapshot and stream | green |
-| Publish locally and connect out through the production bridge | PK4 | E/network, P/native_image.py | 15 separate peer, 26 effective publications | red |
-| Publish locally and connect out through the production bridge | PK5 | E/network, E/receive | 17 production guard, 21 real cookie | red |
-| Publish locally and connect out through the production bridge | PK18 | E/network | 20 DNS and TLS submission | red |
-| Publish locally and connect out through the production bridge | PK20 | E/network | 18–19 occupied API and web ports | red |
-| Select one mail destination | PC5 | E/credentials | 57 base and demo environments | red |
-| Select one mail destination | PC6 | E/network | 20 real submission using the file | red |
-| Select one mail destination | PC7 | E/credentials | 58 substitutions, missing bind and invalid settings | red |
+| Publish locally and connect out through the production bridge | PK4 | E/network, P/native_image.py | 15 separate peer, 26 effective publications | green |
+| Publish locally and connect out through the production bridge | PK5 | E/network, E/receive | 17 production guard, 21 real cookie | green |
+| Publish locally and connect out through the production bridge | PK18 | E/network | 20 DNS and TLS submission | green |
+| Publish locally and connect out through the production bridge | PK20 | E/network | 18–19 occupied API and web ports | green |
+| Select one mail destination | PC5 | E/credentials | 57 base and demo environments | green |
+| Select one mail destination | PC6 | E/network | 20 real submission using the file | green |
+| Select one mail destination | PC7 | E/credentials | 58 substitutions, missing bind and invalid settings | green |
 | Maintain production queues as a signed-in person | PK32 | E/upgrade | 56 signed-in maintenance | green |
-| Maintain production queues as a signed-in person | PC8 | E/credentials, E/upgrade | 50 machine bearer, 56 wrong code and role | red |
-| Local production listeners | LP1 | P/native_image.py | 24 local launch, 29 console, 33 signed-in delivery | red |
+| Maintain production queues as a signed-in person | PC8 | E/credentials, E/upgrade | 50 machine bearer, 56 wrong code and role | green |
+| Local production listeners | LP1 | P/native_image.py | 24 local launch, 29 console, 33 signed-in delivery | green |
 | Local production listeners | LP2 | S/production_bind | 35 explicit address | green |
 | Local production listeners | LP3 | S/process_options | 36 usage error | green |
 | Local production listeners | LP4 | S/production_config | 37 defaults | green |
-| Local production listeners | PC2 | P/native_image.py | 25 compiled wildcard, 26 host bindings | red |
+| Local production listeners | PC2 | P/native_image.py | 25 compiled wildcard, 26 host bindings | green |
 | Tests use only their own NATS server | Test-owned server | correlia_server/test/plugin/natsdev | 44 test_owned_server | green |
 | Tests use only their own NATS server | Server fails to start | correlia_server/test/plugin/natsdev | 45 server_fails_to_start | green |
-| Tests use only their own NATS server | PC3 | E/network | 16 untouched host decoys | red |
-| Gate the evaluation image on Linux | PK16 | T/ci_workflow, E/receive | 38 pair wiring, 22 real shipped stack | red |
+| Tests use only their own NATS server | PC3 | E/network | 16 untouched host decoys | green |
+| Gate the evaluation image on Linux | PK16 | T/ci_workflow, E/receive | 38 pair wiring, 22 real shipped stack | green |
 | Gate the evaluation image on Linux | PK17 | T/ci_workflow | 39 evaluation receipts | green |
-| Native Linux image proof | LI9 | P/native_image.py | 24–26, 33 both native launches and delivery | red |
+| Native Linux image proof | LI9 | P/native_image.py | 24–26, 33 both native launches and delivery | green |
 | Native Linux image proof | LI10 | T/ci_workflow | 40–41 native gate and actual execution | green |
 
 ## Size and review limits
@@ -103,6 +103,6 @@ Allow about 1,200 planning lines including review and synchronized specs. At 50 
 
 ## 6. Native proof and required CI results
 
-- [ ] 6.1 Adapt the native harness to consume the shipped bundle. Exercise 24–34 first, showing a missing wildcard override fails 25 and a wrong host publication fails 26. Keep LP1 in a test-only unexposed launch. Keep the wrong-owner test at the actual runtime boundary. Delete the separate native Compose and ingest fixture once the shipped stack proves the same behavior.
-- [ ] 6.2 Run the checked assembly on native amd64 and arm64. Verify 24–34 including real PID sockets and actual host publications. Keep both supported Docker pairs, the single build prerequisite and all result and verification outputs. Run 38–41 and the isolated bundle checks. Confirm failures or missing results still block Linux verification and each runner cleans up only its own resources.
-- [ ] 6.3 Reconcile the test map with the final names and receipts. Check all 44 scenarios, the size limits, `mise exec -- openspec validate production-compose --strict` and the installation instructions against the verified commands. No push, publication, HTTPS or systemd work belongs to this task.
+- [x] 6.1 Adapt the native harness to consume the shipped bundle. Exercise 24–34 first, showing a missing wildcard override fails 25 and a wrong host publication fails 26. Keep LP1 in a test-only unexposed launch. Keep the wrong-owner test at the actual runtime boundary. Delete the separate native Compose and ingest fixture once the shipped stack proves the same behavior.
+- [x] 6.2 Run the checked assembly on native amd64 and arm64. Verify 24–34 including real PID sockets and actual host publications. Keep both supported Docker pairs, the single build prerequisite and all result and verification outputs. Run 38–41 and the isolated bundle checks. Confirm failures or missing results still block Linux verification and each runner cleans up only its own resources.
+- [x] 6.3 Reconcile the test map with the final names and receipts. Check all 44 scenarios, the size limits, `mise exec -- openspec validate production-compose --strict` and the installation instructions against the verified commands. No push, publication, HTTPS or systemd work belongs to this task.

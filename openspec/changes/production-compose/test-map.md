@@ -1,6 +1,6 @@
 # Production Compose test inventory
 
-Planning only. IDs count distinct test cases, not subcases, retries, CPUs or runner pairs. `new` and `change` need a failing observation before implementation. `keep` preserves an existing assertion, even when the harness changes. These are plans, not reported results. `E` = `tool/evaluation/test`, `P` = `tool/packaging/test`, `S` = `correlia_server/test/unit`, `D` = `correlia_server/tool/demo/test`. Dart stems end in `_test.dart`. Python tests below have the `test_` prefix.
+IDs count distinct test cases, not subcases, retries, CPUs or runner pairs. `new` and `change` need a failing observation before implementation. `keep` preserves an existing assertion, even when the harness changes. These are plans, not reported results. `E` = `tool/evaluation/test`, `P` = `tool/packaging/test`, `S` = `correlia_server/test/unit`, `D` = `correlia_server/tool/demo/test`. Dart stems end in `_test.dart`. Python tests below have the `test_` prefix.
 
 | ID | Scenario | File | Test and evidence | Plan |
 |---|---|---|---|---|
