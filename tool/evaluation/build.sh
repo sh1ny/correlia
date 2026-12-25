@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
+# Assembles the Compose installation and the image of this machine's CPU. Publishes nothing.
 set -euo pipefail
 
 cd -- "$(dirname -- "$0")/../.."
-if [[ $# -gt 1 || $(uname -s) != Linux || $(uname -m) != x86_64 ]]; then
-  echo 'Usage on Linux x86-64: mise run package:build -- [new output directory]' >&2
+if [[ $# -gt 2 || $(uname -s) != Linux ]]; then
+  echo 'Usage on Linux: mise run package:build -- [new output directory] [checked candidate archive]' >&2
   exit 2
 fi
 output=$(realpath -m -- "${1:-build/evaluation/bundle}")
@@ -12,53 +13,35 @@ if [[ -e $output || -L $output ]]; then
   exit 1
 fi
 mkdir -p -- "$(dirname -- "$output")"
-scratch=$(mktemp -d -- "$(dirname -- "$output")/.correlia-m3c6-build.XXXXXXXX")
-revision=$(git rev-parse --short=12 HEAD)
-image="correlia-eval:${revision}-${scratch##*.}"
-built_image=
+scratch=$(mktemp -d -- "$(dirname -- "$output")/.correlia-bundle.XXXXXXXX")
+image="correlia:$(git rev-parse --short=12 HEAD)-${scratch##*.}"
+image=${image,,}
+loaded=
 cleanup() {
-  if [[ -n $built_image ]]; then docker image rm "$image" >/dev/null; fi
+  if [[ -n $loaded ]]; then docker image rm "$image" >/dev/null; fi
   rm -rf -- "$scratch"
 }
 trap cleanup EXIT
 
-context=$scratch/context
+candidate=${2:-$scratch/candidate.tar}
+if [[ $# -lt 2 ]]; then bash tool/packaging/stage.sh "$candidate"; fi
+bash tool/packaging/image.sh "$candidate" "$image"
+loaded=1
+
 bundle=$scratch/bundle
-runtime=$context/runtime
-mkdir -p -- "$runtime"/{config,plugins,web} "$bundle"
-cp -- tool/evaluation/Dockerfile "$context/Dockerfile"
-install -m 0644 -- tool/evaluation/development.yaml "$runtime/config/development.yaml"
-install -D -m 0644 -- tool/evaluation/bundle/ingest.example.yaml "$runtime/evaluation-inputs/ingest.yaml"
-while IFS= read -r -d '' path; do
-  install -D -m 0644 -- "$path" "$runtime/${path#correlia_server/}"
-done < <(git ls-files -z -- 'correlia_server/migrations/*.sql' \
-  'correlia_server/migrations/*.json' \
-  'correlia_server/migrations/migration_registry.txt' 'correlia_server/schema/*.sql')
-test -s "$runtime/migrations/migration_registry.txt"
-
-flutter pub get --enforce-lockfile
-(cd correlia_server && dart build cli --target bin/main.dart --output "$scratch/dart")
-cp -a -- "$scratch/dart/bundle/bin" "$runtime/"
-if [[ -d $scratch/dart/bundle/lib ]]; then cp -a -- "$scratch/dart/bundle/lib" "$runtime/"; fi
-(cd correlia_flutter && flutter build web --no-pub --release --base-href / \
-  --dart-define=SERVER_URL=http://127.0.0.1:18080/ --no-web-resources-cdn --output "$runtime/web/app")
-CGO_ENABLED=0 go -C plugins build -mod=readonly -trimpath -o "$runtime/plugins/output-nats" ./output-nats
-CGO_ENABLED=0 go -C tool/evaluation/helper build -mod=readonly -trimpath -o "$runtime/evaluation" .
-chmod 0700 -- "$runtime/plugins" "$runtime/plugins/output-nats"
-sha256sum < "$runtime/plugins/output-nats" | cut -d ' ' -f 1 > "$runtime/evaluation-inputs/output-nats.sha256"
-
-bundle_dir=tool/evaluation/bundle
-install -m 0644 -- "$bundle_dir"/{README.md,alertmanager.yaml,compose.alertmanager.yaml,compose.mail.yaml,compose.yaml,ingest.example.yaml,nats.conf,pg-hba.conf,upgrade-check.sql} "$bundle/"
-install -m 0755 -- "$bundle_dir"/{dead-letters,pg-ready,send-example,setup,start-correlia} "$bundle/"
+mkdir -- "$bundle"
+source=tool/evaluation/bundle
+install -m 0644 -- "$source"/{README.md,alertmanager.yaml,compose.yaml,compose.alertmanager.yaml,compose.mail.yaml,compose.smtp.yaml,ingest.example.yaml,nats.conf} "$bundle/"
+install -m 0755 -- "$source"/{dead-letters,send-example,setup} "$bundle/"
 sed -i -- "s|@CORRELIA_IMAGE@|$image|g" "$bundle/compose.yaml"
 printf '%s\n' "$image" > "$bundle/image-reference"
-docker build --platform linux/amd64 --tag "$image" "$context"
-built_image=1
 docker image save --output "$bundle/correlia-image.tar" "$image"
+chmod 0755 -- "$bundle"
+chmod 0644 -- "$bundle"/{correlia-image.tar,image-reference}
 mv -T --no-clobber -- "$bundle" "$output"
 if [[ -d $bundle ]]; then
   echo "Bundle destination already exists: $output" >&2
   exit 1
 fi
-built_image=
+loaded=
 printf 'Bundle: %s\n' "$output"

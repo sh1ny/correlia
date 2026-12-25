@@ -270,7 +270,7 @@ class BrokenArchive(Scratch):
 
 class Workload(unittest.TestCase):
     def test_config_selects_the_installed_version_without_a_checksum(self):
-        config = (ROOT / 'tool/packaging/test/ingest.yaml').read_text()
+        config = (ROOT / 'tool/evaluation/bundle/ingest.example.yaml').read_text()
         self.assertRegex(config, r'(?m)^format_version: 3$')
         self.assertRegex(config, rf'(?m)^    version: {re.escape(PLUGIN_VERSION)}$')
         self.assertNotIn('sha256', config)
@@ -286,8 +286,9 @@ class RealBuild(unittest.TestCase):
         scratch = Path(directory.name)
         checkout = scratch / 'checkout'
         subprocess.run(['git', 'clone', '--quiet', '--shared', '--no-tags', str(ROOT), str(checkout)], check=True)
-        shutil.copytree(ROOT / 'tool/packaging', checkout / 'tool/packaging', dirs_exist_ok=True,
-                        ignore=shutil.ignore_patterns('__pycache__'))
+        for part in ('tool/packaging', 'tool/evaluation'):
+            shutil.copytree(ROOT / part, checkout / part, dirs_exist_ok=True,
+                            ignore=shutil.ignore_patterns('__pycache__'))
         shutil.copy2(ROOT / 'mise.toml', checkout / 'mise.toml')
         for name in PRIVATE_FILES:
             write(checkout / name, check.CANARY + uuid.uuid4().hex.encode())

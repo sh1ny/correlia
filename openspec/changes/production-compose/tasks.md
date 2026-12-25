@@ -80,8 +80,8 @@ Allow about 1,200 planning lines including review and synchronized specs. At 50 
 
 ## 2. One local image and packaged console
 
-- [ ] 2.1 Write 02, 05 and the served config check in 29 first. Show the old standalone build or staging inputs fail on the deployed API asset, installed layout or wrong sample. Keep the missing-image, canary and CPU proofs 01, 03–04.
-- [ ] 2.2 Implement D3–D4 assembly. Keep `mise run package:build` for a local build and reuse the checked candidate archive in CI. Retire the duplicate development Dockerfile, YAML, embedded URL define and duplicate image scanner. Install `curl` instead of `postgresql-client` in the candidate and remove the native `psql --version` assertion. Keep standalone file modes and privacy checks. Run 01–05 on the built archive and verify 27 and 29 in 6.2.
+- [x] 2.1 Write 02, 05 and the served config check in 29 first. Show the old standalone build or staging inputs fail on the deployed API asset, installed layout or wrong sample. Keep the missing-image, canary and CPU proofs 01, 03–04.
+- [x] 2.2 Implement D3–D4 assembly. Keep `mise run package:build` for a local build and reuse the checked candidate archive in CI. Retire the duplicate development Dockerfile, YAML, embedded URL define and duplicate image scanner. Install `curl` instead of `postgresql-client` in the candidate and remove the native `psql --version` assertion. Keep standalone file modes and privacy checks. Run 01–05 on the built archive and verify 27 and 29 in 6.2.
 
 ## 3. Empty production installation and private files
 
