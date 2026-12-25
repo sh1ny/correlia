@@ -8,7 +8,7 @@ Limit calls and live data to the people entitled to use them, including after a 
 ### Requirement: Exact access list
 Only the calls and data views below SHALL be available. Each protected call SHALL require a valid session and an active person with at least the listed role, read from the server on this call before business work. Admin includes operator, operator includes viewer. No client claim, cached role, retired key or source credential SHALL substitute. A new endpoint, method, module, stream or data view SHALL grant nobody access until explicitly listed.
 #### Scenario: AC1 Admitted calls
-- **WHEN** a caller meets the minimum on a ready local development, test or production `api` or `all` process
+- **WHEN** a caller meets the minimum on a ready local development or test `api` or `all` process, or reaches such a production process locally or through the HTTPS site
 - **THEN** the following calls reach their existing input and business rules:
   - Public: `codeSignIn.requestCode`, `codeSignIn.signIn`
   - Installer token: `firstAdmin.requestCode`, `firstAdmin.claim` (claim also requires the matching code)
@@ -31,8 +31,17 @@ Only the calls and data views below SHALL be available. Each protected call SHAL
 - **AND** development and test still reject a non-loopback peer, a nonlocal Host or a present Origin outside the local HTTP policy, regardless of forwarded headers or session validity
 #### Scenario: LP5 Production request
 - **WHEN** a request reaches a ready production `api` or `all` process
-- **THEN** the listener limits network access, and peer, Host and forwarding headers neither confer authority nor impose the development checks
+- **THEN** the listener and any configured HTTPS site limit network access, and peer, Host and forwarding headers neither confer authority nor impose the development checks
 - **AND** a valid session can read according to AC1, while another Host without a session still gets 401 for a protected unary call
+
+#### Scenario: H15 No privilege from the site
+- **WHEN** an anonymous caller, a viewer and an admin use the HTTPS site with forwarding headers, including an unlisted call as admin
+- **THEN** a protected anonymous read returns 401, a viewer can read but cannot act as an operator, and the unlisted call is still unavailable
+- **AND** a valid admin can perform a listed administration call
+
+#### Scenario: H16 Revoked live access
+- **WHEN** a signed-in viewer has the live stream open through the HTTPS site and signs out on that device
+- **THEN** access ends under the existing live authorization checks, the old session cannot reconnect or read protected data, and no new alert reaches that viewer after the server ends the subscription
 
 ### Requirement: Changes take effect without another sign-in
 
