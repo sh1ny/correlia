@@ -58,46 +58,6 @@ An admin SHALL replay one named occurrence or one bounded batch by explicit filt
 - **THEN** the response reports storage pressure, leaves the failure, expiry and audit history unchanged, and queues nothing for that occurrence
 - **AND** after capacity returns, replay can reserve space without charging a second copy of the raw body
 
-### Requirement: Current configuration for pipeline replay
-
-Only explicit replay of failed raw work SHALL replace a pin. Replay SHALL clear the failure and requeue under the snapshot active at commit. Automatic retries SHALL keep the pin. Replay SHALL keep bytes, receipt, generation 0, origin and ordering, and require an enabled source with the original admission mode. It SHALL leave sync progress intact and record reconcile outcomes that remove raw without an event in the ledger. Prior errors SHALL NOT change the replay's allowance or schedule.
-
-#### Scenario: DUR-13 a fixed mapping reaches its backlog
-- **WHEN** a broken generic mapping fails a row under snapshot A, snapshot B fixes the mapping, a replay commits, and snapshot C activates before a worker claims the row
-- **THEN** the same raw row produces generation 0 events under B with its original receipt and normal ordering and output behavior; a subsequent automatic retry keeps B
-
-#### Scenario: Replaying a row from a finished or absent sync run
-- **WHEN** a failed Icinga2 reconcile row is replayed after its sync run finished or was pruned
-- **THEN** it retains reconcile semantics and leaves the original sync run unchanged or absent; if it stores no event, the worker removes the raw row and the ledger counts each decoded or policy-filtered item once
-
-#### Scenario: Replay source missing or disabled
-- **WHEN** the active snapshot has no compatible enabled binding for a failed row and an admin asks to replay it
-- **THEN** the API returns `source_unavailable`, the original failure and expiry remain unchanged, and no new attempt is queued
-
-#### Scenario: Restoring the same source makes the original occurrence replayable
-- **WHEN** a disabled Icinga2 source is restored with its original UUID and mode before its retained failure expires
-- **THEN** the same failure can replay under the restored snapshot while using its original stream or reconcile origin and admission-time policy
-
-#### Scenario: Earlier error cannot spend replay allowance
-- **WHEN** a worker pauses after rolling back an error, another attempt fails the same row, and an admin replays it under that same snapshot before the first worker records its error
-- **THEN** the older worker cannot change the replayed row's attempt count, retry time or failure occurrence, and its canonical generation remains 0
-
-### Requirement: Immutable delivery replay
-
-Delivery replay SHALL requeue the same intent with its original bytes, event and delivery IDs, pinned destination and signing commitment. It SHALL give it a fresh retry allowance without resetting attempt numbering or deleting attempt history. It SHALL NOT rerun the pipeline or change alert or incident state.
-
-#### Scenario: DUR-4 delivery replay succeeds after recovery
-- **WHEN** the original destination recovers and an admin replays its unexpired dead delivery
-- **THEN** the relay sends byte-identical data with the original event and delivery identity and obtains an acknowledgement, even if the active output definition changed in the meantime
-
-#### Scenario: Unavailable key or output lane
-- **WHEN** replay would need an unavailable original webhook signing key or exceed the live-output limit
-- **THEN** the intent remains dead, no retry allowance is spent, and the response gives a bounded refusal reason
-
-#### Scenario: New retry allowance survives completion and recovery
-- **WHEN** a delivery exhausted at attempt 20 is replayed and then sees a retryable result and an interrupted lease
-- **THEN** both use the fresh allowance and backoff schedule, attempt numbering continues at 21 and increases, and exhaustion cannot occur until the new allowance is consumed
-
 ### Requirement: Protected operational status
 
 The admin-only RPC SHALL report inbox depth and oldest pending age, storage pressure and its sampled, retained and reserved bytes, bounded per-output usage and discard counts, and the last completed maintenance outcome. It SHALL report at most one active sanitized failure per maintenance job, cleared by its next success. Partition retry status remains separate. It SHALL expose blocking reasons without sender data or secrets.
@@ -130,13 +90,15 @@ The admin-only RPC SHALL report inbox depth and oldest pending age, storage pres
 
 The typed `deadLetter` calls `list`, `status`, `replay` and `replayBatch` SHALL require a valid session and an active installation admin on a ready `api` or `all` process allowed by `call-access`. The server SHALL read the current person and role before queue work and attribute successful replays to that person's stable ID. Neither client claims nor machine tokens grant this access. Responses and diagnostics SHALL NOT expose credentials, raw bodies, delivery payloads, destinations or signing references.
 
+In the listing and replay scenarios, the operator performing maintenance is an authorized admin. The installation role named `operator` does not grant that access.
+
 #### Scenario: Q1 People inspect and replay failures
 - **WHEN** a signed-in admin inspects pressure, lists failures and replays one occurrence and a filtered batch with diagnostic logging on
 - **THEN** the calls return sanitized results, and committed replay counts name the person, not a machine, supplied name or email, without changing historical machine entries
 - **AND** neither replies nor logs reveal credentials, payloads, destinations or signing references
 
 #### Scenario: Q2 A selection grants no access
-- **WHEN** an admin obtains valid listing and batch replay continuations, becomes an admin or viewer and uses the same session for each queue call, including continuing a listing and a replay
+- **WHEN** an admin obtains valid listing and batch replay continuations, becomes an operator or viewer and uses the same session for each queue call, including continuing a listing and a replay
 - **THEN** every call is refused before queue lookup, with no operational data, replay, changed attempt allowance or successful activity
 - **AND** the same refusals apply without a session, after removal, with only source or old machine credentials, or on an unready or worker-only server or a request outside the installation boundary
 
