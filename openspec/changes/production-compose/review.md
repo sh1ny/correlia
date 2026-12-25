@@ -49,4 +49,6 @@ No rebuttals.
 
 On 2026-12-25, Claude Opus 5.6 checked commit `84d2d1dabb`. Both passages matched the requested wording exactly at `design.md` lines 112 and 152. The old "inherited `.env`" wording was gone. Nothing else in the design changed since `d5fa5f3033`. The only other change was the addition of `review.md`. The reviewer closed the last blocker. The owner decides when to start the build.
 
-VERDICT: PASS
+The reviewer wrote `PASS` under the coordinator's brief, which offered only `PASS` and `REVISE`. `PASS` means approved with no open blockers, the verdict Specwright calls `APPROVE`.
+
+VERDICT: APPROVE
