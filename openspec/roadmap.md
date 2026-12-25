@@ -77,7 +77,7 @@ every request, and a person reads and acts only on incidents of their teams.
      tests (SEC-4). Keep listeners local (ADR 0048). Production mode, public names and HTTPS belong to
      packaging, which keeps the whole list of calls. After 1d merges, close pull request #132 without
      merging it. Prerequisites: change 1c.
-2. `teams-and-team-scope` - teams and their members, managed through a command or the API until M4b adds
+2. `teams-and-team-scope` (proposed: 2a `admin-only-dead-letters`, 2b `team-access-and-actions`, 2c `team-scoped-reads`, 2d `team-scoped-live-views`, 2e `team-assignment`, 2f `teams-and-team-scope`) - teams and their members, managed through the API until M4b adds
    the screens. A grouping rule may name a team, and an incident belongs to the team of the rule version
    that opened it. One access check decides whether a caller may take an action on a resource, and every
    read and action asks it; no query, screen or endpoint compares teams itself. In M4 the check grants
