@@ -111,6 +111,18 @@ Both lists use `alertConsole.wakeUps()`.
   over hidden and note-only entries without returning their details. An incident
   projection can be newer than the accompanying activity. Counts, projections
   and cursor come from one database view.
+- `owner`, `closedBy` and `splitBy` are text to display, not IDs. If the record
+  names a person, the reply gives their current email address. Every signed-in
+  role gets it, viewers included. `ownerRemoved`, `closedByRemoved` and
+  `splitByRemoved` are true if that person no longer has access to Correlia. A
+  removed person keeps their address here, and inviting the same address again
+  clears the flag. Old machine names and IDs that match nobody stay as stored.
+  Once a split-off incident ends, `splitBy` holds the stored ID again.
+- An invitation or removal writes no incident activity and sends no wake-up. It shows in the
+  next successful read. The console reads at least every ten seconds while
+  it is connected.
+- An older console ignores the three flags and shows only the address. An older server sends
+  IDs and no flags, which counts as false.
 - The four totals are crossed open, crossed ended, uncrossed open and uncrossed
   resolved. A group that was closed or merged before crossing counts in none.
   The two uncrossed counts cover all retained groups, not just the 500. The

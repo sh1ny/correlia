@@ -214,14 +214,20 @@ class Reader {
     assert.equal(await this.page.getByText('did not confirm the sign-out').count(), 0, 'no false warning');
   }
 
-  async type(label, text) {
-    const field = this.page.getByLabel(label, { exact: true });
-    await field.click();
+  field = label => this.page.getByLabel(label, { exact: true });
+
+  /** Waits until the focused [field] takes keys. */
+  takesKeys = async field =>
     // Flutter handles the mouse on this element once it takes over editing. Keys before that are lost.
-    await this.page.waitForFunction(
+    this.page.waitForFunction(
       element => document.activeElement === element && !element.dispatchEvent(new MouseEvent('mouseup', { cancelable: true })),
       await field.elementHandle(),
     );
+
+  async type(label, text) {
+    const field = this.field(label);
+    await field.click();
+    await this.takesKeys(field);
     await this.page.keyboard.press('ControlOrMeta+A');
     await this.page.keyboard.type(text);
     // A failed assert.equal would print the value, which can be a token or code.
@@ -328,6 +334,33 @@ async function enter(install, person, { address, token, entry, button }) {
   return { code, reply };
 }
 
+/** Requires that keys typed after a refused setup token go to the token without a click. */
+async function correctRefusedToken(person) {
+  const token = person.field('Token from the server log');
+  await person.type('Token from the server log', 'A'.repeat(43));
+  await person.type('Your email address', installer);
+  let answer;
+  const held = new Promise(resolve => { answer = resolve; });
+  await person.page.route('**/firstAdmin/requestCode', async route => {
+    await held;
+    await route.continue();
+  });
+  const [refused] = await Promise.all([
+    person.press('Send me a code', 'firstAdmin/requestCode'),
+    person.page.getByRole('button', { name: 'Send me a code', disabled: true }).waitFor().then(answer),
+  ]);
+  assert.notEqual(refused.status(), 200);
+  await person.sees('This token is wrong, or somebody has already used it.');
+  await person.takesKeys(token);
+  assert.ok(await token.isEditable(), 'the token can be corrected');
+  await person.page.keyboard.press('ControlOrMeta+A');
+  await person.page.keyboard.type('corrected');
+  assert.equal(await token.inputValue(), 'corrected');
+  assert.equal(await person.field('Your email address').inputValue(), installer);
+  await person.page.unroute('**/firstAdmin/requestCode');
+  console.log('  typing after a refused setup token corrects the token, not the email');
+}
+
 const signIn = (install, person) =>
   enter(install, person, { address: reader, entry: 'codeSignIn/signIn', button: 'Sign in' });
 
@@ -350,6 +383,7 @@ async function prove(engine) {
     }
     console.log('  every list address showed the sign-in form and read no list');
     await admin.visit('/first-admin');
+    await correctRefusedToken(admin);
     const claim = await enter(install, admin, {
       address: installer, token, entry: 'firstAdmin/claim', button: 'Create the admin',
     });

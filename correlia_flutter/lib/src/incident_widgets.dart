@@ -318,6 +318,7 @@ final class _IncidentCells extends StatelessWidget {
     if (width < 700) {
       final enlarged = MediaQuery.textScalerOf(context).scale(15) > 15;
       Widget sides(Widget first, Widget second) => Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(flex: 6, child: first),
           const SizedBox(width: 8),
@@ -475,7 +476,7 @@ final class IncidentRow extends StatelessWidget {
         ? 'No alert is firing.${row.peakSeverity == null ? '' : ' Peak ${row.peakSeverity}.'}'
         : 'Severity ${row.currentSeverity}${row.currentSeverity == row.peakSeverity ? '' : ', peak ${row.peakSeverity}'}.';
     final a11y =
-        'Incident ${row.id}, $lifecycle. $severity $count. Rule ${row.ruleId}${values.isEmpty ? '' : ', $values'}$scopeSuffix. ${owner == null ? acknowledged : 'Acknowledged by $owner'}. Opened ${consoleShortTime(row.openedAt, now)}${row.lastChange == null ? '' : ', last change ${consoleShortTime(row.lastChange!, now)}'}.';
+        'Incident ${row.id}, $lifecycle. $severity $count. Rule ${row.ruleId}${values.isEmpty ? '' : ', $values'}$scopeSuffix. ${owner == null ? acknowledged : 'Acknowledged by ${actorName(owner, removed: row.ownerRemoved)}'}. Opened ${consoleShortTime(row.openedAt, now)}${row.lastChange == null ? '' : ', last change ${consoleShortTime(row.lastChange!, now)}'}.';
     final arrow = ExcludeSemantics(
       child: AnimatedRotation(
         turns: open ? 0.25 : 0,
@@ -715,24 +716,56 @@ final class IncidentRow extends StatelessWidget {
                     heading,
                     Row(
                       mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         if (owner != null && (width < 700 || width > 1000)) ...[
-                          ConsoleGlyph(ConsoleSymbol.person, color: colors.ink),
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: ConsoleGlyph(
+                              ConsoleSymbol.person,
+                              color: colors.ink,
+                            ),
+                          ),
                           const SizedBox(width: 7),
                         ],
                         Flexible(
-                          child: Text(
-                            acknowledged,
-                            maxLines: owner == null || enlarged ? null : 1,
-                            overflow: owner == null ? null : overflow,
-                            style: TextStyle(
-                              color: owner == null && row.status != 'open'
-                                  ? colors.muted
-                                  : colors.ink,
-                              fontWeight: owner == null && row.status == 'open'
-                                  ? FontWeight.w700
-                                  : null,
-                            ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: width >= 700 && width <= 1000
+                                ? CrossAxisAlignment.end
+                                : CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                acknowledged,
+                                maxLines: owner == null || enlarged ? null : 1,
+                                overflow: owner == null ? null : overflow,
+                                textAlign:
+                                    owner != null &&
+                                        enlarged &&
+                                        width >= 700 &&
+                                        width <= 1000
+                                    ? TextAlign.end
+                                    : null,
+                                style: TextStyle(
+                                  color: owner == null && row.status != 'open'
+                                      ? colors.muted
+                                      : colors.ink,
+                                  fontWeight:
+                                      owner == null && row.status == 'open'
+                                      ? FontWeight.w700
+                                      : null,
+                                ),
+                              ),
+                              if (row.ownerRemoved)
+                                Text(
+                                  personRemoved,
+                                  style: TextStyle(
+                                    color: colors.muted,
+                                    fontSize: 13,
+                                    height: 16 / 13,
+                                  ),
+                                ),
+                            ],
                           ),
                         ),
                       ],
@@ -1476,7 +1509,7 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
       Text(
         row.owner == null
             ? (row.status == 'open' ? 'Nobody yet' : 'Nobody')
-            : '${row.owner}${row.acknowledgedAt == null ? '' : ' at ${incidentDetailTime(row.acknowledgedAt!, now)}'}',
+            : '${actorName(row.owner!, removed: row.ownerRemoved)}${row.acknowledgedAt == null ? '' : ' at ${incidentDetailTime(row.acknowledgedAt!, now)}'}',
       ),
     ),
     _fact('Opened', Text(consoleExactTime(row.openedAt))),

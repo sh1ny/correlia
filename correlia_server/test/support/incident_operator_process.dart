@@ -176,6 +176,12 @@ Future<void> fixOperatorClock(Connection pg) => pg.execute('''
   RETURN '${operatorNow.toIso8601String()}'::timestamptz
 ''');
 
+/// Everything Serverpod recorded about calls, as text.
+Future<String> recordedCalls(Connection pg) async => [
+  for (final table in ['session_log', 'log', 'query_log', 'message_log'])
+    '${await pg.execute('SELECT t::text FROM serverpod_$table t')}',
+].join();
+
 /// Seeds a known incident without relying on a background poller.
 Future<int> operatorIncident(
   Connection pg, {

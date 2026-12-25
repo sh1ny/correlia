@@ -175,7 +175,7 @@ A server answers only the calls in this table. Every other call, including the o
 
 Alert sources use their own credentials. A source credential opens none of these calls, and a session cannot deliver alerts.
 
-New history entries, owners and notes name the person as `person:` and their ID, which `me.get` returns. Entries that a machine made before this rule keep the machine's name.
+New history entries, owners and notes name the person as `person:` and their ID, which `me.get` returns. In the incident list Correlia replaces the ID with the person's email address. Everyone who is signed in sees that address, also after the person was removed. The list then says so. [Incident read API](console-feed.md#incident-read-api) describes the fields. Entries that a machine made before this rule keep the machine's name.
 
 ## Sign in from a tool
 
@@ -230,7 +230,7 @@ Do not run both versions at the same time. There is no database change in this s
 
 ## Check sign-in in real browsers
 
-`tool/evaluation/test/console_sign_in.mjs` uses the built console in Chromium, Firefox and WebKit. For each browser it starts a new evaluation install with a mailbox, becomes the first admin, invites a reader and signs in with the mailed codes. It then changes a role, reloads, restarts the server, loses a sign-out reply, refuses a cookie, loses a cookie and removes the reader while a list is open. It checks that no list is read before a person is confirmed or after a session ends. It also checks that no session, code or token shows up where page scripts or logs can read it, and prints none of them. It removes each install when it ends.
+`tool/evaluation/test/console_sign_in.mjs` uses the built console in Chromium, Firefox and WebKit. For each browser it starts a new evaluation install with a mailbox, corrects a refused setup token, becomes the first admin, invites a reader and signs in with the mailed codes. It then changes a role, reloads, restarts the server, loses a sign-out reply, refuses a cookie, loses a cookie and removes the reader while a list is open. It checks that no list is read before a person is confirmed or after a session ends. It also checks that no session, code or token shows up where page scripts or logs can read it, and prints none of them. It removes each install when it ends.
 
 You need Docker, Node.js 22 or newer and Playwright 1.66.1. Ports 18080 and 18082 must be free, so stop any other evaluation install first. Run these commands from the repository root:
 

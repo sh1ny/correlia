@@ -811,13 +811,11 @@ final class _IncidentListPageState extends State<IncidentListPage> {
                 if (!_selected) unawaited(_toggle(id));
               },
             );
-            Widget anchor() => ConsoleReadingRow(
+            Widget anchor({required bool pinned}) => ConsoleReadingRow(
               key: placed.key,
               position: _reading,
-              coversTop: width >= 700 && panel != null,
-              onLayoutHeight: panel == null
-                  ? (height) => placed.height = height
-                  : null,
+              coversTop: pinned && panel != null,
+              onLayoutHeight: (height) => placed.height = height,
               child: row(),
             );
             slivers.add(
@@ -831,16 +829,20 @@ final class _IncidentListPageState extends State<IncidentListPage> {
                           constraints.remainingCacheExtent > 0 &&
                           constraints.scrollOffset + constraints.cacheOrigin <
                               extent;
+                      // A pinned row must leave room to read its details.
+                      final pinned =
+                          width >= 700 &&
+                          extent <= constraints.viewportMainAxisExtent / 2;
                       final child =
                           panel != null ||
                               cached ||
                               id == _lastFocus ||
                               _reading.retains(placed.key)
-                          ? anchor()
+                          ? anchor(pinned: pinned)
                           : SizedBox(height: extent);
                       // Keep the row's focus and semantic node when details
                       // open or close. Only the added detail slivers change.
-                      return width >= 700
+                      return pinned
                           ? PinnedHeaderSliver(child: child)
                           : SliverToBoxAdapter(child: child);
                     },
