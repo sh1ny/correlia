@@ -50,6 +50,7 @@ Serverpod's `allowedOrigins`. A native client may leave it out.
 - The console opens at `http://127.0.0.1:18082` on the server itself and nowhere else.
 - The cookie has no `Secure` attribute while the console uses plain HTTP on that machine. Anyone who
   controls the machine can read it. We trust that machine, its database and its private files.
+- Cookies are not tied to a port. A hostile process on this server can get a signed-in person to open its own port on `127.0.0.1`. The browser then sends that process the session cookie. The owner accepts this risk until HTTPS because we do not defend against anyone with access to the server.
 - A client that sent the code calls by GET must switch to POST. No client in this repository did.
 
 Reversal cost: medium. Later installs use the setting and the two addresses.
