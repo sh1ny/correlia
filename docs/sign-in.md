@@ -2,7 +2,7 @@
 
 Correlia is invite only. A person signs in with a six-digit code sent to their email. There are no passwords and nobody can register.
 
-The console has two sign-in pages, `/sign-in` and `/first-admin`. Every other page and call needs a session, as [Who may do what](#who-may-do-what) shows. Only the health checks, alert intake and the calls that sign someone in work without one. Every call on this page needs a server that has finished starting, with the `api` or `all` role. In run mode `development` or `test` it also answers only on this computer and only under a local host name. In `production` the server checks no caller address or host name. It listens only on this computer, and [Production on one machine](#production-on-one-machine) explains why it must stay that way.
+The console has two sign-in pages, `/sign-in` and `/first-admin`. Every other page and call needs a session, as [Who may do what](#who-may-do-what) shows. Only the health checks, alert intake and the calls that sign someone in work without one. Every call on this page needs a server that has finished starting, with the `api` or `all` role. In run mode `development` or `test` it also answers only on this computer and only under a local host name. In `production` the server checks no caller address or host name. It listens only on this computer. Other computers get in only through [HTTPS](#https-for-other-computers).
 
 ## Mail settings
 
@@ -82,9 +82,13 @@ The [Linux candidate image](../tool/packaging/README.md) contains the right cons
 
 Then [become the first admin](#become-the-first-admin) with the token from the server log.
 
-The connection has no TLS and the cookie is sent over plain HTTP, which is safe only because nothing leaves this computer. Do not publish either port, put a proxy in front of them or set `CORRELIA_LISTEN_ADDRESS=0.0.0.0` on the machine itself. That value is for an isolated container whose ports are published on `127.0.0.1` only. The first line of the server log names the listen address and warns about this value. Access from other computers needs HTTPS and a limit on sign-in requests, which this version does not have.
+The connection has no TLS and the cookie is sent over plain HTTP, which is safe only because nothing leaves this computer. Do not publish either port or set `CORRELIA_LISTEN_ADDRESS=0.0.0.0` on the machine itself. That value is for an isolated container whose ports are published on `127.0.0.1` only. The first line of the server log names the listen address and warns about this value.
 
-If the console is served over HTTPS, set `SERVERPOD_AUTH_COOKIE_SECURE=true` and list its origin in `SERVERPOD_ALLOWED_ORIGINS`. These two settings alone do not make remote access safe.
+### HTTPS for other computers
+
+Put nginx with the site file [`nginx.conf.example`](../tool/evaluation/bundle/nginx.conf.example) in front of the two local ports. It admits one listed network under one name, keeps the console, the API and the live updates on one origin, and limits sign-in calls per address. Set `SERVERPOD_AUTH_COOKIE_SECURE=true` and set `SERVERPOD_ALLOWED_ORIGINS` to exactly that origin. These two settings alone do not make remote access safe. The [bundle guide](../tool/evaluation/bundle/README.md#open-correlia-to-your-network-over-https) gives the steps, and [ADR 0052](adr/0052-restricted-https-access.md) the accepted limits.
+
+A caller over the site's limit gets HTTP 429 before Correlia sees the request.
 
 ## Become the first admin
 
@@ -248,4 +252,4 @@ CORRELIA_EVAL_TEST_BUNDLE=/tmp/correlia-bundle \
 
 Add `chromium`, `firefox` or `webkit` to the last command to run one browser. Afterwards stop the `correlia-playwright` container, delete the two folders in `/tmp`, and remove the image that `/tmp/correlia-bundle/image-reference` names.
 
-CI does not run this check. Its evaluation tests cover the cookie in Chrome, without the forms.
+CI does not run this check. Its evaluation tests cover the cookie in Chrome, and `https_access_test.dart` uses the real forms in Chrome behind the HTTPS site.

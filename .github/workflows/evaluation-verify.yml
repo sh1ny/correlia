@@ -57,4 +57,4 @@ jobs:
           mise exec -- dart test --concurrency=1
           evaluation/test/credentials_test.dart evaluation/test/network_test.dart
           evaluation/test/lifecycle_test.dart evaluation/test/receive_test.dart
-          evaluation/test/upgrade_test.dart
+          evaluation/test/upgrade_test.dart evaluation/test/https_access_test.dart

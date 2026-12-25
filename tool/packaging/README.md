@@ -57,11 +57,11 @@ The image does not choose a run mode. It contains `config/production.yaml` only,
 
 In production mode the server listens on `127.0.0.1` only, with the API on port 18080 and the console and webhooks on port 18082. Leave `CORRELIA_LISTEN_ADDRESS` unset to keep that.
 
-The only other accepted value is `0.0.0.0`. It is for a container whose ports Docker publishes on the host's `127.0.0.1` only, as in the bundle. **Never use it for a server that runs directly on a host.** It would let other machines reach the sign-in, which is not ready for that ([ADR 0049](../../docs/adr/0049-local-production-listeners.md)). Other run modes ignore the setting.
+The only other accepted value is `0.0.0.0`. It is for a container whose ports Docker publishes on the host's `127.0.0.1` only, as in the bundle. **Never use it for a server that runs directly on a host.** It would let other machines reach the server without HTTPS or a network check ([ADR 0049](../../docs/adr/0049-local-production-listeners.md)). Open it to them [over HTTPS](../../docs/sign-in.md#https-for-other-computers) instead. Other run modes ignore the setting.
 
 ## Limits
 
-- The console calls `http://127.0.0.1:18080/`. It works only from the machine that runs the server.
+- The console calls `http://127.0.0.1:18080/`, so on its own it works only from the machine that runs the server. The [HTTPS site](../evaluation/bundle/nginx.conf.example) answers the console's `config.json` with its own address instead.
 - A candidate is for testing. We do not publish images yet.
 - An arm64 image must be built and tested on an arm64 machine. An emulator does not count as a test.
 
