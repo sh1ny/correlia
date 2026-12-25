@@ -139,6 +139,21 @@ void main() {
     expect(find.text('Enter the code'), findsOneWidget);
   });
 
+  testWidgets('Code stays unfocused until sign-in refuses it', (tester) async {
+    session.failures['signIn'] = SignInRefusedException();
+    await openCodeStep(tester);
+    final reply = session.hold('signIn');
+    await typeInto(tester, 'Code', '123456');
+    await press(tester, 'Sign in');
+    expect(session.count('signIn'), 1);
+    expect(fieldFocused(tester, 'Code'), isFalse);
+
+    reply.complete();
+    await settle(tester);
+    expect(find.text(refusedCode), findsOneWidget);
+    expect(fieldFocused(tester, 'Code'), isTrue);
+  });
+
   testWidgets('an unanswered entry sends the reader to look, not to retry', (
     tester,
   ) async {

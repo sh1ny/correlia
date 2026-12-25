@@ -8,17 +8,17 @@ A new Opus 5.6 worker builds the approved plan.
 
 | Requirement | Scenario | Test file | Test name | State |
 |---|---|---|---|---|
-| R1 | Correct a local error | `tool/evaluation/test/console_sign_in.mjs` | `Typing corrects only the rejected field` | red |
-| R1 | Correct a refused code | `tool/evaluation/test/console_sign_in.mjs` | `Typing corrects only the rejected field` | red |
-| R1 | Correct a refused code | `correlia_flutter/test/sign_in_page_test.dart` | `Code stays unfocused until sign-in refuses it` | red |
+| R1 | Correct a local error | `tool/evaluation/test/console_sign_in.mjs` | `Typing corrects only the rejected field` | green |
+| R1 | Correct a refused code | `tool/evaluation/test/console_sign_in.mjs` | `Typing corrects only the rejected field` | green |
+| R1 | Correct a refused code | `correlia_flutter/test/sign_in_page_test.dart` | `Code stays unfocused until sign-in refuses it` | green |
 | R2 | Read expanded incident details | `correlia_flutter/test/incident_console_test.dart` | `Inline incident text matches its sentence` | red |
 
 Three new named cases. On main Chromium lost typing or left Code read-only by mouse. Enter is intermittent and the repeated-error sequence was not measured on main. The new CI widget catches premature Code focus, not the browser blur. The sizing widget found 25.35 beside 19.5. Keep the existing 60 sign-in widgets, held-token browser check and `ui12 phone Related keeps even lines and a full-width touch target` at normal scale. Those controls already work.
 
 ## 1. Keep typing in the right field
 
-- [ ] 1.1 Add R1 first in the existing script. Use independent fresh pages and synthetic request fixtures, not a prior login. On `/first-admin` by mouse cover bad address, five digits, blank token and refused six digits (held until disabled and immediate). Also submit a blank token, then a bad address, then the same bad address again. On `/sign-in` cover bad address by mouse and Enter and an immediate refused code by mouse. Check request counts. After the error, cross two animation frames and one queued task twice. Without clicking or waiting for focus, require the right active writable input, type and check only its value changed. Demonstrate failure on main with Chromium and the mouse. Add a widget case in `sign_in_page_test.dart` that holds `signIn`, submits six digits with the button and requires that Code has no focus until the refusal arrives, then has it. It is red on main and runs in CI.
-- [ ] 1.2 Implement D1 in `sign_in_pages.dart`. Keep the existing checks, field values, selection, hints and error association. Include the two-sentence rationale. Add “Typing after an error corrects only the rejected field” to the browser checks in `docs/sign-in.md:233`. Run R1 in all three engines plus `sign_in_page_test.dart`, `first_admin_page_test.dart` and `sign_in_layout_test.dart`. Verify C1 in the delta and turn all three R1 rows green.
+- [x] 1.1 Add R1 first in the existing script. Use independent fresh pages and synthetic request fixtures, not a prior login. On `/first-admin` by mouse cover bad address, five digits, blank token and refused six digits (held until disabled and immediate). Also submit a blank token, then a bad address, then the same bad address again. On `/sign-in` cover bad address by mouse and Enter and an immediate refused code by mouse. Check request counts. After the error, cross two animation frames and one queued task twice. Without clicking or waiting for focus, require the right active writable input, type and check only its value changed. Demonstrate failure on main with Chromium and the mouse. Add a widget case in `sign_in_page_test.dart` that holds `signIn`, submits six digits with the button and requires that Code has no focus until the refusal arrives, then has it. It is red on main and runs in CI.
+- [x] 1.2 Implement D1 in `sign_in_pages.dart`. Keep the existing checks, field values, selection, hints and error association. Include the two-sentence rationale. Add “Typing after an error corrects only the rejected field” to the browser checks in `docs/sign-in.md:233`. Run R1 in all three engines plus `sign_in_page_test.dart`, `first_admin_page_test.dart` and `sign_in_layout_test.dart`. Verify C1 in the delta and turn all three R1 rows green.
 
 ## 2. Match inline text
 
