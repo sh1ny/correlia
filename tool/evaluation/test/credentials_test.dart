@@ -149,7 +149,7 @@ void main() {
       ])
         RegExp('$field: "(.+)"').firstMatch(original)![1]!,
     ];
-    expect(peppers.toSet(), hasLength(2));
+    expect(peppers.toSet().length, 2);
 
     Future<void> signInWithBrowser() async => expect(
       await install.browse('--sign-in'),

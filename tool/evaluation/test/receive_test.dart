@@ -69,8 +69,14 @@ void main() {
         return await install.sql(delivered) == '3' ? true : null;
       });
       final retained = await install.broker(['--digests']);
-      expect(jsonDecode(retained), hasLength(3));
-      expect(await install.broker([_demo]), contains('correlia.v1.'));
+      // The event names the alert. Both incident messages name the incident.
+      final expected = await install.sql('''
+        SELECT encode(sha256(payload), 'hex') FROM outbox
+        WHERE convert_from(payload, 'UTF8') LIKE '%$_demo%'
+           OR convert_from(payload, 'UTF8') LIKE '%$id%';
+      ''');
+      expect(expected.split('\n'), hasLength(3));
+      expect(jsonDecode(retained), unorderedEquals(expected.split('\n')));
       final files = await install.privateFiles();
       final config = await install.file('ingest.yaml').readAsString();
       Future<void> expectSameInstallation(String session) async {
