@@ -866,20 +866,14 @@ void main() {
         _call('/rpc/codeSignIn/signIn', body: {'email': viewer, 'code': code}),
       ]);
       final bearer = (jsonDecode(native.body) as Map)['token'] as String;
-      final read = _call(
-        '/rpc/incidentConsole/snapshot',
-        headers: {..._bearer(bearer), ...local},
-      );
+      final own = {..._bearer(bearer), ...local};
+      final read = _call('/rpc/incidentConsole/snapshot', headers: own);
       final [seen, refused] = await site.ask([
         read,
-        _call(
-          '/rpc/people/invite',
-          body: {'email': 'x@example.test', 'role': 'admin'},
-          headers: {..._bearer(bearer), ...local},
-        ),
+        _call('/rpc/deadLetter/status', headers: own),
       ]);
       expect((seen.status, refused.status), (200, 400));
-      expect(refused.body, contains('notAdmin'));
+      expect(refused.body, contains('operator_access_denied'));
 
       // The server itself ends the viewer's open stream after the sign-out.
       final trust = SecurityContext()
@@ -902,6 +896,7 @@ void main() {
           held.where((message) => message.contains('"type":"$type"'));
       await alert('WhileHeld');
       await install.observe(() async => got('msm').isEmpty ? null : true);
+      expect(got('cmsc'), isEmpty, reason: 'open until the sign-out');
       expect(
         await site.statuses([_call('/rpc/$signOut', headers: _bearer(bearer))]),
         [200],
