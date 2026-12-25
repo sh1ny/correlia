@@ -1,18 +1,18 @@
-# HTTPS access: proposed build checklist
+# HTTPS access: build checklist
 
 ## Test map
 
-**Do not apply.** Opus 5.6 closed B1 in round 2 and returned APPROVE_WITH_CHANGES on `c2e44802fb`. All edits are in the plan. See [the review](review.md) for the reviewer-only check. The owner must separately approve the build.
+**Approved to build.** Opus 5.6 closed B1 in round 2 and returned APPROVE_WITH_CHANGES on `c2e44802fb`. All edits are in the plan, and the reviewer confirmed them. See [the review](review.md). The owner approved the build on 2026-12-25: "Build the HTTPS pull request now? → Yes, build it".
 
 Keep review IDs. Count each row once. Red means prove a new or changed behavior first. Green means rerun an existing case, not a planning result. `S` = `correlia_server/test`, `E` = `tool/evaluation/test`, `P` = `tool/packaging/test/native_image.py`, `D` = `correlia_server/tool/demo/test`. Dart stems end in `_test.dart`. `H` = `E/https_access`, `A` = `S/e2e/call_access_e2e`, `C` = `S/e2e/code_sign_in`, `G` = `S/db/sign_in_capacity`.
 
 | Requirement | Scenario | Test file | Test name | State |
 |---|---|---|---|---|
 | Four active sign-in calls | H10 | G | 01 `twelve invitees leave room for a real alert` | red |
-| Four active sign-in calls | H11 | G | 02 `both endpoints and every dispatch form share four places` | red |
-| Four active sign-in calls | H12 | G | 05 `disconnect and failures return exactly one place after cleanup` | red |
+| Four active sign-in calls | H11 | G | 02 `both endpoints and every dispatch form share four places` | green |
+| Four active sign-in calls | H12 | G | 05 `disconnect and failures return exactly one place after cleanup` | green |
 | Acknowledge ordinary requests before lookup | H13, H14 | G | 06 `equal wire replies precede lookup and membership at lookup wins` | red |
-| Four active sign-in calls | H11, H12, same row | C | 09 `a crowd for one address leaves connections for alerts` | red |
+| Four active sign-in calls | H11, H12, same row | C | 09 `a crowd for one address leaves connections for alerts` | green |
 | Private email admission | E1, H13 | C | 10 `only invited mailbox receives a code` | green |
 | Local production sign-in | LP8 | C | 11 `a page that asks for no cookie gets no session` | green |
 | Private email admission | E2 | C | 12 `mail failure hides membership and body` | green |
@@ -84,9 +84,9 @@ Use mise and the existing test tiers. Test shipped inputs and private fixtures, 
 
 ## 1. Bound all sign-in work
 
-- [ ] 1.1 Write ADR 0052 and update the architecture sections and index in design. Record C3, C4, D1's short optional session lookup, saved file and profile selection and the local cookie risk. Include both owner-accepted C6 limits on the listed network: wrong-code timing and the fourth place after three known invitations. Check the superseded portions and leave the existing roadmap sequence alone.
-- [ ] 1.2 Write 02 and 05 first with `PodFixture`, `RecordingMail`, completers and `MovableClock`. Hold four mixed operations before proof and rotate each method through fifth place. Exercise path, query and body dispatch. Check all busy replies, no new sign-in transaction or mail, unchanged proof and a successful retry after release. Disconnect during held work. Inject synchronous and asynchronous failures. Prove no reuse before cleanup and exactly one place freed afterward. Show the old code admits excess work.
-- [ ] 1.3 Implement D1 with ordinary work still awaited in this group. Keep framework authentication intact. In 09 distinguish setup contention from capacity refusal. Keep the alert, attempt and single-winner assertions. Document replies and retries in `docs/sign-in.md`. Run 02, 05, 09 and 13-25.
+- [x] 1.1 Write ADR 0052 and update the architecture sections and index in design. Record C3, C4, D1's short optional session lookup, saved file and profile selection and the local cookie risk. Include both owner-accepted C6 limits on the listed network: wrong-code timing and the fourth place after three known invitations. Check the superseded portions and leave the existing roadmap sequence alone.
+- [x] 1.2 Write 02 and 05 first with `PodFixture`, `RecordingMail`, completers and `MovableClock`. Hold four mixed operations before proof and rotate each method through fifth place. Exercise path, query and body dispatch. Check all busy replies, no new sign-in transaction or mail, unchanged proof and a successful retry after release. Disconnect during held work. Inject synchronous and asynchronous failures. Prove no reuse before cleanup and exactly one place freed afterward. Show the old code admits excess work.
+- [x] 1.3 Implement D1 with ordinary work still awaited in this group. Keep framework authentication intact. In 09 distinguish setup contention from capacity refusal. Keep the alert, attempt and single-winner assertions. Document replies and retries in `docs/sign-in.md`. Run 02, 05, 09 and 13-25.
 
 ## 2. Return before lookup and keep mail callers correct
 

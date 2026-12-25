@@ -46,11 +46,19 @@ Future<RawReply> rawCall(
   String path,
   Map<String, Object?> body, {
   Map<String, String> headers = const {},
+}) => postRaw(child.apiPort, path, body, headers: headers);
+
+/// Posts [body] to [path] on the local [port] exactly as given.
+Future<RawReply> postRaw(
+  int port,
+  String path,
+  Map<String, Object?> body, {
+  Map<String, String> headers = const {},
 }) async {
   final http = HttpClient();
   try {
     final request = await http.postUrl(
-      Uri.parse('http://127.0.0.1:${child.apiPort}/$path'),
+      Uri.parse('http://127.0.0.1:$port/$path'),
     );
     request.headers.contentType = ContentType.json;
     headers.forEach(request.headers.set);

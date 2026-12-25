@@ -3,6 +3,7 @@
 - Status: accepted (2026-12-24)
 - Supersedes: the limit to run modes `development` and `test` in [ADR 0048](0048-signed-in-console-access.md). The list of calls, the minimum roles and the rest of 0048 stay in force.
 - Extends: [ADR 0046](0046-people-roles-and-code-sign-in.md) and [ADR 0048](0048-signed-in-console-access.md).
+- Superseded in part by: [ADR 0052](0052-restricted-https-access.md), for the limit to local callers.
 - Chosen by: user (change `local-production-mode`: S1, D1, D3 and D4). D2 is an agent choice.
 
 ## Context

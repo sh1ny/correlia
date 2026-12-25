@@ -30,6 +30,32 @@ abstract final class SignInRuntime {
     }
   }
 
+  /// The most sign-in calls this process works on at once.
+  ///
+  /// Each holds a database connection for its whole transaction and can need a
+  /// second one. The pool has ten, and alert intake shares it.
+  static const _places = 4;
+  static int _active = 0;
+
+  /// The calls that hold a place now, even when their caller has left.
+  static int get active => _active;
+
+  /// Whether every place is taken.
+  static bool get full => _active == _places;
+
+  /// Runs [work] in one of the places, or throws [refusal] at once.
+  ///
+  /// Nothing waits for a place. It is free again when [work] has ended.
+  static Future<T> admit<T>(Object refusal, Future<T> Function() work) async {
+    if (full) throw refusal;
+    _active++;
+    try {
+      return await work();
+    } finally {
+      _active--;
+    }
+  }
+
   /// Logs an unexpected [error] by kind only.
   ///
   /// Its text may repeat an address, a code or a token. Refusals people cause

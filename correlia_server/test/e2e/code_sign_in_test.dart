@@ -177,9 +177,18 @@ void main() {
         'first_admin_setup',
         () => refused(setup.claim(token, _admin, setupCode)),
       );
+      // Asking again during setup ends normally when another call holds the
+      // row, and with the general refusal when four calls are at work.
       await crowd(
         'first_admin_setup',
-        () => setup.requestCode(token, _admin).then((_) => true),
+        () => setup
+            .requestCode(token, _admin)
+            .then(
+              (_) => true,
+              onError: (Object error) =>
+                  error is ConsoleAccessDeniedException &&
+                  error.message == 'Sign-in is busy',
+            ),
       );
       expect(p.mail.codesFor(_admin), [setupCode]);
       final admin = (await setup.claim(token, _admin, setupCode)).token;
