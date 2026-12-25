@@ -34,7 +34,7 @@ Compose SHALL use its default bridge with NAT and direct routing off. Correlia S
 ## ADDED Requirements
 
 ### Requirement: Save the installation choice once
-The base file SHALL work alone without `.env`. For other installs the guide SHALL set `COMPOSE_FILE` and `COMPOSE_PROFILES` once in the installation's `.env`, explain that explicit `-f` overrides `COMPOSE_FILE`, and use neither file nor profile flags in operator commands. Setup and the optional Alertmanager example SHALL preserve that selection.
+The base file SHALL work alone without `.env`. For other installs the guide SHALL set `COMPOSE_FILE` and `COMPOSE_PROFILES` once in the installation's `.env`, explain that explicit `-f` overrides `COMPOSE_FILE`, and use neither file nor profile flags in operator commands, except to stop the example sender. Setup and the optional Alertmanager example SHALL preserve that selection.
 
 #### Scenario: H21 Base and mail without HTTPS
 - **WHEN** an operator uses plain `docker compose` commands with no selection, then separately with just the demo mailbox or authenticated mail saved alongside the base
