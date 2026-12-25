@@ -81,14 +81,15 @@ void main() {
     () => withSignInProcess((p) async {
       final child = await _production(p);
       await p.claimAdmin(child, _admin);
-      final requested = await rawCall(
-        child,
-        'codeSignIn/requestCode',
-        {'email': _admin},
-        headers: {'origin': browserOrigin},
-      );
-      expect(requested.status, 200, reason: requested.body);
-      final code = p.mail.codesFor(_admin).last;
+      final code = await p.codeAfter(child, _admin, () async {
+        final requested = await rawCall(
+          child,
+          'codeSignIn/requestCode',
+          {'email': _admin},
+          headers: {'origin': browserOrigin},
+        );
+        expect(requested.status, 200, reason: requested.body);
+      });
       final sent = p.mail.messages.length;
       final pg = await p.operator.connect();
       Future<Object?> sessions() async => (await pg.execute(

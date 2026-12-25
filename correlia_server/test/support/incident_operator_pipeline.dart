@@ -72,6 +72,7 @@ final class OperatorPipeline {
     final client = Client('http://127.0.0.1:${fixture.apiPort}/');
     addTearDown(client.close);
     await client.codeSignIn.requestCode(email);
+    await signInWork();
     final signedIn = await client.codeSignIn.signIn(email, mail.codeFor(email));
     client.authKeyProvider = SessionBearer(signedIn.token);
     final person = (token: signedIn.token, id: row.id!);

@@ -63,10 +63,21 @@ class Install {
 
   mails = async () => JSON.parse(await this.mailbox('api/v1/messages')).messages;
 
-  /** Runs [request] and returns the code from the one mail it causes. */
+  /** The saved code request for [address], or an empty string. */
+  savedRequest = async address => (await this.compose(
+    'exec', '-T', '--user', 'postgres', 'postgres', 'psql', '-X', '-At', '-v', 'ON_ERROR_STOP=1', '-d', 'correlia', '-c',
+    `SELECT id FROM serverpod_auth_idp_email_account_otp_login_request WHERE email = '${address}'`,
+  )).trim();
+
+  /** Runs [request] and returns the code from the one mail it causes, once the server has saved that code. */
   async codeMailedBy(request, address) {
     const before = new Set((await this.mails()).map(({ ID }) => ID));
+    const earlier = await this.savedRequest(address);
     await request();
+    const started = Date.now();
+    while (['', earlier].includes(await this.savedRequest(address))) {
+      assert.ok(Date.now() - started < hangGuard, 'the server saves the code');
+    }
     const [mail, ...others] = (await this.mails()).filter(({ ID }) => !before.has(ID));
     assert.ok(mail && others.length === 0, 'one request sends one mail');
     assert.deepEqual(mail.To.map(({ Address }) => Address), [address]);

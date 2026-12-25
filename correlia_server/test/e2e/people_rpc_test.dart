@@ -192,10 +192,9 @@ void main() {
       final child = await p.start();
       final pg = await p.operator.connect();
       await p.claimAdmin(child, _admin);
-      await p.client(child).codeSignIn.requestCode(_admin);
       final entry = await rawCall(child, 'codeSignIn/signIn', {
         'email': _admin,
-        'code': p.mail.codesFor(_admin).last,
+        'code': await p.mailedCode(child, _admin),
       }, headers: _browser);
       expect(entry.status, 200, reason: entry.body);
       final cookie = Cookie.fromSetCookieValue(

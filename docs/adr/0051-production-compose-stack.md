@@ -3,6 +3,7 @@
 - Status: accepted (2026-12-25)
 - Supersedes: [ADR 0044](0044-local-container-evaluation.md).
 - Extends: [ADR 0014](0014-linux-first-platform.md) and [ADR 0049](0049-local-production-listeners.md).
+- Superseded in part by: [ADR 0052](0052-restricted-https-access.md), which lets an optional nginx service publish port 443.
 - Chosen by: user (change `production-compose`: S1 to S5, Q1 and Q2). D1 to D7 are agent choices.
 
 ## Context

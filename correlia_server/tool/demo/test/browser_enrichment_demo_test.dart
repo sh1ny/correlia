@@ -532,8 +532,10 @@ final class _Chrome {
   Future<void> signIn(File codes) async {
     await fill('Email address', demoViewer);
     expect(snapshotResponses, isEmpty, reason: 'no list before sign-in');
+    expect(codes.existsSync(), isFalse, reason: 'no earlier code to mistake');
     await click('[role=button]', 'Send me a code');
     await _find('input', 'Code');
+    await _until(() async => codes.existsSync(), diagnostic: () => diagnostic);
     await fill('Code', codes.readAsStringSync().trim());
     await click('[role=button]', 'Sign in');
     await _until(

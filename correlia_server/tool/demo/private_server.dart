@@ -383,6 +383,10 @@ final class DemoServerSession {
   }
 
   final DemoServer _server;
+
+  /// The run whose files this server uses.
+  DemoRun get run => _server._run;
+
   final String _name;
   bool _exited = false;
   bool _clientClosed = false;

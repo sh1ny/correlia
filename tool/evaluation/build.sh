@@ -31,7 +31,7 @@ loaded=1
 bundle=$scratch/bundle
 mkdir -- "$bundle"
 source=tool/evaluation/bundle
-install -m 0644 -- "$source"/{README.md,alertmanager.yaml,compose.yaml,compose.alertmanager.yaml,compose.mail.yaml,compose.smtp.yaml,ingest.example.yaml,nats.conf} "$bundle/"
+install -m 0644 -- "$source"/{README.md,alertmanager.yaml,compose.yaml,compose.alertmanager.yaml,compose.https.yaml,compose.mail.yaml,compose.smtp.yaml,ingest.example.yaml,nats.conf,nginx.conf.example} "$bundle/"
 install -m 0755 -- "$source"/{dead-letters,send-example,setup} "$bundle/"
 sed -i -- "s|@CORRELIA_IMAGE@|$image|g" "$bundle/compose.yaml"
 printf '%s\n' "$image" > "$bundle/image-reference"

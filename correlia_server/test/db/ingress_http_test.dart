@@ -14,8 +14,12 @@ import '../integration/test_tools/serverpod_test_tools.dart';
 import '../support/ingest_schema.dart';
 import 'ingest_config_test.dart' as fixture;
 
-final class _Host implements RouteHost {
-  _Host(this.web);
+/// Mounts routes on the server under test.
+final class IngressHost implements RouteHost {
+  /// Mounts on [web].
+  IngressHost(this.web);
+
+  /// The server that answers.
   final WebServer web;
   @override
   void addRoute(Route route, String path) => web.addRoute(route, path);
@@ -39,7 +43,8 @@ final class _Events implements DiagnosticEventHandler {
   }
 }
 
-IngestBootstrap _input() => IngestBootstrap.parse(
+/// One Alertmanager source with a path token and one webhook output.
+IngestBootstrap ingressInput() => IngestBootstrap.parse(
   {
     'format_version': 1,
     'revision': 1,
@@ -91,7 +96,7 @@ void main() {
       test('diagnostics_counters_rekey_and_preauth_saturation', () async {
         final session = builder.build();
         await initializeIngestSchema(session);
-        final bootstrap = _input();
+        final bootstrap = ingressInput();
         final repository = IngestConfigRepository(
           session,
           secretStore: testSecretStore,
@@ -105,7 +110,7 @@ void main() {
           ready: () => true,
           log: logs.add,
         );
-        ingress.mountRoutes(_Host(pod.webServer));
+        ingress.mountRoutes(IngressHost(pod.webServer));
         await ingress.start();
         final startedHere = !pod.webServer.running;
         if (startedHere) expect(await pod.webServer.start(), isTrue);

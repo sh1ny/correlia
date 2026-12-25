@@ -23,8 +23,7 @@ docker image inspect "$image" >/dev/null 2>&1 ||
   fail "The image $image is not loaded. Run: docker load -i correlia-image.tar"
 
 next_step() {
-  printf '%s\n' 'Choose one mail file and start Correlia as README.md describes.' \
-    'Console: http://127.0.0.1:18082'
+  echo 'Next, choose how to run Correlia: see "Choose your setup once" in README.md.'
 }
 if [[ -d .private/server && -f .private/postgres.password && -f .private/alertmanager.bearer && -f ingest.yaml ]]; then
   echo 'Setup already ran here. It changed nothing.'

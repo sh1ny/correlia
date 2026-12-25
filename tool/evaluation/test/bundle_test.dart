@@ -14,6 +14,7 @@ const _shipped = {
   'README.md': '644',
   'alertmanager.yaml': '644',
   'compose.alertmanager.yaml': '644',
+  'compose.https.yaml': '644',
   'compose.mail.yaml': '644',
   'compose.smtp.yaml': '644',
   'compose.yaml': '644',
@@ -22,6 +23,7 @@ const _shipped = {
   'image-reference': '644',
   'ingest.example.yaml': '644',
   'nats.conf': '644',
+  'nginx.conf.example': '644',
   'send-example': '755',
   'setup': '755',
 };

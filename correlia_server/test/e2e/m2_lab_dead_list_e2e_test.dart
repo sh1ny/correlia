@@ -62,26 +62,30 @@ void main() {
         String email,
         String Function(String mailed) typed,
       ) async {
-        final earlier = p.mail.codesFor(email).length;
-        final run = await Process.start(
-          'python3',
-          [_lab, 'dead-list', email],
-          workingDirectory: files.path,
-          environment: {'LAB': files.path},
-        );
-        final out = run.stdout.transform(utf8.decoder).join();
+        late Process run;
+        late Future<String> out;
+        late Future<void> drained;
         final err = StringBuffer();
-        final asked = Completer<void>();
-        final drained = run.stderr.transform(utf8.decoder).listen((text) {
-          err.write(text);
-          if (!asked.isCompleted && '$err'.contains('Code requested.\n')) {
-            asked.complete();
-          }
-        }).asFuture<void>();
-        await Future.any([asked.future, drained]);
-        final codes = p.mail.codesFor(email).skip(earlier);
-        final code = codes.isEmpty ? '' : typed(codes.single);
-        if (asked.isCompleted) run.stdin.writeln(code);
+        final mailed = await p.codeAfter(child, email, () async {
+          run = await Process.start(
+            'python3',
+            [_lab, 'dead-list', email],
+            workingDirectory: files.path,
+            environment: {'LAB': files.path},
+          );
+          out = run.stdout.transform(utf8.decoder).join();
+          final asked = Completer<void>();
+          drained = run.stderr.transform(utf8.decoder).listen((text) {
+            err.write(text);
+            if (!asked.isCompleted && '$err'.contains('Code requested.\n')) {
+              asked.complete();
+            }
+          }).asFuture<void>();
+          await Future.any([asked.future, drained]);
+          expect(asked.isCompleted, isTrue, reason: '$err');
+        });
+        final code = typed(mailed);
+        run.stdin.writeln(code);
         await run.stdin.close();
         await drained;
         final result = (
@@ -89,8 +93,8 @@ void main() {
           out: await out,
           err: '$err',
         );
-        if (code.isNotEmpty) {
-          expect(result.out + result.err, isNot(contains(code)));
+        for (final private in {mailed, code}) {
+          expect(result.out + result.err, isNot(contains(private)));
         }
         return result;
       }
@@ -154,20 +158,25 @@ void main() {
         String email, [
         String Function(String mailed)? typed,
       ]) async {
-        final run = await Process.start(
-          'python3',
-          [_lab, command, '--email', email],
-          workingDirectory: files.path,
-          environment: {'LAB': files.path},
-        );
-        final out = run.stdout.transform(utf8.decoder).join();
+        late Process run;
+        late Future<String> out;
+        late StreamIterator<String> prompts;
         final err = StringBuffer();
-        await for (final text in run.stderr.transform(utf8.decoder)) {
-          if (err.isEmpty) {
-            final code = p.mail.codesFor(email).last;
-            run.stdin.writeln(typed?.call(code) ?? code);
-          }
-          err.write(text);
+        final code = await p.codeAfter(child, email, () async {
+          run = await Process.start(
+            'python3',
+            [_lab, command, '--email', email],
+            workingDirectory: files.path,
+            environment: {'LAB': files.path},
+          );
+          out = run.stdout.transform(utf8.decoder).join();
+          prompts = StreamIterator(run.stderr.transform(utf8.decoder));
+          expect(await prompts.moveNext(), isTrue);
+          err.write(prompts.current);
+        });
+        run.stdin.writeln(typed?.call(code) ?? code);
+        while (await prompts.moveNext()) {
+          err.write(prompts.current);
         }
         expect(await sessions(), before, reason: 'the run ends its session');
         return (status: await run.exitCode, out: await out, err: '$err');

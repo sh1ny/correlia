@@ -178,4 +178,9 @@ In `production` every role SHALL bind Serverpod listeners to `127.0.0.1` unless 
 #### Scenario: PC2 Compiled Compose start
 - **WHEN** the same compiled `all` image runs under the shipped Compose settings with `CORRELIA_LISTEN_ADDRESS=0.0.0.0`
 - **THEN** the server process owns exactly two listening TCP sockets, IPv4 `0.0.0.0:18080` and `0.0.0.0:18082`, with no IPv6 or Insights listener
-- **AND** both services answer from another container on the project bridge and on the two published host loopback ports, with the same public URLs and browser origin as LP4
+- **AND** both services answer from another container on the project bridge and on the two published host loopback ports, with the same public URLs as LP4 and, by default, its browser origin
+
+#### Scenario: H20 HTTPS changes no listener
+- **WHEN** the compiled production server starts with the production HTTPS origin and Secure cookies
+- **THEN** it keeps the same API and web sockets, local public host settings and lack of an Insights socket as the corresponding local or Compose start
+- **AND** the HTTPS origin replaces the default browser origin rather than adding a second one

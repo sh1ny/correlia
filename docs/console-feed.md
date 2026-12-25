@@ -8,7 +8,8 @@ the console, in `development`, `test` and `production` mode.
 In production the server listens on `127.0.0.1` only and does not check the peer or
 the Host. A WebSocket stream, and every call that carries the cookie marker, is
 refused with HTTP 403 when its Origin is not in `allowedOrigins`. See
-[Production on one machine](sign-in.md#production-on-one-machine).
+[Production on one machine](sign-in.md#production-on-one-machine). For other computers an
+[HTTPS site](sign-in.md#https-for-other-computers) in front checks the network and the name.
 
 In development and test a session does not replace these local checks. Every
 snapshot, feed and wake-up request must come from a loopback TCP peer,

@@ -9,11 +9,31 @@ final _jetStreamProbe = File(
   'evaluation/test/jetstream_probe.py',
 ).absolute.path;
 final _browser = File('evaluation/test/browser.mjs').absolute.path;
-const _python =
+
+/// The image of the test's own network clients.
+const pythonImage =
     'python:3.13-alpine@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e';
 
 /// The person every fixture claims as first admin.
 const installer = 'installer@example.test';
+
+/// The name that the example site and the test certificate carry.
+const siteName = 'alerts.example.org';
+
+const _mailpit =
+    'axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721';
+
+/// Creates a test authority and one certificate for the mail server and site.
+const _certificates =
+    '''
+openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.pem -days 2 \\
+  -subj '/CN=Correlia test authority' -addext 'keyUsage=critical,keyCertSign' 2>/dev/null
+openssl req -newkey rsa:2048 -nodes -keyout server.key -out server.csr \\
+  -subj /CN=smtp-test 2>/dev/null
+printf 'subjectAltName=DNS:smtp-test,DNS:$siteName\\nauthorityKeyIdentifier=keyid\\n' > server.ext
+openssl x509 -req -in server.csr -CA ca.pem -CAkey ca.key -CAcreateserial \\
+  -days 2 -extfile server.ext -out server.pem 2>/dev/null
+''';
 
 /// Builds a synthetic Alertmanager firing or resolution.
 Map<String, Object?> fixturePayload(
@@ -49,6 +69,51 @@ Map<String, Object?> fixturePayload(
       },
     ],
   };
+}
+
+/// Asks [server] for the live wake-ups and returns how it answers. With [held]
+/// the subscription stays open and every later message goes there.
+Future<String> subscribe(
+  String server, {
+  String? bearer,
+  Map<String, String> headers = const {},
+  HttpClient? client,
+  List<String>? held,
+}) async {
+  final socket = await WebSocket.connect(
+    '$server/v1/websocket',
+    headers: headers,
+    customClient: client,
+  );
+  final answer = Completer<String>();
+  socket.cast<String>().listen(
+    (message) =>
+        answer.isCompleted ? held?.add(message) : answer.complete(message),
+    onDone: () => answer.isCompleted ? null : answer.complete('null'),
+  );
+  if (held != null) addTearDown(socket.close);
+  try {
+    socket.add(
+      jsonEncode({
+        'type': 'omsc',
+        'data': {
+          'en': 'alertConsole',
+          'm': 'wakeUps',
+          'cid': '2f1f9d3e-6f0b-4a41-9f1a-3a3c1f2d5b60',
+          'args': '{}',
+          'is': <String>[],
+          if (bearer != null) 'auth': 'Bearer $bearer',
+          if (headers.containsKey('Cookie')) 'am': 'cookie',
+        },
+      }),
+    );
+    return switch (jsonDecode(await answer.future)) {
+      {'type': 'omsr', 'data': {'res': final String response}} => response,
+      final other => throw StateError('Unexpected answer: $other'),
+    };
+  } finally {
+    if (held == null) await socket.close();
+  }
 }
 
 /// One test-owned Compose installation and its independent private inputs.
@@ -208,31 +273,97 @@ services:
   /// The Compose files of the stack with that mailbox.
   var mailFiles = ['-f', 'compose.yaml', '-f', 'compose.mail.yaml'];
 
+  /// Saves the installation's choice in `.env`. Later commands need no flags.
+  Future<void> select(
+    List<String> files, {
+    String profiles = '',
+    Map<String, String> settings = const {},
+  }) async {
+    mailFiles = [];
+    await file('.env').writeAsString(
+      [
+        "COMPOSE_FILE='${files.join(':')}'\n",
+        "COMPOSE_PROFILES='$profiles'\n",
+        for (final MapEntry(:key, :value) in settings.entries)
+          "$key='$value'\n",
+      ].join(),
+    );
+  }
+
+  /// Adds a mail server that requires TLS and a login, in
+  /// `compose.fixture.yaml` under the profile `smtp-test`.
+  Future<({Map<String, String> settings, String password})> smtpServer() async {
+    final password = 'canary-$project';
+    await file('.private/smtp.password').writeAsString('$password\n');
+    await privateFolder(
+      'chmod 600 smtp.password; chown 10001:10001 smtp.password',
+    );
+    await file('smtp-login').writeAsString('mailer:$password\n');
+    final certificates = await execute('sh', ['-euc', _certificates]);
+    expect(certificates.exitCode, 0, reason: '${certificates.stderr}');
+    await file('compose.fixture.yaml').writeAsString('''
+services:
+  correlia:
+    volumes: ['./ca.pem:/etc/ssl/certs/ca-certificates.crt:ro']
+  smtp-test:
+    image: $_mailpit
+    profiles: [smtp-test]
+    environment:
+      MP_SMTP_TLS_CERT: /fixture/server.pem
+      MP_SMTP_TLS_KEY: /fixture/server.key
+      MP_SMTP_REQUIRE_STARTTLS: 'true'
+      MP_SMTP_AUTH_FILE: /fixture/smtp-login
+    volumes: ['.:/fixture:ro']
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, 'http://127.0.0.1:8025/readyz']
+      interval: 1s
+''');
+    mailbox = 'smtp-test';
+    return (
+      password: password,
+      settings: const {
+        'CORRELIA_SMTP_HOST': 'smtp-test',
+        'CORRELIA_SMTP_PORT': '1025',
+        'CORRELIA_SMTP_SENDER': 'correlia@example.test',
+        'CORRELIA_SMTP_USERNAME': 'mailer',
+      },
+    );
+  }
+
   /// Runs a Compose command against the stack with its mailbox.
   Future<String> withMail(List<String> args) =>
       checked([...mailFiles, ...args]);
 
   /// Asks for a sign-in code through [call] and reads it from the mailbox.
-  Future<String> mailedCode(String call, Map<String, String> payload) async {
-    final asked = await http(18080, '/$call/requestCode', payload: payload);
-    expect(asked.status, 200, reason: asked.body);
-    return _latestCode(payload['email']!);
-  }
+  Future<String> mailedCode(String call, Map<String, String> payload) =>
+      codeAfter(payload['email']!, () async {
+        final asked = await http(18080, '/$call/requestCode', payload: payload);
+        expect(asked.status, 200, reason: asked.body);
+      });
 
-  /// Reads the code from the newest message, which must be for [email].
-  Future<String> _latestCode(String email) async {
-    Future<String> read(String path) => withMail([
-      'exec',
-      '-T',
-      mailbox,
-      'wget',
-      '-q',
-      '-O',
-      '-',
-      'http://127.0.0.1:8025/$path',
-    ]);
-    final message =
-        jsonDecode(await read('api/v1/message/latest')) as Map<String, Object?>;
+  Future<Map<String, Object?>> _mail(String path) async =>
+      jsonDecode(
+            await withMail([
+              ...['exec', '-T', mailbox, 'wget', '-q', '-O', '-'],
+              'http://127.0.0.1:8025/api/v1/$path',
+            ]),
+          )
+          as Map<String, Object?>;
+
+  /// Runs [ask], which must bring one message to [email], and returns the code
+  /// in it once the server has saved that code.
+  Future<String> codeAfter(String email, Future<void> Function() ask) async {
+    Future<String> saved() => sql(
+      'SELECT id FROM serverpod_auth_idp_email_account_otp_login_request '
+      "WHERE email = '$email'",
+    );
+    Future<Object?> count() async => (await _mail('messages'))['total'];
+    final (earlier, before) = ((await count())! as int, await saved());
+    await ask();
+    await observe(() async => await count() == earlier ? null : true);
+    await observe(() async => {'', before}.contains(await saved()) ? null : 1);
+    expect(await count(), earlier + 1);
+    final message = await _mail('message/latest');
     expect(
       (message['To']! as List<Object?>).cast<Map<String, Object?>>().map(
         (to) => to['Address'],
@@ -266,51 +397,54 @@ services:
     List<String> args, {
     bool wrongCode = false,
   }) async {
-    final recipe = await Process.start('./dead-letters', [
-      email,
-      ...args,
-    ], workingDirectory: directory.path);
-    final out = recipe.stdout.transform(utf8.decoder).join();
+    late Process recipe;
+    late Future<String> out;
+    late Future<void> drained;
     final err = StringBuffer();
-    final asked = Completer<void>();
-    final drained = recipe.stderr.transform(utf8.decoder).listen((text) {
-      err.write(text);
-      if (!asked.isCompleted && '$err'.contains('Code requested.\n')) {
-        asked.complete();
-      }
-    }).asFuture<void>();
-    await Future.any([asked.future, drained]);
-    if (asked.isCompleted) {
-      final mailed = await _latestCode(email);
-      final typed = wrongCode
-          ? '${(int.parse(mailed) + 1) % 1000000}'.padLeft(6, '0')
-          : mailed;
-      recipe.stdin.writeln(typed);
-      await recipe.stdin.close();
-      await drained;
-      final printed = '${await out}$err';
-      expect(
-        printed.contains(mailed) || printed.contains(typed),
-        isFalse,
-        reason: 'the recipe printed a code',
-      );
-      expect(
-        printed.contains(RegExp(r'c2Fz[\w-]{20}')),
-        isFalse,
-        reason: 'the recipe printed a session token',
-      );
-    }
+    final mailed = await codeAfter(email, () async {
+      recipe = await Process.start('./dead-letters', [
+        email,
+        ...args,
+      ], workingDirectory: directory.path);
+      out = recipe.stdout.transform(utf8.decoder).join();
+      final asked = Completer<void>();
+      drained = recipe.stderr.transform(utf8.decoder).listen((text) {
+        err.write(text);
+        if (!asked.isCompleted && '$err'.contains('Code requested.\n')) {
+          asked.complete();
+        }
+      }).asFuture<void>();
+      await Future.any([asked.future, drained]);
+      expect(asked.isCompleted, isTrue, reason: '$err');
+    });
+    final typed = wrongCode
+        ? '${(int.parse(mailed) + 1) % 1000000}'.padLeft(6, '0')
+        : mailed;
+    recipe.stdin.writeln(typed);
+    await recipe.stdin.close();
     await drained;
+    final printed = '${await out}$err';
+    expect(
+      printed.contains(mailed) || printed.contains(typed),
+      isFalse,
+      reason: 'the recipe printed a code',
+    );
+    expect(
+      printed.contains(RegExp(r'c2Fz[\w-]{20}')),
+      isFalse,
+      reason: 'the recipe printed a session token',
+    );
     return (status: await recipe.exitCode, out: await out, err: '$err');
   }
 
+  /// The newest setup token in the server log.
+  Future<String> setupToken() async => RegExp(
+    r'First admin setup token: ([\w-]{43})',
+  ).allMatches(await checked(['logs', '--no-log-prefix', 'correlia'])).last[1]!;
+
   /// Makes [email] the first admin with the token from the server log.
   Future<void> claimAdmin(String email) async {
-    final log = await checked(['logs', '--no-log-prefix', 'correlia']);
-    final token = RegExp(
-      r'First admin setup token: ([\w-]{43})',
-    ).allMatches(log).last[1]!;
-    final proof = {'token': token, 'email': email};
+    final proof = {'token': await setupToken(), 'email': email};
     final code = await mailedCode('firstAdmin', proof);
     final claimed = await http(
       18080,
@@ -379,7 +513,7 @@ services:
       'container:$id',
       '--mount',
       'type=bind,source=$_jetStreamProbe,target=/probe.py,readonly',
-      _python,
+      pythonImage,
       'python',
       '/probe.py',
       ...args,
