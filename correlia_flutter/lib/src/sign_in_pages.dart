@@ -70,6 +70,7 @@ final class _SignInPageState extends State<SignInPage> {
   final _address = TextEditingController();
   final _code = TextEditingController();
   final _focus = {for (final field in _Field.values) field: FocusNode()};
+  final _keys = <_Field, Key>{};
   final _headingFocus = FocusNode();
   final _tokenScroll = ScrollController();
   var _step = _Step.details;
@@ -109,7 +110,13 @@ final class _SignInPageState extends State<SignInPage> {
       });
 
   void _fail(_Field field, String message) {
-    setState(() => _error = (field, message));
+    // A rejection can refocus the same input before its queued blur runs, so
+    // replace that input. Before a server call, clear focus so disabling the
+    // button cannot focus a read-only field.
+    setState(() {
+      _error = (field, message);
+      _keys[field] = UniqueKey();
+    });
     _focusLater(_focus[field]!);
   }
 
@@ -157,6 +164,7 @@ final class _SignInPageState extends State<SignInPage> {
     final code = _code.text.replaceAll(_space, '');
     if (!_codeShape.hasMatch(code)) return _fail(_Field.code, _sixDigits);
     final address = _address.text.trim();
+    FocusManager.instance.primaryFocus?.unfocus();
     final result = await (_firstAdmin
         ? widget.session.claim(_token.text.trim(), address, code)
         : widget.session.signIn(address, code));
@@ -314,6 +322,7 @@ final class _SignInPageState extends State<SignInPage> {
     double? height,
     ScrollController? scrollController,
   }) => _SignInField(
+    key: _keys[field],
     label: label,
     controller: controller,
     focusNode: _focus[field]!,
@@ -540,6 +549,7 @@ final class _ErrorText extends StatelessWidget {
 /// A labelled field whose error, when present, is also its description.
 final class _SignInField extends StatelessWidget {
   const _SignInField({
+    super.key,
     required this.label,
     required this.controller,
     required this.focusNode,

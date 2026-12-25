@@ -109,12 +109,13 @@ class Install {
 
 /** One browser profile on the console, with everything it sent and received. */
 class Reader {
-  static async open(browser, route) {
+  static async open(browser, route, prepare = async () => {}) {
     const self = new Reader();
     self.context = await browser.newContext();
     self.context.setDefaultTimeout(hangGuard);
     self.page = await self.context.newPage();
     self.watch(self.page);
+    await prepare(self.page);
     await self.reload(() => self.visit(route));
     return self;
   }
@@ -362,6 +363,99 @@ async function correctRefusedToken(person) {
   console.log('  typing after a refused setup token corrects the token, not the email');
 }
 
+/** Requires that keys typed after an error go only to the rejected field. Each mistake gets a fresh page and fixed replies. */
+async function correctRejectedFields(browser) {
+  const headers = {
+    'access-control-allow-origin': consoleUrl,
+    'access-control-allow-credentials': 'true',
+    'access-control-allow-headers': 'authorization, content-type, x-serverpod-auth-mode',
+  };
+  const refusal = JSON.stringify({ className: 'SignInRefusedException', data: { message: 'refused' } });
+  const badAddress = 'Enter a full email address.';
+  const refusedCode = 'This code did not work. Ask for a new one.';
+  const attempt = async (route, act, refused) => {
+    const person = await Reader.open(browser, route, page => page.route(`${apiUrl}/**`, async call => {
+      if (call.request().method() !== 'POST') return call.fulfill({ status: 204, headers });
+      if (call.request().url().endsWith('/requestCode')) return call.fulfill({ headers, body: 'null' });
+      if (call.request().url().endsWith('/me/get')) return call.fulfill({ status: 401, headers });
+      await refused;
+      return call.fulfill({ status: 400, headers, body: refusal });
+    }));
+    const address = route === '/sign-in' ? 'Email address' : 'Your email address';
+    const ask = () => person.button('Send me a code').click();
+    const enterCode = async code => {
+      if (route !== '/sign-in') await person.type('Token from the server log', 'A'.repeat(43));
+      await person.type(address, reader);
+      await ask();
+      await person.type('Code', code);
+      await person.button(route === '/sign-in' ? 'Sign in' : 'Create the admin').click();
+    };
+    /** Types one 7 without a click after [message], when the field kept [entered] and [sent] codes were asked for and entered. */
+    const corrects = async (label, entered, message, sent) => {
+      const inputs = () => person.page.locator('input').evaluateAll(all => all.map(
+        input => [input.ariaLabel, input.value, input === document.activeElement && !input.readOnly],
+      ));
+      // Crosses the frames and tasks that the browser had queued before each step.
+      const settle = () => person.page.evaluate(async () => {
+        for (let turn = 0; turn < 2; turn++) {
+          await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+          await new Promise(done => setTimeout(done));
+        }
+      });
+      await person.sees(message);
+      await settle();
+      const before = await inputs();
+      assert.deepEqual(before.filter(([, , takesKeys]) => takesKeys), [[label, entered, true]], message);
+      await person.page.keyboard.type('7');
+      await settle();
+      assert.deepEqual(await inputs(), before.map(([name, value, on]) => [name, on ? `${value}7` : value, on]));
+      const calls = person.requests.map(request => new URL(request.url()).pathname.split('/').at(-1));
+      assert.deepEqual([calls.filter(call => call === 'requestCode').length,
+        calls.filter(call => call === 'claim' || call === 'signIn').length], sent);
+    };
+    await act({ person, address, ask, enterCode, corrects });
+    await person.context.close();
+  };
+
+  for (const [route, key] of [['/first-admin'], ['/sign-in'], ['/sign-in', 'Enter']]) {
+    await attempt(route, async ({ person, address, ask, corrects }) => {
+      if (route !== '/sign-in') await person.type('Token from the server log', 'A'.repeat(43));
+      await person.type(address, 'nope');
+      await (key ? person.page.keyboard.press(key) : ask());
+      await corrects(address, 'nope', badAddress, [0, 0]);
+    });
+  }
+  await attempt('/first-admin', async ({ enterCode, corrects }) => {
+    await enterCode('12345');
+    await corrects('Code', '12345', 'The code has six digits.', [1, 0]);
+  });
+  await attempt('/first-admin', async ({ person, address, ask, corrects }) => {
+    await person.type(address, 'nope');
+    await person.type('Token from the server log', ' ');
+    await ask();
+    await corrects('Token from the server log', ' ', 'Paste the token from the server log.', [0, 0]);
+    for (const mistake of ['nope', 'nope7']) {
+      await ask();
+      await corrects(address, mistake, badAddress, [0, 0]);
+    }
+  });
+  for (const route of ['/first-admin', '/sign-in']) {
+    await attempt(route, async ({ enterCode, corrects }) => {
+      await enterCode('123456');
+      await corrects('Code', '123456', refusedCode, [1, 1]);
+    });
+  }
+  let refuse;
+  const held = new Promise(resolve => { refuse = resolve; });
+  await attempt('/first-admin', async ({ person, enterCode, corrects }) => {
+    await enterCode('123456');
+    await person.page.getByRole('button', { name: 'Create the admin', disabled: true }).waitFor();
+    refuse();
+    await corrects('Code', '123456', refusedCode, [1, 1]);
+  }, held);
+  console.log('  Typing corrects only the rejected field');
+}
+
 const signIn = (install, person) =>
   enter(install, person, { address: reader, entry: 'codeSignIn/signIn', button: 'Sign in' });
 
@@ -373,6 +467,7 @@ async function prove(engine) {
   });
   try {
     console.log(`${engine} ${browser.version()}, image ${(await readFile(install.file('image-reference'), 'utf8')).trim()}`);
+    await correctRejectedFields(browser);
     const signOut = 'serverpod_auth_core.status/signOutDevice';
     const token = await install.setupToken();
 
