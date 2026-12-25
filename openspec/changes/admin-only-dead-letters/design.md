@@ -49,7 +49,7 @@ S1 in the proposal covers a signed-in non-admin, including one holding a former 
 
 ## Assumptions
 
-- A1: The merged HTTPS change will retain the same role check and code exchange. It is not in this baseline. Before task 1.2 compare the merged method list, production boundary, demo mail waits and bundle against these deltas. D1 and D2 depend on this. Preserve HTTPS changes and stop on conflicting behavior.
+- A1 (resolved in task 1.1 against `86145075`): The merged HTTPS change keeps the role check, method list and code exchange, so D1 and D2 hold. It lets a production caller arrive through the HTTPS site and adds H15 and H16. The demo mailbox now offers a code only once the server has saved it. An automated caller of the recipe waits for the mail, not only for the reply. Keep all of this.
 
 ## Carried constraints
 
@@ -137,7 +137,7 @@ Use the admission read as the decision point, as in ADR 0047:18-24. An admitted 
 
 - An unattended operator script stops working. Give the recovery procedure to an admin. Do not promote production automation or change installed roles automatically.
 - `alertConsole.feed` still returns generic activity metadata (`S/feed/feed_reader.dart:78-85,125-143`), including replay activity. This PR restricts the endpoint, not all activity. Team enforcement must cover the feed before anyone can create a team.
-- The coordinator runs the independent design review, at most two rounds. This is a draft for that review, not a pass. Build only after owner approval and merge of `https-access` into main.
+- `review.md` records the design review. The owner approved the plan and this build on 2026-12-25.
 
 ## ADRs
 
@@ -146,4 +146,4 @@ Use the admission read as the decision point, as in ADR 0047:18-24. An admitted 
 
 ## Open Questions
 
-None about the queue role. The owner has not approved the split or authorized implementation.
+None.

@@ -223,16 +223,17 @@ team check as people.
 **Changes** (in order; each about one PR):
 1. `api-keys-and-access-screens` - API keys with scopes and teams, checked by the same access check,
    shown once, stored as digests and revocable at once. They give machines their own way to incident and dead-letter
-   operations again, which need a signed-in person since ADR 0047, and leave the old machine names in the
-   ledger as they are. The people, invitations, roles and teams
+   operations again, which need a signed-in person since ADR 0047 and an admin for dead letters since
+   ADR 0053, and leave the old machine names in the ledger as they are. The people, invitations, roles and teams
    screens, the API keys screen, the audit log with filters, and your own sessions. Prerequisites: M4.
 2. `alerts-and-alert-history` - the alert list with the reason an alert is in no incident; the history of
    one alert, with the rule that set each label; the raw payload for admins and people given `raw:read`
    (ADR 0009); UI-4. Every read asks the access check.
-3. `system-sources-and-plugins-pages` - reads of status, dead letters, plugin state and source health for
-   signed-in people. The system page with step delays, output queues, a queue growth chart from one
-   sample per output each minute kept 24 hours, dead letters (only admins replay), and a read-only
-   retention panel. The sources and plugins pages, including replacing a plugin secret.
+3. `system-sources-and-plugins-pages` - reads of status, plugin state and source health for
+   signed-in people, and of dead letters for admins only (ADR 0053). The system page with step delays,
+   output queues, a queue growth chart from one sample per output each minute kept 24 hours, dead letters
+   (only admins see and replay them), and a read-only retention panel. The sources and plugins pages,
+   including replacing a plugin secret.
 4. `enrichment-rule-editor` - the enrichment rule list and editor: one level of "all" or "any", all
    11 action types, a test on one stored alert, changes and versions. A rule with nested conditions opens
    as read-only YAML.

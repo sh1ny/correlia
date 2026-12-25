@@ -9,6 +9,8 @@
 | call-access → Exact access list | AC3 Absent even for admins | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC3 Absent even for admins` | green |
 | call-access → Exact access list | AC4 Installation boundary | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC4 Installation boundary` | green |
 | call-access → Exact access list | LP5 Production request | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC4 Installation boundary` | green |
+| call-access → Exact access list | H15 No privilege from the site | `tool/evaluation/test/https_access_test.dart` | `built console claims signs in reloads receives a live alert and signs out` | green |
+| call-access → Exact access list | H16 Revoked live access | `tool/evaluation/test/https_access_test.dart` | `built console claims signs in reloads receives a live alert and signs out` | green |
 | dead-letter-operations → Bounded dead-letter listing | DUR-4 a failed output is visible to an operator | `correlia_server/test/e2e/dead_letter_recovery_e2e_test.dart` | `dur_4_dead_delivery_is_visible_and_replays` | red |
 | dead-letter-operations → Bounded dead-letter listing | Equal failure times and invalid filters | `correlia_server/test/db/dead_letter_operations_test.dart` | `equal_times_and_invalid_filter_cursor` | green |
 | dead-letter-operations → Bounded dead-letter listing | Filter remains pageable among unrelated failures | `correlia_server/test/db/dead_letter_operations_test.dart` | `sparse_filter_pages_use_matching_index` | green |
@@ -43,12 +45,12 @@
 
 Green rows mark unchanged coverage, not results from planning. Rerun the access tests in 2.3, the queue tests in 2.4 and the demo tests in 3.2.
 
-Wait for the coordinator's design approval, the owner's approval of the split, design and build, and `https-access` on main. Use `mise`, tier tags, independent fixtures, injected clocks and barriers for commits, mail, readiness and exits. Never depend on runner speed or read prose as test input.
+The owner approved the plan and this build on 2026-12-25, and `https-access` is on main as `86145075`. Use `mise`, tier tags, independent fixtures, injected clocks and barriers for commits, mail, readiness and exits. Never depend on runner speed or read prose as test input.
 
 ## 1. Record the admin boundary
 
-- [ ] 1.1 Resolve A1 against merged main. Take in HTTPS, reconcile every overlapping file and refresh the full modified requirement blocks, including any new scenarios and map rows. Verify that only the four role minima change in the access list and run `mise exec -- openspec validate admin-only-dead-letters --strict`. Stop on conflicting behavior.
-- [ ] 1.2 Record S1 and C1 in ADR 0053 after checking the next free number. Update the architecture's API description and index and align the M4b dead-letter text with admin reads and replay. Correct SEC-4 in `docs/plan/acceptance-scenarios.md` to match AC2: an otherwise eligible unary call returns a typed refusal with HTTP 400 for an insufficient role and 401 without a valid session. Do not change the transport. Verify against the real AC2 responses, not a test of the document. Limit ADR supersession to the queue minimum.
+- [x] 1.1 Resolve A1 against merged main. Take in HTTPS, reconcile every overlapping file and refresh the full modified requirement blocks, including any new scenarios and map rows. Verify that only the four role minima change in the access list and run `mise exec -- openspec validate admin-only-dead-letters --strict`. Stop on conflicting behavior.
+- [x] 1.2 Record S1 and C1 in ADR 0053 after checking the next free number. Update the architecture's API description and index and align the M4b dead-letter text with admin reads and replay. Correct SEC-4 in `docs/plan/acceptance-scenarios.md` to match AC2: an otherwise eligible unary call returns a typed refusal with HTTP 400 for an insufficient role and 401 without a valid session. Do not change the transport. Verify against the real AC2 responses, not a test of the document. Limit ADR supersession to the queue minimum.
 
 ## 2. Require a current admin on every queue call
 
