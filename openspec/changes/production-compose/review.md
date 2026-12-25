@@ -35,10 +35,6 @@ The coordinator will put these five nonblocking notes in the build brief:
 4. Use `sudo` for the backup command so `tar` can read `.private/server`.
 5. Show `chmod 600 .private/smtp.password` before the password file's `chown`.
 
-## Verdict
-
-VERDICT: REVISE
-
 ## Required Changes
 
 The reviewer supplied two exact edits: distinguish a copied `.env` from the installation's own file in D5 and tell the operator in D7 to persist the four nonsecret settings there, never the password.
@@ -47,4 +43,10 @@ CHANGES_APPLIED: n/a
 
 ## Rebuttals
 
-No rebuttals. The author pasted both edits into `design.md` at lines 112 and 152. The coordinator checks the text word for word against round 2 before asking the owner whether to proceed. That check does not change the reviewer's verdict or authorize the build.
+No rebuttals.
+
+## Verdict
+
+On 2026-12-25, Claude Opus 5.6 checked commit `84d2d1dabb`. Both passages matched the requested wording exactly at `design.md` lines 112 and 152. The old "inherited `.env`" wording was gone. Nothing else in the design changed since `d5fa5f3033`. The only other change was the addition of `review.md`. The reviewer closed the last blocker. The owner decides when to start the build.
+
+VERDICT: PASS
