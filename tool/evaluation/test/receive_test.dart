@@ -69,14 +69,22 @@ void main() {
         return await install.sql(delivered) == '3' ? true : null;
       });
       final retained = await install.broker(['--digests']);
-      // The event names the alert. Both incident messages name the incident.
-      final expected = await install.sql('''
-        SELECT encode(sha256(payload), 'hex') FROM outbox
-        WHERE convert_from(payload, 'UTF8') LIKE '%$_demo%'
-           OR convert_from(payload, 'UTF8') LIKE '%$id%';
-      ''');
-      expect(expected.split('\n'), hasLength(3));
-      expect(jsonDecode(retained), unorderedEquals(expected.split('\n')));
+      // Each row holds the change kind, empty for the event, and the digest.
+      final records = (await install.sql('''
+        SELECT data->>'change_kind', digest FROM (
+          SELECT convert_from(payload, 'UTF8')::jsonb->'data' AS data,
+            encode(sha256(payload), 'hex') AS digest FROM outbox) records
+        WHERE data->'labels'->>'alertname' = '$_demo'
+           OR data->>'incident_id' = '$id';
+      ''')).split('\n').map((row) => row.split('|'));
+      expect(
+        records.map((record) => record.first),
+        unorderedEquals(['', 'opened', 'threshold_crossed']),
+      );
+      expect(
+        jsonDecode(retained),
+        unorderedEquals(records.map((record) => record.last)),
+      );
       final files = await install.privateFiles();
       final config = await install.file('ingest.yaml').readAsString();
       Future<void> expectSameInstallation(String session) async {
