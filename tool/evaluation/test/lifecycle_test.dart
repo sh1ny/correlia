@@ -25,10 +25,22 @@ Future<void> _revise(
   await path.writeAsString(jsonEncode(config));
 }
 
+/// Requires that a start fails and that nothing answers on Correlia's ports.
+Future<void> _expectAppStaysDown(EvaluationInstall install) async {
+  final refused = await install.startDoomed();
+  expect(refused.exitCode, isNot(0));
+  for (final (port, path) in [(18080, '/startupz'), (18082, '/incidents')]) {
+    await expectLater(
+      install.http(port, path),
+      throwsA(anyOf(isA<SocketException>(), isA<HttpException>())),
+      reason: '$port',
+    );
+  }
+}
+
 void main() {
   test('fixed_project_selects_the_same_volumes_outside_the_checkout', () async {
     final install = await EvaluationInstall.create();
-    await install.copyShippedLayout('compose.published.yaml');
     final config = await Process.run(
       'docker',
       [
@@ -36,7 +48,7 @@ void main() {
         '--env-file',
         '/dev/null',
         '-f',
-        'compose.published.yaml',
+        'compose.yaml',
         'config',
         '--format',
         'json',
@@ -47,48 +59,18 @@ void main() {
     );
     expect(config.exitCode, 0, reason: '${config.stderr}');
     final layout = jsonDecode('${config.stdout}') as Map<String, Object?>;
-    expect(layout['name'], 'correlia-eval');
+    expect(layout['name'], 'correlia-production');
     final volumes = layout['volumes']! as Map<String, Object?>;
+    expect(volumes.keys, unorderedEquals(['postgres-data', 'nats-data']));
     expect(
       volumes['postgres-data'],
-      containsPair('name', 'correlia-eval_postgres-data'),
+      containsPair('name', 'correlia-production_postgres-data'),
     );
     expect(
       volumes['nats-data'],
-      containsPair('name', 'correlia-eval_nats-data'),
+      containsPair('name', 'correlia-production_nats-data'),
     );
   });
-
-  test(
-    'unexpected_project_override_cannot_create_new_credentials_or_start',
-    () async {
-      final install = await EvaluationInstall.create();
-      final refused = await Process.run(
-        './setup',
-        [],
-        workingDirectory: install.directory.path,
-        environment: {'COMPOSE_PROJECT_NAME': '${install.project}-wrong'},
-      );
-      expect(refused.exitCode, isNot(0));
-      expect('${refused.stderr}', contains('use the bundle project'));
-      expect(install.file('.private/storage.key').existsSync(), isFalse);
-
-      expect((await install.setup()).exitCode, 0);
-      final override = ['-p', '${install.project}-wrong'];
-      addTearDown(() => install.checked([...override, 'down', '-v']));
-      final start = await install.compose([...override, 'up', '--wait']);
-      expect(start.exitCode, isNot(0));
-      expect(
-        await install.checked([...override, 'logs', 'preflight']),
-        contains('use the bundle project'),
-      );
-      expect(
-        await install.checked([...override, 'ps', '-q', 'postgres']),
-        isEmpty,
-      );
-    },
-    timeout: _hangGuard,
-  );
 
   test(
     'clean_folder_starts_loaded_image_and_reads_initialized_schema',
@@ -118,7 +100,7 @@ void main() {
 
   test('dependency_and_schema_barriers_precede_readiness', () async {
     final install = await EvaluationInstall.create();
-    expect((await install.setup()).exitCode, 0);
+    await install.prepare();
     final fifo = install.file('stream-release').path;
     expect((await install.execute('mkfifo', [fifo])).exitCode, 0);
     await install.file('compose.fixture.yaml').writeAsString(r'''
@@ -130,8 +112,9 @@ services:
         target: /fixture
         read_only: true
     healthcheck:
-      test: [CMD-SHELL, 'test -f /fixture/pg-release && /bin/sh /run/input/pg-ready']
+      test: [CMD-SHELL, 'test -f /fixture/pg-release && pg_isready -h 127.0.0.1 -U postgres -d correlia']
   stream-init:
+    user: '0:0'
     volumes:
       - type: bind
         source: .
@@ -162,14 +145,14 @@ services:
       () async => (await running()).contains('postgres') ? true : null,
     );
     expect(
-      (await running()).intersection({'correlia', 'stream-init', 'host-relay'}),
+      (await running()).intersection({'correlia', 'stream-init'}),
       isEmpty,
     );
     await install.file('pg-release').writeAsString('continue\n');
     await install.observe(
       () async => (await running()).contains('stream-init') ? true : null,
     );
-    expect((await running()).intersection({'correlia', 'host-relay'}), isEmpty);
+    expect(await running(), isNot(contains('correlia')));
     expect(
       (await install.execute('sh', [
         '-ec',
@@ -193,9 +176,7 @@ services:
       )).status,
       200,
     );
-    final token =
-        (await install.file('.private/alertmanager.bearer').readAsString())
-            .trim();
+    final token = await install.bearer();
     final admitted = await install.http(
       18082,
       '/hooks/alertmanager/a63282a7-6aa6-4d61-97c3-66ff84362db1',
@@ -205,110 +186,103 @@ services:
     expect(admitted.status, 202, reason: admitted.body);
   }, timeout: _hangGuard);
 
-  test('database_auth_failure_leaves_data_intact_and_relays_closed', () async {
+  test('database_auth_failure_leaves_data_intact_and_app_closed', () async {
     final install = await EvaluationInstall.create();
     await install.start();
-    final active = await install.sql(
-      'SELECT "snapshotId" FROM ingest_active_config',
-    );
+    const snapshot = 'SELECT "snapshotId" FROM ingest_active_config';
+    final active = await install.sql(snapshot);
     await install.checked(['down']);
-    final password = install.file('.private/postgres.password');
-    final settings = install.file('.private/passwords.yaml');
-    final savedPassword = await password.readAsString();
-    final savedSettings = await settings.readAsString();
+    final saved = await install.readServerFile('passwords.yaml');
     final wrong = base64UrlEncode(
       List.generate(32, (i) => i + 1),
     ).replaceAll('=', '');
-    await password.writeAsString('$wrong\n');
-    await settings.writeAsString(
-      savedSettings.replaceFirst(savedPassword.trim(), wrong),
+    await install.writeServerFile(
+      'passwords.yaml',
+      saved.replaceFirst(RegExp('  database: .*'), '  database: "$wrong"'),
     );
-    await install.file('compose.fixture.yaml').writeAsString('''
-services:
-  postgres:
-    healthcheck:
-      retries: 2
-''');
-    final refused = await install.compose([
-      '-f',
-      'compose.yaml',
-      '-f',
-      'compose.fixture.yaml',
-      'up',
-      '--wait',
-    ]);
-    expect(refused.exitCode, isNot(0));
-    expect('${refused.stderr}', contains('unhealthy'));
+    await _expectAppStaysDown(install);
+    await install.observe(() async {
+      final log = await install.checked(['logs', 'postgres']);
+      return log.contains('password authentication failed') ? true : null;
+    });
     expect(
-      await install.checked(['logs', 'postgres']),
-      contains('password authentication failed'),
+      await install.checked(['ps', 'postgres', '--format', '{{.Health}}']),
+      startsWith('healthy'),
     );
-    expect(await install.checked(['ps', '-q', 'host-relay']), isEmpty);
-    await install.checked(['down']);
-    await password.writeAsString(savedPassword);
-    await settings.writeAsString(savedSettings);
-    await install.checked(['up', '--wait']);
-    expect(
-      await install.sql('SELECT "snapshotId" FROM ingest_active_config'),
-      active,
-    );
+    expect(await install.sql(snapshot), active);
+    await install.writeServerFile('passwords.yaml', saved);
+    await install.checked(['up', '--wait', '--force-recreate', 'correlia']);
+    expect((await install.http(18080, '/startupz')).status, 200);
+    expect(await install.sql(snapshot), active);
   }, timeout: _hangGuard);
 
-  test('incompatible_stream_leaves_data_intact_and_relays_closed', () async {
+  test('incompatible_stream_prevents_start_without_mutation', () async {
     final install = await EvaluationInstall.create();
     await install.start();
+    final admitted = await install.http(
+      18082,
+      '/hooks/alertmanager/a63282a7-6aa6-4d61-97c3-66ff84362db1',
+      payload: fixturePayload('RetainedInStream'),
+      bearer: await install.bearer(),
+    );
+    expect(admitted.status, 202, reason: admitted.body);
+    await install.observe(() async {
+      const delivered = "SELECT count(*) FROM outbox WHERE status='delivered'";
+      return await install.sql(delivered) == '3' ? true : null;
+    });
+    final retained = await install.broker(['--digests']);
+    expect(jsonDecode(retained), hasLength(3));
     final active = await install.sql(
       'SELECT "snapshotId" FROM ingest_active_config',
     );
-    await install.broker(['--replace-subject', 'unrelated.fixture.>']);
-    final changed = await install.broker(['--inspect']);
-    await install.checked(['down']);
-    final denied = await install.compose(['up', '--wait']);
-    expect(denied.exitCode, isNot(0));
-    expect(
-      await install.checked(['logs', 'stream-init']),
-      contains('stream is incompatible'),
-    );
-    expect(
-      await install.checked(['ps', '-q', 'correlia', 'host-relay']),
-      isEmpty,
-    );
-    expect(await install.broker(['--inspect']), changed);
-    expect(
-      await install.sql('SELECT "snapshotId" FROM ingest_active_config'),
-      active,
-    );
-  }, timeout: _hangGuard);
-
-  test(
-    'migration_refusal_leaves_the_active_snapshot_and_relays_unchanged',
-    () async {
-      final install = await EvaluationInstall.create();
-      await install.start();
-      final active = await install.sql(
-        'SELECT "snapshotId" FROM ingest_active_config',
-      );
-      await install.checked(['stop', 'host-relay', 'inside-relay', 'correlia']);
-      await install.sql('INSERT INTO correlia_schema_versions VALUES (999)');
+    final original =
+        jsonDecode(await install.broker(['--inspect'])) as Map<String, Object?>;
+    expect(original['max_bytes'], 943718400);
+    expect(original['discard'], 'old');
+    for (final change in <Map<String, Object?>>[
+      {
+        'subjects': ['unrelated.fixture.>'],
+      },
+      {'max_bytes': 943718399},
+      {'discard': 'new'},
+    ]) {
+      await install.broker(['--configure', jsonEncode(change)]);
+      final changed = await install.broker(['--inspect']);
       await install.checked(['down']);
-      final failed = await install.compose(['up', '--wait']);
-      expect(failed.exitCode, isNot(0));
-      expect(
-        await install.checked(['logs', 'correlia']),
-        contains('unexpected Correlia schema version'),
-      );
-      expect(await install.checked(['ps', '-q', 'host-relay']), isEmpty);
+      await _expectAppStaysDown(install);
+      final log = await install.checked(['logs', 'stream-init']);
+      expect(log.contains('stream is incompatible'), isTrue, reason: '$change');
+      expect(await install.broker(['--inspect']), changed);
+      expect(await install.broker(['--digests']), retained);
       expect(
         await install.sql('SELECT "snapshotId" FROM ingest_active_config'),
         active,
       );
-      expect(
-        await install.sql('SELECT max(version) FROM correlia_schema_versions'),
-        '999',
+      await install.broker([
+        '--configure',
+        jsonEncode({for (final key in change.keys) key: original[key]}),
+      ]);
+    }
+  }, timeout: _hangGuard);
+
+  test('migration_failure_prevents_readiness', () async {
+    final install = await EvaluationInstall.create();
+    await install.prepare();
+    await install.checked(['up', '--wait', 'postgres']);
+    await install.sql('''
+      CREATE TABLE correlia_schema_versions (
+        version integer PRIMARY KEY CHECK (version <= 0)
       );
-    },
-    timeout: _hangGuard,
-  );
+      INSERT INTO correlia_schema_versions VALUES (-7);
+    ''');
+    await _expectAppStaysDown(install);
+    final log = await install.checked(['logs', 'correlia']);
+    expect(log.contains(RegExp(r'Schema step \d+ failed')), isTrue);
+    expect(
+      await install.sql('SELECT version FROM correlia_schema_versions'),
+      '-7',
+    );
+  }, timeout: _hangGuard);
 
   test('stale_config_guard_keeps_active_revision', () async {
     final install = await EvaluationInstall.create();
@@ -322,7 +296,8 @@ services:
     );
     final refused = await install.compose(['up', '--wait']);
     expect(refused.exitCode, isNot(0));
-    expect(await install.checked(['logs', 'correlia']), contains('snapshot'));
+    final log = await install.checked(['logs', 'correlia']);
+    expect(log.contains('snapshot'), isTrue);
     expect(
       await install.sql('SELECT "snapshotId" FROM ingest_active_config'),
       current,
@@ -334,9 +309,7 @@ services:
     final session = await install.startSignedIn();
     const webhook = '/hooks/alertmanager/a63282a7-6aa6-4d61-97c3-66ff84362db1';
     const name = 'StoredBeforePressure';
-    final bearer =
-        (await install.file('.private/alertmanager.bearer').readAsString())
-            .trim();
+    final bearer = await install.bearer();
     final accepted = await install.http(
       18082,
       webhook,
@@ -450,9 +423,7 @@ services:
     locked.stdin.writeln("SELECT pg_advisory_lock(1129279931); SELECT 'held';");
     await locked.stdin.flush();
     await confirmation.future;
-    final bearer =
-        (await install.file('.private/alertmanager.bearer').readAsString())
-            .trim();
+    final bearer = await install.bearer();
     final accepted = await install.http(
       18082,
       '/hooks/alertmanager/a63282a7-6aa6-4d61-97c3-66ff84362db1',

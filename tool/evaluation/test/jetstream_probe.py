@@ -1,4 +1,4 @@
-"""Read the test-owned JetStream stream through its private loopback namespace."""
+"""Read the test-owned JetStream stream from inside its broker's network namespace."""
 
 import base64
 import hashlib
@@ -31,17 +31,10 @@ def main():
             raise RuntimeError('Test-owned broker closed its fixture connection')
 
         info = request(f'$JS.API.STREAM.INFO.{STREAM}', {})
-        if sys.argv[1] == '--max-message-size':
-            configuration = info['config']
-            configuration['max_msg_size'] = int(sys.argv[2])
-            updated = request(f'$JS.API.STREAM.UPDATE.{STREAM}', configuration)
-            assert updated['config']['max_msg_size'] == int(sys.argv[2])
-            return
-        if sys.argv[1] == '--replace-subject':
-            configuration = info['config']
-            configuration['subjects'] = [sys.argv[2]]
-            updated = request(f'$JS.API.STREAM.UPDATE.{STREAM}', configuration)
-            assert updated['config']['subjects'] == [sys.argv[2]]
+        if sys.argv[1] == '--configure':
+            changes = json.loads(sys.argv[2])
+            updated = request(f'$JS.API.STREAM.UPDATE.{STREAM}', info['config'] | changes)['config']
+            assert updated.items() >= changes.items()
             return
         if sys.argv[1] == '--inspect':
             print(json.dumps(info['config']))
