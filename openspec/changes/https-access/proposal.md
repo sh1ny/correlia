@@ -7,9 +7,9 @@ Twelve simultaneous code requests once held up an alert for 14.9 seconds. Waitin
 ## What Changes
 
 - **BREAKING** An ordinary code request returns before Correlia looks up the person or tries to send mail. A successful response does not mean a message was sent. Automation must wait for new mail. A crash can lose a request. Ask again if nothing arrives.
-- Share four places per server process across the two code requests and two exchanges. Refuse excess work without using the database. Keep setup and both exchanges synchronous. Keep the existing proof, attempts and expiry rules.
+- Share four places per server process across the two code requests and two exchanges. Refuse excess work before a sign-in transaction. Serverpod may first look up a supplied session. Setup and both exchanges still wait for their result. Keep the existing proof, attempts and expiry rules.
 - Leave the default installation local. Offer one production HTTPS name on the operator's network through stock nginx, either on the host or as an optional Compose service. Use it for the console, RPCs, live updates and authenticated webhooks. Operators supply and renew certificates.
-- Limit sign-in requests by client IP at nginx. Enable Secure cookies and replace the local browser origin for HTTPS. Keep the complete access list, session checks and source credentials.
+- Limit sign-in requests by client IP at nginx. Log the peer and outcome without queries, webhook tokens or proof. Enable Secure cookies and replace the local browser origin for HTTPS. Keep the complete access list, session checks and source credentials.
 
 ## Capabilities
 

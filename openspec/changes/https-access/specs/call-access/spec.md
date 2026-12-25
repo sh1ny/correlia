@@ -37,5 +37,5 @@ Only the calls and data views below SHALL be available. Each protected call SHAL
 - **AND** a valid admin can perform a listed administration call
 
 #### Scenario: H16 Revoked live access
-- **WHEN** a signed-in viewer has the live stream open through the HTTPS site and signs out on that device or an admin removes the person
+- **WHEN** a signed-in viewer has the live stream open through the HTTPS site and signs out on that device
 - **THEN** access ends under the existing live authorization checks, the old session cannot reconnect or read protected data, and no new alert reaches that viewer after the server ends the subscription

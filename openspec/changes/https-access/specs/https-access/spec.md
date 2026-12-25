@@ -12,15 +12,14 @@ The supplied site SHALL serve one operator-selected HTTPS name on port 443 and o
 #### Scenario: H1 Trusted name
 - **WHEN** a client on the listed network opens a console link by the configured name with the issuer trusted
 - **THEN** TLS verifies, the console loads and its configuration names exactly `https://<name>/rpc/` with no loopback URL
-- **AND** after the operator replaces the certificate and key and reloads the site, a new connection sees the new certificate
 
 #### Scenario: H2 Wrong network or name
 - **WHEN** an unlisted peer asks for a page, the configuration, an RPC, the live connection or a hook, even with forwarding headers naming an admitted address
 - **THEN** each request gets 403, with no upstream action or configuration body
-- **AND** on an otherwise valid TLS connection a wrong HTTP host gets 421, not the console
+- **AND** the access log shows the denied client's address and status, and on an otherwise valid TLS connection a wrong HTTP host gets 421, not the console
 
 #### Scenario: H3 Local probes only
-- **WHEN** an admitted client requests `/livez`, `/readyz` or `/startupz`, including the trailing slash forms, or tries to read the API root through `/rpc/`
+- **WHEN** an admitted client requests `/livez`, `/readyz` or `/startupz`, including the trailing slash forms, or tries a GET through `/rpc/`
 - **THEN** no health result is returned, while the local probes still answer
 
 ### Requirement: One browser origin
@@ -49,13 +48,13 @@ The site SHALL share one sustained rate of ten requests per minute per client IP
 - **THEN** it cannot request mail or exchange a code and a previously valid code remains usable
 
 ### Requirement: Preserve webhook delivery
-The site SHALL pass `/hooks/` requests to the web listener with the original path, query, credentials, signing headers and body bytes. It SHALL preserve the upstream status and retry advice. Site logs SHALL NOT expose path credentials, query arguments, message bodies, codes, cookies or authorization headers.
+The site SHALL preserve webhook paths, queries, credentials, signing headers, body bytes, response status and retry advice. Access logs SHALL show client address, time, method, safe path, response and upstream status and duration. Site logs SHALL NOT expose path credentials, query arguments, message bodies, codes, cookies or authorization headers.
 
 #### Scenario: H8 Authorized delivery
 - **WHEN** an admitted source submits a bearer-authenticated alert and a separate valid signed delivery with an idempotency key and nontrivial body bytes
 - **THEN** both are accepted, a repeated delivery with the same key and bytes has no second effect, and a person can see the resulting alerts
 
 #### Scenario: H9 Refused delivery
-- **WHEN** a caller supplies only a person session, a wrong source secret or changed signed bytes, or a valid delivery meets shared inbox pressure
-- **THEN** the unauthenticated deliveries fail and the pressure response retains 503 and `Retry-After`, with no new receipt or alert for any refusal
-- **AND** private test values stay out of site and application logs, including on an upstream failure
+- **WHEN** a caller supplies only a person session, a wrong source secret or changed signed bytes, or an upstream returns 503 with `Retry-After`
+- **THEN** the unauthenticated deliveries fail without a new receipt or alert, and the 503 response retains its status and `Retry-After` value
+- **AND** the log shows both statuses for proxied calls, and private test values stay out of site and application logs, including on an upstream failure

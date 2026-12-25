@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Four active sign-in calls
-Each API-serving process SHALL admit at most four unfinished calls in total across ordinary code request, ordinary sign-in, first-admin code request and first-admin claim. This includes all supported dispatch forms and work whose caller has left. A full process SHALL refuse further sign-in work without waiting, checking membership, using a database connection, consuming proof or queuing a retry. Setup and exchanges SHALL still wait for their result when admitted.
+Each API-serving process SHALL admit at most four unfinished calls across ordinary code request, sign-in, first-admin request and claim, including all dispatch forms and work whose caller has left. Serverpod may first look up a supplied session. A full process SHALL refuse further work without queuing it, looking up membership, opening a sign-in transaction or consuming proof. Setup and exchanges SHALL still wait for their result when admitted.
 
 #### Scenario: H10 Intake during a rush
 - **WHEN** twelve different invited addresses request codes and the first four deliveries remain held
@@ -11,9 +11,9 @@ Each API-serving process SHALL admit at most four unfinished calls in total acro
 - **AND** releasing the four finishes just those four, and a fresh request from another invitee can obtain a working code
 
 #### Scenario: H11 One limit across calls
-- **WHEN** four mixed calls hold the places and new calls arrive by path, query and body, including with a valid session supplied
+- **WHEN** four mixed calls hold the places and new calls arrive by path, query and body
 - **THEN** an ordinary request gets the same empty success but no mail, setup reports a generic failure rather than a bad token, and both exchanges give their usual refusal
-- **AND** none starts database or mail work, grants a session, consumes an attempt or invalidates a code, and after release a retry with valid proof succeeds
+- **AND** none starts a sign-in transaction or sends mail, grants a session, consumes an attempt or invalidates a code, and after release a retry with valid proof succeeds
 
 #### Scenario: H12 Finish before reuse
 - **WHEN** a caller disconnects during work or a send, transaction or session fails
@@ -27,10 +27,9 @@ After request and access checks the ordinary code request SHALL return the same 
 - **THEN** all three replies finish with matching status and body before release, with no lookup or mail yet
 - **AND** after release only the active invitee gets a code, usable once after commit, even though the original request has ended
 
-#### Scenario: H14 Membership changes or work is lost
-- **WHEN** an invitee is removed after the answer but before lookup, or the process exits before an acknowledged request begins its transaction
-- **THEN** no code or session results from that request and no pending request replays on restart
-- **AND** an active invitee can ask again and sign in with the new code
+#### Scenario: H14 Membership changes
+- **WHEN** an admin removes an invitee after the answer but before lookup
+- **THEN** that request produces no code or session
 
 ## MODIFIED Requirements
 
