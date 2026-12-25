@@ -113,7 +113,7 @@ Open `/sign-in` in the console, enter your email address and then the code from 
 
 The page shows the same next step for every address, so it cannot tell you whether an address was invited or whether mail was sent. If no code arrives, check the address, look in the server log for a failed delivery, and ask an admin whether you are invited. "Use another address" goes back so you can ask again.
 
-The page uses two calls. `codeSignIn.requestCode` takes an email and always gives the same answer, whether or not the address was invited. `codeSignIn.signIn` takes the email and the code. It gives one refusal for every kind of failure.
+The page uses two calls. `codeSignIn.requestCode` takes an email and always gives the same answer, whether or not the address was invited. The answer comes before the server looks at the address, so the mail follows a moment later. If the server stops in between, no usable code arrives. A mail can still come from a request that was lost, and its code does not work. Ask again. `codeSignIn.signIn` takes the email and the code. It gives one refusal for every kind of failure.
 
 - A code works once, for ten minutes, with at most five tries.
 - A new code replaces the previous one.

@@ -180,8 +180,13 @@ def signed_in_checks():
         assert file.parent == terminal.run and not file.exists()
         assert call('alertConsole/snapshot', {})[0] == 401
         codes = []
+        inode = None
         for _ in range(2):
             assert call('codeSignIn/requestCode', {'email': VIEWER})[0] == 200
+            # Each saved code replaces the file, even when the digits repeat.
+            while not file.exists() or file.stat().st_ino == inode:
+                terminal.pump()
+            inode = file.stat().st_ino
             assert file.stat().st_mode & 0o777 == 0o600
             codes.append(file.read_text().strip())
             assert re.fullmatch('[0-9]{6}', codes[-1])

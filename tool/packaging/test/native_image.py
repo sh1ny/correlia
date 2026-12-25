@@ -332,7 +332,12 @@ class NativeImage(unittest.TestCase):
         self.call(stack, 'firstAdmin/requestCode', proof)
         self.call(stack, 'firstAdmin/claim', {**proof, 'code': self.mailed_code(stack, 1)})
 
+        saved = 'SELECT id FROM serverpod_auth_idp_email_account_otp_login_request'
+        earlier = self.sql(saved, stack)
         self.call(stack, 'codeSignIn/requestCode', {'email': email})
+        # The answer comes first, then the mail, and the server saves the code last.
+        while self.sql(saved, stack) in ('', earlier):
+            pass
         code = self.mailed_code(stack, 2)
         # Only the Boolean leaves the database, never the hash.
         self.assertEqual(self.sql(

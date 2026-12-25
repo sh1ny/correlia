@@ -64,6 +64,20 @@ Future<List<String>> replayActors(
   return [for (final row in rows) row[0]! as String];
 });
 
+/// The ID of the saved code request for [address], or null when there is none.
+Future<String?> codeRequest(DemoServerSession server, String address) =>
+    _readPrivate(server.run, server, 'sign-in code', (tx) async {
+      final rows = await tx.execute(
+        Sql.named(
+          'SELECT id::text FROM '
+          'serverpod_auth_idp_email_account_otp_login_request '
+          'WHERE email = @address',
+        ),
+        parameters: {'address': address},
+      );
+      return rows.firstOrNull?.first as String?;
+    });
+
 Future<T> _readPrivate<T>(
   DemoRun run,
   DemoServerSession server,
@@ -86,9 +100,9 @@ Future<T> _readPrivate<T>(
   final port = int.parse(lines[3]);
   final db = await Connection.open(
     Endpoint(
-      // The demo runs from correlia_server. Avoid exceeding Linux sun_path
-      // with the absolute path of a deep worktree.
-      host: p.relative(p.join(root, 'run', '.s.PGSQL.$port')),
+      // PostgreSQL works from its data directory. Going through that keeps the
+      // path within Linux sun_path, however deep the checkout is.
+      host: '/proc/${lines[0]}/cwd/${lines[4]}/.s.PGSQL.$port',
       port: port,
       database: 'correlia',
       username: 'postgres',

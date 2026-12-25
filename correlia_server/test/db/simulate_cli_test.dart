@@ -1,6 +1,7 @@
 @Timeout(Duration(minutes: 5))
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show Platform, Process;
 
@@ -27,12 +28,12 @@ const _output = '33333333-3333-4333-8333-333333333333';
 typedef _Run = ({int status, String out, String err});
 
 /// Runs the real command and answers its prompts with [email] and what [typed]
-/// makes of the newest mailed code.
+/// gives, once the code can be used.
 Future<_Run> _command(
   Session session,
   List<String> args, {
   String email = '',
-  String Function()? typed,
+  FutureOr<String> Function()? typed,
 }) async {
   final process = await Process.start(Platform.resolvedExecutable, [
     // Without `run`, which writes its own progress to stderr.
@@ -48,7 +49,7 @@ Future<_Run> _command(
     err.write(text);
     for (final prompt in [...answers.keys]) {
       if ('$err'.contains(prompt)) {
-        process.stdin.writeln(answers.remove(prompt)!());
+        process.stdin.writeln(await answers.remove(prompt)!());
       }
     }
   }
@@ -116,6 +117,16 @@ void main() {
       Future<Object?> sessions() async => (await session.db.unsafeQuery(
         'SELECT count(*) FROM serverpod_auth_core_session',
       )).single.single;
+
+      /// The code that the command's own request brings to [email].
+      Future<String> Function() freshCode(String email) {
+        final earlier = mail.sent.length;
+        return () async {
+          await signInWork();
+          expect(mail.sent.skip(earlier).single.address, email);
+          return mail.codeFor(email);
+        };
+      }
 
       setUp(() async {
         session = builder.build();
@@ -231,7 +242,7 @@ void main() {
           session,
           key,
           email: email,
-          typed: () => mail.codeFor(email),
+          typed: freshCode(email),
         );
 
         expect(
@@ -259,7 +270,7 @@ void main() {
 
         Future<void> refused(
           String email,
-          String Function() typed,
+          FutureOr<String> Function() typed,
           String err,
         ) async {
           final run = await _command(
@@ -280,18 +291,22 @@ void main() {
 
         await refused(
           viewer,
-          () => mail.codeFor(viewer),
+          freshCode(viewer),
           '${prompts}Sign in as an operator or admin.\n',
         );
-        await refused(
-          operator,
-          () => wrongCode(mail.codeFor(operator)),
-          noSignIn,
-        );
+        final fresh = freshCode(operator);
+        await refused(operator, () async => wrongCode(await fresh()), noSignIn);
         final delivered = mail.sent.length;
         await refused('stranger@example.test', () => '123456', noSignIn);
-        mail.beforeSend = () => throw const SignInMailFailure('refused');
-        await refused(operator, () => '123456', noSignIn);
+        final attempted = Completer<void>();
+        mail.beforeSend = () {
+          attempted.complete();
+          throw const SignInMailFailure('refused');
+        };
+        await refused(operator, () async {
+          await attempted.future;
+          return wrongCode(mail.codeFor(operator));
+        }, noSignIn);
         expect(mail.sent, hasLength(delivered));
       });
 

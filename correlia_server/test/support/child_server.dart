@@ -105,7 +105,7 @@ final class ChildServer {
     @visibleForTesting DateTime Function() readyClock = DateTime.now,
     Directory? logs,
     @visibleForTesting Future<int> Function()? portPicker,
-  }) => _spawn(
+  }) async => (await _spawn(
     serverDir: serverDir,
     args: args,
     executable: executable,
@@ -121,7 +121,7 @@ final class ChildServer {
         'CORRELIA_SECRET_KEY_FILE': database.secretKeyFile,
       ...environment,
     },
-  );
+  )).._database = database;
 
   static Future<ChildServer> _spawn({
     required Directory serverDir,
@@ -277,6 +277,10 @@ final class ChildServer {
     await socket.close();
     return port;
   }
+
+  /// The database on the shared test cluster that this server uses.
+  SharedClusterDatabase get database => _database!;
+  SharedClusterDatabase? _database;
 
   final Directory _serverDir;
   final List<String> _args;

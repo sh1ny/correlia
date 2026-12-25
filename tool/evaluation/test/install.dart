@@ -213,26 +213,35 @@ services:
       checked([...mailFiles, ...args]);
 
   /// Asks for a sign-in code through [call] and reads it from the mailbox.
-  Future<String> mailedCode(String call, Map<String, String> payload) async {
-    final asked = await http(18080, '/$call/requestCode', payload: payload);
-    expect(asked.status, 200, reason: asked.body);
-    return _latestCode(payload['email']!);
-  }
+  Future<String> mailedCode(String call, Map<String, String> payload) =>
+      _codeAfter(payload['email']!, () async {
+        final asked = await http(18080, '/$call/requestCode', payload: payload);
+        expect(asked.status, 200, reason: asked.body);
+      });
 
-  /// Reads the code from the newest message, which must be for [email].
-  Future<String> _latestCode(String email) async {
-    Future<String> read(String path) => withMail([
-      'exec',
-      '-T',
-      mailbox,
-      'wget',
-      '-q',
-      '-O',
-      '-',
-      'http://127.0.0.1:8025/$path',
-    ]);
-    final message =
-        jsonDecode(await read('api/v1/message/latest')) as Map<String, Object?>;
+  Future<Map<String, Object?>> _mail(String path) async =>
+      jsonDecode(
+            await withMail([
+              ...['exec', '-T', mailbox, 'wget', '-q', '-O', '-'],
+              'http://127.0.0.1:8025/api/v1/$path',
+            ]),
+          )
+          as Map<String, Object?>;
+
+  /// Runs [ask], which must bring one message to [email], and returns the code
+  /// in it once the server has saved that code.
+  Future<String> _codeAfter(String email, Future<void> Function() ask) async {
+    Future<String> saved() => sql(
+      'SELECT id FROM serverpod_auth_idp_email_account_otp_login_request '
+      "WHERE email = '$email'",
+    );
+    Future<Object?> count() async => (await _mail('messages'))['total'];
+    final (earlier, before) = ((await count())! as int, await saved());
+    await ask();
+    await observe(() async => await count() == earlier ? null : true);
+    await observe(() async => {'', before}.contains(await saved()) ? null : 1);
+    expect(await count(), earlier + 1);
+    final message = await _mail('message/latest');
     expect(
       (message['To']! as List<Object?>).cast<Map<String, Object?>>().map(
         (to) => to['Address'],
@@ -266,41 +275,43 @@ services:
     List<String> args, {
     bool wrongCode = false,
   }) async {
-    final recipe = await Process.start('./dead-letters', [
-      email,
-      ...args,
-    ], workingDirectory: directory.path);
-    final out = recipe.stdout.transform(utf8.decoder).join();
+    late Process recipe;
+    late Future<String> out;
+    late Future<void> drained;
     final err = StringBuffer();
-    final asked = Completer<void>();
-    final drained = recipe.stderr.transform(utf8.decoder).listen((text) {
-      err.write(text);
-      if (!asked.isCompleted && '$err'.contains('Code requested.\n')) {
-        asked.complete();
-      }
-    }).asFuture<void>();
-    await Future.any([asked.future, drained]);
-    if (asked.isCompleted) {
-      final mailed = await _latestCode(email);
-      final typed = wrongCode
-          ? '${(int.parse(mailed) + 1) % 1000000}'.padLeft(6, '0')
-          : mailed;
-      recipe.stdin.writeln(typed);
-      await recipe.stdin.close();
-      await drained;
-      final printed = '${await out}$err';
-      expect(
-        printed.contains(mailed) || printed.contains(typed),
-        isFalse,
-        reason: 'the recipe printed a code',
-      );
-      expect(
-        printed.contains(RegExp(r'c2Fz[\w-]{20}')),
-        isFalse,
-        reason: 'the recipe printed a session token',
-      );
-    }
+    final mailed = await _codeAfter(email, () async {
+      recipe = await Process.start('./dead-letters', [
+        email,
+        ...args,
+      ], workingDirectory: directory.path);
+      out = recipe.stdout.transform(utf8.decoder).join();
+      final asked = Completer<void>();
+      drained = recipe.stderr.transform(utf8.decoder).listen((text) {
+        err.write(text);
+        if (!asked.isCompleted && '$err'.contains('Code requested.\n')) {
+          asked.complete();
+        }
+      }).asFuture<void>();
+      await Future.any([asked.future, drained]);
+      expect(asked.isCompleted, isTrue, reason: '$err');
+    });
+    final typed = wrongCode
+        ? '${(int.parse(mailed) + 1) % 1000000}'.padLeft(6, '0')
+        : mailed;
+    recipe.stdin.writeln(typed);
+    await recipe.stdin.close();
     await drained;
+    final printed = '${await out}$err';
+    expect(
+      printed.contains(mailed) || printed.contains(typed),
+      isFalse,
+      reason: 'the recipe printed a code',
+    );
+    expect(
+      printed.contains(RegExp(r'c2Fz[\w-]{20}')),
+      isFalse,
+      reason: 'the recipe printed a session token',
+    );
     return (status: await recipe.exitCode, out: await out, err: '$err');
   }
 

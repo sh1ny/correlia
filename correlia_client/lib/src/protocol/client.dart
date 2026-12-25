@@ -108,8 +108,10 @@ class EndpointCodeSignIn extends _isc.EndpointRef {
 
   /// Asks for a sign-in code.
   ///
-  /// The answer is the same whether or not the address was invited, and when
-  /// the server is too busy to look.
+  /// The answer comes before the server looks at the address. It is the same
+  /// whether or not the address was invited, and when the server is too busy
+  /// to look. It proves neither that a mail was sent nor that a code was
+  /// saved: a crash can lose the request. Ask again when no mail comes.
   _ida.Future<void> requestCode(String email) =>
       caller.callServerEndpoint<void>(
         'codeSignIn',
