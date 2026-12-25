@@ -389,8 +389,8 @@ async function correctRejectedFields(browser) {
       await person.type('Code', code);
       await person.button(route === '/sign-in' ? 'Sign in' : 'Create the admin').click();
     };
-    /** Types one 7 without a click after [message], when [sent] codes were asked for and entered. */
-    const corrects = async (label, message, sent) => {
+    /** Types one 7 without a click after [message], when the field kept [entered] and [sent] codes were asked for and entered. */
+    const corrects = async (label, entered, message, sent) => {
       const inputs = () => person.page.locator('input').evaluateAll(all => all.map(
         input => [input.ariaLabel, input.value, input === document.activeElement && !input.readOnly],
       ));
@@ -404,7 +404,7 @@ async function correctRejectedFields(browser) {
       await person.sees(message);
       await settle();
       const before = await inputs();
-      assert.deepEqual(before.filter(([, , takesKeys]) => takesKeys).map(([name]) => name), [label], message);
+      assert.deepEqual(before.filter(([, , takesKeys]) => takesKeys), [[label, entered, true]], message);
       await person.page.keyboard.type('7');
       await settle();
       assert.deepEqual(await inputs(), before.map(([name, value, on]) => [name, on ? `${value}7` : value, on]));
@@ -421,27 +421,27 @@ async function correctRejectedFields(browser) {
       if (route !== '/sign-in') await person.type('Token from the server log', 'A'.repeat(43));
       await person.type(address, 'nope');
       await (key ? person.page.keyboard.press(key) : ask());
-      await corrects(address, badAddress, [0, 0]);
+      await corrects(address, 'nope', badAddress, [0, 0]);
     });
   }
   await attempt('/first-admin', async ({ enterCode, corrects }) => {
     await enterCode('12345');
-    await corrects('Code', 'The code has six digits.', [1, 0]);
+    await corrects('Code', '12345', 'The code has six digits.', [1, 0]);
   });
   await attempt('/first-admin', async ({ person, address, ask, corrects }) => {
     await person.type(address, 'nope');
     await person.type('Token from the server log', ' ');
     await ask();
-    await corrects('Token from the server log', 'Paste the token from the server log.', [0, 0]);
-    for (const _ of ['first', 'same mistake again']) {
+    await corrects('Token from the server log', ' ', 'Paste the token from the server log.', [0, 0]);
+    for (const mistake of ['nope', 'nope7']) {
       await ask();
-      await corrects(address, badAddress, [0, 0]);
+      await corrects(address, mistake, badAddress, [0, 0]);
     }
   });
   for (const route of ['/first-admin', '/sign-in']) {
     await attempt(route, async ({ enterCode, corrects }) => {
       await enterCode('123456');
-      await corrects('Code', refusedCode, [1, 1]);
+      await corrects('Code', '123456', refusedCode, [1, 1]);
     });
   }
   let refuse;
@@ -450,7 +450,7 @@ async function correctRejectedFields(browser) {
     await enterCode('123456');
     await person.page.getByRole('button', { name: 'Create the admin', disabled: true }).waitFor();
     refuse();
-    await corrects('Code', refusedCode, [1, 1]);
+    await corrects('Code', '123456', refusedCode, [1, 1]);
   }, held);
   console.log('  Typing corrects only the rejected field');
 }

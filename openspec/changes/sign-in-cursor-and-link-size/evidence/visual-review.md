@@ -42,7 +42,25 @@ Some heights differ from the table in `design.md` because the made-up sentences 
 
 ## Against the approved drawing
 
-`removed.html` at 820 px in the dark theme is compared with the build and with main. This change adds one thing there, difference 8. The drawing has no "To 1051" line, no Related, no source ID in the first sentence and a shorter Status sentence. It also has more incidents and is scrolled to 1038. An address is cut one letter earlier in the build. Main has all of these too, as the main and build pair shows.
+`removed.html` at 820 px in the dark theme is compared with the build and with main. This change adds one thing there, the 14 px number of difference 8. Main has every difference below as well, as the main and build pair shows. They are listed so that nothing visible is left out.
+
+Shipped behaviour that the drawing leaves out:
+
+- The first sentence of 1038 adds "except those merged in" and "and come from source" with the source ID.
+- The Status sentence says until when new alerts join.
+- 1038 has a Related part with incidents 1041 and 1051.
+- The moved alert has a "To 1051, 14:24" line under its joined time, which makes that row taller.
+- The joined time of the moved alert is as bright as the others. The drawing has it in grey.
+
+Letter shapes:
+
+- Long addresses in the list are cut one letter earlier, and some texts are a pixel wider or narrower.
+
+Made-up data and scrolling:
+
+- The drawing has more incidents, and it is scrolled so that the top bar, the summary line and the "Open" heading are out of view. "Resolved and closed" counts 4 there and 1 in the build.
+- 1051 is above 1038 in the drawing and below it in the build.
+- 1041 shows an address in the drawing and "Not acknowledged" in the build.
 
 ## Keyboard and tap
 
