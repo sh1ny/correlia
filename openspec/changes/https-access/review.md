@@ -32,8 +32,8 @@ VERDICT: APPROVE_WITH_CHANGES
 3. N3. In D3, set `create_host_path: false` on both nginx binds.
 4. N4. In task 4.2, add the SMTP settings and origin to the existing `.env`.
 
-CHANGES_APPLIED: no
+CHANGES_APPLIED: yes
 
 ## Rebuttals
 
-No rebuttals. The author applied N1-N4 at the locations above and both cuts in D3, the packaging spec, tasks 3.1, 3.2 and 4.2 and case 64. Only the reviewer can confirm the edits in the field above. The round 2 report predates those edits. The owner decides separately when to build.
+No rebuttals. The author applied N1-N4 at the locations above and both cuts in D3, the packaging spec, tasks 3.1, 3.2 and 4.2 and case 64. The round 2 report predates those edits. The reviewer then compared `c2e44802fb..2532de1d95` with that report on 2026-12-25 and confirmed all six items. This was a check of those items only, not a third round. The owner decides separately when to build.
