@@ -129,7 +129,7 @@ run = "flutter build web --base-href / --output ../correlia_server/web/app"
 dir = "correlia_flutter"
 
 [tasks."package:build"]
-description = "Build the local Linux x86-64 evaluation image and standalone bundle"
+description = "Build the production Compose installation and the image of this machine's CPU"
 run = "bash tool/evaluation/build.sh"
 
 [tasks."package:candidate"]

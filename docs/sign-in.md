@@ -28,7 +28,7 @@ Correlia waits up to 15 seconds for the mail server to accept a message. After t
 
 A failed delivery is logged as `Could not send a sign-in code:` with the reason. The caller still gets the ordinary answer. The log never contains the address, the code or the mail server's reply. `the mail server refused the message` can also mean that the server offers neither LOGIN nor PLAIN.
 
-The evaluation bundle includes a mailbox for trying this out. Its private network cannot reach a mail server outside. See [its instructions](../tool/evaluation/bundle/README.md#sign-in).
+With the Compose bundle, `compose.smtp.yaml` passes these settings to Correlia and `compose.mail.yaml` starts a demo mailbox instead. See [its guide](../tool/evaluation/bundle/README.md#send-codes-through-your-mail-server).
 
 ### A mailbox for local development
 
@@ -63,7 +63,7 @@ A browser session is a cookie that page scripts cannot read. The server refuses 
 
 `config/production.yaml` runs Correlia for people who sit at the server itself. Open the console at exactly `http://127.0.0.1:18082`. The console calls the server at `http://127.0.0.1:18080`. `http://localhost:18082` shows the pages but cannot sign in, because a browser treats it as another origin and the server does not list it.
 
-Before the first start, provide these:
+The [Compose bundle](../tool/evaluation/bundle/README.md) sets all of this up. To run the server yourself, provide these before the first start:
 
 - PostgreSQL 16 on `127.0.0.1:5432` with a database `correlia` and the user `postgres`.
 - A `production:` section in the private `config/passwords.yaml` with `database`, `serviceSecret` and the two [private values](#private-values).
@@ -230,9 +230,9 @@ Do not run both versions at the same time. There is no database change in this s
 
 ## Check sign-in in real browsers
 
-`tool/evaluation/test/console_sign_in.mjs` uses the built console in Chromium, Firefox and WebKit. For each browser it starts a new evaluation install with a mailbox, corrects a refused setup token, becomes the first admin, invites a reader and signs in with the mailed codes. It then changes a role, reloads, restarts the server, loses a sign-out reply, refuses a cookie, loses a cookie and removes the reader while a list is open. It checks that no list is read before a person is confirmed or after a session ends. Typing after an error corrects only the rejected field. It also checks that no session, code or token shows up where page scripts or logs can read it, and prints none of them. It removes each install when it ends.
+`tool/evaluation/test/console_sign_in.mjs` uses the built console in Chromium, Firefox and WebKit. For each browser it starts a new Compose installation with a mailbox under its own project name, corrects a refused setup token, becomes the first admin, invites a reader and signs in with the mailed codes. It then changes a role, reloads, restarts the server, loses a sign-out reply, refuses a cookie, loses a cookie and removes the reader while a list is open. It checks that no list is read before a person is confirmed or after a session ends. Typing after an error corrects only the rejected field. It also checks that no session, code or token shows up where page scripts or logs can read it, and prints none of them. It removes each install when it ends.
 
-You need Docker, Node.js 22 or newer and Playwright 1.66.1. Ports 18080 and 18082 must be free, so stop any other evaluation install first. Run these commands from the repository root:
+You need Docker, Node.js 22 or newer and Playwright 1.66.1. Ports 18080 and 18082 must be free, so stop any other installation first. Run these commands from the repository root:
 
 ```sh
 mise run package:build -- /tmp/correlia-bundle

@@ -1,18 +1,18 @@
-"""Runs the candidate image of this machine's CPU with real services in a private stack.
+"""Runs the shipped Compose bundle with the candidate image of this machine's CPU.
 
 Usage: python3 tool/packaging/test/native_image.py <candidate archive>
 """
 
 import datetime
 import hashlib
-import io
 import json
 import os
 from pathlib import Path
 import platform
 import re
-import secrets
+import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tarfile
@@ -32,6 +32,15 @@ API = 'http://127.0.0.1:18080'
 WEB = 'http://127.0.0.1:18082'
 READY = 'Ready to serve'
 HANG_GUARD_SECONDS = 20 * 60
+PROBE_IMAGE = 'python:3.13-alpine@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e'
+LOOPBACK, EVERY_ADDRESS = '0100007F', '00000000'  # as the kernel writes them
+# Runs the server as a local install does: no listen address and no published port.
+LOCAL = '''
+services:
+  correlia:
+    environment: {CORRELIA_LISTEN_ADDRESS: }
+    ports: !reset []
+'''
 candidate = Path()
 
 
@@ -45,67 +54,95 @@ def redact(text):
 
 
 class Stack:
-    """One private Compose project with its own generated secrets."""
+    """One installation of the shipped bundle with its mailbox, under its own project name."""
 
-    def __init__(self, image, key_owner=check.RUNTIME_USER):
+    def __init__(self, bundle, local=False):
         self.name = f'correlia-candidate-{uuid.uuid4().hex[:12]}'
-        self.password, self.bearer, self.key = (secrets.token_urlsafe(32) for _ in range(3))
-        self.key_owner = key_owner
-        self.environment = {**os.environ, 'CANDIDATE_IMAGE': image, 'POSTGRES_PASSWORD': self.password}
+        self.local = local
+        self.directory = Path(tempfile.mkdtemp(prefix='correlia-candidate-'))
+        for path in bundle.iterdir():
+            if path.suffix != '.tar':
+                shutil.copy(path, self.directory)
+        self.image = (bundle / 'image-reference').read_text().strip()
+        self.environment = {**os.environ, 'COMPOSE_PROJECT_NAME': self.name}
+        self.files = ['--file', 'compose.yaml', '--file', 'compose.mail.yaml']
+        if local:
+            (self.directory / 'compose.local.yaml').write_text(LOCAL)
+            self.files += ['--file', 'compose.local.yaml']
 
-    def attempt(self, *args, data=None):
-        return subprocess.run(['docker', 'compose', '--project-name', self.name, '--file', str(TESTS / 'compose.yaml'),
-                               *args], input=data, capture_output=True, env=self.environment)
+    def run(self, *args, data=None):
+        return subprocess.run(args, input=data, capture_output=True, env=self.environment, cwd=self.directory)
 
-    def compose(self, *args, data=None):
-        result = self.attempt(*args, data=data)
+    def checked(self, *args, data=None):
+        result = self.run(*args, data=data)
         if result.returncode:
-            raise AssertionError(f'docker compose {args[0]} exited with {result.returncode}: '
+            raise AssertionError(f'{" ".join(args[:3])} exited with {result.returncode}: '
                                  + redact(result.stderr.decode(errors='replace')[-2000:]))
         return result.stdout.decode()
 
-    def write_inputs(self):
-        """Fills the private volume through standard input, so no secret is an argument."""
-        passwords = 'production:\n' + ''.join(f'  {name}: "{value}"\n' for name, value in (
-            ('database', self.password), ('serviceSecret', secrets.token_urlsafe(32)),
-            ('emailSecretHashPepper', secrets.token_urlsafe(32)),
-            ('serverSideSessionKeyHashPepper', secrets.token_urlsafe(32))))
-        output = io.BytesIO()
-        with tarfile.open(fileobj=output, mode='w') as archive:
-            for name, text, owner in (
-                    ('.', None, check.RUNTIME_USER), ('passwords.yaml', passwords, check.RUNTIME_USER),
-                    ('secrets.json', json.dumps({'candidate-alertmanager': self.bearer}), check.RUNTIME_USER),
-                    ('ingest.yaml', (TESTS / 'ingest.yaml').read_text(), check.RUNTIME_USER),
-                    ('storage.key', self.key, self.key_owner)):
-                entry = tarfile.TarInfo(name)
-                entry.uid = entry.gid = owner
-                if text is None:
-                    entry.type, entry.mode = tarfile.DIRTYPE, 0o500
-                    archive.addfile(entry)
-                else:
-                    entry.mode, entry.size = 0o400, len(text.encode())
-                    archive.addfile(entry, io.BytesIO(text.encode()))
-        self.compose('run', '--rm', '-T', 'inputs', data=output.getvalue())
+    def attempt(self, *args):
+        return self.run('docker', 'compose', *self.files, *args)
+
+    def compose(self, *args, data=None):
+        return self.checked('docker', 'compose', *self.files, *args, data=data)
+
+    def setup(self):
+        self.checked('./setup')
+        self.bearer = (self.directory / '.private/alertmanager.bearer').read_text().strip()
+
+    def private(self, script):
+        """Runs [script] as root in a container that sees only the private folder."""
+        return self.checked('docker', 'run', '--rm', '--pull', 'never', '--network', 'none', '--user', '0:0',
+                            '--mount', f'type=bind,source={self.directory}/.private,target=/private',
+                            '--workdir', '/private', '--entrypoint', 'sh', self.image, '-euc', script)
+
+    def probe(self, network, *args, data=None):
+        """Runs probe.py on [network], which can be another container's."""
+        return self.run('docker', 'run', '--rm', '--interactive', '--network', network, '--mount',
+                        f'type=bind,source={TESTS / "probe.py"},target=/probe.py,readonly',
+                        PROBE_IMAGE, 'python', '/probe.py', *args, data=data)
+
+    def inside(self, service):
+        return f'container:{self.container(service)["Id"]}'
 
     def http(self, url, body=None, bearer=None):
+        """Sends a request as this computer does, or beside the server when no port is published."""
         request = {'url': url, 'body': body, 'headers': {'Authorization': f'Bearer {bearer}'} if bearer else {}}
-        return json.loads(self.compose('exec', '-T', 'probe', 'python', '/probe.py', 'http',
-                                       data=json.dumps(request).encode()))
+        if not self.local:
+            return probe.http(request)
+        result = self.probe(self.inside('correlia'), 'http', data=json.dumps(request).encode())
+        if result.returncode:
+            raise AssertionError(redact(result.stderr.decode(errors='replace')[-2000:]))
+        return json.loads(result.stdout)
 
     def shell(self, script):
         """Runs [script] in the server container as the image user."""
         return self.compose('exec', '-T', 'correlia', 'sh', '-euc', script)
 
+    def containers(self):
+        """Returns what Docker reports for every container of this project."""
+        return json.loads(self.checked('docker', 'inspect', *self.compose('ps', '--all', '--quiet').split()))
+
     def container(self, service):
-        identity = self.compose('ps', '--all', '--quiet', service).strip()
-        return json.loads(subprocess.run(['docker', 'inspect', identity], check=True, capture_output=True).stdout)[0]
+        return next(item for item in self.containers()
+                    if item['Config']['Labels']['com.docker.compose.service'] == service)
+
+    def bindings(self):
+        """Returns every host port that Docker opened for this project."""
+        return sorted((binding['HostIp'], binding['HostPort'], port) for item in self.containers()
+                      for port, bound in (item['NetworkSettings']['Ports'] or {}).items() for binding in bound or [])
 
     def close(self):
         """Stops the server before its services, then requires that nothing is left."""
-        self.compose('stop', 'correlia')
-        killed = self.compose('ps', '--all', '--quiet', 'correlia') and \
-            self.container('correlia')['State']['ExitCode'] == 137
-        self.compose('--profile', 'setup', 'down', '--volumes', '--timeout', '120')
+        try:
+            self.compose('stop', 'correlia')
+            killed = self.compose('ps', '--all', '--quiet', 'correlia') and \
+                self.container('correlia')['State']['ExitCode'] == 137
+            self.compose('down', '--volumes', '--timeout', '120')
+        finally:
+            if (self.directory / '.private').exists():
+                self.private(f'chown -R {os.getuid()}:{os.getgid()} .')
+            shutil.rmtree(self.directory)
         for kind in (['ps', '--all'], ['volume', 'ls'], ['network', 'ls']):
             left = subprocess.run(['docker', *kind, '--quiet', '--filter',
                                    f'label=com.docker.compose.project={self.name}'], check=True, capture_output=True)
@@ -144,7 +181,7 @@ class Evidence(unittest.TestCase):
 
 
 class NativeImage(unittest.TestCase):
-    """Builds the image once and shares one running stack."""
+    """Assembles the bundle once and shares one shipped and one local launch."""
 
     def setUp(self):
         signal.alarm(HANG_GUARD_SECONDS)
@@ -156,27 +193,31 @@ class NativeImage(unittest.TestCase):
         signal.alarm(HANG_GUARD_SECONDS)
         directory = tempfile.TemporaryDirectory(prefix='correlia-candidate-')
         cls.addClassCleanup(directory.cleanup)
-        cls.stage = Path(directory.name)
+        cls.stage = Path(directory.name) / 'stage'
+        cls.stage.mkdir()
         with tarfile.open(candidate, 'r:') as archive:
             archive.extractall(cls.stage, filter='tar')
         cls.version = check.VERSION_FILE.read_text().strip()
-        cls.image = f'correlia-candidate:{uuid.uuid4().hex}'
-        subprocess.run(['bash', str(TESTS.parent / 'image.sh'), str(candidate), cls.image], check=True)
+        cls.bundle = Path(directory.name) / 'bundle'
+        subprocess.run(['bash', str(TESTS.parents[1] / 'evaluation/build.sh'), str(cls.bundle), str(candidate)],
+                       check=True)
+        cls.stack, cls.local = Stack(cls.bundle), Stack(cls.bundle, local=True)
+        cls.image = cls.stack.image
         cls.addClassCleanup(subprocess.run, ['docker', 'image', 'rm', cls.image], check=True, stdout=subprocess.DEVNULL)
-        cls.stack = Stack(cls.image)
-        cls.addClassCleanup(cls.stack.close)
-        cls.stack.write_inputs()
-        cls.stack.compose('up', '--detach', '--wait')
+        for stack in (cls.stack, cls.local):
+            cls.addClassCleanup(stack.close)
+            stack.setup()
+            stack.compose('up', '--detach', '--wait')
 
     def test_image_runs_natively_with_its_system_packages(self):
         self.assertEqual(self.stack.shell('uname -m').strip(), platform.machine())
-        self.stack.shell('test -s /etc/ssl/certs/ca-certificates.crt; ls /usr/lib/*/libssl.so.3; psql --version')
+        self.stack.shell('test -s /etc/ssl/certs/ca-certificates.crt; ls /usr/lib/*/libssl.so.3')
 
     def test_server_runs_with_every_restriction(self):
         processes = self.processes()
         self.assertIn('/opt/correlia/bin/main', processes)
         self.require_restricted(processes)
-        for path in ('/opt/correlia', '/opt/correlia/plugins', '/run/correlia', '/etc'):
+        for path in ('/opt/correlia', '/opt/correlia/plugins', '/run/correlia', '/etc/correlia', '/etc'):
             with self.subTest(path):
                 self.assertEqual(self.stack.shell(f'if (: > {path}/written) 2>/dev/null; then echo yes; fi'), '')
         mounts = {line.split()[1]: line.split()[3].split(',') for line in
@@ -192,29 +233,45 @@ class NativeImage(unittest.TestCase):
         self.assertEqual((page['status'], page['type'].split(';')[0]), (200, 'text/html'))
         built = self.stage / 'common/web/app'
         self.assertEqual(page['body'], (built / 'index.html').read_text())
-        for name in ('flutter_bootstrap.js', 'main.dart.js', 'canvaskit/canvaskit.js'):
+        for name in ('flutter_bootstrap.js', 'main.dart.js', 'canvaskit/canvaskit.js', 'assets/assets/config.json'):
             with self.subTest(name):
                 served = self.stack.http(f'{WEB}/{name}')
                 self.assertEqual(served['status'], 200)
                 self.assertTrue(served['body'] == (built / name).read_text(), 'the served file differs from the build')
+        self.assertEqual(json.loads((built / 'assets/assets/config.json').read_text()), {'apiUrl': f'{API}/'})
         self.assertIn('"useLocalCanvasKit":true', (built / 'flutter_bootstrap.js').read_text())
         applied = self.sql("SELECT version FROM serverpod_migrations WHERE module = 'correlia'")
         packaged = (self.stage / 'common/migrations/migration_registry.txt').read_text().split()
         self.assertEqual(applied, packaged[-1])
 
+    def refuses(self, result):
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Connection refused', result.stderr.decode())
+
     def test_compiled_production_listeners(self):
-        """Reads the kernel's socket tables, because the private network would hide a wildcard listener."""
-        self.assertEqual(self.listeners('/opt/correlia/bin/main'),
-                         [('0100007F', 18080), ('0100007F', 18082)])  # 127.0.0.1 as the kernel writes it
+        """The local launch answers on its own loopback and nowhere else."""
+        self.assertNotIn('CORRELIA_LISTEN_ADDRESS', self.local.shell('env'))
+        self.assertEqual(self.listeners(self.local), [(LOOPBACK, 18080), (LOOPBACK, 18082)])
         for url in (f'{API}/readyz', f'{WEB}/', f'{WEB}/main.dart.js'):
             with self.subTest(url):
-                self.assertEqual(self.stack.http(url)['status'], 200)
-        for port in (18080, 18082):
-            with self.subTest(port):
-                request = json.dumps({'url': f'http://127.0.0.2:{port}/'}).encode()
-                refused = self.stack.attempt('exec', '-T', 'probe', 'python', '/probe.py', 'http', data=request)
-                self.assertNotEqual(refused.returncode, 0)
-                self.assertIn('Connection refused', refused.stderr.decode())
+                self.assertEqual(self.local.http(url)['status'], 200)
+        for network, host in ((self.local.inside('correlia'), '127.0.0.2'),
+                              (f'{self.local.name}_default', 'correlia')):
+            for port in (18080, 18082):
+                with self.subTest(host, port=port):
+                    request = json.dumps({'url': f'http://{host}:{port}/'}).encode()
+                    self.refuses(self.local.probe(network, 'http', data=request))
+
+    def test_compiled_compose_listeners(self):
+        """The shipped launch listens on every address of its container, so Docker can reach it."""
+        self.assertEqual(self.listeners(self.stack), [(EVERY_ADDRESS, 18080), (EVERY_ADDRESS, 18082)])
+        for path, port in (('readyz', 18080), ('', 18082), ('main.dart.js', 18082)):
+            with self.subTest(path):
+                self.assertEqual(self.stack.http(f'http://127.0.0.1:{port}/{path}')['status'], 200)
+                request = json.dumps({'url': f'http://correlia:{port}/{path}'}).encode()
+                sibling = self.stack.probe(f'{self.stack.name}_default', 'http', data=request)
+                self.assertEqual(sibling.returncode, 0, 'a container on the bridge cannot reach the server')
+                self.assertEqual(json.loads(sibling.stdout)['status'], 200)
 
     def test_published_pins_match_staged_lock(self):
         lock = (self.stage / 'plugins' / check.LOCKFILE).read_text()
@@ -263,56 +320,67 @@ class NativeImage(unittest.TestCase):
         self.assertEqual(reported, f'output-nats|{self.version}')
 
     def test_mailed_code_and_delivery_on_native_cpu(self):
-        """Claims the first admin, then signs in again with an ordinary mailed code."""
-        email = 'admin@example.invalid'
-        log = self.stack.compose('logs', '--no-log-prefix', 'correlia')
-        proof = {'token': re.findall(r'First admin setup token: ([\w-]{43})', log)[-1], 'email': email}
-        self.call('firstAdmin/requestCode', proof)
-        self.call('firstAdmin/claim', {**proof, 'code': self.mailed_code(1)})
+        """Claims the first admin, then signs in again with an ordinary mailed code, on both launches."""
+        for stack in (self.stack, self.local):
+            with self.subTest(local=stack.local):
+                self.sign_in_and_deliver(stack)
 
-        self.call('codeSignIn/requestCode', {'email': email})
-        code = self.mailed_code(2)
+    def sign_in_and_deliver(self, stack):
+        email = 'admin@example.invalid'
+        log = stack.compose('logs', '--no-log-prefix', 'correlia')
+        proof = {'token': re.findall(r'First admin setup token: ([\w-]{43})', log)[-1], 'email': email}
+        self.call(stack, 'firstAdmin/requestCode', proof)
+        self.call(stack, 'firstAdmin/claim', {**proof, 'code': self.mailed_code(stack, 1)})
+
+        self.call(stack, 'codeSignIn/requestCode', {'email': email})
+        code = self.mailed_code(stack, 2)
         # Only the Boolean leaves the database, never the hash.
         self.assertEqual(self.sql(
             """SELECT bool_and(c."challengeCodeHash" LIKE '$argon2id$%') AND count(*) = 1
                FROM serverpod_auth_idp_email_account_otp_login_request r
-               JOIN serverpod_auth_idp_secret_challenge c ON c.id = r."challengeId" """), 't')
+               JOIN serverpod_auth_idp_secret_challenge c ON c.id = r."challengeId" """, stack), 't')
         wrong = f'{(int(code) + 1) % 1000000:06}'
-        refused = self.stack.http(f'{API}/codeSignIn/signIn', {'email': email, 'code': wrong})
+        refused = stack.http(f'{API}/codeSignIn/signIn', {'email': email, 'code': wrong})
         self.assertEqual(refused['status'], 400)
         self.assertIn('SignInRefusedException', refused['body'])
-        session = self.call('codeSignIn/signIn', {'email': email, 'code': code})
-        self.assertEqual(self.stack.http(f'{API}/me/get', {})['status'], 401)
-        person = self.call('me/get', {}, bearer=session['token'])
+        session = self.call(stack, 'codeSignIn/signIn', {'email': email, 'code': code})
+        self.assertEqual(stack.http(f'{API}/me/get', {})['status'], 401)
+        person = self.call(stack, 'me/get', {}, bearer=session['token'])
         self.assertEqual((person['email'], person['role']), (email, 'admin'))
-        self.deliver('CandidateSignedIn')
+        self.deliver('CandidateSignedIn', stack)
 
     def test_stack_is_private(self):
-        for service in ('postgres', 'nats', 'mail', 'probe', 'correlia'):
-            with self.subTest(service):
-                container = self.stack.container(service)
-                self.assertFalse(container['HostConfig']['PortBindings'])
-                self.assertFalse(any((container['NetworkSettings']['Ports'] or {}).values()))
-                self.assertFalse(container['HostConfig']['Privileged'])
-        self.assertEqual(self.stack.shell('ls /sys/class/net').split(), ['lo'])
+        self.assertEqual(self.stack.bindings(), [('127.0.0.1', '18080', '18080/tcp'),
+                                                 ('127.0.0.1', '18082', '18082/tcp')])
+        self.assertEqual(self.local.bindings(), [])
+        for stack in (self.stack, self.local):
+            containers = stack.containers()
+            self.assertEqual(len(containers), 5)
+            for container in containers:
+                with self.subTest(container['Name']):
+                    self.assertFalse(container['HostConfig']['Privileged'])
+        for port in (18080, 18082):
+            with self.subTest(port), self.assertRaises(ConnectionRefusedError):
+                socket.create_connection(('127.0.0.2', port), timeout=30)
 
-    def sql(self, statement):
-        return self.stack.compose('exec', '-T', '--user', 'postgres', 'postgres', 'psql', '-X', '-At', '-v',
+    def sql(self, statement, stack=None):
+        return (stack or self.stack).compose('exec', '-T', '--user', 'postgres', 'postgres', 'psql', '-X', '-At', '-v',
                                   'ON_ERROR_STOP=1', '-d', 'correlia', data=statement.encode()).strip()
 
-    def call(self, method, body, bearer=None):
-        response = self.stack.http(f'{API}/{method}', body, bearer)
+    def call(self, stack, method, body, bearer=None):
+        response = stack.http(f'{API}/{method}', body, bearer)
         if response['status'] != 200:
             raise AssertionError(f'{method} returned {response["status"]}: {redact(response["body"])}')
         return json.loads(response['body'] or 'null')
 
-    def mailed_code(self, expected):
-        mailbox = 'http://127.0.0.1:8025'
-        messages = json.loads(self.stack.http(f'{mailbox}/api/v1/messages')['body'])
-        return probe.newest_code(messages, self.stack.http(f'{mailbox}/view/latest.txt')['body'], expected)
+    def mailed_code(self, stack, expected):
+        def read(path):
+            return stack.compose('exec', '-T', 'mail', 'wget', '-q', '-O', '-', f'http://127.0.0.1:8025/{path}')
+        return probe.newest_code(json.loads(read('api/v1/messages')), read('view/latest.txt'), expected)
 
-    def deliver(self, alertname):
+    def deliver(self, alertname, stack=None):
         """Sends one alert and waits until its event and incident are in the stream."""
+        stack = stack or self.stack
         labels = {'alertname': alertname, 'instance': 'candidate.invalid', 'severity': 'critical'}
         payload = {
             'version': '4', 'groupKey': alertname, 'status': 'firing', 'receiver': 'correlia',
@@ -321,14 +389,16 @@ class NativeImage(unittest.TestCase):
                 'status': 'firing', 'labels': labels, 'annotations': {},
                 'startsAt': datetime.datetime.now(datetime.UTC).isoformat(), 'endsAt': '0001-01-01T00:00:00Z',
                 'generatorURL': '', 'fingerprint': hashlib.sha256(alertname.encode()).hexdigest()[:16]}]}
-        accepted = self.stack.http(f'{WEB}/hooks/alertmanager/{SOURCE}', payload, self.stack.bearer)
+        accepted = stack.http(f'{WEB}/hooks/alertmanager/{SOURCE}', payload, stack.bearer)
         self.assertEqual(accepted['status'], 202)
-        found = json.loads(self.stack.compose('exec', '-T', 'probe', 'python', '/probe.py', 'delivery', alertname))
+        delivery = stack.probe(stack.inside('nats'), 'delivery', alertname)
+        self.assertEqual(delivery.returncode, 0, redact(delivery.stderr.decode(errors='replace')))
+        found = json.loads(delivery.stdout)
         incident = found['incident']['data']
         self.assertEqual((incident['status'], incident['crossed'], incident['active_members']), ('open', True, 1))
         self.assertEqual(self.sql(
             f"""SELECT i.id FROM incidents i JOIN incident_alerts a ON a.incident_id = i.id
-                WHERE i.display_parts::text LIKE '%{alertname}%'"""), incident['incident_id'])
+                WHERE i.display_parts::text LIKE '%{alertname}%'""", stack), incident['incident_id'])
 
     def processes(self):
         """Maps the executable of each server container process to its status fields."""
@@ -340,15 +410,16 @@ class NativeImage(unittest.TestCase):
             result[name] = dict(line.split(':\t', 1) for line in status.splitlines() if ':\t' in line)
         return result
 
-    def listeners(self, executable):
-        """Returns the address and port of each TCP socket that [executable] listens on."""
-        sockets = set(re.findall(r'socket:\[(\d+)\]', self.stack.shell(
+    def listeners(self, stack):
+        """Returns the address and port of each TCP socket that the compiled server listens on."""
+        executable = '/opt/correlia/bin/main'
+        sockets = set(re.findall(r'socket:\[(\d+)\]', stack.shell(
             f'for p in /proc/[0-9]*; do if [ "$(readlink $p/exe)" = {executable} ]; then '
             'for f in $p/fd/*; do readlink $f || :; done; fi; done')))
         self.assertTrue(sockets, 'the server has no visible socket')
         result = []
-        for line in self.stack.shell('cat /proc/net/tcp; if [ -e /proc/net/tcp6 ]; then cat /proc/net/tcp6; fi'
-                                     ).splitlines():
+        for line in stack.shell('cat /proc/net/tcp; if [ -e /proc/net/tcp6 ]; then cat /proc/net/tcp6; fi'
+                                ).splitlines():
             row = line.split()
             if row[3] == '0A' and row[9] in sockets:  # 0A is LISTEN
                 address, port = row[1].split(':')
@@ -364,9 +435,13 @@ class NativeImage(unittest.TestCase):
                     self.assertEqual(int(status[field], 16), 0, field)
 
     def test_foreign_key_blocks_start_without_disclosure(self):
-        stack = Stack(self.image, key_owner=OTHER_USER)
+        stack = Stack(self.bundle, local=True)
         self.addCleanup(stack.close)
-        stack.write_inputs()
+        stack.setup()
+        read_key = 'cat server/storage.key; stat -c :%u:%a server/storage.key'
+        stack.private(f'chown {OTHER_USER}:{OTHER_USER} server/storage.key')
+        key = stack.private(read_key)
+        self.assertTrue(key.endswith(f':{OTHER_USER}:600\n'), 'the key has the wrong owner or mode')
         self.assertNotEqual(stack.attempt('up', '--detach', '--wait').returncode, 0)
         state = stack.container('correlia')['State']
         self.assertEqual(state['Status'], 'exited')
@@ -374,10 +449,8 @@ class NativeImage(unittest.TestCase):
         log = stack.compose('logs', '--no-log-prefix')
         self.assertTrue('secret_key' in log, 'the log does not name the storage key input')
         self.assertFalse(READY in log, 'the server became ready')
-        self.assertFalse(stack.key in log, 'the log shows the storage key')
-        key = stack.compose('run', '--rm', '-T', '--entrypoint', 'sh', 'inputs', '-c',
-                            'cat /run/correlia/storage.key; stat -c :%u:%a /run/correlia/storage.key')
-        self.assertTrue(key == f'{stack.key}:{OTHER_USER}:400\n', 'the start changed the storage key')
+        self.assertFalse(key.split()[0] in log, 'the log shows the storage key')
+        self.assertTrue(stack.private(read_key) == key, 'the start changed the storage key')
 
 
 if __name__ == '__main__':

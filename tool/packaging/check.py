@@ -37,7 +37,7 @@ NATIVE_FILES = {'bin/main', 'bin/correlia-plugins', 'evaluation', 'lib/libserver
                 'lib/libsqlite3.so', 'lib/libsqlite3_connection_pool.so'}
 COMMON_FILES = {'config/production.yaml', 'migrations/migration_registry.txt', 'web/app/index.html',
                 'web/app/flutter_bootstrap.js', 'web/app/main.dart.js',
-                'web/app/canvaskit/canvaskit.wasm'}
+                'web/app/canvaskit/canvaskit.wasm', 'web/app/assets/assets/config.json'}
 MIGRATION_FILES = ('definition.json', 'definition.sql', 'definition_project.json', 'migration.json',
                    'migration.sql')
 MANIFEST_TYPE = 'application/vnd.oci.image.manifest.v1+json'

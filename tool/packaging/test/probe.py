@@ -1,4 +1,4 @@
-"""Talks to the test stack from inside its private network.
+"""Talks to a test stack from a container on one of its networks.
 
   probe.py http             sends the JSON request from standard input
   probe.py delivery <name>  waits for the retained event and incident of one alert

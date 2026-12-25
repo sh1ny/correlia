@@ -13,7 +13,7 @@ esac
 sudo install -d -m 0755 /etc/apt/keyrings
 sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/correlia-docker.asc
 sudo chmod a+r /etc/apt/keyrings/correlia-docker.asc
-printf '%s\n' 'deb [arch=amd64 signed-by=/etc/apt/keyrings/correlia-docker.asc] https://download.docker.com/linux/ubuntu noble stable' \
+printf '%s\n' "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/correlia-docker.asc] https://download.docker.com/linux/ubuntu noble stable" \
   | sudo tee /etc/apt/sources.list.d/correlia-docker.list >/dev/null
 sudo apt-get update
 sudo systemctl stop docker.service docker.socket

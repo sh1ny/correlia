@@ -1,83 +1,95 @@
-# Correlia evaluation
+# Correlia with Docker Compose
 
-Use Linux x86-64 with rootful Docker Engine 29.6.0 and Compose 5.1.4, or Engine 29.10.2 and Compose 5.8.1. Keep the bundle together in one install folder outside the development checkout. Preserve the shipped permissions when copying bundle files, including on upgrade and restore (`cp -p` for files or `cp -a` for the directory). Load its local image before starting:
+This folder installs Correlia on one Linux server, with its own PostgreSQL and NATS JetStream. The console, the API and the webhooks are open only on that server, at `127.0.0.1` ports 18080 and 18082. Correlia can connect out to your mail server and to other systems.
 
-```sh
-docker load -i correlia-image.tar
-```
+There is no upgrade path from the evaluation bundle. Install production in a new, empty folder. The two do not share data, but they use the same ports, so stop the evaluation first. Its folder and data stay as they are.
 
-Compose uses the image named in `image-reference`. It does not pull or build that image.
+## Before you install
 
-Correlia needs its own PostgreSQL server, and this bundle starts one. If other software shared that server and kept a write transaction open, new alerts and incidents would appear late in the live lists, though none would be lost.
+You need Linux on the CPU type that this bundle was built for, x86-64 or arm64. You also need Docker Engine 28.3.3 or newer running as root, and Docker Compose. We test Engine 29.6.0 with Compose 5.1.4 and Engine 29.10.2 with Compose 5.8.1. `./setup` refuses an older Engine, because older versions can open a port to the network that should stay on this server. Check the version again if you ever install another Docker.
 
-Prepare the private files and start the stack with its mailbox:
+Use Docker's normal bridge network with NAT. Do not use host networking, direct routing or your own Compose override for this stack, because they can open Correlia to other machines. Do not put a proxy in front of the ports or forward them. Access from other machines needs HTTPS and a limit on sign-in requests, which this version does not have.
 
-```sh
-./setup
-docker compose -f compose.yaml -f compose.mail.yaml up --wait
-```
+Correlia needs its own PostgreSQL server, and this stack starts one. Another application's long write transaction can delay live lists. Do not let other software use this server.
 
-Become the first admin as described in [Sign in](#sign-in). Then open `http://127.0.0.1:18082/incidents`. If the first Windows request fails, check that the Linux stack is ready and retry: WSL may not have registered the IPv4 port yet. Do not forward the ports to another machine.
+Do not set `COMPOSE_PROJECT_NAME`, do not pass `-p` to Compose and do not copy a `.env` file from another installation. The project name `correlia-production` decides which data the stack uses.
 
-Use the bundle's `correlia-eval` project. Leave `COMPOSE_PROJECT_NAME` unset and do not pass `-p` to Compose. Run setup as the install folder's owner with access to Docker. Do not run `sudo ./setup` in a folder owned by your normal account. Keep `.private/` and `ingest.yaml` in that folder. Setup will not rotate credentials or replace missing credentials for an existing data volume. Restore the matching files from backup if they are missing.
+## Install
 
-`.private/passwords.yaml` holds two values for sign-in, `emailSecretHashPepper` and `serverSideSessionKeyHashPepper`. Setup makes both once and never changes them. If only one is there, or one is damaged, setup and startup both stop and name it. Put the original file back. Without the original session value, everyone has to sign in again. Without the original email value, only codes that are still waiting stop working.
+1. Copy this folder to its final place, outside a development checkout, with its permissions (`cp -a`). Then load the image and create the private files, as the owner of the folder and without `sudo`:
 
-If a first setup was interrupted and setup reports `ingest.yaml` without `.private/` or any data volumes, move `ingest.yaml` aside and remove any `.setup-*` scratch directories from this install folder. They may contain unused credentials. Then rerun `./setup`.
+   ```sh
+   docker load -i correlia-image.tar
+   ./setup
+   ```
 
-Stop the stack and inspect its exit status:
+   Setup creates `.private/` and `ingest.yaml` once and never replaces them. The server's own files in `.private/server/` belong to user 10001, so you need `sudo` to read or change them.
 
-```sh
-docker compose -f compose.yaml -f compose.mail.yaml stop
-docker compose -f compose.yaml -f compose.mail.yaml ps -a
-```
+2. Choose one mail file. Correlia sends sign-in codes by email, so without mail nobody can sign in. To use your mail server, follow [Send codes through your mail server](#send-codes-through-your-mail-server) first. To try Correlia without one, use the demo mailbox.
 
-Docker does not restart this evaluation automatically. To start again after a crash or daemon restart, remove the stopped containers without removing their volumes:
+3. Start the stack from this folder with the command for your choice:
 
-```sh
-docker compose -f compose.yaml -f compose.mail.yaml down
-docker compose -f compose.yaml -f compose.mail.yaml up --wait
-```
+   | Installation | Command |
+   |---|---|
+   | Authenticated mail | `docker compose -f compose.yaml -f compose.smtp.yaml up -d --wait` |
+   | Demo mailbox | `docker compose -f compose.yaml -f compose.mail.yaml up -d --wait` |
+   | No mail | `docker compose -f compose.yaml up -d --wait` |
 
-Do not add `-v` to `docker compose down`. The existing installation owns the PostgreSQL and JetStream volumes.
+   Use the same files in every later `docker compose` command. Never combine the two mail files.
 
-## Send an alert
+4. [Become the first admin](#sign-in).
 
-Run `./send-example`. This starts a real Alertmanager on `127.0.0.1:19093`, submits a fixture to Alertmanager, and lets it send the authenticated webhook. Sign in to the console and look for `CorreliaEvaluation`. The sample rule opens an incident on the first alert and groups by `labels.alertname`. Stop the sender when finished:
+If Docker reports that a port is in use, find out what uses it. Correlia has no other ports to fall back to.
 
-```sh
-docker compose -f compose.yaml -f compose.alertmanager.yaml stop alertmanager
-```
+If setup says that an earlier setup did not finish and no data volume exists, run `sudo rm -rf .private ingest.yaml` and then `./setup` again. If setup says that a data volume exists, new files cannot open it. Restore the matching `.private` folder and `ingest.yaml` from your backup.
 
-A sender or replay process on the same computer can post to `http://127.0.0.1:18082/hooks/alertmanager/<source-id>`. Read the source's bearer from a private file. The bundled Alertmanager reads `.private/alertmanager.bearer`; do not put that value in a URL, command argument or log.
+## Start again after a reboot or a crash
 
-Remote senders cannot connect. Correlia can publish to its own JetStream, but it has no outbound network access. It cannot pull from a real Icinga2, query a remote enrichment service or publish to an outside NATS broker.
+**After a host reboot, a Docker restart or a Correlia crash, Correlia takes no alerts until you start it.** From this folder, repeat the command from the table above that you used at install.
 
-To edit sources or rules, read the current revision and snapshot ID:
+If you use the demo mailbox and Correlia restarted on its own, the mailbox has lost its connection. Create it again:
 
 ```sh
-docker compose exec -T --user postgres postgres psql -X -v ON_ERROR_STOP=1 -At -U postgres -d correlia \
-  -c 'SELECT c.revision, c."snapshotId" FROM ingest_active_config a JOIN ingest_config_snapshot c ON c."snapshotId"=a."snapshotId" WHERE a.singleton=1;'
+docker compose -f compose.yaml -f compose.mail.yaml up -d --force-recreate --no-deps mail
 ```
 
-Stop the stack with `docker compose -f compose.yaml -f compose.mail.yaml down` before publishing changes. Set `revision` to the next integer and `expected_active_snapshot` to the ID you just read. For a new source, generate its own 32-byte random credential in unpadded base64url form. Add its reference and value to the private import JSON file and give the value to the sender through a private file. Do not copy the value into `ingest.yaml`. Run `docker compose -f compose.yaml -f compose.mail.yaml up --wait`. If the guard is stale, reconcile with the actual current revision rather than forcing publication. A restart with no config change preserves the current revision.
+To stop the stack, run `docker compose` with your files and `stop`, for example:
 
-To replay a recorded day, keep the original and replay a private copy through the matching local sources. Observations more than seven days old do not change alert or incident state. If necessary, shift the real firing and recovery times by the same offset so the latest timestamp is at or before replay start. Keep their order, spacing and any absent or sentinel values. On `429` or `503`, honor `Retry-After` and retry that request before sending the next one.
+```sh
+docker compose -f compose.yaml -f compose.smtp.yaml stop
+```
+
+Never add `-v` to `docker compose down`. It deletes the database and the stream.
+
+## Send codes through your mail server
+
+Create `.env` in this folder with these four settings, each value in single quotes:
+
+```sh
+CORRELIA_SMTP_HOST='mail.example.com'
+CORRELIA_SMTP_PORT='587'
+CORRELIA_SMTP_SENDER='correlia@example.com'
+CORRELIA_SMTP_USERNAME='correlia'
+```
+
+Compose reads this file on every command, also after a reboot. Do not put the password in it. Write the password on one line in `.private/smtp.password` with an editor, then give the file to the server's user:
+
+```sh
+chmod 600 .private/smtp.password
+sudo chown 10001:10001 .private/smtp.password
+```
+
+Start the stack with `compose.smtp.yaml`. Compose stops if a setting or the password file is missing. If the server cannot use a value, it logs the name of the setting, sends no codes and runs everything else. [Mail settings](https://github.com/sh1ny/correlia/blob/main/docs/sign-in.md#mail-settings) lists the rules for each value.
+
+To change the password later, edit the file with `sudo`, keep its owner and mode, and run:
+
+```sh
+docker compose -f compose.yaml -f compose.smtp.yaml up -d --wait --force-recreate --no-deps correlia
+```
 
 ## Sign in
 
-Everyone signs in before they can read Alerts or Incidents. Working on incidents and failed deliveries needs an operator or admin. Start the stack with the bundled mailbox to receive sign-in codes:
-
-```sh
-docker compose -f compose.yaml -f compose.mail.yaml up --wait
-```
-
-The mailbox runs inside the private network. It opens no port on this computer and sends nothing onward. It keeps mail only until its container is removed. Pass both files to `docker compose stop` and `down` as well. If you restart the stack without the mailbox, Correlia can no longer reach it. Read the newest message with:
-
-```sh
-docker compose -f compose.yaml -f compose.mail.yaml exec mail \
-  wget -q -O - http://127.0.0.1:8025/view/latest.txt
-```
+Everyone signs in before they can read Alerts or Incidents. Working on incidents and failed deliveries needs an operator or admin.
 
 To become the first admin, take the setup token from the log. Each start prints a new one until someone has used it:
 
@@ -85,11 +97,48 @@ To become the first admin, take the setup token from the log. Each start prints 
 docker compose logs correlia | grep 'First admin setup token' | tail -n 1
 ```
 
-Open `http://127.0.0.1:18082/first-admin`, paste the token and enter an address such as `you@example.test`. Read the code from the mailbox and enter it. The console then opens Incidents and shows your address with the role "admin". Health checks do not test sign-in, so this is the proof that it works in this image.
+Open `http://127.0.0.1:18082/first-admin` on this server, paste the token and enter your address. Read the code from your mail and enter it. The console then opens Incidents and shows your address with the role "admin". Health checks do not test sign-in, so this is the proof that it works.
 
-Later you sign in at `http://127.0.0.1:18082/sign-in` with the same address and a new code.
+Later you sign in at `http://127.0.0.1:18082/sign-in` with the same address and a new code. Use exactly `127.0.0.1`. Sign-in does not work at `localhost`.
 
-`CORRELIA_SMTP_PORT` and `CORRELIA_SMTP_SENDER` in the environment of `docker compose` change the port and the sender address. The defaults are `1025` and `correlia@localhost`. The mail server must be inside the private network. Without one, no codes arrive, so nobody new can sign in. Alerts still come in and outputs still go out.
+The demo mailbox opens no port on this server and sends nothing onward. It forgets its mail when its container is removed. Any address works with it, such as `you@example.test`. Read the newest message with:
+
+```sh
+docker compose -f compose.yaml -f compose.mail.yaml exec mail \
+  wget -q -O - http://127.0.0.1:8025/view/latest.txt
+```
+
+## Send an alert
+
+Run `./send-example` while the stack is running. It starts a real Alertmanager inside the stack and gives it one alert, which Alertmanager sends to Correlia's webhook. Look for `CorreliaExample` in the console. The sample rule opens an incident on the first alert and groups by `alertname`. Stop the sender when you are done:
+
+```sh
+docker compose -f compose.yaml -f compose.alertmanager.yaml stop alertmanager
+```
+
+A sender on the same server can post to `http://127.0.0.1:18082/hooks/alertmanager/<source-id>` with the source's bearer. The bearer of the sample source is in `.private/alertmanager.bearer`. Do not put it in a URL, a command argument or a log. Senders on other machines cannot connect.
+
+## Change sources or rules
+
+1. Read the current revision and snapshot ID:
+
+   ```sh
+   docker compose exec -T --user postgres postgres psql -X -v ON_ERROR_STOP=1 -At -U postgres -d correlia \
+     -c 'SELECT c.revision, c."snapshotId" FROM ingest_active_config a JOIN ingest_config_snapshot c ON c."snapshotId"=a."snapshotId" WHERE a.singleton=1;'
+   ```
+
+2. Run `docker compose down` with your Compose files.
+3. Edit `ingest.yaml`. Set `revision` to the next integer and `expected_active_snapshot` to the ID you just read.
+4. For a new source, generate its own 32-byte random credential in unpadded base64url form. Add its reference and value to `.private/server/secrets.json` with `sudo`, and keep the file's owner (10001) and mode (600). Give the value to the sender through a private file. Do not copy the value into `ingest.yaml`.
+5. Start the stack with your usual command.
+
+If the log says that the guard is stale, someone published another revision. Read the revision and ID again and merge your change with it. A restart without a config change keeps the current revision.
+
+To replay a recorded day, keep the original and replay a private copy through the matching local sources. Observations more than seven days old do not change alert or incident state. If necessary, shift the real firing and recovery times by the same offset so the latest timestamp is at or before replay start. Keep their order, spacing and any absent or sentinel values. On `429` or `503`, honor `Retry-After` and retry that request before sending the next one.
+
+## What the stream keeps
+
+Correlia publishes events and incident changes to the stream `CORRELIA_EVENTS` in the bundled JetStream. The stream keeps the newest 900 MiB. When it is full, it drops the oldest messages first, and a consumer that has not read them cannot get them back. Incidents and alerts are stored in PostgreSQL, so this does not affect them.
 
 ## Replay a failed delivery
 
@@ -117,98 +166,69 @@ Repair the destination first. Then replay one failure by its `occurrence` number
 
 A script can pipe the code in. It starts `./dead-letters`, waits for the line `Code requested.` on standard error, reads the new message for that address and writes the code to standard input. A script without access to the mailbox cannot sign in.
 
-## Upgrade without losing data
+## Back up
 
-Use the existing installation folder and the fixed `correlia-eval` project. Stage the new bundle in a different folder and load its image there. Do not run setup or start the staged stack. Copy the old image, public bundle files, `ingest.yaml` and `.private/` together to a private backup before you change anything. You need the old `.private/` if you have to go back, because the previous release rejects a `passwords.yaml` that has the sign-in values.
-
-1. Pause senders and other incident writers. Keep the old stack running while it finishes queued work. In the existing install folder, set `staged` to the absolute path of the new bundle and read its plugin checksum:
-   ```sh
-   candidate=$(cat "$staged/image-reference")
-   digest=$(docker run --rm --pull never --network none --entrypoint sha256sum \
-     "$candidate" /opt/correlia/plugins/output-nats | cut -d ' ' -f 1)
-   docker compose exec -T --user postgres postgres psql -X -v ON_ERROR_STOP=1 -At \
-     -v candidate_sha256="$digest" -U postgres -d correlia < "$staged/upgrade-check.sql"
-   ```
-   Do not replace the old executable while the check reports pending work or a replayable delivery that still needs it. A full JetStream volume can leave work queued. Restore space or repair the original destination without deleting pending work, then rerun the check.
-2. If a failed delivery still blocks the upgrade, fix its destination and replay it on the **old** stack. Use the instructions that came with the old release, because each release has its own way in. If that release has `./dead-letters`, follow [Replay a failed delivery](#replay-a-failed-delivery). If it has `compose.queue-ops.yaml`, its own README describes the queue tools. Wait for the delivery to reach JetStream and rerun the check. If the destination cannot be repaired, wait for normal dead-letter expiry. The default is 14 days. Expiry records an undelivered output and does not remove its incident. Do not delete queue rows or reduce the retention period.
-3. Stop and verify the exit of **every** old Correlia process sharing this database. For this stack, run `docker compose stop host-relay inside-relay correlia` and inspect `docker compose ps -a`. Rerun the same drain check while PostgreSQL is still running. Record the current revision and snapshot ID. Keep old writers stopped. The new image checks again before migration, but it does not support a mixed-version upgrade.
-4. Save the two stopped data volumes as described below. Then run `docker compose down` without `-v`. If the old release has `compose.mail.yaml`, run `docker compose -f compose.yaml -f compose.mail.yaml down` instead. Replace only shipped bundle files in the original installation. If the plugin checksum changed, set the output definition's `sha256` in the retained `ingest.yaml` to `digest`, set the next revision, and use the recorded snapshot ID as its guard. Run `./setup`. On the first upgrade to a release with sign-in it adds the two sign-in values and leaves every other value alone. Startup never adds them. Then start the stack with the mailbox, as in [Sign in](#sign-in). Do not pass `compose.queue-ops.yaml` any more. The new image applies migrations before opening the two local ports. Step 0026 rejects the old writer markers. It does not prevent an old process from starting, so never start an old binary against migrated volumes.
-
-   After the upgrade, sign in as described in [Sign in](#sign-in). On the first upgrade to a release with sign-in you claim the first admin there. Then run `./dead-letters you@example.test list` with your address and send one alert from an existing source. A healthy stack does not show that either works.
-5. Remove what the new release no longer uses from the installation folder: `compose.queue-ops.yaml`, `.private/queue-auth.json` and `.private/queue-authorization.header`. An older release may have left them there. They no longer give access to anything. Keep the copies in your private backup, because the old release needs them if you go back.
-
-If the new release stops with `upgrade blocked` or another refusal from the drain check, it has not changed the database. To finish the old work, run `docker compose -f compose.yaml -f compose.mail.yaml down` and put back the old bundle files, `ingest.yaml` and `.private/` from your private backup, all three together. Start the old stack, finish the work, then repeat the steps from the drain check, including `./setup`. Once the log shows `Applied database migration`, never start the old release on these volumes. Use the restore steps below instead.
-
-### Back up the stopped volumes
-
-Use Bash for the commands below. Set `backup_dir` to a new private directory outside the installation. Keep the previous image and the matching bundle, `ingest.yaml` and `.private/` there. Run the following in the installation folder. Verify both services exited before making the archives.
+A backup needs three things from the same moment: the database volume, the stream volume and this folder with its hidden files. Make it while the stack is stopped. Set `backup` to a new file outside this folder, and use your own Compose files in the first command:
 
 ```sh
 set -euo pipefail
 umask 077
-set -o noclobber
-old_image=$(cat image-reference)
-docker compose stop nats postgres
-docker compose ps -a nats postgres
-docker volume inspect correlia-eval_postgres-data correlia-eval_nats-data >/dev/null
-
-archive_volume() {
-  docker run --rm --pull never --network none --user 0:0 --entrypoint tar \
-    --mount "type=volume,source=$1,target=/state,readonly" "$2" \
-    --numeric-owner -cpf - -C /state . > "$3"
-}
-
-archive_volume correlia-eval_postgres-data "$old_image" "$backup_dir/postgres-before.tar"
-archive_volume correlia-eval_nats-data "$old_image" "$backup_dir/nats-before.tar"
-(
-  cd "$backup_dir"
-  tar -tf postgres-before.tar >/dev/null
-  tar -tf nats-before.tar >/dev/null
-  sha256sum postgres-before.tar nats-before.tar > volumes.sha256
-)
+backup=/srv/backup/correlia-$(date +%Y%m%d-%H%M%S).tar
+test ! -e "$backup"
+docker compose -f compose.yaml -f compose.smtp.yaml stop
+sudo tar --numeric-owner -cpf "$backup" -C / \
+  "${PWD#/}" \
+  "$(docker volume inspect -f '{{.Mountpoint}}' correlia-production_postgres-data | cut -c2-)" \
+  "$(docker volume inspect -f '{{.Mountpoint}}' correlia-production_nats-data | cut -c2-)"
+sudo tar -tf "$backup" | grep -E '/(PG_VERSION|jetstream/|storage\.key)$'
 ```
 
-Keep both archives. Correlia stores PostgreSQL table OIDs and transaction IDs, which a logical restore does not preserve. Do not use `pg_restore` for this recovery.
+`sudo` is necessary because `tar` cannot otherwise read `.private/server`. The last command must list a `PG_VERSION` file, a `jetstream` folder and `storage.key`. The archive holds every password, so keep it private. After a routine backup, start the stack again. During an update or a restore, leave it stopped.
 
-### Restore the pre-upgrade backup
+Correlia needs this physical copy of PostgreSQL. A dump from `pg_dump` loses internal numbers that Correlia stores.
 
-This replaces both current data volumes with the saved pair, not just the database. Leave senders stopped. Use the `archive_volume` function from the backup steps and the same project in the same install folder.
+## Restore
 
-1. With the **current** bundle still in place, run `docker compose -f compose.yaml -f compose.mail.yaml down` without `-v`. Confirm the selected Docker context and the exact `correlia-eval_postgres-data` and `correlia-eval_nats-data` volumes. Check both pre-upgrade archives and save separate copies of the **current** volumes before removing either one:
+Restore into empty places only, with the image from the backup. Never start an older image on newer data.
+
+1. Choose the archive to restore, for example the one from before a failed update. Put its exact name in `restore`, and check that the list shows the three entries from [Back up](#back-up):
+
    ```sh
-   set -euo pipefail
-   umask 077
-   set -o noclobber
-   (
-     cd "$backup_dir"
-     sha256sum --check volumes.sha256
-     tar -tf postgres-before.tar >/dev/null
-     tar -tf nats-before.tar >/dev/null
-   )
-   upgraded_image=$(cat image-reference)
-   docker volume inspect correlia-eval_postgres-data correlia-eval_nats-data >/dev/null
-   archive_volume correlia-eval_postgres-data "$upgraded_image" "$backup_dir/postgres-upgraded.tar"
-   archive_volume correlia-eval_nats-data "$upgraded_image" "$backup_dir/nats-upgraded.tar"
-   tar -tf "$backup_dir/postgres-upgraded.tar" >/dev/null
-   tar -tf "$backup_dir/nats-upgraded.tar" >/dev/null
+   restore=/srv/backup/correlia-20261225-101500.tar
+   sudo tar -tf "$restore" | grep -E '/(PG_VERSION|jetstream/|storage\.key)$'
    ```
-   If any archive is missing, unreadable or has the wrong checksum, stop. Keep the current volumes intact.
-2. Put back the previous bundle files, `ingest.yaml` and `.private/`. Load the retained image if necessary and set `old_image=$(cat image-reference)` using that bundle. Confirm that you intend to replace both volumes with the backups. Then remove only the two exact volumes:
-   ```sh
-   docker volume rm correlia-eval_postgres-data correlia-eval_nats-data
-   docker compose create --no-build --pull never postgres nats
-   ```
-   `create` does not start either service.
-3. Restore both archives before starting anything. If the previous release has `compose.mail.yaml`, make the last command `docker compose -f compose.yaml -f compose.mail.yaml up --wait`:
-   ```sh
-   restore_volume() {
-     docker run --rm -i --pull never --network none --user 0:0 --entrypoint tar \
-       --mount "type=volume,source=$1,target=/state" "$old_image" \
-       --numeric-owner --same-owner -xpf - -C /state < "$2"
-   }
 
-   restore_volume correlia-eval_postgres-data "$backup_dir/postgres-before.tar"
-   restore_volume correlia-eval_nats-data "$backup_dir/nats-before.tar"
-   docker compose up --wait
+2. If a failed installation is still here, stop it and [back it up](#back-up) too. That makes a second archive with a new name. Do not restore from it. Move the folder away. Then remove its containers and its two volumes by their exact names, `correlia-production_postgres-data` and `correlia-production_nats-data`.
+3. Create the two empty volumes and unpack the archive. This puts the folder and both volumes back where they were:
+
+   ```sh
+   docker volume create --label com.docker.compose.project=correlia-production \
+     --label com.docker.compose.volume=postgres-data correlia-production_postgres-data
+   docker volume create --label com.docker.compose.project=correlia-production \
+     --label com.docker.compose.volume=nats-data correlia-production_nats-data
+   sudo tar --numeric-owner --same-owner -xpf "$restore" -C /
    ```
-   Verify the pre-upgrade incident and retained delivery. If extraction or startup fails, leave Correlia stopped and keep all the archives.
+
+4. In the restored folder run `docker load -i correlia-image.tar`, then start the stack with your usual command.
+5. Sign in and check an incident you know before you resume the senders.
+
+## Update
+
+1. Pause the senders. Read the current revision and snapshot ID as in [Change sources or rules](#change-sources-or-rules).
+2. Only if the release notes say that `output-nats` has a new version, finish the queued work with the old release. Repair and replay failed deliveries, then check:
+
+   ```sh
+   docker compose exec -T --user postgres postgres psql -X -v ON_ERROR_STOP=1 -At -U postgres -d correlia -c "
+     SELECT (SELECT count(*) FROM raw_inbox WHERE status = 'pending') AS pending,
+            (SELECT count(*) FROM outbox WHERE output_kind = 'plugin'
+               AND status IN ('queued', 'delivering', 'dead')) AS unfinished;"
+   ```
+
+   Both numbers must be 0. Stop only Correlia with `docker compose stop correlia` and check again, because work can arrive late. If a number is not 0, start the old release again and finish the work. Do not delete it. Waiting work needs the old plugin version, and an image contains only one.
+
+3. [Back up](#back-up), and do not start the stack again yet.
+4. Replace the shipped files in this folder with the new ones. Keep `.private/`, `ingest.yaml` and `.env`. If `output-nats` has a new version, set it in `ingest.yaml`, set the next `revision` and set `expected_active_snapshot` to the ID from step 1.
+5. Run `docker load -i correlia-image.tar`, then start the stack with your usual command. It updates the database by itself.
+6. Sign in, check an incident, send one alert and check that it reaches its destination. Then resume the senders.
+
+If the update fails, [restore](#restore) the archive from step 3. Do not start the old image on the updated data.

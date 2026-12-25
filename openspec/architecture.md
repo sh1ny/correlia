@@ -98,15 +98,15 @@ PostgreSQL 16, Insights is off, and people sign in as in every other mode. Acces
 waits for HTTPS and the sign-in limit in [#148](https://github.com/sh1ny/correlia/issues/148). See
 [ADR 0049](../docs/adr/0049-local-production-listeners.md).
 
-### Local evaluation containers
+### Production containers
 
-The evaluation image runs the `all` role with PostgreSQL 16 and NATS JetStream in a shared private
-loopback namespace. Two fixed host IPv4 loopback ports forward through private Unix sockets. The
-console's access policy stays unchanged and the console needs sign-in like everywhere else (ADR 0048).
-Insights is off, and there is no outbound route. This is the
-evaluation-only exception to the embedded development and test services. One fixed Compose project
-keeps both data volumes. Stop all old processes, drain work pinned to a replaced plugin and take a
-stopped-volume backup before upgrade. See [ADR 0044](../docs/adr/0044-local-container-evaluation.md).
+The Compose stack runs the `all` role in production mode with its own PostgreSQL 16 and NATS JetStream on
+the project's default bridge. Services find each other by name. Correlia listens on `0.0.0.0` in its
+container, and Docker publishes only `127.0.0.1:18080` and `127.0.0.1:18082`, which needs Engine 28.3.3 or
+newer. Outbound connections use normal NAT. The project `correlia-production` keeps both data volumes,
+starts empty and never adopts an evaluation's data. An operator starts it by hand after a reboot or crash.
+The bundled stream keeps the newest 900 MiB. This is the one exception to the embedded development and test
+services. See [ADR 0051](../docs/adr/0051-production-compose-stack.md).
 
 ## State ownership
 
@@ -354,13 +354,13 @@ Accepted ADRs only.
 | [0041](../docs/adr/0041-retryable-webhook-refusals.md) | `503` for shared inbox pressure and Alertmanager source-rate refusals | Inbox HTTP status in 0016 and 0035, and Alertmanager rate-refusal status in 0029 only |
 | [0042](../docs/adr/0042-incident-operator-actions.md) | Atomic manual incident actions, deadline, retry receipts, private notes and subscriber copies | One-incident operator limit in 0039 and 0040; fulfils the deadline handoff in 0039 |
 | [0043](../docs/adr/0043-incident-console-history.md) | Exact prospective console history, activity visibility and member page ordering | none (extends 0017, 0039, 0040 and 0042) |
-| [0044](../docs/adr/0044-local-container-evaluation.md) | Local-only evaluation containers, stable volumes and offline upgrades with physical backup and restore. Partly superseded by 0048: the console needs sign-in | none (evaluation-only exception to 0014; extends 0035 and 0043) |
 | [0045](../docs/adr/0045-plugin-install-layout-lockfile-and-config-format-3.md) | Versioned plugin installs, a shared checksum lockfile and config format 3 with pinned platform checksums | none (extends 0020) |
 | [0046](../docs/adr/0046-people-roles-and-code-sign-in.md) | People and roles live in Correlia and are read on every call; the module proves the mailbox and keeps sessions; invite only, one first-admin claim, at least one admin | 0009 domain admission, token command, scope-based permissions and audit timing only |
 | [0047](../docs/adr/0047-signed-in-operators.md) | Incident and queue operator calls need a signed-in operator or admin, read on every call; new records name `person:<id>` and old machine records stay as they are | Machine credentials and machine attribution in 0035 and 0042 only (extends 0046) |
 | [0048](../docs/adr/0048-signed-in-console-access.md) | One list of calls and live views with a minimum role; nothing else runs, even for an admin; live views end within a minute of lost access; local access still needs sign-in. Partly superseded by 0049: production answers too | Anonymous local reads in 0044, 0046 and 0047 only (extends 0046 and 0047) |
 | [0049](../docs/adr/0049-local-production-listeners.md) | Production listens on `127.0.0.1` unless a private container network selects `0.0.0.0`; it uses the same sign-in and roles; code calls need POST and, from a page in production, a listed origin | The development and test limit in 0048 only (extends 0046 and 0048) |
 | [0050](../docs/adr/0050-addresses-of-incident-actors.md) | Incident reads show every signed-in role the current address of the people an incident names and whether they were removed; records keep `person:<id>` | none (extends 0046, 0047 and 0048) |
+| [0051](../docs/adr/0051-production-compose-stack.md) | Production runs as one Compose stack on Docker's default bridge, published on loopback only, with Engine 28.3.3 or newer; it starts empty, is started by hand and keeps the newest 900 MiB of the stream | [0044](../docs/adr/0044-local-container-evaluation.md) (extends 0014 and 0049) |
 
 ### Superseded ADRs
 
@@ -377,3 +377,4 @@ Accepted ADRs only.
 | [0010](../docs/adr/0010-testing-strategy.md) | [0013](../docs/adr/0013-develop-and-test-in-wsl.md) |
 | [0013](../docs/adr/0013-develop-and-test-in-wsl.md) | [0014](../docs/adr/0014-linux-first-platform.md) |
 | [0022](../docs/adr/0022-experimental-output-plugin-probe.md) | [0023](../docs/adr/0023-native-openssl-plugin-probe.md) |
+| [0044](../docs/adr/0044-local-container-evaluation.md) | [0051](../docs/adr/0051-production-compose-stack.md) |

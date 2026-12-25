@@ -1,82 +1,117 @@
 """Probe only the owned evaluation stack and its throwaway network peer."""
 
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
-import errno
 import json
 from pathlib import Path
+import re
 import socket
 import subprocess
 import sys
 import threading
 import uuid
 
-IMAGE = 'python:3.13-alpine@sha256:8451adc2cf05f2fb0c76ef80e3a9f9b6866b1d20137f6d39e9dc955c41cb7f56'
-PORTS = (18080, 18081, 18082, 5432, 4222)
+IMAGE = 'python:3.13-alpine@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e'
+PORTS = (18080, 18081, 18082, 5432, 4222, 8222, 1025, 8025, 19093)
+PRIVATE = (1025, 8025, 19093)
+PUBLISHED = {('127.0.0.1', '18080', '18080/tcp'), ('127.0.0.1', '18082', '18082/tcp')}
 FILE = Path(__file__).resolve()
 
 
-def run(*args, cwd=None):
-    return subprocess.check_output(args, cwd=cwd, text=True, timeout=180).strip()
+def run(*args):
+    return subprocess.check_output(args, text=True, timeout=180).strip()
 
 
-def refused(address, *errnos):
+def closed(target):
+    """Requires a refusal or silence. A completed handshake is a failure whatever answers it."""
     try:
-        with socket.create_connection(address, timeout=30):
-            raise AssertionError(f'Unexpected TCP connection to {address!r}')
-    except OSError as error:
-        assert error.errno in errnos, (address, error)
+        with socket.create_connection(target, timeout=5):
+            raise AssertionError(f'Unexpected TCP connection to {target!r}')
+    except TimeoutError:
+        return 'silent'
+    except ConnectionRefusedError:
+        return 'refused'
 
 
-def peer(*endpoints):
-    for address, port in zip(endpoints[::2], endpoints[1::2], strict=True):
-        with socket.create_connection((address, int(port)), timeout=30) as control:
-            assert control.recv(1) == b'+', address
-        for listener in PORTS:
-            refused((address, listener), errno.ECONNREFUSED)
-        print(f'{address} reached its positive control and refused all {len(PORTS)} listener probes')
+def reach(address, port):
+    with socket.create_connection((address, int(port)), timeout=30) as control:
+        assert control.recv(1) == b'+', address
 
 
-def private(*endpoints):
-    assert [name for _, name in socket.if_nameindex()] == ['lo']
-    ports = set()
-    for protocol in ('tcp', 'tcp6'):
-        for entry in Path(f'/proc/net/{protocol}').read_text().splitlines()[1:]:
-            _, address, _, state, *_ = entry.split()
-            if state == '0A':
-                ports.add(int(address.rsplit(':', 1)[1], 16))
-    assert set(PORTS) - {18081} <= ports and 18081 not in ports, ports
-    for port in (5432, 4222):
-        with socket.create_connection(('127.0.0.1', port), timeout=30):
-            pass
-    for address, port in zip(endpoints[::2], endpoints[1::2], strict=True):
-        refused((address, int(port)), errno.ENETUNREACH, errno.EHOSTUNREACH)
-    try:
-        socket.getaddrinfo('example.com.', 443)
-    except socket.gaierror as err:
-        assert err.errno == socket.EAI_AGAIN, err
-    else:
-        raise AssertionError('The private namespace resolved an external DNS name')
-    print(f'Only loopback is configured. Live private TCP ports: {sorted(ports)}. No external IPv4, IPv6 or DNS path.')
+def serve(address):
+    """Answers every connection to a new port of [address] and returns that port."""
+    listener = socket.socket(socket.AF_INET6 if ':' in address else socket.AF_INET)
+    listener.bind((address, 0))
+    listener.listen()
+
+    def answer():
+        while True:
+            with listener.accept()[0] as connection:
+                connection.sendall(b'+')
+
+    threading.Thread(target=answer, daemon=True).start()
+    return str(listener.getsockname()[1])
 
 
-def controls(addresses, stack):
-    endpoints = []
+def listen(address):
+    print(serve(address), flush=True)
+    sys.stdin.read()
 
-    def control(server):
-        with server.accept()[0] as connection:
-            connection.sendall(b'+')
 
+def peer(controls, routed, hosts):
+    """Runs in the peer: [controls] must answer before and after the closed listeners."""
+    controls, routed, hosts = (json.loads(value) for value in (controls, routed, hosts))
+    for address in routed:
+        assert re.search(r'\bvia 192\.0\.2\.1\b', run('ip', 'route', 'get', address)), address
+    targets = [(address, port) for address in hosts + routed for port in PORTS]
+    for control in controls:
+        reach(*control)
+    with ThreadPoolExecutor(len(targets)) as pool:
+        results = list(pool.map(closed, targets))
+    for control in controls:
+        reach(*control)
+    print(f'The peer reached no listener: {results.count("refused")} refused and '
+          f'{results.count("silent")} silent of {len(targets)}. Its IPv4 and IPv6 controls answered.')
+
+
+def sibling(*addresses):
+    """Runs on the stack's own bridge, where the demo's inbox and sender stay private."""
+    with socket.create_connection(('correlia', 18082), timeout=30):
+        pass
     for address in addresses:
-        family = socket.AF_INET6 if ':' in address else socket.AF_INET
-        listener = stack.enter_context(socket.socket(family))
-        listener.bind((address, 0))
-        listener.listen(1)
-        threading.Thread(target=control, args=(listener,), daemon=True).start()
-        endpoints.extend([address, str(listener.getsockname()[1])])
-    return endpoints
+        for port in PRIVATE:
+            try:
+                socket.create_connection((address, port), timeout=30).close()
+            except ConnectionRefusedError:
+                continue
+            raise AssertionError(f'A bridge client reached {address}:{port}')
 
 
-def separate_namespace(project):
+def inspect(project):
+    assert project.startswith('correlia-m3c6-')
+    label = f'label=com.docker.compose.project={project}'
+    containers = json.loads(run('docker', 'inspect', *run('docker', 'ps', '-q', '--filter', label).split()))
+    services = {item['Config']['Labels']['com.docker.compose.service']: item for item in containers}
+    assert set(services) == {'postgres', 'nats', 'correlia', 'mail', 'alertmanager'}, set(services)
+    bindings = [(binding['HostIp'], binding['HostPort'], port) for item in containers
+                for port, bound in (item['NetworkSettings']['Ports'] or {}).items() for binding in bound or []]
+    assert sorted(bindings) == sorted(PUBLISHED), bindings
+
+    [network] = json.loads(run('docker', 'network', 'inspect',
+                               *run('docker', 'network', 'ls', '-q', '--filter', label).split()))
+    assert network['Driver'] == 'bridge' and not network['Internal'] and not network['Options'], network
+    gateways = [config['Gateway'] for config in network['IPAM']['Config']]
+    app = services['correlia']
+    addresses = [attached['IPAddress'] for item in containers
+                 for attached in item['NetworkSettings']['Networks'].values() if attached['IPAddress']]
+    assert len(addresses) == 4, addresses
+
+    def client(name, mode, *args):
+        return run('docker', 'run', '--rm', '--name', f'{project}-{name}', '--network', mode,
+                   '--mount', f'type=bind,source={FILE},target=/probe.py,readonly', IMAGE, 'python', '/probe.py', *args)
+
+    client('sibling', network['Name'], 'sibling', *addresses)
+
     namespace = project + '-veth'
     suffix = uuid.uuid4().hex[:8]
     host, guest = 'c6h' + suffix, 'c6g' + suffix
@@ -96,46 +131,19 @@ def separate_namespace(project):
         ip('-n', namespace, 'addr', 'add', '192.0.2.2/30', 'dev', guest)
         ip('-n', namespace, '-6', 'addr', 'add', 'fd63:36::2/64', 'dev', guest, 'nodad')
         ip('-n', namespace, 'link', 'set', guest, 'up')
-        endpoints = controls(['192.0.2.1', 'fd63:36::1'], stack)
-        print(ip('netns', 'exec', namespace, 'python3', str(FILE), 'peer', *endpoints))
-
-
-def inspect(directory, project):
-    assert project.startswith('correlia-m3c6-')
-    compose = ('docker', 'compose', '-p', project)
-    def service(name):
-        identity = run(*compose, 'ps', '-q', name, cwd=directory)
-        return json.loads(run('docker', 'inspect', identity))[0]
-
-    owner = service('postgres')
-    app = service('correlia')
-    assert owner['HostConfig']['NetworkMode'] == 'none'
-    assert set(owner['NetworkSettings']['Networks']) == {'none'}
-    for name in ('nats', 'correlia', 'inside-relay'):
-        item = service(name)
-        assert item['HostConfig']['NetworkMode'] == f'container:{owner["Id"]}', name
-        assert not item['NetworkSettings']['Networks'], name
-    assert service('host-relay')['HostConfig']['NetworkMode'] == 'host'
-    for item in (owner, app, service('nats'), service('inside-relay'), service('host-relay')):
-        assert not item['HostConfig']['PortBindings'], item['Name']
-        for network in item['NetworkSettings']['Networks'].values():
-            assert not network['IPAddress'] and not network['GlobalIPv6Address'], item['Name']
-
-    network = project + '-peer'
-    client = project + '-wire-probe'
-    with ExitStack() as stack:
-        run('docker', 'network', 'create', '--ipv6', network)
-        stack.callback(run, 'docker', 'network', 'rm', network)
-        peer_config = json.loads(run('docker', 'network', 'inspect', network))[0]
-        addresses = [config['Gateway'] for config in peer_config['IPAM']['Config']]
-        assert len(addresses) == 2 and sum(':' in addr for addr in addresses) == 1, addresses
-        endpoints = controls(addresses, stack)
-        for name, mode, action in [(client, network, 'peer'), (client + '-private', f'container:{app["Id"]}', 'private')]:
-            print(run('docker', 'run', '--rm', '--name', name, '--network', mode,
-                      '--mount', f'type=bind,source={FILE},target=/probe.py,readonly',
-                      IMAGE, 'python', '/probe.py', action, *endpoints))
-    separate_namespace(project)
+        ip('-n', namespace, 'route', 'add', 'default', 'via', '192.0.2.1')
+        hosts = ['192.0.2.1', 'fd63:36::1']
+        controls = [(address, serve(address)) for address in hosts]
+        inside = ('sudo', 'ip', 'netns', 'exec', namespace, 'python3', str(FILE))
+        print(run(*inside, 'peer', json.dumps(controls), json.dumps(addresses), json.dumps(hosts + gateways)))
+        with subprocess.Popen([*inside, 'listen', '192.0.2.2'], text=True,
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE) as listener:
+            try:
+                client('egress', f'container:{app["Id"]}', 'reach', '192.0.2.2', listener.stdout.readline().strip())
+            finally:
+                listener.stdin.close()
+        print('Correlia reached the peer through the bridge.')
 
 
 if __name__ == '__main__':
-    {'inspect': inspect, 'peer': peer, 'private': private}[sys.argv[1]](*sys.argv[2:])
+    {'inspect': inspect, 'peer': peer, 'sibling': sibling, 'listen': listen, 'reach': reach}[sys.argv[1]](*sys.argv[2:])

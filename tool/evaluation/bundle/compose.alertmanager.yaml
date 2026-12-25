@@ -2,10 +2,9 @@ services:
   alertmanager:
     image: prom/alertmanager:v0.35.0@sha256:0f6727a39ff00b6cf95e8a5ebaf7442c55af855b79c689fb9a060e2bada1ecbf
     user: '0:0'
-    network_mode: host
     restart: 'no'
     depends_on:
-      host-relay: {condition: service_healthy}
+      correlia: {condition: service_healthy}
     command:
       - --config.file=/run/input/alertmanager.yaml
       - --storage.path=/alertmanager
