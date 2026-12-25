@@ -46,7 +46,7 @@ Keep review IDs. Count each row once. Red means prove a new or changed behavior 
 | Publish locally and connect out through the production bridge | PK3 | E/receive | 40 `chrome_reads_and_opens_local_stream` | green |
 | Publish locally and connect out through the production bridge | PK4 | E/network | 41 `separate_peer_cannot_dial_any_listener` | green |
 | Publish locally and connect out through the production bridge | PK5 | E/network | 42 `production_calls_need_a_session_and_its_role` | green |
-| Publish locally and connect out through the production bridge | PK18 | E/network | 43 `smtp_by_dns_and_tls` | green |
+| Publish locally and connect out through the production bridge | PK18, H21 | E/network | 43 `smtp_by_dns_and_tls` | green |
 | Publish locally and connect out through the production bridge | PK20 | E/network | 44 `either_port_collision_fails_without_partial_listener (18080)` | green |
 | Publish locally and connect out through the production bridge | PK20 | E/network | 45 `either_port_collision_fails_without_partial_listener (18082)` | green |
 | Enable HTTPS separately | H17, H18 | E/bundle | 46 `canaries_absent_from_context_image_history_args_and_logs` | red |
@@ -63,26 +63,28 @@ Keep review IDs. Count each row once. Red means prove a new or changed behavior 
 | Private email admission | E2, H13 caller | S/db/simulate_cli | 60 `refused command prints no trace or secret` | green |
 | Acknowledge ordinary requests before lookup | H13 caller | S/e2e/m2_lab_dead_list_e2e | 61 `the lab lists its malformed row as a signed-in person` | green |
 | Acknowledge ordinary requests before lookup | H13 caller | S/e2e/m2_lab_dead_list_e2e | 62 `the lab reads status and alerts as a signed-in person` | green |
+| Save the installation choice once | H21, PC5 | E/credentials | 63 `base_and_demo_pass_only_selected_settings` | red |
+| Save the installation choice once | H21, PK6 | E/receive | 64 `real_alertmanager_delivers_incident_and_nats_output_and_restart` | red |
 
 ## Size and checks
 
-13 tasks, four groups, one new and four changed capabilities, 37 scenarios. 55 cases: 13 new (01, 02, 05, 06, 47-50, 52, 54-56, 58), two changed (09 and 46), 40 retained. Cases 52 and 58 are integration observations, not timing gates.
+13 tasks, four groups, one new and four changed capabilities, 38 scenarios. 57 cases: 13 new (01, 02, 05, 06, 47-50, 52, 54-56, 58), four changed (09, 46, 63 and 64), 40 retained. Cases 52 and 58 are integration observations, not timing gates.
 
 | Group | Code, config and instructions | Tests and fixtures | Total |
 |---|---:|---:|---:|
 | 1. Bound admission | 200 | 295 | 495 |
 | 2. Early answer and callers | 105 | 300 | 405 |
-| 3. Site and packaging | 235 | 320 | 555 |
-| 4. Browser and routed install | 50 | 215 | 265 |
-| Total | 590 | 1,130 | 1,720 |
+| 3. Site and packaging | 245 | 365 | 610 |
+| 4. Browser and routed install | 75 | 215 | 290 |
+| Total | 625 | 1,175 | 1,800 |
 
-Estimate additions and deletions, including ADR and instructions. Zero generated lines. Allow 720 planning lines including review and evidence, 165 kB total and 70,000 review tokens including related source. Stop for an owner split decision above 20 tasks, eight groups, roughly 2,700 hand-written lines, three new specs, 1 MB or 250,000 review tokens. Split #148 before nginx if needed.
+Estimate additions and deletions, including ADR and instructions. Zero generated lines. Allow 760 planning lines including review and evidence, 175 kB total and 74,000 review tokens including related source. Stop for an owner split decision above 20 tasks, eight groups, roughly 2,700 hand-written lines, three new specs, 1 MB or 250,000 review tokens. Split #148 before nginx if needed.
 
 Use mise and the existing test tiers. Test shipped inputs and private fixtures, never prose. Use only owned databases, unique projects and free ports. Test fixed publications and routed peers on disposable Linux runners. No privileged containers. Use barriers, one injected clock and a generous outer hang guard. No sleeps, latency gates or retries. Run each group's mapped cases and mark passing rows green.
 
 ## 1. Bound all sign-in work
 
-- [ ] 1.1 Write ADR 0052 and update the architecture sections and index in design. Record C3, C4, D1's short optional session lookup, the separate file and the local cookie risk. Check the superseded portions and leave the existing roadmap sequence alone.
+- [ ] 1.1 Write ADR 0052 and update the architecture sections and index in design. Record C3, C4, D1's short optional session lookup, saved file and profile selection and the local cookie risk. Include both owner-accepted C6 limits on the listed network: wrong-code timing and the fourth place after three known invitations. Check the superseded portions and leave the existing roadmap sequence alone.
 - [ ] 1.2 Write 02 and 05 first with `PodFixture`, `RecordingMail`, completers and `MovableClock`. Hold four mixed operations before proof and rotate each method through fifth place. Exercise path, query and body dispatch. Check all busy replies, no new sign-in transaction or mail, unchanged proof and a successful retry after release. Disconnect during held work. Inject synchronous and asynchronous failures. Prove no reuse before cleanup and exactly one place freed afterward. Show the old code admits excess work.
 - [ ] 1.3 Implement D1 with ordinary work still awaited in this group. Keep framework authentication intact. In 09 distinguish setup contention from capacity refusal. Keep the alert, attempt and single-winner assertions. Document replies and retries in `docs/sign-in.md`. Run 02, 05, 09 and 13-25.
 
@@ -95,12 +97,12 @@ Use mise and the existing test tiers. Test shipped inputs and private fixtures, 
 
 ## 3. Ship the restricted site and optional service
 
-- [ ] 3.1 Write 46-50 and 54-55 against the assembled artifact. Show the missing site first. For 47 reuse `E/network`'s verified submission fixture and run stock nginx separately against loopback. Inspect origin, Secure, host URLs and sockets. For 48 omit and empty the origin separately, then omit site and key. Require no fallback site. In 50 check wrong Host, all five denied routes with forwarded headers, direct probes and a GET to a sign-in RPC. Match the refused peer's actual address and 403 in the access log.
-- [ ] 3.2 Verify A1 with 49 on both supported pairs before relying on restart propagation. Force an actual app address change on full update with a test-only bridge address. Inspect nginx's new start and a fresh HTTPS response. Exercise the mail password replacement and explicit nginx restart. Stop on contrary results. Ship D3 and D4 as `B/compose.https.yaml` and `B/nginx.conf.example`, stage both as 0644 in `E/build.sh` and update 46's inventory. Leave base and Dockerfile untouched. Run 33-50, checking local and enabled publications and both `nginx -t` forms.
+- [ ] 3.1 Write 46-50 and 54-55 against the assembled artifact. Show the missing site first. Use plain Compose with the D3 `.env` choices. In 63 render base alone without `.env`, then each mail file separately. Keep the decoy checks, verify setup preserves the choice and prove an explicit `-f` overrides it for one invocation. Run 43 with the SMTP fixture selected in `.env`, not via `mailFiles`. In 47 reuse that fixture with host nginx and check origin, Secure, host URLs and sockets. In 48 omit and empty the origin separately, then omit site and key. Require no fallback site. In 50 check wrong Host, five denied routes with forwarded headers, direct probes and GET on a sign-in RPC. Match the refused address and 403 in the log.
+- [ ] 3.2 Verify A1 in 49 on both Docker pairs. Force an app address change on full update. Check nginx restarts and serves a fresh read. Exercise password replacement, explicit nginx restart, plain stop and start. Stop on contrary results. In 64 use saved demo mail and exercise `./send-example stop` before implementing it in `B/send-example`. Check only the sender stops, the app still answers and the selection survives restart. Correct `B/setup`'s success hint. Ship D3 and D4 as `B/compose.https.yaml` and `B/nginx.conf.example`, stage both as 0644 in `E/build.sh` and update 46's inventory. Leave base and Dockerfile untouched. Run 33-50 and 63-64, checking both `nginx -t` forms.
 - [ ] 3.3 [evidence] For 52 release mixed sign-in calls at a client barrier on a fresh zone. Record one sender's 429 across both endpoints and dispatch forms, the independent second sender and unrelated reads and hooks. Check effective settings with `nginx -T`, never a CI speed assertion. For 54-55 test real bearer, path token, exact signed bytes, idempotency, invalid proof and a person cookie alone. Use a fixture upstream for 503 and `Retry-After`. Check both statuses and duration on 202 and upstream failure. Exclude query, token, emailed code, cookie and other private canaries from logs. Record outcomes without secrets → evidence/site.md
 
 ## 4. Prove the installed console and external boundary
 
 - [ ] 4.1 Add 56 using the built forms, a private issuer or pinned leaf and an allowed client other than the gateway. Exercise claim, ordinary sign-in, H15 with forwarding headers, token secrecy, cookie scope, origin refusals and native POST. Require the exact WebSocket path, live alert without reload, reload and reconnect. Sign out with the stream open. Check it ends without further alerts and reject the old session on read and reconnect. Keep removal and expiry in 24. Show failure without the site and success with it.
-- [ ] 4.2 Include `evaluation/test/https_access_test.dart` in `W/evaluation-verify.yml` beside the serial bundle tests. Run mapped 40-50 and 54-56 on both Docker pairs. Keep the existing browser, CI and CPU checks. Update `B/README.md` for D3, including lines 3 and 11 on proxies, 46-59 on manual starts, 87 on restarting packaged nginx after password replacement, 90-102 on sign-in, 119 on remote authenticated hooks and 230 on preserving `nginx.conf` and `tls/`. Include renewal, hooks-only, NAT and rollback. Reconcile packaging, sign-in and feed guides. Verify the instructions against the installed files.
+- [ ] 4.2 Include `evaluation/test/https_access_test.dart` in `W/evaluation-verify.yml` beside the serial bundle tests. Run mapped 40-50, 54-56 and 63-64 on both Docker pairs. Keep browser and CPU checks. In `B/README.md` show D3's five choices, including no `.env` for base alone. Explain that explicit `-f` overrides `COMPOSE_FILE`. Remove `-f` and `--profile` from guide commands, including manual starts, demo mailbox, password replacement, sender stop, source edits and backup (`:28-87,107-130,171-178`). Cover restricted proxies, packaged nginx restart after password changes, sign-in, renewal, remote hooks, hooks-only, NAT, rollback and preserving `.env`, `nginx.conf` and `tls/` (`:3,11,90-102,119,230`). Reconcile packaging, sign-in and feed guides. Verify the instructions against the installed files.
 - [ ] 4.3 [evidence] Run 58 with the routed peer and positive controls in `E/network_probe.py:122-146`. Check listeners before, during and after opt-in. Confirm a successful HTTPS read and live alert from another listed machine, not the host. A denied peer gets 403. Only port 443 is reachable from outside. Verify hooks-only denies console, config, live and RPC but still accepts a valid source. Remove only the test project with its files and profile. Record results and omissions → evidence/network.md

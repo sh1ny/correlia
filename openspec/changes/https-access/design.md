@@ -33,7 +33,7 @@ Main `754caf09` after #164. `S` = `correlia_server`, `L` = `S/lib/src`, `E` = `t
 | Restrict only proxied requests and turn logs off. | Apply the network guard to the inline config too. D4 keeps the address needed to diagnose refusals. |
 | Change `ci.yml` for browser callers. | Add the test to `W/evaluation-verify.yml:43-60`. Preserve both Docker pairs and native CPU jobs (`W/ci.yml:187-220,269-271`, `tool/test/ci_workflow_test.dart:315`). Add both files to `E/build.sh:30-34` and `E/test/bundle_test.dart:13-24,175-184`. |
 
-[#165](https://github.com/sh1ny/correlia/issues/165) shares `B/README.md` but no intended lines. Leave setup errors, project checks, recovery and backup instructions and tests alone (`:15,44,169-213`). Reconcile `E/test/console_sign_in.mjs` and `docs/sign-in.md` if `sign-in-cursor-and-link-size` touches them. No screen change.
+[#165](https://github.com/sh1ny/correlia/issues/165) shares `B/setup` and `B/README.md`. Change only the setup success hint and the file selection in the backup step (`:171,178`). Leave errors, project checks, recovery and backup behavior alone. Reconcile `E/test/console_sign_in.mjs` and `docs/sign-in.md` if `sign-in-cursor-and-link-size` touches them. No screen change.
 
 ## Decisions
 
@@ -67,13 +67,32 @@ Keep Serverpod authentication unchanged. With a supplied session, [4.1.0 session
 - **Rejected:** Baking the site into the app makes operator settings build inputs. A base profile cannot turn Secure on.
 - **Reversal cost:** medium
 - **Important:** yes, installation changes.
-- **Chosen by:** user, S2 and S3. Item 615 supersedes the no-overlay plan.
+- **Chosen by:** user, S2 and S3. Item 615 replaces repeated flags with saved settings.
 
 About twenty YAML lines, no Dockerfile. Pin `nginx:stable@sha256:3365b0811db5367912f2591c660ec6b4ec3795f3a9e02f675104d1bd25bbb652`. Use `profiles: [https]`, `443:443`, read-only binds for `./nginx.conf` over `/etc/nginx/conf.d/default.conf` and `./tls` over `/etc/nginx/tls`. Only the nginx master needs to read the private 0600 key. Set `depends_on: {correlia: {condition: service_started, restart: true}}` for [explicit Compose updates](https://docs.docker.com/compose/how-tos/startup-order/), not automatic recovery.
 
-Use the base, real mail and HTTPS files together. Only packaged nginx needs profile `https`. Omitting the file restores local settings but leaves nginx running. Omitting the profile can leave nginx pointing at an old address or listening after stop. Keep the selection for every command. After changing the mail password with `--no-deps correlia`, restart packaged nginx with `docker compose` and the same selection followed by `restart nginx`. Check HTTPS from another listed machine. The host can appear as the bridge gateway and get 403. Never allow the gateway, including for IPv6 clients. If Docker hides client addresses, use host nginx.
+For the base alone leave both settings unset. Otherwise write one row in the installation's `.env`, one `NAME='value'` per line. Keep SMTP settings and the public origin in that file. Never combine both mail files. Without mail nobody can sign in.
 
-Keep `nginx.conf` and `tls/` on update. Renew the files inside the mounted directory, validate with `nginx -t` and reload. Recreate packaged nginx after replacing its bind-mounted config by rename. Before reverting to local HTTP, sign out, stop and remove the packaged site with its original selection or disable the host site, then restore local settings. Never delete volumes.
+| Install | `COMPOSE_FILE` | `COMPOSE_PROFILES` |
+|---|---|---|
+| Base only | Unset, Compose finds `compose.yaml` | Unset |
+| Demo mailbox | `'compose.yaml:compose.mail.yaml'` | `''` |
+| Authenticated mail | `'compose.yaml:compose.smtp.yaml'` | `''` |
+| Host nginx and authenticated mail | `'compose.yaml:compose.smtp.yaml:compose.https.yaml'` | `''` |
+| Packaged nginx and authenticated mail | `'compose.yaml:compose.smtp.yaml:compose.https.yaml'` | `'https'` |
+
+From that folder use `docker compose up -d --wait` and `docker compose stop`. An explicit [`-f` overrides `COMPOSE_FILE`](https://github.com/docker/compose/blob/v5.1.4/docs/reference/compose.md), not the profile. [Shell variables override `.env`](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/). Leave both unset in the shell. Omitting the HTTPS file restores local settings but can leave nginx running. Omitting its profile can leave it on an old address.
+
+After changing the mail password run `docker compose up -d --wait --force-recreate --no-deps correlia`, then `docker compose restart nginx` for packaged nginx. Check HTTPS from another listed machine. The host can appear as the bridge gateway and get 403. Never allow the gateway, including for IPv6 clients. If Docker hides client addresses, use host nginx.
+
+Keep `.env`, `nginx.conf` and `tls/` on update. Renew the files inside the mounted directory, validate with `nginx -t` and reload. Recreate packaged nginx after replacing its bind-mounted config by rename. Before reverting to local HTTP, sign out, stop and remove packaged nginx with the old settings or disable the host site. Then remove the origin and HTTPS file from `.env`, clear the profile and start again. Never delete volumes.
+
+#### Which commands read the selection
+
+- `B/setup:25-33` runs Docker, not Compose. It leaves `.env` alone but still tells every installer to pick mail and open loopback. Point the success message to the guide instead. `B/dead-letters` uses the local API directly.
+- `B/send-example:6-12` deliberately selects only the base and Alertmanager files and starts only the sender with `--no-deps`. Plain `docker compose stop alertmanager` cannot find that service. Add `./send-example stop` using the same fixed files and targeting only `alertmanager`. Do not add the sender to every start or parse `.env` in shell.
+- `E/test/install.dart:68-87,175-213` uses fresh copies. Plain commands follow `.env`, but `withMail` pins demo files. `E/test/network_test.dart:215-250` rewrites `.env` and pins SMTP plus a fixture. Neither exercises the saved choice as written. For saved-choice tests write one complete `.env`, include any fixture file and profile there, and use plain `compose` or `checked` through teardown. Keep invalid-input tests isolated so teardown does not need missing variables.
+- Intentional overrides still select their fixtures: `E/test/console_sign_in.mjs:53-54` and `P/test/native_image.py:68-87` pin demo mail, `E/test/lifecycle_test.dart:45-58` isolates the base, and `E/test/receive_test.dart:46-52` addresses the sender. CI stages a clean bundle without `.env` and invokes those tests, not an operator stack (`W/evaluation-build.yml:46`, `W/evaluation-verify.yml:43-60`). The enrichment demo does not run Compose.
 
 ### D4: One site with a safe access log
 
@@ -161,7 +180,7 @@ Directive references: [geo](https://nginx.org/en/docs/http/ngx_http_geo_module.h
 |---|---|---|---|---|---|---|
 | S1 | Order | #148 first | Open first | high | yes | user |
 | S2 | Scope | One network | Public proxy | high | yes | user |
-| S3 | Activation | Separate file | Edit base | medium | yes | user |
+| S3 | Activation | Save files and profile in `.env` | Repeat flags | medium | yes | user |
 | D1 | Capacity | Four places | Connection count | high | yes | user |
 | D2 | Lifetime | Next event, owned session | Inline or durable job | medium | no | agent |
 | D3 | Install | Host or profile | Bake settings into image | medium | yes | user |
@@ -178,6 +197,7 @@ Directive references: [geo](https://nginx.org/en/docs/http/ngx_http_geo_module.h
 - **C3:** NAT shares the sender limit. No reserved place or protection against replacement of a known address's code. Kind: deliberate gap. Destination: ADR 0052
 - **C4:** Only restricted HTTPS may expose the installation. Ports do not isolate cookies. Kind: invariant. Destination: ADR 0052
 - **C5:** A reply proves neither delivery nor commit. Kind: invariant. Destination: doc comment: correlia_server/lib/src/endpoints/code_sign_in_endpoint.dart CodeSignInEndpoint.requestCode
+- **C6:** The early answer does not hide every sign of an invitation. The owner accepted both limits below on item 615: "Yes, write them down". Kind: deliberate gap. Destination: ADR 0052
 
 ## Diagrams (FULL)
 
@@ -264,17 +284,21 @@ Membership at lookup wins. Replies need not follow commit order. A conflicting s
 
 One IP can send six calls at once and briefly occupy all places. The limit covers sustained requests, not fairness. Anyone admitted who knows an invited address can replace its code or exhaust its hourly allowance.
 
+Only remote callers on the listed network can try to infer an invitation. A wrong code can take longer to refuse for an invited address because the server checks a slow hash. A caller who knows three invited addresses can occupy three places and infer whether another request held the fourth from the setup busy reply. Neither signal changes the ordinary request's reply. The owner accepted both rather than extend #148 beyond that reply.
+
 [ADR 0049](../../../docs/adr/0049-local-production-listeners.md#consequences) still applies to HTTP. The HTTPS cookie belongs to the DNS name, not `127.0.0.1`, even when that name resolves there. Another HTTPS port on the same name can receive it. Changing origin does not revoke old sessions. Sign out locally before switching. The local page is no longer an allowed browser origin. Local native tools still work.
 
 ## ADRs
 
 - **In force, constraining this change:** 0014, 0029, 0041 and 0045 through 0051.
-- **To record during apply:** ADR 0052 or next free. Record D1's short optional session lookup. Replace only 0046's accepted pool stall and local-only assumptions, 0048 and 0049's local-only reach and 0051's prohibition on any other publication. Keep the local cookie warning, private listeners and manual recovery. Update `openspec/architecture.md:93-109,358-363` and its ADR index.
+- **To record during apply:** ADR 0052 or next free. Record D1's short optional session lookup and both accepted invitation signals in C6. Replace only 0046's accepted pool stall and local-only assumptions, 0048 and 0049's local-only reach and 0051's prohibition on any other publication. Keep the local cookie warning, private listeners and manual recovery. Update `openspec/architecture.md:93-109,358-363` and its ADR index.
 
 ## Trial evidence
 
 On 2026-12-25, `mise run package:build` produced the x86-64 image from `754caf09`. Used Engine 29.6.0, Compose 5.1.4, D3's nginx 1.30.9, a disposable bridge, free loopback ports, private PostgreSQL, NATS, demo mail and a self-signed certificate. With the earlier site, headless Chromium 161 and Playwright 1.66.1 passed claim, ordinary sign-in, reload, live alert delivery and sign-out. Cookie eligibility excluded numeric loopback and included another TLS port of the same name. The person cookie alone could not submit an alert. Wrong Origin got 400. A mixed burst returned both 200 and 429.
 
 With the revised D4 file and image built at `02cd922f6a`, `nginx -t` passed for both upstream forms. A trusted test client received the HTTPS config, claimed the admin, read with the cookie and submitted a real path-token alert (202). Wrong Host got 421. GET on an RPC and five denied routes got 403. A stopped app timed out at the client (499 in the log). A closed port at the old upstream address gave 502. All 13 records in the closed-port trial matched the format, the denied address matched the bridge gateway, and 202 and 502 kept both statuses. Neither log showed the query canary, path token, emailed code, session cookie or installer token.
+
+`docker compose config --format json` on 5.1.4 rendered all five D3 choices using the shipped templates, a scratch HTTPS overlay and made-up settings. Explicit file lists selected the intended sender, base, mailbox and SMTP fixtures. A later plain command still selected packaged HTTPS. This checked selection only, not startup.
 
 No new sign-in implementation, routed peer, host deployment, second allowed sender, real SMTP, HMAC, pressure, revocation, arm64, second Docker pair or suite ran in these trials. No browser rerun on D4.

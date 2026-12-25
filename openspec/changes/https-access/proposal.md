@@ -9,6 +9,7 @@ Twelve simultaneous code requests once held up an alert for 14.9 seconds. Waitin
 - **BREAKING** An ordinary code request returns before Correlia looks up the person or tries to send mail. A successful response does not mean a message was sent. Automation must wait for new mail. A crash can lose a request. Ask again if nothing arrives.
 - Share four places per server process across the two code requests and two exchanges. Refuse excess work before a sign-in transaction. Serverpod may first look up a supplied session. Setup and both exchanges still wait for their result. Keep the existing proof, attempts and expiry rules.
 - Leave the default installation local. Offer one production HTTPS name on the operator's network through stock nginx, either on the host or as an optional Compose service. Use it for the console, RPCs, live updates and authenticated webhooks. Operators supply and renew certificates.
+- Save mail and HTTPS choices once in the installation's `.env`. Use plain Compose commands on every start, stop and update. The base file alone needs no `.env`.
 - Limit sign-in requests by client IP at nginx. Log the peer and outcome without queries, webhook tokens or proof. Enable Secure cookies and replace the local browser origin for HTTPS. Keep the complete access list, session checks and source credentials.
 
 ## Capabilities
@@ -51,8 +52,8 @@ DECISION_MAKING: important
 
 ### S3: Select HTTPS separately from mail
 
-- **Choice:** Add `compose.https.yaml` to require the public origin and turn Secure on. Use it without a profile for host nginx. Add `--profile https` to run the packaged nginx too.
-- **Rejected:** Putting only a service profile in `compose.yaml` cannot change the app's settings. Setting Secure independently risks leaving it off.
-- **Reversal cost:** medium, operators repeat the same file selection on each start.
+- **Choice:** Add `compose.https.yaml` to require the public origin and turn Secure on. Save `COMPOSE_FILE` and `COMPOSE_PROFILES` in `.env`, including for mail alone. Only packaged nginx needs profile `https`.
+- **Rejected:** A profile alone cannot change the app's settings. Repeating flags risks dropping the HTTPS settings on update or leaving nginx running after stop.
+- **Reversal cost:** medium, changes the guide for every installation that adds a file.
 - **Important:** yes, this changes the approved installation command.
-- **Chosen by:** user, item 615: "Yes, a separate file". This replaces the original instruction to edit the base file.
+- **Chosen by:** user, item 615: "Yes, a separate file" and "Yes, once in .env". These replace editing the base file and repeating the selection on the command line.
