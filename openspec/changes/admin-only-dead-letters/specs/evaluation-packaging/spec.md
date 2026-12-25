@@ -2,7 +2,7 @@
 
 ### Requirement: Maintain production queues as a signed-in person
 
-The bundle SHALL support listing and replaying dead deliveries locally with a current admin session obtained by email code. It SHALL NOT create, stage or use an operator credential pair.
+The bundle SHALL support listing and replaying dead deliveries locally with a current admin session obtained by email code. It SHALL NOT create, stage or use an operator credential pair. The shipped recipe SHALL request device sign-out for every session it obtains, after a completed replay as well as after a refusal.
 
 #### Scenario: PK32 Maintenance with a code
 - **WHEN** an invited admin obtains a code through the private mailbox, lists dead deliveries with the shipped recipe and replays one eligible occurrence after repairing its destination
