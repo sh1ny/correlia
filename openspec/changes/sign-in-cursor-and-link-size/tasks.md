@@ -24,7 +24,7 @@ Three new named cases. On main Chromium lost typing or left Code read-only by mo
 
 - [x] 2.1 Write R2 first using the shipped theme, existing expanded fixture and enlarged scale. Compare the child paragraph's scaled font size times its transform into the enclosing paragraph with the sentence's scaled size. Include Related, compact departure and grouping ID. Check compact departure at 100% too. At 130% and 1440, hover the short grouping ID and require that the full ID in its tooltip is still enlarged. This assertion passes on main and must keep passing. Confirm the inline mismatch, then implement D2 and UI12 in `incident_widgets.dart`. Run R2, the existing ui12 cases and source ID checks. Verify C2 in the delta and turn R2 green.
 - [x] 2.2 [evidence] Before the PR capture seven pairs with matching data, main left and build right. Light: 390 and 820 px at 100%, 390 and 1440 at 130%, 390 and 820 at 200%. Dark: 820 at 130%. Add one comparison with `removed.html` from design.md at 820 px in the dark theme. No sign-in pictures. List every difference in type, wrapping, line height, positions and hit areas across the full design checklist, including sizes without pictures. Name Moved to below 700 and To at 700–1000 at 100% (15 → 14). Verify keyboard and tap behavior. Link the pairs and send them to the coordinator and owner → evidence/visual-review.md
-- [ ] 2.3 [user] Judge the pictures before the PR. Accept or reject each difference by name. Only the owner ticks this task. Fix and recapture any rejection first.
+- [x] 2.3 [user] Judge the pictures before the PR. Accept or reject each difference by name. Only the owner ticks this task. Fix and recapture any rejection first.
 
 ## Workflow follow-up
 

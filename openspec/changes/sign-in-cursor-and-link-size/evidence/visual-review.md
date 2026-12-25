@@ -1,6 +1,6 @@
 # Picture comparison: incident links and source ID
 
-Captured on 2026-12-25 in headless Chromium 161. The owner has not answered yet. Task 2.3 records the answer.
+Captured on 2026-12-25 in headless Chromium 161. The owner accepted all eleven differences on 2026-12-25 (item 657).
 
 Left is `main` at `8f8eba97`. Right is this build with the console source of the commit that adds this file. Both are release builds of the real incident screen, at the same width, with the same made-up incidents served from memory. No database or server was involved.
 
@@ -44,7 +44,7 @@ Some heights differ from the table in `design.md` because the made-up sentences 
 
 `removed.html` at 820 px in the dark theme is compared with the build and with main. This change adds one thing there, the 14 px number of difference 8. Main has every difference below as well, as the main and build pair shows. They are listed so that nothing visible is left out.
 
-Shipped behaviour that the drawing leaves out:
+9\. Shipped behaviour that the drawing leaves out:
 
 - The first sentence of 1038 adds "except those merged in" and "and come from source" with the source ID.
 - The Status sentence says until when new alerts join.
@@ -52,11 +52,11 @@ Shipped behaviour that the drawing leaves out:
 - The moved alert has a "To 1051, 14:24" line under its joined time, which makes that row taller.
 - The joined time of the moved alert is as bright as the others. The drawing has it in grey.
 
-Letter shapes:
+10\. Letter shapes:
 
 - Long addresses in the list are cut one letter earlier, and some texts are a pixel wider or narrower.
 
-Made-up data and scrolling:
+11\. Made-up data and scrolling:
 
 - The drawing has more incidents, and it is scrolled so that the top bar, the summary line and the "Open" heading are out of view. "Resolved and closed" counts 4 there and 1 in the build.
 - 1051 is above 1038 in the drawing and below it in the build.
@@ -69,3 +69,14 @@ Made-up data and scrolling:
 - The browser emulated the taps. No real phone and no real screen reader was used.
 
 Found and left alone, because main does the same: with 200% text in a window 1000 px high, Tab skips Status and Related links that are below the visible part. At 390 all three are skipped, at 820 the two in Related. In a taller window Tab reaches every link, which is how the 200% keyboard check was done.
+
+## Owner answers
+
+Both are on item 657, 2026-12-25.
+
+| Question | Answer |
+|---|---|
+| "Do you accept all eleven differences, 1 to 8 from before and the three new ones?" | "Accept all eleven" |
+| "What should happen with the Tab key skipping links at 200% text?" | "File it for later" |
+
+The first answer ticks task 2.3. The second keeps the Tab key out of this change.
