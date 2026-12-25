@@ -15,9 +15,6 @@ Future<void> _chrome(EvaluationInstall install, [String? expected]) async =>
       contains('upgraded the local wake-up WebSocket'),
     );
 
-Future<String> _retainedOutput(EvaluationInstall install) =>
-    install.broker([_demo]);
-
 /// Requires that [session] can read the example alert in incident [id].
 Future<void> _expectMember(
   EvaluationInstall install,
@@ -71,12 +68,14 @@ void main() {
             "SELECT count(*) FROM outbox WHERE status='delivered'";
         return await install.sql(delivered) == '3' ? true : null;
       });
-      final retained = await _retainedOutput(install);
+      final retained = await install.broker(['--digests']);
+      expect(jsonDecode(retained), hasLength(3));
+      expect(await install.broker([_demo]), contains('correlia.v1.'));
       final files = await install.privateFiles();
       final config = await install.file('ingest.yaml').readAsString();
       Future<void> expectSameInstallation(String session) async {
         await _expectMember(install, id, session);
-        expect(await _retainedOutput(install), retained);
+        expect(await install.broker(['--digests']), retained);
         expect(await install.privateFiles(), files);
         expect(await install.file('ingest.yaml').readAsString(), config);
       }

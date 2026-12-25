@@ -84,11 +84,14 @@ void main() {
       reason: 'one webhook bearer',
     );
     final key = (await install.readServerFile('storage.key')).trim();
-    final all = {...values, bearer, key};
-    expect(all, hasLength(6), reason: 'every value is independent');
+    final all = {...values.nonNulls, bearer, key};
+    expect(all.length, 6, reason: 'every value is independent');
+    // 32 bytes in unpadded base64url. A failed decode would print the value.
+    final key32 = RegExp(r'^[\w-]{42}[AEIMQUYcgkosw048]$');
     expect(
-      all.every((value) => base64Url.decode('$value=').length == 32),
+      all.every(key32.hasMatch),
       isTrue,
+      reason: 'every value is 32 bytes',
     );
 
     // As if setup had been interrupted before its last step.

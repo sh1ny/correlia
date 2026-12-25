@@ -245,6 +245,10 @@ services:
       },
       {'max_bytes': 943718399},
       {'discard': 'new'},
+      // Each of these can drop messages long before the stream is full.
+      {'max_msgs': 100},
+      {'max_msgs_per_subject': 100},
+      {'max_age': const Duration(days: 1).inMicroseconds * 1000},
     ]) {
       await install.broker(['--configure', jsonEncode(change)]);
       final changed = await install.broker(['--inspect']);

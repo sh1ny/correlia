@@ -282,6 +282,13 @@ services:
     final ids = (await install.withMail(['ps', '-a', '-q'])).trim().split('\n');
     final inspected = await install.execute('docker', ['inspect', ...ids]);
     expect(inspected.exitCode, 0);
+    final [mount] = [
+      for (final container in jsonDecode('${inspected.stdout}') as List)
+        for (final mount in (container as Map)['Mounts'] as List)
+          if ((mount as Map)['Destination'] == '/run/smtp.password') mount,
+    ];
+    expect(mount, containsPair('RW', false));
+    expect('${mount['Source']}', endsWith('/.private/smtp.password'));
     // A health check that is just starting cannot be read. The server can.
     final processes = await install.checked([
       ...['exec', '-T', 'correlia', 'sh', '-c'],

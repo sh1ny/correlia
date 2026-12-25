@@ -53,6 +53,7 @@ func setupStream() error {
 	if len(config.Subjects) != 2 || config.Subjects[0] != streamSubjects[0] || config.Subjects[1] != streamSubjects[1] ||
 		config.Storage != jetstream.FileStorage || config.Retention != jetstream.LimitsPolicy ||
 		config.MaxBytes != streamBytes || config.Discard != jetstream.DiscardOld ||
+		config.MaxMsgs > 0 || config.MaxMsgsPerSubject > 0 || config.MaxAge > 0 ||
 		config.Duplicates < 10*time.Minute || config.Sealed || config.NoAck || config.Mirror != nil || len(config.Sources) != 0 {
 		return errors.New("existing CORRELIA_EVENTS stream is incompatible; configuration and data were left unchanged")
 	}

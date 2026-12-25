@@ -6,7 +6,7 @@ There is no upgrade path from the evaluation bundle. Install production in a new
 
 ## Before you install
 
-You need Linux on x86-64, Docker Engine 28.3.3 or newer running as root, and Docker Compose. We test Engine 29.6.0 with Compose 5.1.4 and Engine 29.10.2 with Compose 5.8.1. `./setup` refuses an older Engine, because older versions can open a port to the network that should stay on this server. Check the version again if you ever install another Docker.
+You need Linux on the CPU type that this bundle was built for, x86-64 or arm64. You also need Docker Engine 28.3.3 or newer running as root, and Docker Compose. We test Engine 29.6.0 with Compose 5.1.4 and Engine 29.10.2 with Compose 5.8.1. `./setup` refuses an older Engine, because older versions can open a port to the network that should stay on this server. Check the version again if you ever install another Docker.
 
 Use Docker's normal bridge network with NAT. Do not use host networking, direct routing or your own Compose override for this stack, because they can open Correlia to other machines. Do not put a proxy in front of the ports or forward them. Access from other machines needs HTTPS and a limit on sign-in requests, which this version does not have.
 
@@ -173,7 +173,8 @@ A backup needs three things from the same moment: the database volume, the strea
 ```sh
 set -euo pipefail
 umask 077
-backup=/srv/backup/correlia-$(date +%Y%m%d-%H%M).tar
+backup=/srv/backup/correlia-$(date +%Y%m%d-%H%M%S).tar
+test ! -e "$backup"
 docker compose -f compose.yaml -f compose.smtp.yaml stop
 sudo tar --numeric-owner -cpf "$backup" -C / \
   "${PWD#/}" \
@@ -182,7 +183,7 @@ sudo tar --numeric-owner -cpf "$backup" -C / \
 sudo tar -tf "$backup" | grep -E '/(PG_VERSION|jetstream/|storage\.key)$'
 ```
 
-`sudo` is necessary because `tar` cannot otherwise read `.private/server`. The last command must list a `PG_VERSION` file, a `jetstream` folder and `storage.key`. The archive holds every password, so keep it private. Then start the stack again.
+`sudo` is necessary because `tar` cannot otherwise read `.private/server`. The last command must list a `PG_VERSION` file, a `jetstream` folder and `storage.key`. The archive holds every password, so keep it private. After a routine backup, start the stack again. During an update or a restore, leave it stopped.
 
 Correlia needs this physical copy of PostgreSQL. A dump from `pg_dump` loses internal numbers that Correlia stores.
 
@@ -190,19 +191,26 @@ Correlia needs this physical copy of PostgreSQL. A dump from `pg_dump` loses int
 
 Restore into empty places only, with the image from the backup. Never start an older image on newer data.
 
-1. If a failed installation is still here, stop it and take a backup of it first. Move its folder away. Then remove its containers and its two volumes by their exact names, `correlia-production_postgres-data` and `correlia-production_nats-data`.
-2. Create the two empty volumes and unpack the archive. This puts the folder and both volumes back where they were:
+1. Choose the archive to restore, for example the one from before a failed update. Put its exact name in `restore`, and check that the list shows the three entries from [Back up](#back-up):
+
+   ```sh
+   restore=/srv/backup/correlia-20261225-101500.tar
+   sudo tar -tf "$restore" | grep -E '/(PG_VERSION|jetstream/|storage\.key)$'
+   ```
+
+2. If a failed installation is still here, stop it and [back it up](#back-up) too. That makes a second archive with a new name. Do not restore from it. Move the folder away. Then remove its containers and its two volumes by their exact names, `correlia-production_postgres-data` and `correlia-production_nats-data`.
+3. Create the two empty volumes and unpack the archive. This puts the folder and both volumes back where they were:
 
    ```sh
    docker volume create --label com.docker.compose.project=correlia-production \
      --label com.docker.compose.volume=postgres-data correlia-production_postgres-data
    docker volume create --label com.docker.compose.project=correlia-production \
      --label com.docker.compose.volume=nats-data correlia-production_nats-data
-   sudo tar --numeric-owner --same-owner -xpf "$backup" -C /
+   sudo tar --numeric-owner --same-owner -xpf "$restore" -C /
    ```
 
-3. In the restored folder run `docker load -i correlia-image.tar`, then start the stack with your usual command.
-4. Sign in and check an incident you know before you resume the senders.
+4. In the restored folder run `docker load -i correlia-image.tar`, then start the stack with your usual command.
+5. Sign in and check an incident you know before you resume the senders.
 
 ## Update
 
@@ -218,9 +226,9 @@ Restore into empty places only, with the image from the backup. Never start an o
 
    Both numbers must be 0. Stop only Correlia with `docker compose stop correlia` and check again, because work can arrive late. If a number is not 0, start the old release again and finish the work. Do not delete it. Waiting work needs the old plugin version, and an image contains only one.
 
-3. [Back up](#back-up).
+3. [Back up](#back-up), and do not start the stack again yet.
 4. Replace the shipped files in this folder with the new ones. Keep `.private/`, `ingest.yaml` and `.env`. If `output-nats` has a new version, set it in `ingest.yaml`, set the next `revision` and set `expected_active_snapshot` to the ID from step 1.
 5. Run `docker load -i correlia-image.tar`, then start the stack with your usual command. It updates the database by itself.
 6. Sign in, check an incident, send one alert and check that it reaches its destination. Then resume the senders.
 
-If the update fails, restore the backup. Do not start the old image on the updated data.
+If the update fails, [restore](#restore) the archive from step 3. Do not start the old image on the updated data.
