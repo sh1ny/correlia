@@ -9,9 +9,9 @@ mise run demo:enrichment
 
 The command builds a private Flutter console, starts embedded PostgreSQL and JetStream, and sends synthetic Alertmanager, Thanos, Icinga 2 and generic webhooks. It checks delivered events, matcher and query enrichment, the simulator CLI and both dead-letter replays. It verifies `503` with `Retry-After` under inbox and storage pressure, checks the two reasons in protected queue status, then verifies recovery. It does not connect to your monitoring feeds, database or broker.
 
-The alert list, the rule simulator, the queue status, both dead-letter lists and both replays need a signed-in person. The command starts its own mailbox on this computer, claims the first admin, invites an operator and signs them in with the emailed code. No mail leaves the computer. The operator's codes and session stay in memory. If the sign-in fails, the command stops with `Could not sign in the demo operator`.
+The alert list, the rule simulator, the queue status, both dead-letter lists and both replays need a signed-in person. The command starts its own mailbox on this computer, claims the first admin, invites a second one and signs them in with the emailed code. Only an admin may see or replay failed work. No mail leaves the computer. The admin's codes and session stay in memory. If the sign-in fails, the command stops with `Could not sign in the demo admin`.
 
-For you, the command also invites `demo-viewer@example.test`, who may read the lists. It keeps the mailbox open while the console runs and writes the newest code for that address to a file only your user can read. The command prints the file's path, never the code, and deletes the file when it stops.
+For you, the command also invites `demo-viewer@example.test`, who may read the alert and incident lists. It keeps the mailbox open while the console runs and writes the newest code for that address to a file only your user can read. The command prints the file's path, never the code, and deletes the file when it stops.
 
 The interactive server uses ports 8080 for the API, 8081 for Insights and 8082 for the console. If one is occupied, the command fails without taking over the listener. Stop your own existing development server before starting this demo.
 
@@ -44,6 +44,6 @@ While the demo is running, copy the printed `Inspect JetStream:` command to a se
 mise run demo:enrichment --check
 ```
 
-Check mode sends recoveries without waiting for input, verifies the same eight observations and the empty live snapshot, and closes the mailbox after the operator's sign-in. It invites no viewer. It stops its private processes. It reports success after cleanup. It selects local ports automatically and retries verified startup collisions. It does not require Chrome.
+Check mode sends recoveries without waiting for input, verifies the same eight observations and the empty live snapshot, and closes the mailbox after the admin's sign-in. It invites no viewer. It stops its private processes. It reports success after cleanup. It selects local ports automatically and retries verified startup collisions. It does not require Chrome.
 
 The demo does not exercise Icinga 2 Event Streams or force retention expiry or partition cutover. It does not replace the milestone check with a day of real feeds.

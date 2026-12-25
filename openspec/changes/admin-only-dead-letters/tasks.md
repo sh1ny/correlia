@@ -32,7 +32,7 @@
 | dead-letter-operations → Authorize queue calls by current person | Q1 People inspect and replay failures | `correlia_server/test/e2e/dead_letter_operations_e2e_test.dart` | `admin_success_redacts_and_attributes` | green |
 | dead-letter-operations → Authorize queue calls by current person | Q2 A selection grants no access | `correlia_server/test/e2e/dead_letter_operations_e2e_test.dart` | `a_selection_grants_no_access` | green |
 | dead-letter-operations → Authorize queue calls by current person | Q4 Operators cannot inspect failures | `correlia_server/test/e2e/dead_letter_operations_e2e_test.dart` | `operators_cannot_inspect_failures` | green |
-| dead-letter-operations → Authorize queue calls by current person | Q3 Unattended demo | `correlia_server/test/e2e/enrichment_demo_e2e_test.dart` | `mise check verifies all eight delivered observations and releases its run` | red |
+| dead-letter-operations → Authorize queue calls by current person | Q3 Unattended demo | `correlia_server/test/e2e/enrichment_demo_e2e_test.dart` | `mise check verifies all eight delivered observations and releases its run` | green |
 | evaluation-packaging → Maintain production queues as a signed-in person | PK32 Maintenance with a code | `tool/evaluation/test/upgrade_test.dart` | `signed_in_maintenance_uses_the_shipped_recipe` | red |
 | evaluation-packaging → Maintain production queues as a signed-in person | PC8 Maintenance refuses other credentials | `tool/evaluation/test/upgrade_test.dart` | `signed_in_maintenance_uses_the_shipped_recipe` | red |
 | workspace-tooling → Interactive console check | Firing rows clear without a reload | `correlia_server/tool/demo/test/browser_enrichment_demo_test.dart` | `signed viewer sees the four rows clear` | green |
@@ -41,7 +41,7 @@
 | workspace-tooling → Interactive console check | Served asset does not identify the owned API | `correlia_server/test/e2e/enrichment_demo_server_test.dart` | `Readiness rejects a served asset that is missing, invalid or stale` | green |
 | workspace-tooling → Interactive console check | An interactive fixed port is occupied | `correlia_server/test/e2e/enrichment_demo_e2e_test.dart` | `interactive fixed port collision does not touch the listener` | green |
 | workspace-tooling → Interactive console check | Serve a run-owned console in development only | `correlia_server/test/unit/console_subsystem_test.dart`; `correlia_server/test/e2e/enrichment_demo_e2e_test.dart` | `Demo bundle is accepted only in development; mise check verifies all eight delivered observations and releases its run` | green |
-| workspace-tooling → Interactive console check | AC12 No demo exception | `correlia_server/test/e2e/enrichment_demo_e2e_test.dart` | `demo checks sign in without leaking proof` | red |
+| workspace-tooling → Interactive console check | AC12 No demo exception | `correlia_server/test/e2e/enrichment_demo_e2e_test.dart` | `demo checks sign in without leaking proof` | green |
 
 Green rows mark unchanged coverage, not results from planning. Rerun the access tests in 2.3, the queue tests in 2.4 and the demo tests in 3.2.
 
@@ -62,8 +62,8 @@ The owner approved the plan and this build on 2026-12-25, and `https-access` is 
 
 ## 3. Run the private demo as an admin
 
-- [ ] 3.1 Exercise Q3 and AC12 against D1. Assert both replay actors match the private runner, the visitor still cannot read status, and a wrong code stops the run without disclosing proof. Show the old runner fails at the first protected queue call.
-- [ ] 3.2 Implement D2 in `tool/demo/operator.dart` and `tool/demo/enrichment_demo.dart` under `correlia_server`. Update the runner's role wording, the matching output and refusal assertions, `test/support/enrichment_demo_process.py` and `docs/runbooks/enrichment-demo.md`. In `enrichment_demo_evidence_e2e_test.dart` use an admin for delivery recovery. Keep the merged mail barriers. Run the demo rows above, the evidence test, `owned_http_test.dart` and the refused-sign-in case. Mark Q3 and AC12 green only after the actual run.
+- [x] 3.1 Exercise Q3 and AC12 against D1. Assert both replay actors match the private runner, the visitor still cannot read status, and a wrong code stops the run without disclosing proof. Show the old runner fails at the first protected queue call.
+- [x] 3.2 Implement D2 in `tool/demo/operator.dart` and `tool/demo/enrichment_demo.dart` under `correlia_server`. Update the runner's role wording, the matching output and refusal assertions, `test/support/enrichment_demo_process.py` and `docs/runbooks/enrichment-demo.md`. In `enrichment_demo_evidence_e2e_test.dart` use an admin for delivery recovery. Keep the merged mail barriers. Run the demo rows above, the evidence test, `owned_http_test.dart` and the refused-sign-in case. Mark Q3 and AC12 green only after the actual run.
 
 ## 4. Ship the admin maintenance recipe
 
