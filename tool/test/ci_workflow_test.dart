@@ -90,7 +90,7 @@ const _packagingJobs = {
     machine: 'x86_64',
     engine: '29.6.0',
     compose: '5.1.4',
-    proofs: ['native', 'bundle'],
+    proofs: ['native', 'bundle', 'systemd'],
   ),
   'packaging-x64-engine-29-10': (
     runner: 'ubuntu-24.04',
@@ -104,7 +104,7 @@ const _packagingJobs = {
     machine: 'aarch64',
     engine: '29.6.0',
     compose: '5.1.4',
-    proofs: ['native'],
+    proofs: ['native', 'systemd'],
   ),
 };
 
@@ -426,6 +426,7 @@ void main() {
     for (final (proof, command) in [
       ('native', 'tool/packaging/test/image_inputs.py'),
       ('native', 'tool/packaging/test/native_image.py'),
+      ('systemd', 'tool/packaging/test/systemd_install.py'),
       for (final suite in [
         ...['bundle', 'credentials', 'network', 'lifecycle', 'receive'],
         ...['upgrade', 'https_access'],
@@ -433,7 +434,10 @@ void main() {
         ('bundle', 'evaluation/test/${suite}_test.dart'),
     ]) {
       final step = steps.singleWhere((step) => step['id'] == proof);
-      expect(step['if'], 'inputs.$proof');
+      expect(
+        step['if'],
+        proof == 'systemd' ? 'inputs.native' : 'inputs.$proof',
+      );
       expect(step, isNot(contains('continue-on-error')));
       expect(_run(step), contains(command));
       expect(steps.indexOf(step), greaterThan(build));
@@ -628,12 +632,14 @@ printf '%s\n' "$*" >> calls
 case "$*" in
   *"/actions/runs/7/approvals "*) reply=$APPROVALS ;;
   *"/releases?per_page=100 "*) reply=$RELEASES ;;
+  "release verify "*) (( $(grep -c '^release verify' calls) > UNSIGNED )); exit ;;
   *) exit 0 ;;
 esac
 [[ $reply != fail ]] || exit 29
 jq -r "${@: -1}" <<<"$reply"
 ''',
       ),
+      ('sleep', ''),
       ('git', r'[[ $TAGS != fail ]] || exit 37; printf "%s" "$TAGS"'),
     ]) {
       final file = File('${bin.path}/$name')
@@ -662,6 +668,7 @@ jq -r "${@: -1}" <<<"$reply"
         'GITHUB_SHA': 'abc',
         'APPROVALS': approval(),
         'TAGS': '',
+        'UNSIGNED': '0',
         'RELEASES': '[{"tag_name": "v1.0"}]',
         'SUMS': hashOf(sums),
         ...changed,
@@ -714,6 +721,16 @@ jq -r "${@: -1}" <<<"$reply"
     final (replaced, replacedWrites) = await publish({'SUMS': approved});
     expect(replaced, isNot(0));
     expect(replacedWrites, isEmpty);
+
+    // The signature arrives late, then never.
+    for (final (unsigned, result, checks) in [('2', 0, 3), ('99', 1, 13)]) {
+      final (code, writes) = await publish({'UNSIGNED': unsigned});
+      expect(code, result);
+      expect(writes.skip(1), [
+        publishing.first,
+        for (var i = 0; i < checks; i++) publishing.last,
+      ]);
+    }
 
     pack('0.1.0-rc.1', 'rehearsal');
     final (rehearsal, rehearsalWrites) = await publish({});

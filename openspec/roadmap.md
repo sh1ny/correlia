@@ -171,9 +171,12 @@ change. Work that those features would change waits for the M10 final pass.
    Correlia stays on loopback on the host. Only optional nginx opens HTTPS to the listed network
    after the sign-in limit and early reply for [#148](https://github.com/sh1ny/correlia/issues/148).
    The seven parts (owner, 2026-12-23) are the image, sign-in mail, local production (ADR 0049),
-   Compose, HTTPS, `signed-source-releases` and systemd. The owner approves each publication.
-   The first stable release, 0.1.0, waits for systemd. Helm stays in the final pass with
-   multi-instance. Prerequisites: change 1.
+   Compose, HTTPS, `signed-source-releases` and `systemd-install`. Parts 1 to 6 have merged.
+   Part 7 exports the same build for a host service with local PostgreSQL 16 and JetStream,
+   optional host nginx and stopped upgrades. CI runs it on Ubuntu 24.04 on both CPUs.
+   Before 0.1.0, check Debian 12 and a RHEL 9 clone with SELinux enforcing on x86-64 by hand.
+   The first stable release waits for part 7 and those checks. The owner approves each publication.
+   Helm stays in the final pass with multi-instance. Prerequisites: change 1.
 3. `observability` - OpenTelemetry traces and metrics for the pipeline, relays and plugins, a Prometheus
    metrics endpoint, structured logs, and Correlia monitoring itself with heartbeat alerts. In this lane
    because the pipeline, relays and plugin host are done, and later features add their own metrics through

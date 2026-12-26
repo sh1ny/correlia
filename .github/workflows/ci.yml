@@ -258,11 +258,13 @@ jobs:
           EVALUATION_BUILD_VERIFIED: ${{ needs.evaluation-build.outputs.verified }}
           PACKAGING_X64_ENGINE_29_6_RESULT: ${{ needs.packaging-x64-engine-29-6.result }}
           PACKAGING_X64_ENGINE_29_6_NATIVE_VERIFIED: ${{ needs.packaging-x64-engine-29-6.outputs.native }}
+          PACKAGING_X64_ENGINE_29_6_SYSTEMD_VERIFIED: ${{ needs.packaging-x64-engine-29-6.outputs.systemd }}
           PACKAGING_X64_ENGINE_29_6_BUNDLE_VERIFIED: ${{ needs.packaging-x64-engine-29-6.outputs.bundle }}
           PACKAGING_X64_ENGINE_29_10_RESULT: ${{ needs.packaging-x64-engine-29-10.result }}
           PACKAGING_X64_ENGINE_29_10_BUNDLE_VERIFIED: ${{ needs.packaging-x64-engine-29-10.outputs.bundle }}
           PACKAGING_ARM64_RESULT: ${{ needs.packaging-arm64.result }}
           PACKAGING_ARM64_NATIVE_VERIFIED: ${{ needs.packaging-arm64.outputs.native }}
+          PACKAGING_ARM64_SYSTEMD_VERIFIED: ${{ needs.packaging-arm64.outputs.systemd }}
         run: |
           failed=0
           require_job() {
@@ -281,7 +283,9 @@ jobs:
           require_job chrome "$CHROME_RESULT" "$CHROME_VERIFIED"
           require_job evaluation-build "$EVALUATION_BUILD_RESULT" "$EVALUATION_BUILD_VERIFIED"
           require_job packaging-x64-engine-29-6-native "$PACKAGING_X64_ENGINE_29_6_RESULT" "$PACKAGING_X64_ENGINE_29_6_NATIVE_VERIFIED"
+          require_job packaging-x64-engine-29-6-systemd "$PACKAGING_X64_ENGINE_29_6_RESULT" "$PACKAGING_X64_ENGINE_29_6_SYSTEMD_VERIFIED"
           require_job packaging-x64-engine-29-6-bundle "$PACKAGING_X64_ENGINE_29_6_RESULT" "$PACKAGING_X64_ENGINE_29_6_BUNDLE_VERIFIED"
           require_job packaging-x64-engine-29-10-bundle "$PACKAGING_X64_ENGINE_29_10_RESULT" "$PACKAGING_X64_ENGINE_29_10_BUNDLE_VERIFIED"
           require_job packaging-arm64-native "$PACKAGING_ARM64_RESULT" "$PACKAGING_ARM64_NATIVE_VERIFIED"
+          require_job packaging-arm64-systemd "$PACKAGING_ARM64_RESULT" "$PACKAGING_ARM64_SYSTEMD_VERIFIED"
           exit "$failed"

@@ -18,8 +18,8 @@ const (
 
 var streamSubjects = []string{"correlia.v1.ev.>", "correlia.v1.incident.>"}
 
-func setupStream() error {
-	connection, err := nats.Connect("nats://nats:4222", nats.Timeout(4*time.Second), nats.NoReconnect())
+func setupStream(url string) error {
+	connection, err := nats.Connect(url, nats.Timeout(4*time.Second), nats.NoReconnect())
 	if err != nil {
 		return errors.New("JetStream connection failed")
 	}
