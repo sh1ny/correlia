@@ -101,7 +101,14 @@ Tell systemd to start Correlia after both services and stop it before them. Run 
 After=postgresql@16-main.service nats-server.service
 ```
 
-This sets only the order. Correlia also waits for a database or broker that comes up late.
+This sets only the order and does not start them. Enable both yourself, or Correlia has no database or broker after a reboot:
+
+```sh
+sudo systemctl enable --now postgresql@16-main nats-server
+systemctl is-enabled postgresql@16-main nats-server
+```
+
+Neither line of the second command may say `disabled`. Use your own unit names here too. Correlia waits for a database or broker that comes up late.
 
 ## Set up mail
 
@@ -251,7 +258,8 @@ Restore everything from one archive, on the same server and with the same Postgr
 3. Unpack with `sudo tar --numeric-owner --same-owner -xpf <archive> -C /`. This also brings back the old release and the `current` link.
 4. On RHEL run `sudo restorecon -RF` on `/opt/correlia`, `/etc/correlia` and every other path you restored.
 5. Run `sudo systemctl daemon-reload`. Start PostgreSQL and NATS, run the [two checks](#start) in the old release folder and enable Correlia with `sudo systemctl enable --now correlia`.
-6. Sign in and open an incident you know before you resume the senders.
+6. With HTTPS, nginx still uses the settings from before the restore. Run `sudo nginx -t` and `sudo systemctl reload nginx`. Check that a computer on your network can sign in and that one outside it cannot.
+7. Sign in and open an incident you know before you resume the senders.
 
 ## Remove
 

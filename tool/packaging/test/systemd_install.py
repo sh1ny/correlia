@@ -345,9 +345,13 @@ class Service(unittest.TestCase):
                              ('\t'.join([str(account.pw_uid)] * 4), '\t'.join([str(account.pw_gid)] * 4), '1'))
             capabilities = {status[field] for field in ('CapInh', 'CapPrm', 'CapEff', 'CapBnd', 'CapAmb')}
             self.assertEqual(capabilities, {'0' * 16})
+        inside = ('nsenter', '--target', main, '--mount')
+        service = (*inside, '--setuid', account.pw_uid, '--setgid', account.pw_gid)
         with self.assertRaisesRegex(AssertionError, 'Read-only file system'):
-            root('nsenter', '--target', main, '--mount', '--setuid', account.pw_uid, '--setgid', account.pw_gid,
-                 'touch', release / 'plugins/written')
+            root(*service, 'touch', release / 'plugins/written')
+        self.assertTrue(os.listdir('/home'))
+        self.assertEqual(root(*inside, 'ls', '-A', '/home'), '')
+        self.assertFalse(Path(root(*service, 'mktemp').strip()).exists(), 'the host sees the temporary file')
 
     def stop(self):
         root('systemctl', 'stop', 'correlia')
