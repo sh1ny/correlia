@@ -24,7 +24,7 @@ S1 and S2 in the proposal protect against signed-in outsiders guessing keys, cou
 | Main | Consequence |
 |---|---|
 | `openspec/specs/call-access/spec.md:9-45`, `S/console/console_access_policy.dart:15-35`, `changes/0.1.0.md:5-16` | HTTPS, admin-only failed work, source release and systemd have landed. Keep production and local checks, both install paths and the 29 unary calls and one stream. No new method or registry row. ADRs through 0056 are taken. |
-| `Q/0027_team_access.sql:3-17`, `S/people/team_access.dart:15-35,46-66`, `S/models/person_role.spy.yaml:3-10` | Team storage and the incident reference already exist. Reuse `TeamAccess.allows(.read, ...)`, not a new policy API or the action-only decision. Installation `incidentOperator` is not team `operator`. The two planned search indexes are absent. Leave them to 2f. The incident index is still open pending measurement. |
+| `Q/0027_team_access.sql:3-17`, `S/people/team_access.dart:15-35,46-66`, `S/models/person_role.spy.yaml:3-10` | Team storage and the incident reference already exist. Reuse `TeamAccess.allows(.read, ...)`, not a new policy API or the action-only decision. Installation `incidentOperator` is not team `operator`. The two planned search indexes are absent. Leave them to 2f. No new incident index: PostgreSQL used the primary key with teams. |
 | `openspec/specs/team-access/spec.md:3-11`, `docs/adr/0055-team-access-and-actions.md:48-68` | The fifth existing spec explicitly excludes reads. Correct it as well as the four planned deltas. One error order already applies with or without teams. Do not change actions or private notes. |
 | `S/models/alert.spy.yaml:5-25`, `S/state/alert_state_service.dart:308-322`, `Q/0024_incident_pipeline.sql:78-97` | There is no durable label map to read. Bring the planned nullable column forward, not assignment. The initial insert can be the only write. Both paths need attention in 2e. |
 | `I:45-105,107-132`, `M:269-306`, `openspec/specs/operator-console/spec.md:161-166` | History here means snapshot status, explicit links and member departures. There is no separate history call. `relatedIncidentId` on a change is feed data for 2d. Uncrossed is not the same as unauthorized. |
@@ -64,7 +64,7 @@ Follow the SQL-owned `silent_tombstone` precedent (`Q/0007_icinga2_reconcile.sql
 - **Important:** yes, access contract.
 - **Chosen by:** user, 2026-12-25.
 
-For the snapshot, group placements by `alert_id` after `i.crossed_version IS NOT NULL AND i.team_id IS NOT NULL`. Never test `active`, status, latest rule or the list window. `bool_or(TeamAccess.read(i))` over qualifying rows supplies true or false. A left join with no group supplies null. Only then use `TeamAccess.read(k)` where `k` projects `team.key AS team_id` matched to the label. An unregistered key produces a null team on that alias. A false aggregate must not fall through. Use the same SQL builder for the single-key version restricted to that alert ID. `incident_alerts_latest_idx` starts with alert ID (`Q/0023_incidents.sql:68-89`). The probe tests skipping the aggregate for an empty registry, which cannot have assigned incidents because of step 27's foreign key. It never skips the read condition.
+For the snapshot, group placements by `alert_id` after `i.crossed_version IS NOT NULL AND i.team_id IS NOT NULL`. Never test `active`, status, latest rule or the list window. `bool_or(TeamAccess.read(i))` over qualifying rows supplies true or false. A left join with no group supplies null. Only then use `TeamAccess.read(k)` where `k` projects `team.key AS team_id` matched to the label. An unregistered key produces a null team on that alias. A false aggregate must not fall through. Use the same SQL builder for the single-key version restricted to that alert ID. `incident_alerts_latest_idx` starts with alert ID (`Q/0023_incidents.sql:68-89`). Use the same grouped query without a registry guard, extra firing join or new index. With no teams PostgreSQL found no assigned incidents and never scanned placements.
 
 Keep `A:42-57`'s firing predicate, display severity, descending firing time with nulls last and ID tie. Apply the condition before `count(*) OVER()`, ordering and LIMIT 500. No duplicate alert for multiple placements. Empty gives zero, otherwise `omittedCount = readable firing total - returned`. History, current versions, gaps in global IDs and the watermark do not grant rights.
 
@@ -241,7 +241,7 @@ Main remains safe because there is no creation path (`openspec/specs/team-access
 | Shared SQL and per-read identity | Yes | Otherwise totals and peer IDs leak. Revisit only if the database boundary changes. |
 | Nullable slot, link bit | Yes | No durable fallback or way to distinguish no links from hidden links today. Remove only if those requirements change. |
 | Event column, cache, job, extra permission call, per-team stream, new lock, retry or flag | No | The stored key and transaction already supply evidence. Revisit for a different retention or immediate cancellation contract. |
-| Additional index or empty-registry optimization | Open | Decide from both measured plans, not the earlier simplified timing. |
+| Incident index and registry guard | Rejected | The team plan ignored the index. Empty-registry p95 met the baseline comparison without a guard. |
 
 ## Risks / Trade-offs
 
@@ -254,9 +254,19 @@ Main remains safe because there is no creation path (`openspec/specs/team-access
 - **In force, constraining this change:** 0034, 0039, 0043, 0046, 0048, 0049, 0050, 0052, 0053, 0055 and 0056. Keep exact stored history, the current operator and queue boundaries, actor attribution, HTTPS and both install paths.
 - **To record during apply:** ADR 0057 `team-scoped-reads`, plus `openspec/architecture.md`. Extend 0055 to these reads. Narrow 0048 and 0050 as to which rows a signed-in reader can see, 0043 as to disclosed peers and 0034 as to stored candidates. Record the owner’s display choice without narrowing actor attribution. Do not edit accepted ADRs.
 
-## Measurement before approval
+## Alert snapshot measurement, 26 December 2026
 
-Open: p50, p95, counts and plans. The earlier 77 ms measured another rule. Start without a shortcut or index. Neither enters the build without evidence. The coordinator's first Opus 5.6 review returned APPROVE_WITH_CHANGES. Round two checks the results. Approval and build still wait for the owner.
+PostgreSQL 16.14, Linux x86-64, 4 MB work memory. [Measurement record](measurement.md) includes every plan variant, background CPU use and independent ordered-page checks. All eleven cases returned the expected 500 rows in order. With teams, 24,073 alerts were readable. Without teams, all 120,000 matched today's query. The earlier 77 ms measured another rule.
+
+| SQL p50 / p95 in ms | Today | Grouped | With guard | With index | Both |
+|---|---:|---:|---:|---:|---:|
+| Teams | 69.56 / 73.07 | 142.32 / 147.20 | 146.40 / 148.41 | 145.40 / 151.52 | 146.15 / 153.10 |
+| No teams | 70.18 / 99.14 | 80.81 / 89.93 | 78.51 / 82.21 | 78.54 / 81.27 | 78.41 / 79.81 |
+| Million placements, teams | — | 205.01 / 220.78 | — | — | — |
+
+**Keep the grouped query alone.** The baseline scanned alerts, counted and sorted the top 500. With teams PostgreSQL merge-joined ordered alerts to 82,017 placement groups, memoized incident primary-key probes and hashed memberships and labels. It ignored the proposed index. History p95 fell just below 1.5 × 147.20 = 220.80 ms. Neither comparison triggered the extra firing join. The merge consumed only 100,198 placements because resolved IDs came last. Test interleaved history at the real RPC in 2f. Without teams, empty hash joins required no placement scan. The guard skipped an incident scan but unguarded p95 was already below baseline plus 10 ms. The median rose, so this is not evidence of a speedup.
+
+The coordinator's first Opus 5.6 review returned APPROVE_WITH_CHANGES. Round two checks the results. Approval and build still wait for the owner.
 
 Run `probe.sql` beside this record with `psql -X` in an isolated PostgreSQL 16 Linux database. JIT off, temporary tables (no parallel scans), one warm query, 30 execution samples per case with node timing off, continuous percentiles, then a separate buffers plan. Check returned page sizes, total readable rows and page IDs. SQL excludes commit, network, contention, serialization and RPC overhead. Repeat real RPC measurements in 2f, never as a CI timing test.
 

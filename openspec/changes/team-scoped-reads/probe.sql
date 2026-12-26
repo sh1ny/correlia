@@ -23,7 +23,7 @@ CREATE TEMP TABLE samples(scenario text, variant text, indexed bool, page int, r
 CREATE FUNCTION pg_temp.measure(s text, v text, idx bool) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE q text; p json; times float[]='{}'; n int; t int; h text;
 BEGIN
- IF v='today' THEN q=$base$SELECT id,version,status,severity,summary,source,since,observed,url,count(*) over() total FROM alerts WHERE status='firing'
+ IF v='today' THEN q=$base$SELECT id,version,status,severity,summary,source,since,observed,url,count(*) over() total FROM alerts a WHERE status='firing'
 $base$;
  ELSE q=format($scope$WITH caller AS MATERIALIZED (SELECT id,role FROM person WHERE id=md5('1')::uuid and active), assigned AS (
  SELECT ia.alert_id,bool_or(c.role='admin' OR i.team_id IS NULL OR EXISTS (SELECT 1 FROM team_member m WHERE m.person_id=c.id AND m.team_id=i.team_id)) AS ok
@@ -37,7 +37,7 @@ $scope$,
   CASE WHEN v LIKE '%guard' THEN 'EXISTS (SELECT FROM team) AND' ELSE '' END);
  END IF;
  q=q||$order$ORDER BY CASE severity WHEN 'critical' THEN 0 WHEN 'error' THEN 1 WHEN 'warning' THEN 2 WHEN 'unknown' THEN 3 WHEN 'info' THEN 4 ELSE 3 END,since DESC NULLS LAST,a.id LIMIT 500$order$;
- EXECUTE 'SELECT count(*),max(total),md5(string_agg(id::text, '','' ORDER BY id)) FROM ('||q||') x' INTO n,t,h;
+ EXECUTE 'SELECT count(*),max(total),md5(string_agg(id::text, '','')) FROM ('||q||') x' INTO n,t,h;
  FOR j IN 1..30 LOOP
   EXECUTE 'EXPLAIN (ANALYZE,TIMING OFF,FORMAT JSON) '||q INTO p;
   times=array_append(times,(p->0->>'Execution Time')::float);
