@@ -134,6 +134,8 @@ Each address can make ten sign-in calls a minute, with room for five more at onc
 
 4. Run `docker compose up -d --wait`. Check the site with `docker compose exec nginx nginx -t`, or `sudo nginx -t` for your own nginx, and then reload your own nginx.
 
+   If Docker reports that port 443 is in use, stop the other program, then run `docker compose up -d --force-recreate --no-deps nginx`. A plain `docker compose up -d` can leave nginx running without a network.
+
 5. From another computer on that network open `https://alerts.example.org/sign-in`. A browser on this server can get 403 from the packaged nginx, because Docker can show it the gateway address instead of yours. If other computers get 403 too, read `docker compose logs nginx`. If every line shows the same Docker address, Docker hides the callers. Then use your own nginx.
 
 The first admin can also be claimed at `https://alerts.example.org/first-admin`. The page at `http://127.0.0.1:18082` can no longer sign in, but `./dead-letters` and senders on this server still work. A browser sends the session cookie to every HTTPS port of the same name, so do not run other services under this name.
