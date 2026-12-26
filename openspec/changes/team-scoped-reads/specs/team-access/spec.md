@@ -2,7 +2,7 @@
 
 ### Requirement: One incident access decision
 
-The server SHALL check current grants in one snapshot, without client grants, caching, per-team queries or later filtering. Admins have all rights. Otherwise only team members may read assigned incidents and only that team's operators may act. All active people may read unassigned incidents. Only installation operators and admins may act on them. Apply this decision to all eight `incidentOperator` calls, snapshots, members, refresh and stored simulation. Feeds do not apply it yet.
+The server SHALL check grants in one snapshot without client grants, caching, per-team queries or later filtering. Admins have all rights. Otherwise only team members may read assigned incidents and only that team's operators may act. All active people may read unassigned incidents. Only installation operators and admins may act on them. Cover all eight `incidentOperator` calls, snapshots, members, refresh, stored simulation and the shared incident window. Feed paging remains global.
 
 #### Scenario: TA1 Opposite roles
 - **WHEN** an installation viewer operates Blue, views Red and has no Green membership

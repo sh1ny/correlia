@@ -27,7 +27,3 @@ The simulator SHALL restrict stored keys to readable candidates before applying 
 #### Scenario: TR31 Internal notices
 - **WHEN** the registry is empty and an installation operator and admin request a Correlia-origin notice
 - **THEN** the operator gets event_not_found as for absence and the admin still gets raw_unavailable because no sender row exists
-
-#### Scenario: TR32 Unchanged input boundary
-- **WHEN** a viewer with a team operator role supplies a broken draft and an installation operator submits a pasted event, invalid key or invalid draft syntax
-- **THEN** the viewer is refused before validation and the operator retains the existing input-only validation and pasted simulation without stored-event access

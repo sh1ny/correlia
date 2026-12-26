@@ -2,11 +2,12 @@
 
 ### Requirement: Only readable rows enter snapshots
 
-For snapshot calls, all existing window, ordering, count and handover rules SHALL apply to readable rows only. Apply access before ranking, limiting, resolving displayed actors or counting. Preserve the global watermark and active-rule indicator. This does not scope either live feed.
+For snapshot calls, all existing window, ordering, count and handover rules SHALL apply to readable rows only. Apply access before ranking, limiting, resolving displayed actors or counting. Preserve the global watermark and active-rule indicator. The shared incident feed window, totals, updates and entries follow the same scope. Feed paging, related entry IDs and the alert feed remain unrestricted by team.
 
 #### Scenario: TR9 Four incident totals
 - **WHEN** inaccessible incidents outrank readable ones and both sets include crossed open and ended incidents and all three uncrossed states
 - **THEN** only readable crossed rows fill 500 places in the existing order and determine open and ended totals, only readable uncrossed open and resolved groups count below threshold and no closed uncrossed group counts
+- **AND** the incident feed applies the same window and totals, excluding inaccessible incidents from entries and updates even outside the window
 
 #### Scenario: TR10 Empty and partial windows
 - **WHEN** a reader has no grants and then gains a team with 501 open incidents and one ended incident, with no public incidents
@@ -32,10 +33,6 @@ A valid page or refresh SHALL require a readable crossed parent before any store
 - **WHEN** a public incident has 251 active and departed placements including a Red-only alert, a move and a placement lacking alert details
 - **THEN** an outsider sees exact member, firing, firing-at-close where applicable and cohort counts, pages of 50, 200 and one, and the Red membership but not the standalone Red alert
 
-#### Scenario: TR15 Targeted reads
-- **WHEN** a reader refreshes a subset mixed with unrelated IDs, then rebases with exclusions and a new placement above the ceiling
-- **THEN** only requested members appear on refresh, unrequested links stay absent, excluded identities do not affect counts and the new placement does not invalidate the accepted cohort
-
 ### Requirement: Inaccessible references disclose only link existence
 
 In snapshots, member pages and refresh, the server SHALL withhold inaccessible peers from all references, including status and movement history. Return one existence flag for inaccessible explicit links when returning relations. Keep readable off-window and below-threshold links distinct. Only readable crossed active peers qualify for Also in. Apply the combined 16,384 limit to returned relation and Also in rows only.
@@ -46,9 +43,7 @@ In snapshots, member pages and refresh, the server SHALL withhold inaccessible p
 
 #### Scenario: TR17 Mask history at source
 - **WHEN** a snapshot includes an incident with a restricted merge target or split origin
-- **THEN** no hidden ID or merge tally appears, including in serialized history, while local times, ownership and canReopen keep their original meaning
-- **AND** for a hidden merge destination the proposed nameless variant returns null `closedBy` and false `closedByRemoved`, while the alternative retains the actual closer and removal flag. The owner selects one variant before implementation
-- **AND** both variants preserve genuine manual closers, readable merge actors and admin attribution, including removed people
+- **THEN** no hidden ID or `mergedMembers` value appears in the snapshot, including serialized history. Local actors, `closedBy`, `closedByRemoved`, times, ownership and `canReopen` keep their original meaning
 
 #### Scenario: TR18 Other placements and moves
 - **WHEN** a member moved to an inaccessible peer and is also active in other incidents, some inaccessible or uncrossed

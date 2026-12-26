@@ -16,8 +16,8 @@ The console SHALL apply its list, explanation and navigation rules to the return
 
 #### Scenario: TR23 Neutral history
 - **WHEN** a merge destination, split origin, successor or departure destination is withheld
-- **THEN** a hidden merge target gives `Closed` with the closed icon and the same accessible status. The recommended variant says `Closed at 14:20:33.`, on another day `Closed on 23 Dec at 14:20:33.`, or without a time `Closed.` The alternative says `Closed by piotr.lindqvist@example.test at 14:20:33.` Test the variant the owner approves
-- **AND** an open split with a hidden origin says `Open` with the open icon and `Open. New alerts do not join it automatically.` No origin, splitter or split time appears. Use the neutral grouping from TR21 even with a readable incoming merge
+- **THEN** a hidden merge target gives `Closed` with the closed icon and the same accessible status. Ignore the supplied closer and removal flag. Say `Closed at 14:20:33.`, on another day `Closed on 23 Dec at 14:20:33.`, or without a time `Closed.`
+- **AND** an open split with a hidden origin says `Open` with the open icon and `Open. New alerts do not join it automatically.` No origin, splitter or split time appears. Use the neutral grouping from TR21 even with a readable incoming merge. Open and ended splits with a masked origin neither trigger a namespace distinction on another row nor show one themselves
 - **AND** a hidden move shows `Left` once with no icon, destination or time. The Left cell is empty. With no time or destination, even for old history, there is no second label on phones and no empty text line at widths 700 through 1,000
 - **AND** a manual close with hidden successor keeps `Closed by hand` and `Closed by marta.kowalska@example.test at 13:26:04. 2 alerts were still firing. They stay here, and new alerts do not join it.` With hidden split origin and zero firing it keeps `Closed by hand` and `Closed by marta.kowalska@example.test at 12:31:45. No alert was firing.`
 - **AND** the resolved example keeps `Resolved` and `Resolved at 14:22:41, when its last alert cleared. It does not reopen.` The capped example keeps `Open` and `Open. It reached the age limit in its rule, so new alerts no longer join it automatically.` No hidden successor appears in text, tooltips or semantics
@@ -25,7 +25,3 @@ The console SHALL apply its list, explanation and navigation rules to the return
 #### Scenario: TR24 Page ownership
 - **WHEN** a first page or rebase supplies link state, a continuation omits it, and an obsolete refresh arrives after collapse
 - **THEN** the continuation preserves the accepted state and the late result cannot restore a line in a newer panel
-
-#### Scenario: TR25 Scoped screen counts
-- **WHEN** the snapshot contains only readable totals and a member missing from the alert snapshot
-- **THEN** the lists, badges, filters, empty and partial notices and below-threshold lines reflect only the supplied rows and counts, while the incident still shows the member
