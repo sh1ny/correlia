@@ -42,7 +42,7 @@ The change has no spec scenarios (`skip_specs: true`). The rows are the tests it
 
 ## 4. Check the whole change
 
-- [ ] 4.1 Run `mise run check`. Verify that it passes, and that `git diff --stat main` lists only the three build files and this change's folder.
+- [x] 4.1 Run `mise run check`. Verify that it passes, and that `git diff --stat main` lists only the three build files and this change's folder.
 
 ## Workflow follow-up
 
