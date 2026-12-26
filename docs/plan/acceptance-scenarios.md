@@ -103,7 +103,7 @@ an interleaving. These tests clean up their own rows.
 | SEC-1 | A webhook with another source's token | 401; counted per source | M1 |
 | SEC-2 | Rule filter input containing SQL fragments (filter-to-SQL injection class) | Treated as a literal; rules compile to parameterized queries only | M2 |
 | SEC-3 | A plugin config secret | Never returned by the API, never logged; encrypted at rest | M2 |
-| SEC-4 | A viewer calls an operator action | 403 | M4 |
+| SEC-4 | A signed-in person calls an action above their role, such as a viewer on an operator action | HTTP 400 with a typed refusal and no effect. HTTP 401 without a valid session | M4 |
 | SEC-5 | Ingest token in the URL path; request logged | Token redacted in every log | M1 |
 | SEC-6 | Sign-in with an email that was not invited | Refused; first admin only through the one-time bootstrap token | M4 |
 | SEC-7 | A person reads, follows or acts on an incident of a team they are not in | Answered as if the incident did not exist; the list, counts, live updates and change feed leave it out | M4 |

@@ -7,7 +7,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:correlia_client/correlia_client.dart'
-    show QueueFailureFilter, QueueFailureKind;
+    show PersonRole, QueueFailureFilter, QueueFailureKind;
 import 'package:correlia_server/src/ingest/bootstrap.dart' show sha256Digest;
 import 'package:correlia_server/src/ingest/config_repository.dart';
 import 'package:correlia_server/src/output/delivery_permit.dart';
@@ -335,7 +335,7 @@ void main() {
       final first = await launch(1, null);
       final client = people.client(
         first,
-        (await people.join(first, 'operator')).token,
+        (await people.join(first, 'admin-too', PersonRole.admin)).token,
       );
       final pg = await outputConnection(db);
       final changes = StreamIterator(

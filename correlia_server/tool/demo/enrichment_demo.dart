@@ -462,7 +462,7 @@ final class _Demo {
       'replays',
       'recorded person',
     );
-    stdout.writeln('Both replays are recorded for the signed-in operator.');
+    stdout.writeln('Both replays are recorded for the signed-in admin.');
     await _checkLive(firing);
     _table(firing);
     stdout.writeln('Console: ${_ready.consoleUrl}');
@@ -571,7 +571,7 @@ final class _Demo {
           limit: _stageLimit,
           typedCodeForTest: typedCodeForTest,
         );
-        stdout.writeln('Signed in the demo operator with an emailed code.');
+        stdout.writeln('Signed in the demo admin with an emailed code.');
         // An interactive run mails the viewer's codes later.
         if (check) await _closeMail();
       }

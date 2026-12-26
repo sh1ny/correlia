@@ -172,7 +172,7 @@ void main() {
       final pg = await outputConnection(db);
       final client = people.client(
         child,
-        (await people.join(child, 'operator')).token,
+        (await people.join(child, 'admin-too', PersonRole.admin)).token,
       );
       final notifications = StreamIterator(
         pg.channels.all.where((e) => e.channel == 'test_queue_delivery'),
@@ -310,7 +310,7 @@ void main() {
       final api = await _start(db, opts, children, role: 'api');
       final client = people.client(
         api,
-        (await people.join(api, 'operator')).token,
+        (await people.join(api, 'admin-too', PersonRole.admin)).token,
       );
       final pg = await outputConnection(db);
       final notifications = StreamIterator(

@@ -29,7 +29,8 @@ Future<void> forEachDeniedCaller(
   Future<void> Function(String who, DeniedCall call) attempt,
 ) async {
   final pg = await p.connect();
-  final operator = await p.join(api, 'operator');
+  // Has the role for every call, so only the place of the call can refuse it.
+  final admin = await p.join(api, 'other-admin', PersonRole.admin);
   final viewer = await p.join(api, 'viewer', PersonRole.viewer);
   final removed = await p.join(api, 'removed');
   final signedOut = await p.join(api, 'signed-out');
@@ -78,10 +79,10 @@ Future<void> forEachDeniedCaller(
       ('old queue tool', api, retiredQueueToken, none, null),
       ('old incident tool', api, retiredIncidentToken, none, null),
       ('nonsense', api, 'nonsense', none, null),
-      ('host', api, operator.token, {'host': 'bad.example'}, local),
-      ('origin', api, operator.token, {'origin': 'https://bad.example'}, local),
-      ('worker', worker, operator.token, none, local),
-      ('unready', unready, operator.token, none, 'server_starting'),
+      ('host', api, admin.token, {'host': 'bad.example'}, local),
+      ('origin', api, admin.token, {'origin': 'https://bad.example'}, local),
+      ('worker', worker, admin.token, none, local),
+      ('unready', unready, admin.token, none, 'server_starting'),
     ]) {
       await attempt(who, (endpoint, method, arguments) async {
         final reply = await operatorRpc(

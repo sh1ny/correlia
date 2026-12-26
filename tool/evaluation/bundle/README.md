@@ -164,7 +164,7 @@ To go back to this server only:
 
 ## Sign in
 
-Everyone signs in before they can read Alerts or Incidents. Working on incidents and failed deliveries needs an operator or admin.
+Everyone signs in before they can read Alerts or Incidents. Working on incidents needs an operator or admin. Listing and replaying failed deliveries needs an admin.
 
 To become the first admin, take the setup token from the log. Each start prints a new one until someone has used it:
 
@@ -219,7 +219,7 @@ Correlia publishes events and incident changes to the stream `CORRELIA_EVENTS` i
 
 ## Replay a failed delivery
 
-`./dead-letters` lists and replays failed deliveries. It needs Python 3 on this computer and nothing else. Give it the address of an operator or admin. Each run asks for a new code, does one thing and signs out again:
+`./dead-letters` lists and replays failed deliveries. It needs Python 3 on this computer and nothing else. Give it the address of an admin. Each run asks for a new code, does one thing and signs out again:
 
 ```sh
 ./dead-letters you@example.test list

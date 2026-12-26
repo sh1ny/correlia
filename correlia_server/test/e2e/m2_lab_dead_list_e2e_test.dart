@@ -131,11 +131,14 @@ void main() {
       ));
 
       await p.join(child, 'viewer', PersonRole.viewer);
+      await p.join(child, 'operator');
       final signedIn = await sessions();
-      final viewer = await deadList('viewer@example.test', (code) => code);
-      expect((viewer.status, viewer.out), (1, ''));
-      expect(viewer.err, contains('Correlia refused.'));
-      expect(await sessions(), signedIn);
+      for (final name in ['viewer', 'operator']) {
+        final denied = await deadList('$name@example.test', (code) => code);
+        expect((denied.status, denied.out), (1, ''), reason: name);
+        expect(denied.err, contains('Correlia refused.'));
+        expect(await sessions(), signedIn);
+      }
     });
   }, timeout: const Timeout(Duration(minutes: 4)));
 

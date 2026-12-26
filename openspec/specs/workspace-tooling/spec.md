@@ -476,7 +476,7 @@ The demo SHALL sign in for protected checks in both modes and print the console 
 
 #### Scenario: AC12 No demo exception
 - **WHEN** an anonymous visitor opens the running demo and the runner checks the simulator and live data
-- **THEN** the visitor sees sign-in, the runner uses its own operator session, and no code or session appears in the printed instructions or logs
+- **THEN** the visitor sees sign-in, the runner uses its own admin session for the checks and queue operations, the interactive account remains a viewer, and no code or session appears in the printed instructions or logs
 
 ### Requirement: Private demo Serverpod settings
 

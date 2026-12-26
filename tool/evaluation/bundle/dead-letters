@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""List or replay failed work on this computer's Correlia as a signed-in operator.
+"""List or replay failed work on this computer's Correlia as a signed-in admin.
 
 Asks for a new sign-in code each time. Type it at the prompt. An unattended caller waits for the
 line "Code requested." on stderr, then for the new message in the mailbox, and writes the code to stdin.
@@ -63,7 +63,7 @@ def run(args, token):
     else:
         status, reply = call('deadLetter/replay', {'kind': 'delivery', 'occurrence': args.occurrence}, token)
     if status != 200:
-        raise Failed('Correlia refused. Check that you are an operator or admin and that the values are right.')
+        raise Failed('Correlia refused. Check that you are an admin and that the values are right.')
     result = json.loads(reply)
     print(json.dumps(result, indent=2))
     if args.command == 'replay' and result['queued'] != 1:

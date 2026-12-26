@@ -290,8 +290,8 @@ enrichment rules, source setup and the REST API.
   sessions as screens.
 - **Alert views:** all alerts, the reason an alert is in no incident, the history of one fingerprint, the
   raw payload with `raw:read`.
-- **System page:** pipeline lag, outbox depth with a 24-hour growth chart, dead letters with replay by
-  admins, retention status (read-only).
+- **System page:** pipeline lag, outbox depth with a 24-hour growth chart, dead letters that only
+  admins see and replay, retention status (read-only).
 - **Plugins and sources pages:** status, health, version, restarts, last problem; replacing a plugin
   secret.
 - **Enrichment rule editor:** versioning, diff, rollback, a test on one stored alert.

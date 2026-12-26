@@ -357,7 +357,7 @@ def loses_server(check):
 def refused_sign_in():
     with Terminal(driver='refused-sign-in') as terminal:
         assert terminal.join() > 0
-        assert 'Demo failed: Bad state: Could not sign in the demo operator' in terminal.text
+        assert 'Demo failed: Bad state: Could not sign in the demo admin' in terminal.text
         for claim in (DONE, 'HTTP 503', 'dead letter', 'replay', 'First admin setup token'):
             assert claim not in terminal.text, claim
         assert not re.search(r'(?<![\w.#-])\d{6}(?![\w-])', terminal.text)

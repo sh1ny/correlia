@@ -8,13 +8,13 @@ import 'private_database.dart';
 import 'private_server.dart';
 
 const _admin = 'demo-admin@example.test';
-const _operator = 'demo-operator@example.test';
+const _runner = 'demo-runner@example.test';
 
 /// The address a person signs in to the demo console with.
 const demoViewer = 'demo-viewer@example.test';
 final _setupToken = RegExp(r'First admin setup token: ([\w-]{43})$');
 
-/// The run's one signed-in operator. The session stays in memory.
+/// The admin the run works as. The session stays in memory.
 final class DemoOperator implements ClientAuthKeyProvider {
   DemoOperator._(this._token, this.actor);
 
@@ -26,8 +26,8 @@ final class DemoOperator implements ClientAuthKeyProvider {
   @override
   Future<String?> get authHeaderValue async => 'Bearer $_token';
 
-  /// Claims the first admin on [session], invites an operator and signs the
-  /// session's own client in as that operator. A [mail] that keeps codes for
+  /// Claims the first admin on [session], invites a second admin and signs
+  /// the session's own client in as that person. A [mail] that keeps codes for
   /// [demoViewer] gets that person invited too.
   ///
   /// A failure leaves the client signed out and carries no detail, because the
@@ -54,17 +54,17 @@ final class DemoOperator implements ClientAuthKeyProvider {
         await mail.codeFor(_admin),
       );
       client.authKeyProvider = DemoOperator._(admin.token, '');
-      await client.people.invite(_operator, PersonRole.incidentOperator);
+      await client.people.invite(_runner, PersonRole.admin);
       if (mail._viewerCode != null) {
         await client.people.invite(demoViewer, PersonRole.viewer);
       }
       await client.modules.serverpod_auth_core.status.signOutDevice();
       client.authKeyProvider = null;
 
-      await client.codeSignIn.requestCode(_operator);
-      final code = await mail.codeFor(_operator);
+      await client.codeSignIn.requestCode(_runner);
+      final code = await mail.codeFor(_runner);
       final token = (await client.codeSignIn.signIn(
-        _operator,
+        _runner,
         typedCodeForTest?.call(code) ?? code,
       )).token;
       client.authKeyProvider = DemoOperator._(token, '');
@@ -78,7 +78,7 @@ final class DemoOperator implements ClientAuthKeyProvider {
       return await enter().timeout(limit);
     } on Object {
       client.authKeyProvider = null;
-      throw StateError('Could not sign in the demo operator');
+      throw StateError('Could not sign in the demo admin');
     }
   }
 }

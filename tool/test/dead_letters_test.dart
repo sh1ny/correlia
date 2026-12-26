@@ -42,7 +42,7 @@ sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))
 const _unconfirmed =
     'Could not sign out. The session stays valid until it expires.\n';
 const _refused =
-    'Correlia refused. Check that you are an operator or admin and that the '
+    'Correlia refused. Check that you are an admin and that the '
     'values are right.\n';
 const _completed = '{\n  "queued": 1\n}\n';
 const _replay = ['replay', '7'];
