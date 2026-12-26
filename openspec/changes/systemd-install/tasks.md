@@ -4,7 +4,7 @@
 
 The second design review returned APPROVE_WITH_CHANGES with no blockers. This plan includes those changes. The owner approved the build with #178, chose yes for Q1 and Q2 and named version `0.1.0` on 2026-12-26. Merge and each publication require separate approval.
 
-`T = tool/packaging/test`, `H = T/systemd_install.py`, `E = tool/evaluation`, `W = .github/workflows`, `G = tool/test/ci_workflow_test.dart`. Keep the original case numbers for comparison. Each numbered case counts once across CPUs. Existing tests and manual observations do not count as new automated cases. Red means planned, not run.
+`T = tool/packaging/test`, `H = T/systemd_install.py`, `E = tool/evaluation`, `W = .github/workflows`, `G = tool/test/ci_workflow_test.dart`. Keep the original case numbers for comparison. Each numbered case counts once across CPUs. Existing tests and manual observations do not count as new automated cases. Green means it passed on both CPUs, or in G.
 
 | Requirement | Scenario | Test file | Test name | State |
 |---|---|---|---|---|
