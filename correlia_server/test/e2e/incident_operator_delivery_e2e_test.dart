@@ -974,6 +974,28 @@ void main() {
     ]);
   });
 
+  test('A full output leaves no split child', () async {
+    final f = await _fixture(split: true);
+    final [source] = await f.ids();
+    await f.session.db.unsafeExecute(teamIncident(source, 'red'));
+    await f.session.db.unsafeExecute(teamGrant(f.person.id, 'red', 'operator'));
+    final args = await _split(f, 1);
+    Future<List<Fields>> placements() => f.p.rows(
+      'SELECT * FROM incident_alerts ORDER BY incident_id,alert_id',
+    );
+    final (incidents, placed) = (await f.p.incidents(), await placements());
+    await _room(f, 1);
+    await expectLater(
+      f.action('split', args),
+      operatorRefuses('output_capacity'),
+    );
+    await _unchanged(f, incidents);
+    expect(await placements(), placed);
+    await _room(f, 10);
+    await f.action('split', args);
+    expect(await f.ids(), hasLength(2));
+  });
+
   test('Exact fit with concurrent publication', () async {
     final f = await _fixture();
     final captured = f.p.pin!;

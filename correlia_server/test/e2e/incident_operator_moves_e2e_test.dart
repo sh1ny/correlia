@@ -18,6 +18,7 @@ import '../support/incident_operator_pipeline.dart';
 import '../support/test_people.dart';
 import '../support/incident_pipeline.dart';
 import '../support/storage_budget.dart';
+import '../support/team_fixture.dart';
 import '../unit/correlation/fixture.dart'
     show correlationRule, correlationSection;
 
@@ -79,6 +80,20 @@ Future<void> _assertEffects(
   }
   expect(await f.p.scalar('SELECT count(*) FROM outbox'), 0);
 }
+
+/// Makes the caller an installation viewer with exactly these team [roles].
+Future<void> _become(OperatorPipeline f, Map<String, String> roles) async {
+  await f.session.db.unsafeSimpleExecute(
+    "UPDATE person SET role='viewer'; DELETE FROM team_member",
+  );
+  for (final MapEntry(key: team, value: role) in roles.entries) {
+    await f.session.db.unsafeExecute(teamGrant(f.person.id, team, role));
+  }
+}
+
+Future<Map<int, Object?>> _teams(OperatorPipeline f) async => {
+  for (final row in await f.p.incidents()) row['id'] as int: row['team_id'],
+};
 
 Fields _problem(
   String name,
@@ -921,5 +936,120 @@ void main() {
       (source, 'note_added', null),
     ]);
     expect((await f.ledger()).toString(), isNot(contains('after move')));
+  });
+
+  test('I13 Two authorized teams', () async {
+    final (f, source, target) = await _twoGroups();
+    await f.session.db.unsafeExecute(teamIncident(source, 'red'));
+    await f.session.db.unsafeExecute(teamIncident(target, 'blue'));
+    final teams = {source: 'red', target: 'blue'};
+    Future<List<Object?>> state() async => [
+      await f.p.incidents(),
+      for (final table in ['incident_alerts', 'incident_links', 'outbox'])
+        await f.p.rows('SELECT t::text FROM $table t ORDER BY 1'),
+    ];
+    final before = await state();
+    for (final (from, to) in [(source, target), (target, source)]) {
+      for (final (roles, code) in [
+        ({'red': 'operator', 'blue': 'viewer'}, 'operator_access_denied'),
+        ({'red': 'viewer', 'blue': 'operator'}, 'operator_access_denied'),
+        ({'red': 'operator'}, 'not_found'),
+        ({'blue': 'operator'}, 'not_found'),
+      ]) {
+        await _become(f, roles);
+        for (final link in [true, false]) {
+          await expectLater(
+            f.action(
+              link ? 'link' : 'merge',
+              await _pair(f, from, to, 1, link: link),
+            ),
+            operatorRefuses(code),
+            reason: '$roles',
+          );
+        }
+      }
+    }
+    expect(await state(), before);
+
+    await _become(f, {'red': 'operator', 'blue': 'operator'});
+    await f.action('addNote', {...await f.request(source, 1), 'body': 'red'});
+    await f.action('link', await _pair(f, source, target, 2, link: true));
+    expect(await _teams(f), teams);
+    await f.action('merge', await _pair(f, source, target, 3));
+    expect(await _teams(f), teams);
+    expect((await _incident(f, source))['status'], 'closed');
+    expect((await _incident(f, target))['active_members'], 2);
+
+    // The pipeline's own updates leave the team alone too.
+    await f.commit([
+      _problem('a', 3, clear: true),
+      _problem('b', 3, group: 'two', clear: true),
+    ], 3);
+    expect((await _incident(f, target))['status'], 'resolved');
+    await f.commit([_problem('b', 4, group: 'two')], 4);
+    expect((await _incident(f, target))['status'], 'open');
+    expect(await _teams(f), teams);
+
+    await _become(f, {'red': 'operator'});
+    final notes = await f.client.incidentOperator.listNotes(
+      incidentId: '$source',
+    );
+    expect(notes.notes.single.body, 'red');
+  });
+
+  test('I14 Split inherits the source', () async {
+    final f = await OperatorPipeline.open();
+    await f.p.publish([incidentRule('r', count: 10)]);
+    await f.commit([
+      for (final (name, group, zone) in [
+        ('a', 'one', 'x'),
+        ('b', 'one', 'y'),
+        ('c', 'two', 'x'),
+        ('d', 'two', 'y'),
+      ])
+        _problem(name, 1, group: group, zone: zone),
+    ], 1);
+    final [red, plain] = await f.ids();
+    await f.session.db.unsafeExecute(teamIncident(red, 'red'));
+    final children = <String, String>{};
+    for (final (serial, (name, source)) in [('a', red), ('c', plain)].indexed) {
+      await f.session.db.unsafeExecute(
+        teamGrant(f.person.id, 'red', 'operator'),
+      );
+      await f.action('addNote', {
+        ...await f.request(source, serial + 1),
+        'body': 'stays',
+      });
+      final split = await f.action(
+        'split',
+        await _split(f, source, await _alert(f, name), serial + 3),
+      );
+      children[name] = split.relatedIncidentId!;
+    }
+    final [fromRed, fromPlain] = [
+      for (final id in children.values) int.parse(id),
+    ];
+    expect(await _teams(f), {
+      red: 'red',
+      plain: null,
+      fromRed: 'red',
+      fromPlain: null,
+    });
+    Future<int> notes(int id) async =>
+        (await f.client.incidentOperator.listNotes(
+          incidentId: '$id',
+        )).notes.length;
+    expect([for (final id in await f.ids()) await notes(id)], [1, 1, 0, 0]);
+
+    // An installation operator without a role in the team cannot use its child.
+    await f.session.db.unsafeExecute('DELETE FROM team_member');
+    await expectLater(notes(fromRed), operatorRefuses('not_found'));
+    expect(await notes(fromPlain), 0);
+    await _become(f, {'red': 'operator'});
+    expect(await notes(fromRed), 0);
+    await expectLater(
+      notes(fromPlain),
+      operatorRefuses('operator_access_denied'),
+    );
   });
 }

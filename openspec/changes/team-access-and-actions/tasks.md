@@ -45,8 +45,8 @@ The owner approved implementation once the corrections are checked. Wait for the
 | incident-operator-api → Authorize incident calls by current person | I9 Hidden, absent and readable controls | `correlia_server/test/e2e/team_access_e2e_test.dart` | `I9 Hidden, absent and readable controls` | green |
 | incident-operator-api → Authorize incident calls by current person | I10 Both sides before either state | `correlia_server/test/e2e/team_access_e2e_test.dart` | `I10 Both sides before either state` | green |
 | incident-operator-api → Authorize incident calls by current person | I11 Private pages require current parent rights | `correlia_server/test/e2e/team_access_e2e_test.dart` | `I11 Private pages require current parent rights` | green |
-| incident-operator-api → Team ownership of manual moves | I13 Two authorized teams | `correlia_server/test/e2e/incident_operator_moves_e2e_test.dart` | `I13 Two authorized teams` | red |
-| incident-operator-api → Team ownership of manual moves | I14 Split inherits the source | `correlia_server/test/e2e/incident_operator_moves_e2e_test.dart` | `I14 Split inherits the source` | red |
+| incident-operator-api → Team ownership of manual moves | I13 Two authorized teams | `correlia_server/test/e2e/incident_operator_moves_e2e_test.dart` | `I13 Two authorized teams` | green |
+| incident-operator-api → Team ownership of manual moves | I14 Split inherits the source | `correlia_server/test/e2e/incident_operator_moves_e2e_test.dart` | `I14 Split inherits the source` | green |
 
 ## Size and checks
 
@@ -85,8 +85,8 @@ Use the existing `db` and `e2e` tags, isolated embedded PostgreSQL, shipped sche
 
 ## 4. Preserve teams across manual moves
 
-- [ ] 4.1 Add I13 and I14 in the existing moves file. Test differing labels, link and merge versions, notes retained on a closed source and a split from both assigned and unassigned sources. Show the split child wrongly loses its assignment without the insert change. Include each refused direction from I10 and compare state, placements and output side effects.
-- [ ] 4.2 Copy the source team in `_splitOpening` in `incident_operator_writer.dart`. Check link, merge, reopen and normal persistence never overwrite assignments. Run the moves file and `e2e/incident_operator_membership_races_e2e_test.dart`, including rediscovery after a changed lock set. Verify delivery failure rolls back the child and placement.
+- [x] 4.1 Add I13 and I14 in the existing moves file. Test differing labels, link and merge versions, notes retained on a closed source and a split from both assigned and unassigned sources. Show the split child wrongly loses its assignment without the insert change. Include each refused direction from I10 and compare state, placements and output side effects.
+- [x] 4.2 Copy the source team in `_splitOpening` in `incident_operator_writer.dart`. Check link, merge, reopen and normal persistence never overwrite assignments. Run the moves file and `e2e/incident_operator_membership_races_e2e_test.dart`, including rediscovery after a changed lock set. Verify delivery failure rolls back the child and placement.
 
 ## 5. Prove retries and publish the limits
 

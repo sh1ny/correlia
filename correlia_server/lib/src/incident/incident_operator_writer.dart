@@ -408,9 +408,9 @@ extension IncidentOperatorWriter on IncidentWriter {
       tx,
       '''INSERT INTO incidents(tenant,rule_id,group_digest,lock_key,group_namespace,display_parts,
       status,admission_open,admission_end,opened_seconds,opened_nanos,snapshot_id,threshold_unit,threshold_count,
-      host_selector,max_open_seconds,reopen_seconds,version,created_at,updated_at,split_from_id)
+      host_selector,max_open_seconds,reopen_seconds,version,created_at,updated_at,split_from_id,team_id)
       SELECT tenant,rule_id,group_digest,lock_key,group_namespace,display_parts,'open',false,'split',@sec,@ns,
-        snapshot_id,threshold_unit,threshold_count,host_selector,max_open_seconds,reopen_seconds,1,@now,@now,id
+        snapshot_id,threshold_unit,threshold_count,host_selector,max_open_seconds,reopen_seconds,1,@now,@now,id,team_id
       FROM incidents WHERE id=@from RETURNING *''',
       {
         'from': from.id,
