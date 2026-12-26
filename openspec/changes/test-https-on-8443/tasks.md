@@ -12,7 +12,7 @@ The change has no spec scenarios (`skip_specs: true`). The rows are the tests it
 |---|---|---|---|---|
 | Enable HTTPS separately | Another program holds 443, and Correlia starts slowly | `T/https_access_test.dart` | `missing origin site or key never opens a fallback` | green |
 | Enable HTTPS separately | Another program holds 443. The shipped files publish 443. | same | `only nginx publishes 443 and follows app replacement` | green |
-| Enable HTTPS separately | Another program holds 443 | same | `remote_https_only` | red |
+| Enable HTTPS separately | Another program holds 443 | same | `remote_https_only` | green |
 | Enable HTTPS separately | Another program holds 443 | same | `site checks host and peer before pages config RPC stream and hooks`, `two_sender_burst`, `bearer and signed bytes reach intake once`, `refusals preserve retry advice and hide secrets` | green |
 | Enable HTTPS separately | nginx in the host network | same | `built console claims signs in reloads receives a live alert and signs out` | green |
 | Loopback bindings | No other port answers | `T/network_test.dart` | `separate_peer_cannot_dial_any_listener` | green |
@@ -34,11 +34,11 @@ The change has no spec scenarios (`skip_specs: true`). The rows are the tests it
 
 ## 3. Prove it on GitHub's machines
 
-- [ ] 3.1 Ask the coordinator before the push. Push the branch and wait for the four jobs. Verify that each new job passes all ten tests, that each old job fails exactly the seven named tests, and that the listener was there before and after.
-- [ ] 3.2 Verify A1: read in both new jobs that `remote_https_only` and `separate_peer_cannot_dial_any_listener` ran and passed.
-- [ ] 3.3 Verify A2: read in the new job with Compose 5.8.1 that `only nginx publishes 443 and follows app replacement` ran and passed. It fails if Compose keeps both ports.
-- [ ] 3.4 [evidence] Save the run's address, the listener's `ss` line and the result of each test per job → evidence/hosted-proof.md
-- [ ] 3.5 Delete `.github/workflows/https-port-temp.yml`. Verify that `git diff main -- .github` is empty.
+- [x] 3.1 Ask the coordinator before the push. Push the branch and wait for the four jobs. Verify that each new job passes all ten tests, that each old job fails exactly the seven named tests, and that the listener was there before and after.
+- [x] 3.2 Verify A1: read in both new jobs that `remote_https_only` and `separate_peer_cannot_dial_any_listener` ran and passed.
+- [x] 3.3 Verify A2: read in the new job with Compose 5.8.1 that `only nginx publishes 443 and follows app replacement` ran and passed. It fails if Compose keeps both ports.
+- [x] 3.4 [evidence] Save the run's address, the listener's `ss` line and the result of each test per job → evidence/hosted-proof.md
+- [x] 3.5 Delete `.github/workflows/https-port-temp.yml`. Verify that `git diff main -- .github` is empty.
 
 ## 4. Check the whole change
 
