@@ -13,7 +13,7 @@
 | source-releases: Publish a complete version once | SR8 Refuse collisions and uncertain outcomes | `.github/workflows/release.yml` | exact tag and draft queries, `gh release verify` after lost reply | n/a: remote state, never induce a duplicate publication |
 | source-releases: Verify before extraction | SR9 Verify both downloads | `.github/workflows/release.yml` | D5 `gh release verify-asset` and `sha256sum --strict -c` | n/a: requires signed assets |
 | source-releases: Verify before extraction | SR10 Refuse a different download | `.github/workflows/release.yml` | D5 with altered sums, changed archive and automatic snapshot | n/a: needs a real signed control |
-| evaluation-packaging: Standalone evaluation bundle | PK1 Start the shipped bundle in an empty folder | `tool/evaluation/test/lifecycle_test.dart` | `clean_folder_starts_built_image_and_reads_initialized_schema` | red |
+| evaluation-packaging: Standalone evaluation bundle | PK1 Start the shipped bundle in an empty folder | `tool/evaluation/test/lifecycle_test.dart` | `clean_folder_starts_built_image_and_reads_initialized_schema` | green |
 | evaluation-packaging: Standalone evaluation bundle | PK2 Start without loading the local image | `tool/evaluation/test/bundle_test.dart` | `missing_image_requires_local_build` | green |
 | evaluation-packaging: Standalone evaluation bundle | PC1 Old Docker daemon | `tool/evaluation/test/bundle_test.dart` | `setup_requires_supported_daemon` | green |
 | evaluation-packaging: Standalone evaluation bundle | SR11 Enforce the tested inputs | `tool/packaging/test/image_inputs.py` | `test_locked_dependency`, `test_plugin_pin` | green |
@@ -25,7 +25,7 @@
 | linux-image: Complete native runtime | LI3 Exclude local secrets | `tool/packaging/test/image_inputs.py` | `test_canaries_absent_from_context_and_layers` | green |
 | workspace-tooling: Native Linux image proof | LI9 Prove sign-in and delivery on both CPUs | `tool/packaging/test/native_image.py` | `test_mailed_code_and_delivery_on_native_cpu`, `test_published_pins_match_installed_lock` | green |
 | workspace-tooling: Native Linux image proof | LI10 An incomplete proof blocks the gate | `tool/test/ci_workflow_test.dart` | `native image jobs are required for Linux verification` | green |
-| workspace-tooling: Native Linux image proof | SR13 Share source only | `tool/test/ci_workflow_test.dart` | `only the source pair crosses jobs` | red |
+| workspace-tooling: Native Linux image proof | SR13 Share source only | `tool/test/ci_workflow_test.dart` | `only the source pair crosses jobs` | green |
 
 The reviewer confirmed the edits, and on 2026-12-26 the owner settled both decisions and approved the build. Red means a planned failing case, not a result. Green means unchanged existing behavior to rerun. Six hosted checks are separate from registered tests. No fake `gh` suite and no publication as an implementation test.
 
@@ -79,9 +79,9 @@ Use executable inputs and self-contained fixtures, never prose. Await events and
 
 ## 3. Stop offering compiled test builds
 
-- [ ] 3.1 Add SR13 and adapt existing trigger, dependency, receipt and runner tests before the workflow change. Show the old uploads fail and execute the gate with missing, failed, skipped and cancelled proofs, including each proof on the shared runner. Keep LI10 and every nonpackaging assertion.
-- [ ] 3.2 Implement C1 and D3. Add `workflow_call` without replacing CI triggers. Replace compiled transfers with one named run artifact, three native builds and distinct receipts. Update CI instructions. Run the 20 CI cases so far and the native suite on each CPU for LI9. Confirm the same pins, real login and delivery.
-- [ ] 3.3 Run all 41 remaining bundle cases on both specified Engine pairs from clean extractions. Verify actual versions, isolated cleanup and no compiled downloads. Compare measured minutes to the resource estimate when the PR runs. Do not change #172 or weaken its checks.
+- [x] 3.1 Add SR13 and adapt existing trigger, dependency, receipt and runner tests before the workflow change. Show the old uploads fail and execute the gate with missing, failed, skipped and cancelled proofs, including each proof on the shared runner. Keep LI10 and every nonpackaging assertion.
+- [x] 3.2 Implement C1 and D3. Add `workflow_call` without replacing CI triggers. Replace compiled transfers with one named run artifact, three native builds and distinct receipts. Update CI instructions. Run the 20 CI cases so far and the native suite on each CPU for LI9. Confirm the same pins, real login and delivery.
+- [x] 3.3 Run all 41 remaining bundle cases on both specified Engine pairs from clean extractions. Verify actual versions, isolated cleanup and no compiled downloads. Compare measured minutes to the resource estimate when the PR runs. Do not change #172 or weaken its checks.
 
 ## 4. Publish only after approval
 

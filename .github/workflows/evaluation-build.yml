@@ -10,7 +10,7 @@ jobs:
   source:
     name: Pack and check the source release
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 10
     outputs:
       verified: ${{ steps.verified.outcome }}
     steps:

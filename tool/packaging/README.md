@@ -25,11 +25,13 @@ You need Docker with Compose. The build fetches Flutter, Dart and Go itself, so 
 
 The build stops if `pubspec.lock` would change. The base images and the Flutter commit are pinned. Debian package updates are not, so two builds of the same source can differ.
 
-A build without any cache, with the base images already downloaded, measured on 2026-12-26:
+A build without any cache, measured on 2026-12-26:
 
 | Machine | Time | Extra memory at the peak | Extra disk | Download | Image |
 |---|---|---|---|---|---|
-| x86-64, 6 cores, 15 GB of memory | 126 s | 2.1 GiB | 3.2 GB | 594 MiB | 315 MB |
+| x86-64, 6 cores, 15 GB of memory, base images already there | 126 s | 2.1 GiB | 3.2 GB | 594 MiB | 315 MB |
+| x86-64, GitHub `ubuntu-24.04` runner, base images included | 138 s and 154 s | 3.2 GiB | 4.0 GB | not measured | not measured |
+| arm64, GitHub `ubuntu-24.04-arm` runner, base images included | 110 s | 2.7 GiB | 4.0 GB | not measured | not measured |
 
 Docker keeps most of that disk space as build cache. `docker system df` shows it.
 
@@ -98,6 +100,14 @@ Then remove the image of that run by its tag, and its folder `/tmp/correlia-nati
 
 ## CI
 
-`evaluation-build.yml` runs the first command once on x86-64 and passes the checked archive to three jobs in the same run. One assembles the bundle that both Docker Engine jobs test. `linux-image-amd64` runs the second command on `ubuntu-24.04`, and `linux-image-arm64` runs it on `ubuntu-24.04-arm`. `Linux verification` fails if either job fails, is skipped or cancelled, or does not report its check as successful. The jobs have read-only access, use no secrets and push nothing to a registry or a release.
+`evaluation-build.yml` packs the commit once and passes `correlia-<version>-source.tar.gz` and `SHA256SUMS` to three jobs of the same run. Each job checks the sum, unpacks the archive outside Git and builds the image itself:
 
-The repository is public, so any signed-in GitHub user can download the checked archive from the run. It holds the full runtime for both CPUs and no secrets. GitHub deletes it after one day. To run a native job again later, run the whole workflow again.
+| Job | Runner | Docker Engine | What it proves |
+|---|---|---|---|
+| `packaging-x64-engine-29-6` | `ubuntu-24.04` | 29.6.0 | The image check and the Compose bundle |
+| `packaging-x64-engine-29-10` | `ubuntu-24.04` | 29.10.2 | The Compose bundle |
+| `packaging-arm64` | `ubuntu-24.04-arm` | 29.6.0 | The image check |
+
+The image check is the two Python tests above. `Linux verification` needs a separate result for each proof, so it also fails when a job is skipped or cancelled. The summary of each job shows how long the build took and how much memory and disk it used.
+
+Only the two source files pass between jobs, and GitHub deletes them after one day. No job uploads, caches or pushes a compiled server. The jobs have read-only access and use no secrets. [Publish a release](../../docs/releases.md) describes the one job that can write.

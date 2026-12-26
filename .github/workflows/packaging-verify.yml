@@ -22,7 +22,7 @@ jobs:
   verify:
     name: Build and run on ${{ inputs.machine }} with Engine ${{ inputs.engine }} and Compose ${{ inputs.compose }}
     runs-on: ${{ inputs.runner }}
-    timeout-minutes: 90
+    timeout-minutes: ${{ inputs.bundle && 60 || 45 }}
     outputs:
       native: ${{ steps.native.outcome }}
       bundle: ${{ steps.bundle.outcome }}
@@ -64,7 +64,8 @@ jobs:
           [[ $(uname -m) == "$MACHINE" ]]
           available() { awk '/^MemAvailable/ {print $2}' /proc/meminfo; }
           disk() { df --output=used -k /var/lib/docker /var/lib/containerd | sort -u | awk '{sum += $1} END {print sum}'; }
-          before=$(available) used=$(disk) lowest=$RUNNER_TEMP/lowest
+          received() { cat /sys/class/net/e*/statistics/rx_bytes | awk '{sum += $1} END {print sum}'; }
+          before=$(available) got=$(received) used=$(disk) lowest=$RUNNER_TEMP/lowest
           echo "$before" > "$lowest"
           while sleep 1; do now=$(available); (( now >= $(<"$lowest") )) || echo "$now" > "$lowest"; done &
           sampler=$!
@@ -73,8 +74,9 @@ jobs:
           took=$SECONDS
           kill "$sampler"
           echo "Cold build on $MACHINE: $took s, $(( (before - $(<"$lowest")) / 1024 )) MiB more memory at the peak," \
-            "$(( ($(disk) - used) / 1024 )) MiB more disk." | tee -a "$GITHUB_STEP_SUMMARY"
-          docker system df
+            "$(( ($(disk) - used) / 1024 )) MiB more disk," \
+            "$(( ($(received) - got) / 1048576 )) MiB received, image $(docker image ls correlia --format '{{.Size}}')." \
+            | tee -a "$GITHUB_STEP_SUMMARY"
       - id: native
         name: Check the image, sign in and deliver an alert on this CPU
         if: inputs.native
