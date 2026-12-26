@@ -70,12 +70,12 @@ Use root:correlia 0710 for `/etc/correlia` and `.private`, root-only 0600 for `p
 - **Chosen by:** agent
 
 1. PostgreSQL 16 on `127.0.0.1:5432` needs its own cluster because backup covers the whole cluster. Use password login for non-superuser `correlia`, owner of database `correlia`. Set the generated password at the private `createuser -P correlia` prompts, then `createdb -O correlia correlia`. Override the default in `S/config/production.yaml:17-24` with `SERVERPOD_DATABASE_USER=correlia` (Serverpod 4.1.0 `serverpod_shared/src/environment_variables.dart:316`).
-2. Run [NATS](https://github.com/nats-io/nats-server/releases/tag/v2.15.3) with JetStream on `127.0.0.1:4222`, a dedicated persistent store with more than 900 MiB free, no other exposed ports and no login on trusted loopback. Link the [upstream unit](https://github.com/nats-io/nats-server/blob/v2.15.3/util/nats-server.service). Copy `B/ingest.example.yaml` once, replacing only `nats://nats:4222` with the local URL.
+2. Run [NATS](https://github.com/nats-io/nats-server/releases/tag/v2.15.3) with JetStream on `127.0.0.1:4222`, a dedicated persistent store with more than 900 MiB free, no other exposed ports and no login on trusted loopback. Link the [upstream unit](https://github.com/nats-io/nats-server/blob/v2.15.3/util/nats-server.service). Change its program path to `/usr/bin/nats-server`, create the `nats` user and the store folder, and write `/etc/nats-server.conf` with `listen: 127.0.0.1:4222` and `jetstream { store_dir: /var/lib/nats }`. Copy `B/ingest.example.yaml` once, replacing only `nats://nats:4222` with the local URL.
 3. On install and each update, after the broker is ready and before first starting the version, run `bin/correlia-plugins verify --dir plugins` and `./evaluation stream-init --local` once as `correlia` from the physical release directory. Stop the procedure on error. The helper creates only a missing stream. Both `correlia.v1.ev.>` and `correlia.v1.incident.>` share SD3's limit. An existing duplicate window of at least ten minutes is valid. It refuses incompatible settings without repair. Slow consumers lose the oldest messages, not PostgreSQL incidents.
 
 ### D4: Let systemd supervise the foreground server
 
-- **Choice:** Ship `P/systemd/correlia.service` and `correlia.env.example`. Install the unit at `/etc/systemd/system/correlia.service`. Set `WorkingDirectory=/opt/correlia/current` and `CORRELIA_PLUGIN_DIR=plugins` so Dart sees the physical directory. Use `Type=exec` and only `ExecStart=/opt/correlia/current/bin/main --mode production --process-role=all --apply-migrations`.
+- **Choice:** Ship `P/systemd/correlia.service` and `correlia.env.example`. Install the unit at `/etc/systemd/system/correlia.service`. Use `install -o root -g root -m 0644`, not `mv` or `cp -a`, so that it does not keep a home folder's label. Set `WorkingDirectory=/opt/correlia/current` and `CORRELIA_PLUGIN_DIR=plugins` so Dart sees the physical directory. Use `Type=exec` and only `ExecStart=/opt/correlia/current/bin/main --mode production --process-role=all --apply-migrations`.
 - **Rejected:** No launcher, pidfile, shell startup loop or notify protocol. The existing binary owns migration and shutdown. An active unit alone does not prove readiness.
 - **Reversal cost:** low
 - **Important:** no, standard settings implement the assigned restrictions. Boot and crash choices are separate.
@@ -132,17 +132,15 @@ Guard one Python lifecycle test alongside `P/test/native_image.py` like `E/insta
 
 Reuse `P/test/probe.py` and the sign-in and delivery sequence at `P/test/native_image.py:321-349,364-400`. Read only this service invocation's journal privately. Wait for a newly committed code and matching mail. Observe transitions and exits, not elapsed time. One outer hang guard, no fixed sleeps or reruns. Clean only created resources even on failure. Never upload logs, secrets or binaries.
 
-### D8: Wait before verification, not after a failed verification (#178)
+### D8: Repeat the signature check for a limited time (#178)
 
-- **Choice:** After `gh release edit` in `W/release.yml`, poll the [release attestation endpoint](https://docs.github.com/rest/repos/attestations#list-attestations) for the approved commit. Then run the unchanged `gh release verify "$tag"` once. Use existing permissions and the same job.
-- **Rejected:** [gh release verify](https://cli.github.com/manual/gh_release_verify) has no wait flag. Its [implementation](https://github.com/cli/cli/blob/trunk/pkg/cmd/release/verify/verify.go#L140-L155) reports **any** fetch failure as no attestations. Retrying that text could hide another error. Release publication and a green upstream job do not signal signature availability.
+- **Choice:** After `gh release edit` in `W/release.yml`, run `gh release verify "$tag"` up to 13 times, ten seconds apart. Stop at the first success. The last failure fails the job. Use existing permissions and the same job.
+- **Rejected:** Polling the attestation endpoint first. It separates a missing signature from a failed lookup, but needs about 60 more lines, and success needs the same full verification either way.
 - **Reversal cost:** low
 - **Important:** no, how to implement the requested wait.
 - **Chosen by:** agent
 
-[The rehearsal](https://github.com/sh1ny/correlia/actions/runs/51960386241) published both assets correctly. The read-only lookup `gh api "repos/$GH_REPO/attestations/sha1:$GITHUB_SHA?predicate_type=release&per_page=100"` returned a GitHub record for that SHA and HTTP 404 for an unsigned commit. Use the same filter as gh. With `jq` select `initiator == "github"` and match the decoded `.bundle.dsseEnvelope.payload` statement's `.predicate.tag` to `$tag`. Presence only permits verification. It proves no signature.
-
-Allow 13 reads, ten seconds apart, at most 120 seconds asleep in the existing 15-minute job. Retry only a not-found response on this endpoint or a valid list without this tag. Capture the HTTP status separately from the body (`gh api --include`), preserve diagnostics and fail immediately on any other error, including transport, permission, rate limit, malformed data or failed verification. A 404 can also mean inaccessible data, so fail on exhaustion, naming the public tag. Never repeat a write. No new action, executable or dependency.
+[The rehearsal](https://github.com/sh1ny/correlia/actions/runs/51960386241) published both assets correctly, but the only check ran half a second after publication. The loop sleeps at most 120 seconds in the existing 15-minute job. It prints every error, so a permanent failure is reported up to about two minutes later. A short network error no longer fails a good release. Never repeat a write. No new action, executable or dependency.
 
 ### Decision summary
 
@@ -159,7 +157,7 @@ Allow 13 reads, ten seconds apart, at most 120 seconds asleep in the existing 15
 | D5 | HTTPS | Existing site | Duplicate rules | low | yes | user |
 | D6 | Recovery | Stopped set | Link alone | high | yes | user |
 | D7 | Verification | Extra receipts in native jobs | New jobs | low | no | agent |
-| D8 | Signature | Bounded lookup before verification | Retry ambiguous errors | low | no | agent |
+| D8 | Signature | Repeat the check, limited | Poll the endpoint first | low | no | agent |
 
 ## Assumptions
 
@@ -238,7 +236,7 @@ flowchart LR
 | Install or update | Plugin or stream check fails | Halt before starting the version, correct and repeat | Yes | Operator sees command error |
 | Database | Unit active but login fails | Fix credentials or cluster, restart for changed files | Server retries | HTTP probes fail, journal explains |
 | Broker | Delivery stalls | Restore broker and check backlog | Plugin retries from 1 to 60 seconds | Admin queues and journal |
-| Publisher | Signature late, absent or invalid | D8, investigate the published tag without republishing | Only absence, bounded | Release job |
+| Publisher | Signature late, absent or invalid | D8, investigate the published tag without republishing | Only the check, 13 times | Release job |
 | Server | Migration or startup fails | D6 if data changed | No blind downgrade | Operator checks journal and probes |
 | Mail or plugin | Healthy pages but no code or delivery | Fix destination and replay | New code, possible duplicate delivery | Mailbox, journal and admin queues |
 | nginx | TLS, policy or upstream failure | Keep site closed | Test before reload | Client, access log and AVCs |
@@ -256,7 +254,7 @@ flowchart LR
 | Service | One invocation | systemd serializes | D4 stop, check HTTP separately | No parallel instance |
 | Hosted proof | One isolated set per job | Fail and clean up | Existing job guard | Jobs queue, no shared state |
 
-Estimate **4 to 8 extra runner-minutes per CI run**. Budget 2 to 4 per CPU for warm export, fixture setup, sign-in, delivery, switch, crash and cleanup. If both builds miss cache, allow about five more minutes total using 161 s and 114 s. Measure in the PR. Only publication adds D8's wait, up to two runner-minutes plus lookup time. No timing assertion.
+Estimate **4 to 8 extra runner-minutes per CI run**. Budget 2 to 4 per CPU for warm export, fixture setup, sign-in, delivery, switch, crash and cleanup. If both builds miss cache, allow about five more minutes total using 161 s and 114 s. Measure in the PR. Only publication adds D8's wait, up to two runner-minutes plus the checks themselves. No timing assertion.
 
 ## Flow & State Gaps (FULL)
 
@@ -270,7 +268,7 @@ Only one operator changes a host at once. A crash before selection leaves an unu
 | Shared credential writer | Extract only | D2's linked random files are application-specific | Existing tool writes all formats |
 | Stream check | Extend existing client | Docker and systemd cannot compare JetStream subjects and retention | Operator owns stream validation instead |
 | Plugin check | Reuse during install and update | Only the CLI knows the pins and layout | Equivalent upstream checks |
-| Signature wait | Inline D8 | Neither the command nor the publication result waits for this signature | Targeted wait in gh |
+| Signature wait | Inline D8 | `gh release verify` has no wait option | A wait option in gh |
 | CI fixture and gate | Extend | Stock tools cannot match an emailed code, event and incident or require both results | Existing proof runs the real unit |
 | Update script, retry daemon, policy generator, proxy, new library | No | Standard commands and existing software cover the requirements | New owner requirement |
 
@@ -285,13 +283,13 @@ The ABI floor has no margin for the SQLite library. Fail the build check on drif
 
 ## Open Questions
 
-The coordinator takes these to the owner before build approval. No default is assumed. The two choices are independent. Both use D4 and SD12. Change only the relevant setting, its expected result and one operator sentence. No configuration flag or alternate unit.
+Q1 and Q2 remain open and independent. The coordinator gives the builder the owner's answers and `<owner's version>`. Recommend yes to both questions to shorten outages. No default is assumed. For each answer use only the corresponding setting, SD12 expectation and guide sentence below. An explicit stop always leaves the service inactive. Compose stays manual.
 
-- **Q1, reboot:** Recommend `systemctl enable --now correlia` after enabling and ordering local dependencies. A reboot restores intake without a person. With `systemctl start correlia` and the unit disabled, an operator decides when intake resumes but must remember every reboot. Test the actual reboot before release.
-- **Q2, crash:** Recommend `Restart=on-failure` with `RestartSec=10s` to shorten outages. A service that keeps failing starts again about every 10 seconds, without end. `Restart=no` leaves the first failure visible and intake down until a person acts. In CI kill only the main PID. Expect a new invocation and readiness or a failed unit with unchanged restart count, respectively. Neither restarts an explicit stop. Compose stays manual.
+| Answer | Setting | Test expectation | Guide sentence |
+|---|---|---|---|
+| Q1 reboot: yes | `systemctl enable --now correlia` | Release check 6: ready after reboot without intervention | Correlia starts automatically after a reboot. |
+| Q1 reboot: no | Leave disabled, `systemctl start correlia` | Release check 6: inactive after reboot until started manually | After every reboot, start Correlia yourself when you want intake to resume. |
+| Q2 crash: yes | `Restart=on-failure`, `RestartSec=10s` | Case 28: new invocation and readiness after killing the main PID | After a crash Correlia restarts, and if it keeps failing it starts again about every 10 seconds, without end. |
+| Q2 crash: no | `Restart=no` | Case 28: failed unit and unchanged restart count after killing the main PID | After a crash intake stays down until you start Correlia yourself. |
 
-### Version decision before merge
-
-Only the owner chooses the next version. Recommend one small task here once the owner supplies it. Change `VERSION`, the default image in `tool/evaluation/bundle/compose.yaml` and add `changes/<version>.md` covering changes since the rehearsal. Keep `changes/0.1.0-rc.1.md`, plugin pins and package versions. No other version input changes. Run `P/test/source.py` and inspect the packed name, tag and notes. No publication.
-
-Without that task CI can pack new bytes under the spent archive name with old Compose-only notes (`E/build.sh:18-36`). Local builds can replace the rehearsal image tag and the versioned folder collides. The public release stays intact. The publisher refuses the existing tag before writing. A separate version PR works if the owner wants to decide later, but leaves that ambiguity on main until it merges. See the size comparison in tasks.
+Task 4.4 replaces the spent rehearsal version. Otherwise CI could pack new bytes under the old name with Compose-only notes, local image and folder names would collide and the publisher would refuse the existing tag. Setting a version does not publish it.

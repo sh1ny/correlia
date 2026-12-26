@@ -10,7 +10,7 @@ M10 foundations, change 2, part 7 of 7. Operators who run PostgreSQL and JetStre
 - Ship a restricted unit and environment example. Keep the two production sockets local. Reuse the optional nginx site for access from the operator network.
 - Share private file generation and stream setup with Compose. Describe a first install, stopped update, physical backup, recovery and removal.
 - Require real systemd runs on both hosted Ubuntu CPUs. Give the release operator a separate Debian and enforcing RHEL clone check before 0.1.0.
-- For [#178](https://github.com/sh1ny/correlia/issues/178), wait briefly for GitHub to make the release signature available before verifying it. GitHub published `0.1.0-rc.1` during the rehearsal. Only the owner can choose the next version.
+- For [#178](https://github.com/sh1ny/correlia/issues/178), repeat the signature check for up to two minutes, because GitHub can publish the signature after the release. GitHub published `0.1.0-rc.1` during the rehearsal. Use the next version supplied by the owner through the coordinator.
 
 ## Capabilities
 
@@ -21,7 +21,7 @@ M10 foundations, change 2, part 7 of 7. Operators who run PostgreSQL and JetStre
 ### Modified Capabilities
 
 - `workspace-tooling`: require both systemd results in addition to the existing image and Compose checks.
-- `source-releases`: bound the wait for the signature after publication without retrying publication or ignoring verification failures.
+- `source-releases`: repeat verification for a limited time without repeating publication. Require a successful check.
 
 ## Impact
 
@@ -59,9 +59,9 @@ DECISION_MAKING: important
 - **Important:** yes, release conditions.
 - **Chosen by:** user, part 7 assignment.
 
-### S4: Wait for the signature, not another publication
+### S4: Repeat only the signature check
 
-- **Choice:** Include #178 in the same build decision. Keep one publication and one mandatory verification.
+- **Choice:** Include #178 in the same build decision. Publish once and require a successful verification within the limit.
 - **Rejected:** Rerunning the publisher could reuse a spent version. Treating a missing signature as success would hide a failed check.
 - **Reversal cost:** low
 - **Important:** no, the coordinator requested the wait and it changes neither the approval nor the signature requirement.

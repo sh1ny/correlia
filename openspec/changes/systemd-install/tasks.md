@@ -2,7 +2,7 @@
 
 ## Test map
 
-The coordinator runs the second and final independent Opus 5.6 review and owns `review.md`. No approval is implied. Wait for a pass, Q1 and Q2, the version decision and the owner's build approval covering systemd and #178. Merge and each publication require separate approval.
+The coordinator's final review returned APPROVE_WITH_CHANGES with no blockers. This plan includes those changes. Wait for the coordinator to supply Q1, Q2, the version and the owner's build approval covering systemd and #178. Merge and each publication require separate approval.
 
 `T = tool/packaging/test`, `H = T/systemd_install.py`, `E = tool/evaluation`, `W = .github/workflows`, `G = tool/test/ci_workflow_test.dart`. Keep the original case numbers for comparison. Each numbered case counts once across CPUs. Existing tests and manual observations do not count as new automated cases. Red means planned, not run.
 
@@ -23,13 +23,12 @@ The coordinator runs the second and final independent Opus 5.6 review and owns `
 | Stop and replace a release | SD12 Boot and crash policy | Release check 6 | Reboot and observe the selected state | n/a, hosted jobs cannot survive reboot |
 | workspace-tooling → Hosted systemd proof | SD13 Two host runs | G | native image jobs run the real check on their own CPU | existing loop, extend inputs |
 | Hosted systemd proof | SD14 Missing host proof | G | native image jobs are required for Linux verification | existing loop, extend inputs |
-| source-releases → Allow for delayed release signatures | SD15 Signature arrives late | G | 35 absent_then_signed | red |
-| Allow for delayed release signatures | SD16 Signature never arrives | G | 36 still_absent | red |
-| Allow for delayed release signatures | SD17 Other failures | G | 37 lookup_denied, 38 verification_failed | red |
+| source-releases → Allow for delayed release signatures | SD15 Signature arrives late | G | 35 late_signature | red |
+| Allow for delayed release signatures | SD16 Verification never succeeds | G | 36 no_signature | red |
 
 ### Count and size
 
-One ordered host fixture, 11 cases per CPU, 22 executions. Four more inputs in the existing publisher test make **15 new automated cases, 26 executions**. Three manual observations: HTTPS and reboot on both machines, restore on one. Gate loops cover both receipts and all missing, skipped, cancelled and failed results without new test bodies. No test reads a guide.
+One ordered host fixture, 11 cases per CPU, 22 executions. Two more inputs in the existing publisher test make **13 new automated cases, 24 executions**. Three manual observations: HTTPS and reboot on both machines, restore on one. Gate loops cover both receipts and all missing, skipped, cancelled and failed results without new test bodies. No test reads a guide.
 
 | Changed work, additions and deletions | Cases | Lines |
 |---|---:|---:|
@@ -46,11 +45,10 @@ One ordered host fixture, 11 cases per CPU, 22 executions. Four more inputs in t
 | README, packaging and release guides including manual checks | | 125 |
 | ADR and architecture index | | 65 |
 | **Systemd before tests** | | **620** |
-| **#178 only**: inline wait 24, release guide 1, publisher cases 55 | **4** | **80** |
+| **#178 only**: loop 5, release guide 1, publisher cases 13 | **2** | **19** |
+| Version and release notes | existing | 12 |
 
-**12 tasks, four groups, three spec files** (one new, two changed). Systemd alone: 11 tasks, two specs, 1,110 lines. With #178: **1,190 hand-written lines**, 645 non-test and 545 test, zero generated. Allow about 565 planning lines including roadmap and about 65 for #178 within that count, 730 including review and archive. Estimate 135 kB unified diff and 60,000 review tokens including nearby source. The outline's 9 tasks, three groups and 1,320 lines assumed native assets. Even twice the test estimate gives 1,735 lines. Recount at groups 2 and 4. Stop for the owner's split decision at 50% growth or above 20 tasks, eight groups, three new specs, about 2,700 hand-written lines, 1 MB or 250,000 review tokens.
-
-**Version, not counted until chosen.** Prefer a single task in group 4 for the three files in the design. Estimate 12 lines including eight lines of notes, no new tests or specs. Together: 13 tasks, four groups, 1,202 lines, about 570 planning lines, 136 kB and 61,000 review tokens. Separately: this PR as counted above, then one task, one group, zero spec changes, 12 hand-written lines, no generated or test lines, about 60 planning lines, 5 kB and 4,000 review tokens for the version PR. Both run the existing source checks.
+**13 tasks, four groups, three spec files** (one new, two changed). Systemd and #178: 1,129 hand-written lines, 626 non-test and 503 test. Including the version: **1,141 hand-written lines**, 638 non-test and 503 test, zero generated. Allow about 550 planning lines including roadmap and about 40 for #178 within that count, 710 including review and archive. Estimate 130 kB unified diff and 58,000 review tokens including nearby source. The outline's 9 tasks, three groups and 1,320 lines assumed native assets. Even twice the test estimate gives 1,644 lines including the version. Recount at groups 2 and 4. Stop for the owner's split decision at 50% growth or above 20 tasks, eight groups, three new specs, about 2,700 hand-written lines, 1 MB or 250,000 review tokens.
 
 ## 1. Export one native folder
 
@@ -72,9 +70,10 @@ One ordered host fixture, 11 cases per CPU, 22 executions. Four more inputs in t
 ## 4. Require the proofs and prepare for release
 
 - [ ] 4.1 Add `systemd` to the two native `proofs` lists and the command table in G. Expect `inputs.native` for the systemd step in the existing loop. Forward and require both receipts in D7. Run G and lint both workflows. Run the whole host proof on both Ubuntu CPUs, record extra minutes and check cleanup, the original jobs and source-only transfer.
-- [ ] 4.2 For #178 extend G's `the publisher refuses before it writes` first. It executes the final YAML step in Bash with temporary `gh` and `git` programs on PATH and records calls. Add a recording `sleep` there. Return 404, then a list without this tag, then the matching record for 35. Expect two ten-second sleep requests and one successful verify. For 36 return 404 throughout, require 13 reads, 12 sleeps, no verify and failure. For 37 return 403 and for 38 fail verify after a match. Both fail immediately without sleep. Require exactly one create and edit in each case. Keep first-read success and all refusal cases. Implement D8, lint `W/release.yml` and run G without GitHub or real delays. Add one sentence to `docs/releases.md`: “After publication the job checks for GitHub's signature up to 13 times, ten seconds apart, and fails if the signature is missing or invalid.”
-- [ ] 4.3 Link `docs/systemd.md` at extraction in the README, preserving `#install-with-docker-compose` and one download check. Correct the README and release guide to describe the published rehearsal, not an available stable version. Add the manual procedure below to `docs/releases.md`, linking the guide instead of repeating it. Walk commands and links, then run `mise exec -- openspec validate systemd-install --strict`.
-- [ ] 4.4 Recount the diff, report the gate results and confirm only #178 changes the publisher, after its last write. No change to release assets, approval rules, #165 or #170. Leave merge to the owner. Do not tag, publish or run the manual checks in this PR.
+- [ ] 4.2 For #178 extend G's `the publisher refuses before it writes` first. Add a fake `sleep` that returns at once and let the fake `gh release verify` fail a set number of times. For 35 fail twice, then expect success after three checks. For 36 fail always, then expect 13 checks and a failed job. Require exactly one create and one edit in both. Keep first-check success and all refusal cases. Implement D8, lint `W/release.yml` and run G without GitHub or real delays. Add one sentence to `docs/releases.md`: "GitHub's signature can take a moment to appear, so the job checks for it up to 13 times, ten seconds apart, and fails if the check never passes."
+- [ ] 4.3 Link `docs/systemd.md` at extraction in the README, preserving `#install-with-docker-compose` and one download check. Replace the unreleased claim and example sentence with “The commands below use `0.1.0` as an example. Replace it with the version you want from the [releases page](https://github.com/sh1ny/correlia/releases).” Correct the rehearsal status and add the manual procedure below to `docs/releases.md`, linking the guide instead of repeating it. Walk commands and links, then run `mise exec -- openspec validate systemd-install --strict`.
+- [ ] 4.4 Use `<owner's version>` from the coordinator in `VERSION` and the default image tag in `tool/evaluation/bundle/compose.yaml`. Write `changes/<owner's version>.md` from the actual changes and selected service policy for that version. Do not copy the trial's lines or change its notes. Run `tool/packaging/test/source.py` and check the packed name, tag and notes.
+- [ ] 4.5 Recount the diff, report the gate results and confirm only #178 changes the publisher, after its last write. No change to release assets, approval rules, #165 or #170. Leave merge to the owner. Do not tag, publish or run the manual checks in this PR.
 
 ## Before 0.1.0, outside this PR
 
