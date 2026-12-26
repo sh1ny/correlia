@@ -10,23 +10,23 @@ The change has no spec scenarios (`skip_specs: true`). The rows are the tests it
 
 | Requirement | Scenario | Test file | Test name | State |
 |---|---|---|---|---|
-| Enable HTTPS separately | Another program holds 443, and Correlia starts slowly | `T/https_access_test.dart` | `missing origin site or key never opens a fallback` | red |
-| Enable HTTPS separately | Another program holds 443. The shipped files publish 443. | same | `only nginx publishes 443 and follows app replacement` | red |
+| Enable HTTPS separately | Another program holds 443, and Correlia starts slowly | `T/https_access_test.dart` | `missing origin site or key never opens a fallback` | green |
+| Enable HTTPS separately | Another program holds 443. The shipped files publish 443. | same | `only nginx publishes 443 and follows app replacement` | green |
 | Enable HTTPS separately | Another program holds 443 | same | `remote_https_only` | red |
-| Enable HTTPS separately | Another program holds 443 | same | `site checks host and peer before pages config RPC stream and hooks`, `two_sender_burst`, `bearer and signed bytes reach intake once`, `refusals preserve retry advice and hide secrets` | red |
+| Enable HTTPS separately | Another program holds 443 | same | `site checks host and peer before pages config RPC stream and hooks`, `two_sender_burst`, `bearer and signed bytes reach intake once`, `refusals preserve retry advice and hide secrets` | green |
 | Enable HTTPS separately | nginx in the host network | same | `built console claims signs in reloads receives a live alert and signs out` | green |
 | Loopback bindings | No other port answers | `T/network_test.dart` | `separate_peer_cannot_dial_any_listener` | green |
 
 ## 1. Move the tests to 8443
 
-- [ ] 1.1 On main's test files, with a listener that conflicts with `0.0.0.0:443`, run `only nginx publishes 443 and follows app replacement`. Another program on the planning machine is such a listener. Verify that it fails with `address already in use`.
-- [ ] 1.2 Do D1 and C1: add the `!override` line to `_Site.place`, and write in its doc comment that the tests must not publish nginx on 443 and why. Change the expected binding in `only nginx publishes 443 and follows app replacement` to 8443. Verify that the test passes under the same condition.
-- [ ] 1.3 Do D3: add the check of the shipped files to the same test, with typed patterns and no `dynamic`. Verify that it passes, and that it fails when the installation's copy of `compose.https.yaml` says `8443:443` and when it says `443:443/udp`. Undo those edits.
-- [ ] 1.4 Do D2 and C2 in `T/network_probe.py`: the port argument, `SITE`, the phase that `inspect` leaves out, and in the comment of `peer` why 443 stays closed. Verify with `python3 -m py_compile` and by reading every caller of `dial`, `send`, `live` and `peer`. The hosted proof runs it.
-- [ ] 1.5 Do D4. Then delay Correlia's start by 15 seconds as [experiments.md](experiments.md#the-second-failure) shows, and run `missing origin site or key never opens a fallback`. Verify that it fails with `Connection closed before full header was received`.
-- [ ] 1.6 Do D5. Verify that the test from 1.5 passes with the delay. Remove the delay and verify that it passes again.
-- [ ] 1.7 Add the two sentences to the HTTPS section of `tool/evaluation/bundle/README.md`: if port 443 is in use, stop the other program, then run `docker compose up -d --force-recreate --no-deps nginx`, because a plain `up` can leave nginx running without a network. Add no test for it. Verify the command by reading it against the section's own commands.
-- [ ] 1.8 [evidence] Run every test in `T/https_access_test.dart` except `remote_https_only`, which needs `sudo`, and `built console claims signs in reloads receives a live alert and signs out`, which needs `google-chrome`. Run those two as well where the machine has both. Save the commands and results of 1.1 to 1.7 and of this run, without host names or addresses of this machine → evidence/local-runs.md
+- [x] 1.1 On main's test files, with a listener that conflicts with `0.0.0.0:443`, run `only nginx publishes 443 and follows app replacement`. Another program on the planning machine is such a listener. Verify that it fails with `address already in use`.
+- [x] 1.2 Do D1 and C1: add the `!override` line to `_Site.place`, and write in its doc comment that the tests must not publish nginx on 443 and why. Change the expected binding in `only nginx publishes 443 and follows app replacement` to 8443. Verify that the test passes under the same condition.
+- [x] 1.3 Do D3: add the check of the shipped files to the same test, with typed patterns and no `dynamic`. Verify that it passes, and that it fails when the installation's copy of `compose.https.yaml` says `8443:443` and when it says `443:443/udp`. Undo those edits.
+- [x] 1.4 Do D2 and C2 in `T/network_probe.py`: the port argument, `SITE`, the phase that `inspect` leaves out, and in the comment of `peer` why 443 stays closed. Verify with `python3 -m py_compile` and by reading every caller of `dial`, `send`, `live` and `peer`. The hosted proof runs it.
+- [x] 1.5 Do D4. Then delay Correlia's start by 15 seconds as [experiments.md](experiments.md#the-second-failure) shows, and run `missing origin site or key never opens a fallback`. Verify that it fails with `Connection closed before full header was received`.
+- [x] 1.6 Do D5. Verify that the test from 1.5 passes with the delay. Remove the delay and verify that it passes again.
+- [x] 1.7 Add the two sentences to the HTTPS section of `tool/evaluation/bundle/README.md`: if port 443 is in use, stop the other program, then run `docker compose up -d --force-recreate --no-deps nginx`, because a plain `up` can leave nginx running without a network. Add no test for it. Verify the command by reading it against the section's own commands.
+- [x] 1.8 [evidence] Run every test in `T/https_access_test.dart` except `remote_https_only`, which needs `sudo`, and `built console claims signs in reloads receives a live alert and signs out`, which needs `google-chrome`. Run those two as well where the machine has both. Save the commands and results of 1.1 to 1.7 and of this run, without host names or addresses of this machine → evidence/local-runs.md
 
 ## 2. Add the hosted proof
 
