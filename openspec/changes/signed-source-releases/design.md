@@ -67,7 +67,7 @@ At `4c3bac46ba`, after excluding the four tooling directories, the audit covered
 - **Rejected:** A host bootstrap needs SDKs, a checkout and a second image recipe.
 - **Reversal cost:** medium
 - **Important:** yes, changes installation and removes an existing check.
-- **Chosen by:** agent (coordinator recommendation, file comparison removal awaits owner)
+- **Chosen by:** agent (coordinator recommendation). The owner chose to drop the file comparison: "Drop the file-by-file image comparison in CI? Yes, drop it." (2026-12-26)
 
 Use [Compose build](https://docs.docker.com/compose/compose-file/build/) on `correlia` alone, context `../../..`, dockerfile `tool/packaging/Dockerfile`. The shared image anchor in `B/compose.yaml:3-5,54-62` becomes `image: ${CORRELIA_IMAGE:-correlia:0.1.0-rc.1}` with `pull_policy: never`. Tests and maintainers override with unique `correlia:<tag>` names. Never save an override in an operator's `.env`. On Compose 5.1.4, `config --images correlia` returned PostgreSQL, NATS and Correlia twice. In `setup`, check the Engine first, then resolve the tag:
 
@@ -82,7 +82,7 @@ Fail before credentials if the image is absent and name the build command. `up` 
 
 1. Pin multi-platform base digests for Debian and official `golang:1.27.3-bookworm`. Retain the Compose dependency digests. The [Linux SDK list](https://storage.googleapis.com/flutter_infra_release/releases/releases_linux.json) only has Flutter 3.47.9 x64. Inside the builder fetch Flutter at commit `c197ca5199e9ee5661e865596c9c07294dfab51c`, check the commit and use its [native bootstrap](https://github.com/flutter/flutter/blob/c197ca5199e9ee5661e865596c9c07294dfab51c/bin/internal/update_dart_sdk.sh), bundled Dart 3.13.7 and engine `89c39edfdfae2949f6806e4a315c0c08522238b7`. Precache web, enforce `pubspec.lock`, keep `--no-pub --no-web-resources-cdn` and the loopback config (`P/stage.sh:27-35`). No product build-name override. Engine URLs are revisioned, not independently hashed here. Debian apt updates, tool downloads and image IDs may differ. No byte-for-byte image promise.
 2. Reduce `P/stage.sh` to native assembly. Keep both Dart CLI bundles and reject conflicting library names. Build the helper natively and just the two static Go plugin files across CPUs with readonly modules, `go.sum`, `GOTOOLCHAIN=local`, trimmed paths and no VCS stamps (`P/stage.sh:37-61`). Check both reviewed hashes before the single plugin install. Fold `P/plugins.Dockerfile` into the native stages. Keep 10001, private modes, lock verification, libraries, password link and entry point. Changed plugin bytes require a version bump, updated example and drain notes (`P/README.md:21-23`). Part 7 can export a native folder from these stages.
-3. Pending owner approval, delete the staged export, `P/image.sh`, `P/ci-containerd-store.sh`, OCI comparison and candidate tasks. Keep ELF checks on final image files, native execution and canonical installed lock verification against the same pins on each CPU. One LI3 test uses a scratch context export with the actual ignore file and plants private values before the real build. Scan build output, config, history and every decompressed layer of `docker image save`, including deleted files. Never export the image off the runner. Runtime canaries still cover arguments and logs.
+3. With the owner's approval of 2026-12-26, delete the staged export, `P/image.sh`, `P/ci-containerd-store.sh`, OCI comparison and candidate tasks. Keep ELF checks on final image files, native execution and canonical installed lock verification against the same pins on each CPU. One LI3 test uses a scratch context export with the actual ignore file and plants private values before the real build. Scan build output, config, history and every decompressed layer of `docker image save`, including deleted files. Never export the image off the runner. Runtime canaries still cover arguments and logs.
 
 ### D3: Build where tests run
 
@@ -108,7 +108,7 @@ Each downloads this run's artifact by name, verifies `SHA256SUMS` before extract
 - **Rejected:** Looking up earlier main runs can select unrelated evidence. A second signature adds workflow identity outside the agreed threat model.
 - **Reversal cost:** high
 - **Important:** yes, public versions cannot be recovered.
-- **Chosen by:** agent (coordinator recommendation, signature choice awaits owner)
+- **Chosen by:** agent (coordinator recommendation). The owner chose the signature: "Is GitHub's own release signature enough? Yes, only GitHub's own." (2026-12-26)
 
 Before first use the owner enables [immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases) and creates [environment `release`](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments): `main` branch only, no tags, sole reviewer `sh1ny`, allow self-review, no admin bypass. Confirm both settings before every approval. No settings change here. A missing environment can be auto-created unprotected. Checking immutability via API would need admin read, so keep that in the owner checklist. Review the version, changes, commit and both hashes. Even a rehearsal requires explicit approval. Do not approve stable before part 7.
 
@@ -193,9 +193,9 @@ Build the other verified version alongside the old before downtime. Follow `B/RE
 | S3 | Updates | Retain data and versions | Floating replacement | high | yes | user |
 | S4 | Scope | Separate systemd | Native release now | medium | yes | user |
 | D1 | Contents | Git archive and notices | Curated copy | medium | yes | agent, coordinator |
-| D2 | Build | Compose, native checks | Host bootstrap, stage comparison | medium | yes | agent, owner pending |
+| D2 | Build | Compose, native checks | Host bootstrap, stage comparison | medium | yes | agent, comparison removal by user |
 | D3 | CI | Three builds | Four or shared daemon | low | no | agent |
-| D4 | Publication | CI call, immutable release | Second attestation | high | yes | agent, owner pending |
+| D4 | Publication | CI call, immutable release | Second attestation | high | yes | agent, signature by user |
 | D5 | Recovery | Signed sums and stopped set | In-place downgrade | medium | no | agent |
 
 ## Assumptions
@@ -207,8 +207,8 @@ Build the other verified version alongside the old before downtime. Follow `B/RE
 
 - **C1:** No compiled server downloads. Kind: invariant. Destination: spec: specs/workspace-tooling/spec.md → Requirement: Native Linux image proof
 - **C2:** Only public versions are spent. Kind: invariant. Destination: spec: specs/source-releases/spec.md → Requirement: Publish a complete version once
-- **C3:** Both installs build locally from one source, without project signing keys or automatic tags. Kind: invariant. Destination: ADR 0053
-- **C4:** Restore matching data with old software. Kind: invariant. Destination: ADR 0053
+- **C3:** Both installs build locally from one source, without project signing keys or automatic tags. Kind: invariant. Destination: ADR 0054
+- **C4:** Restore matching data with old software. Kind: invariant. Destination: ADR 0054
 
 ## Diagrams (FULL)
 
@@ -312,8 +312,8 @@ The operator trusts GitHub, the builder and local administrators. The signature 
 ## ADRs
 
 - **In force:** 0014, 0045-0049, 0051 and 0052. 0051 superseded 0044.
-- **To record during apply:** ADR 0053 or next free. Update C3, C4 and the architecture index together. Preserve 0051's data and recovery rules.
+- **To record during apply:** ADR 0054 (0053 went to `admin-only-dead-letters`). Update C3, C4 and the architecture index together. Preserve 0051's data and recovery rules.
 
 ## Open Questions
 
-Two recommendations await the owner. Use only GitHub's release signature because it binds the tag, commit and both files. Drop the file-by-file comparison because both native jobs test the final runtime directly. Neither choice authorizes implementation, settings changes or publication.
+None. On 2026-12-26 the owner settled both recommendations and approved the build. Only GitHub's release signature is used, because it binds the tag, commit and both files. The file-by-file comparison goes, because both native jobs test the final runtime directly. The build approval covers up to 3,000 changed lines, planning files not counted. Tags, releases, settings changes and the merge each still need their own approval.

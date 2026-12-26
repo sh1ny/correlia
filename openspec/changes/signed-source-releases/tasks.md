@@ -27,7 +27,7 @@
 | workspace-tooling: Native Linux image proof | LI10 An incomplete proof blocks the gate | `tool/test/ci_workflow_test.dart` | `native image jobs are required for Linux verification` | green |
 | workspace-tooling: Native Linux image proof | SR13 Share source only | `tool/test/ci_workflow_test.dart` | `only the source pair crosses jobs` | red |
 
-Proposed work only. Wait for the reviewer to confirm the edits, both owner decisions and build approval. Red means a planned failing case, not a result. Green means unchanged existing behavior to rerun. Six hosted checks are separate from registered tests. No fake `gh` suite and no publication as an implementation test.
+The reviewer confirmed the edits, and on 2026-12-26 the owner settled both decisions and approved the build. Red means a planned failing case, not a result. Green means unchanged existing behavior to rerun. Six hosted checks are separate from registered tests. No fake `gh` suite and no publication as an implementation test.
 
 ### Case and size estimate
 
@@ -61,13 +61,13 @@ Retire the five `BrokenStage` cases, six `BrokenArchive` cases and the duplicate
 | 5. Update | 12 | 85 | 100 | 197 | 43 |
 | Total | 495 | 534 | 351 | 1,380 | 878 |
 
-About 260 of the 878 deletions retire the comparison and its tests. The rest remove old stage, image, workflow, bundle and fixture paths. Total implementation diff about 2,258 lines with no generated product lines. PR 5's tests came out at twice their estimate. If that happens here, tests reach about 1,070 lines and the total about 2,790, which passes the 2,700 stop. Report the count after group 2. The revised plan has 696 changed lines including roadmap and review. Allow 225 kB unified diff against main and 85,000 review tokens including context. Recount before approval. Stop for a split decision above 20 tasks, eight groups, three new specs, about 2,700 changed hand-written lines, 1 MB, 250,000 review tokens or 50% growth. Split local build and CI from publication first.
+About 260 of the 878 deletions retire the comparison and its tests. The rest remove old stage, image, workflow, bundle and fixture paths. Total implementation diff about 2,258 lines with no generated product lines. PR 5's tests came out at twice their estimate. If that happens here, tests reach about 1,070 lines and the total about 2,790, which passes the 2,700 stop. The owner raised that stop to 3,000 on 2026-12-26, planning files not counted. Report the count after group 2. The revised plan has 696 changed lines including roadmap and review. Allow 225 kB unified diff against main and 85,000 review tokens including context. Recount before approval. Stop for a split decision above 20 tasks, eight groups, three new specs, 3,000 changed hand-written lines, 1 MB, 250,000 review tokens or 50% growth. Split local build and CI from publication first.
 
 Use executable inputs and self-contained fixtures, never prose. Await events and process exits, not sleeps or timing limits. Use unique projects, local tags, free ports and disposable secrets. No privileged containers. Clean only the resources each test creates.
 
 ## 1. Export source
 
-- [ ] 1.1 Write ADR 0053 or next free for C3 and C4. Preserve ADR 0051's stopped restore, update the architecture index and verify both install paths use one source.
+- [ ] 1.1 Write ADR 0054 (0053 is taken on main) for C3 and C4. Preserve ADR 0051's stopped restore, update the architecture index and verify both install paths use one source.
 - [ ] 1.2 Write the two SR1/SR2 archive cases. Show the old build lacks a versioned tree. Check tracked files and modes, dirty inputs, exclusions, notice paths, one checksum and bad version, tag and changelog fixtures. Never read project prose in tests.
 - [ ] 1.3 Add `VERSION`, reviewed changes, matching Compose default, D1 export exclusions and `THIRD_PARTY_NOTICES` with the full BSD auth and Kyle Hubert MIT notices. Reduce `E/build.sh` to metadata checks and Git export. Update mise, the packaging guide and `docs/event-contract-tooling.md`. Say in that guide that `proto:check`, its compatibility tests and `mise run check` need a Git checkout. Verify both archive cases and inspect the release tree for reader links and notices.
 
@@ -95,6 +95,6 @@ Use executable inputs and self-contained fixtures, never prose. Await events and
 
 ## Workflow follow-up
 
-- Round 2 is complete. Only the reviewer can confirm the requested text edits. Owner decisions, build approval, settings and every publication are separate.
+- Round 2 is complete, the reviewer confirmed the text edits, and the owner approved the build on 2026-12-26. Settings, the merge and every publication each need their own approval.
 - Before any publication list both automatic archive formats for the exact SHA. Stop if A2 fails. Verify the owner settings and the run summary. Use fresh dispatches, never rerun an older publisher.
 - On a separately approved public release verify membership and sums, reject altered copies and an automatic snapshot, then install from the public download on both CPUs. Record the actual result. For interruption or lost reply inspect the release and tag, never induce a public collision.
