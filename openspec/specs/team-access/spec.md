@@ -7,7 +7,7 @@ Decide which incidents a person may see and operate, from their role in the inci
 
 ### Requirement: One incident access decision
 
-The server SHALL check current grants in one snapshot, without client grants, caching, per-team queries or later filtering. Admins have all rights. Otherwise only team members may read assigned incidents and only that team's operators may act. All active people may read unassigned incidents. Only installation operators and admins may act on them. In this release the decision covers only the eight `incidentOperator` calls. Lists, feeds and stored-event simulation do not apply it yet.
+The server SHALL check grants in one snapshot without client grants, caching, per-team queries or later filtering. Admins have all rights. Otherwise only team members may read assigned incidents and only that team's operators may act. All active people may read unassigned incidents. Only installation operators and admins may act on them. Cover all eight `incidentOperator` calls, snapshots, members, refresh, stored simulation and the shared incident window. Feed paging remains global.
 
 #### Scenario: TA1 Opposite roles
 - **WHEN** an installation viewer operates Blue, views Red and has no Green membership
@@ -34,3 +34,24 @@ A new installation and an upgrade from the previous release SHALL start with no 
 #### Scenario: TA5 One role per person and team
 - **WHEN** a fixture tries a duplicate team key, a second role for one person in that team, a team admin role, an unknown person or a nonexistent team for membership or incident assignment
 - **THEN** each attempt fails without replacing a valid grant, and one person can have different roles in two teams with identical display names
+
+### Requirement: Alert visibility follows crossed teams
+
+For an alert, the server SHALL use all current and past placements in incidents that crossed threshold and have a team. If any qualify, only members of at least one such team and installation admins may read the alert. Otherwise the exact stored team key decides. A null or unknown key allows all active people. A known key requires membership or admin. This governs alert snapshots and stored simulation, not membership facts inside a readable incident.
+
+#### Scenario: TR1 Past teams win
+- **WHEN** a Red alert leaves a crossed Red incident, joins a crossed Blue incident, has an old unassigned placement and carries a Green label
+- **THEN** Red and Blue members and an admin see it, but a Green-only operator and an outsider do not, even after both incidents end and the alert fires again
+
+#### Scenario: TR2 Crossing changes access
+- **WHEN** a Payments label and an unlabelled alert each have an uncrossed Red group and a crossed unassigned incident
+- **THEN** the first follows Payments and the second is public until Red crosses, then both follow Red without an alert update
+
+#### Scenario: TR3 Registered key
+- **WHEN** a key matches only a display name, then a team registers that exact key and later renames itself
+- **THEN** the alert is public before registration and restricted afterwards, including after the rename, while a missing key stays public
+
+#### Scenario: TR4 Fresh install and upgrade keep the firing index
+- **WHEN** a fresh installation and a populated previous installation start twice and process labelled alerts without a team registry entry
+- **THEN** there is no registered team, existing alerts retain their identity and null assignment, no winner writes a team yet and all signed-in readers see the same firing alerts
+- **AND** both installations retain one valid, non-unique `alerts_firing_id_idx` on `alerts(id)` restricted to `status = 'firing'` after restart
