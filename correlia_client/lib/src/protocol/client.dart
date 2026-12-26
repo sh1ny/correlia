@@ -314,7 +314,7 @@ class EndpointIncidentConsole extends _isc.EndpointRef {
   );
 }
 
-/// Incident actions and private notes for signed-in operators and admins.
+/// Incident actions and private notes, for operators of every incident named.
 /// {@category Endpoint}
 class EndpointIncidentOperator extends _isc.EndpointRef {
   EndpointIncidentOperator(_isc.EndpointCaller caller) : super(caller);
