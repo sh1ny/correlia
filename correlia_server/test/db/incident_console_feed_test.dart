@@ -5,10 +5,14 @@ import 'dart:async';
 
 import 'package:correlia_server/event.dart';
 import 'package:correlia_server/src/console/incident_console_reader.dart';
+import 'package:correlia_server/src/console/incident_member_reader.dart';
 import 'package:correlia_server/src/console/incident_read_budget.dart';
 import 'package:correlia_server/src/feed/feed_cursor.dart';
+import 'package:correlia_server/src/feed/feed_reader.dart';
 import 'package:correlia_server/src/generated/protocol.dart';
 import 'package:correlia_server/src/incident/incident_writer.dart';
+import 'package:correlia_server/src/simulator/simulation_input.dart';
+import 'package:correlia_server/src/simulator/stored_event_lookup.dart';
 import 'package:serverpod/serverpod.dart';
 import 'package:test/test.dart';
 
@@ -184,6 +188,97 @@ SELECT @time::timestamptz+(id/2)*interval '1 second','incident',id,1,'opened','p
 
       Future<void> grant(PersonRow person, String team, String? role) =>
           session.db.unsafeExecute(teamGrant(person.id!, team, role));
+
+      test('TR5 Same session across a grant change', () async {
+        await insertIncidents([
+          ('blue', 'open', true, 'warning', 2),
+          ('blue', 'open', false, 'warning', 1),
+        ]);
+        await grant(viewer, 'blue', 'viewer');
+        final before = await snapshot();
+        expect(totals(before), (2, 0, 1, 0));
+
+        final taken = Completer<void>();
+        final release = Completer<void>();
+        final held = reader.run(session, (sql) async {
+          // The first statement fixes what the whole read can see.
+          await sql.query('SELECT 1');
+          taken.complete();
+          await release.future;
+          return IncidentConsoleReader(sql, teamReader(viewer)).snapshot();
+        });
+        try {
+          await taken.future;
+          await grant(viewer, 'blue', null);
+          final between = await snapshot();
+          expect(between.rows, isEmpty);
+          expect(totals(between), (0, 0, 0, 0));
+        } finally {
+          release.complete();
+        }
+        final first = await held;
+        expect(ids(first), ids(before));
+        expect(totals(first), totals(before));
+
+        expect(totals(await snapshot()), (0, 0, 0, 0));
+        await grant(viewer, 'blue', 'viewer');
+        final again = await snapshot();
+        expect(ids(again), ids(before));
+        expect(totals(again), totals(before));
+      });
+
+      test('TR8 Active caller required', () async {
+        await p.publish([incidentRule('r', count: 1)]);
+        await p.commit([problem('a', 1)], at: 1);
+        final [incident] = await h.incidentIds();
+        final alert = await p.scalar('SELECT id FROM alerts') as int;
+        final [event] = await p.rows(
+          'SELECT event_id::text AS id,observed_at FROM events',
+        );
+        final request = StoredEventRequest(
+          eventId: event['id'] as String,
+          observedAt: (event['observed_at'] as DateTime).toUtc(),
+        );
+        final caller = teamReader(viewer);
+        final reads = <String, Future<Object> Function()>{
+          'snapshot': snapshot,
+          'feed': () => feed('v1.0.0'),
+          'members': () => reader.run(
+            session,
+            (sql) => IncidentMemberReader(
+              sql,
+              caller,
+            ).page(IncidentMemberRequest.parse('$incident')),
+          ),
+          'refresh': () => reader.run(
+            session,
+            (sql) => IncidentMemberReader(
+              sql,
+              caller,
+            ).refresh(incident, [alert], includeRelated: true),
+          ),
+          'alerts': () => FeedReader(session).snapshot(caller),
+          'stored event': () => session.db.transaction(
+            (tx) => lookupStoredEvent(session, tx, request, caller),
+          ),
+        };
+        for (final read in reads.values) {
+          await read();
+        }
+        expect(await reads['stored event']!(), isA<FoundStoredEvent>());
+
+        // Admission let the caller in. The removal comes before the read.
+        await session.db.unsafeExecute(
+          "UPDATE person SET active=false WHERE id='${viewer.id}'",
+        );
+        for (final MapEntry(key: name, value: read) in reads.entries) {
+          await expectLater(
+            read(),
+            throwsA(isA<NotAuthorizedException>()),
+            reason: name,
+          );
+        }
+      });
 
       test('TR9 Four incident totals', () async {
         await insertIncidents([

@@ -222,7 +222,7 @@ Deliveries that become terminal after cutover use the recorded transition time.
 
 Each stopped-writer step has a one-hour client execution deadline. Set
 `CORRELIA_PARTITION_CUTOVER_TIMEOUT_SECONDS` to a larger positive integer on the upgraded process if
-either the partition cutover or the retained storage seed needs longer. This does not change the
+the partition cutover, the retained storage seed or the firing-alert index needs longer. This does not change the
 30-second PostgreSQL lock timeout or the deadlines for other schema steps.
 
 Wait for startup before restarting writers. If the schema step fails, its table changes and
@@ -418,13 +418,35 @@ that backup with the older version.
 
 The step adds two empty tables, `team` and `team_member`, and an empty `team_id` on every
 incident. Nobody's rights change. Correlia has no supported way to create a team in this
-version. Do not add teams with SQL. The incident lists, live updates and stored events do
-not check team roles, so people outside a team would still see its incidents.
+version. Do not add teams with SQL. Live updates do not check team roles completely, so
+people outside a team would still see its alerts.
 
 Two replies change for operators on every installation, also without teams. An incident
 ID that does not exist now gives `not_found` when storage is full, where it gave
 `storage_capacity`. It also gives `not_found` when the request reuses a saved key with
 different input, where it gave `idempotency_conflict`.
+
+### Upgrade for team reads
+
+Stop all Correlia processes before upgrading and let one finish building the firing-alert
+index before starting the others. Take a PostgreSQL backup first.
+
+Step 0028 adds the empty column `alerts.team_id` and the index `alerts_firing_id_idx` on
+firing alerts. Nothing can read or write `alerts` while the index is built. The step has the
+one-hour client deadline of the other stopped-writer steps. For a very large table, set
+`CORRELIA_PARTITION_CUTOVER_TIMEOUT_SECONDS` higher on the first process. If the step fails,
+the column, the index and the version record roll back together. Remove the cause and start
+that process again.
+
+The step does not work out teams for existing alerts, so they stay without one.
+Nothing in this version writes `alerts.team_id`. Do not fill it with SQL.
+
+Two things change on every installation, also without teams:
+
+- An operator who simulates a notice that Correlia wrote itself gets `event_not_found`,
+  where it was `raw_unavailable`. An admin still gets `raw_unavailable`.
+- On an alert that left an incident without a recorded time or destination, the console no
+  longer repeats the label on a phone or leaves an empty line in the compact list.
 
 ## Repair migrations
 
@@ -440,7 +462,10 @@ the outbox statement triggers on the parent and children, `activity`,
 [the architecture](../openspec/architecture.md), including indirect
 cascades and time-qualified references. Once schema step 0025 is applied, also preserve
 `incident_notes` and `incident_operator_requests`. Once step 0027 is applied, also preserve
-`team`, `team_member`, `incidents.team_id` and their constraints. Inspect any other unmanaged exceptions
+`team`, `team_member`, `incidents.team_id` and their constraints. Once step 0028 is applied, also
+preserve `alerts.team_id` and `alerts_firing_id_idx`, next to `silent_tombstone` and
+`alerts_silent_tombstone_idx` on the same table. Correlia does not rebuild a lost index, because
+the step is already recorded. Inspect any other unmanaged exceptions
 individually. Correct the SQL-owned schema in a new forward step, not in an applied step or generated
 definition. Test the repair and the new step together on a populated copy before production use.
 
@@ -887,7 +912,10 @@ The request names the event in exactly one way:
   pipeline stored. The simulator decodes the stored raw row again and picks the member the pipeline kept: the one
   equal to the stored event in every field the matcher and the pipeline's diagnostics leave alone. When no member
   is, or several differing members are, the result is `ambiguous_member`. Without a `disposition` a `ready` or
-  `late` row is preferred over a `future_dated` one.
+  `late` row is preferred over a `future_dated` one. Only an event that the person may read counts.
+  Any other gives `event_not_found`, like one that does not exist. The event of a known alert follows
+  [that alert's teams](console-feed.md#what-teams-change), and any other event follows its own `team` label. Only
+  admins may name a notice that Correlia wrote itself.
 
 `draftMatcher` is optional text holding a `matcher` section as JSON (at most 64 KiB). Without it the rules of the
 active snapshot run. A draft is checked like new published rule content, including the reserved

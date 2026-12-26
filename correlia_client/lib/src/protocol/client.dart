@@ -553,7 +553,8 @@ class EndpointRuleSimulator extends _isc.EndpointRef {
   /// The input is exactly one of [eventJson] (a CloudEvent JSON document) or
   /// [eventId] with [observedAt] and an optional [disposition] (a stored
   /// event). [draftMatcher] is an optional matcher section as JSON text; without
-  /// it the active snapshot's rules run. Input and lookup failures are a
+  /// it the active snapshot's rules run. A stored event that the person may not
+  /// read is `event_not_found`, like a missing one. Input and lookup failures are a
   /// [SimulationError] in the result. A caller without access gets an
   /// exception, and an infrastructure failure, such as a database timeout,
   /// reaches the caller as an RPC error.
