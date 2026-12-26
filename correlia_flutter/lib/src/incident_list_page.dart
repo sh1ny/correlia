@@ -335,7 +335,7 @@ final class _IncidentListPageState extends State<IncidentListPage> {
     final first = <(String, String), String?>{};
     final distinguish = <(String, String)>{};
     for (final item in _order) {
-      if (item.row.splitFrom != null) continue;
+      if (item.row.wasSplitOff) continue;
       final key = (item.row.ruleId, item.sharedValues);
       final namespace = item.row.namespace;
       if (first.putIfAbsent(key, () => namespace) != namespace) {
@@ -778,7 +778,7 @@ final class _IncidentListPageState extends State<IncidentListPage> {
               row: placed.row,
               values: placed.sharedValues,
               distinguishNamespace:
-                  placed.row.splitFrom == null &&
+                  !placed.row.wasSplitOff &&
                   _distinguish.contains((
                     placed.row.ruleId,
                     placed.sharedValues,

@@ -428,4 +428,105 @@ void main() {
       }
     }
   });
+
+  test('TR24 Page ownership', () async {
+    api.initial = window([incident('1', members: 900)]);
+    await controller.start();
+    Future<ConsoleIncidentMembers> stale() async =>
+        throw IncidentConsoleException(code: 'stale_member_page');
+    // A continuation goes on reading until it has 200 more members.
+    List<ConsoleIncidentMember> page(int from) => [
+      for (var id = from; id < from + 200; id++) member('$id'),
+    ];
+    bool shown() => controller.panel('1')!.linkedElsewhere;
+    var version = 1;
+    Future<void> refresh(
+      Future<ConsoleIncidentMemberRefresh> Function() reply,
+    ) {
+      api
+        ..initial = window([incident('1', members: 900, version: ++version)])
+        ..pendingRefreshes.add(reply);
+      return controller.pull();
+    }
+
+    api.details.add(
+      () async =>
+          members([member('10')], next: 'a', related: [], elsewhere: true),
+    );
+    await controller.open('1');
+    expect(shown(), isTrue);
+    api.details.add(() async => members(page(100), next: 'b'));
+    await controller.loadMore('1');
+    expect(shown(), isTrue);
+    api.details.addAll([
+      stale,
+      () async => members(page(300), next: 'c', related: []),
+    ]);
+    await controller.loadMore('1');
+    expect(shown(), isFalse);
+    api.details.addAll([
+      stale,
+      () async =>
+          members([member('14')], next: 'e', related: [], elsewhere: true),
+      () async => throw IncidentConsoleException(code: 'console_read_failed'),
+    ]);
+    await controller.loadMore('1');
+    expect(controller.panel('1')!.failed, isTrue);
+    expect(shown(), isTrue);
+
+    await refresh(() async => ConsoleIncidentMemberRefresh(rows: []));
+    expect(shown(), isTrue);
+    await refresh(
+      () async => throw IncidentConsoleException(code: 'console_read_failed'),
+    );
+    expect(controller.panel('1')!.refreshFailed, isTrue);
+    expect(shown(), isTrue);
+    api.details.add(
+      () async => members([member('10')], related: [], elsewhere: true),
+    );
+    api.pendingRefreshes.add(
+      () async => throw IncidentConsoleException(code: 'console_read_failed'),
+    );
+    await controller.retryMembers('1');
+    expect(controller.panel('1')!.refreshFailed, isTrue);
+    expect(shown(), isTrue);
+    api.details.add(() async => members([member('10')]));
+    api.pendingRefreshes.add(
+      () async => ConsoleIncidentMemberRefresh(rows: [], related: []),
+    );
+    await controller.retryMembers('1');
+    expect(controller.panel('1')!.refreshFailed, isFalse);
+    expect(shown(), isFalse);
+
+    // The panel that asked is gone when each of these replies arrives.
+    Future<void> reopen(Future<void> asked, void Function() reply) async {
+      await flush();
+      controller.collapse('1');
+      api.details.add(() async => members([member('10')], related: []));
+      final fresh = controller.open('1');
+      reply();
+      await (asked, fresh).wait;
+      expect(controller.panel('1')!.rows, hasLength(1));
+      expect(shown(), isFalse);
+    }
+
+    final lateRefresh = Completer<ConsoleIncidentMemberRefresh>();
+    await reopen(
+      refresh(() => lateRefresh.future),
+      () => lateRefresh.complete(
+        ConsoleIncidentMemberRefresh(
+          rows: [],
+          related: [],
+          linkedElsewhere: true,
+        ),
+      ),
+    );
+    controller.collapse('1');
+    final latePage = Completer<ConsoleIncidentMembers>();
+    api.details.add(() => latePage.future);
+    await reopen(
+      controller.open('1'),
+      () => latePage.complete(members([], related: [], elsewhere: true)),
+    );
+  });
 }

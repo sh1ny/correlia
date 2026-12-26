@@ -140,10 +140,17 @@ void main() {
       final first = _looksLike('1', _source);
       final same = _looksLike('2', _source);
       final split = _looksLike('6', _other).copyWith(splitFrom: '1');
+      // The person may not see where these two were split off from.
+      final hidden = [
+        for (final (id, status) in [('7', 'open'), ('8', 'resolved')])
+          _looksLike(id, _other, status: status).copyWith(
+            admissionEnd: 'split',
+          ),
+      ];
       final differentRule = _looksLike('3', null, rule: 'another-rule');
       final ended = _looksLike('4', _named, status: 'resolved');
       final any = _looksLike('5', null, status: 'resolved');
-      final rows = [first, same, split, differentRule];
+      final rows = [first, same, split, ...hidden, differentRule];
       await loadConsoleFont(tester);
       await start(tester, rows);
       expect(label(tester, '1'), isNot(contains('source ending')));
@@ -164,8 +171,10 @@ void main() {
         contains('site = fra2, source ending $_ending.'),
       );
       expect(label(tester, '3'), isNot(contains('any source')));
-      expect(label(tester, '6'), contains('site = fra2.'));
-      expect(label(tester, '6'), isNot(contains('site = fra2, source')));
+      for (final id in ['6', '7', '8']) {
+        expect(label(tester, id), contains('site = fra2.'));
+        expect(label(tester, id), isNot(contains('site = fra2, source')));
+      }
       expect(label(tester, '4'), contains('site = fra2, namespace $_named.'));
       expect(label(tester, '5'), contains('site = fra2, any source.'));
       final wide = inRow('1', find.textContaining('site = fra2'));
@@ -325,6 +334,34 @@ void main() {
           (_named, 2, 'resolved', ', namespace $_named.'),
           (null, 2, 'closed', '.'),
         ]) {
+      testWidgets('TR21 hidden links keep the ending for $scope, $status', (
+        tester,
+      ) async {
+        final semantics = tester.ensureSemantics();
+        try {
+          incidents.details.add(
+            () async => members(
+              [member('1').copyWith(source: _other)],
+              related: [],
+              elsewhere: true,
+            ),
+          );
+          await start(tester, [
+            _looksLike('1', scope, count: count, status: status),
+          ]);
+          await open(tester, '1');
+          expect(
+            find.bySemanticsLabel(
+              'This incident has this grouping: rule service-down, '
+              'labels.host = host-1 and labels.site = fra2$suffix',
+            ),
+            findsOneWidget,
+          );
+        } finally {
+          semantics.dispose();
+        }
+      });
+
       testWidgets('split keeps inherited grouping for $scope and $status', (
         tester,
       ) async {
