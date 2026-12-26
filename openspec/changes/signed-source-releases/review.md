@@ -36,8 +36,8 @@ VERDICT: APPROVE_WITH_CHANGES
 3. Name every check that needs the Git checkout in D1 and task 1.3.
 4. State the risk of doubling the test estimate and report the count after group 2.
 
-CHANGES_APPLIED: no
+CHANGES_APPLIED: yes
 
 ## Rebuttals
 
-No rebuttals. The author applied all four edits. Only the reviewer can confirm them. The verdict assumes the owner accepts GitHub's release signature alone and drops the file-by-file comparison. Both decisions and build approval remain pending.
+No rebuttals. The author applied all four edits at `ac1793583f`, and the reviewer confirmed them on 2026-12-26. The verdict assumes the owner accepts GitHub's release signature alone and drops the file-by-file comparison. Both decisions and build approval remain pending.
