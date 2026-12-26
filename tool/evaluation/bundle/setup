@@ -45,25 +45,7 @@ if [[ -e .private || -L .private || -e ingest.yaml || -L ingest.yaml ]]; then
     'Start again with new files: sudo rm -rf .private ingest.yaml && ./setup'
 fi
 
-random() {
-  head -c 32 /dev/urandom | base64 -w 0 | tr '+/' '-_' | tr -d '='
-}
-database=$(random)
-bearer=$(random)
-service=$(random)
-email=$(random)
-session=$(random)
-key=$(random)
-# printf is a shell builtin, so no secret becomes the argument of a process.
-mkdir .private
-mkdir .private/server
-printf 'production:\n  database: "%s"\n  serviceSecret: "%s"\n  emailSecretHashPepper: "%s"\n  serverSideSessionKeyHashPepper: "%s"\n' \
-  "$database" "$service" "$email" "$session" >.private/server/passwords.yaml
-printf '{"alertmanager":"%s"}\n' "$bearer" >.private/server/secrets.json
-printf '%s\n' "$key" >.private/server/storage.key
-printf '%s\n' "$database" >.private/postgres.password
-printf '%s\n' "$bearer" >.private/alertmanager.bearer
-
+./make-private
 # The server runs as user 10001. Docker reads --mount as CSV, so quote the whole source.
 docker run --rm --pull never --network none --user 0:0 --entrypoint chown \
   --mount "type=bind,\"source=${PWD//\"/\"\"}/.private/server\",target=/server" "$image" -R 10001:10001 /server

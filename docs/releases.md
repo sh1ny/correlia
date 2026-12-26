@@ -4,7 +4,7 @@ Only the owner can publish a version of Correlia. Merging a pull request never c
 
 A public version is spent for good. If it is wrong, fix it in the next version.
 
-Do not publish `0.1.0` before the systemd install is finished. A public rehearsal with `0.1.0-rc.1` is optional and needs its own approval. A good rehearsal does not approve `0.1.0`.
+The rehearsal published `0.1.0-rc.1`, so that version is spent. Before you approve `0.1.0`, do the [checks on real servers](#check-the-systemd-install-before-010).
 
 ## Settings to make once
 
@@ -41,7 +41,7 @@ If either prints a path, stop.
 
 2. Open the run. Its summary shows the version, the commit, the notes and two SHA-256 values, one for the archive and one for `SHA256SUMS`. Write down both values.
 3. Check both settings again. Then approve the `release` job, or reject it. The packed files expire after one day.
-4. The job creates a private draft, uploads both files, publishes the draft and checks GitHub's signature.
+4. The job creates a private draft, uploads both files, publishes the draft and checks GitHub's signature. GitHub's signature can take a moment to appear, so the job checks for it up to 13 times, ten seconds apart, and fails if the check never passes.
 5. In an empty folder, check what the public gets. Compare the two printed values with the ones from step 2:
 
    ```bash
@@ -76,3 +76,28 @@ git ls-remote --tags https://github.com/sh1ny/correlia "v<version>"
 | A tag without a release | Stop and find out where it came from. Do not move or reuse it. |
 
 The Python version's tag `v1.0` stays as it is.
+
+## Check the systemd install before 0.1.0
+
+CI installs the service on Ubuntu 24.04 on both CPU types. It cannot reboot, and it has no Debian, no RHEL and no second computer. Do these checks by hand on two servers that you can throw away, one with Debian 12 and one with a RHEL 9 clone such as AlmaLinux 9, both on x86-64. If one fails, do not publish. Write down the commit, the hashes, the versions, the results and what you left out, but no secrets or logs.
+
+1. Prepare both servers with systemd, Docker and two other computers, one inside and one outside the network you will allow. On the clone `getenforce` must print `Enforcing`, now and after the reboot. Record `uname -mr`, `/etc/os-release`, `systemctl --version`, `getconf GNU_LIBC_VERSION`, `openssl version`, `psql --version` and `nats-server -v`.
+2. Start the release workflow and leave it waiting for approval. Download its two packed files, compare both SHA-256 values with the run's summary and run `sha256sum --strict -c SHA256SUMS`. Unpack them on both servers. If the run expires, start a new one and compare its hashes. If the files changed, check again from the start.
+3. Follow the [systemd guide](systemd.md) on each server up to the three addresses. Use its own PostgreSQL and NATS, and a [demo mailbox](sign-in.md#a-mailbox-for-local-development) as the mail server. Run `ss -lntp`. Ports 18080, 18082, 5432, 4222, 1025 and 8025 must listen only on `127.0.0.1` or `::1`. The two other computers must not reach 18080 and 18082. A firewall that refuses them does not prove how the ports are bound, so check both.
+4. Become the first admin, sign out and sign in again with a mailed code. Send a firing alert with a unique name to the webhook, with the bearer in a private `curl` header file. It must return 202 and show an incident. Then run this in the unpacked source, which waits for the event and incident in the stream:
+
+   ```bash
+   python3 tool/packaging/test/probe.py delivery <alertname>
+   ```
+
+5. Set up HTTPS as in the guide, with one allowed network. Check `nginx -t`, sign-in and live updates from the allowed computer, and that `/readyz` returns 404 there. For this check only, let the other computer through the firewall on port 443. It must get 403. Try ports 18080 and 18082 again from both. On the clone look at `ls -Z`, `ps -eZ` and `ausearch -m AVC,USER_AVC -ts recent`. Stop at any refusal you cannot explain. Never switch SELinux to permissive.
+6. Record `/proc/sys/kernel/random/boot_id` and reboot. The ID must change, and Correlia must be ready before you touch anything. The reboot removed the demo mailbox, so start it again. Sign in, find the incident and run the probe for the first alert again. Send a second alert and probe it. Check the ports and SELinux messages again. Then run `systemctl stop correlia`. It must be inactive with the result `success` and leave no process or port. Start it again.
+7. Do this on one server only. Pause the senders and stop Correlia. Record what the stream holds, from the unpacked source, and then make the guide's backup:
+
+   ```bash
+   python3 tool/evaluation/test/jetstream_probe.py --digests > before.json
+   ```
+
+   Start everything again, send a third alert and check that it is in the console and the stream. Then restore the backup, but keep the senders paused and stop after NATS has started. Run the same command into `after.json` before you start Correlia. `cmp before.json after.json` must print nothing, which shows that the third alert is gone from the stream. Finish the restore. The console must show the first incident and not the third alert.
+
+These checks do not cover an update to another version, going back over a changed database, arm64 on Debian or RHEL, Red Hat's own build, other clones, FIPS mode or your own SELinux policies.

@@ -41,4 +41,9 @@ jobs:
             --draft --target "$GITHUB_SHA" --title "Correlia $version" \
             --notes-file "changes/$version.md" "${flags[@]}"
           gh release edit "$tag" --draft=false
+          # GitHub can publish the signature a little later than the release.
+          for _ in {1..12}; do
+            if gh release verify "$tag"; then exit 0; fi
+            sleep 10
+          done
           gh release verify "$tag"

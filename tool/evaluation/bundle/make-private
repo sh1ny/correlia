@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Creates .private with new random credentials in the current folder. Fails if .private exists.
+set -euo pipefail
+umask 077
+
+random() {
+  head -c 32 /dev/urandom | base64 -w 0 | tr '+/' '-_' | tr -d '='
+}
+database=$(random)
+bearer=$(random)
+service=$(random)
+email=$(random)
+session=$(random)
+key=$(random)
+# printf is a shell builtin, so no secret becomes the argument of a process.
+mkdir .private
+mkdir .private/server
+printf 'production:\n  database: "%s"\n  serviceSecret: "%s"\n  emailSecretHashPepper: "%s"\n  serverSideSessionKeyHashPepper: "%s"\n' \
+  "$database" "$service" "$email" "$session" >.private/server/passwords.yaml
+printf '{"alertmanager":"%s"}\n' "$bearer" >.private/server/secrets.json
+printf '%s\n' "$key" >.private/server/storage.key
+printf '%s\n' "$database" >.private/postgres.password
+printf '%s\n' "$bearer" >.private/alertmanager.bearer

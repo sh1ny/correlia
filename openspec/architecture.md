@@ -115,12 +115,18 @@ the project's default bridge. Services find each other by name. Correlia listens
 container, and Docker publishes only `127.0.0.1:18080` and `127.0.0.1:18082`, which needs Engine 28.3.3 or
 newer. The optional nginx service publishes 443 as well. Outbound connections use normal NAT. The project `correlia-production` keeps both data volumes,
 starts empty and never adopts an evaluation's data. An operator starts it by hand after a reboot or crash.
-The bundled stream keeps the newest 900 MiB. This is the one exception to the embedded development and test
-services. See [ADR 0051](../docs/adr/0051-production-compose-stack.md).
+The bundled stream keeps the newest 900 MiB. This and the systemd install are the two exceptions to the
+embedded development and test services. See [ADR 0051](../docs/adr/0051-production-compose-stack.md).
 
-A release is a signed source archive of one commit. The operator checks it and builds the image from it on
-the same computer, and the later systemd install will use the same archive. CI never offers a compiled
-server. See [ADR 0054](../docs/adr/0054-source-releases.md).
+A release is a signed source archive of one commit. The operator checks it and builds the image or the
+native folder from it. CI never offers a compiled server. See [ADR 0054](../docs/adr/0054-source-releases.md).
+
+### Production under systemd
+
+The native folder holds the same files as the image. One restricted unit runs it in the `all` role on the
+host, with the operator's own local PostgreSQL 16 and JetStream and both listeners on `127.0.0.1`. It starts
+after a reboot and after a crash. The link `current` selects one version, and the plugin directory is found
+from the real folder. See [ADR 0056](../docs/adr/0056-systemd-install.md).
 
 ## State ownership
 
@@ -384,6 +390,7 @@ Accepted ADRs only.
 | [0053](../docs/adr/0053-admin-only-dead-letters.md) | Only an installation admin may list, read the status of or replay failed work; the role is read on every call | The minimum role for queue calls in 0047 and 0048 only (extends 0047 and 0048) |
 | [0054](../docs/adr/0054-source-releases.md) | A release is a signed source archive of one commit; the Compose install and the later systemd install build it locally; no compiled server is published, and the owner approves every release; going back needs the matching stopped backup | None (extends 0014 and 0051) |
 | [0055](../docs/adr/0055-team-access-and-actions.md) | A role per team decides incident actions and private notes, checked once per call for every named incident; a hidden incident answers like a missing one; teams are stored but cannot be created yet | The minimum role for assigned incidents in 0047 and 0048 only (extends 0039, 0046, 0047, 0048 and 0053) |
+| [0056](../docs/adr/0056-systemd-install.md) | A server without Docker runs the folder exported from the same Dockerfile under one restricted unit; it starts after a reboot and a crash; one link selects the version, and going back needs the matching stopped backup; only the operator's nginx admits other computers | None (extends 0045, 0049, 0051, 0052 and 0054) |
 
 ### Superseded ADRs
 

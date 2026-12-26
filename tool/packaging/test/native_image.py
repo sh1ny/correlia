@@ -27,6 +27,7 @@ import probe  # noqa: E402
 ARCH = check.HOST
 OTHER_USER = check.RUNTIME_USER + 1
 SOURCE = 'a63282a7-6aa6-4d61-97c3-66ff84362db1'
+ADMIN = 'admin@example.invalid'
 API = 'http://127.0.0.1:18080'
 WEB = 'http://127.0.0.1:18082'
 READY = 'Ready to serve'
@@ -316,36 +317,40 @@ class NativeImage(unittest.TestCase):
         """Claims the first admin, then signs in again with an ordinary mailed code, on both launches."""
         for stack in (self.stack, self.local):
             with self.subTest(local=stack.local):
-                self.sign_in_and_deliver(stack)
+                self.claim(stack)
+                self.sign_in(stack, 2)
+                self.deliver('CandidateSignedIn', stack)
 
-    def sign_in_and_deliver(self, stack):
-        email = 'admin@example.invalid'
+    def claim(self, stack):
+        """Makes the first admin with the token from the log and the first mailed code."""
         log = stack.compose('logs', '--no-log-prefix', 'correlia')
-        proof = {'token': re.findall(r'First admin setup token: ([\w-]{43})', log)[-1], 'email': email}
+        proof = {'token': re.findall(r'First admin setup token: ([\w-]{43})', log)[-1], 'email': ADMIN}
         self.call(stack, 'firstAdmin/requestCode', proof)
         self.call(stack, 'firstAdmin/claim', {**proof, 'code': self.mailed_code(stack, 1)})
 
+    def sign_in(self, stack, mails):
+        """Signs the admin in with a new code, the last of [mails] messages, and returns the person."""
         saved = 'SELECT id FROM serverpod_auth_idp_email_account_otp_login_request'
         earlier = self.sql(saved, stack)
-        self.call(stack, 'codeSignIn/requestCode', {'email': email})
+        self.call(stack, 'codeSignIn/requestCode', {'email': ADMIN})
         # The answer comes first, then the mail, and the server saves the code last.
         while self.sql(saved, stack) in ('', earlier):
             pass
-        code = self.mailed_code(stack, 2)
+        code = self.mailed_code(stack, mails)
         # Only the Boolean leaves the database, never the hash.
         self.assertEqual(self.sql(
             """SELECT bool_and(c."challengeCodeHash" LIKE '$argon2id$%') AND count(*) = 1
                FROM serverpod_auth_idp_email_account_otp_login_request r
                JOIN serverpod_auth_idp_secret_challenge c ON c.id = r."challengeId" """, stack), 't')
         wrong = f'{(int(code) + 1) % 1000000:06}'
-        refused = stack.http(f'{API}/codeSignIn/signIn', {'email': email, 'code': wrong})
+        refused = stack.http(f'{API}/codeSignIn/signIn', {'email': ADMIN, 'code': wrong})
         self.assertEqual(refused['status'], 400)
         self.assertIn('SignInRefusedException', refused['body'])
-        session = self.call(stack, 'codeSignIn/signIn', {'email': email, 'code': code})
+        session = self.call(stack, 'codeSignIn/signIn', {'email': ADMIN, 'code': code})
         self.assertEqual(stack.http(f'{API}/me/get', {})['status'], 401)
         person = self.call(stack, 'me/get', {}, bearer=session['token'])
-        self.assertEqual((person['email'], person['role']), (email, 'admin'))
-        self.deliver('CandidateSignedIn', stack)
+        self.assertEqual((person['email'], person['role']), (ADMIN, 'admin'))
+        return person
 
     def test_stack_is_private(self):
         self.assertEqual(self.stack.bindings(), [('127.0.0.1', '18080', '18080/tcp'),
@@ -397,6 +402,7 @@ class NativeImage(unittest.TestCase):
         self.assertEqual(self.sql(
             f"""SELECT i.id FROM incidents i JOIN incident_alerts a ON a.incident_id = i.id
                 WHERE i.display_parts::text LIKE '%{alertname}%'""", stack), incident['incident_id'])
+        return incident['incident_id']
 
     def processes(self):
         """Maps the executable of each server container process to its status fields."""
