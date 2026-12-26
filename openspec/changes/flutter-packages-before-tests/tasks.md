@@ -31,7 +31,7 @@ The change has no spec scenarios (`skip_specs: true`). This row is the contract 
 
 ## 3. Look at the cost
 
-- [ ] 3.1 [evidence] Record how much time the added command costs in each job → evidence/setup-time.md
+- [x] 3.1 [evidence] Record how much time the added command costs in each job → evidence/setup-time.md
   - Ask the coordinator before the push, then start `ci.yml` on the change branch with `workflow_dispatch`. When all eight test runners have passed "Prepare the Flutter SDK", cancel this run. The pull request runs the whole workflow later.
   - From the log timestamps, record the time of the added command for each runner. Put the step's whole time next to the same step in the `main` run at the branch's base commit.
   - Verify: the file has eight rows and both run links. Every runner completed the step. Report the largest added time to the coordinator.
