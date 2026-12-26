@@ -104,7 +104,7 @@ def require_disposable_host():
     # The unit's own sandbox settings must work here, not only be accepted.
     root('systemd-run', '--quiet', '--wait', '--property=ProtectSystem=strict', '--property=PrivateTmp=yes',
          '--property=ProtectHome=yes', '--property=NoNewPrivileges=yes', '--property=CapabilityBoundingSet=',
-         'sh', '-c', 'test -w /tmp && test -z "$(ls -A /tmp /home)" && ! touch /opt/written')
+         'sh', '-c', 'test -w /tmp && test -z "$(ls -A /tmp; ls -A /home)" && ! touch /opt/written')
     for path in (ROOT, SETTINGS, UNIT):
         check.require(not os.path.lexists(path), f'{path} exists')
     check.require('correlia' not in {user.pw_name for user in pwd.getpwall()}, 'the account exists')
