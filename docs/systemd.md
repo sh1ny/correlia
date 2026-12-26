@@ -32,10 +32,10 @@ sudo useradd --system --user-group --no-create-home --home-dir /nonexistent \
   --shell /usr/sbin/nologin correlia
 release=/opt/correlia/releases/0.1.0
 sudo install -d -m 0755 /opt/correlia /opt/correlia/releases
-sudo mkdir -m 0755 "$release"
-sudo cp -a --no-preserve=ownership ../correlia-native/. "$release/"
-sudo chmod 0755 "$release"
-sudo chown -R correlia:correlia "$release/plugins"
+sudo mkdir -m 0755 "$release" &&
+sudo cp -a --no-preserve=ownership ../correlia-native/. "$release/" &&
+sudo chmod 0755 "$release" &&
+sudo chown -R correlia:correlia "$release/plugins" &&
 sudo ln -s /etc/correlia/.private/server/passwords.yaml "$release/config/passwords.yaml"
 ```
 
@@ -244,6 +244,7 @@ Stop Correlia, then NATS, then PostgreSQL, and check that all three are inactive
 
 ```sh
 umask 077
+sudo mkdir -p -m 0700 /srv/backup
 backup=/srv/backup/correlia-$(date +%Y%m%d-%H%M%S).tar
 sudo test ! -e "$backup" &&
 sudo tar --numeric-owner -cpf "$backup" -C / \
