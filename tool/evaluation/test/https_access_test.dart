@@ -38,8 +38,8 @@ Map<String, Object?> _call(
 
 Map<String, String> _bearer(String token) => {'Authorization': 'Bearer $token'};
 
-Future<void> _nothingOn443() => expectLater(
-  Socket.connect('127.0.0.1', 443),
+Future<void> _nothingOn(int port) => expectLater(
+  Socket.connect('127.0.0.1', port),
   throwsA(isA<SocketException>()),
 );
 
@@ -98,10 +98,14 @@ final class _Site {
       );
 
   /// Gives Correlia [address] at its next creation, and two clients their own.
+  ///
+  /// Also moves the packaged nginx to host port 8443. The tests must not publish
+  /// it on 443, because some GitHub machines run a program that holds that port.
   Future<void> place(String address) =>
       install.file('compose.clients.yaml').writeAsString('''
 networks: {default: {ipam: {config: [{subnet: 198.18.36.0/24}]}}}
 services:
+  nginx: {ports: !override ['8443:443']}
   correlia: {networks: {default: {ipv4_address: $address}}}
   admitted: &client
     image: $pythonImage
@@ -415,16 +419,40 @@ void main() {
       return state.trim() == 'exited 1' ? true : null;
     });
     expect(await site.published(), _loopback);
-    await _nothingOn443();
+    await _nothingOn(8443);
+    // `up --wait` returns when nginx exits, even if Correlia is still starting.
+    await install.observe(() async {
+      final state = await install.checked([
+        ...['ps', '-a', '--format', '{{.State}} {{.Health}}', 'correlia'],
+      ]);
+      return state.trim() == 'running healthy' ? true : null;
+    });
     expect((await install.http(18082, '/incidents')).status, 200);
   }, timeout: _hangGuard);
 
   test('only nginx publishes 443 and follows app replacement', () async {
     final site = await _Site.prepare();
     final install = site.install;
+    // The shipped files alone, without the file that moves nginx to 8443.
+    final shipped = await install.checked([
+      for (final file in _files) ...['-f', file],
+      ...['config', '--format', 'json'],
+    ]);
+    final ports = switch (jsonDecode(shipped)) {
+      {'services': {'nginx': {'ports': final List<Object?> ports}}} => ports,
+      _ => fail('The shipped files publish no port for nginx'),
+    };
+    expect(ports, [
+      allOf(
+        containsPair('published', '443'),
+        containsPair('target', 443),
+        containsPair('protocol', 'tcp'),
+        isNot(contains('host_ip')),
+      ),
+    ]);
     await site.up();
     await site.nginx(['-t']);
-    expect(await site.published(), {..._loopback, '0.0.0.0 443', ':: 443'});
+    expect(await site.published(), {..._loopback, '0.0.0.0 8443', ':: 8443'});
     final bearer = await install.signInAdmin();
     Future<int> read() async => (await site.statuses([
       _call(
@@ -742,7 +770,7 @@ void main() {
       final site = await _Site.prepare(packaged: false);
       final install = site.install;
       await site.up();
-      await _nothingOn443();
+      await _nothingOn(443);
       await site.startHostNginx();
       final browser = await _Browser.start(install);
       const signOut = 'serverpod_auth_core.status/signOutDevice';

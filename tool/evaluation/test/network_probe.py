@@ -19,6 +19,8 @@ import uuid
 
 IMAGE = 'python:3.13-alpine@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e'
 PORTS = (18080, 18081, 18082, 5432, 4222, 8222, 1025, 8025, 19093)
+# Where the tests publish the site. Inside the containers nginx still listens on 443.
+SITE = 8443
 PRIVATE = (1025, 8025, 19093)
 PUBLISHED = {('127.0.0.1', '18080', '18080/tcp'), ('127.0.0.1', '18082', '18082/tcp')}
 LISTED, UNLISTED = '192.0.2.2', '192.0.2.3'
@@ -65,13 +67,19 @@ def listen(address):
     sys.stdin.read()
 
 
-def peer(controls, routed, hosts, https='closed'):
-    """Runs in the peer: [controls] must answer before and after the closed listeners."""
+def peer(controls, routed, hosts, https=''):
+    """Runs in the peer: [controls] must answer before and after the closed listeners.
+
+    [https] is `open` or `closed` when the stack has the site, which then may answer only on
+    [hosts] and only while it is open.
+    """
     controls, routed, hosts = (json.loads(value) for value in (controls, routed, hosts))
     for address in routed:
         assert re.search(r'\bvia 192\.0\.2\.1\b', run('ip', 'route', 'get', address)), address
-    targets = [(address, port) for address in hosts + routed for port in (*PORTS, 443)
-               if https == 'closed' or port != 443 or address in routed]
+    # 443 stays closed everywhere: it is nginx's own port, which container addresses must refuse.
+    ports = (*PORTS, 443, SITE) if https else (*PORTS, 443)
+    targets = [(address, port) for address in hosts + routed for port in ports
+               if https != 'open' or port != SITE or address in routed]
     for control in controls:
         reach(*control)
     with ThreadPoolExecutor(len(targets)) as pool:
@@ -105,23 +113,23 @@ def signed(request):
             'X-Correlia-Signature': 'sha256=' + hmac.new(key, message, hashlib.sha256).hexdigest()}
 
 
-def dial(address, source=''):
+def dial(address, source='', port=443):
     """A verified TLS connection to the site at [address], from [source] if this host has several."""
     connection = http.client.HTTPSConnection('alerts.example.org', timeout=120)
     connection.sock = ssl.create_default_context(cafile='ca.pem').wrap_socket(
-        socket.create_connection((address, 443), timeout=120, source_address=(source, 0) if source else None),
+        socket.create_connection((address, int(port)), timeout=120, source_address=(source, 0) if source else None),
         server_hostname=connection.host)
     return connection
 
 
-def send(address, together='', source=''):
+def send(address, together='', source='', port=443):
     """Makes the site requests from standard input and prints their replies in order."""
     requests = json.load(sys.stdin)
     workers = len(requests) if together else 1
     start = threading.Barrier(workers)
 
     def ask(request):
-        connection = dial(address, source)
+        connection = dial(address, source, port)
         headers = request['headers'] | (signed(request) if 'key' in request else {})
         start.wait()
         connection.request(request['method'], request['path'], request['body'].encode() or None, headers)
@@ -135,10 +143,10 @@ def send(address, together='', source=''):
         print(json.dumps(list(pool.map(ask, requests))))
 
 
-def live(address, source):
+def live(address, source, port):
     """Follows the live alerts of the session on standard input while its two alerts arrive."""
     session, hook = json.load(sys.stdin)
-    stream = dial(address, source)
+    stream = dial(address, source, port)
     stream.request('GET', '/v1/websocket', headers={
         'Connection': 'Upgrade', 'Upgrade': 'websocket', 'Sec-WebSocket-Version': '13',
         'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ=='})
@@ -162,7 +170,7 @@ def live(address, source):
 
     assert b'"success"' in message('omsr')
     for alert in hook:
-        connection = dial(address, source)
+        connection = dial(address, source, port)
         connection.request('POST', alert['path'], alert['body'].encode(), alert['headers'])
         assert connection.getresponse().status == 202
         message('msm')
@@ -212,20 +220,20 @@ def outside(project):
 
 
 def remote(project, https):
-    """Requires that another machine reaches only port 443, and only while [https] is `open`."""
+    """Requires that another machine reaches only the site's port, and only while [https] is `open`."""
     assert project.startswith('correlia-m3c6-')
     _, bindings, _, gateways, addresses = stack(project)
-    assert {port for _, port, _ in set(bindings) - PUBLISHED} == ({'443'} if https == 'open' else set()), bindings
+    assert {port for _, port, _ in set(bindings) - PUBLISHED} == ({str(SITE)} if https == 'open' else set()), bindings
     with outside(project) as (inside, hosts):
         controls = [(address, serve(address)) for address in hosts]
         print(run(*inside, 'peer', json.dumps(controls), json.dumps(addresses), json.dumps(hosts + gateways), https))
         if https == 'open':
             requests, session, hook = json.load(sys.stdin)
             for source, statuses in ((LISTED, {200}), (UNLISTED, {403})):
-                replies = json.loads(run(*inside, 'send', hosts[0], '', source, input=json.dumps(requests)))
+                replies = json.loads(run(*inside, 'send', hosts[0], '', source, str(SITE), input=json.dumps(requests)))
                 assert {reply['status'] for reply in replies} == statuses, (source, replies)
                 print(f'{source} got {statuses} for {len(replies)} HTTPS requests.')
-            print(run(*inside, 'live', hosts[0], LISTED, input=json.dumps([session, hook])))
+            print(run(*inside, 'live', hosts[0], LISTED, str(SITE), input=json.dumps([session, hook])))
 
 
 def inspect(project):
