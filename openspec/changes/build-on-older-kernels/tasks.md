@@ -10,9 +10,9 @@ The second design review approved the plan, and the owner approved the build on 
 |---|---|---|---|---|
 | linux-image → Build without anonymous files on overlayfs | BK1 Export the native folder | T/systemd_install.py | 1. Export.test_01_export_tree on Debian 12 | green |
 | Same | BK2 Build the Compose image | P/check.py | 2. Compose build, check_image and read-only CLI verify on Debian 12 | green |
-| operator-console → Identify the console without a development warning | BK3 Open a signed-in list | F/test/console_shell_test.dart | 3–10. identity and sign-out fit, 1280, 760, 390 at 1× and 320 at 2×, each light and dark | red |
-| Same | BK3 Open a signed-in list | D | 11. Real Flutter app uses localhost after an API retry and clears a live alert | red |
-| Same | BK4 Read the packaged descriptions | T/native_image.py | 12. NativeImage.test_native_runtime_serves_built_console, served HTML and manifest | red |
+| operator-console → Identify the console without a development warning | BK3 Open a signed-in list | F/test/console_shell_test.dart | 3–10. identity and sign-out fit, 1280, 760, 390 at 1× and 320 at 2×, each light and dark | green |
+| Same | BK3 Open a signed-in list | D | 11. Real Flutter app uses localhost after an API retry and clears a live alert | green |
+| Same | BK4 Read the packaged descriptions | T/native_image.py | 12. NativeImage.test_native_runtime_serves_built_console, served HTML and manifest | green |
 | Runner selection | Both Docker pairs | G | 13. evaluation checks run on both supported pairs after the same source | green |
 | Jammy compatibility | WebSocket frame lengths on Python 3.10 | tool/evaluation/test/https_access_test.dart | 14. remote_https_only with the corrected network probe | green |
 
@@ -32,8 +32,8 @@ Case 1 uses `python3 tool/packaging/test/systemd_install.py <source> Export` fro
 
 ## 2. Correct the console
 
-- [ ] 2.1 Extend the existing fit cases to check for a visible caption and connection status without the label. Change the obsolete positive expectation in D:212 after Live appears. Check both served descriptions in case 12. Observe the failures on the old console, then implement D3 and run cases 3 to 12. Keep sign-out and live-update assertions. Mark BK3 and BK4 green when they pass.
-- [ ] 2.2 Compare the built signed-in production header with `065f0e7b` in light mode at 1280 and 390 px with normal text and 320 px with 2× text. Repeat 320 px at 2× in dark mode. Fewer lines at 320 px are expected if removing the label frees enough space. Use the same data and viewport, reference left and built right. Give the owner and reviewer all four comparisons before a walk or PR. Apply the design's difference rule.
+- [x] 2.1 Extend the existing fit cases to check for a visible caption and connection status without the label. Change the obsolete positive expectation in D:212 after Live appears. Check both served descriptions in case 12. Observe the failures on the old console, then implement D3 and run cases 3 to 12. Keep sign-out and live-update assertions. Mark BK3 and BK4 green when they pass.
+- [x] 2.2 Compare the built signed-in production header with `065f0e7b` in light mode at 1280 and 390 px with normal text and 320 px with 2× text. Repeat 320 px at 2× in dark mode. Fewer lines at 320 px are expected if removing the label frees enough space. Use the same data and viewport, reference left and built right. Give the owner and reviewer all four comparisons before a walk or PR. Apply the design's difference rule.
 
 ## 3. Correct the instructions and record the result
 

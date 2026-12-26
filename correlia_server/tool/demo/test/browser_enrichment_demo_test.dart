@@ -209,7 +209,7 @@ void main() {
         () => chromium.rendered('Live', exact: true),
         diagnostic: () => chromium.diagnostic,
       );
-      expect(await chromium.rendered('Development only', exact: true), isTrue);
+      expect(await chromium.rendered('Development only', exact: true), isFalse);
       expect(chromium.mainNavigations, navigations);
       expect(foreign, isEmpty);
     },
