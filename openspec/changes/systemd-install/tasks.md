@@ -8,7 +8,7 @@ The second design review returned APPROVE_WITH_CHANGES with no blockers. This pl
 
 | Requirement | Scenario | Test file | Test name | State |
 |---|---|---|---|---|
-| systemd-install → Export a complete host folder | SD1 Move the build | H | 01 export_tree, 02 runtime_abi | red |
+| systemd-install → Export a complete host folder | SD1 Move the build | H | 01 export_tree, 02 runtime_abi | green |
 | Export a complete host folder | SD2 Reject a changed plugin | T/image_inputs.py | test_plugin_pin, same Go stage | existing |
 | Prepare one private installation | SD3 First start | H | 05 private_files, 06 fresh_cluster_and_stream | red |
 | Prepare one private installation | SD4 Existing credentials | H | 08 repeat_generation, same mkdir for complete and partial sets | red |
@@ -52,9 +52,9 @@ One ordered host fixture, 11 cases per CPU, 22 executions. Two more inputs in th
 
 ## 1. Export one native folder
 
-- [ ] 1.1 Record C1 to C3 and the owner's service policy in a short ADR 0056. Link it from the architecture index and correct the production paragraph. Refer to ADRs 0045, 0049, 0051, 0052 and 0054 rather than restating them.
-- [ ] 1.2 Write 01 and 02 before D1. From the extracted archive prove a moved tree without private inputs. Check the ELF machines and maximum glibc symbol versions numerically with `readelf -h -V -d`, including both plugin architectures. Use `ldd` for host dynamic files. Add the target before the final image stage. Check the default image and existing pin refusal. Link the host guide from `tool/packaging/README.md` and correct the hosted x86-64 maxima to 161 s and 3.6 GiB.
-- [ ] 1.3 Check A1 and A2 on both disposable hosted runners before service work. Guard host changes, check actual CPU, systemd as PID 1, sudo, namespace access, free names, paths and ports. Run 01 and 02 from the checked source in each native job. Stop on conflict or ABI drift. No host install on a workstation or systemd in Docker. Mark passing rows green.
+- [x] 1.1 Record C1 to C3 and the owner's service policy in a short ADR 0056. Link it from the architecture index and correct the production paragraph. Refer to ADRs 0045, 0049, 0051, 0052 and 0054 rather than restating them.
+- [x] 1.2 Write 01 and 02 before D1. From the extracted archive prove a moved tree without private inputs. Check the ELF machines and maximum glibc symbol versions numerically with `readelf -h -V -d`, including both plugin architectures. Use `ldd` for host dynamic files. Add the target before the final image stage. Check the default image and existing pin refusal. Link the host guide from `tool/packaging/README.md` and correct the hosted x86-64 maxima to 161 s and 3.6 GiB.
+- [x] 1.3 Check A1 and A2 on both disposable hosted runners before service work. Guard host changes, check actual CPU, systemd as PID 1, sudo, namespace access, free names, paths and ports. Run 01 and 02 from the checked source in each native job. Stop on conflict or ABI drift. No host install on a workstation or systemd in Docker. Mark passing rows green.
 
 ## 2. Prepare and start the host service
 
