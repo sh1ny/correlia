@@ -223,6 +223,30 @@ FROM (VALUES ('blue',501),('red',502)) t(team,total), generate_series(1,total) n
         final outsider = await snapshot('outsider');
         expect(outsider.alerts, isEmpty);
         expect(outsider.omittedCount, 0);
+
+        // Around the limit, with only the alert ID to order equal times.
+        await session.db.unsafeExecute(
+          'UPDATE alerts SET "firingSince"=now() WHERE team_id=\'red\'',
+        );
+        for (final total in [501, 500, 499]) {
+          await session.db.unsafeExecute(
+            "DELETE FROM alerts WHERE team_id='red' AND id NOT IN (SELECT id "
+            "FROM alerts WHERE team_id='red' ORDER BY id LIMIT ${total - 1})",
+          );
+          final ids = [
+            for (final row in await h.rows(
+              "SELECT id FROM alerts WHERE team_id='red' ORDER BY id",
+            ))
+              '${row['id']}',
+          ];
+          final limited = await snapshot('red');
+          expect(limited.alerts.map((alert) => '${alert.id}'), [
+            '${await h.alertId('twice')}',
+            ...ids.take(499),
+          ]);
+          expect(limited.alerts, hasLength(total > 500 ? 500 : total));
+          expect(limited.omittedCount, total > 500 ? 1 : 0);
+        }
       });
 
       test('More teams need no more statements', () async {

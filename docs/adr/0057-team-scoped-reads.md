@@ -63,8 +63,9 @@ finishes five reads. The rule stays in force until live updates and assignment h
 
 ## Consequences
 
-- The live feed still sends every alert and incident to everyone who is signed in. This change does not
-  keep the data of teams apart.
+- The live alert feed still sends every alert to everyone who is signed in. The incident feed sends the
+  incidents, changes and totals that a person may read, but its activity entries can still name a hidden
+  incident. This change does not keep the data of teams apart.
 - What a person may read can hint at what they may not. "Closed" next to "Closed by hand" suggests a merge.
   A firing member that is missing from the alert list suggests that another team has the alert.
 - Only an admin can simulate the notices that Correlia writes itself. An operator gets `event_not_found`

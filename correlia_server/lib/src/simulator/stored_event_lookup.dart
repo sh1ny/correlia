@@ -61,11 +61,17 @@ const _dispositionOrder = {'ready': 0, 'late': 1, 'future_dated': 2};
 
 /// The team key among the labels of the stored event `e`.
 ///
-/// Replaces NUL escapes the way `correlia_event_subject` does.
-const _storedTeam = r"""(CASE
-  WHEN strpos(convert_from(e.payload,'UTF8'),'\u0000')>0 THEN regexp_replace(
-    convert_from(e.payload,'UTF8'),'(?<!\\)((?:\\\\)*)\\u0000','\1\\u0001','g')
-  ELSE convert_from(e.payload,'UTF8') END)::jsonb #>> '{data,labels,team}'""";
+/// Replaces NUL escapes the way `correlia_event_subject` does. A label that
+/// changes with the replacement holds a NUL, which no team key can: it is null.
+final _storedTeam = """(CASE
+  WHEN strpos(convert_from(e.payload,'UTF8'),'\\u0000')=0
+    THEN convert_from(e.payload,'UTF8')::jsonb #>> '{data,labels,team}'
+  WHEN ${_teamWithNulAs(1)}=${_teamWithNulAs(2)} THEN ${_teamWithNulAs(1)} END)""";
+
+String _teamWithNulAs(int digit) =>
+    r"""(regexp_replace(convert_from(e.payload,'UTF8'),
+    '(?<!\\)((?:\\\\)*)\\u0000','\1\\u000"""
+    """$digit','g')::jsonb #>> '{data,labels,team}')""";
 
 /// Finds a stored event by key and the member of its raw row the pipeline kept.
 ///

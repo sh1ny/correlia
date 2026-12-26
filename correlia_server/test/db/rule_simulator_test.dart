@@ -700,6 +700,16 @@ SELECT observed_at,event_id,'future_dated',raw_observed_at,raw_id,source_id,conf
           expect(result.finalLabelMap['team'], key);
         }
         expect(await payloads(), before);
+
+        // No team can have a NUL in its key, so this event has no team.
+        await _process(session, [
+          _alert(name: 'Real zero', labels: {'team': 'a\u0000'}),
+        ]);
+        await session.db.unsafeExecute('TRUNCATE alerts CASCADE');
+        final zero = (await _stored(session)).singleWhere(
+          (stored) => stored.event.labels['team'] == 'a\u0000',
+        );
+        expect(await found(readers, zero), readers.keys.toSet());
       });
 
       test('TR29 Disposition order', () async {
