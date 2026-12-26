@@ -14,7 +14,7 @@ The change has no spec scenarios (`skip_specs: true`). This row is the contract 
 
 ## 1. Check the cause and the fix on GitHub
 
-- [ ] 1.1 [evidence] Verify A1 with a temporary workflow and record the result → evidence/preload-folder.md
+- [x] 1.1 [evidence] Verify A1 with a temporary workflow and record the result → evidence/preload-folder.md
   - Add `.github/workflows/temporary-preload-check.yml`. It runs on a push to `bugfix/flutter-packages-before-tests`, on `ubuntu-24.04`, with `contents: read`, a short job limit, and the same `env` value, checkout step and mise step as `ci.yml`. Print the mise step's `cache-hit` output.
   - In one Bash step, count and list the archives in `"$(mise where flutter)/.pub-preload-cache"`, or print that the folder is absent, at three points: before any Flutter command, after `mise exec -- flutter --version`, and after `mise exec -- flutter pub get --enforce-lockfile`. Put `time` on the last command.
   - Commit the workflow alone, with no `Specwright-Task` trailer. Ask the coordinator before the push. Read the run as `KintsugiBot`.
