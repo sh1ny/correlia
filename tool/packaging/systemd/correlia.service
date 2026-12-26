@@ -1,0 +1,28 @@
+# Runs an installed Correlia. docs/systemd.md explains each step around this file.
+[Unit]
+Description=Correlia
+# Only the order. Name your database and broker units in a drop-in to order those too.
+After=network.target
+
+[Service]
+Type=exec
+WorkingDirectory=/opt/correlia/current
+EnvironmentFile=/etc/correlia/correlia.env
+ExecStart=/opt/correlia/current/bin/main --mode production --process-role=all --apply-migrations
+Restart=on-failure
+RestartSec=10s
+# The server stops its plugins itself. systemd kills only what is left.
+KillMode=mixed
+TimeoutStopSec=120s
+
+User=correlia
+Group=correlia
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
