@@ -10,11 +10,11 @@ The second design review returned APPROVE_WITH_CHANGES with no blockers. This pl
 |---|---|---|---|---|
 | systemd-install → Export a complete host folder | SD1 Move the build | H | 01 export_tree, 02 runtime_abi | green |
 | Export a complete host folder | SD2 Reject a changed plugin | T/image_inputs.py | test_plugin_pin, same Go stage | existing |
-| Prepare one private installation | SD3 First start | H | 05 private_files, 06 fresh_cluster_and_stream | red |
-| Prepare one private installation | SD4 Existing credentials | H | 08 repeat_generation, same mkdir for complete and partial sets | red |
+| Prepare one private installation | SD3 First start | H | 05 private_files, 06 fresh_cluster_and_stream | green |
+| Prepare one private installation | SD4 Existing credentials | H | 08 repeat_generation, same mkdir for complete and partial sets | green |
 | Prepare one private installation | SD5 Incompatible stream during an update | E/test/lifecycle_test.dart | incompatible_stream_prevents_start_without_mutation, same stream check | existing |
-| Run locally under systemd | SD6 Use the service | H | 13 console_and_claim, 14 mailed_sign_in, 15 matching_delivery | red |
-| Run locally under systemd | SD7 Reject direct access and writes | H | 16 local_sockets_and_restrictions | red |
+| Run locally under systemd | SD6 Use the service | H | 13 console_and_claim, 14 mailed_sign_in, 15 matching_delivery | green |
+| Run locally under systemd | SD7 Reject direct access and writes | H | 16 local_sockets_and_restrictions | green |
 | Run locally under systemd | SD8 Enable the existing site | E/test/https_access_test.dart | remote_https_only | existing |
 | Run locally under systemd | SD8 Enable the existing site | Release check 5 | Real host nginx, certificate and peer networks | n/a, external hosts |
 | Stop and replace a release | SD9 Stop and switch | H | 20 stop_switch_and_retain | red |
@@ -58,9 +58,9 @@ One ordered host fixture, 11 cases per CPU, 22 executions. Two more inputs in th
 
 ## 2. Prepare and start the host service
 
-- [ ] 2.1 Write 05 and 08 before extracting `make-private`. Check ownership, modes and matching files without logging bytes. A repeated call must leave existing files intact. Keep Compose guards and its final setup marker. Run `E/test/bundle_test.dart` and `E/test/credentials_test.dart` on their Compose jobs. Document D2 in `docs/systemd.md`, including RHEL label repair immediately after the copy.
-- [ ] 2.2 Write 06 before the helper option, environment example and D4 unit. Use psql inside the fixture container. Check `systemd-analyze verify`. Run both D3 commands as the service user before first start, then prove stream settings and fresh migrations under the non-superuser owner. Keep Compose defaults and run `E/test/lifecycle_test.dart`. Document only D3's prerequisites, commands and D4's HTTP and journal diagnosis, including the wrong-password case.
-- [ ] 2.3 Write 13 to 16 before finishing the environment and guide. Reuse the packaged console, committed OTP, mailed sign-in, authenticated identity and matching event and incident. Confirm loopback sockets by PID, including IPv6, and direct refusal. Read `/proc/<pid>/status` once each for server and plugin for identity, capabilities and privilege gain. Try one write as that user to its plugin directory in the service mount namespace. Require refusal. Link the shipped nginx file and sign-in guide, give D5's substitutions, environment and RHEL settings. Run the existing HTTPS suite. Mark passing rows green.
+- [x] 2.1 Write 05 and 08 before extracting `make-private`. Check ownership, modes and matching files without logging bytes. A repeated call must leave existing files intact. Keep Compose guards and its final setup marker. Run `E/test/bundle_test.dart` and `E/test/credentials_test.dart` on their Compose jobs. Document D2 in `docs/systemd.md`, including RHEL label repair immediately after the copy.
+- [x] 2.2 Write 06 before the helper option, environment example and D4 unit. Use psql inside the fixture container. Check `systemd-analyze verify`. Run both D3 commands as the service user before first start, then prove stream settings and fresh migrations under the non-superuser owner. Keep Compose defaults and run `E/test/lifecycle_test.dart`. Document only D3's prerequisites, commands and D4's HTTP and journal diagnosis, including the wrong-password case.
+- [x] 2.3 Write 13 to 16 before finishing the environment and guide. Reuse the packaged console, committed OTP, mailed sign-in, authenticated identity and matching event and incident. Confirm loopback sockets by PID, including IPv6, and direct refusal. Read `/proc/<pid>/status` once each for server and plugin for identity, capabilities and privilege gain. Try one write as that user to its plugin directory in the service mount namespace. Require refusal. Link the shipped nginx file and sign-in guide, give D5's substitutions, environment and RHEL settings. Run the existing HTTPS suite. Mark passing rows green.
 
 ## 3. Stop, upgrade and recover
 
