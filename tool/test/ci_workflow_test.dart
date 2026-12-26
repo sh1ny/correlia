@@ -767,7 +767,11 @@ jq -r "${@: -1}" <<<"$reply"
       expect(mise['version'].toString(), '2026.11.8');
       expect(mise['install'], true);
       expect(mise['cache'], true);
-      final flutter = _indexOfRun(steps, 'mise exec -- flutter --version');
+      final flutter = _indexOfRun(
+        steps,
+        'mise exec -- flutter --version\n'
+        'mise exec -- flutter pub get --enforce-lockfile',
+      );
       final check = _indexOfRun(
         steps,
         job == 'check' ? 'mise run check' : 'mise run doctor',
