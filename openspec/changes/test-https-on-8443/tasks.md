@@ -30,7 +30,7 @@ The change has no spec scenarios (`skip_specs: true`). The rows are the tests it
 
 ## 2. Add the hosted proof
 
-- [ ] 2.1 Add `.github/workflows/https-port-temp.yml` as design.md's Proof section describes. Fetch the old files by the full commit `a3e81e36c220efbb1f1ab9ec26c73ead338568cb`, because a fetch does not take the short form. Verify with `mise exec -- dart test test/ci_workflow_test.dart` in `tool/`, and by reading that it uploads nothing and runs only the two test files.
+- [x] 2.1 Add `.github/workflows/https-port-temp.yml` as design.md's Proof section describes. Fetch the old files by the full commit `a3e81e36c220efbb1f1ab9ec26c73ead338568cb`, because a fetch does not take the short form. Verify with `mise exec -- dart test test/ci_workflow_test.dart` in `tool/`, and by reading that it uploads nothing and runs only the two test files.
 
 ## 3. Prove it on GitHub's machines
 
