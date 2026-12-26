@@ -60,7 +60,7 @@ class EndpointAlertConsole extends _isc.EndpointRef {
   @override
   String get name => 'alertConsole';
 
-  /// Returns a bounded firing-alert snapshot and its handover cursor.
+  /// Returns the firing alerts the person may read, bounded, and a handover cursor.
   _ida.Future<_iwtce40m.AlertSnapshot> snapshot() =>
       caller.callServerEndpoint<_iwtce40m.AlertSnapshot>(
         'alertConsole',
@@ -256,7 +256,7 @@ class EndpointIncidentConsole extends _isc.EndpointRef {
   @override
   String get name => 'incidentConsole';
 
-  /// Returns the current incident list, exact counts and durable cursor.
+  /// Returns the incidents the person may read, exact counts and a cursor.
   _ida.Future<_idamnoci.ConsoleIncidentSnapshot> snapshot() =>
       caller.callServerEndpoint<_idamnoci.ConsoleIncidentSnapshot>(
         'incidentConsole',

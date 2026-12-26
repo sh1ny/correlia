@@ -15,6 +15,7 @@ import 'package:test/test.dart';
 import '../integration/test_tools/serverpod_test_tools.dart';
 import '../support/incident_fixture.dart';
 import '../support/incident_pipeline.dart';
+import '../support/team_fixture.dart';
 
 void main() {
   withServerpod(
@@ -24,6 +25,7 @@ void main() {
       late IncidentPipeline p;
       late IncidentHarness h;
       late IncidentReadBudget reader;
+      late PersonRow viewer;
 
       setUp(() async {
         session = builder.build();
@@ -32,13 +34,23 @@ void main() {
         p = IncidentPipeline(session);
         h = p.h;
         reader = IncidentReadBudget(elapsedForTest: () => Duration.zero);
+        viewer = await addReader(session);
       });
 
-      Future<T> read<T>(Future<T> Function(IncidentConsoleReader) run) =>
-          reader.run(session, (sql) => run(IncidentConsoleReader(sql)));
-      Future<ConsoleIncidentSnapshot> snapshot() => read((r) => r.snapshot());
-      Future<ConsoleIncidentFeed> feed(String cursor, {int limit = 100}) =>
-          read((r) => r.feed(FeedCursor.parse(cursor), limit));
+      Future<T> read<T>(
+        Future<T> Function(IncidentConsoleReader) run, {
+        PersonRow? by,
+      }) => reader.run(
+        session,
+        (sql) => run(IncidentConsoleReader(sql, teamReader(by ?? viewer))),
+      );
+      Future<ConsoleIncidentSnapshot> snapshot({PersonRow? by}) =>
+          read((r) => r.snapshot(), by: by);
+      Future<ConsoleIncidentFeed> feed(
+        String cursor, {
+        int limit = 100,
+        PersonRow? by,
+      }) => read((r) => r.feed(FeedCursor.parse(cursor), limit), by: by);
       Future<OperatorIncident> ref(int id) async =>
           (id: id, version: (await h.incident(id))['version'] as int);
       Future<MembershipActionResult> action(
@@ -87,9 +99,10 @@ void main() {
       Future<ConsoleIncidentFeed> readable(
         String cursor, {
         int limit = 100,
+        PersonRow? by,
       }) async {
         while (true) {
-          final page = await feed(cursor, limit: limit);
+          final page = await feed(cursor, limit: limit, by: by);
           if (!page.heldBack) return page;
         }
       }
@@ -132,6 +145,188 @@ void main() {
         expect(of(page.updates), shown);
         return shown;
       }
+
+      /// Adds incidents and one activity for each. Each group gives the team,
+      /// status, whether it crossed, the severity and the number of incidents.
+      Future<void> insertIncidents(
+        List<(String?, String, bool, String, int)> groups,
+      ) async {
+        final time = h.now;
+        for (final (team, status, crossed, severity, count) in groups) {
+          await session.db.unsafeExecute(
+            '''
+WITH team AS (INSERT INTO team SELECT @team,@team WHERE @team::text IS NOT NULL
+  ON CONFLICT DO NOTHING), added AS (
+  INSERT INTO incidents(tenant,rule_id,group_digest,lock_key,display_parts,status,
+    admission_open,opened_seconds,opened_nanos,snapshot_id,threshold_unit,threshold_count,
+    reopen_seconds,version,crossed_version,crossed_seconds,crossed_nanos,current_severity,
+    created_at,updated_at,team_id)
+  SELECT 'default','r',gen_random_uuid()::text,g,'[]',@status,true,g/2,0,'legacy',
+    'observations',1,0,1,CASE WHEN @crossed THEN 1 END,CASE WHEN @crossed THEN 0 END,
+    CASE WHEN @crossed THEN 0 END,@severity,@time,@time,@team
+  FROM generate_series(1,@count::int) g ORDER BY g RETURNING id)
+INSERT INTO activity(occurred_at,entity_kind,entity_id,entity_version,change_kind,actor_kind)
+SELECT @time::timestamptz+(id/2)*interval '1 second','incident',id,1,'opened','pipeline' FROM added''',
+            parameters: QueryParameters.named({
+              'team': team,
+              'status': status,
+              'crossed': crossed,
+              'severity': severity,
+              'count': count,
+              'time': time,
+            }),
+          );
+        }
+      }
+
+      (int, int, int, int) totals(ConsoleIncidentSnapshot s) =>
+          (s.openTotal, s.endedTotal, s.hiddenOpen, s.hiddenResolved);
+
+      Future<void> grant(PersonRow person, String team, String? role) =>
+          session.db.unsafeExecute(teamGrant(person.id!, team, role));
+
+      test('TR9 Four incident totals', () async {
+        await insertIncidents([
+          ('blue', 'open', true, 'warning', 250),
+          (null, 'open', true, 'warning', 10),
+          ('blue', 'resolved', true, 'warning', 250),
+          (null, 'closed', true, 'warning', 50),
+          ('blue', 'open', false, 'warning', 3),
+          (null, 'resolved', false, 'warning', 2),
+          ('blue', 'closed', false, 'warning', 1),
+          ('red', 'open', true, 'critical', 501),
+          ('red', 'resolved', true, 'critical', 40),
+          ('red', 'open', false, 'critical', 5),
+          ('red', 'resolved', false, 'critical', 4),
+          ('red', 'closed', false, 'critical', 3),
+        ]);
+        await grant(viewer, 'blue', 'viewer');
+        final stored = await h.rows(
+          'SELECT id,status,crossed_version,opened_seconds,team_id '
+          'FROM incidents ORDER BY id',
+        );
+        List<int> expected(bool open) => [
+          for (final row in stored)
+            if (row['team_id'] != 'red' &&
+                row['crossed_version'] != null &&
+                (row['status'] == 'open') == open)
+              row['id'] as int,
+        ];
+        final opened = {
+          for (final row in stored)
+            row['id'] as int: row['opened_seconds'] as int,
+        };
+        final open = expected(true)
+          ..sort((a, b) {
+            final time = opened[b]!.compareTo(opened[a]!);
+            return time == 0 ? a.compareTo(b) : time;
+          });
+        final ended = expected(false)
+          ..sort((a, b) {
+            final time = (b ~/ 2).compareTo(a ~/ 2);
+            return time == 0 ? a.compareTo(b) : time;
+          });
+        final shown = [...open, ...ended.take(240)].map((id) => '$id');
+
+        final own = await snapshot();
+        expect(ids(own), shown);
+        expect(totals(own), (260, 300, 3, 2));
+        final page = await readable('v1.0.0', limit: 2000);
+        expect(ids(page.window), shown);
+        expect(totals(page.window), totals(own));
+        final readableIds = {...open, ...ended}.map((id) => '$id').toSet();
+        expect(page.entries.map((e) => e.incidentId).toSet(), readableIds);
+        expect(page.updates.map((r) => r.id).toSet(), readableIds);
+
+        final admin = await addReader(session, role: .admin);
+        final all = await snapshot(by: admin);
+        expect(totals(all), (761, 340, 8, 6));
+        expect(all.rows.map((r) => r.currentSeverity).toSet(), {'critical'});
+      });
+
+      test('TR10 Empty and partial windows', () async {
+        await p.publish([incidentRule('r', count: 1)]);
+        await insertIncidents([
+          ('blue', 'open', true, 'warning', 501),
+          ('blue', 'resolved', true, 'warning', 1),
+          ('blue', 'open', false, 'warning', 1),
+        ]);
+        final none = await snapshot();
+        expect(none.rows, isEmpty);
+        expect(totals(none), (0, 0, 0, 0));
+        expect(none.hasRules, isTrue);
+        expect(FeedCursor.parse(none.cursor).id, BigInt.zero);
+        final empty = await readable('v1.0.0', limit: 1000);
+        expect(empty.window.rows, isEmpty);
+        expect([...empty.entries, ...empty.updates], isEmpty);
+
+        await grant(viewer, 'blue', 'viewer');
+        final own = await snapshot();
+        expect(own.rows, hasLength(500));
+        expect(own.rows.map((r) => r.status).toSet(), {'open'});
+        expect(totals(own), (501, 1, 1, 0));
+      });
+
+      test('TR17 Mask history at source', () async {
+        final ann = await person('ann.${const Uuid().v4()}');
+        final actor = 'person:${ann.id}';
+        h.publish([incidentRule('r', count: 1, reopen: 60)]);
+        // One incident merges into a hidden one. Another comes from a hidden one.
+        // A third cannot reopen because of a newer, hidden incident.
+        for (final name in ['source', 'target', 'origin']) {
+          await h.fire('$name a', t: 1, labels: {'grp': name});
+          await h.fire('$name b', t: 1, labels: {'grp': name});
+        }
+        await h.fire('prior', t: 1, labels: {'grp': 'prior'});
+        final [source, target, origin, prior] = await h.incidentIds();
+        await h.clear('prior', t: 2);
+        await h.fire('newer', t: 90, labels: {'grp': 'prior'});
+        final newer = (await h.incidentIds()).last;
+        await action(
+          MergeIncidents(await ref(source), await ref(target)),
+          actor: actor,
+        );
+        final split = await action(
+          SplitIncident(await ref(origin), await h.alertId('origin a')),
+          actor: actor,
+        );
+        await h.acknowledge(split.target.id, actor);
+        final admin = await addReader(session, role: .admin);
+        final before = await snapshot();
+        for (final id in [target, origin, newer]) {
+          await session.db.unsafeExecute(teamIncident(id, 'red'));
+        }
+
+        Map<String, Map<String, Object?>> rows(
+          Iterable<ConsoleIncidentView> rows,
+        ) => {for (final row in rows) row.id: row.toJson()};
+        final all = rows((await snapshot(by: admin)).rows);
+        expect(all, rows(before.rows));
+        final merged = all['$source']!;
+        final child = all['${split.target.id}']!;
+        expect(
+          (merged['mergedInto'], merged['mergedMembers'], child['splitFrom']),
+          ('$target', 2, '$origin'),
+        );
+        expect((merged['closedBy'], child['splitBy']), (ann.email, ann.email));
+        expect(child['owner'], ann.email);
+        expect(all['$prior']!['canReopen'], isFalse);
+
+        // Only the references go. No count at close appears in their place.
+        final own = rows((await snapshot()).rows);
+        final masked = {
+          '$source': {...merged}
+            ..remove('mergedInto')
+            ..remove('mergedMembers'),
+          '${split.target.id}': {...child}..remove('splitFrom'),
+          '$prior': all['$prior'],
+        };
+        expect(own, masked);
+        expect(own['$source']!['firingAtClose'], isNull);
+        final page = await readable('v1.0.0', limit: 1000);
+        expect(rows(page.window.rows), masked);
+        expect(rows(page.updates), masked);
+      });
 
       test('cf4_both_sides_of_the_500_boundary', () async {
         await session.db.unsafeExecute('''
@@ -583,7 +778,9 @@ void main() {
           expect(old.version, predecessor.version);
           expect(old.canReopen, false);
           expect(next.openTotal, 1);
-          final related = await read((r) => r.related(int.parse(old.id)));
+          final related = (await read(
+            (r) => r.related(int.parse(old.id)),
+          )).links;
           expect(related.single.incidentId, next.rows.first.id);
           expect(related.single.kind, 'resolved');
 
@@ -594,13 +791,17 @@ void main() {
           final link = await action(
             LinkIncidents(await ref(predecessorId), await ref(hidden)),
           );
-          final beforeCross = await read((r) => r.related(predecessorId));
+          final beforeCross = (await read(
+            (r) => r.related(predecessorId),
+          )).links;
           expect(
             beforeCross.singleWhere((r) => r.incidentId == '$hidden').crossed,
             false,
           );
           await h.fire('joins', t: 8, labels: {'grp': 'another-group'});
-          final afterCross = await read((r) => r.related(predecessorId));
+          final afterCross = (await read(
+            (r) => r.related(predecessorId),
+          )).links;
           expect(
             afterCross.singleWhere((r) => r.incidentId == '$hidden').crossed,
             true,
