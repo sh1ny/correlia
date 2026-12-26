@@ -2,14 +2,16 @@
 
 ## Metadata
 
-- **Round:** 1 of 2, 2026-12-26
-- **Prior round:** None.
-- **Reviewer:** Opus 5.6, commissioned separately by the coordinator.
-- **Reviewed:** Planning commit `4c3bac46ba` against `86145075`.
+- **Round:** 2 of 2, 2026-12-26
+- **Prior round:** Round 1, REVISE on `4c3bac46ba` against `86145075`. Round 2 closed all three blockers.
+- **Reviewer:** Opus 5.6 in both rounds, commissioned separately by the coordinator.
+- **Reviewed:** `4c3bac46ba..910e15e82c` and the effects of those changes. The reviewer checked the workflow locally, exported a scratch context, resolved the locked packages and analyzed both server entry points. No product build or GitHub run.
 
 ## Findings
 
 ### Critical (blocking)
+
+Round 1 findings, all closed in round 2:
 
 1. A curated second source tree duplicates `git archive`. Use export exclusions, a root build context and a Dockerfile-specific allowlist.
 2. The release workflow repeats GitHub's CI, approval, integrity and signing checks. Call CI directly, use the protected job and promote one draft.
@@ -21,18 +23,21 @@ None reported.
 
 ### Suggestions
 
-Cut the extra toolchain manifests, staged image comparison, duplicate transfer checks, fake release commands and automated restore drill. Name the arm64 proof runner and show the operator how to verify and transfer the release.
+Round 2 confirmed the round 1 cuts. Task 2.1 now says to write the Flutter stage and its ignore entries before the arm64 proof and extend them in 2.2.
 
 ## Verdict
 
-VERDICT: REVISE
+VERDICT: APPROVE_WITH_CHANGES
 
 ## Required Changes
 
-The author revised D1 and SR1/SR2 for the archive and notices, D2 and LI2/LI3 for the local build, D3/D4 and group 4 for publication, and D5 for transfer and recovery. The owner has not yet approved relying on the release signature alone or dropping the staged comparison. Round 2 belongs to the coordinator and checks only the revisions and their effects.
+1. Describe the locally built image, not a candidate archive, in `specs/linux-image/spec.md`.
+2. Give the missing `correlia:<tag>` lookup an explicit failure in D2 and update the fake Docker task.
+3. Name every check that needs the Git checkout in D1 and task 1.3.
+4. State the risk of doubling the test estimate and report the count after group 2.
 
-CHANGES_APPLIED: n/a
+CHANGES_APPLIED: no
 
 ## Rebuttals
 
-No blocker disputed. Keep `openspec/` because 35 relative links depend on it. Exclude the frozen compatibility descriptor because it embeds third-party definitions. Compose lists dependencies and repeats the shared image, so select one Correlia tag. The release query paginates instead of stopping at 100. The verifier reads attestations. SR11 keeps two negative cases for lock drift and altered plugin bytes.
+No rebuttals. The author applied all four edits. Only the reviewer can confirm them. The verdict assumes the owner accepts GitHub's release signature alone and drops the file-by-file comparison. Both decisions and build approval remain pending.

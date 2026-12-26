@@ -27,7 +27,7 @@
 | workspace-tooling: Native Linux image proof | LI10 An incomplete proof blocks the gate | `tool/test/ci_workflow_test.dart` | `native image jobs are required for Linux verification` | green |
 | workspace-tooling: Native Linux image proof | SR13 Share source only | `tool/test/ci_workflow_test.dart` | `only the source pair crosses jobs` | red |
 
-Proposed work only. Wait for round 2, both owner decisions and build approval. Red means a planned failing case, not a result. Green means unchanged existing behavior to rerun. Six hosted checks are separate from registered tests. No fake `gh` suite and no publication as an implementation test.
+Proposed work only. Wait for the reviewer to confirm the edits, both owner decisions and build approval. Red means a planned failing case, not a result. Green means unchanged existing behavior to rerun. Six hosted checks are separate from registered tests. No fake `gh` suite and no publication as an implementation test.
 
 ### Case and size estimate
 
@@ -61,7 +61,7 @@ Retire the five `BrokenStage` cases, six `BrokenArchive` cases and the duplicate
 | 5. Update | 12 | 85 | 100 | 197 | 43 |
 | Total | 495 | 534 | 351 | 1,380 | 878 |
 
-About 260 of the 878 deletions retire the comparison and its tests. The rest remove old stage, image, workflow, bundle and fixture paths. Total implementation diff about 2,258 lines with no generated product lines. The revised plan has 684 changed lines including roadmap and review. Allow 225 kB unified diff against main and 85,000 review tokens including context. Recount before approval. Stop for a split decision above 20 tasks, eight groups, three new specs, about 2,700 changed hand-written lines, 1 MB, 250,000 review tokens or 50% growth. Split local build and CI from publication first.
+About 260 of the 878 deletions retire the comparison and its tests. The rest remove old stage, image, workflow, bundle and fixture paths. Total implementation diff about 2,258 lines with no generated product lines. PR 5's tests came out at twice their estimate. If that happens here, tests reach about 1,070 lines and the total about 2,790, which passes the 2,700 stop. Report the count after group 2. The revised plan has 696 changed lines including roadmap and review. Allow 225 kB unified diff against main and 85,000 review tokens including context. Recount before approval. Stop for a split decision above 20 tasks, eight groups, three new specs, about 2,700 changed hand-written lines, 1 MB, 250,000 review tokens or 50% growth. Split local build and CI from publication first.
 
 Use executable inputs and self-contained fixtures, never prose. Await events and process exits, not sleeps or timing limits. Use unique projects, local tags, free ports and disposable secrets. No privileged containers. Clean only the resources each test creates.
 
@@ -69,12 +69,12 @@ Use executable inputs and self-contained fixtures, never prose. Await events and
 
 - [ ] 1.1 Write ADR 0053 or next free for C3 and C4. Preserve ADR 0051's stopped restore, update the architecture index and verify both install paths use one source.
 - [ ] 1.2 Write the two SR1/SR2 archive cases. Show the old build lacks a versioned tree. Check tracked files and modes, dirty inputs, exclusions, notice paths, one checksum and bad version, tag and changelog fixtures. Never read project prose in tests.
-- [ ] 1.3 Add `VERSION`, reviewed changes, matching Compose default, D1 export exclusions and `THIRD_PARTY_NOTICES` with the full BSD auth and Kyle Hubert MIT notices. Reduce `E/build.sh` to metadata checks and Git export. Update mise, the packaging guide and the checkout requirement for `proto:check`. Verify both archive cases and inspect the release tree for reader links and notices.
+- [ ] 1.3 Add `VERSION`, reviewed changes, matching Compose default, D1 export exclusions and `THIRD_PARTY_NOTICES` with the full BSD auth and Kyle Hubert MIT notices. Reduce `E/build.sh` to metadata checks and Git export. Update mise, the packaging guide and `docs/event-contract-tooling.md`. Say in that guide that `proto:check`, its compatibility tests and `mise run check` need a Git checkout. Verify both archive cases and inspect the release tree for reader links and notices.
 
 ## 2. Build on the operator's CPU
 
-- [ ] 2.1 Verify A1 first. After build approval, use a temporary push workflow limited to `feat/signed-source-releases` on `ubuntu-24.04-arm`. Build only the pinned Flutter web stage from the extraction, with no uploads or cache export. Check native architecture, SDK versions and local web assets. If it fails, stop and ask the coordinator. Remove the workflow before the PR is ready and verify it is absent.
-- [ ] 2.2 Adapt PK1, PK2, LI2 and LI3 and add both SR11 refusals first. Show the missing build path, wrong CPU, leaked canary or mismatched pin causes the intended failure. Implement D2's native Dockerfile, allowlist, two Go pins, setup hint and unique image lookup. Remove candidate tasks and all `image-reference` users including Playwright. Check PC1, both bundle cases, native startup, locks and the extracted operator commands. Update the maintainer and sign-in instructions.
+- [ ] 2.1 Verify A1 first. After build approval, write the Flutter stage and its `Dockerfile.dockerignore` entries here and extend them in 2.2. Use a temporary push workflow limited to `feat/signed-source-releases` on `ubuntu-24.04-arm`. Build only the pinned Flutter web stage from the extraction, with no uploads or cache export. Check native architecture, SDK versions and local web assets. If it fails, stop and ask the coordinator. Remove the workflow before the PR is ready and verify it is absent.
+- [ ] 2.2 Adapt PK1, PK2, LI2 and LI3 and add both SR11 refusals first. Show the missing build path, wrong CPU, leaked canary or mismatched pin causes the intended failure. Extend the Dockerfile and allowlist from 2.1 with D2's native build and two Go pins. Implement the setup hint and image lookup. Make the fake `docker` in `tool/evaluation/test/bundle_test.dart:35-37` answer `compose` too. Check the duplicate Correlia tag and the explicit `CORRELIA_IMAGE` error when no tag matches. Remove candidate tasks and all `image-reference` users including Playwright. Check PC1, both bundle cases, native startup, locks and the extracted operator commands. Update the maintainer and sign-in instructions.
 - [ ] 2.3 With owner permission remove the comparison, stage export, old image and containerd scripts and redundant tests. Adapt `P/check.py`, `image_inputs.py` and `native_image.py` to final files and HTTP responses. Verify all seven input cases and 13 native cases, including LI1-LI3, plugin tampering, wrong owner and real delivery. Use one LI3 test for the transferred context, build log, saved config, history and decompressed layers. Keep runtime secret checks. Record cold time, peak RAM, space, downloads and image size on each native runner in the build guide.
 
 ## 3. Stop offering compiled test builds
@@ -95,6 +95,6 @@ Use executable inputs and self-contained fixtures, never prose. Await events and
 
 ## Workflow follow-up
 
-- Round 2 checks the fixes and their effects only. Owner decisions, build approval, settings and every publication are separate.
+- Round 2 is complete. Only the reviewer can confirm the requested text edits. Owner decisions, build approval, settings and every publication are separate.
 - Before any publication list both automatic archive formats for the exact SHA. Stop if A2 fails. Verify the owner settings and the run summary. Use fresh dispatches, never rerun an older publisher.
 - On a separately approved public release verify membership and sums, reject altered copies and an automatic snapshot, then install from the public download on both CPUs. Record the actual result. For interruption or lost reply inspect the release and tag, never induce a public collision.

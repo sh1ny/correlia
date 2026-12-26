@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Complete native runtime
-Each candidate SHALL contain the native server and plugin CLI, their runtime libraries, migrations, schema, local web build and installed NATS output. The build SHALL select multi-platform base images by index digest and check the target CPU of the built files. Private installation files SHALL NOT enter the build inputs, candidate or build output.
+Each locally built image SHALL contain the native server and plugin CLI, their runtime libraries, migrations, schema, local web build and installed NATS output. The build SHALL select multi-platform base images by index digest and check the target CPU of the built files. Private installation files SHALL NOT enter the build inputs or build output.
 
 #### Scenario: LI1 Run the matching binaries
 - **WHEN** a clean machine for each of `linux/amd64` and `linux/arm64` starts the matching image with private inputs and isolated dependencies
