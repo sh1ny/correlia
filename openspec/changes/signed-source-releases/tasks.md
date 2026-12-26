@@ -17,7 +17,7 @@
 | evaluation-packaging: Standalone evaluation bundle | PK2 Start without loading the local image | `tool/evaluation/test/bundle_test.dart` | `missing_image_requires_local_build` | green |
 | evaluation-packaging: Standalone evaluation bundle | PC1 Old Docker daemon | `tool/evaluation/test/bundle_test.dart` | `setup_requires_supported_daemon` | green |
 | evaluation-packaging: Standalone evaluation bundle | SR11 Enforce the tested inputs | `tool/packaging/test/image_inputs.py` | `test_locked_dependency`, `test_plugin_pin` | green |
-| evaluation-packaging: Keep the install identity stable | PK28 Replacing bundle artifacts preserves an existing installation | `tool/evaluation/test/receive_test.dart` | `real_alertmanager_delivers_incident_and_nats_output_and_restart` | red |
+| evaluation-packaging: Keep the install identity stable | PK28 Replacing bundle artifacts preserves an existing installation | `tool/evaluation/test/receive_test.dart` | `real_alertmanager_delivers_incident_and_nats_output_and_restart` | green |
 | evaluation-packaging: Keep the install identity stable | PK29 Existing data cannot silently acquire new credentials | `tool/evaluation/test/credentials_test.dart` | `existing_project_volume_blocks_new_credentials (postgres-data)`, `existing_project_volume_blocks_new_credentials (nats-data)` | green |
 | evaluation-packaging: Keep the install identity stable | PC4 Evaluation stays separate | `tool/evaluation/test/lifecycle_test.dart` | `fixed_project_selects_the_same_volumes_outside_the_checkout` | green |
 | linux-image: Complete native runtime | LI1 Run the matching binaries | `tool/packaging/test/native_image.py` | `test_native_runtime_serves_built_console` | green |
@@ -90,8 +90,8 @@ Use executable inputs and self-contained fixtures, never prose. Await events and
 
 ## 5. Install and switch versions
 
-- [ ] 5.1 Extend PK28 before changing fixtures. Replace the same-image recopy with two folders and local tags. Use a labelled child image as the second identity. Require that the running identity changes and both tags, `.env`, private files, mail, HTTPS choices, incident and retained delivery survive. Show the old fixture cannot meet the identity assertion.
-- [ ] 5.2 Update the main README and bundle guide for D5, including CLI version, login, verification on another computer, private same-CPU image transfer, plugin drain, stopped backup, transfer of `.env` and matching restore. Run the four receive cases, both PK29 refusals, PC4 and mail and HTTPS replacement coverage. Check sign-in and delivery after switching. The full restore drill stays in change 4.
+- [x] 5.1 Extend PK28 before changing fixtures. Replace the same-image recopy with two folders and local tags. Use a labelled child image as the second identity. Require that the running identity changes and both tags, `.env`, private files, mail, HTTPS choices, incident and retained delivery survive. Show the old fixture cannot meet the identity assertion.
+- [x] 5.2 Update the main README and bundle guide for D5, including CLI version, login, verification on another computer, private same-CPU image transfer, plugin drain, stopped backup, transfer of `.env` and matching restore. Run the four receive cases, both PK29 refusals, PC4 and mail and HTTPS replacement coverage. Check sign-in and delivery after switching. The full restore drill stays in change 4.
 
 ## Workflow follow-up
 
