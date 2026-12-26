@@ -8,6 +8,7 @@ import '../event/cloud_event.dart';
 import '../event/validation.dart';
 import '../generated/protocol.dart' hide ConditionTrace;
 import '../ingest/bootstrap.dart' show BootstrapError;
+import '../people/team_access.dart';
 import '../pipeline/row_decode.dart';
 import 'simulation_input.dart';
 
@@ -58,7 +59,25 @@ StoredEventLookupFailure _failure(String code, [String? field]) =>
 /// before a future-dated one.
 const _dispositionOrder = {'ready': 0, 'late': 1, 'future_dated': 2};
 
+/// The team key among the labels of the stored event `e`.
+///
+/// Replaces NUL escapes the way `correlia_event_subject` does.
+const _storedTeam = r"""(CASE
+  WHEN strpos(convert_from(e.payload,'UTF8'),'\u0000')>0 THEN regexp_replace(
+    convert_from(e.payload,'UTF8'),'(?<!\\)((?:\\\\)*)\\u0000','\1\\u0001','g')
+  ELSE convert_from(e.payload,'UTF8') END)::jsonb #>> '{data,labels,team}'""";
+
 /// Finds a stored event by key and the member of its raw row the pipeline kept.
+///
+/// Answers [simulationEventNotFound] unless [reader] may read the event: the
+/// notices of Correlia itself are for admins, the event of a known alert
+/// follows that alert, and any other event follows its own team label. Only
+/// readable rows take part in the choice between dispositions.
+///
+/// JSONB refuses U+0000 even in a field that nobody asked for. The label is
+/// read from a copy of the payload in which each real NUL escape is replaced.
+/// Keep every pair of backslashes before it: `\\u0000` is a backslash and
+/// text, not a NUL, and must still match its key exactly.
 ///
 /// Reads through [tx], which the caller opens read-only; the function writes
 /// nothing. [request] names the event by `(observed_at, event_id)`, and by
@@ -72,18 +91,40 @@ Future<StoredEventLookup> lookupStoredEvent(
   Session session,
   Transaction tx,
   StoredEventRequest request,
+  TeamReader reader,
 ) async {
-  final rows = await session.db.unsafeQuery(
-    '''SELECT disposition, raw_observed_at, raw_id::text, config_snapshot_id, payload
-FROM events WHERE observed_at=@observed AND event_id=CAST(@id AS uuid)
-${request.disposition == null ? '' : 'AND disposition=@disposition'}''',
-    parameters: QueryParameters.named({
+  Future<List<DatabaseResultRow>> query(
+    String sql,
+    Map<String, Object?> values,
+  ) => session.db.unsafeQuery(
+    sql,
+    parameters: QueryParameters.named(values),
+    transaction: tx,
+    timeoutInSeconds: 5,
+  );
+  final scope = await reader.open(query);
+  final assigned = scope.teamIncidents(
+    '(SELECT * FROM incident_alerts p WHERE p.alert_id=a.id) ia',
+  );
+  final team = ReadScope.registered(
+    '(CASE WHEN a.id IS NULL THEN $_storedTeam ELSE a.team_id END)',
+  );
+  final rows = await query(
+    '''SELECT e.disposition, e.raw_observed_at, e.raw_id::text, e.config_snapshot_id, e.payload
+FROM events e CROSS JOIN ${ReadScope.caller}
+LEFT JOIN alerts a ON e.system_activity_id IS NULL AND a.tenant='default' AND a.fingerprint=correlia_event_subject(e.payload)
+LEFT JOIN LATERAL ($assigned) t ON true
+$team
+WHERE e.observed_at=@observed AND e.event_id=CAST(@id AS uuid)
+${request.disposition == null ? '' : 'AND e.disposition=@disposition'}
+AND CASE WHEN e.system_activity_id IS NULL THEN ${scope.readsAlert}
+  ELSE ${scope.readsNotices} END''',
+    {
       'observed': request.observedAt,
       'id': request.eventId,
       'disposition': ?request.disposition,
-    }),
-    transaction: tx,
-    timeoutInSeconds: 5,
+      ...scope.parameters,
+    },
   );
   if (rows.isEmpty) return _failure(simulationEventNotFound, 'eventId');
   final row =

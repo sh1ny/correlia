@@ -9,6 +9,7 @@ import '../ingest/config_repository.dart';
 import '../matcher/matcher_document.dart';
 import '../matcher/matcher_regex_worker.dart';
 import '../matcher/query_client.dart';
+import '../people/team_access.dart';
 import 'rule_simulation.dart';
 import 'simulation_input.dart';
 import 'stored_event_lookup.dart';
@@ -58,10 +59,14 @@ final class RuleSimulator {
   /// result. A database failure, such as a failed transaction or query, is
   /// thrown, and the endpoint returns it as an RPC error.
   ///
+  /// [reader] limits which stored events exist for this call. It is the person
+  /// signed in to [session] by default. A pasted event needs nobody.
+  ///
   /// [includeCorrelation] previews the published correlation section.
   /// [draftCorrelation] supplies a replacement section as JSON and opts in.
   Future<RuleSimulationResult> simulate(
     Session session, {
+    TeamReader? reader,
     String? eventJson,
     String? eventId,
     String? observedAt,
@@ -132,6 +137,7 @@ final class RuleSimulator {
         session,
         tx,
         request,
+        reader ?? TeamReader.of(session, const TeamAccess()),
         draftMatcher != null,
         draftJson,
         includeCorrelation == true,
@@ -167,6 +173,7 @@ final class RuleSimulator {
     Session session,
     Transaction tx,
     SimulationRequest request,
+    TeamReader reader,
     bool hasDraft,
     Object? draftJson,
     bool includeCorrelation,
@@ -185,7 +192,7 @@ final class RuleSimulator {
       case PastedEventRequest(event: final pasted):
         event = pasted;
       case StoredEventRequest():
-        final found = await lookupStoredEvent(session, tx, request);
+        final found = await lookupStoredEvent(session, tx, request, reader);
         switch (found) {
           case StoredEventLookupFailure(:final error):
             return _Failed(error);

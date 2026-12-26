@@ -32,12 +32,12 @@ The coordinator runs the independent Opus 5.6 review. Round one returned APPROVE
 | operator-console → Show only accessible snapshot and detail facts | TR22 Mixed and replaced links | `correlia_flutter/test/incident_console_test.dart` | `TR22 Mixed and replaced links` | red |
 | operator-console → Show only accessible snapshot and detail facts | TR23 Neutral history | `correlia_flutter/test/incident_console_test.dart` | `TR23 Neutral history` | red |
 | operator-console → Show only accessible snapshot and detail facts | TR24 Page ownership | `correlia_flutter/test/incident_feed_controller_test.dart` | `TR24 Page ownership` | red |
-| rule-simulator → Authorize stored candidates before selection | TR26 Alert over event | `correlia_server/test/db/rule_simulator_test.dart` | `TR26 Alert over event` | red |
-| rule-simulator → Authorize stored candidates before selection | TR27 Event only | `correlia_server/test/db/rule_simulator_test.dart` | `TR27 Event only` | red |
-| rule-simulator → Authorize stored candidates before selection | TR28 Escaped zero | `correlia_server/test/db/rule_simulator_test.dart` | `TR28 Escaped zero` | red |
-| rule-simulator → Authorize stored candidates before selection | TR29 Disposition order | `correlia_server/test/db/rule_simulator_test.dart` | `TR29 Disposition order` | red |
-| rule-simulator → Authorize stored candidates before selection | TR30 No diagnostic oracle | `correlia_server/test/db/rule_simulator_rpc_test.dart` | `TR30 No diagnostic oracle` | red |
-| rule-simulator → Authorize stored candidates before selection | TR31 Internal notices | `correlia_server/test/db/rule_simulator_rpc_test.dart` | `TR31 Internal notices` | red |
+| rule-simulator → Authorize stored candidates before selection | TR26 Alert over event | `correlia_server/test/db/rule_simulator_test.dart` | `TR26 Alert over event` | green |
+| rule-simulator → Authorize stored candidates before selection | TR27 Event only | `correlia_server/test/db/rule_simulator_test.dart` | `TR27 Event only` | green |
+| rule-simulator → Authorize stored candidates before selection | TR28 Escaped zero | `correlia_server/test/db/rule_simulator_test.dart` | `TR28 Escaped zero` | green |
+| rule-simulator → Authorize stored candidates before selection | TR29 Disposition order | `correlia_server/test/db/rule_simulator_test.dart` | `TR29 Disposition order` | green |
+| rule-simulator → Authorize stored candidates before selection | TR30 No diagnostic oracle | `correlia_server/test/db/rule_simulator_rpc_test.dart` | `TR30 No diagnostic oracle` | green |
+| rule-simulator → Authorize stored candidates before selection | TR31 Internal notices | `correlia_server/test/db/rule_simulator_rpc_test.dart` | `TR31 Internal notices` | green |
 
 ## Size and checks
 
@@ -70,8 +70,8 @@ Use the existing tagged embedded Postgres and HTTP fixtures. Each test must pass
 
 ## 3. Authorize stored simulation
 
-- [ ] 3.1 Write TR26 to TR31 first. Use the existing raw batch, changed pin, missing evidence, disposition and query-client fixtures. Include a literal backslash pair, odd and even runs before u0000, genuine escaped NUL in another field, a readable sibling and exact wrong-key controls. Check the complete failure and absence of downstream reads and external work.
-- [ ] 3.2 Implement D6 and carry C4 at `lookupStoredEvent`. Supply callers and run `test/db/duplicate_order_test.dart:149` as an installation operator and `test/db/output_pressure_test.dart:1558` as admin to retain `raw_unavailable`. Keep pasted validation, installation role, pinned decode, ambiguity, preview and read-only behaviour. Run both simulator files, `test/db/simulate_cli_test.dart` and `test/unit/simulator/kept_member_test.dart`. Compare CLI diagnostics for missing and hidden keys and the admin notice control. Turn TR26 to TR31 green.
+- [x] 3.1 Write TR26 to TR31 first. Use the existing raw batch, changed pin, missing evidence, disposition and query-client fixtures. Include a literal backslash pair, odd and even runs before u0000, genuine escaped NUL in another field, a readable sibling and exact wrong-key controls. Check the complete failure and absence of downstream reads and external work.
+- [x] 3.2 Implement D6 and carry C4 at `lookupStoredEvent`. Supply callers and run `test/db/duplicate_order_test.dart:149` as an installation operator and `test/db/output_pressure_test.dart:1558` as admin to retain `raw_unavailable`. Keep pasted validation, installation role, pinned decode, ambiguity, preview and read-only behaviour. Run both simulator files, `test/db/simulate_cli_test.dart` and `test/unit/simulator/kept_member_test.dart`. Compare CLI diagnostics for missing and hidden keys and the admin notice control. Turn TR26 to TR31 green.
 
 ## 4. Present restricted history
 
