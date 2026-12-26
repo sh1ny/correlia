@@ -1,0 +1,249 @@
+@Timeout(Duration(minutes: 5))
+library;
+
+import 'package:correlia_server/src/feed/feed_reader.dart';
+import 'package:correlia_server/src/generated/protocol.dart';
+import 'package:serverpod/serverpod.dart';
+import 'package:test/test.dart';
+
+import '../integration/test_tools/serverpod_test_tools.dart';
+import '../support/counting_session.dart';
+import '../support/incident_fixture.dart';
+import '../support/team_fixture.dart';
+
+void main() {
+  withServerpod(
+    'team alert snapshot',
+    (builder, _) {
+      late Session session;
+      late IncidentHarness h;
+      late Map<String, PersonRow> people;
+
+      setUp(() async {
+        session = builder.build();
+        h = IncidentHarness(session);
+        await IncidentHarness.reset(session);
+        await session.db.unsafeSimpleExecute('TRUNCATE team,person CASCADE');
+        people = {
+          'outsider': await addReader(session),
+          'admin': await addReader(session, role: .admin),
+        };
+      });
+
+      /// Adds a person who has only [role] in [team].
+      Future<void> member(String team, {String role = 'viewer'}) async {
+        final person = people[team] = await addReader(session);
+        await session.db.unsafeExecute(teamGrant(person.id!, team, role));
+      }
+
+      Future<void> assign(int incident, String team) =>
+          session.db.unsafeExecute(teamIncident(incident, team));
+
+      Future<void> label(
+        String alert,
+        String key,
+      ) async => session.db.unsafeExecute(
+        "UPDATE alerts SET team_id='$key' WHERE id=${await h.alertId(alert)}",
+      );
+
+      Future<AlertSnapshot> snapshot(String person) =>
+          FeedReader(session).snapshot(teamReader(people[person]!));
+
+      /// The people who see each firing alert, by its summary.
+      Future<Map<String, Set<String>>> readers() async {
+        final seen = <String, Set<String>>{};
+        for (final person in people.keys) {
+          final result = await snapshot(person);
+          expect(result.omittedCount, 0);
+          for (final alert in result.alerts) {
+            expect((seen[alert.summary] ??= {}).add(person), isTrue);
+          }
+        }
+        return seen;
+      }
+
+      test('TR1 Past teams win', () async {
+        await member('red');
+        await member('blue');
+        await member('green', role: 'operator');
+        h.publish([incidentRule('r', count: 1)]);
+        Future<int> move(String group, int t) async {
+          await h.fire('moving', t: t, labels: {'grp': group});
+          final [id] = await h.activeIn('moving');
+          await h.clear('moving', t: t + 1);
+          return id;
+        }
+
+        await h.fire('control', t: 1, labels: {'grp': 'control'});
+        final old = await move('old', 2);
+        await label('moving', 'green');
+        const everyone = {'outsider', 'admin', 'red', 'blue', 'green'};
+        expect(await readers(), {
+          'control': everyone,
+          'moving': {'admin', 'green'},
+        });
+        final red = await move('red', 4);
+        await assign(red, 'red');
+        final blue = await move('blue', 6);
+        await assign(blue, 'blue');
+        expect({old, red, blue}, hasLength(3));
+        final expected = {
+          'control': everyone,
+          'moving': {'admin', 'red', 'blue'},
+        };
+        expect(await readers(), expected);
+
+        for (final id in [red, blue]) {
+          await h.close(id);
+          expect(await h.status(id), 'closed');
+        }
+        final id = await h.alertId('moving');
+        await session.db.unsafeExecute(
+          "UPDATE alerts SET status='resolved' WHERE id=$id",
+        );
+        expect(await readers(), {'control': everyone});
+        await move('new', 8);
+        await session.db.unsafeExecute(
+          "UPDATE alerts SET status='firing' WHERE id=$id",
+        );
+        expect(await readers(), expected);
+      });
+
+      test('TR2 Crossing changes access', () async {
+        await member('payments');
+        await member('red');
+        h.publish([
+          incidentRule('public', keys: ['public'], count: 1),
+          incidentRule('red', keys: ['red'], count: 2),
+        ]);
+        for (final name in ['labelled', 'plain']) {
+          await h.fire(name, t: 1, labels: {'public': name, 'red': name});
+        }
+        await label('labelled', 'payments');
+        for (final id in await h.incidentsOf('red')) {
+          await assign(id, 'red');
+        }
+        const everyone = {'outsider', 'admin', 'payments', 'red'};
+        expect(await readers(), {
+          'labelled': {'admin', 'payments'},
+          'plain': everyone,
+        });
+
+        Future<List<Map<String, Object?>>> alerts() => h.rows(
+          'SELECT * FROM alerts '
+          "WHERE summary IN ('labelled','plain') ORDER BY id",
+        );
+        final before = await alerts();
+        for (final name in ['labelled', 'plain']) {
+          await h.fire('$name peer', t: 2, labels: {'red': name});
+        }
+        expect(await alerts(), before);
+        const red = {'admin', 'red'};
+        expect(await readers(), {
+          'labelled': red,
+          'labelled peer': red,
+          'plain': red,
+          'plain peer': red,
+        });
+      });
+
+      test('TR3 Registered key', () async {
+        for (final name in ['keyed', 'other key', 'no key']) {
+          await h.alertId(name);
+        }
+        await label('keyed', 'pay');
+        await label('other key', 'nobody');
+        await member('x');
+        await session.db.unsafeExecute("UPDATE team SET name='pay'");
+        const public = {'outsider', 'admin', 'x'};
+        expect(await readers(), {
+          'keyed': public,
+          'other key': public,
+          'no key': public,
+        });
+
+        await session.db.unsafeExecute("INSERT INTO team VALUES ('pay','Pay')");
+        final restricted = {
+          'keyed': {'admin'},
+          'other key': public,
+          'no key': public,
+        };
+        expect(await readers(), restricted);
+        await session.db.unsafeExecute(
+          "UPDATE team SET name='Nobody' WHERE key='pay'",
+        );
+        expect(await readers(), restricted);
+        await session.db.unsafeExecute(
+          teamGrant(people['x']!.id!, 'pay', 'viewer'),
+        );
+        expect(await readers(), {
+          ...restricted,
+          'keyed': {'admin', 'x'},
+        });
+      });
+
+      test('TR11 Omitted alerts', () async {
+        await member('red');
+        await member('blue');
+        // Every hidden alert would rank before all others.
+        await session.db.unsafeExecute(
+          '''
+INSERT INTO alerts (tenant,fingerprint,status,severity,summary,"sourceInstance",
+  "firingSince","fenceEffectiveSeconds","fenceEffectiveNanos",
+  "fenceObservedSeconds","fenceObservedNanos","fenceEventId","lastObservedAt",
+  version,"createdAt","updatedAt",team_id)
+SELECT 'default',team||n,'firing',CASE team WHEN 'blue' THEN 'critical' ELSE 'info' END,
+  team||n,'test',timestamp '2026-11-10'+n*interval '1 second',0,0,0,0,
+  '00000000-0000-4000-8000-000000000001',now(),1,now(),now(),team
+FROM (VALUES ('blue',501),('red',502)) t(team,total), generate_series(1,total) n''',
+        );
+        // The newest alert is in two incidents of its team.
+        h.publish([
+          for (final rule in ['a', 'b']) incidentRule(rule, count: 1),
+        ]);
+        await h.fire('twice', t: 1);
+        for (final id in await h.incidentIds()) {
+          await assign(id, 'red');
+        }
+        await session.db.unsafeExecute(
+          'UPDATE alerts SET severity=\'error\' WHERE id=${await h.alertId('twice')}',
+        );
+
+        final red = await snapshot('red');
+        expect(red.alerts.map((alert) => alert.summary), [
+          'twice',
+          for (var n = 502; n > 3; n--) 'red$n',
+        ]);
+        expect(red.omittedCount, 3);
+        final admin = await snapshot('admin');
+        expect(admin.alerts.map((alert) => alert.summary), [
+          for (var n = 501; n > 1; n--) 'blue$n',
+        ]);
+        expect(admin.omittedCount, 504);
+        final outsider = await snapshot('outsider');
+        expect(outsider.alerts, isEmpty);
+        expect(outsider.omittedCount, 0);
+      });
+
+      test('More teams need no more statements', () async {
+        await h.alertId('alert');
+        Future<int> statements() async {
+          final counted = CountingSession(session);
+          await FeedReader(counted).snapshot(teamReader(people['outsider']!));
+          await counted.close();
+          return counted.statements;
+        }
+
+        final none = await statements();
+        await session.db.unsafeSimpleExecute('''
+INSERT INTO team SELECT 'team'||n,'Team' FROM generate_series(1,1000) n;
+INSERT INTO team_member SELECT '${people['outsider']!.id}','team'||n,'viewer'
+FROM generate_series(1,50) n;
+''');
+        expect(await statements(), none);
+      });
+    },
+    rollbackDatabase: RollbackDatabase.disabled,
+    testGroupTagsOverride: ['db'],
+  );
+}

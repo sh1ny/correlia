@@ -1,6 +1,7 @@
 @Timeout(Duration(minutes: 5))
 library;
 
+import 'package:correlia_server/src/feed/feed_reader.dart';
 import 'package:correlia_server/src/generated/protocol.dart';
 import 'package:correlia_server/src/people/sign_in_module.dart';
 import 'package:correlia_server/src/schema/schema_steps.dart';
@@ -13,6 +14,7 @@ import '../support/incident_pipeline.dart';
 import '../support/ingest_schema.dart';
 import '../support/sign_in_fixture.dart';
 import '../support/storage_budget.dart';
+import '../support/team_fixture.dart';
 
 const _step = 27;
 const _request = '3ea06e31-130c-46c0-ae48-3c45d05886c9';
@@ -53,6 +55,43 @@ Future<void> _expectNoTeams(Session session) async {
       [0, 0, 0],
     ],
   );
+}
+
+/// The key that `alerts` stores for its team and the index on firing alerts, or
+/// nothing where they do not exist.
+Future<List<List<Object?>>> _alertReads(Session session) => _rows(
+  session,
+  '''
+    SELECT c.data_type,c.is_nullable,c.column_default,NULL,NULL
+    FROM information_schema.columns c
+    WHERE c.table_name='alerts' AND c.column_name='team_id'
+    UNION ALL
+    SELECT concat_ws(' ',CASE WHEN x.indisvalid THEN 'valid' END,
+        CASE WHEN x.indisready THEN 'ready' END,CASE WHEN x.indisunique THEN 'unique' END),
+      am.amname,x.indnatts::text,pg_get_indexdef(x.indexrelid,1,true),
+      pg_get_expr(x.indpred,x.indrelid)
+    FROM pg_index x JOIN pg_class c ON c.oid=x.indexrelid JOIN pg_am am ON am.oid=c.relam
+    WHERE c.relname='alerts_firing_id_idx' AND x.indrelid='alerts'::regclass
+  ''',
+);
+
+const _installed = [
+  ['text', 'YES', null, null, null],
+  ['valid ready', 'btree', '1', 'id', "(status = 'firing'::text)"],
+];
+
+/// Checks that every role sees all of the [count] alerts.
+Future<void> _expectPublicAlerts(Session session, int count) async {
+  final ids = [
+    for (final row in await _rows(session, 'SELECT id FROM alerts')) row[0],
+  ];
+  expect(ids, hasLength(count));
+  for (final role in PersonRole.values) {
+    final reader = teamReader(await addReader(session, role: role));
+    final snapshot = await FeedReader(session).snapshot(reader);
+    expect(snapshot.alerts.map((alert) => alert.id), unorderedEquals(ids));
+    expect(snapshot.omittedCount, 0);
+  }
 }
 
 /// Opens an incident for each alert name, all of them labelled with a team.
@@ -141,6 +180,97 @@ void main() {
         await _open(p, ['three'], 2);
         expect(await p.incidents(), hasLength(3));
         await _expectNoTeams(session);
+      });
+    },
+    rollbackDatabase: RollbackDatabase.disabled,
+    testGroupTagsOverride: ['db'],
+  );
+  withServerpod(
+    'fresh alert reads',
+    (builder, _) {
+      test('TR4 Fresh install and upgrade keep the firing index', () async {
+        final session = builder.build();
+        addTearDown(session.close);
+        final p = IncidentPipeline(session);
+        for (var start = 0; start < 2; start++) {
+          await initializeIngestSchema(session);
+          expect(await _alertReads(session), _installed);
+        }
+        await installStorageFixture(session, p.now);
+        await p.publish([incidentRule('r')]);
+        await _open(p, ['one', 'two'], 1);
+        await _expectNoTeams(session);
+        await _expectPublicAlerts(session, 2);
+      });
+    },
+    rollbackDatabase: RollbackDatabase.disabled,
+    testGroupTagsOverride: ['db'],
+  );
+  withServerpod(
+    'populated alert reads',
+    (builder, _) {
+      test('TR4 Fresh install and upgrade keep the firing index', () async {
+        const version = 28;
+        final session = builder.build();
+        addTearDown(session.close);
+        await applySchemaSteps(session, [
+          for (final step in schemaSteps)
+            if (step.version < version) step,
+        ]);
+        final p = IncidentPipeline(session);
+        await installStorageFixture(session, p.now);
+        await p.publish([incidentRule('r')]);
+        await _open(p, ['one', 'two'], 1);
+        Future<List<List<Object?>>> alerts() => _rows(
+          session,
+          "SELECT (to_jsonb(a)-'team_id')::text FROM alerts a ORDER BY id",
+        );
+        final before = await alerts();
+        expect(before, hasLength(2));
+        expect(await _alertReads(session), isEmpty);
+
+        // The failure comes after the index is built.
+        final step = schemaSteps.singleWhere((s) => s.version == version);
+        await expectLater(
+          applySchemaSteps(session, [
+            SchemaStep(version, '${step.sql}\nSELECT 1/0;'),
+          ]),
+          throwsA(
+            isA<SchemaStepException>().having((e) => e.version, 'step', 28),
+          ),
+        );
+        expect(await _alertReads(session), isEmpty);
+        expect(
+          await _rows(
+            session,
+            'SELECT max(version) FROM correlia_schema_versions',
+          ),
+          [
+            [version - 1],
+          ],
+        );
+
+        for (var start = 0; start < 2; start++) {
+          await initializeIngestSchema(session);
+          expect(await _alertReads(session), _installed);
+          expect(await alerts(), before);
+          await _expectPublicAlerts(session, 2);
+        }
+        // Neither a new alert nor an update writes a team yet.
+        await session.db.unsafeExecute(
+          "UPDATE alerts SET team_id='unknown' WHERE id=(SELECT min(id) FROM alerts)",
+        );
+        await _open(p, ['one', 'two', 'three'], 2);
+        expect(
+          await _rows(session, 'SELECT team_id FROM alerts ORDER BY id'),
+          [
+            ['unknown'],
+            [null],
+            [null],
+          ],
+        );
+        await _expectNoTeams(session);
+        await _expectPublicAlerts(session, 3);
       });
     },
     rollbackDatabase: RollbackDatabase.disabled,

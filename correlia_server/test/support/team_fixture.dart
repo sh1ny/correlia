@@ -1,3 +1,46 @@
+import 'package:correlia_server/src/generated/protocol.dart';
+import 'package:correlia_server/src/people/team_access.dart';
+import 'package:serverpod/serverpod.dart';
+
+/// Adds an active person with [role] who has no team and cannot sign in.
+Future<PersonRow> addReader(
+  Session session, {
+  PersonRole role = PersonRole.viewer,
+}) {
+  final id = const Uuid().v4obj();
+  return PersonRow.db.insertRow(
+    session,
+    PersonRow(
+      authUserId: id,
+      email: '$id@example.test',
+      role: role,
+      active: true,
+    ),
+  );
+}
+
+/// The caller of a direct read by [person].
+TeamReader teamReader(
+  PersonRow person, [
+  TeamAccess access = const TeamAccess(),
+]) => TeamReader(person.authUserId, access);
+
+/// Refuses everything to everyone, installation admins included.
+final class NoAccess extends TeamAccess {
+  /// The refusing rules.
+  const NoAccess();
+
+  @override
+  String allows(
+    TeamRight right, {
+    required String person,
+    required String incident,
+  }) => 'false';
+
+  @override
+  String readsNotices({required String person}) => 'false';
+}
+
 /// SQL that gives [person] only [role] in [team], or no role when it is null.
 ///
 /// Creates the team. Only tests can do that in this release.

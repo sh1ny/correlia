@@ -1,7 +1,7 @@
 # team-access Specification
 
 ## Purpose
-Decide which incidents a person may see and operate, from their role in the incident's team or their installation role. Teams are stored but cannot be created yet, and only incident actions and private notes use this decision.
+Decide which incidents a person may see and operate, from their role in the incident's team or their installation role. The same decision limits alerts and stored simulation. Teams are stored but cannot be created yet, and the live feed does not use this decision.
 
 ## Requirements
 

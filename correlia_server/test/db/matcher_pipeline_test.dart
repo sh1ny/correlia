@@ -15,6 +15,7 @@ import 'package:test/test.dart';
 import '../integration/test_tools/serverpod_test_tools.dart';
 import '../support/ingest_schema.dart';
 import '../support/secret_fixture.dart';
+import '../support/team_fixture.dart';
 import '../unit/ingest/alertmanager_decoder_test.dart' as payload;
 import 'ingest_config_test.dart' as fixture;
 import 'pipeline_test.dart' as support;
@@ -291,7 +292,9 @@ FROM raw_inbox WHERE outcome_json::jsonb->>'duplicate_quarantine' = '1'
               );
             }
             final reader = FeedReader(session);
-            final cursor = (await reader.snapshot()).cursor;
+            final cursor = (await reader.snapshot(
+              teamReader(await addReader(session)),
+            )).cursor;
             final count = cutoff ? 1 : 2;
             final workers = <MatcherRegexWorker>[];
             addTearDown(() {

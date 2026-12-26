@@ -35,7 +35,7 @@ final class OperatorRuntime extends Subsystem {
   /// Supplies the elapsed request time for deterministic expiry tests.
   Duration? Function()? incidentElapsedForTest;
 
-  /// Replaces the access rules of incident calls in tests.
+  /// Replaces the access rules of [accessOf] in tests.
   TeamAccess? teamAccessForTest;
 
   @override
@@ -77,6 +77,17 @@ final class OperatorRuntime extends Subsystem {
     SignInRuntime.check(session);
     return _of(session) ?? (throw denied);
   }
+
+  /// The access rules of the server that got this call.
+  static TeamAccess accessOf(Session session) =>
+      (session.serverpod.runMode == 'test'
+          ? _of(session)?.teamAccessForTest
+          : null) ??
+      const TeamAccess();
+
+  /// The person behind this call, for a read that teams limit.
+  static TeamReader readerOf(Session session) =>
+      TeamReader.of(session, accessOf(session));
 
   static OperatorRuntime? _of(Session session) => _instances[session.serverpod];
 }

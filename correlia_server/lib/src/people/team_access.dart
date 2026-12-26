@@ -1,6 +1,8 @@
 import 'package:serverpod/serverpod.dart';
 import 'package:serverpod_auth_idp_server/core.dart';
 
+import 'people.dart';
+
 /// What a person may do with one incident.
 enum TeamRight {
   /// See that the incident exists.
@@ -10,7 +12,7 @@ enum TeamRight {
   act,
 }
 
-/// The one place that decides what people may do with incidents.
+/// The one place that decides what people may read and do in teams.
 ///
 /// A role in the incident's team decides, or the installation role when the
 /// incident has no team. Installation admins may do everything.
@@ -38,6 +40,10 @@ class TeamAccess {
             "ELSE ${member(" AND m.role='operator'")} END)",
     };
   }
+
+  /// An SQL condition that is true when [person] may read the stored notices
+  /// that Correlia itself writes. They belong to no alert, incident or team.
+  String readsNotices({required String person}) => "$person.role='admin'";
 
   /// The start of an SQL statement: `decision` holds one row for the active
   /// caller, or none when there is no such person.
@@ -82,4 +88,91 @@ WITH caller AS MATERIALIZED (
     'first': incidents.elementAtOrNull(0),
     'second': incidents.elementAtOrNull(1),
   };
+}
+
+/// The person behind one protected read and the rules that apply to them.
+final class TeamReader {
+  /// A read by the person signed in as [authUserId].
+  const TeamReader(this.authUserId, this.access);
+
+  /// The read that [session] asks for.
+  TeamReader.of(Session session, this.access)
+    : authUserId = session.authenticated?.authUserId;
+
+  /// Who is signed in, or null when nobody is.
+  final UuidValue? authUserId;
+
+  /// The rules of the server that got the call.
+  final TeamAccess access;
+
+  /// Finds the person in the database view that [query] reads from.
+  ///
+  /// The view decides, not the admission before it. Throws
+  /// [People.notSignedIn] when the person is no longer active there.
+  Future<ReadScope> open(
+    Future<List<DatabaseResultRow>> Function(String, Map<String, Object?>)
+    query,
+  ) async {
+    final rows = await query(
+      'SELECT id::text,role FROM person '
+      'WHERE "authUserId"=@caller::uuid AND active',
+      {'caller': authUserId?.uuid},
+    );
+    if (rows.isEmpty) throw People.notSignedIn;
+    return ReadScope._(
+      access,
+      rows.single[0] as String,
+      rows.single[1] as String,
+    );
+  }
+}
+
+/// What one person may read in one database view.
+///
+/// Every condition names the person as `c`. A statement that uses one joins
+/// [caller] and binds [parameters]. Apply it before ranking, counting or
+/// limiting: a later filter would let hidden rows change those.
+final class ReadScope {
+  ReadScope._(this._access, String id, String role)
+    : parameters = {'callerId': id, 'callerRole': role};
+
+  final TeamAccess _access;
+
+  /// The values of [caller].
+  final Map<String, Object?> parameters;
+
+  /// The person as the one-row table `c`.
+  static const caller =
+      '(SELECT @callerId::uuid AS id,@callerRole::text AS role) c';
+
+  /// True when the person may read [incident], a row with a `team_id`.
+  String reads(String incident) =>
+      _access.allows(.read, person: 'c', incident: incident);
+
+  /// True when the person may read Correlia's own notices.
+  String get readsNotices => _access.readsNotices(person: 'c');
+
+  /// Whether the person reads each alert through a team incident, as a query
+  /// of `alert_id` and `readable` over [placements].
+  ///
+  /// Only incidents that crossed their threshold and have a team count,
+  /// whether or not the alert is still in them. An alert without one has no
+  /// row, and then its own team key decides: see [readsAlert].
+  String teamIncidents(String placements) =>
+      '''
+SELECT ia.alert_id,bool_or(${reads('i')}) AS readable
+FROM $placements JOIN incidents i ON i.id=ia.incident_id CROSS JOIN $caller
+WHERE i.crossed_version IS NOT NULL AND i.team_id IS NOT NULL
+GROUP BY ia.alert_id''';
+
+  /// The registered team of [key] as the table `k`. A key that no team has
+  /// gives no row, which leaves the alert without a team.
+  static String registered(String key) =>
+      'LEFT JOIN (SELECT key AS team_id FROM team) k ON k.team_id=$key';
+
+  /// True when the person may read an alert with [teamIncidents] as `t` and
+  /// [registered] joined.
+  ///
+  /// A refusal by its incidents is final. It never falls through to the key.
+  String get readsAlert => 'coalesce(t.readable,${reads('k')})';
 }

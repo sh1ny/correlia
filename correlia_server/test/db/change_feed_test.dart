@@ -5,11 +5,13 @@ import 'dart:async';
 
 import 'package:correlia_server/src/feed/feed_reader.dart';
 import 'package:correlia_server/src/generated/protocol.dart';
+import 'package:correlia_server/src/people/team_access.dart';
 import 'package:serverpod/serverpod.dart';
 import 'package:test/test.dart';
 
 import '../integration/test_tools/serverpod_test_tools.dart';
 import '../support/ingest_schema.dart';
+import '../support/team_fixture.dart';
 
 Future<int> _alert(
   Session session,
@@ -60,11 +62,14 @@ void main() {
   withServerpod(
     'change feed',
     (builder, _) {
+      late TeamReader caller;
+
       setUp(() async {
         final session = builder.build();
         await initializeIngestSchema(session);
         await session.db.unsafeExecute('DELETE FROM activity');
         await session.db.unsafeExecute('DELETE FROM alerts');
+        caller = teamReader(await addReader(session));
       });
 
       test('ui_3a_late_committing_transaction_never_skipped', () async {
@@ -73,7 +78,7 @@ void main() {
         final reader = FeedReader(builder.build());
         final firstId = await _alert(a, 'a');
         final secondId = await _alert(b, 'b');
-        final initial = await reader.snapshot();
+        final initial = await reader.snapshot(caller);
         final written = Completer<void>();
         final release = Completer<void>();
         final pending = a.db.transaction((tx) async {
@@ -100,7 +105,7 @@ void main() {
       test('page_limit', () async {
         final session = builder.build();
         final reader = FeedReader(session);
-        final cursor = (await reader.snapshot()).cursor;
+        final cursor = (await reader.snapshot(caller)).cursor;
         final ids = <int>[];
         for (var i = 0; i < 3; i++) {
           final id = await _alert(session, 'page$i');
@@ -131,7 +136,7 @@ void main() {
       test('snapshot_cursor_on_empty_ledger', () async {
         final session = builder.build();
         final reader = FeedReader(session);
-        final snapshot = await reader.snapshot();
+        final snapshot = await reader.snapshot(caller);
         await session.db.unsafeExecute('SELECT pg_current_xact_id()');
         final page = await reader.feed(snapshot.cursor, 10);
         expect(page.entries, isEmpty);
@@ -157,7 +162,7 @@ void main() {
         late String cursor;
         try {
           await written.future;
-          cursor = (await reader.snapshot()).cursor;
+          cursor = (await reader.snapshot(caller)).cursor;
         } finally {
           release.complete();
           await pending;
@@ -188,7 +193,7 @@ void main() {
           await started.future;
           id = await _alert(writer, 'repeat');
           await _activity(writer, id);
-          final snapshot = await reader.snapshot();
+          final snapshot = await reader.snapshot(caller);
           expect(snapshot.alerts.single.version, 1);
           cursor = snapshot.cursor;
           await writer.db.unsafeExecute(
@@ -216,7 +221,7 @@ void main() {
             severity: i == 500 ? 'critical' : 'warning',
           );
         }
-        final snapshot = await FeedReader(session).snapshot();
+        final snapshot = await FeedReader(session).snapshot(caller);
         expect(snapshot.alerts, hasLength(500));
         expect(snapshot.omittedCount, 1);
         expect(snapshot.alerts.first.severity, 'critical');
