@@ -157,13 +157,13 @@ def live(address, source, port):
         'en': 'alertConsole', 'm': 'wakeUps', 'cid': str(uuid.uuid4()), 'args': '{}', 'is': [],
         'auth': f'Bearer {session}'}}).encode()
     # A client must mask its frames. A mask of zeros leaves the text as it is.
-    frames.write(b'\x81\xfe' + len(opening).to_bytes(2) + bytes(4) + opening)
+    frames.write(b'\x81\xfe' + len(opening).to_bytes(2, 'big') + bytes(4) + opening)
     frames.flush()
 
     def message(kind):
         while True:
             head = frames.read(2)
-            size = int.from_bytes(frames.read(2)) if head[1] == 126 else head[1]
+            size = int.from_bytes(frames.read(2), 'big') if head[1] == 126 else head[1]
             text = frames.read(size)
             if head[0] == 0x81 and json.loads(text)['type'] == kind:
                 return text

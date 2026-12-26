@@ -93,7 +93,7 @@ const _packagingJobs = {
     proofs: ['native', 'bundle', 'systemd'],
   ),
   'packaging-x64-engine-29-10': (
-    runner: 'ubuntu-24.04',
+    runner: 'ubuntu-22.04',
     machine: 'x86_64',
     engine: '29.10.2',
     compose: '5.8.1',
@@ -345,6 +345,14 @@ void main() {
         expect(config, isNot(contains('if')));
         expect(config, isNot(contains('continue-on-error')));
       }
+      final verify = _workflow(
+        File('${_workflowFile.parent.path}/packaging-verify.yml'),
+      );
+      final export = _map(_map(verify['jobs'])['verify'])['steps']! as List;
+      expect(
+        export.map(_map).where((step) => '${step['run']}'.endsWith(' Export')),
+        [containsPair('if', r'${{ !inputs.native }}')],
+      );
     },
   );
 

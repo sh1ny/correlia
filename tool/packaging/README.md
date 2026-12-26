@@ -107,8 +107,10 @@ Then remove the image of that run by its tag, and its folder `/tmp/correlia-nati
 | Job | Runner | Docker Engine | What it proves |
 |---|---|---|---|
 | `packaging-x64-engine-29-6` | `ubuntu-24.04` | 29.6.0 | The image check and the Compose bundle |
-| `packaging-x64-engine-29-10` | `ubuntu-24.04` | 29.10.2 | The Compose bundle |
+| `packaging-x64-engine-29-10` | `ubuntu-22.04` | 29.10.2 | The Compose bundle and the exported native folder, both built on a kernel older than 6.10. Move it back to `ubuntu-24.04` before 23 March 2027 |
 | `packaging-arm64` | `ubuntu-24.04-arm` | 29.6.0 | The image check |
+
+Overlayfs lacks `O_TMPFILE` before Linux 6.10. Debian 12 and RHEL 9 have such kernels, and so does the `ubuntu-22.04` runner. GitHub [retires that runner](https://github.com/actions/runner-images/issues/14254) on 17 April 2027. Before that, its jobs fail on purpose on 23 and 30 March and 6 and 13 April 2027, from 14:00 UTC until midnight. After the move back, only the [Debian 12 builds before each release](../../docs/releases.md#publish) test an older kernel. A runner's kernel can change, so read it in the job's log.
 
 The image check is the two Python tests above. `Linux verification` needs a separate result for each proof, so it also fails when a job is skipped or cancelled. The summary of each job shows how long the build took and how much memory and disk it used.
 
