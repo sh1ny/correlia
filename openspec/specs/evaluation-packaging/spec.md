@@ -8,20 +8,24 @@ Install and run Correlia on one Linux server with Docker Compose, without a deve
 
 ### Requirement: Standalone evaluation bundle
 
-The bundle SHALL run the locally loaded Linux production image with its compiled `all` server, console, installed `output-nats`, runtime dependencies and migrations, a dedicated PostgreSQL 16 server and NATS JetStream. It SHALL NOT publish the image. Require rootful Linux Docker Engine 28.3.3 or later. The supported x86-64 Engine/Compose pairs are 29.6.0/5.1.4 and 29.10.2/5.8.1. Both x86-64 and arm64 SHALL run natively.
+The bundle SHALL build its Linux production image locally with one Compose command. It SHALL run the compiled `all` server, console, installed `output-nats`, runtime dependencies and migrations with dedicated PostgreSQL 16 and NATS JetStream. Require rootful Docker Engine 28.3.3 or later. Test x86-64 Engine/Compose pairs 29.6.0/5.1.4 and 29.10.2/5.8.1. Both x86-64 and arm64 SHALL run natively. Never publish or pull a Correlia image.
 
 #### Scenario: PK1 Start the shipped bundle in an empty folder
-- **WHEN** an operator loads the image for the host CPU and starts the shipped Compose bundle from a clean folder on a supported Docker version pair
-- **THEN** the server, PostgreSQL 16 and NATS JetStream run without a source checkout, a Correlia registry or a build tool, and the web server serves the built console at `/incidents`
+- **WHEN** an operator extracts a verified source release on either CPU, runs `docker compose build correlia`, runs setup, selects mail and starts the stack with `docker compose up -d --wait`
+- **THEN** the server, PostgreSQL 16 and NATS JetStream run without a Git checkout or host mise, Dart, Flutter or Go, and the web server serves the built console at `/incidents`
 - **AND** the console's packaged `assets/assets/config.json` contains `{"apiUrl":"http://127.0.0.1:18080/"}` and the browser uses that API
 
 #### Scenario: PK2 Start without loading the local image
-- **WHEN** the expected Correlia image has not been loaded
-- **THEN** startup fails and names the missing image without pulling a Correlia image or falling back to a build
+- **WHEN** the expected local image is absent and the operator runs setup or tries to start the stream initializer alone without a build
+- **THEN** setup fails before creating private files and names the build command, and the initializer cannot fetch a Correlia image
 
 #### Scenario: PC1 Old Docker daemon
 - **WHEN** setup finds a server version below 28.3.3 or cannot establish that the minimum is met
 - **THEN** it stops before starting services, names the Engine requirement and publishes no port
+
+#### Scenario: SR11 Enforce the tested inputs
+- **WHEN** an installed plugin input differs from its reviewed checksum or dependency resolution would change the locked packages
+- **THEN** the build fails without installing the new image or modifying the running stack, saved choices or previous version
 
 ### Requirement: Receive and process same-host alerts
 
@@ -102,11 +106,12 @@ Correlia SHALL wait for the intended database and JetStream setup and apply pend
 
 ### Requirement: Keep the install identity stable
 
-Production SHALL start empty in a separate folder with project `correlia-production` and its own named volumes. It SHALL NOT adopt or change an evaluation installation. From 0.1.0 onward production upgrades SHALL reuse the same production project, credentials and both data volumes. Setup SHALL NOT generate replacements if either volume already exists.
+Production SHALL start empty in a separate folder with project `correlia-production` and its own named volumes. It SHALL NOT adopt or change an evaluation installation. From 0.1.0 onward production upgrades SHALL reuse the same production project, credentials and both data volumes. Setup SHALL NOT generate replacements if either volume already exists. Building another version SHALL preserve the previous image and operator files.
 
 #### Scenario: PK28 Replacing bundle artifacts preserves an existing installation
-- **WHEN** an operator stops production, replaces only shipped files in its folder and recreates the stack without removing volumes
+- **WHEN** an operator builds a different version, stops and backs up production, transfers the private files and choices to the new bundle and recreates the stack without removing volumes
 - **THEN** the same credentials, storage key, configuration, sign-in identity, incident, member and retained output remain usable without resubmitting the alert
+- **AND** both image tags remain local, and `.env`, mail, nginx and TLS settings survive the switch
 
 #### Scenario: PK29 Existing data cannot silently acquire new credentials
 - **WHEN** either production data volume exists and setup would otherwise generate new credentials

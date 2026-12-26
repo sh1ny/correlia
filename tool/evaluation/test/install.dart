@@ -118,32 +118,40 @@ Future<String> subscribe(
 
 /// One test-owned Compose installation and its independent private inputs.
 final class EvaluationInstall {
-  EvaluationInstall._(this.directory);
+  EvaluationInstall._(this.directory)
+    : project = directory.uri.pathSegments.reversed.skip(1).first.toLowerCase();
 
   /// The isolated installation directory, without a development checkout.
-  final Directory directory;
+  Directory directory;
 
   /// The Compose name, also used to identify test-owned Docker resources.
-  String get project =>
-      directory.uri.pathSegments.reversed.skip(1).first.toLowerCase();
+  final String project;
 
-  /// Prepares an installation from the job's already built bundle.
+  /// The test's own second version, once [update] has switched to it.
+  String? _secondImage;
+
+  /// Prepares an installation from the job's extracted bundle, whose image is built.
   static Future<EvaluationInstall> create() async {
     final directory = await Directory.systemTemp.createTemp('correlia-m3c6-');
     final install = EvaluationInstall._(directory);
     addTearDown(() async {
       try {
-        if (File('${directory.path}/compose.yaml').existsSync()) {
+        if (install.file('compose.yaml').existsSync()) {
           await install.checked(['down', '-v', '--remove-orphans']);
         }
       } finally {
-        await install.reclaim();
-        await directory.delete(recursive: true);
+        await install.reclaim(install.directory);
+        await install.directory.delete(recursive: true);
+        if (install._secondImage case final image?) {
+          await install._docker(['image', 'rm', image]);
+        }
       }
     });
     final bundle = _bundlePath;
     if (bundle == null) {
-      throw StateError('Set CORRELIA_EVAL_TEST_BUNDLE to the checked bundle');
+      throw StateError(
+        'Set CORRELIA_EVAL_TEST_BUNDLE to the extracted bundle folder',
+      );
     }
     await install.copyBundle(bundle);
     return install;
@@ -155,24 +163,19 @@ final class EvaluationInstall {
       bundle ?? _bundlePath!,
     ).listSync().whereType<File>()) {
       final name = entity.uri.pathSegments.last;
-      if (name != 'correlia-image.tar' && !name.endsWith('.md')) {
+      if (!name.endsWith('.md')) {
         await entity.copy('${directory.path}/$name');
       }
     }
-    // A bundle downloaded from a CI artifact has lost its executable bits.
-    expect(
-      (await execute('chmod', [
-        '700',
-        'setup',
-        'dead-letters',
-        'send-example',
-      ])).exitCode,
-      0,
-    );
   }
 
   /// The name of the image that the bundle runs.
-  String get image => file('image-reference').readAsStringSync().trim();
+  String get image =>
+      _secondImage ??
+      Platform.environment['CORRELIA_IMAGE'] ??
+      RegExp(
+        r'\$\{CORRELIA_IMAGE:-(.+)\}',
+      ).firstMatch(file('compose.yaml').readAsStringSync())![1]!;
 
   /// Runs a shell [script] as [user] in a disposable container that sees only
   /// the private folder at [path].
@@ -183,30 +186,92 @@ final class EvaluationInstall {
     List<String> args = const [],
     String input = '',
   }) async {
-    final shell = await Process.start('docker', [
+    return _docker([
       ...['run', '--rm', '-i', '--pull', 'never', '--network', 'none'],
       ...['--user', user, '--entrypoint', 'sh', '--workdir', '/private'],
       '--mount',
       'type=bind,source=${directory.path}/$path,target=/private',
       ...[image, '-euc', script, 'sh', ...args],
-    ]);
-    final out = shell.stdout.transform(utf8.decoder).join();
-    final err = shell.stderr.transform(utf8.decoder).join();
-    shell.stdin.write(input);
-    await shell.stdin.close();
-    expect(await shell.exitCode, 0, reason: await err);
-    return out;
+    ], input: input);
   }
 
   /// Runs [script] as root on the whole private folder.
   Future<String> privateFolder(String script, [List<String> args = const []]) =>
       _private(script, path: '.private', user: '0:0', args: args);
 
-  /// Gives the private files back to the test's user, so it can delete them.
-  Future<void> reclaim() async {
-    if (!Directory('${directory.path}/.private').existsSync()) return;
-    final owner = await execute('stat', ['-c', '%u:%g', '.']);
-    await privateFolder(r'chown -R "$1" .', ['${owner.stdout}'.trim()]);
+  /// Runs a Docker command and returns its successful output.
+  Future<String> _docker(List<String> args, {String input = ''}) async {
+    final docker = await Process.start('docker', args);
+    final out = docker.stdout.transform(utf8.decoder).join();
+    final err = docker.stderr.transform(utf8.decoder).join();
+    docker.stdin.write(input);
+    await docker.stdin.close();
+    expect(await docker.exitCode, 0, reason: await err);
+    return out;
+  }
+
+  /// Gives the private files in [folder] back to the test's user, so it can
+  /// delete them.
+  Future<void> reclaim(Directory folder) async {
+    if (!Directory('${folder.path}/.private').existsSync()) return;
+    final owner = await Process.run('stat', ['-c', '%u:%g', folder.path]);
+    await _asRoot(
+      {folder: '/folder'},
+      r'chown -R "$1" /folder',
+      ['${owner.stdout}'.trim()],
+    );
+  }
+
+  /// Runs [script] as root in a container that sees only [folders].
+  Future<String> _asRoot(
+    Map<Directory, String> folders,
+    String script, [
+    List<String> args = const [],
+  ]) => _docker([
+    ...['run', '--rm', '--pull', 'never', '--network', 'none'],
+    ...['--user', '0:0', '--entrypoint', 'sh'],
+    for (final MapEntry(key: folder, value: target) in folders.entries) ...[
+      '--mount',
+      'type=bind,source=${folder.path},target=$target',
+    ],
+    ...[image, '-euc', script, 'sh', ...args],
+  ]);
+
+  /// Moves the stopped installation to a second version in a new folder, as
+  /// the update guide does. The first version keeps its folder and its image.
+  Future<void> update() async {
+    final old = directory;
+    final next = await Directory.systemTemp.createTemp('correlia-m3c6-');
+    addTearDown(() async {
+      await reclaim(old);
+      await old.delete(recursive: true);
+    });
+    await _asRoot(
+      {old: '/old', next: '/next'},
+      r'''
+for name in .env .private ingest.yaml nginx.conf tls; do
+  if test -e "/old/$name"; then cp -a -- "/old/$name" /next/; fi
+done
+''',
+    );
+    final second = 'correlia:second-$project';
+    await _docker([
+      ...['build', '--tag', second, '-'],
+    ], input: 'FROM $image\nLABEL org.correlia.test=second\n');
+    directory = next;
+    _secondImage = second;
+    await copyBundle();
+  }
+
+  /// The ID of the image that [name] names.
+  Future<String> imageId(String name) async =>
+      (await _docker(['image', 'inspect', '--format', '{{.Id}}', name])).trim();
+
+  /// The ID of the image that the server's container runs.
+  Future<String> runningImage() async {
+    final container = (await checked(['ps', '-q', 'correlia'])).trim();
+    final args = ['inspect', '--format', '{{.Image}}', container];
+    return (await _docker(args)).trim();
   }
 
   /// Reads the server's private file [name] as the server's user.
@@ -233,7 +298,11 @@ final class EvaluationInstall {
     program,
     args,
     workingDirectory: directory.path,
-    environment: {...settings, 'COMPOSE_PROJECT_NAME': project},
+    environment: {
+      ...settings,
+      'COMPOSE_PROJECT_NAME': project,
+      'CORRELIA_IMAGE': ?_secondImage,
+    },
   );
 
   /// Runs a Compose command against the owned stack.

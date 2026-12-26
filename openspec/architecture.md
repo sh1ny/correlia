@@ -118,6 +118,10 @@ starts empty and never adopts an evaluation's data. An operator starts it by han
 The bundled stream keeps the newest 900 MiB. This is the one exception to the embedded development and test
 services. See [ADR 0051](../docs/adr/0051-production-compose-stack.md).
 
+A release is a signed source archive of one commit. The operator checks it and builds the image from it on
+the same computer, and the later systemd install will use the same archive. CI never offers a compiled
+server. See [ADR 0054](../docs/adr/0054-source-releases.md).
+
 ## State ownership
 
 | State | Sole writer | Lifetime | Invalidation / rebuild | Authoritative copy |
@@ -378,6 +382,7 @@ Accepted ADRs only.
 | [0051](../docs/adr/0051-production-compose-stack.md) | Production runs as one Compose stack on Docker's default bridge, published on loopback only, with Engine 28.3.3 or newer; it starts empty, is started by hand and keeps the newest 900 MiB of the stream | [0044](../docs/adr/0044-local-container-evaluation.md) (extends 0014 and 0049) |
 | [0052](../docs/adr/0052-restricted-https-access.md) | Another machine uses one HTTPS name in stock nginx, limited to the operator's network; four sign-in calls at a time per process; an ordinary code request is answered before the lookup; the choice is saved once in `.env` | The pool stall and local-only limits in 0046, the local-only reach in 0048 and 0049, and the ban on another published port in 0051 only (extends 0046, 0048, 0049 and 0051) |
 | [0053](../docs/adr/0053-admin-only-dead-letters.md) | Only an installation admin may list, read the status of or replay failed work; the role is read on every call | The minimum role for queue calls in 0047 and 0048 only (extends 0047 and 0048) |
+| [0054](../docs/adr/0054-source-releases.md) | A release is a signed source archive of one commit; the Compose install and the later systemd install build it locally; no compiled server is published, and the owner approves every release; going back needs the matching stopped backup | None (extends 0014 and 0051) |
 | [0055](../docs/adr/0055-team-access-and-actions.md) | A role per team decides incident actions and private notes, checked once per call for every named incident; a hidden incident answers like a missing one; teams are stored but cannot be created yet | The minimum role for assigned incidents in 0047 and 0048 only (extends 0039, 0046, 0047, 0048 and 0053) |
 
 ### Superseded ADRs

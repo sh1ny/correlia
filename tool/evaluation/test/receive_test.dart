@@ -43,7 +43,16 @@ void main() {
     () async {
       final install = await EvaluationInstall.create();
       await install.select(['compose.yaml', 'compose.mail.yaml']);
-      final choice = await install.file('.env').readAsString();
+      // The operator's site and certificate are in the folder too.
+      await install.file('nginx.conf').writeAsString('# my own site\n');
+      await install.file('tls/key.pem').create(recursive: true);
+      await install.execute('chmod', ['600', 'tls/key.pem']);
+      Future<List<String>> choices() async => [
+        await install.file('.env').readAsString(),
+        await install.file('nginx.conf').readAsString(),
+        '${(await install.execute('stat', ['-c', '%a %u', 'tls/key.pem'])).stdout}',
+      ];
+      final chosen = await choices();
       final session = await install.startSignedIn();
       const alertmanager = [
         ...['-f', 'compose.yaml', '-f', 'compose.alertmanager.yaml'],
@@ -119,13 +128,20 @@ void main() {
       await install.withMail(['up', '--wait']);
       await expectSameInstallation(session);
 
-      await install.withMail(['down', '--remove-orphans']);
-      await install.copyBundle();
+      final firstImage = install.image;
+      final first = await install.runningImage();
+      expect(first, await install.imageId(firstImage));
+      await install.withMail(['stop']);
+      await install.update();
       await install.prepare();
       await install.withMail(['up', '--wait']);
+      final second = await install.runningImage();
+      expect(second, isNot(first));
+      expect(second, await install.imageId(install.image));
+      expect(await install.imageId(firstImage), first);
       final again = await install.signIn(installer);
       await expectSameInstallation(again);
-      expect(await install.file('.env').readAsString(), choice);
+      expect(await choices(), chosen);
       final accepted = await install.http(
         18082,
         '/hooks/alertmanager/$_source',
@@ -133,6 +149,16 @@ void main() {
         bearer: await install.bearer(),
       );
       expect(accepted.status, 202, reason: accepted.body);
+      // The second version delivers new work, too.
+      final fresh = await install.observe(() async {
+        final digest = await install.sql('''
+          SELECT encode(sha256(payload), 'hex') FROM outbox
+          WHERE status = 'delivered' AND convert_from(payload, 'UTF8')::jsonb
+            ->'data'->'labels'->>'alertname' = 'AfterRecreation';
+        ''');
+        return digest.isEmpty ? null : digest;
+      });
+      expect(jsonDecode(await install.broker(['--digests'])), contains(fresh));
     },
     timeout: _browserGuard,
   );

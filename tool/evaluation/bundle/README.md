@@ -6,7 +6,7 @@ There is no upgrade path from the evaluation bundle. Install production in a new
 
 ## Before you install
 
-You need Linux on the CPU type that this bundle was built for, x86-64 or arm64. You also need Docker Engine 28.3.3 or newer running as root, and Docker Compose. We test Engine 29.6.0 with Compose 5.1.4 and Engine 29.10.2 with Compose 5.8.1. `./setup` refuses an older Engine, because older versions can open a port to the network that should stay on this server. Check the version again if you ever install another Docker.
+You need Linux on x86-64 or arm64. The build makes an image for that CPU only. You also need Docker Engine 28.3.3 or newer running as root, and Docker Compose. We test Engine 29.6.0 with Compose 5.1.4 and Engine 29.10.2 with Compose 5.8.1. `./setup` refuses an older Engine, because older versions can open a port to the network that should stay on this server. Check the version again if you ever install another Docker.
 
 Use Docker's normal bridge network with NAT. Do not use host networking, direct routing or your own Compose override for this stack, because they can open Correlia to other machines. Do not forward the two ports or put another proxy in front of them. The only supported way in from other machines is nginx with the site file from this folder. It checks the caller's network and limits sign-in requests.
 
@@ -16,10 +16,10 @@ Do not set `COMPOSE_PROJECT_NAME`, do not pass `-p` to Compose and do not copy a
 
 ## Install
 
-1. Copy this folder to its final place, outside a development checkout, with its permissions (`cp -a`). Then load the image and create the private files, as the owner of the folder and without `sudo`:
+1. [Check the download](https://github.com/sh1ny/correlia/blob/main/README.md#install-with-docker-compose) and unpack it in its final place, outside a development checkout. Go to its `tool/evaluation/bundle` folder. Then build the image and create the private files, as the owner of the folder and without `sudo`:
 
    ```sh
-   docker load -i correlia-image.tar
+   docker compose build correlia
    ./setup
    ```
 
@@ -33,6 +33,8 @@ Do not set `COMPOSE_PROJECT_NAME`, do not pass `-p` to Compose and do not copy a
    ```
 
 4. [Become the first admin](#sign-in).
+
+If this server is too small for the build, build the same version on another computer of yours with the same CPU type. Save the image there with `docker save -o correlia.tar correlia:0.1.0`, copy the file privately and run `docker load -i correlia.tar` here. The image must have the version of this folder, and you must not pass it on to anyone else.
 
 If Docker reports that a port is in use, find out what uses it. Correlia has no other ports to fall back to.
 
@@ -288,15 +290,16 @@ Restore into empty places only, with the image from the backup. Never start an o
    sudo tar --numeric-owner --same-owner -xpf "$restore" -C /
    ```
 
-4. In the restored folder run `docker load -i correlia-image.tar`, then start the stack with `docker compose up -d --wait`.
+4. If the image of that version is gone, unpack the checked source of the same version in a fresh folder and run `docker compose build correlia` in its `tool/evaluation/bundle` folder. Then, in the restored folder, start the stack with `docker compose up -d --wait`.
 5. Sign in and check an incident you know before you resume the senders.
 
 ## Update
 
 If you installed before the choice was saved in `.env`, [save it there](#choose-your-setup-once) first. Otherwise the commands below start Correlia without your mail file, and nobody can sign in.
 
-1. Pause the senders. Read the current revision and snapshot ID as in [Change sources or rules](#change-sources-or-rules).
-2. Only if the release notes say that `output-nats` has a new version, finish the queued work with the old release. Repair and replay failed deliveries, then check:
+1. While the old version still runs, [check and unpack](https://github.com/sh1ny/correlia/blob/main/README.md#install-with-docker-compose) the new release beside it. In the new `tool/evaluation/bundle` folder run `docker compose build correlia`, but not `./setup`. The old image and the old folder stay.
+2. Go back to the old folder and stay there until the backup in step 4 is made. A backup from the new folder would miss your passwords and keys. Pause the senders. Read the current revision and snapshot ID as in [Change sources or rules](#change-sources-or-rules).
+3. Only if the release notes say that `output-nats` has a new version, finish the queued work with the old release. Repair and replay failed deliveries, then check:
 
    ```sh
    docker compose exec -T --user postgres postgres psql -X -v ON_ERROR_STOP=1 -At -U postgres -d correlia -c "
@@ -307,9 +310,18 @@ If you installed before the choice was saved in `.env`, [save it there](#choose-
 
    Both numbers must be 0. Stop only Correlia with `docker compose stop correlia` and check again, because work can arrive late. If a number is not 0, start the old release again and finish the work. Do not delete it. Waiting work needs the old plugin version, and an image contains only one.
 
-3. [Back up](#back-up), and do not start the stack again yet.
-4. Replace the shipped files in this folder with the new ones. Keep `.private/`, `ingest.yaml`, `.env`, `nginx.conf` and `tls/`. Compare your site with the new `nginx.conf.example` and take over what changed. If `output-nats` has a new version, set it in `ingest.yaml`, set the next `revision` and set `expected_active_snapshot` to the ID from step 1.
-5. Run `docker load -i correlia-image.tar`, then start the stack with `docker compose up -d --wait`. It updates the database by itself.
-6. Sign in, check an incident, send one alert and check that it reaches its destination. Then resume the senders.
+4. [Back up](#back-up), and do not start the stack again yet.
+5. Go to the new `tool/evaluation/bundle` folder and copy your own files into it. Set `old` to the folder that ran until now:
 
-If the update fails, [restore](#restore) the archive from step 3. Do not start the old image on the updated data.
+   ```sh
+   old=/srv/correlia-0.1.0/tool/evaluation/bundle
+   for name in .env .private ingest.yaml nginx.conf tls; do
+     if sudo test -e "$old/$name"; then sudo cp -a -- "$old/$name" .; fi
+   done
+   ```
+
+   `.env` holds your choice of mail and HTTPS. Compare your site with the new `nginx.conf.example` and take over what changed. If `output-nats` has a new version, set it in `ingest.yaml`, set the next `revision` and set `expected_active_snapshot` to the ID from step 2.
+6. Start the stack with `docker compose up -d --wait`. The new folder has the same project name, so it uses the same data, and it updates the database by itself. With your own nginx, reload it if you changed the site.
+7. Sign in, check an incident, send one alert and check that it reaches its destination. With HTTPS, also open the site from another computer. Then resume the senders.
+
+If the update fails, stop the stack and [restore](#restore) the archive from step 4. It brings back the old folder with the old data. Do not start the old image on the updated data. Keep the old image and folder until you trust the new version, and never run both at once.

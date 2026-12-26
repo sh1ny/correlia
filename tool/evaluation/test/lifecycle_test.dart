@@ -73,7 +73,7 @@ void main() {
   });
 
   test(
-    'clean_folder_starts_loaded_image_and_reads_initialized_schema',
+    'clean_folder_starts_built_image_and_reads_initialized_schema',
     () async {
       final install = await EvaluationInstall.create();
       final session = await install.startSignedIn();

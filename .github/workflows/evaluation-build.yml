@@ -1,91 +1,54 @@
-name: Evaluation image build
+name: Source release build
 on:
   workflow_call:
     outputs:
       verified:
-        value: ${{ jobs.candidate.outputs.verified == 'success' && jobs.build.outputs.verified || '' }}
+        value: ${{ jobs.source.outputs.verified }}
+      sums:
+        description: The SHA-256 of SHA256SUMS
+        value: ${{ jobs.source.outputs.sums }}
 permissions:
   contents: read
-env:
-  MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
 jobs:
-  build:
-    name: Build and verify the evaluation image
-    needs: candidate
+  source:
+    name: Pack and check the source release
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 10
     outputs:
       verified: ${{ steps.verified.outcome }}
+      sums: ${{ steps.pack.outputs.sums }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
-      - uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
-        with:
-          version: 2026.11.8
-          install: true
-          cache: true
-      - name: Prepare the locked toolchain
+      - name: Check the packing
+        run: python3 tool/packaging/test/source.py
+      - name: Pack this commit
+        id: pack
+        shell: bash
         run: |
-          mise exec -- flutter --version
-          mise exec -- flutter pub get --enforce-lockfile
-          mise run doctor
-      - name: Use the containerd image store
-        run: bash tool/packaging/ci-containerd-store.sh
-      - name: Download the checked inputs
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: correlia-candidate
-          path: ${{ runner.temp }}/candidate
-      - name: Assemble the bundle with synthetic canaries and inspect it
-        working-directory: tool
-        env:
-          CORRELIA_EVAL_CANDIDATE: ${{ runner.temp }}/candidate/candidate.tar
-          CORRELIA_EVAL_VERIFIED_BUNDLE: ${{ runner.temp }}/correlia-evaluation
-        run: mise exec -- dart test evaluation/test/bundle_test.dart
-      - name: Upload the checked bundle
+          bash tool/evaluation/build.sh "$RUNNER_TEMP/release"
+          version=$(<VERSION)
+          sums=$(sha256sum < "$RUNNER_TEMP/release/SHA256SUMS")
+          echo "sums=${sums%% *}" >> "$GITHUB_OUTPUT"
+          {
+            echo "Correlia $version from commit $GITHUB_SHA"
+            echo
+            echo "[Release notes]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/changes/$version.md)"
+            echo
+            echo '```'
+            (cd "$RUNNER_TEMP/release" && sha256sum "correlia-$version-source.tar.gz" SHA256SUMS)
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload the source and its checksum
         id: verified
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: correlia-evaluation
-          path: ${{ runner.temp }}/correlia-evaluation/
+          name: correlia-source
+          path: |
+            ${{ runner.temp }}/release/correlia-*-source.tar.gz
+            ${{ runner.temp }}/release/SHA256SUMS
           if-no-files-found: error
           compression-level: 0
-          retention-days: 7
-  candidate:
-    name: Build and verify the Linux candidate inputs
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    outputs:
-      verified: ${{ steps.verified.outcome }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
-        with:
-          version: 2026.11.8
-          install: true
-          cache: true
-      - name: Prepare the locked toolchain
-        run: |
-          mise exec -- flutter --version
-          mise run doctor
-      - name: Use the containerd image store
-        run: bash tool/packaging/ci-containerd-store.sh
-      - name: Build with synthetic canaries and inspect every input and layer
-        env:
-          CORRELIA_CHECKED_CANDIDATE: ${{ runner.temp }}/candidate.tar
-        run: python3 tool/packaging/test/image_inputs.py
-      - name: Upload the checked inputs of both CPUs
-        id: verified
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: correlia-candidate
-          path: ${{ runner.temp }}/candidate.tar
-          if-no-files-found: error
-          compression-level: 0
-          # Only this run's jobs use it, and anyone signed in to GitHub can download it.
+          # This run's jobs use it. Anyone signed in to GitHub can download it.
           retention-days: 1

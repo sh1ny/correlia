@@ -18,9 +18,10 @@ engine=$(docker version --format '{{.Server.Version}}' 2>/dev/null) || engine=
   (( 10#${BASH_REMATCH[1]} * 1000000 + 10#${BASH_REMATCH[2]} * 1000 + 10#${BASH_REMATCH[3]} >= 28003003 )) ||
   fail "Correlia needs Docker Engine 28.3.3 or newer. Found: ${engine:-no version, is Docker running?}"
 
-image=$(<image-reference)
+image=$(docker compose -f compose.yaml config --images | grep '^correlia:' | sort -u) ||
+  fail 'Could not find a correlia:<tag> image in compose.yaml. Check CORRELIA_IMAGE.'
 docker image inspect "$image" >/dev/null 2>&1 ||
-  fail "The image $image is not loaded. Run: docker load -i correlia-image.tar"
+  fail "The image $image is not built. Run: docker compose build correlia"
 
 next_step() {
   echo 'Next, choose how to run Correlia: see "Choose your setup once" in README.md.'

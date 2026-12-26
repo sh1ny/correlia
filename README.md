@@ -29,9 +29,30 @@ cache behavior.
 
 ## Install with Docker Compose
 
-Run `mise run package:build` on Linux x86-64 to create a Compose bundle with its image archive. Copy the bundle to a new, empty folder outside the development checkout and follow its [guide](tool/evaluation/bundle/README.md). It explains setup, mail, backup and updates. You need Docker Engine 28.3.3 or newer. The console and webhooks open only on the same computer until you set up [HTTPS for one network](tool/evaluation/bundle/README.md#open-correlia-to-your-network-over-https), and Correlia can connect out to your mail server and other systems. There is no upgrade path from the evaluation bundle.
+Correlia is published as source only. You check the download, and one command builds the image on the server that will run it. **No version has been released yet.** The commands below use `0.1.0` as an example.
 
-The images for Linux x86-64 and arm64 are test candidates and are not published. See [how to build and check them](tool/packaging/README.md).
+You need a Linux server on x86-64 or arm64, such as Debian 12, Ubuntu 24.04 or RHEL 9, with Docker Engine 28.3.3 or newer running as root and Docker Compose. You do not need Git, Dart, Flutter or Go. The [build guide](tool/packaging/README.md#build-the-image) lists how much time, memory and disk space the build took on our machines.
+
+To check the download you need [GitHub CLI](https://github.com/cli/cli/blob/trunk/docs/install_linux.md) 2.81.0 or newer. Sign in with `gh auth login` first, because the check needs an account even for a public repository. In an empty folder outside a development checkout, run these commands and stop if one fails:
+
+```bash
+gh release download v0.1.0 -R sh1ny/correlia -p correlia-0.1.0-source.tar.gz -p SHA256SUMS
+gh release verify-asset v0.1.0 SHA256SUMS -R sh1ny/correlia
+sha256sum --strict -c SHA256SUMS
+```
+
+The second command checks GitHub's signature on `SHA256SUMS`. The third checks the archive against it. Do not use the "Source code" files on the release page, because the signature does not cover them. You can run the first two commands on another computer you trust. Then copy both files to the server privately and run the third command there.
+
+Unpack the archive and follow the [guide](tool/evaluation/bundle/README.md) in its `tool/evaluation/bundle` folder:
+
+```bash
+tar -xzf correlia-0.1.0-source.tar.gz
+cd correlia-0.1.0/tool/evaluation/bundle
+```
+
+The guide explains the build, setup, mail, backup and updates. The console and webhooks open only on the same computer until you set up [HTTPS for one network](tool/evaluation/bundle/README.md#open-correlia-to-your-network-over-https), and Correlia can connect out to your mail server and other systems. There is no upgrade path from the evaluation bundle.
+
+To work on the image itself, see [how to build and check it](tool/packaging/README.md).
 
 ## Local ingest setup
 
@@ -55,4 +76,4 @@ the non-load database, process and plugin tiers. Tests use only their own embedd
 
 Correlia is licensed under the [Elastic License 2.0](LICENSE). Contributions require the [contributor licence agreement](CLA.md).
 
-Third-party files with their own licence notices keep those licences.
+Third-party files with their own licence notices keep those licences. [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES) lists the notices that are not in the files themselves.
