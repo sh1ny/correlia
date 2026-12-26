@@ -8,11 +8,12 @@ import '../incident/incident_writer.dart';
 import '../incident/operator_input.dart';
 import '../ingest/ingest_test_gates.dart';
 import '../output/incident_operator_delivery.dart';
+import '../people/team_access.dart';
 import '../pipeline/operator_runtime.dart';
 
 enum _Scalar { acknowledge, unacknowledge, close, note }
 
-/// Incident actions and private notes for signed-in operators and admins.
+/// Incident actions and private notes, for operators of every incident named.
 class IncidentOperatorEndpoint extends Endpoint {
   @override
   bool get requireLogin => true;
@@ -132,24 +133,38 @@ class IncidentOperatorEndpoint extends Endpoint {
     String? afterVersion,
     int? limit,
   }) async {
-    await _admit(session);
-    final take = limit ?? 25;
-    if (take < 1 || take > 100) {
-      throw IncidentOperatorException(code: 'invalid_input');
-    }
-    return IncidentOperatorRepository(session).listNotes(
-      operatorId(incidentId),
-      afterVersion == null ? 0 : operatorId(afterVersion),
-      take,
-    );
+    final repository = _repository(session, _runtime(session));
+    final (id, after, take) = await _parsed(repository, () {
+      final take = limit ?? 25;
+      if (take < 1 || take > 100) {
+        throw IncidentOperatorException(code: 'invalid_input');
+      }
+      return (
+        operatorId(incidentId),
+        afterVersion == null ? 0 : operatorId(afterVersion),
+        take,
+      );
+    });
+    return repository.listNotes(id, after, take);
   }
 
-  Future<(String, OperatorRuntime)> _admit(Session session) =>
-      OperatorRuntime.admit(
-        session,
-        .incident,
-        denied: IncidentOperatorException(code: 'operator_access_denied'),
-      );
+  OperatorRuntime _runtime(Session session) => OperatorRuntime.forIncidents(
+    session,
+    denied: IncidentOperatorException(code: 'operator_access_denied'),
+  );
+
+  /// Reads the input with [parse]. The caller's rights come before a complaint
+  /// about it.
+  Future<T> _parsed<T>(
+    IncidentOperatorRepository repository,
+    T Function() parse,
+  ) async {
+    try {
+      return parse();
+    } on IncidentOperatorException {
+      await repository.refuseInput();
+    }
+  }
 
   Future<IncidentActionResult> _scalar(
     Session session,
@@ -159,26 +174,32 @@ class IncidentOperatorEndpoint extends Endpoint {
     String requestId, {
     String? body,
   }) async {
-    final (actor, runtime) = await _admit(session);
-    final id = operatorId(incidentId), version = operatorId(expectedVersion);
-    final key = operatorRequestId(requestId);
-    if (body != null) {
-      final request = session.request!;
-      if (request.method != Method.post ||
-          request.url.queryParameters.containsKey('body')) {
-        throw IncidentOperatorException(code: 'invalid_input');
+    final runtime = _runtime(session);
+    final repository = _repository(session, runtime);
+    final (id, version, key) = await _parsed(repository, () {
+      if (body != null) {
+        final request = session.request!;
+        if (request.method != Method.post ||
+            request.url.queryParameters.containsKey('body')) {
+          throw IncidentOperatorException(code: 'invalid_input');
+        }
+        operatorNoteBody(body);
       }
-      operatorNoteBody(body);
-    }
-    final who = OperatorActor(actor);
+      return (
+        operatorId(incidentId),
+        operatorId(expectedVersion),
+        operatorRequestId(requestId),
+      );
+    });
     final probe = _probe(session, runtime);
     // `add_note` is the receipt kind, independent of the Dart method name.
     final name = action == _Scalar.note ? 'add_note' : action.name;
-    return _repository(session, runtime).mutate(
-      actor,
+    return repository.mutate(
+      [id],
       key,
       [name, id, version, ?body],
-      (sql, now) async {
+      (sql, actor, now) async {
+        final who = OperatorActor(actor);
         final writer = IncidentWriter(
           session,
           beforeQuery: sql.beforeQuery,
@@ -246,17 +267,19 @@ class IncidentOperatorEndpoint extends Endpoint {
     String requestId,
     MembershipAction Function(OperatorIncident) parse,
   ) async {
-    final (actor, runtime) = await _admit(session);
-    final source = (
-      id: operatorId(incidentId),
-      version: operatorId(expectedVersion),
-    );
-    final action = parse(source);
-    final key = operatorRequestId(requestId);
-    final target = action.target;
-    if (target?.id == source.id) {
-      throw IncidentOperatorException(code: 'invalid_input');
-    }
+    final runtime = _runtime(session);
+    final repository = _repository(session, runtime);
+    final (source, action, key) = await _parsed(repository, () {
+      final source = (
+        id: operatorId(incidentId),
+        version: operatorId(expectedVersion),
+      );
+      final action = parse(source);
+      if (action.target?.id == source.id) {
+        throw IncidentOperatorException(code: 'invalid_input');
+      }
+      return (source, action, operatorRequestId(requestId));
+    });
     final normalized = switch (action) {
       MergeIncidents(:final target) => [
         'merge',
@@ -277,8 +300,9 @@ class IncidentOperatorEndpoint extends Endpoint {
             : ['link', target.id, target.version, source.id, source.version],
     };
     final probe = _probe(session, runtime);
-    return _repository(session, runtime).mutate(actor, key, normalized, (
+    return repository.mutate([source.id, ?action.target?.id], key, normalized, (
       sql,
+      actor,
       now,
     ) async {
       final writer = IncidentWriter(
@@ -318,6 +342,7 @@ class IncidentOperatorEndpoint extends Endpoint {
     var expired = false;
     return IncidentOperatorRepository(
       session,
+      access: (test ? runtime.teamAccessForTest : null) ?? const TeamAccess(),
       limitForTest: limitForTest,
       afterWriteForTest: gate == null
           ? null

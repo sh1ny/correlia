@@ -3,21 +3,14 @@ import 'package:serverpod/serverpod.dart';
 import '../generated/protocol.dart' show PersonRole;
 import '../incident/incident_writer.dart' show IncidentOperatorProbe;
 import '../people/people.dart';
+import '../people/sign_in_runtime.dart';
+import '../people/team_access.dart';
 import '../runtime/process_options.dart';
 import '../runtime/subsystem.dart';
 import '../secrets/secret_store.dart';
 
-/// The work a call does, which decides the roles it admits.
-enum OperatorArea {
-  /// Failed work and its replay, for admins only.
-  queue,
-
-  /// Incident work, for operators and admins.
-  incident,
-}
-
-/// Admits people to the queue and incident operator calls of one server, and
-/// holds what those calls share.
+/// Admits people to the queue calls of one server and holds what the queue and
+/// incident calls share.
 final class OperatorRuntime extends Subsystem {
   OperatorRuntime(
     this.pod, {
@@ -42,6 +35,9 @@ final class OperatorRuntime extends Subsystem {
   /// Supplies the elapsed request time for deterministic expiry tests.
   Duration? Function()? incidentElapsedForTest;
 
+  /// Replaces the access rules of incident calls in tests.
+  TeamAccess? teamAccessForTest;
+
   @override
   String get name => 'dead-letter-operators';
 
@@ -54,22 +50,33 @@ final class OperatorRuntime extends Subsystem {
   @override
   Future<void> stop() async => _instances[pod] = null;
 
-  /// Admits the person behind this one call and returns the name records give
-  /// them, with the runtime of the server that got the call.
+  /// Admits the admin behind this one queue call and returns the name records
+  /// give them, with the runtime of the server that got the call.
   ///
   /// Await it before anything else in a call. It reads the role again every
   /// time, so a change counts from the person's next call, retries included.
-  /// Throws [denied] for a person whose role does not allow work in [area].
-  static Future<(String, OperatorRuntime)> admit(
-    Session session,
-    OperatorArea area, {
+  /// Throws [denied] for anyone else who is signed in.
+  static Future<(String, OperatorRuntime)> admitToQueue(
+    Session session, {
     required SerializableException denied,
   }) async {
     final person = await People.admitOperator(session, denied: denied);
-    if (area == .queue && person.role != PersonRole.admin) throw denied;
-    final runtime = _instances[session.serverpod];
-    if (runtime == null) throw denied;
+    if (person.role != PersonRole.admin) throw denied;
     // The colon keeps people apart from every machine name in old records.
-    return ('person:${person.id!}', runtime);
+    return ('person:${person.id!}', _of(session) ?? (throw denied));
   }
+
+  /// The runtime for one incident call to a ready local server.
+  ///
+  /// This does not decide what the person may do. The incident repository does
+  /// that in its first statement. Throws [denied] when nothing runs here.
+  static OperatorRuntime forIncidents(
+    Session session, {
+    required SerializableException denied,
+  }) {
+    SignInRuntime.check(session);
+    return _of(session) ?? (throw denied);
+  }
+
+  static OperatorRuntime? _of(Session session) => _instances[session.serverpod];
 }

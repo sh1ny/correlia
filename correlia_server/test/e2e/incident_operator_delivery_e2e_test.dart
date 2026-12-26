@@ -16,6 +16,7 @@ import 'package:correlia_server/src/ingest/config_repository.dart';
 import 'package:correlia_server/src/output/delivery_permit.dart';
 import 'package:correlia_server/src/output/output_relay.dart';
 import 'package:correlia_server/src/output/webhook_output.dart';
+import 'package:correlia_server/src/people/team_access.dart';
 import 'package:correlia_server/src/pipeline/queue_operations.dart';
 import 'package:correlia_server/src/plugin/output_plugin_connection.dart';
 import 'package:crypto/crypto.dart';
@@ -31,6 +32,7 @@ import '../support/postgres_lock_witness.dart' show ContentionGate;
 import '../support/private_flat_plugin.dart';
 import '../support/secret_fixture.dart';
 import '../support/storage_budget.dart';
+import '../support/team_fixture.dart';
 
 Fields _web(String id) => {
   'id': id,
@@ -249,13 +251,17 @@ void main() {
       ('merge', await _merge(f, 6)),
       ('split', await _split(f, 7)),
       ('acknowledge', stale),
-      ('acknowledge', {...await f.request(source, 9), 'incidentId': '99999'}),
     ]) {
       await expectLater(
         f.action(name, args),
         operatorRefuses('storage_capacity'),
       );
     }
+    final missing = {...ack, 'incidentId': '99999'};
+    await expectLater(
+      f.action('acknowledge', missing),
+      operatorRefuses('not_found'),
+    );
     await _unchanged(f, before);
     expect(await f.p.rows(membership), members);
     for (final table in [
@@ -280,11 +286,118 @@ void main() {
       operatorRefuses('stale_version'),
     );
     await f.action('acknowledge', ack);
+    await expectLater(
+      f.action('acknowledge', missing),
+      operatorRefuses('not_found'),
+    );
     expect((await f.ledger()).single['change_kind'], 'acknowledged');
     expect(
       await f.p.scalar('SELECT count(*) FROM incident_operator_requests'),
       1,
     );
+  });
+
+  test('I7 A full store cannot reveal a hidden incident', () async {
+    final f = await _fixture(copies: 0);
+    f.runtime.incidentElapsedForTest = () => Duration.zero;
+    final [hidden, viewed] = await f.ids();
+    await f.commit([_firing('c', 2, group: 'third')], 2);
+    final owned = (await f.ids()).last;
+    for (final sql in [
+      teamIncident(hidden, 'red'),
+      teamIncident(viewed, 'green'),
+      teamIncident(owned, 'blue'),
+      teamGrant(f.person.id, 'green', 'viewer'),
+      teamGrant(f.person.id, 'blue', 'operator'),
+      "UPDATE person SET role='viewer'",
+    ]) {
+      await f.session.db.unsafeExecute(sql);
+    }
+    final before = await f.p.incidents();
+    Future<void> answers(int serial, List<String> codes) async {
+      for (final (index, (id, seen)) in [
+        (hidden, 1),
+        (99999, 1),
+        (viewed, 1),
+        (owned, 99),
+      ].indexed) {
+        await expectLater(
+          f.action('acknowledge', await f.request(id, serial++, seen: seen)),
+          operatorRefuses(codes[index]),
+          reason: '$id',
+        );
+      }
+      await _unchanged(f, before);
+    }
+
+    const hiddenFirst = ['not_found', 'not_found', 'operator_access_denied'];
+    final denied = List.filled(4, 'operator_access_denied');
+    await _setStorageSample(f, 4);
+    await answers(1, [...hiddenFirst, 'storage_capacity']);
+    await f.session.db.unsafeExecute(teamGrant(f.person.id, 'blue', 'viewer'));
+    await answers(5, denied);
+    await _setStorageSample(f, 6, bytes: 4096);
+    await answers(9, denied);
+    await f.session.db.unsafeExecute(
+      teamGrant(f.person.id, 'blue', 'operator'),
+    );
+    await answers(13, [...hiddenFirst, 'stale_version']);
+  });
+
+  test('TA3 No caller bypass', () async {
+    final f = await _fixture(split: true);
+    await f.commit([_firing('c', 2, group: 'second')], 2);
+    final [source, target] = await f.ids();
+    await f.session.db.unsafeExecute("UPDATE person SET role='admin'");
+    final note = {...await f.request(source, 1), 'body': 'note-secret'};
+    final saved = await f.action('addNote', note);
+    final calls = [
+      ('addNote', note),
+      ('addNote', {...await f.request(source, 2), 'body': 'another'}),
+      ('acknowledge', await f.request(source, 3)),
+      ('unacknowledge', await f.request(source, 4)),
+      ('close', await f.request(source, 5)),
+      ('merge', await _merge(f, 6)),
+      ('split', await _split(f, 7)),
+      (
+        'link',
+        {
+          ...await f.request(source, 8),
+          'relatedIncidentId': '$target',
+          'relatedExpectedVersion': '${await f.version(target)}',
+        },
+      ),
+    ];
+    Future<List<Object?>> state() async => [
+      for (final table in [
+        'incidents',
+        'incident_alerts',
+        'incident_notes',
+        'incident_links',
+        'incident_operator_requests',
+        'activity',
+        'outbox',
+      ])
+        await f.p.rows('SELECT t::text FROM $table t ORDER BY 1'),
+    ];
+    final before = await state();
+
+    f.runtime.teamAccessForTest = const _NoAccess();
+    for (final (name, args) in calls) {
+      await expectLater(
+        f.action(name, args),
+        operatorRefuses('not_found'),
+        reason: name,
+      );
+    }
+    await expectLater(
+      f.client.incidentOperator.listNotes(incidentId: '$source'),
+      operatorRefuses('not_found'),
+    );
+    expect(await state(), before);
+
+    f.runtime.teamAccessForTest = null;
+    expect((await f.action('addNote', note)).toJson(), saved.toJson());
   });
 
   test('Receipts and private note reads work at the storage limit', () async {
@@ -861,6 +974,28 @@ void main() {
     ]);
   });
 
+  test('A full output leaves no split child', () async {
+    final f = await _fixture(split: true);
+    final [source] = await f.ids();
+    await f.session.db.unsafeExecute(teamIncident(source, 'red'));
+    await f.session.db.unsafeExecute(teamGrant(f.person.id, 'red', 'operator'));
+    final args = await _split(f, 1);
+    Future<List<Fields>> placements() => f.p.rows(
+      'SELECT * FROM incident_alerts ORDER BY incident_id,alert_id',
+    );
+    final (incidents, placed) = (await f.p.incidents(), await placements());
+    await _room(f, 1);
+    await expectLater(
+      f.action('split', args),
+      operatorRefuses('output_capacity'),
+    );
+    await _unchanged(f, incidents);
+    expect(await placements(), placed);
+    await _room(f, 10);
+    await f.action('split', args);
+    expect(await f.ids(), hasLength(2));
+  });
+
   test('Exact fit with concurrent publication', () async {
     final f = await _fixture();
     final captured = f.p.pin!;
@@ -1172,4 +1307,16 @@ void main() {
       0,
     );
   });
+}
+
+/// Refuses every incident to everyone.
+final class _NoAccess extends TeamAccess {
+  const _NoAccess();
+
+  @override
+  String allows(
+    TeamRight right, {
+    required String person,
+    required String incident,
+  }) => 'false';
 }

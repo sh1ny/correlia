@@ -6,7 +6,7 @@ Limit calls and live data to the people entitled to use them, including after a 
 ## Requirements
 
 ### Requirement: Exact access list
-Only the calls and data views below SHALL be available. Each protected call SHALL require a valid session and an active person with at least the listed role, read from the server on this call before business work. Admin includes operator, operator includes viewer. No client claim, cached role, retired key or source credential SHALL substitute. A new endpoint, method, module, stream or data view SHALL grant nobody access until explicitly listed.
+Only the calls and data views below SHALL be available. Each protected call SHALL require a valid session and an active person with at least the listed role or rights, read from the server on this call before business work. Admin includes operator, operator includes viewer. No client claim, cached role, retired key or source credential SHALL substitute. A new endpoint, method, module, stream or data view SHALL grant nobody access until explicitly listed.
 #### Scenario: AC1 Admitted calls
 - **WHEN** a caller meets the minimum on a ready local development or test `api` or `all` process, or reaches such a production process locally or through the HTTPS site
 - **THEN** the following calls reach their existing input and business rules:
@@ -14,7 +14,7 @@ Only the calls and data views below SHALL be available. Each protected call SHAL
   - Installer token: `firstAdmin.requestCode`, `firstAdmin.claim` (claim also requires the matching code)
   - Viewer: `me.get`, `serverpod_auth_core.status.signOutDevice`, `alertConsole.snapshot`, `alertConsole.feed`, `alertConsole.wakeUps` (stream), `incidentConsole.snapshot`, `incidentConsole.feed`, `incidentConsole.members`, `incidentConsole.refresh`
   - Viewer: live Alerts and live Incidents including expanded members, no private note text
-  - Operator: `incidentOperator.acknowledge`, `incidentOperator.unacknowledge`, `incidentOperator.close`, `incidentOperator.merge`, `incidentOperator.split`, `incidentOperator.link`, `incidentOperator.addNote`, `incidentOperator.listNotes`
+  - Incident operator, which SHALL mean operator rights on every incident named in the call according to team-access, and always includes an installation admin: `incidentOperator.acknowledge`, `incidentOperator.unacknowledge`, `incidentOperator.close`, `incidentOperator.merge`, `incidentOperator.split`, `incidentOperator.link`, `incidentOperator.addNote`, `incidentOperator.listNotes`
   - Operator: `icinga2Stream.status`, `mappingPreview.preview`, `ruleSimulator.simulate`
   - Admin: `deadLetter.list`, `deadLetter.status`, `deadLetter.replay`, `deadLetter.replayBatch`, `people.invite`, `people.changeRole`, `people.remove`
 #### Scenario: AC2 Refused calls
@@ -36,22 +36,32 @@ Only the calls and data views below SHALL be available. Each protected call SHAL
 
 #### Scenario: H15 No privilege from the site
 - **WHEN** an anonymous caller, a viewer and an admin use the HTTPS site with forwarding headers, including an unlisted call as admin
-- **THEN** a protected anonymous read returns 401, a viewer can read but cannot act as an operator, and the unlisted call is still unavailable
+- **THEN** a protected anonymous read returns 401, a viewer without team roles can read but cannot act as an operator, and the unlisted call is still unavailable
 - **AND** a valid admin can perform a listed administration call
 
 #### Scenario: H16 Revoked live access
 - **WHEN** a signed-in viewer has the live stream open through the HTTPS site and signs out on that device
 - **THEN** access ends under the existing live authorization checks, the old session cannot reconnect or read protected data, and no new alert reaches that viewer after the server ends the subscription
 
+#### Scenario: AC13 Team rights stop at the incident
+- **WHEN** an installation viewer with Blue operator rights uses the same session for Blue, unassigned incidents, the three installation tools, the four queue calls and people management
+- **THEN** the eight Blue calls can succeed, but the unassigned actions and notes, tool, queue and management calls remain refused
+- **AND** an installation operator with Blue viewer rights can use installation tools and work unassigned incidents but cannot work Blue or read Blue notes
+
 ### Requirement: Changes take effect without another sign-in
 
-The next protected call after a committed role change or removal SHALL follow the new authority. Live subscriptions SHALL stop within 60 seconds of removal, revocation of that session or expiry, even without activity. A live subscription alone SHALL NOT extend an idle session.
+The next protected call after a committed installation role change, team membership change or removal SHALL follow the new authority. Live subscriptions SHALL stop within 60 seconds of removal, revocation of that session or expiry, even without activity. A live subscription alone SHALL NOT extend an idle session.
 
 #### Scenario: AC5 Same session
-- **WHEN** a viewer becomes an operator and then a viewer again
-- **THEN** the same session can use operator calls only in the middle interval, and both lists remain available throughout
+- **WHEN** a viewer with no teams becomes an operator and then a viewer again
+- **THEN** the same session can use installation operator calls and work unassigned incidents only in the middle interval, and both lists remain available throughout
 
 #### Scenario: AC6 Removal, sign-out or expiry
 - **WHEN** a person with both lists open loses access, including during stream opening or a quiet period
 - **THEN** the next call fails, a new stream cannot open and the server stops the affected subscriptions within one minute, with no later wake-up even on resume
 - **AND** signing out one device leaves another valid device working, while removal ends both
+
+#### Scenario: AC14 Same session after a team change
+- **WHEN** a team membership change commits after an action passes its access check but before the action commits
+- **THEN** the admitted action may finish and the next call uses the new rights, even on a different server with the same session
+- **AND** a later grant applies to the next call without another sign-in

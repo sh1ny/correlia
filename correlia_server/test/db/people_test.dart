@@ -17,6 +17,7 @@ import '../integration/test_tools/serverpod_test_tools.dart';
 import '../support/ingest_schema.dart';
 import '../support/secret_fixture.dart';
 import '../support/sign_in_fixture.dart';
+import '../support/team_fixture.dart';
 import 'ingest_config_test.dart' as fixture;
 
 const _ann = 'ann@example.test';
@@ -34,6 +35,8 @@ void main() {
         session = builder.build();
         mail = RecordingMail();
         initializeSignIn(session.serverpod, mail);
+        await initializeIngestSchema(session);
+        await session.db.unsafeExecute('DELETE FROM team_member');
         await PersonRow.db.deleteWhere(
           session,
           where: (t) => Constant.bool(true),
@@ -69,6 +72,14 @@ void main() {
           orderBy: (t) => t.email,
         ))
           person.email,
+      ];
+
+      Future<List<String>> teamRoles(PersonRow person) async => [
+        for (final row in await session.db.unsafeQuery(
+          'SELECT team_id,role FROM team_member '
+          "WHERE person_id='${person.id}' ORDER BY team_id",
+        ))
+          '${row[0]} ${row[1]}',
       ];
 
       Matcher refusedAs(PeopleRefusal reason) => throwsA(
@@ -156,6 +167,9 @@ void main() {
         final ann = by(await addPerson(session, _ann, role: PersonRole.admin));
         await People.invite(ann, _sam, PersonRole.incidentOperator);
         final first = await find(_sam);
+        await session.db.unsafeExecute(
+          teamGrant(first.id!, 'blue', 'operator'),
+        );
         final sessions = [await signIn(_sam), await signIn(_sam)];
         await CodeSignIn.requestCode(session, _sam);
         final unused = mail.codeFor(_sam);
@@ -179,10 +193,54 @@ void main() {
 
         await People.invite(ann, _sam, PersonRole.viewer);
         await expectNoAccess();
+        expect(await teamRoles(first), isEmpty);
         final again = await authenticate(session, await signIn(_sam));
         final current = await find(_sam);
         expect(again!.userIdentifier, current.authUserId.uuid);
         expect((current.id, current.role), (first.id, PersonRole.viewer));
+      });
+
+      test('P11 Failed removal preserves grants', () async {
+        final person = await addPerson(session, _ann, role: PersonRole.admin);
+        final ann = by(person);
+        final sam = await addPerson(session, _sam);
+        for (final (who, team, role) in [
+          (person, 'blue', 'operator'),
+          (sam, 'blue', 'operator'),
+          (sam, 'red', 'viewer'),
+        ]) {
+          await session.db.unsafeExecute(teamGrant(who.id!, team, role));
+        }
+        final token = await signIn(_sam);
+        await CodeSignIn.requestCode(session, _sam);
+
+        // Fails at the commit, after every change the removal makes.
+        await session.db.unsafeSimpleExecute('''
+CREATE FUNCTION refuse_removal() RETURNS trigger LANGUAGE plpgsql AS \$\$
+BEGIN RAISE EXCEPTION 'removal refused by the test'; END \$\$;
+CREATE CONSTRAINT TRIGGER refuse_removal AFTER UPDATE ON person
+DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_removal();
+''');
+        try {
+          await expectLater(
+            People.remove(ann, _sam),
+            throwsA(isA<DatabaseException>()),
+          );
+        } finally {
+          await session.db.unsafeExecute(
+            'DROP FUNCTION refuse_removal CASCADE',
+          );
+        }
+        await expectLater(
+          People.remove(ann, _ann),
+          refusedAs(PeopleRefusal.lastAdmin),
+        );
+
+        expect(await teamRoles(person), ['blue operator']);
+        expect(await teamRoles(sam), ['blue operator', 'red viewer']);
+        expect((await find(_sam)).active, isTrue);
+        expect(await authenticate(session, token), isNotNull);
+        await CodeSignIn.signIn(session, _sam, mail.codeFor(_sam));
       });
 
       test('a removal waits for a sign-in and then ends it', () async {
@@ -357,7 +415,6 @@ void main() {
       });
 
       test('callers without authority never wait for the admin lock', () async {
-        await initializeIngestSchema(session);
         await IngestConfigRepository(
           session,
           secretStore: testSecretStore,

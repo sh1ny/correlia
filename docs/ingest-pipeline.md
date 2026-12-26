@@ -410,6 +410,22 @@ reject old binaries after the upgrade. Do not mix versions or downgrade.
 Older incidents keep only the history they already recorded; the upgrade does
 not backfill missing times or departure facts.
 
+### Upgrade for team roles
+
+Stop every Correlia process and take a PostgreSQL backup before applying step 0027.
+Restart only upgraded binaries. An older process ignores team roles. To go back, restore
+that backup with the older version.
+
+The step adds two empty tables, `team` and `team_member`, and an empty `team_id` on every
+incident. Nobody's rights change. Correlia has no supported way to create a team in this
+version. Do not add teams with SQL. The incident lists, live updates and stored events do
+not check team roles, so people outside a team would still see its incidents.
+
+Two replies change for operators on every installation, also without teams. An incident
+ID that does not exist now gives `not_found` when storage is full, where it gave
+`storage_capacity`. It also gives `not_found` when the request reuses a saved key with
+different input, where it gave `idempotency_conflict`.
+
 ## Repair migrations
 
 Serverpod's repair diff may propose dropping SQL-owned objects it does not recognize. Review the
@@ -423,7 +439,8 @@ the outbox statement triggers on the parent and children, `activity`,
 `pipeline_icinga2_replay_floor` and other SQL-owned metadata listed in
 [the architecture](../openspec/architecture.md), including indirect
 cascades and time-qualified references. Once schema step 0025 is applied, also preserve
-`incident_notes` and `incident_operator_requests`. Inspect any other unmanaged exceptions
+`incident_notes` and `incident_operator_requests`. Once step 0027 is applied, also preserve
+`team`, `team_member`, `incidents.team_id` and their constraints. Inspect any other unmanaged exceptions
 individually. Correct the SQL-owned schema in a new forward step, not in an applied step or generated
 definition. Test the repair and the new step together on a populated copy before production use.
 
@@ -1603,9 +1620,12 @@ payloads are private operational data; do not paste them into diagnostics.
 
 ### Incident operator RPC
 
-The `incidentOperator` RPC needs the session of a signed-in person with the role
-`incidentOperator` or `admin`. It answers only on this computer, on a ready `api` or `all`
-process. Correlia checks the person and the role on every call. [People
+The `incidentOperator` RPC needs the session of a signed-in person with operator rights on
+every incident the call names. For an incident without a team, that is the role
+`incidentOperator` or `admin`. It answers on a ready `api` or `all` process. In production
+that includes the [HTTPS site](sign-in.md#https-for-other-computers), if you set one up. In development and
+test it answers only on this computer. Correlia checks the person and their rights on every
+call, retries included. [People
 and sign-in](sign-in.md#sign-in-from-a-tool) shows how a tool signs in and how to
 [upgrade from machine credentials](sign-in.md#upgrade-from-machine-credentials). The actor in
 history is `person:` and the person's ID, never a value supplied by the caller. Older entries
@@ -1619,6 +1639,18 @@ incident has changed. Different input under the same person and key fails with
 `idempotency_conflict`. On `stale_version`, reread the affected incidents before deciding
 what to do. `operator_busy` and `operator_deadline` are retryable. If you get
 `operations_unavailable`, retry the same key to check for a committed result.
+
+The first of these that applies is the answer:
+
+1. `operator_access_denied` if the person has no operator rights anywhere, before Correlia
+   looks at the input or an incident.
+2. `invalid_input` if the input is malformed.
+3. `not_found` if any named incident is missing or hidden from the person. The reply never
+   says which of two incidents it is about.
+4. `operator_access_denied` if the person can see every named incident but not operate all
+   of them.
+5. The saved result, or `idempotency_conflict`.
+6. `storage_capacity`, then the version and state checks.
 
 `acknowledge` takes ownership for the caller. A second operator can take over by
 acknowledging the current version. `unacknowledge` clears the owner. Neither changes
@@ -1640,8 +1672,9 @@ link. Supply both incident versions for a merge or link.
 When the configured shared storage watermark is reached, all new incident mutations
 return `storage_capacity`. This includes acknowledging or clearing ownership, adding
 notes and linking incidents, even with no subscribers. A committed request still replays
-its saved result, and note reads still work. The storage check runs before incident
-lookup and version checks for a new key. With no disk budget, this check does not block
+its saved result, and note reads still work. For a new key, the storage check runs after
+the access check and before version checks. A missing or hidden incident gives `not_found`
+even when storage is full. With no disk budget, this check does not block
 writes. The check uses the shared sample, so writes between samples can cause a small overshoot.
 It does not reserve a separate share of storage for alerts.
 

@@ -75,46 +75,6 @@ Future<OperatorWireReply> _action(
   'body': ?body,
 }, token: person.token);
 
-/// All eight calls on [id], each with an action key of its own.
-List<(String, Map<String, Object?>)> _calls(int id, int other, int alert) => [
-  ('acknowledge', actionArgs(id, 1, 11)),
-  ('unacknowledge', actionArgs(id, 1, 12)),
-  ('close', actionArgs(id, 1, 13)),
-  ('addNote', {...actionArgs(id, 1, 14), 'body': 'refused-note'}),
-  (
-    'merge',
-    {
-      ...actionArgs(id, 1, 15),
-      'targetIncidentId': '$other',
-      'targetExpectedVersion': '1',
-    },
-  ),
-  (
-    'link',
-    {
-      ...actionArgs(id, 1, 16),
-      'relatedIncidentId': '$other',
-      'relatedExpectedVersion': '1',
-    },
-  ),
-  ('split', {...actionArgs(id, 1, 17), 'alertId': '$alert'}),
-  ('listNotes', {'incidentId': '$id'}),
-];
-
-/// Everything an operator call can write.
-Future<List<String>> _state(Connection pg) async => [
-  for (final table in [
-    'incidents',
-    'incident_alerts',
-    'incident_notes',
-    'incident_links',
-    'incident_operator_requests',
-    'activity',
-    'outbox',
-  ])
-    '${await pg.execute('SELECT t::text FROM $table t ORDER BY 1')}',
-];
-
 void main() {
   test(
     'The person takes responsibility',
@@ -207,7 +167,7 @@ void main() {
       expect(receipts.map((row) => row[0]), [
         for (var i = 0; i < 4; i++) ...[operator.actor, admin.actor],
       ]);
-      final stored = '${await _state(pg)}';
+      final stored = '${await operatorState(pg)}';
       expect(stored, isNot(contains('forged')));
       expect(stored, isNot(contains('@example.test')));
     }),
@@ -230,10 +190,10 @@ void main() {
         'INSERT INTO incident_notes(incident_id,note_version,actor_ref,created_at,body) '
         "VALUES ($id,1,'alpha',correlia_now(),'private-note')",
       );
-      final before = await _state(pg);
-      final unknown = _calls(99999, 88888, 77777);
+      final before = await operatorState(pg);
+      final unknown = operatorCalls(99999, 88888, 77777);
       await forEachDeniedCaller(p, api, retired, (who, call) async {
-        for (final (index, (method, args)) in _calls(
+        for (final (index, (method, args)) in operatorCalls(
           id,
           other,
           alert,
@@ -247,7 +207,7 @@ void main() {
           expect(reply.body, isNot(contains('-note')));
         }
       });
-      expect(await _state(pg), before);
+      expect(await operatorState(pg), before);
     }),
   );
 
@@ -263,7 +223,7 @@ void main() {
       Future<OperatorWireReply> retry() =>
           _action(child, person, 'addNote', id, 1, 1, body: 'private-note');
       final saved = await _success(retry());
-      final before = await _state(pg);
+      final before = await operatorState(pg);
 
       await admin.changeRole('alpha@example.test', PersonRole.viewer);
       for (final call in [
@@ -278,14 +238,14 @@ void main() {
         expect(reply.body, isNot(contains('private-note')));
         expect(reply.body, isNot(contains('noteId')));
       }
-      expect(await _state(pg), before);
+      expect(await operatorState(pg), before);
 
       await admin.changeRole(
         'alpha@example.test',
         PersonRole.incidentOperator,
       );
       expect(await _success(retry()), saved);
-      expect(await _state(pg), before);
+      expect(await operatorState(pg), before);
     }),
   );
 
@@ -317,12 +277,12 @@ void main() {
       ]) {
         await pg.execute("UPDATE $table SET $column='$machine'");
       }
-      final before = await _state(pg);
+      final before = await operatorState(pg);
 
       for (final person in [joined, bravo]) {
         await _refused(note(person, 1), 'stale_version');
       }
-      expect(await _state(pg), before);
+      expect(await operatorState(pg), before);
 
       final result = await _success(note(joined, 2));
       final again = (

@@ -22,7 +22,7 @@ The installer SHALL get a one-time token from the server log. The token authoriz
 - **THEN** exactly one gets a session, one admin exists and setup is closed
 
 ### Requirement: Current membership
-Only a signed-in current admin SHALL invite an email address as viewer, operator or admin, change a role or remove a person through the API. Each protected call SHALL identify the person independently of sign-in method and read their current role, ignoring session roles. Signed-in people can read their own email and role. Removal ends access to these calls and cancels outstanding sign-in authority. It keeps the person's record, and inviting that address again restores the same person.
+Only a signed-in current admin SHALL invite an address as viewer, operator or admin, change an installation role or remove a person through the API. Each protected call SHALL identify the person independently of sign-in method and read their current role, ignoring session roles. Signed-in people can read their own email and role. Removal ends access to these calls and cancels outstanding sign-in authority. It keeps the person's record, and inviting that address again restores the same person.
 
 #### Scenario: P4 Manage a person
 - **WHEN** an admin invites Sam as viewer and later changes Sam to operator, then admin
@@ -39,6 +39,19 @@ Only a signed-in current admin SHALL invite an email address as viewer, operator
 #### Scenario: P7 One person across sign-in methods
 - **WHEN** two test identities linked to the same person ask for the current role after a role change
 - **THEN** both resolve to one person and the same new role without copying the role to either identity
+
+### Requirement: Team roles follow the person
+
+Only installation admins may manage memberships. Removing a person SHALL clear all their team roles in the same transaction. An invitation SHALL NOT restore them. An installation role change alone SHALL NOT edit them.
+
+#### Scenario: P10 Removal clears every team role
+- **WHEN** an admin changes the installation role of a person who views Red and operates Blue, removes that person and then invites the same address again
+- **THEN** the role change leaves both memberships intact, removal clears both and the same person returns with only the new installation role
+- **AND** other members keep their roles and the returning person does not regain a Blue receipt or private notes through their former membership
+
+#### Scenario: P11 Failed removal preserves grants
+- **WHEN** an admin removal fails before commit or would remove the last admin
+- **THEN** the person's active status, memberships, sessions and unused sign-in authority remain intact
 
 ### Requirement: Last admin
 Once the first admin exists, at least one active admin SHALL remain. The server SHALL refuse a removal or role change that would leave none, whoever asks for it and however many changes arrive at once. A refused change SHALL alter nobody's role, access or sessions.

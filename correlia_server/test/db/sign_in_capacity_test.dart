@@ -69,6 +69,7 @@ final class _Fixture {
     await pod.start();
     final session = await pod.pod.createSession(enableLogging: false);
     addTearDown(session.close);
+    await initializeIngestSchema(session);
     return _Fixture._(pod, session, mail, logs);
   }
 
@@ -264,7 +265,6 @@ void main() {
           log: (_) {},
         )..mountRoutes(IngressHost(pod.webServer));
       });
-      await initializeIngestSchema(f.session);
       await IngestConfigRepository(
         f.session,
         secretStore: testSecretStore,

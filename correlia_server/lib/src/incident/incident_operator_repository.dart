@@ -6,6 +6,8 @@ import 'package:crypto/crypto.dart';
 import 'package:serverpod/serverpod.dart';
 
 import '../generated/protocol.dart';
+import '../people/people.dart';
+import '../people/team_access.dart';
 import 'incident_writer.dart';
 
 const _workLimit = Duration(seconds: 10);
@@ -92,12 +94,16 @@ final class OperatorTransaction {
 final class IncidentOperatorRepository {
   IncidentOperatorRepository(
     this.session, {
+    this.access = const TeamAccess(),
     this.afterWriteForTest,
     this.elapsedForTest,
     this.limitForTest,
   });
 
   final Session session;
+
+  /// The rules that decide which incidents the caller may use.
+  final TeamAccess access;
 
   /// A test barrier after all mutation work but before commit admission.
   final Future<void> Function(OperatorTransaction sql)? afterWriteForTest;
@@ -108,26 +114,60 @@ final class IncidentOperatorRepository {
   /// Replaces request and SQL limits for tests that release real lock waits.
   final Duration? limitForTest;
 
-  /// Reserves [requestId] for [actor] and executes [apply] on a receipt miss.
+  /// Refuses a call whose input is malformed.
+  ///
+  /// A caller without operator rights anywhere learns nothing about the input.
+  Future<Never> refuseInput() async {
+    await _guarded(
+      () async => _admitted(
+        await session.db.unsafeQuery(
+          '${access.decision} SELECT actor,refusal FROM decision',
+          parameters: QueryParameters.named(
+            TeamAccess.parameters(session, const []),
+          ),
+          timeoutInSeconds: 5,
+        ),
+      ),
+    );
+    throw IncidentOperatorException(code: 'invalid_input');
+  }
+
+  /// Reserves [requestId] for the caller and executes [apply] on a receipt
+  /// miss.
+  ///
+  /// Before anything else, the first statement checks the caller's rights on
+  /// all [incidents] the call names. They are not checked again, so a change of
+  /// roles counts from the next call.
   Future<IncidentActionResult> mutate(
-    String actor,
+    List<int> incidents,
     String requestId,
     List<Object?> normalized,
-    Future<IncidentActionResult> Function(OperatorTransaction sql, DateTime now)
+    Future<IncidentActionResult> Function(
+      OperatorTransaction sql,
+      String actor,
+      DateTime now,
+    )
     apply,
   ) async {
     final budget = _Budget(limitForTest, elapsedForTest);
     final digest = Uint8List.fromList(
       sha256.convert(utf8.encode(jsonEncode(normalized))).bytes,
     );
-    final key = {'actor': actor, 'request': requestId};
-    final match = {...key, 'hash': digest};
+    late final String actor;
+    late final key = {'actor': actor, 'request': requestId};
+    late final match = {...key, 'hash': digest};
     for (var attempt = 0; ; attempt++) {
       try {
         if (attempt == 0) {
           // Commit a refreshed sample even on refusal. Never hold its locks
           // while reserving a request or locking incidents.
           final (recorded, full) = await _transaction(budget, (sql) async {
+            actor = _admitted(
+              await sql.query(
+                '${access.decision} SELECT actor,refusal FROM decision',
+                TeamAccess.parameters(session, incidents),
+              ),
+            );
             final receipt = await _receipt(sql, match);
             if (receipt != null) return (receipt, false);
             final full =
@@ -160,7 +200,7 @@ final class IncidentOperatorRepository {
             // duplicate commits. Never evaluate current incident state on replay.
             return (await _receipt(sql, match))!;
           }
-          final result = await apply(sql, now);
+          final result = await apply(sql, actor, now);
           await sql.query(
             '''
             UPDATE incident_operator_requests SET result=@result::jsonb
@@ -192,6 +232,8 @@ final class IncidentOperatorRepository {
       } on DatabaseQueryException catch (error) {
         throw _databaseFailure(error);
       } on IncidentOperatorException {
+        rethrow;
+      } on NotAuthorizedException {
         rethrow;
       } catch (_) {
         if (budget.remaining <= Duration.zero) {
@@ -262,54 +304,71 @@ final class IncidentOperatorRepository {
     }
   }
 
-  /// Returns a page of private notes and distinguishes an empty incident page
-  /// from an unknown incident without a separate lookup.
-  Future<IncidentOperatorNotesPage> listNotes(
-    int id,
-    int after,
-    int limit,
-  ) async {
+  /// Returns a page of private notes, which one statement reads only for a
+  /// caller who may act on the incident.
+  Future<IncidentOperatorNotesPage> listNotes(int id, int after, int limit) =>
+      _guarded(() async {
+        final rows = await session.db.unsafeQuery(
+          '''
+          ${access.decision}
+          SELECT d.actor,d.refusal,
+            n.note_version,n.actor_ref,n.created_at,n.body
+          FROM decision d LEFT JOIN LATERAL (
+            SELECT note_version,actor_ref,created_at,body FROM incident_notes
+            WHERE d.refusal IS NULL AND incident_id=@first
+              AND note_version>@after
+            ORDER BY note_version LIMIT @take
+          ) n ON true ORDER BY n.note_version
+          ''',
+          parameters: QueryParameters.named({
+            ...TeamAccess.parameters(session, [id]),
+            'after': after,
+            'take': limit + 1,
+          }),
+          timeoutInSeconds: 5,
+        );
+        _admitted(rows);
+        final notes = <IncidentOperatorNote>[
+          for (final row in rows.take(limit))
+            if (row[2] case final int version)
+              IncidentOperatorNote(
+                incidentId: '$id',
+                version: '$version',
+                actor: row[3] as String,
+                createdAt: row[4] as DateTime,
+                body: row[5] as String,
+              ),
+        ];
+        return IncidentOperatorNotesPage(
+          notes: notes,
+          nextVersion: rows.length > limit ? notes.last.version : null,
+        );
+      });
+
+  /// Runs one [read] and hides what a failure says about the database.
+  Future<T> _guarded<T>(Future<T> Function() read) async {
     try {
-      final rows = await session.db.unsafeQuery(
-        '''
-        SELECT n.note_version,n.actor_ref,n.created_at,n.body
-        FROM incidents i LEFT JOIN LATERAL (
-          SELECT note_version,actor_ref,created_at,body FROM incident_notes
-          WHERE incident_id=i.id AND note_version>@after
-          ORDER BY note_version LIMIT @take
-        ) n ON true WHERE i.id=@id ORDER BY n.note_version
-      ''',
-        parameters: QueryParameters.named({
-          'id': id,
-          'after': after,
-          'take': limit + 1,
-        }),
-        timeoutInSeconds: 5,
-      );
-      if (rows.isEmpty) throw IncidentOperatorException(code: 'not_found');
-      final notes = <IncidentOperatorNote>[
-        for (final row in rows.take(limit))
-          if (row[0] case final int version)
-            IncidentOperatorNote(
-              incidentId: '$id',
-              version: '$version',
-              actor: row[1] as String,
-              createdAt: row[2] as DateTime,
-              body: row[3] as String,
-            ),
-      ];
-      return IncidentOperatorNotesPage(
-        notes: notes,
-        nextVersion: rows.length > limit ? notes.last.version : null,
-      );
+      return await read();
     } on DatabaseQueryException catch (error) {
       throw _databaseFailure(error);
     } on IncidentOperatorException {
+      rethrow;
+    } on NotAuthorizedException {
       rethrow;
     } catch (_) {
       throw IncidentOperatorException(code: 'operations_unavailable');
     }
   }
+}
+
+/// The name records give the caller, from rows that start with the actor and
+/// the refusal of a [TeamAccess.decision].
+String _admitted(List<DatabaseResultRow> rows) {
+  if (rows.isEmpty) throw People.notSignedIn;
+  if (rows.first[1] case final String refusal) {
+    throw IncidentOperatorException(code: refusal);
+  }
+  return rows.first[0] as String;
 }
 
 IncidentOperatorException _databaseFailure(DatabaseQueryException error) =>
