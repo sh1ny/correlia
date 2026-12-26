@@ -73,6 +73,10 @@ RUN bin/correlia-plugins install --dir plugins --name output-nats --version "$(c
       --platform linux_amd64=/plugins/linux_amd64/output-nats --platform linux_arm64=/plugins/linux_arm64/output-nats \
     && bin/correlia-plugins verify --dir plugins
 
+# The folder of the systemd install, for --output type=local. See docs/systemd.md.
+FROM scratch AS native
+COPY --from=plugins /opt/correlia/ /
+
 FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl libssl3 \

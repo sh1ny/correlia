@@ -21,6 +21,8 @@ docker compose build correlia
 
 You need Docker with Compose. The build fetches Flutter, Dart and Go itself, so the machine needs none of them. It builds the server, the `correlia-plugins` command, the console and a test helper for the machine's own CPU. Set `CORRELIA_IMAGE=correlia:<tag>` to give a test build its own tag. Do not save that setting in an installation's `.env`.
 
+The [systemd install](../../docs/systemd.md) builds the target `native` of the same Dockerfile. It exports the installed files as a folder and makes no image.
+
 `Dockerfile.dockerignore` starts by leaving everything out and then names each kind of file that the build reads. If the build needs a new kind of file, add it there. Never add a whole folder that can hold private files.
 
 The build stops if `pubspec.lock` would change. The base images and the Flutter commit are pinned. Debian package updates are not, so two builds of the same source can differ.
@@ -30,7 +32,7 @@ A build without any cache, measured on 2026-12-26:
 | Machine | Time | Extra memory at the peak | Extra disk | Download | Image |
 |---|---|---|---|---|---|
 | x86-64, 6 cores, 15 GB of memory, base images already there | 126 s | 2.1 GiB | 3.2 GB | 594 MiB | 315 MB |
-| x86-64, GitHub `ubuntu-24.04` runner, base images included | 98 to 154 s | 2.6 to 3.2 GiB | 3.9 GiB | 0.9 GiB | 215 MB |
+| x86-64, GitHub `ubuntu-24.04` runner, base images included | 98 to 161 s | 2.6 to 3.6 GiB | 3.9 GiB | 0.9 GiB | 215 MB |
 | arm64, GitHub `ubuntu-24.04-arm` runner, base images included | 107 to 114 s | 2.7 to 3.7 GiB | 3.9 GiB | 0.9 GiB | 236 MB |
 
 The first machine's Docker also counts the compressed layers in the image size. Docker keeps most of the disk space as build cache. `docker system df` shows it.

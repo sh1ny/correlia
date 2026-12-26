@@ -1,0 +1,33 @@
+# Temporary: runs only the systemd proof on both CPUs while the change is built. Removed before the pull request.
+name: Systemd probe
+on:
+  push:
+    branches: [feat/systemd-install]
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash tool/evaluation/install-ci-docker.sh 29.6.0 5.1.4
+      - name: Pack and unpack the source outside Git
+        run: |
+          bash tool/evaluation/build.sh "$RUNNER_TEMP/release"
+          mkdir "$RUNNER_TEMP/source"
+          tar -xzf "$RUNNER_TEMP"/release/correlia-*-source.tar.gz -C "$RUNNER_TEMP/source" --strip-components=1
+      - name: Check this host
+        run: |
+          uname -m
+          systemctl --version | head -n 1
+          getconf GNU_LIBC_VERSION
+          cd tool/packaging/test
+          python3 -c 'import systemd_install; systemd_install.require_disposable_host()'
+      - run: python3 tool/packaging/test/systemd_install.py "$RUNNER_TEMP/source"
