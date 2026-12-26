@@ -64,7 +64,7 @@ jobs:
           [[ $(uname -m) == "$MACHINE" ]]
           available() { awk '/^MemAvailable/ {print $2}' /proc/meminfo; }
           disk() { df --output=used -k /var/lib/docker /var/lib/containerd | sort -u | awk '{sum += $1} END {print sum}'; }
-          received() { cat /sys/class/net/e*/statistics/rx_bytes | awk '{sum += $1} END {print sum}'; }
+          received() { cat "/sys/class/net/$(ip route show default | awk '{print $5; exit}')/statistics/rx_bytes"; }
           before=$(available) got=$(received) used=$(disk) lowest=$RUNNER_TEMP/lowest
           echo "$before" > "$lowest"
           while sleep 1; do now=$(available); (( now >= $(<"$lowest") )) || echo "$now" > "$lowest"; done &

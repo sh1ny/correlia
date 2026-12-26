@@ -30,10 +30,10 @@ A build without any cache, measured on 2026-12-26:
 | Machine | Time | Extra memory at the peak | Extra disk | Download | Image |
 |---|---|---|---|---|---|
 | x86-64, 6 cores, 15 GB of memory, base images already there | 126 s | 2.1 GiB | 3.2 GB | 594 MiB | 315 MB |
-| x86-64, GitHub `ubuntu-24.04` runner, base images included | 138 s and 154 s | 3.2 GiB | 4.0 GB | not measured | not measured |
-| arm64, GitHub `ubuntu-24.04-arm` runner, base images included | 110 s | 2.7 GiB | 4.0 GB | not measured | not measured |
+| x86-64, GitHub `ubuntu-24.04` runner, base images included | 98 to 154 s | 2.6 to 3.2 GiB | 4.0 GB | 0.9 GiB | 215 MB |
+| arm64, GitHub `ubuntu-24.04-arm` runner, base images included | 110 to 114 s | 2.7 to 3.5 GiB | 4.0 GB | 0.9 GiB | 236 MB |
 
-Docker keeps most of that disk space as build cache. `docker system df` shows it.
+The first machine's Docker also counts the compressed layers in the image size. Docker keeps most of the disk space as build cache. `docker system df` shows it.
 
 ## The plugin tree
 
