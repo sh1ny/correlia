@@ -6,7 +6,7 @@ on:
       machine: {required: true, type: string}
       engine: {required: true, type: string}
       compose: {required: true, type: string}
-      # Which proofs this runner gives. Each has its own receipt.
+      # Which proofs this runner gives. Each has its own receipt. A native runner also gives systemd.
       native: {required: true, type: boolean}
       bundle: {required: true, type: boolean}
     outputs:
@@ -14,6 +14,8 @@ on:
         value: ${{ jobs.verify.outputs.native }}
       bundle:
         value: ${{ jobs.verify.outputs.bundle }}
+      systemd:
+        value: ${{ jobs.verify.outputs.systemd }}
 permissions:
   contents: read
 env:
@@ -26,6 +28,7 @@ jobs:
     outputs:
       native: ${{ steps.native.outcome }}
       bundle: ${{ steps.bundle.outcome }}
+      systemd: ${{ steps.systemd.outcome }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -98,3 +101,8 @@ jobs:
           evaluation/test/credentials_test.dart evaluation/test/network_test.dart
           evaluation/test/lifecycle_test.dart evaluation/test/receive_test.dart
           evaluation/test/upgrade_test.dart evaluation/test/https_access_test.dart
+      # Last, so that the stacks of the other proofs have released their ports.
+      - id: systemd
+        name: Install and run the exported folder as a systemd service
+        if: inputs.native
+        run: python3 tool/packaging/test/systemd_install.py "$RUNNER_TEMP/source"

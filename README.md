@@ -29,7 +29,7 @@ cache behavior.
 
 ## Install with Docker Compose
 
-Correlia is published as source only. You check the download, and one command builds the image on the server that will run it. **No version has been released yet.** The commands below use `0.1.0` as an example.
+Correlia is published as source only. You check the download, and one command builds the image on the server that will run it. The commands below use `0.1.0` as an example. Replace it with the version you want from the [releases page](https://github.com/sh1ny/correlia/releases).
 
 You need a Linux server on x86-64 or arm64, such as Debian 12, Ubuntu 24.04 or RHEL 9, with Docker Engine 28.3.3 or newer running as root and Docker Compose. You do not need Git, Dart, Flutter or Go. The [build guide](tool/packaging/README.md#build-the-image) lists how much time, memory and disk space the build took on our machines.
 
@@ -43,14 +43,14 @@ sha256sum --strict -c SHA256SUMS
 
 The second command checks GitHub's signature on `SHA256SUMS`. The third checks the archive against it. Do not use the "Source code" files on the release page, because the signature does not cover them. You can run the first two commands on another computer you trust. Then copy both files to the server privately and run the third command there.
 
-Unpack the archive and follow the [guide](tool/evaluation/bundle/README.md) in its `tool/evaluation/bundle` folder:
+To run Correlia as a systemd service without Compose, unpack the archive and continue with the [systemd guide](docs/systemd.md). For Compose, unpack it and follow the [guide](tool/evaluation/bundle/README.md) in its `tool/evaluation/bundle` folder:
 
 ```bash
 tar -xzf correlia-0.1.0-source.tar.gz
 cd correlia-0.1.0/tool/evaluation/bundle
 ```
 
-The guide explains the build, setup, mail, backup and updates. The console and webhooks open only on the same computer until you set up [HTTPS for one network](tool/evaluation/bundle/README.md#open-correlia-to-your-network-over-https), and Correlia can connect out to your mail server and other systems. There is no upgrade path from the evaluation bundle.
+Each guide explains the build, setup, mail, backup and updates. The console and webhooks open only on the same computer until you set up [HTTPS for one network](tool/evaluation/bundle/README.md#open-correlia-to-your-network-over-https), and Correlia can connect out to your mail server and other systems. There is no upgrade path from the evaluation bundle.
 
 To work on the image itself, see [how to build and check it](tool/packaging/README.md).
 
