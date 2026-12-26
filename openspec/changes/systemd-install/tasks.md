@@ -23,8 +23,8 @@ The second design review returned APPROVE_WITH_CHANGES with no blockers. This pl
 | Stop and replace a release | SD12 Boot and crash policy | Release check 6 | Reboot and observe the selected state | n/a, hosted jobs cannot survive reboot |
 | workspace-tooling → Hosted systemd proof | SD13 Two host runs | G | native image jobs run the real check on their own CPU | existing loop, extend inputs |
 | Hosted systemd proof | SD14 Missing host proof | G | native image jobs are required for Linux verification | existing loop, extend inputs |
-| source-releases → Allow for delayed release signatures | SD15 Signature arrives late | G | 35 late_signature | red |
-| Allow for delayed release signatures | SD16 Verification never succeeds | G | 36 no_signature | red |
+| source-releases → Allow for delayed release signatures | SD15 Signature arrives late | G | 35 late_signature | green |
+| Allow for delayed release signatures | SD16 Verification never succeeds | G | 36 no_signature | green |
 
 ### Count and size
 
@@ -69,11 +69,11 @@ One ordered host fixture, 11 cases per CPU, 22 executions. Two more inputs in th
 
 ## 4. Require the proofs and prepare for release
 
-- [ ] 4.1 Add `systemd` to the two native `proofs` lists and the command table in G. Expect `inputs.native` for the systemd step in the existing loop. Forward and require both receipts in D7. Run G and lint both workflows. Run the whole host proof on both Ubuntu CPUs, record extra minutes and check cleanup, the original jobs and source-only transfer.
-- [ ] 4.2 For #178 extend G's `the publisher refuses before it writes` first. Add a fake `sleep` that returns at once and let the fake `gh release verify` fail a set number of times. For 35 fail twice, then expect success after three checks. For 36 fail always, then expect 13 checks and a failed job. Require exactly one create and one edit in both. Keep first-check success and all refusal cases. Implement D8, lint `W/release.yml` and run G without GitHub or real delays. Add one sentence to `docs/releases.md`: "GitHub's signature can take a moment to appear, so the job checks for it up to 13 times, ten seconds apart, and fails if the check never passes."
-- [ ] 4.3 Link `docs/systemd.md` at extraction in the README, preserving `#install-with-docker-compose` and one download check. Replace the unreleased claim and example sentence with “The commands below use `0.1.0` as an example. Replace it with the version you want from the [releases page](https://github.com/sh1ny/correlia/releases).” Correct the rehearsal status and add the manual procedure below to `docs/releases.md`, linking the guide instead of repeating it. Walk commands and links, then run `mise exec -- openspec validate systemd-install --strict`.
-- [ ] 4.4 Use `0.1.0` in `VERSION` and the default image tag in `tool/evaluation/bundle/compose.yaml`. Write `changes/0.1.0.md` from the actual changes and selected service policy for that version. Do not copy the trial's lines or change its notes. Run `tool/packaging/test/source.py` and check the packed name, tag and notes.
-- [ ] 4.5 Recount the diff, report the gate results and confirm only #178 changes the publisher, after its last write. No change to release assets, approval rules, #165 or #170. Leave merge to the owner. Do not tag, publish or run the manual checks in this PR.
+- [x] 4.1 Add `systemd` to the two native `proofs` lists and the command table in G. Expect `inputs.native` for the systemd step in the existing loop. Forward and require both receipts in D7. Run G and lint both workflows. Run the whole host proof on both Ubuntu CPUs, record extra minutes and check cleanup, the original jobs and source-only transfer.
+- [x] 4.2 For #178 extend G's `the publisher refuses before it writes` first. Add a fake `sleep` that returns at once and let the fake `gh release verify` fail a set number of times. For 35 fail twice, then expect success after three checks. For 36 fail always, then expect 13 checks and a failed job. Require exactly one create and one edit in both. Keep first-check success and all refusal cases. Implement D8, lint `W/release.yml` and run G without GitHub or real delays. Add one sentence to `docs/releases.md`: "GitHub's signature can take a moment to appear, so the job checks for it up to 13 times, ten seconds apart, and fails if the check never passes."
+- [x] 4.3 Link `docs/systemd.md` at extraction in the README, preserving `#install-with-docker-compose` and one download check. Replace the unreleased claim and example sentence with “The commands below use `0.1.0` as an example. Replace it with the version you want from the [releases page](https://github.com/sh1ny/correlia/releases).” Correct the rehearsal status and add the manual procedure below to `docs/releases.md`, linking the guide instead of repeating it. Walk commands and links, then run `mise exec -- openspec validate systemd-install --strict`.
+- [x] 4.4 Use `0.1.0` in `VERSION` and the default image tag in `tool/evaluation/bundle/compose.yaml`. Write `changes/0.1.0.md` from the actual changes and selected service policy for that version. Do not copy the trial's lines or change its notes. Run `tool/packaging/test/source.py` and check the packed name, tag and notes.
+- [x] 4.5 Recount the diff, report the gate results and confirm only #178 changes the publisher, after its last write. No change to release assets, approval rules, #165 or #170. Leave merge to the owner. Do not tag, publish or run the manual checks in this PR.
 
 ## Before 0.1.0, outside this PR
 
