@@ -1,0 +1,89 @@
+# Tasks
+
+## Test map
+
+The coordinator runs the independent Opus 5.6 design review, at most two rounds. This is the proposed task list for that review, not permission to apply. Do not start before the measurement and index decision, the screen reference, a passing review record and owner approval. No review verdict has been issued. Green denotes unchanged coverage from 2b, not a run in this planning step. For each red row, first show the missing behaviour, then run its assertions and turn it green only when they pass.
+
+| Requirement | Scenario | Test file | Test name | State |
+|---|---|---|---|---|
+| team-access → One incident access decision | TA1 Opposite roles | `correlia_server/test/db/team_access_test.dart` | `TA1 Opposite roles` | green |
+| team-access → One incident access decision | TA2 Many memberships | `correlia_server/test/db/team_access_test.dart` | `TA2 Many memberships` | green |
+| team-access → One incident access decision | TA3 No caller bypass | `correlia_server/test/e2e/incident_operator_delivery_e2e_test.dart` | `TA3 No caller bypass` | green |
+| team-access → Alert visibility follows crossed teams | TR1 Past teams win | `correlia_server/test/db/team_alert_snapshot_test.dart` | `TR1 Past teams win` | red |
+| team-access → Alert visibility follows crossed teams | TR2 Crossing changes access | `correlia_server/test/db/team_alert_snapshot_test.dart` | `TR2 Crossing changes access` | red |
+| team-access → Alert visibility follows crossed teams | TR3 Registered key | `correlia_server/test/db/team_alert_snapshot_test.dart` | `TR3 Registered key` | red |
+| team-access → Alert visibility follows crossed teams | TR4 Empty upgrade | `correlia_server/test/db/team_access_schema_test.dart` | `TR4 Empty upgrade` | red |
+| call-access → Admission does not grant every row | TR5 Same session across a grant change | `correlia_server/test/e2e/team_access_e2e_test.dart` | `TR5 Same session across a grant change` | red |
+| call-access → Admission does not grant every row | TR6 Refusing check | `correlia_server/test/e2e/team_access_e2e_test.dart` | `TR6 Refusing check` | red |
+| call-access → Admission does not grant every row | TR7 Separate roles | `correlia_server/test/e2e/team_access_e2e_test.dart` | `TR7 Separate roles` | red |
+| call-access → Admission does not grant every row | TR8 Active caller required | `correlia_server/test/e2e/team_access_e2e_test.dart` | `TR8 Active caller required` | red |
+| change-feed → Only readable rows enter snapshots | TR9 Four incident totals | `correlia_server/test/db/incident_console_feed_test.dart` | `TR9 Four incident totals` | red |
+| change-feed → Only readable rows enter snapshots | TR10 Empty and partial windows | `correlia_server/test/db/incident_console_feed_test.dart` | `TR10 Empty and partial windows` | red |
+| change-feed → Only readable rows enter snapshots | TR11 Omitted alerts | `correlia_server/test/db/team_alert_snapshot_test.dart` | `TR11 Omitted alerts` | red |
+| change-feed → A member page belongs to its parent | TR12 Hidden equals absent | `correlia_server/test/db/incident_console_members_test.dart` | `TR12 Hidden equals absent` | red |
+| change-feed → A member page belongs to its parent | TR13 Syntax does not probe | `correlia_server/test/db/incident_console_members_test.dart` | `TR13 Syntax does not probe` | red |
+| change-feed → A member page belongs to its parent | TR14 Parent defines membership | `correlia_server/test/db/incident_console_members_test.dart` | `TR14 Parent defines membership` | red |
+| change-feed → A member page belongs to its parent | TR15 Targeted reads | `correlia_server/test/db/incident_console_members_test.dart` | `TR15 Targeted reads` | red |
+| change-feed → Inaccessible references disclose only link existence | TR16 Hidden and visible links | `correlia_server/test/db/incident_console_members_test.dart` | `TR16 Hidden and visible links` | red |
+| change-feed → Inaccessible references disclose only link existence | TR17 Mask history at source | `correlia_server/test/db/incident_console_feed_test.dart` | `TR17 Mask history at source` | red |
+| change-feed → Inaccessible references disclose only link existence | TR18 Other placements and moves | `correlia_server/test/db/incident_console_members_test.dart` | `TR18 Other placements and moves` | red |
+| change-feed → Inaccessible references disclose only link existence | TR19 Combined relation budget | `correlia_server/test/db/incident_console_members_test.dart` | `TR19 Combined relation budget` | red |
+| change-feed → Inaccessible references disclose only link existence | TR20 No inferred link | `correlia_server/test/db/incident_console_members_test.dart` | `TR20 No inferred link` | red |
+| operator-console → Show only accessible snapshot and detail facts | TR21 Only hidden links | `correlia_flutter/test/incident_console_test.dart` | `TR21 Only hidden links` | red |
+| operator-console → Show only accessible snapshot and detail facts | TR22 Mixed and replaced links | `correlia_flutter/test/incident_console_test.dart` | `TR22 Mixed and replaced links` | red |
+| operator-console → Show only accessible snapshot and detail facts | TR23 Neutral history | `correlia_flutter/test/incident_console_test.dart` | `TR23 Neutral history` | red |
+| operator-console → Show only accessible snapshot and detail facts | TR24 Page ownership | `correlia_flutter/test/incident_feed_controller_test.dart` | `TR24 Page ownership` | red |
+| operator-console → Show only accessible snapshot and detail facts | TR25 Scoped screen counts | `correlia_flutter/test/incident_console_test.dart` | `TR25 Scoped screen counts` | red |
+| rule-simulator → Authorize stored candidates before selection | TR26 Alert over event | `correlia_server/test/db/rule_simulator_test.dart` | `TR26 Alert over event` | red |
+| rule-simulator → Authorize stored candidates before selection | TR27 Event only | `correlia_server/test/db/rule_simulator_test.dart` | `TR27 Event only` | red |
+| rule-simulator → Authorize stored candidates before selection | TR28 Escaped zero | `correlia_server/test/db/rule_simulator_test.dart` | `TR28 Escaped zero` | red |
+| rule-simulator → Authorize stored candidates before selection | TR29 Disposition order | `correlia_server/test/db/rule_simulator_test.dart` | `TR29 Disposition order` | red |
+| rule-simulator → Authorize stored candidates before selection | TR30 No diagnostic oracle | `correlia_server/test/db/rule_simulator_rpc_test.dart` | `TR30 No diagnostic oracle` | red |
+| rule-simulator → Authorize stored candidates before selection | TR31 Internal notices | `correlia_server/test/db/rule_simulator_rpc_test.dart` | `TR31 Internal notices` | red |
+| rule-simulator → Authorize stored candidates before selection | TR32 Unchanged input boundary | `correlia_server/test/db/rule_simulator_rpc_test.dart` | `TR32 Unchanged input boundary` | red |
+
+## Size and checks
+
+14 tasks in five groups. Five existing specs, none new. The four projected deltas alone contradict the explicit eight-call limit in `team-access`. Its correction carries TA1 to TA3, giving 35 scenarios, 32 red and three retained. The limit is more than three **new** capabilities. No split recommended. Separating the predicate from its readers would leave the access contract inconsistent.
+
+| Group and estimate basis | Code | Tests before allowance |
+|---|---:|---:|
+| Step 28, shared context, alert snapshot. Reuse 2b predicates, fixtures and the 228-line change-feed harness. | 170 | 280 |
+| Snapshot and details. Modify the 348-line incident reader and 410-line member reader, not the writer. Extend the 615-line feed and 331-line member files. | 195 | 390 |
+| Stored lookup. Keep the 247-line lookup's decode path and the existing 1,339-line database and 585-line RPC harnesses. | 100 | 235 |
+| Generated reply inputs and Flutter. Two bits, panel propagation, existing status and reference widgets. | 115 | 210 |
+| Real calls. Reuse the team fixture, admission and override, no new server. | 40 | 225 |
+| Total | 620 | 1,340 |
+
+Tests with a 70% allowance: 2,278. Hand-written total: 2,898 changed lines including fixture changes. Allow 100 generated lines for two fields in server and client constructors, copy, read and serialization. No generated migration. Allow 950 planning and documentation lines including review, ADR, guide, release text and synced specs. At 38 bytes per code line, 36 per test line, 52 per generated line and 120 per planning line, plus 30 kB context and rounding, allow 255 kB and 103,000 review tokens at 3.3 bytes per token plus 25,000. Recount before build if the measured query changes. Stop for the owner above 20 tasks, eight groups, 4,000 hand-written lines, 1 MB, 250,000 tokens or 50% growth. If necessary split stored simulation into a separate change before live views, keeping creation disabled.
+
+Use the existing tagged embedded Postgres and HTTP fixtures. Each test must pass alone in either shard. Reuse `test/support/team_fixture.dart`. Use made-up data and shipped schema, never prose. Compare visible, absent and inaccessible controls using an independent expected table. Use barriers, injected clocks, statement counts and outcomes, not elapsed time, sleeps or retries. Run via mise. Paths below are relative to `correlia_server/` unless qualified.
+
+## 1. Share read access and scope Alerts
+
+- [ ] 1.1 Record C1, C2 and C3 in ADR 0057 and `openspec/architecture.md` as described in design. Keep 0055 and 0056 and the two installation paths. Correct the stale Purpose of `openspec/specs/team-access/spec.md` directly during apply. Sync its changed requirement at archive.
+- [ ] 1.2 Write TR4 against a populated step-27 database and fresh install. Prove the slot is absent first. Add step 28 and register it with the agreed index outcome. Check atomic failure, restart, repair preservation, null old and new keys, unknown fixture key, unchanged alert facts, and the existing schema, alert-state and incident upgrade cases. Turn TR4 green.
+- [ ] 1.3 Add TR1 to TR3 and TR11 with visible and missing controls, differing roles, multiple placements, a below-threshold crossing without an alert update, label registration and empty registry. Demonstrate the unfiltered snapshot fails. Reuse the existing override and seed actual people for direct `FeedReader` callers. Test that team count does not change statement count.
+- [ ] 1.4 Implement D1 to D3 in `TeamAccess`, runtime, endpoint and snapshot query with the measured plan. Preserve the global watermark and the separate feed method. Run TR1 to TR3, TR11, TA1 to TA3 and `test/db/change_feed_test.dart`, `test/db/feed_watermark_test.dart` and `test/e2e/live_feed_e2e_test.dart`. Compare return fields and order without teams. Turn the four new rows green.
+
+## 2. Scope incidents and every member reference
+
+- [ ] 2.1 Write TR9, TR10 and TR17 before changing the snapshot. Include ties, hidden actors, an entirely hidden window, member counts and an unreadable newer incident that affects reopen eligibility. Pass the request identity across the internal-session boundary. Scope counts, both windows, selected details and history together. Run the feed file including CF4 to CF13 and existing actor cases. Verify feed behaviour remains separate. Turn these rows green.
+- [ ] 2.2 Write failing TR12 to TR16 and TR18 to TR20 for first and later pages, revoked access, empty and link-only refresh, exclusions, stale boundaries, mixed links, a moved member, no links and 16,384 versus 16,385 visible references. Include 16,385 hidden links and hidden pairs ahead of readable ones. Compare whole serialized replies and absence of peer facts, not just row lengths.
+- [ ] 2.3 Implement the parent gate, peer filtering, history projection, combined probe and D5 reply fields for both endpoints. Regenerate server and client together. Run all group 2 rows, `test/db/incident_console_history_test.dart`, `test/db/incident_console_read_budget_test.dart`, `test/unit/feed/incident_member_projection_test.dart` and `test/e2e/incident_console_e2e_test.dart`. Retain CF14 to CF28 paging and budget cases. Verify no membership writer lock or extra query per row. Turn remaining group 2 rows green.
+
+## 3. Authorize stored simulation
+
+- [ ] 3.1 Write TR26 to TR32 first. Use the existing raw batch, changed pin, missing evidence, disposition and query-client fixtures. Include a literal backslash pair, odd and even runs before u0000, genuine escaped NUL in another field, actor demotion, a readable sibling and exact wrong-key controls. Check the complete failure and absence of downstream reads and external work.
+- [ ] 3.2 Implement D6 and carry C4 at `lookupStoredEvent`. Require the actual caller in direct stored tests. Keep pasted validation, installation role, pinned decode, ambiguity, preview and read-only behaviour. Run both simulator files, `test/db/simulate_cli_test.dart` and `test/unit/simulator/kept_member_test.dart`. Compare CLI diagnostics for missing and hidden keys and the admin notice control. Turn TR26 to TR32 green.
+
+## 4. Present restricted history
+
+- [ ] 4.1 Add failing TR21 to TR25 to the Flutter tests. Exercise hidden-only, mixed, visible-only and removed links, loading, rebase, omitted refresh, stale replies and failed retry. Check phone, wide, enlarged text, semantics, focus and navigation. Check Alerts counts with its existing controller tests as well as the incident screen.
+- [ ] 4.2 Carry the flag with accepted relations. Update status, grouping, references, icons, collision handling and departure wording to match the approved reference. Run the mapped widget and controller cases plus `correlia_flutter/test/incident_namespace_test.dart` and `correlia_flutter/test/alert_feed_controller_test.dart`. Capture side-by-sides at the approved sizes and data states, including mixed links and neutral history. Resolve every visible difference with the owner before the walk or PR. Turn TR21 to TR25 green.
+
+## 5. Prove the boundary and describe the release
+
+- [ ] 5.1 Exercise TR5 to TR8 through real calls. Use an admitted admin and the pod override, two users with opposite roles, an inactive person and the same session on another process. Hold after the database snapshot, change grants elsewhere, release and repeat. Hold before the protected view for inactivity and demotion. Verify fresh checks before stored work. Add the failing integration variants before any remaining wiring fixes.
+- [ ] 5.2 Complete the five call paths and verify TR5 to TR8, TA3, `test/e2e/call_access_e2e_test.dart`, `test/db/sign_in_registry_test.dart` and `test/e2e/incident_operator_delivery_e2e_test.dart`. Compare status, body, counts, cursor shape and absence of effects. Keep admission before validation, admin-only failed work, operator-only notes, current process and HTTPS checks. No creation call or live isolation assertion. Turn remaining rows green.
+- [ ] 5.3 Update `docs/console-feed.md`, `docs/sign-in.md`, `docs/ingest-pipeline.md` including repair preservation, and `changes/0.1.0.md`. State the internal-notice error change, no backfill, empty registry, manual-seeding risk and unfiltered feeds. Do not claim team isolation or SEC-7. Check generated output with `mise exec -- dart run tool/bin/tool.dart generated` and validate the change strictly. Recount the full diff and verify every scenario has a passing test.
