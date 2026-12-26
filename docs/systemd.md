@@ -31,12 +31,15 @@ Run the rest of this guide on the server, in the unpacked source folder. Stop at
 sudo useradd --system --user-group --no-create-home --home-dir /nonexistent \
   --shell /usr/sbin/nologin correlia
 release=/opt/correlia/releases/0.1.0
-sudo install -d -m 0755 /opt/correlia /opt/correlia/releases "$release"
+sudo install -d -m 0755 /opt/correlia /opt/correlia/releases
+sudo mkdir -m 0755 "$release"
 sudo cp -a --no-preserve=ownership ../correlia-native/. "$release/"
 sudo chmod 0755 "$release"
 sudo chown -R correlia:correlia "$release/plugins"
 sudo ln -s /etc/correlia/.private/server/passwords.yaml "$release/config/passwords.yaml"
 ```
+
+`mkdir` stops if the release folder exists, because two builds must never mix. If it is left over from an interrupted copy and `/opt/correlia/current` does not point to it, delete it with `sudo rm -r "$release"` and start again at `release=`.
 
 Root owns everything except `plugins`. Correlia refuses plugin files that belong to anyone else, and files or parent folders that others can write.
 
@@ -181,7 +184,7 @@ From now on only this name can sign in, not `http://127.0.0.1:18082`. The [Compo
 
 Read the release notes first. Keep the old folder until you trust the new version.
 
-1. Build the new version and copy it to its own folder under `/opt/correlia/releases`, with the six lines under [Install the files](#install-the-files) that start at `release=`. Put the new version in the first one. Do not run `make-private` again.
+1. Build the new version and copy it to its own folder under `/opt/correlia/releases`, with the seven lines under [Install the files](#install-the-files) that start at `release=`. Put the new version in the first one. Do not run `make-private` again.
 2. Pause the senders. Save the revision and the snapshot ID that are in use:
 
    ```sh
@@ -222,7 +225,7 @@ Read the release notes first. Keep the old folder until you trust the new versio
    sudo systemctl enable --now correlia
    ```
 
-8. Check the three addresses, sign in, open an incident you know, and send one alert that reaches its destination. With HTTPS, also check the site. Then resume the senders.
+8. Check the three addresses, sign in, open an incident you know, and send one alert that reaches its destination. With HTTPS, first run `sudo nginx -t` and `sudo systemctl reload nginx`, then check the site. Then resume the senders.
 
 If the update fails, [restore](#restore) the backup. The old version cannot run on data that the new one has changed.
 

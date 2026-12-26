@@ -35,6 +35,17 @@ All requested passages match the round 2 replacement text, allowing for line bre
 
 None. All requested changes were applied and rechecked.
 
+## Pre-ship review exception
+
+The pre-ship review (OMP, `openai-codex/gpt-6.3-astra`) ran three rounds. Round 3 reviewed `4e6c65dd` and left two P1 findings open, both in `docs/systemd.md`:
+
+- F1: the update steps never reload nginx after its site file changes.
+- F2: the install steps accept an existing release folder and copy into it.
+
+Both are fixed in the commit that adds this section. No pre-ship review has passed on that commit or a later one, so `sw review gate` does not report `pass`. The findings are fixed, not waived.
+
+The owner accepted opening the pull request without that pass on 2026-12-26, in these words: "Fix both, open the pull request". Codex reviews the change there. This exception covers only these two fixes.
+
 ## Verdict
 
 VERDICT: APPROVE_WITH_CHANGES
