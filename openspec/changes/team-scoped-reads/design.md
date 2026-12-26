@@ -54,7 +54,7 @@ Use the existing pod override (`S/pipeline/operator_runtime.dart:34-39,68-81`) t
 - **Important:** no, sequencing within the approved storage contract.
 - **Chosen by:** agent
 
-Follow the SQL-owned `silent_tombstone` precedent (`Q/0007_icinga2_reconcile.sql:17`). Register `Q/0028_team_reads.sql` after step 27 (`S/schema/schema_steps.dart:135-139,185-222`). Keep the normal 30 s lock timeout and atomic version insert. Stop processes first. Preserve the column in repair migrations. No model snapshot rewrite. A new row stays null, and updates leave a seeded key alone. In 2e alone, write the final enriched `team` value or null on the winning insert and update, including unknown keys. Stale and duplicate input cannot replace it. Pin rule teams at opening, validate keys and raise the publisher minimum there. Old alerts can stay public indefinitely until a winning observation or team crossing. No new alert or event index, job or configuration proposed.
+Follow the SQL-owned `silent_tombstone` precedent (`Q/0007_icinga2_reconcile.sql:17`). Register `Q/0028_team_reads.sql` after step 27 (`S/schema/schema_steps.dart:135-139,185-222`). Create the firing index in this same step (D7). Keep both objects out of generated definitions. A new row stays null, and updates leave a seeded key alone. In 2e alone, write the final enriched `team` value or null on the winning insert and update, including unknown keys. Stale and duplicate input cannot replace it. Pin rule teams at opening, validate keys and raise the publisher minimum there. Old alerts can stay public indefinitely until a winning observation or team crossing. No event index, job or setting.
 
 ### D3: Use the incident set before the label
 
@@ -64,7 +64,7 @@ Follow the SQL-owned `silent_tombstone` precedent (`Q/0007_icinga2_reconcile.sql
 - **Important:** yes, access contract.
 - **Chosen by:** user, 2026-12-25.
 
-For the snapshot, group placements by `alert_id` after `i.crossed_version IS NOT NULL AND i.team_id IS NOT NULL`. Never filter by placement `active`, incident status, latest rule or the list window. `bool_or(TeamAccess.read(i))` over qualifying rows supplies true or false. A left join with no group supplies null. Only then use `TeamAccess.read(k)` where `k` projects `team.key AS team_id` matched to the label. An unregistered key produces a null team on that alias. A false aggregate must not fall through. Use the same SQL builder for the single-key version restricted to that alert ID. `incident_alerts_latest_idx` starts with alert ID (`Q/0023_incidents.sql:68-89`). For snapshots only, join `alerts f ON f.id=ia.alert_id AND f.status='firing'` before grouping, without a registry guard or new index. Keep departed placements. Do not apply this firing filter to the simulator. With no teams PostgreSQL found no assigned incidents and never scanned placements.
+For the snapshot, group placements by `alert_id` after `i.crossed_version IS NOT NULL AND i.team_id IS NOT NULL`. Never filter by placement `active`, incident status, latest rule or the list window. `bool_or(TeamAccess.read(i))` over qualifying rows supplies true or false. A left join with no group supplies null. Only then use `TeamAccess.read(k)` where `k` projects `team.key AS team_id` matched to the label. An unregistered key produces a null team on that alias. A false aggregate must not fall through. Use the same SQL builder for the single-key version restricted to that alert ID. `incident_alerts_latest_idx` starts with alert ID (`Q/0023_incidents.sql:68-89`). For snapshots only, join `alerts f ON f.id=ia.alert_id AND f.status='firing'` before grouping. Use the same query with or without teams. D7 adds one partial index, not a registry guard or stored visibility. Keep departed placements. Do not apply this firing filter to the simulator. With no teams PostgreSQL found no assigned incidents and never scanned placements.
 
 Keep `A:42-57`'s firing predicate, display severity, descending firing time with nulls last and ID tie. Apply the condition before `count(*) OVER()`, ordering and LIMIT 500. No duplicate alert for multiple placements. Empty gives zero, otherwise `omittedCount = readable firing total - returned`. History, current versions, gaps in global IDs and the watermark do not grant rights.
 
@@ -127,6 +127,22 @@ Keep `closedBy` and `closedByRemoved` in the reply under ADR 0050. On a closed r
 3. For that projection only, convert UTF-8 bytes to text, use the `strpos` guard and exact negative-lookbehind, paired-backslash capture and global substitution in `Q/0011_event_subject_text.sql:7-17` before `::jsonb #>> '{data,labels,team}'`. Replace actual `\u0000` escapes with `\u0001`, retaining preceding pairs. Do not change `\\u0000`, use plain replace, rewrite the indexed function or alter stored or decoded bytes. [PostgreSQL JSON types](https://www.postgresql.org/docs/16/datatype-json.html#JSON-KEYS-ELEMENTS) reject NUL even in unrelated fields. Limit projection to key candidates, not an event scan.
 4. Return only authorized candidates to `L:87-104` for ready, late, future_dated preference. An explicit choice never substitutes another. None gives exactly `event_not_found` on `eventId`, including normal request-derived rule source. No raw/pin read, decode, sibling facts, selection error, trace, active configuration, external query, optional budget or evaluation on this path. Keep `raw_unavailable` and `ambiguous_member` only for readable evidence (`L:109-183`). A readable batch can require decoding siblings internally, never returning them. Permission reads placement, the preview engine still reads no incident state and predicts no join. Do not create a timing oracle via optional work or retries. Ordinary index hit, payload projection and server load can vary. Compare observable work and outcomes, not elapsed milliseconds.
 
+### D7: Index firing alert IDs
+
+- **Choice:** On 2026-12-26 the owner answered “Yes, add the small index”, with the note “Fast in usual use, about 350 ms in the heaviest test”. This accepts the heavy-case miss only. It does not approve the drawing, plan or build.
+- **Rejected:** No index leaves two alert scans even at 2,000 firing alerts. PostgreSQL ignored the covering placement index even in the pair. Do not store visibility, add an incident index or branch on the registry.
+- **Reversal cost:** A later forward step can drop the index. Building it extends the stopped upgrade. Status changes cannot use HOT, and index maintenance can delay the transaction that enqueues output. The effective fence already rules out HOT when its indexed fields change.
+- **Important:** yes, write cost and accepted latency.
+- **Chosen by:** user
+
+**Installation.** Stop all old roles and start one upgraded process first. After Serverpod managed migrations, `S/runtime/serverpod_adapter.dart:63-79` runs the SQL steps before subsystems start. In `Q/0028_team_reads.sql`, after adding the nullable column, run `CREATE INDEX alerts_firing_id_idx ON alerts (id) WHERE status = 'firing';` like `alerts_silent_tombstone_idx` in step 7. Use a regular [index build](https://www.postgresql.org/docs/16/sql-createindex.html), not `CONCURRENTLY` (illegal in this transaction) or `IF NOT EXISTS` (could hide a wrong definition). The version check handles restarts.
+
+The nullable column needs no backfill, but [ALTER TABLE](https://www.postgresql.org/docs/16/sql-altertable.html) holds `ACCESS EXCLUSIVE` through the index scan and commit, blocking even readers. The existing [30 s lock timeout](https://www.postgresql.org/docs/16/runtime-config-client.html#GUC-LOCK-TIMEOUT) bounds each lock wait, not the build. Include step 28 in the stopped-writer client timeout branch at `S/schema/schema_steps.dart:207-216` alongside steps 25 and 26 (`CORRELIA_PARTITION_CUTOVER_TIMEOUT_SECONDS`, default 3,600). No new setting. On failure roll back column, index and version together. Resolve blockers and restart. Wait for readiness before starting other roles.
+
+**Verification and repair.** `alerts` is managed (`S/generated/protocol.dart:440-575`), but these additions are SQL-owned. Serverpod 4.1.0 reads partial indexes (`serverpod_database/src/adapters/postgres/postgres_analyzer.dart:166-189`). Its integrity check compares managed columns and indexes both ways and can warn about extras, like the step 7 objects. It neither drops nor restores them (`src/migrations/migration_manager.dart:346-384`, `src/extensions.dart:111-176`). Normal roles continue. A maintenance migration run can exit 1 on mismatch (`serverpod/src/server/serverpod.dart:1004-1012`).
+
+Repair is different. The CLI compares live objects with the managed target and schedules unmatched indexes for deletion (`serverpod_cli/src/migrations/generator.dart:231-266`, `src/database/migration.dart:321-326`). Review repair SQL on a populated copy per `docs/ingest-pipeline.md:429-445`. Remove direct and cascading drops affecting `alerts.team_id`, `alerts_firing_id_idx`, `silent_tombstone` and `alerts_silent_tombstone_idx`. Verify the catalog afterward. A recorded step will not rebuild a lost index. Correct damage in a forward step, never by rewriting generated definitions.
+
 ### Decision summary
 
 | # | Decision | Choice | Rejected | Reversal cost | Important | Chosen by |
@@ -139,6 +155,7 @@ Keep `closedBy` and `closedByRemoved` in the reply under ADR 0050. On a closed r
 | D4 | References | One line and identical refusals | Name or count hidden peers | high | yes | user |
 | D5 | Protocol | Bit with relations | Placeholder relation | low | no | agent |
 | D6 | Lookup | Filter before preference | Check chosen row later | low | no | agent |
+| D7 | Alert reads | Firing ID index | Placement index or neither | medium | yes | user |
 
 ## Assumptions
 
@@ -241,6 +258,7 @@ Main remains safe because there is no creation path (`openspec/specs/team-access
 | Shared SQL and per-read identity | Yes | Otherwise totals and peer IDs leak. Revisit only if the database boundary changes. |
 | Nullable slot, link bit | Yes | No durable fallback or way to distinguish no links from hidden links today. Remove only if those requirements change. |
 | Event column, cache, job, extra permission call, per-team stream, new lock, retry or flag | No | The stored key and transaction already supply evidence. Revisit for a different retention or immediate cancellation contract. |
+| Partial firing ID index | Yes | Cuts the usual snapshot cost. Reconsider if measured queue costs outweigh that gain. |
 | Incident index and registry guard | Rejected | The team plan ignored the index. Empty-registry p95 met the baseline comparison without a guard. |
 
 ## Risks / Trade-offs
@@ -256,38 +274,6 @@ Main remains safe because there is no creation path (`openspec/specs/team-access
 
 ## Alert snapshot measurement, 26 December 2026
 
-PostgreSQL 16.14, Linux x86-64, 4 MB work memory. [Measurement record](measurement.md) includes every plan variant, background CPU use and independent ordered-page checks. Both runs returned the expected 500 rows in order in every case. With teams, 24,073 alerts were readable. Without teams, all 120,000 matched today's query. The earlier 77 ms measured another rule.
+[Measurement record](measurement.md): PostgreSQL 16.14 on Linux, 30 serial warm samples per case. With 1,019,804 alerts and 1,000,000 interleaved historical placements, the chosen join and partial index took 32.78 / 34.57 ms SQL p50 / p95 at 2,000 firing alerts and 249.86 / 353.86 ms at 120,000. PostgreSQL probed the existing placement index at 2,000 but scanned all placements at 120,000. On the ordinary empty registry it took 86.97 / 125.13 ms and returned the same page and total as today. The write cost was not measured.
 
-**Owner decision required.** Use the firing-alert join for all snapshots. It cut mixed-history p95 by 32.7%, but SQL alone took 546.84 ms at p95 against the proposed 250 ms whole-call target. Do not add a shortcut, index or another mechanism. The simulator still checks a matching resolved alert.
-
-| Workload | Group all p50 / p95 ms | Group firing alerts p50 / p95 ms | Page / total |
-|---|---:|---:|---:|
-| Teams | 153.54 / 198.71 | 135.13 / 162.18 | 500 / 24,073 |
-| Mixed history, teams | 681.63 / 812.22 | 422.21 / 546.84 | 500 / 24,073 |
-| No teams | 99.67 / 157.94 | 89.56 / 96.92 | 500 / 120,000 |
-
-The mixed workload interleaved seven or eight resolved IDs between consecutive firing IDs. Grouping all placements consumed the full million and produced 891,948 groups. Joining firing alerts before grouping reduced that to 82,017 groups but still scanned the million placements and all 1,019,804 alerts twice. The sort of 90,189 qualifying placements spilled 4,056 kB. No team registry shortcut or new index. Part 2f checks the complete RPC, not this SQL decision.
-
-Earlier guard and index comparison, without the extra firing join:
-
-| SQL p50 / p95 in ms | Today | Grouped | With guard | With index | Both |
-|---|---:|---:|---:|---:|---:|
-| Teams | 69.56 / 73.07 | 142.32 / 147.20 | 146.40 / 148.41 | 145.40 / 151.52 | 146.15 / 153.10 |
-| No teams | 70.18 / 99.14 | 80.81 / 89.93 | 78.51 / 82.21 | 78.54 / 81.27 | 78.41 / 79.81 |
-
-The baseline scanned alerts, counted and sorted the top 500. With teams PostgreSQL used memoized incident primary-key probes and ignored the proposed index. Without teams, empty hash joins required no placement scan. The guard skipped an incident scan but unguarded p95 was already below baseline plus 10 ms. The median rose, so this is not evidence of a speedup.
-
-The coordinator's first Opus 5.6 review returned APPROVE_WITH_CHANGES. Round two checks the results. Approval and build still wait for the owner.
-
-Run `probe.sql` with `psql -X` for the paired comparison or add `-v matrix=1` for the earlier guard/index matrix in an isolated PostgreSQL 16 Linux database. JIT off, temporary tables (no parallel scans), one warm query, 30 execution samples per case with node timing off, continuous percentiles, then a separate buffers plan. Check returned page sizes, total readable rows and page IDs. SQL excludes commit, network, contention, serialization and RPC overhead. Repeat real RPC measurements in 2f, never as a CI timing test.
-
-Use 20,000 people, 1,000 teams and 100,045 memberships. The caller has 50 teams, 25 as operator. Others have five each. Of 25,000 incidents every 101st is unassigned and every 11th uncrossed. Include 100,196 placements, some departed, 120,000 firing alerts and 100,000 unrelated activity rows. Compare today's `A:42-50` with all four combinations of registry guard and `incidents(team_id,id)`. Repeat without teams or grants, truncating and refilling incidents and alerts with null assignments. For history add 899,804 resolved alerts with one inactive placement each (1,000,000 placements total). Analyze after refilling. Compare both shapes serially on all three workloads.
-
-| Result | Choice |
-|---|---|
-| Mixed history, all-placement p95 within 10% of firing-only or faster | Keep grouping all placements. |
-| Otherwise | Join firing alerts before grouping on every snapshot. Never drop departed placements of those alerts. |
-| Selected mixed-history SQL p95 above 250 ms | Stop for the owner before approval. Do not add a mechanism. |
-| Earlier ordinary team comparison | Keep the incident index only for at least 20% lower p95. |
-| No teams, unguarded p95 within 10 ms of today's query or faster | Omit the shortcut. |
-| No teams, more than 10 ms slower | Keep the empty-registry shortcut. |
+Part 2f keeps the 250 ms p95 target for the **whole call** at 2,000 firing alerts. Record the 120,000 case without failing on its time. Correctness still applies to both. No CI timing or query-plan assertions. The coordinator runs the second review. Plan, drawing and build approval remain separate.

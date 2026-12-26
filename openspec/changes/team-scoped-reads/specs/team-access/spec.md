@@ -35,6 +35,7 @@ For an alert, the server SHALL use all current and past placements in incidents 
 - **WHEN** a key matches only a display name, then a team registers that exact key and later renames itself
 - **THEN** the alert is public before registration and restricted afterwards, including after the rename, while a missing key stays public
 
-#### Scenario: TR4 Empty upgrade
+#### Scenario: TR4 Fresh install and upgrade keep the firing index
 - **WHEN** a fresh installation and a populated previous installation start twice and process labelled alerts without a team registry entry
 - **THEN** there is no registered team, existing alerts retain their identity and null assignment, no winner writes a team yet and all signed-in readers see the same firing alerts
+- **AND** both installations retain one valid, non-unique `alerts_firing_id_idx` on `alerts(id)` restricted to `status = 'firing'` after restart

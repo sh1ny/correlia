@@ -9,8 +9,7 @@ M4 change 2c covers the snapshot, detail and stored simulation cases of SEC-7. A
 - Use the existing decision for both snapshots, incident member pages and refresh, including all totals, links and history. Show "linked elsewhere" once, last under Related. Keep local times. Leave the name off screen for a merge into a hidden incident, not out of the reply. Even without teams, a departure with no time or destination loses its repeated phone label or empty compact line.
 - Let any team of a crossed past or present incident grant alert access. Only if none supplies a team, use the stored alert key. A missing or unregistered key leaves the alert public to signed-in people. Membership details belong to the incident, even if the alert is absent from Alerts.
 - Require installation operator access for simulation as before. Select only readable stored events. Even without teams, a non-admin looking up an internal notice gets `event_not_found` instead of `raw_unavailable`.
-- Install the nullable label slot now. Only fixtures populate it here. Do not infer labels from expiring events. No supported way to create a team.
-
+- Install the nullable label slot and the partial firing-alert index together. Only fixtures populate the slot here. Do not infer labels from expiring events. No supported way to create a team.
 ## Capabilities
 
 ### New Capabilities
