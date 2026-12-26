@@ -2,7 +2,7 @@
 
 ## Test map
 
-The coordinator's final review returned APPROVE_WITH_CHANGES with no blockers. This plan includes those changes. Wait for the coordinator to supply Q1, Q2, the version and the owner's build approval covering systemd and #178. Merge and each publication require separate approval.
+The second design review returned APPROVE_WITH_CHANGES with no blockers. This plan includes those changes. The owner approved the build with #178, chose yes for Q1 and Q2 and named version `0.1.0` on 2026-12-26. Merge and each publication require separate approval.
 
 `T = tool/packaging/test`, `H = T/systemd_install.py`, `E = tool/evaluation`, `W = .github/workflows`, `G = tool/test/ci_workflow_test.dart`. Keep the original case numbers for comparison. Each numbered case counts once across CPUs. Existing tests and manual observations do not count as new automated cases. Red means planned, not run.
 
@@ -52,7 +52,7 @@ One ordered host fixture, 11 cases per CPU, 22 executions. Two more inputs in th
 
 ## 1. Export one native folder
 
-- [ ] 1.1 Record C1 to C3 and the owner's service policy in a short ADR 0055 or next free. Link it from the architecture index and correct the production paragraph. Refer to ADRs 0045, 0049, 0051, 0052 and 0054 rather than restating them.
+- [ ] 1.1 Record C1 to C3 and the owner's service policy in a short ADR 0056. Link it from the architecture index and correct the production paragraph. Refer to ADRs 0045, 0049, 0051, 0052 and 0054 rather than restating them.
 - [ ] 1.2 Write 01 and 02 before D1. From the extracted archive prove a moved tree without private inputs. Check the ELF machines and maximum glibc symbol versions numerically with `readelf -h -V -d`, including both plugin architectures. Use `ldd` for host dynamic files. Add the target before the final image stage. Check the default image and existing pin refusal. Link the host guide from `tool/packaging/README.md` and correct the hosted x86-64 maxima to 161 s and 3.6 GiB.
 - [ ] 1.3 Check A1 and A2 on both disposable hosted runners before service work. Guard host changes, check actual CPU, systemd as PID 1, sudo, namespace access, free names, paths and ports. Run 01 and 02 from the checked source in each native job. Stop on conflict or ABI drift. No host install on a workstation or systemd in Docker. Mark passing rows green.
 
@@ -64,7 +64,7 @@ One ordered host fixture, 11 cases per CPU, 22 executions. Two more inputs in th
 
 ## 3. Stop, upgrade and recover
 
-- [ ] 3.1 Write 20 and 28 before finalizing unit policy. Require successful TERM shutdown, no child or listener, two physical folders, D3 checks before switching, new cwd and executable, preserved admin, incident and retained message, then a fresh delivery. Kill only the main PID, check the selected Q2 result and no surviving old plugin. Mark passing rows green.
+- [ ] 3.1 Write 20 and 28 before finalizing unit policy. Require successful TERM shutdown, no child or listener, two physical folders, D3 checks before switching, new cwd and executable, preserved admin, incident and retained message, then a fresh delivery. Kill only the main PID, check the Q2 result and no surviving old plugin. Mark passing rows green.
 - [ ] 3.2 Finish D6 in the guide. Include the two counts before and after stop, 14-day delay, replay and expiry, revision and snapshot edit, stopped backup, RHEL label repair after update and restore, rollback and removal. Keep SQL in the guide. No upgrade controller or new database script.
 
 ## 4. Require the proofs and prepare for release
@@ -72,7 +72,7 @@ One ordered host fixture, 11 cases per CPU, 22 executions. Two more inputs in th
 - [ ] 4.1 Add `systemd` to the two native `proofs` lists and the command table in G. Expect `inputs.native` for the systemd step in the existing loop. Forward and require both receipts in D7. Run G and lint both workflows. Run the whole host proof on both Ubuntu CPUs, record extra minutes and check cleanup, the original jobs and source-only transfer.
 - [ ] 4.2 For #178 extend G's `the publisher refuses before it writes` first. Add a fake `sleep` that returns at once and let the fake `gh release verify` fail a set number of times. For 35 fail twice, then expect success after three checks. For 36 fail always, then expect 13 checks and a failed job. Require exactly one create and one edit in both. Keep first-check success and all refusal cases. Implement D8, lint `W/release.yml` and run G without GitHub or real delays. Add one sentence to `docs/releases.md`: "GitHub's signature can take a moment to appear, so the job checks for it up to 13 times, ten seconds apart, and fails if the check never passes."
 - [ ] 4.3 Link `docs/systemd.md` at extraction in the README, preserving `#install-with-docker-compose` and one download check. Replace the unreleased claim and example sentence with “The commands below use `0.1.0` as an example. Replace it with the version you want from the [releases page](https://github.com/sh1ny/correlia/releases).” Correct the rehearsal status and add the manual procedure below to `docs/releases.md`, linking the guide instead of repeating it. Walk commands and links, then run `mise exec -- openspec validate systemd-install --strict`.
-- [ ] 4.4 Use `<owner's version>` from the coordinator in `VERSION` and the default image tag in `tool/evaluation/bundle/compose.yaml`. Write `changes/<owner's version>.md` from the actual changes and selected service policy for that version. Do not copy the trial's lines or change its notes. Run `tool/packaging/test/source.py` and check the packed name, tag and notes.
+- [ ] 4.4 Use `0.1.0` in `VERSION` and the default image tag in `tool/evaluation/bundle/compose.yaml`. Write `changes/0.1.0.md` from the actual changes and selected service policy for that version. Do not copy the trial's lines or change its notes. Run `tool/packaging/test/source.py` and check the packed name, tag and notes.
 - [ ] 4.5 Recount the diff, report the gate results and confirm only #178 changes the publisher, after its last write. No change to release assets, approval rules, #165 or #170. Leave merge to the owner. Do not tag, publish or run the manual checks in this PR.
 
 ## Before 0.1.0, outside this PR

@@ -28,7 +28,7 @@ See the proposal for scope. Paths below use `P = tool/packaging`, `B = tool/eval
 | Bind overrides, sign-in protection, #148, HTTPS and roadmap changes still to come | ADRs 0049 and 0052 are in force. `S/config/production.yaml:5-39` has local ports and origin, no Insights. No development mode, wildcard, address filter, private hosts, forwarder, socket proxy boolean, Caddy or second nginx policy. Outbound connections are direct. |
 | Reuse setup and helper as commands | `B/setup:15-46,67-71` needs Docker, volumes and UID 10001. `E/helper/broker.go:16-28` and `B/ingest.example.yaml:11-17` use Compose DNS. `B/nats.conf:1-6` binds all interfaces. Only the credential block and stream logic are portable. |
 | Point every path through current | `S/lib/src/plugin/install/layout.dart:51-76` opens each ancestor without following links. Use the physical working directory for plugins. |
-| Start enabled, infer restart from Compose | `B/compose.yaml:6-9` says no for containers only. Q1 and Q2 below remain with the owner. |
+| Start enabled, infer restart from Compose | `B/compose.yaml:6-9` says no for containers only. The owner chose both restarts for systemd (Q1 and Q2 below). |
 | Reuse the Compose upgrade and backup literally | `B/README.md:250-327` uses Docker volumes, image tags and `.env`. Keep the two SQL counts, physical copy and snapshot rules. Use host paths and service stops. `B/dead-letters:1-27` already runs locally as an admin. `B/send-example:1-10` needs Compose. |
 | Check the old simulated host or cross-build | Use real hosted CPUs and booted test machines. Earlier development-mode and proxy results do not qualify production. Keep the 900 MiB limit, default 14-day failure window and same-host trust boundary. |
 | One more archive job and 710 test lines | `W/ci.yml:196-234` already has both CPUs. Reuse those jobs. See the counted cases in tasks. `P/README.md`'s hosted x86-64 upper values of 154 s and 3.2 GiB need the latest 161 s and 3.6 GiB. |
@@ -78,7 +78,7 @@ Use root:correlia 0710 for `/etc/correlia` and `.private`, root-only 0600 for `p
 - **Choice:** Ship `P/systemd/correlia.service` and `correlia.env.example`. Install the unit at `/etc/systemd/system/correlia.service`. Use `install -o root -g root -m 0644`, not `mv` or `cp -a`, so that it does not keep a home folder's label. Set `WorkingDirectory=/opt/correlia/current` and `CORRELIA_PLUGIN_DIR=plugins` so Dart sees the physical directory. Use `Type=exec` and only `ExecStart=/opt/correlia/current/bin/main --mode production --process-role=all --apply-migrations`.
 - **Rejected:** No launcher, pidfile, shell startup loop or notify protocol. The existing binary owns migration and shutdown. An active unit alone does not prove readiness.
 - **Reversal cost:** low
-- **Important:** no, standard settings implement the assigned restrictions. Boot and crash choices are separate.
+- **Important:** no, standard settings implement the assigned restrictions. Boot and crash choices are Q1 and Q2.
 - **Chosen by:** agent
 
 | Setting | Purpose |
@@ -90,6 +90,7 @@ Use root:correlia 0710 for `/etc/correlia` and `.private`, root-only 0600 for `p
 | `KillMode=mixed`, `TimeoutStopSec=120s` | Send TERM to the main process first so it can stop children. Kill stragglers on main exit or timeout. Match the Compose grace period. |
 | `EnvironmentFile=/etc/correlia/correlia.env` | Require one file of ordinary settings and paths, not passwords or shell expressions. |
 | `After=network.target` and ordering after the site's database and broker units | Order starts and reverse shutdown when scheduled together. Use a site drop-in for actual unit names. `After` neither starts nor probes them. |
+| `Restart=on-failure`, `RestartSec=10s` | Q2, start again after a crash. An explicit stop stays stopped. |
 | `WantedBy=multi-user.target` under Install | Permit enablement without enabling it by installing the file. |
 
 See Debian 12's [execution settings](https://manpages.debian.org/bookworm/systemd/systemd.exec.5.en.html), [kill rules](https://manpages.debian.org/bookworm/systemd/systemd.kill.5.en.html) and [service rules](https://manpages.debian.org/bookworm/systemd/systemd.service.5.en.html). No BPF, network namespace, forwarding or outbound restrictions. Leave `CORRELIA_LISTEN_ADDRESS` and `CORRELIA_EXIT_ON_STDIN_CLOSE` unset. Set `CORRELIA_INGEST_CONFIG=/etc/correlia/ingest.yaml`, `CORRELIA_INGEST_SECRETS` and `CORRELIA_SECRET_KEY_FILE` to the absolute `secrets.json` and `storage.key` under `.private/server`. Include D3's database settings and plugin directory. Use `systemctl daemon-reload`, `systemd-analyze verify` and start. Require HTTP 200 on API `/startupz` and web `/incidents`, then check `/readyz` before sending. Storage pressure can fail readiness without losing the console (`B/compose.yaml:96-104`).
@@ -158,6 +159,8 @@ Reuse `P/test/probe.py` and the sign-in and delivery sequence at `P/test/native_
 | D6 | Recovery | Stopped set | Link alone | high | yes | user |
 | D7 | Verification | Extra receipts in native jobs | New jobs | low | no | agent |
 | D8 | Signature | Repeat the check, limited | Poll the endpoint first | low | no | agent |
+| Q1 | Reboot | Start by itself | Start by hand | low | yes | user |
+| Q2 | Crash | Restart after 10 seconds | Stay down | low | yes | user |
 
 ## Assumptions
 
@@ -166,9 +169,9 @@ Reuse `P/test/probe.py` and the sign-in and delivery sequence at `P/test/native_
 
 ## Carried constraints
 
-- **C1:** One private same-CPU export, no compiled release or CI transfer. Kind: invariant. Destination: ADR 0055
-- **C2:** Resolve plugins from the physical working directory and restore stopped state with old software. Kind: invariant. Destination: ADR 0055
-- **C3:** Only host nginx may admit remote clients. Kind: invariant. Destination: ADR 0055
+- **C1:** One private same-CPU export, no compiled release or CI transfer. Kind: invariant. Destination: ADR 0056
+- **C2:** Resolve plugins from the physical working directory and restore stopped state with old software. Kind: invariant. Destination: ADR 0056
+- **C3:** Only host nginx may admit remote clients. Kind: invariant. Destination: ADR 0056
 
 ## Diagrams (FULL)
 
@@ -279,17 +282,15 @@ The ABI floor has no margin for the SQLite library. Fail the build check on drif
 ## ADRs
 
 - **In force, constraining this change:** 0001, 0014, 0035, 0045 to 0049, 0051 to 0054. ADR 0044 is superseded. `openspec/architecture.md:111-123,211-222` needs the native exception alongside Compose.
-- **To record during apply:** ADR 0055 or next free for C1 to C3 and the owner's selected policy. Update the index and production section. Do not edit accepted ADRs.
+- **To record during apply:** ADR 0056 for C1 to C3 and the owner's selected policy. Update the index and production section. Do not edit accepted ADRs.
 
 ## Open Questions
 
-Q1 and Q2 remain open and independent. The coordinator gives the builder the owner's answers and `<owner's version>`. Recommend yes to both questions to shorten outages. No default is assumed. For each answer use only the corresponding setting, SD12 expectation and guide sentence below. An explicit stop always leaves the service inactive. Compose stays manual.
+None. The owner answered on 2026-12-26: "Yes, start by itself.", "Yes, restart.", version "0.1.0", and approved the build with #178 included: "Yes, build it." An explicit stop always leaves the service inactive. Compose stays manual.
 
-| Answer | Setting | Test expectation | Guide sentence |
+| Question | Setting | Test expectation | Guide sentence |
 |---|---|---|---|
 | Q1 reboot: yes | `systemctl enable --now correlia` | Release check 6: ready after reboot without intervention | Correlia starts automatically after a reboot. |
-| Q1 reboot: no | Leave disabled, `systemctl start correlia` | Release check 6: inactive after reboot until started manually | After every reboot, start Correlia yourself when you want intake to resume. |
 | Q2 crash: yes | `Restart=on-failure`, `RestartSec=10s` | Case 28: new invocation and readiness after killing the main PID | After a crash Correlia restarts, and if it keeps failing it starts again about every 10 seconds, without end. |
-| Q2 crash: no | `Restart=no` | Case 28: failed unit and unchanged restart count after killing the main PID | After a crash intake stays down until you start Correlia yourself. |
 
 Task 4.4 replaces the spent rehearsal version. Otherwise CI could pack new bytes under the old name with Compose-only notes, local image and folder names would collide and the publisher would refuse the existing tag. Setting a version does not publish it.

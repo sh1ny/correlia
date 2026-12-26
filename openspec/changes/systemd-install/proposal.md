@@ -10,7 +10,7 @@ M10 foundations, change 2, part 7 of 7. Operators who run PostgreSQL and JetStre
 - Ship a restricted unit and environment example. Keep the two production sockets local. Reuse the optional nginx site for access from the operator network.
 - Share private file generation and stream setup with Compose. Describe a first install, stopped update, physical backup, recovery and removal.
 - Require real systemd runs on both hosted Ubuntu CPUs. Give the release operator a separate Debian and enforcing RHEL clone check before 0.1.0.
-- For [#178](https://github.com/sh1ny/correlia/issues/178), repeat the signature check for up to two minutes, because GitHub can publish the signature after the release. GitHub published `0.1.0-rc.1` during the rehearsal. Use the next version supplied by the owner through the coordinator.
+- For [#178](https://github.com/sh1ny/correlia/issues/178), repeat the signature check for up to two minutes, because GitHub can publish the signature after the release. GitHub published `0.1.0-rc.1` during the rehearsal. The next version is `0.1.0`.
 
 ## Capabilities
 
@@ -65,4 +65,4 @@ DECISION_MAKING: important
 - **Rejected:** Rerunning the publisher could reuse a spent version. Treating a missing signature as success would hide a failed check.
 - **Reversal cost:** low
 - **Important:** no, the coordinator requested the wait and it changes neither the approval nor the signature requirement.
-- **Chosen by:** agent, following the coordinator's request, pending the owner's build approval.
+- **Chosen by:** agent, following the coordinator's request. The owner approved the build with it on 2026-12-26.
