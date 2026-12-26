@@ -21,8 +21,8 @@ See the proposal for scope. Paths below use `P = tool/packaging`, `B = tool/eval
 
 | Earlier expectation | What applies now |
 |---|---|
-| Signed native archives, checksum entries, image publication, release input tests | ADR 0054:14-32 and `W/evaluation-build.yml:26-54` allow exactly two source assets. Export privately after verification. No change to publication, no native signing test. |
-| Compose could precede systemd in a stable release | `docs/releases.md:3-7` holds 0.1.0 for part 7. A separately approved rehearsal is not stable. Never change an existing release. |
+| Signed native archives, checksum entries, image publication, release input tests | ADR 0054:14-32 and `W/evaluation-build.yml:26-54` allow exactly two source assets. Export privately after verification. Only #178 changes the publisher, after its final write. |
+| Compose could precede systemd in a stable release | `docs/releases.md:3-7` holds 0.1.0 for part 7. GitHub published `0.1.0-rc.1` during the rehearsal. It is spent, not stable. Never change that release. |
 | Carry over evaluation data and check its upgrade | ADR 0051:30-39 starts production empty. Preserve only production installs from 0.1.0 onward. No move between install methods. |
 | Build a native archive per CPU, install plugins separately | `P/Dockerfile:37-74` already assembles the host programs and both checked plugins. `P/stage.sh:1-21` merges both Dart bundles. The local exporter resets ownership. The image's password link and environment come later, at lines 83-88. |
 | Bind overrides, sign-in protection, #148, HTTPS and roadmap changes still to come | ADRs 0049 and 0052 are in force. `S/config/production.yaml:5-39` has local ports and origin, no Insights. No development mode, wildcard, address filter, private hosts, forwarder, socket proxy boolean, Caddy or second nginx policy. Outbound connections are direct. |
@@ -47,7 +47,7 @@ See the proposal for scope. Paths below use `P = tool/packaging`, `B = tool/eval
 
 A throwaway x86-64 export from the packed baseline with those two instructions transferred 125.88 MB. `readelf -V` found GLIBC_2.18 for `bin/main` and `bin/correlia-plugins`, 2.34 for `libsqlite3.so`, 2.25 for `libsqlite3_connection_pool.so` and no GLIBC requirement for Argon2, `evaluation` or either Go plugin. Ship all libraries even on PostgreSQL. `ldd` resolved linked libraries and the CLI verified `output-nats` as UID 15555 with `CORRELIA_PLUGIN_DIR=plugins` on Debian 12 (2.36) and AlmaLinux 9 (2.34) user space. No init, server or enforcing policy ran in that trial.
 
-Require glibc 2.34+, `libgcc_s.so.1`, OpenSSL 3 (`libssl.so.3`, `libcrypto.so.3` loaded dynamically, `S/lib/src/plugin/openssl_engine.dart:16-17`, `S/lib/src/secrets/aead.dart:212`), CA roots and GNU coreutils including `/usr/bin/mktemp` and `/usr/bin/stat` (`S/lib/src/plugin/plugin_host.dart:844,900-908`). Install the distro runtime packages, e.g. Debian 12 `libssl3 libgcc-s1 ca-certificates coreutils`, Ubuntu 24.04 `libssl3t64` instead, RHEL 9 `openssl-libs libgcc ca-certificates coreutils`. Also Bash, PostgreSQL 16 client, curl and tar. Python 3 for `dead-letters`. No extra SQLite service. Test both CPUs for symbol drift, then use real sign-in and delivery to exercise runtime loading.
+Require glibc 2.34+, `libgcc_s.so.1`, OpenSSL 3 (`libssl.so.3`, `libcrypto.so.3` loaded dynamically, `S/lib/src/plugin/openssl_engine.dart:16-17`, `S/lib/src/secrets/aead.dart:212`), CA roots and GNU coreutils including `/usr/bin/mktemp` and `/usr/bin/stat` (`S/lib/src/plugin/plugin_host.dart:844,900-908`). Operators use Bash, curl, tar, psql for maintenance and Python 3 for `dead-letters`. Test both CPUs for symbol drift, then use real sign-in and delivery to exercise runtime loading.
 
 ### D2: Install files, not a second installer
 
@@ -57,26 +57,25 @@ Require glibc 2.34+, `libgcc_s.so.1`, OpenSSL 3 (`libssl.so.3`, `libcrypto.so.3`
 - **Important:** no, owner specified paths, account and setup reuse. The credential format stays unchanged.
 - **Chosen by:** agent
 
-Create a fresh release directory, copy contents as root with `cp -a --no-preserve=ownership`, set the release root and ancestors to root:root 0755 and leave the program files root-owned without group or other writes. The exported top directory was 0700. Set ownership recursively **only** on `plugins` to `correlia:correlia`, preserving directories and executables 0700, both locks 0600. No writable ancestors, link components below the physical root or nested plugin mounts. Add `config/passwords.yaml` as a link to `/etc/correlia/.private/server/passwords.yaml` before activation. Do not copy the image's `/run` link. Run `bin/correlia-plugins verify --dir plugins` as the service user from the physical release directory before switching.
+Create a fresh release directory and copy contents as root with `cp -a --no-preserve=ownership`. On RHEL run `restorecon -RF /opt/correlia /etc/correlia` after copying the release and settings, before executing anything. A copy from home can retain `user_home_t`. Set the release root and ancestors to root:root 0755 and leave program files root-owned without group or other writes. The exported top directory was 0700. Set ownership recursively **only** on `plugins` to `correlia:correlia`, preserving directories and executables 0700, both locks 0600. No writable ancestors, link components below the physical root or nested plugin mounts. Add `config/passwords.yaml` as a link to `/etc/correlia/.private/server/passwords.yaml`. Do not copy the image's `/run` link.
 
 Use root:correlia 0710 for `/etc/correlia` and `.private`, root-only 0600 for `postgres.password` and `alertmanager.bearer`. The service owns `.private/server` (0700) and its regular files (0600), including any SMTP password. Root owns `ingest.yaml` (0640, group correlia) and `correlia.env` (0600, read by systemd). Generate only for a new empty installation. If state exists but files are missing, restore the matching set. Do not regenerate. Keep private values out of the environment, command lines, logs, source and shell tracing. Keep journal access private. Use only the latest setup token (`docs/sign-in.md:93-110`).
 
 ### D3: Use existing database and broker tools
 
 - **Choice:** Use a dedicated local PostgreSQL 16 cluster and JetStream store for the stopped-copy recipe. Give `evaluation stream-init` an explicit `--local` form selecting `nats://127.0.0.1:4222`. No argument still selects `nats:4222`. Reuse `nats.go` v1.55.0 and every compatibility check in `E/helper/broker.go:10-61`.
-- **Rejected:** A second stream file or `nats` CLI sequence would have to repeat the checks for an existing stream. Changing the default would break Compose. The standard PostgreSQL client already checks the database.
+- **Rejected:** A second stream file or `nats` CLI sequence would repeat the compatibility checks. Changing the default would break Compose. Running checks at boot would make startup race a slow broker.
 - **Reversal cost:** low
 - **Important:** no, internal helper invocation for the specified localhost services. No new transport or retention contract.
 - **Chosen by:** agent
 
-1. On a clean host install **16**, not an unversioned default. Use [PGDG on Debian](https://www.postgresql.org/download/linux/debian/) for `postgresql-16 postgresql-client-16`, Ubuntu 24.04's versioned packages, or [RHEL packages](https://www.postgresql.org/download/linux/redhat/) such as `dnf module install postgresql:16/server` where available, then `postgresql-setup --initdb` only for an empty cluster. Use the actual cluster unit (`postgresql@16-main.service` or AppStream `postgresql.service`). Bind only loopback, use `host correlia correlia 127.0.0.1/32 scram-sha-256` ahead of broader rules and retain local admin access. Verify `SHOW server_version`, data/config locations and `ss` before use.
-2. As cluster admin run [createuser](https://www.postgresql.org/docs/16/app-createuser.html) `-P correlia` with the generated database password at the private prompts, then `createdb -O correlia correlia`. No superuser or schema grants on other databases. Set `SERVERPOD_DATABASE_USER=correlia` (Serverpod 4.1.0 `serverpod_shared/src/environment_variables.dart:316`). Keep `127.0.0.1:5432`, database `correlia`, local non-TLS as in `S/config/production.yaml:17-24`. For preflight build `.private/server/pgpass` with a shell builtin from `.private/postgres.password`, one `127.0.0.1:5432:correlia:correlia:` prefix and the generated value. Set `PGPASSFILE` to its absolute path. Check an authenticated `SELECT 1`, not just `pg_isready`.
-3. Use the operator's NATS server with JetStream enabled. For a fresh machine [upstream 2.15.3](https://github.com/nats-io/nats-server/releases/tag/v2.15.3) has amd64 and arm64 deb/rpm files. Verify the vendor checksum. [Package contents](https://github.com/nats-io/nats-server/blob/v2.15.3/.goreleaser.yml) supply the binary, not a configured daemon. Give a minimal operator unit example using `/usr/bin/nats-server -a 127.0.0.1 -p 4222 -js -sd /var/lib/nats` with a separate non-login `nats` user and `StateDirectory=nats`, no monitoring, routes or public ports. Run it under the operator's supervisor. Do not ship or manage a second service. Reserve more than 900 MiB for messages and broker metadata. The stream limit is not a filesystem quota. The trusted local example needs no NATS login.
-4. Copy `B/ingest.example.yaml` once, replacing only `nats://nats:4222` with the local URL. Keep the version, IDs and bearer reference. The helper creates only a missing stream. Both `correlia.v1.ev.>` and `correlia.v1.incident.>` share the limit. An existing duplicate window of at least ten minutes is valid. An incompatible stream stops startup without repair. Slow consumers lose the oldest messages, not PostgreSQL incidents.
+1. PostgreSQL 16 on `127.0.0.1:5432` needs its own cluster because backup covers the whole cluster. Use password login for non-superuser `correlia`, owner of database `correlia`. Set the generated password at the private `createuser -P correlia` prompts, then `createdb -O correlia correlia`. Override the default in `S/config/production.yaml:17-24` with `SERVERPOD_DATABASE_USER=correlia` (Serverpod 4.1.0 `serverpod_shared/src/environment_variables.dart:316`).
+2. Run [NATS](https://github.com/nats-io/nats-server/releases/tag/v2.15.3) with JetStream on `127.0.0.1:4222`, a dedicated persistent store with more than 900 MiB free, no other exposed ports and no login on trusted loopback. Link the [upstream unit](https://github.com/nats-io/nats-server/blob/v2.15.3/util/nats-server.service). Copy `B/ingest.example.yaml` once, replacing only `nats://nats:4222` with the local URL.
+3. On install and each update, after the broker is ready and before first starting the version, run `bin/correlia-plugins verify --dir plugins` and `./evaluation stream-init --local` once as `correlia` from the physical release directory. Stop the procedure on error. The helper creates only a missing stream. Both `correlia.v1.ev.>` and `correlia.v1.incident.>` share SD3's limit. An existing duplicate window of at least ten minutes is valid. It refuses incompatible settings without repair. Slow consumers lose the oldest messages, not PostgreSQL incidents.
 
 ### D4: Let systemd supervise the foreground server
 
-- **Choice:** Ship `P/systemd/correlia.service` and `correlia.env.example`. Install the unit at `/etc/systemd/system/correlia.service`. Set `WorkingDirectory=/opt/correlia/current` and `CORRELIA_PLUGIN_DIR=plugins` so Dart resolves the working directory after systemd changes into it. Use absolute command paths below `current` and three ordered `ExecStartPre` commands: `bin/correlia-plugins verify`, `/usr/bin/psql -X -w -v ON_ERROR_STOP=1 -h 127.0.0.1 -U correlia -d correlia -c 'SELECT 1'`, then `evaluation stream-init --local`. Use `Type=exec` and `ExecStart=/opt/correlia/current/bin/main --mode production --process-role=all --apply-migrations`.
+- **Choice:** Ship `P/systemd/correlia.service` and `correlia.env.example`. Install the unit at `/etc/systemd/system/correlia.service`. Set `WorkingDirectory=/opt/correlia/current` and `CORRELIA_PLUGIN_DIR=plugins` so Dart sees the physical directory. Use `Type=exec` and only `ExecStart=/opt/correlia/current/bin/main --mode production --process-role=all --apply-migrations`.
 - **Rejected:** No launcher, pidfile, shell startup loop or notify protocol. The existing binary owns migration and shutdown. An active unit alone does not prove readiness.
 - **Reversal cost:** low
 - **Important:** no, standard settings implement the assigned restrictions. Boot and crash choices are separate.
@@ -95,6 +94,8 @@ Use root:correlia 0710 for `/etc/correlia` and `.private`, root-only 0600 for `p
 
 See Debian 12's [execution settings](https://manpages.debian.org/bookworm/systemd/systemd.exec.5.en.html), [kill rules](https://manpages.debian.org/bookworm/systemd/systemd.kill.5.en.html) and [service rules](https://manpages.debian.org/bookworm/systemd/systemd.service.5.en.html). No BPF, network namespace, forwarding or outbound restrictions. Leave `CORRELIA_LISTEN_ADDRESS` and `CORRELIA_EXIT_ON_STDIN_CLOSE` unset. Set `CORRELIA_INGEST_CONFIG=/etc/correlia/ingest.yaml`, `CORRELIA_INGEST_SECRETS` and `CORRELIA_SECRET_KEY_FILE` to the absolute `secrets.json` and `storage.key` under `.private/server`. Include D3's database settings and plugin directory. Use `systemctl daemon-reload`, `systemd-analyze verify` and start. Require HTTP 200 on API `/startupz` and web `/incidents`, then check `/readyz` before sending. Storage pressure can fail readiness without losing the console (`B/compose.yaml:96-104`).
 
+A wrong database password leaves the unit running but the HTTP checks failing. Check the journal and correct the login. Ignore Serverpod's Docker volume removal advice. Serverpod 4.1.0 `serverpod.dart:1490-1545` retries the database every ten seconds in this role. A late broker leaves work queued while the plugin retries (`S/lib/src/plugin/supervision_policy.dart:13-14`). A bad executable blocks its own launch, not intake. A one-shot connection at boot would defeat both recovery paths.
+
 ### D5: Use the shipped mail and HTTPS settings
 
 - **Choice:** Use the five SMTP settings in `docs/sign-in.md:7-29`, with the password file under `.private/server`. For an existing loopback relay set only port and sender. For HTTPS use `B/nginx.conf.example:1-49` inside nginx `http`, keep every loopback upstream and substitute only the site name, operator CIDR and certificate paths. Use exactly `SERVERPOD_ALLOWED_ORIGINS=https://<name>` and `SERVERPOD_AUTH_COOKIE_SECURE=true` from `B/compose.https.yaml:1-6` in the host environment. Restart Correlia, run `nginx -t`, reload nginx and use only that DNS name. To turn it off, close the site before restoring local defaults.
@@ -103,7 +104,7 @@ See Debian 12's [execution settings](https://manpages.debian.org/bookworm/system
 - **Important:** yes, user-visible boundary.
 - **Chosen by:** user, ADR 0052 and part 7.
 
-Use a dedicated 443 listener and operator-renewed certificate. Do not add a public HTTP listener. On RHEL restore default labels with `restorecon -RF` on copied paths, inspect `ls -Z`, `ps -eZ` and `ausearch -m AVC,USER_AVC -ts recent`. [Red Hat's nginx instructions](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/deploying_web_servers_and_reverse_proxies/setting-up-and-configuring-nginx_deploying-web-servers-and-reverse-proxies) use `httpd_can_network_connect` for proxying. Explain its host-wide effect on confined web services. Only the operator may enable it if required for the optional site. Never change SELinux for Correlia or disable enforcement. Stop on unexplained denials.
+Use a dedicated 443 listener and operator-renewed certificate. On RHEL the optional site needs [Red Hat's nginx proxy setting](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/deploying_web_servers_and_reverse_proxies/setting-up-and-configuring-nginx_deploying-web-servers-and-reverse-proxies). `setsebool -P httpd_can_network_connect on` lets confined web services across the host connect out. Allow HTTPS on TCP 443 through firewalld for the operator network only. Keep the application ports closed. Correlia needs no SELinux boolean or custom policy.
 
 ### D6: Switch only after a stopped backup
 
@@ -115,8 +116,8 @@ Use a dedicated 443 listener and operator-renewed certificate. Do not add a publ
 
 1. Verify and stage beside the old version. Do not rerun setup. Save the active revision and snapshot using `B/README.md:202-211` with local `psql -X -v ON_ERROR_STOP=1`. Pause senders. For a plugin change use the exact query at `B/README.md:302-311`: pending `raw_inbox` and plugin `outbox` in queued, delivering or dead states. Check for `0|0` while running and again after stop. Otherwise keep or restart the old service. Repair and replay with `B/dead-letters` as admin or wait for normal expiry. A dead delivery can delay the switch by 14 days by default. Expiry is loss, not an acknowledgement or a deadline for all pending work.
 2. Record enablement. Disable and stop Correlia for maintenance so a reboot cannot start a half-switched install. Wait for inactive, successful exit, empty unit group and released listeners. Stop the dedicated broker and actual cluster, not a shared machine's other services. Verify shutdown before copying. Use a root-only fresh backup outside the inputs. Adapt `B/README.md:250-293` to numeric-owner tar of the [whole stopped cluster](https://www.postgresql.org/docs/16/backup-file.html), including WAL, tablespaces and external configuration, broker store and settings, `/etc/correlia`, unit and drop-ins, old release and link, and site settings and keys if used. Record versions and ownership. Inventory paths while running with `SHOW data_directory`, `SHOW config_file`, `SHOW hba_file` and tablespace locations. Archive link targets separately when external. Check tar success and contents including `PG_VERSION`, JetStream data and key. Never roll back shared stores for one application.
-3. Preserve operator settings. Compare the new unit, environment and site, install needed changes and reload systemd. For changed plugin pins update the version, advance revision and use the saved snapshot ID. Switch, start dependencies, then the service. Check sign-in, a known incident, a fresh delivered alert and HTTPS if selected. Restore the chosen enablement and resume senders only after success.
-4. On failure keep intake paused. Stop and save failed state separately, move affected trees aside, restore the matching physical set into empty paths on the same compatible host with owners, modes and labels, reload systemd and repeat startup checks. Never merge stores or start the old server on updated data. Work after the backup can be lost and external deliveries cannot be recalled. The cross-install restore drill stays in M10 change 4.
+3. Preserve operator settings. Compare the new unit, environment and site, install needed changes and reload systemd. For changed plugin pins update the version, advance revision and use the saved snapshot ID. On RHEL run `restorecon -RF /opt/correlia /etc/correlia` after the copy. Start dependencies, complete D3 step 3 from the new folder, switch and start the service. Check sign-in, a known incident, a fresh delivered alert and HTTPS if selected. Restore the chosen enablement and resume senders only after success.
+4. On failure keep intake paused. Stop and save failed state separately, move affected trees aside and restore the matching physical set into empty paths on the same compatible host with owners and modes. On RHEL run `restorecon -RF /opt/correlia /etc/correlia` and restore labels on the other restored paths before restarting anything. Reload systemd and repeat startup checks. Never merge stores or run the old server on updated data. Later writes can be lost and external deliveries cannot be recalled. The cross-install drill stays in M10 change 4.
 5. For removal disable and stop, remove the dedicated nginx site, unit and its drop-ins, reload both managers and remove only the link and selected release directories. Keep private inputs, service UID, backups and both stores by default. Describe separate deliberate retirement after backup, never delete operator services or unrelated data.
 
 ### D7: Reuse the two native jobs
@@ -127,9 +128,21 @@ Use a dedicated 443 listener and operator-renewed certificate. Do not add a publ
 - **Important:** no, job layout implements S3.
 - **Chosen by:** agent
 
-Use a Python unittest alongside `P/test/native_image.py`, guarded like `E/install-ci-docker.sh:4-7` before host writes. Refuse occupied paths, account or ports. On these disposable hosts only, install the shipped unit with sudo. Run just the dependencies as isolated fixtures using the pinned PostgreSQL, NATS and Mailpit images in `B/compose*.yaml`, fresh private credentials and unique names. Publish only to `127.0.0.1` on 5432, 4222, 1025 and 8025. Use the broker's container bind, not a wildcard on the host. Create the non-superuser database owner in that test cluster. Do not use any existing host service. Use the real local psql client. No systemd or Correlia container in this proof.
+Guard one Python lifecycle test alongside `P/test/native_image.py` like `E/install-ci-docker.sh:4-7`. Refuse occupied paths, account or ports. Only on disposable hosted runners, install the shipped unit with sudo. Run the pinned PostgreSQL, NATS and Mailpit images from `B/compose*.yaml` with fresh private credentials and unique names. Publish only to `127.0.0.1` on 5432, 4222, 1025 and 8025. Use psql inside that PostgreSQL container on both CPUs. The arm64 host lacks it. Never use an existing host service or containerize systemd or Correlia for this proof.
 
-Reuse `P/test/probe.py` HTTP, mail and matching retained-message checks and the login and delivery sequence at `P/test/native_image.py:321-349,364-400`. Share only common request/response logic. The host reads its own invocation's journal privately, queries the owned cluster and talks to Mailpit on loopback. Wait for a new committed OTP and matching mail. Use `systemctl show`, `ss`, process status and the unit's mount namespace to check actual restrictions, including a write attempt as the service user inside that namespace. Require a fresh PID, physical cwd and event after restart. Observe transitions and process exits, not elapsed time. One generous outer hang guard, no fixed sleeps or reruns. Clean only created resources in teardown even on failure. Never print passwords, codes, authorization, journal bodies, private files or token-bearing assertions. Upload nothing.
+Reuse `P/test/probe.py` and the sign-in and delivery sequence at `P/test/native_image.py:321-349,364-400`. Read only this service invocation's journal privately. Wait for a newly committed code and matching mail. Observe transitions and exits, not elapsed time. One outer hang guard, no fixed sleeps or reruns. Clean only created resources even on failure. Never upload logs, secrets or binaries.
+
+### D8: Wait before verification, not after a failed verification (#178)
+
+- **Choice:** After `gh release edit` in `W/release.yml`, poll the [release attestation endpoint](https://docs.github.com/rest/repos/attestations#list-attestations) for the approved commit. Then run the unchanged `gh release verify "$tag"` once. Use existing permissions and the same job.
+- **Rejected:** [gh release verify](https://cli.github.com/manual/gh_release_verify) has no wait flag. Its [implementation](https://github.com/cli/cli/blob/trunk/pkg/cmd/release/verify/verify.go#L140-L155) reports **any** fetch failure as no attestations. Retrying that text could hide another error. Release publication and a green upstream job do not signal signature availability.
+- **Reversal cost:** low
+- **Important:** no, how to implement the requested wait.
+- **Chosen by:** agent
+
+[The rehearsal](https://github.com/sh1ny/correlia/actions/runs/51960386241) published both assets correctly. The read-only lookup `gh api "repos/$GH_REPO/attestations/sha1:$GITHUB_SHA?predicate_type=release&per_page=100"` returned a GitHub record for that SHA and HTTP 404 for an unsigned commit. Use the same filter as gh. With `jq` select `initiator == "github"` and match the decoded `.bundle.dsseEnvelope.payload` statement's `.predicate.tag` to `$tag`. Presence only permits verification. It proves no signature.
+
+Allow 13 reads, ten seconds apart, at most 120 seconds asleep in the existing 15-minute job. Retry only a not-found response on this endpoint or a valid list without this tag. Capture the HTTP status separately from the body (`gh api --include`), preserve diagnostics and fail immediately on any other error, including transport, permission, rate limit, malformed data or failed verification. A 404 can also mean inaccessible data, so fail on exhaustion, naming the public tag. Never repeat a write. No new action, executable or dependency.
 
 ### Decision summary
 
@@ -138,13 +151,15 @@ Reuse `P/test/probe.py` HTTP, mail and matching retained-message checks and the 
 | S1 | Distribution | Same signed source | Native assets | high | yes | user |
 | S2 | Scope | One host with local dependencies | Second stack | medium | yes | user |
 | S3 | Proof | Hosted Ubuntu and manual release checks | Simulated boot | low | yes | user |
+| S4 | #178 | Require the signature after publication | Retry publication | low | no | agent |
 | D1 | Export | Scratch target | Separate builder | low | no | agent |
 | D2 | Setup | Share credential generation | Host installer | low | no | agent |
-| D3 | Dependencies | Local helper and psql | Second stream definition | low | no | agent |
+| D3 | Dependencies | Prepare once per install or update | Boot checks | low | no | agent |
 | D4 | Process | Foreground unit | Wrapper | low | no | agent |
 | D5 | HTTPS | Existing site | Duplicate rules | low | yes | user |
 | D6 | Recovery | Stopped set | Link alone | high | yes | user |
 | D7 | Verification | Extra receipts in native jobs | New jobs | low | no | agent |
+| D8 | Signature | Bounded lookup before verification | Retry ambiguous errors | low | no | agent |
 
 ## Assumptions
 
@@ -220,7 +235,10 @@ flowchart LR
 |---|---|---|---|---|
 | Build or copy | Partial tree | New path | Yes | Operator sees exit status |
 | Generator | Partial files | Investigate before discarding an unused set | Never overwrite | Operator sees mkdir failure |
-| Plugin, database or broker | Pre-start fails | Correct input or service | Yes before migration | Journal and unit result |
+| Install or update | Plugin or stream check fails | Halt before starting the version, correct and repeat | Yes | Operator sees command error |
+| Database | Unit active but login fails | Fix credentials or cluster, restart for changed files | Server retries | HTTP probes fail, journal explains |
+| Broker | Delivery stalls | Restore broker and check backlog | Plugin retries from 1 to 60 seconds | Admin queues and journal |
+| Publisher | Signature late, absent or invalid | D8, investigate the published tag without republishing | Only absence, bounded | Release job |
 | Server | Migration or startup fails | D6 if data changed | No blind downgrade | Operator checks journal and probes |
 | Mail or plugin | Healthy pages but no code or delivery | Fix destination and replay | New code, possible duplicate delivery | Mailbox, journal and admin queues |
 | nginx | TLS, policy or upstream failure | Keep site closed | Test before reload | Client, access log and AVCs |
@@ -235,10 +253,10 @@ flowchart LR
 | Backup | Size of both stores plus installation, limited by free disk | Abort switch | No fixed copy deadline | Longer outage, provision space first |
 | Stream | SD3 | Drop oldest | Existing helper connection 4 s, operation context 10 s | Shorter consumer history |
 | Database queues | Existing ADR 0035 bounds | Existing backpressure and expiry | D6 | Longer drain, never bypass |
-| Service | One invocation | systemd serializes | D4 stop, manager start timeout for preflight | No parallel instance |
+| Service | One invocation | systemd serializes | D4 stop, check HTTP separately | No parallel instance |
 | Hosted proof | One isolated set per job | Fail and clean up | Existing job guard | Jobs queue, no shared state |
 
-Estimate **4 to 8 extra runner-minutes per CI run**. Budget 2 to 4 per CPU for warm export, fixture setup, preflight failures, sign-in, delivery, switch and cleanup. If both builds miss cache, allow about five more minutes total using 161 s and 114 s. Measure step durations in the PR and update the estimate. A release dispatch calls the same CI. No timing assertion.
+Estimate **4 to 8 extra runner-minutes per CI run**. Budget 2 to 4 per CPU for warm export, fixture setup, sign-in, delivery, switch, crash and cleanup. If both builds miss cache, allow about five more minutes total using 161 s and 114 s. Measure in the PR. Only publication adds D8's wait, up to two runner-minutes plus lookup time. No timing assertion.
 
 ## Flow & State Gaps (FULL)
 
@@ -251,7 +269,8 @@ Only one operator changes a host at once. A crash before selection leaves an unu
 | Docker local exporter and systemd settings | Reuse | Standard tools already build, isolate and supervise | Unsupported hosts |
 | Shared credential writer | Extract only | D2's linked random files are application-specific | Existing tool writes all formats |
 | Stream check | Extend existing client | Docker and systemd cannot compare JetStream subjects and retention | Operator owns stream validation instead |
-| Plugin and SQL checks | Reuse | Systemd cannot verify pins or authenticate a database | Equivalent upstream checks |
+| Plugin check | Reuse during install and update | Only the CLI knows the pins and layout | Equivalent upstream checks |
+| Signature wait | Inline D8 | Neither the command nor the publication result waits for this signature | Targeted wait in gh |
 | CI fixture and gate | Extend | Stock tools cannot match an emailed code, event and incident or require both results | Existing proof runs the real unit |
 | Update script, retry daemon, policy generator, proxy, new library | No | Standard commands and existing software cover the requirements | New owner requirement |
 
@@ -268,5 +287,11 @@ The ABI floor has no margin for the SQLite library. Fail the build check on drif
 
 The coordinator takes these to the owner before build approval. No default is assumed. The two choices are independent. Both use D4 and SD12. Change only the relevant setting, its expected result and one operator sentence. No configuration flag or alternate unit.
 
-- **Q1, reboot:** Recommend `systemctl enable --now correlia` after enabling the local dependencies and ordering their units. A reboot then restores intake without a person. With `systemctl start correlia` and the unit disabled, an operator controls when intake resumes but must remember every reboot. Check `is-enabled` in CI and the actual reboot before release.
-- **Q2, crash:** Recommend `Restart=on-failure` with `RestartSec=10s`. A crash then costs less intake time but a persistent fault can repeat and needs attention. `Restart=no` leaves the first failure visible and intake down until a person acts. In CI kill only the main PID, wait for a new invocation and readiness or a failed inactive service with unchanged restart count, respectively. Neither selection restarts an explicit stop. Compose remains manual.
+- **Q1, reboot:** Recommend `systemctl enable --now correlia` after enabling and ordering local dependencies. A reboot restores intake without a person. With `systemctl start correlia` and the unit disabled, an operator decides when intake resumes but must remember every reboot. Test the actual reboot before release.
+- **Q2, crash:** Recommend `Restart=on-failure` with `RestartSec=10s` to shorten outages. A service that keeps failing starts again about every 10 seconds, without end. `Restart=no` leaves the first failure visible and intake down until a person acts. In CI kill only the main PID. Expect a new invocation and readiness or a failed unit with unchanged restart count, respectively. Neither restarts an explicit stop. Compose stays manual.
+
+### Version decision before merge
+
+Only the owner chooses the next version. Recommend one small task here once the owner supplies it. Change `VERSION`, the default image in `tool/evaluation/bundle/compose.yaml` and add `changes/<version>.md` covering changes since the rehearsal. Keep `changes/0.1.0-rc.1.md`, plugin pins and package versions. No other version input changes. Run `P/test/source.py` and inspect the packed name, tag and notes. No publication.
+
+Without that task CI can pack new bytes under the spent archive name with old Compose-only notes (`E/build.sh:18-36`). Local builds can replace the rehearsal image tag and the versioned folder collides. The public release stays intact. The publisher refuses the existing tag before writing. A separate version PR works if the owner wants to decide later, but leaves that ambiguity on main until it merges. See the size comparison in tasks.
