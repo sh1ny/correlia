@@ -160,7 +160,9 @@ sudo journalctl -u correlia -b | grep 'First admin setup token' | tail -n 1
 
 If the server has no screen, forward both ports with `ssh -L 18080:127.0.0.1:18080 -L 18082:127.0.0.1:18082 <server>` and open the same address on your own computer.
 
-Senders on this server post to `http://127.0.0.1:18082/hooks/alertmanager/<source-id>`. The bearer of the sample source is in `/etc/correlia/.private/alertmanager.bearer`. To change sources, follow [the Compose guide](../tool/evaluation/bundle/README.md#change-sources-or-rules) with the files in `/etc/correlia`, and read the revision with the [command below](#update). To list or repeat failed deliveries, run [`dead-letters`](../tool/evaluation/bundle/README.md#replay-a-failed-delivery) from the unpacked source.
+Senders on this server post to `http://127.0.0.1:18082/hooks/alertmanager/<source-id>`. The bearer of the sample source is in `/etc/correlia/.private/alertmanager.bearer`. To list or repeat failed deliveries, run [`dead-letters`](../tool/evaluation/bundle/README.md#replay-a-failed-delivery) from the unpacked source.
+
+To change sources or rules, read the revision and snapshot ID with the [command in step 2 below](#update), then run `sudo systemctl stop correlia`. Edit `/etc/correlia/ingest.yaml`, set the next `revision` and set `expected_active_snapshot` to that ID. Add the credential of a new source to `/etc/correlia/.private/server/secrets.json`, which must keep the owner `correlia` and mode 600. The [Compose guide](../tool/evaluation/bundle/README.md#change-sources-or-rules) explains the credential's format. Then run `sudo systemctl start correlia`.
 
 ## Open it to your network over HTTPS
 
@@ -253,8 +255,8 @@ sudo tar -tf "$backup" | grep -E '/(PG_VERSION|jetstream/|storage\.key)$'
 
 Restore everything from one archive, on the same server and with the same PostgreSQL version. You lose what changed after the backup. Deliveries that already left Correlia stay delivered.
 
-1. Pause the senders. Stop and disable Correlia, then stop NATS and PostgreSQL.
-2. If you may need the failed state, [back it up](#back-up) to a second archive. Move each folder and file that the archive contains out of the way. Never unpack over existing data.
+1. Pause the senders. If you may need the failed state, list PostgreSQL's folders first, as in [Back up](#back-up), because that needs a running server. Then stop and disable Correlia, and stop NATS and PostgreSQL.
+2. Back up the failed state to a second archive if you want to keep it. Move each folder and file that the archive contains out of the way. Never unpack over existing data.
 3. Unpack with `sudo tar --numeric-owner --same-owner -xpf <archive> -C /`. This also brings back the old release and the `current` link.
 4. On RHEL run `sudo restorecon -RF` on `/opt/correlia`, `/etc/correlia` and every other path you restored.
 5. Run `sudo systemctl daemon-reload`. Start PostgreSQL and NATS, run the [two checks](#start) in the old release folder and enable Correlia with `sudo systemctl enable --now correlia`.

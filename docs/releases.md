@@ -92,6 +92,12 @@ CI installs the service on Ubuntu 24.04 on both CPU types. It cannot reboot, and
 
 5. Set up HTTPS as in the guide, with one allowed network. Check `nginx -t`, sign-in and live updates from the allowed computer, and that `/readyz` returns 404 there. For this check only, let the other computer through the firewall on port 443. It must get 403. Try ports 18080 and 18082 again from both. On the clone look at `ls -Z`, `ps -eZ` and `ausearch -m AVC,USER_AVC -ts recent`. Stop at any refusal you cannot explain. Never switch SELinux to permissive.
 6. Record `/proc/sys/kernel/random/boot_id` and reboot. The ID must change, and Correlia must be ready before you touch anything. The reboot removed the demo mailbox, so start it again. Sign in, find the incident and run the probe for the first alert again. Send a second alert and probe it. Check the ports and SELinux messages again. Then run `systemctl stop correlia`. It must be inactive with the result `success` and leave no process or port. Start it again.
-7. On one of the servers, make the guide's backup and start again. Send a third alert and check that it is in the console and the stream. Then restore the backup. The first incident and its messages must be there and the third alert must be gone from both.
+7. Do this on one server only. Pause the senders and stop Correlia. Record what the stream holds, from the unpacked source, and then make the guide's backup:
+
+   ```bash
+   python3 tool/evaluation/test/jetstream_probe.py --digests > before.json
+   ```
+
+   Start everything again, send a third alert and check that it is in the console and the stream. Then restore the backup, but keep the senders paused and stop after NATS has started. Run the same command into `after.json` before you start Correlia. `cmp before.json after.json` must print nothing, which shows that the third alert is gone from the stream. Finish the restore. The console must show the first incident and not the third alert.
 
 These checks do not cover an update to another version, going back over a changed database, arm64 on Debian or RHEL, Red Hat's own build, other clones, FIPS mode or your own SELinux policies.
