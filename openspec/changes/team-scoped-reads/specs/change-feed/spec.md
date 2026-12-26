@@ -46,11 +46,13 @@ In snapshots, member pages and refresh, the server SHALL withhold inaccessible p
 
 #### Scenario: TR17 Mask history at source
 - **WHEN** a snapshot includes an incident with a restricted merge target or split origin
-- **THEN** no hidden ID or merge tally appears, including in serialized history, while local actors, removal flags, last change and canReopen keep their original meaning
+- **THEN** no hidden ID or merge tally appears, including in serialized history, while local times, ownership and canReopen keep their original meaning
+- **AND** for a hidden merge destination the proposed nameless variant returns null `closedBy` and false `closedByRemoved`, while the alternative retains the actual closer and removal flag. The owner selects one variant before implementation
+- **AND** both variants preserve genuine manual closers, readable merge actors and admin attribution, including removed people
 
 #### Scenario: TR18 Other placements and moves
 - **WHEN** a member moved to an inaccessible peer and is also active in other incidents, some inaccessible or uncrossed
-- **THEN** no destination reference identifies the hidden peer, Also in contains only readable active crossed alternatives once each, and a readable historical destination never changes to a later one
+- **THEN** the hidden move has no departure kind, time or destination, Also in contains only readable active crossed alternatives once each, and a readable historical destination never changes to a later one
 
 #### Scenario: TR19 Combined relation budget
 - **WHEN** a page or refresh has 16,384 readable links and member-peer pairs together, plus inaccessible ones, then one more readable pair
