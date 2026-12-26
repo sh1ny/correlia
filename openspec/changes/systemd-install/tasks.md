@@ -17,9 +17,9 @@ The second design review returned APPROVE_WITH_CHANGES with no blockers. This pl
 | Run locally under systemd | SD7 Reject direct access and writes | H | 16 local_sockets_and_restrictions | green |
 | Run locally under systemd | SD8 Enable the existing site | E/test/https_access_test.dart | remote_https_only | existing |
 | Run locally under systemd | SD8 Enable the existing site | Release check 5 | Real host nginx, certificate and peer networks | n/a, external hosts |
-| Stop and replace a release | SD9 Stop and switch | H | 20 stop_switch_and_retain | red |
+| Stop and replace a release | SD9 Stop and switch | H | 20 stop_switch_and_retain | green |
 | Stop and replace a release | SD11 Restore the stopped set | Release check 6 | 26 restore_stopped_set | n/a, one manual drill before 0.1.0 |
-| Stop and replace a release | SD12 Boot and crash policy | H | 28 crash_outcome | red |
+| Stop and replace a release | SD12 Boot and crash policy | H | 28 crash_outcome | green |
 | Stop and replace a release | SD12 Boot and crash policy | Release check 6 | Reboot and observe the selected state | n/a, hosted jobs cannot survive reboot |
 | workspace-tooling → Hosted systemd proof | SD13 Two host runs | G | native image jobs run the real check on their own CPU | existing loop, extend inputs |
 | Hosted systemd proof | SD14 Missing host proof | G | native image jobs are required for Linux verification | existing loop, extend inputs |
@@ -64,8 +64,8 @@ One ordered host fixture, 11 cases per CPU, 22 executions. Two more inputs in th
 
 ## 3. Stop, upgrade and recover
 
-- [ ] 3.1 Write 20 and 28 before finalizing unit policy. Require successful TERM shutdown, no child or listener, two physical folders, D3 checks before switching, new cwd and executable, preserved admin, incident and retained message, then a fresh delivery. Kill only the main PID, check the Q2 result and no surviving old plugin. Mark passing rows green.
-- [ ] 3.2 Finish D6 in the guide. Include the two counts before and after stop, 14-day delay, replay and expiry, revision and snapshot edit, stopped backup, RHEL label repair after update and restore, rollback and removal. Keep SQL in the guide. No upgrade controller or new database script.
+- [x] 3.1 Write 20 and 28 before finalizing unit policy. Require successful TERM shutdown, no child or listener, two physical folders, D3 checks before switching, new cwd and executable, preserved admin, incident and retained message, then a fresh delivery. Kill only the main PID, check the Q2 result and no surviving old plugin. Mark passing rows green.
+- [x] 3.2 Finish D6 in the guide. Include the two counts before and after stop, 14-day delay, replay and expiry, revision and snapshot edit, stopped backup, RHEL label repair after update and restore, rollback and removal. Keep SQL in the guide. No upgrade controller or new database script.
 
 ## 4. Require the proofs and prepare for release
 
