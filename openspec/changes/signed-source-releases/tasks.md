@@ -6,7 +6,7 @@
 |---|---|---|---|---|
 | source-releases: One reviewed source distribution | SR1 Prepare an identifiable archive | `tool/packaging/test/source.py` | `test_commit_archive_and_sum` | green |
 | source-releases: One reviewed source distribution | SR2 Refuse inconsistent metadata | `tool/packaging/test/source.py` | `test_version_notes_and_image_agree` | green |
-| source-releases: Approve the checked bytes | SR3 Approve one run | `tool/test/ci_workflow_test.dart` | `only the protected publisher can write` | red |
+| source-releases: Approve the checked bytes | SR3 Approve one run | `tool/test/ci_workflow_test.dart` | `only the protected publisher can write` | green |
 | source-releases: Approve the checked bytes | SR4 No approval or incomplete proof | `.github/workflows/release.yml` | `checks` result, `publish` skip and run approvals query | n/a: hosted approval and artifact state |
 | source-releases: Publish a complete version once | SR6 Publish a release or rehearsal | `.github/workflows/release.yml` | `gh release verify` and release flags | n/a: requires approved public version |
 | source-releases: Publish a complete version once | SR7 Fail before publication | `.github/workflows/release.yml` | `gh release view "$tag" --json isDraft,assets` and tag lookup after interrupted upload | n/a: live draft only |
@@ -85,8 +85,8 @@ Use executable inputs and self-contained fixtures, never prose. Await events and
 
 ## 4. Publish only after approval
 
-- [ ] 4.1 Add the single SR3 workflow case. Demonstrate that an unprotected writer fails. Check effective permissions across the release workflow and called jobs, including absent OIDC and signing grants, the required `release` environment and dependence on successful CI.
-- [ ] 4.2 Implement D4 and C2. Check the 21 CI cases and lint the workflow. Write `docs/releases.md` with owner settings, A2 snapshot inspection, the two approved hashes, no stable before part 7, separate rehearsal approval, SR4 and SR6-SR10 commands and private-draft recovery. Check lookup failures abort before writes. Do not change settings or publish.
+- [x] 4.1 Add the single SR3 workflow case. Demonstrate that an unprotected writer fails. Check effective permissions across the release workflow and called jobs, including absent OIDC and signing grants, the required `release` environment and dependence on successful CI.
+- [x] 4.2 Implement D4 and C2. Check the 21 CI cases and lint the workflow. Write `docs/releases.md` with owner settings, A2 snapshot inspection, the two approved hashes, no stable before part 7, separate rehearsal approval, SR4 and SR6-SR10 commands and private-draft recovery. Check lookup failures abort before writes. Do not change settings or publish.
 
 ## 5. Install and switch versions
 

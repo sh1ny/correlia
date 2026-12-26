@@ -487,6 +487,74 @@ void main() {
     ]);
   });
 
+  test('only the protected publisher can write', () {
+    final release = _workflow(
+      File('${_workflowFile.parent.path}/release.yml'),
+    );
+    expect(release['on'], 'workflow_dispatch');
+    expect(release['permissions'], {'contents': 'read'});
+    expect(_map(release['concurrency'])['cancel-in-progress'], false);
+    final jobs = _map(release['jobs']);
+    expect(jobs.keys, unorderedEquals(['checks', 'publish']));
+
+    final checks = _map(jobs['checks']);
+    expect(checks['uses'], './.github/workflows/ci.yml');
+    expect(
+      checks['if'],
+      "github.repository == 'sh1ny/correlia' && "
+      "github.ref == 'refs/heads/main'",
+    );
+
+    final publish = _map(jobs['publish']);
+    expect(publish['needs'], 'checks');
+    expect(publish['environment'], 'release');
+    // No status function, so a failed or skipped check skips the publisher.
+    expect(publish['if'], "github.run_attempt == '1'");
+    expect(publish, isNot(contains('continue-on-error')));
+    expect(publish['permissions'], {
+      'contents': 'write',
+      'actions': 'read',
+      'attestations': 'read',
+    });
+
+    // Every other job in every workflow can only read.
+    final writers = <String>[];
+    for (final file in _workflowFile.parent.listSync().whereType<File>()) {
+      final workflow = _workflow(file);
+      expect(file.readAsStringSync(), isNot(contains('secrets.')));
+      for (final MapEntry(key: id, value: job) in _map(
+        workflow['jobs'],
+      ).entries) {
+        final granted = _map(job)['permissions'] ?? workflow['permissions'];
+        if (_map(granted).values.any((access) => access != 'read')) {
+          writers.add('${file.uri.pathSegments.last}:$id');
+        }
+      }
+    }
+    expect(writers, ['release.yml:publish']);
+
+    final steps = [for (final step in publish['steps']! as List) _map(step)];
+    final script = _run(steps.last)!;
+    int at(String text) {
+      expect(script, contains(text));
+      return script.indexOf(text);
+    }
+
+    // Everything that can refuse comes before the first write.
+    final create = at('gh release create');
+    for (final guard in [
+      'set -euo pipefail',
+      'actions/runs/\$GITHUB_RUN_ID/approvals',
+      'git ls-remote --refs --tags origin',
+      'gh api --paginate',
+      'sha256sum --strict -c SHA256SUMS',
+    ]) {
+      expect(at(guard), lessThan(create));
+    }
+    expect(at('--draft --target'), greaterThan(create));
+    expect(at('gh release edit'), greaterThan(create));
+  });
+
   test('test receipts require a real pass', () async {
     final scratch = Directory.systemTemp.createTempSync('correlia-ci-receipt-');
     addTearDown(() => scratch.deleteSync(recursive: true));

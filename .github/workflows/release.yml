@@ -1,0 +1,42 @@
+name: Release
+on: workflow_dispatch
+permissions: {contents: read}
+concurrency: {group: release, cancel-in-progress: false}
+jobs:
+  checks:
+    if: github.repository == 'sh1ny/correlia' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+  publish:
+    needs: checks
+    if: github.run_attempt == '1'
+    environment: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions: {contents: write, actions: read, attestations: read}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: {persist-credentials: false}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with: {name: correlia-source, path: dist}
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          version=$(<VERSION)
+          tag=v$version
+          gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/approvals" \
+            --jq 'any(.[]; .state == "approved" and .user.login == "sh1ny" and any(.environments[]; .name == "release"))' | grep -Fxq true
+          existing=$(git ls-remote --refs --tags origin "refs/tags/$tag")
+          [[ -z $existing ]] || { echo "Tag $tag exists" >&2; exit 1; }
+          drafts=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[].tag_name')
+          if grep -Fxq "$tag" <<<"$drafts"; then echo "Release or draft $tag exists" >&2; exit 1; fi
+          (cd dist && sha256sum --strict -c SHA256SUMS)
+          flags=()
+          if [[ $version == *-rc.* ]]; then flags=(--prerelease --latest=false); fi
+          gh release create "$tag" "dist/correlia-$version-source.tar.gz" dist/SHA256SUMS \
+            --draft --target "$GITHUB_SHA" --title "Correlia $version" \
+            --notes-file "changes/$version.md" "${flags[@]}"
+          gh release edit "$tag" --draft=false
+          gh release verify "$tag"
