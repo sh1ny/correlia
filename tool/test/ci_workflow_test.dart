@@ -80,37 +80,63 @@ String _envPrefix(String job) => job.replaceAll('-', '_').toUpperCase();
 /// The two halves of the `e2e` job, as the gate names them.
 const _e2eHalves = ['e2e-0', 'e2e-1'];
 
-const _evaluationJobs = [
-  'evaluation-build',
-  'evaluation-engine-29-6',
-  'evaluation-engine-29-10',
+const _sourceJob = 'evaluation-build';
+
+/// Each runner that builds the image, with its CPU, its Docker pair and the
+/// proofs it gives.
+const _packagingJobs = {
+  'packaging-x64-engine-29-6': (
+    runner: 'ubuntu-24.04',
+    machine: 'x86_64',
+    engine: '29.6.0',
+    compose: '5.1.4',
+    proofs: ['native', 'bundle'],
+  ),
+  'packaging-x64-engine-29-10': (
+    runner: 'ubuntu-24.04',
+    machine: 'x86_64',
+    engine: '29.10.2',
+    compose: '5.8.1',
+    proofs: ['bundle'],
+  ),
+  'packaging-arm64': (
+    runner: 'ubuntu-24.04-arm',
+    machine: 'aarch64',
+    engine: '29.6.0',
+    compose: '5.1.4',
+    proofs: ['native'],
+  ),
+};
+
+final _requiredJobs = [
+  ..._commands.keys,
+  _sourceJob,
+  ..._packagingJobs.keys,
 ];
 
-/// Each required native image job with its runner and the CPU it must report.
-const _nativeJobs = {
-  'linux-image-amd64': (runner: 'ubuntu-24.04', machine: 'x86_64'),
-  'linux-image-arm64': (runner: 'ubuntu-24.04-arm', machine: 'aarch64'),
+/// The proofs of [job], as the gate names them.
+List<String> _proofs(String job) => switch (_packagingJobs[job]) {
+  final target? => [for (final proof in target.proofs) '$job-$proof'],
+  null => job == 'e2e' ? _e2eHalves : [job],
 };
 
 Map<String, String> _successfulJobs() => {
-  for (final job in [
-    ..._commands.keys,
-    ..._evaluationJobs,
-    ..._nativeJobs.keys,
-  ]) ...{
+  for (final job in _requiredJobs) ...{
     '${_envPrefix(job)}_RESULT': 'success',
-    for (final proof in job == 'e2e' ? _e2eHalves : [job])
+    for (final proof in _proofs(job))
       '${_envPrefix(proof)}_VERIFIED': 'success',
   },
 };
 
 Future<ProcessResult> _execute(
   Map<String, Object?> step,
-  Map<String, String> env,
-) => Process.run(
+  Map<String, String> env, {
+  String? workingDirectory,
+}) => Process.run(
   '/bin/bash',
   ['-e', '-o', 'pipefail', '-c', _run(step)!],
   environment: env,
+  workingDirectory: workingDirectory,
 );
 
 Future<ProcessResult> _gate(Map<String, String> env) =>
@@ -133,7 +159,9 @@ void main() {
     final on = _map(_ci['on']);
     expect(
       on.keys,
-      unorderedEquals(['pull_request', 'push', 'workflow_dispatch']),
+      unorderedEquals([
+        ...['pull_request', 'push', 'workflow_dispatch', 'workflow_call'],
+      ]),
     );
     expect(_map(on['pull_request'])['branches'], ['main']);
     expect(_map(on['push'])['branches'], ['main']);
@@ -145,11 +173,7 @@ void main() {
     expect(gate['name'], 'Linux verification');
     expect(
       gate['needs'],
-      unorderedEquals([
-        ..._commands.keys,
-        ..._evaluationJobs,
-        ..._nativeJobs.keys,
-      ]),
+      unorderedEquals(_requiredJobs),
     );
     expect(
       gate['needs'],
@@ -300,20 +324,24 @@ void main() {
   });
 
   test(
-    'evaluation checks run on both supported pairs after the same build',
+    'evaluation checks run on both supported pairs after the same source',
     () {
       expect(
-        _job('evaluation-build')['uses'],
+        _job(_sourceJob)['uses'],
         './.github/workflows/evaluation-build.yml',
       );
-      for (final (job, engine, compose) in [
-        ('evaluation-engine-29-6', '29.6.0', '5.1.4'),
-        ('evaluation-engine-29-10', '29.10.2', '5.8.1'),
-      ]) {
+      for (final MapEntry(key: job, value: target) in _packagingJobs.entries) {
         final config = _job(job);
-        expect(config['needs'], 'evaluation-build');
-        expect(config['uses'], './.github/workflows/evaluation-verify.yml');
-        expect(config['with'], {'engine': engine, 'compose': compose});
+        expect(config['needs'], _sourceJob);
+        expect(config['uses'], './.github/workflows/packaging-verify.yml');
+        expect(config['with'], {
+          'runner': target.runner,
+          'machine': target.machine,
+          'engine': target.engine,
+          'compose': target.compose,
+          'native': target.proofs.contains('native'),
+          'bundle': target.proofs.contains('bundle'),
+        });
         expect(config, isNot(contains('if')));
         expect(config, isNot(contains('continue-on-error')));
       }
@@ -321,76 +349,64 @@ void main() {
   );
 
   test('evaluation receipts are required for Linux verification', () async {
-    for (final (job, suffix, value) in [
-      ('evaluation-build', 'RESULT', 'failure'),
-      ('evaluation-engine-29-6', 'RESULT', 'cancelled'),
-      ('evaluation-engine-29-10', 'RESULT', 'skipped'),
-      for (final job in _evaluationJobs) (job, 'VERIFIED', ''),
+    for (final (suffix, value) in [
+      ('RESULT', 'failure'),
+      ('RESULT', 'cancelled'),
+      ('RESULT', 'skipped'),
+      ('VERIFIED', ''),
     ]) {
-      final env = _successfulJobs()..['${_envPrefix(job)}_$suffix'] = value;
+      final env = _successfulJobs()
+        ..['${_envPrefix(_sourceJob)}_$suffix'] = value;
       final result = await _gate(env);
-      expect(result.exitCode, isNot(0), reason: '$job $suffix=$value');
-      expect('${result.stdout}${result.stderr}', contains('$job:'));
+      expect(result.exitCode, isNot(0), reason: '$suffix=$value');
+      expect('${result.stdout}${result.stderr}', contains('$_sourceJob:'));
     }
-    final result = await _gate(_successfulJobs());
-    expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
   });
 
   test('native image jobs are required for Linux verification', () async {
-    for (final job in _nativeJobs.keys) {
-      for (final (suffix, value) in [
-        ('RESULT', 'failure'),
-        ('RESULT', 'skipped'),
-        ('RESULT', 'cancelled'),
-        ('VERIFIED', ''),
-        ('VERIFIED', 'failure'),
-      ]) {
-        final env = _successfulJobs()..['${_envPrefix(job)}_$suffix'] = value;
-        final result = await _gate(env);
-        expect(result.exitCode, isNot(0), reason: '$job $suffix=$value');
-        expect('${result.stdout}${result.stderr}', contains('$job:'));
-      }
-    }
-    final env = _map(_steps(_gateId).single['env']);
-    for (final job in _nativeJobs.keys) {
+    final gate = _map(_steps(_gateId).single['env']);
+    for (final MapEntry(key: job, value: target) in _packagingJobs.entries) {
       final prefix = _envPrefix(job);
-      expect(env['${prefix}_RESULT'], '\${{ needs.$job.result }}');
-      expect(env['${prefix}_VERIFIED'], '\${{ needs.$job.outputs.verified }}');
+      expect(gate['${prefix}_RESULT'], '\${{ needs.$job.result }}');
+      for (final value in ['failure', 'skipped', 'cancelled', '']) {
+        final result = await _gate(
+          _successfulJobs()..['${prefix}_RESULT'] = value,
+        );
+        expect(result.exitCode, isNot(0), reason: '$job=$value');
+        for (final proof in _proofs(job)) {
+          expect('${result.stdout}${result.stderr}', contains('$proof:'));
+        }
+      }
+      for (final proof in target.proofs) {
+        final receipt = '${prefix}_${proof.toUpperCase()}_VERIFIED';
+        expect(gate[receipt], '\${{ needs.$job.outputs.$proof }}');
+        for (final value in ['failure', 'skipped', 'cancelled', '']) {
+          final result = await _gate(_successfulJobs()..[receipt] = value);
+          expect(result.exitCode, isNot(0), reason: '$receipt=$value');
+          // The other proof of the same runner is not blamed.
+          expect(
+            RegExp('::error::').allMatches('${result.stdout}'),
+            hasLength(1),
+          );
+          expect('${result.stdout}', contains('$job-$proof:'));
+        }
+      }
     }
   });
 
   test('native image jobs run the real check on their own CPU', () {
-    for (final MapEntry(key: job, value: target) in _nativeJobs.entries) {
-      final config = _job(job);
-      expect(config['needs'], 'evaluation-build');
-      expect(config['uses'], './.github/workflows/linux-image.yml');
-      expect(config['with'], {
-        'runner': target.runner,
-        'machine': target.machine,
-      });
-      expect(config, isNot(contains('if')));
-      expect(config, isNot(contains('continue-on-error')));
-    }
-    final file = File('${_workflowFile.parent.path}/linux-image.yml');
+    final file = File('${_workflowFile.parent.path}/packaging-verify.yml');
     final workflow = _workflow(file);
     expect(workflow['permissions'], {'contents': 'read'});
     expect(file.readAsStringSync(), isNot(contains('secrets.')));
     final MapEntry(key: id, value: job) = _map(workflow['jobs']).entries.single;
-    final native = _map(job);
-    expect(native['runs-on'], r'${{ inputs.runner }}');
-    expect(native, isNot(contains('continue-on-error')));
+    final config = _map(job);
+    expect(config['runs-on'], r'${{ inputs.runner }}');
+    expect(config, isNot(contains('continue-on-error')));
     final outputs = _map(
       _map(_map(workflow['on'])['workflow_call'])['outputs'],
     );
-    expect(
-      _map(outputs['verified'])['value'],
-      '\${{ jobs.$id.outputs.verified }}',
-    );
-    expect(
-      _map(native['outputs'])['verified'],
-      r'${{ steps.verify.outcome }}',
-    );
-    final steps = [for (final step in native['steps']! as List) _map(step)];
+    final steps = [for (final step in config['steps']! as List) _map(step)];
     expect(
       _map(
         steps.singleWhere(
@@ -399,10 +415,313 @@ void main() {
       )['persist-credentials'],
       false,
     );
-    final verify = steps.singleWhere((step) => step['id'] == 'verify');
-    expect(verify, isNot(contains('continue-on-error')));
-    expect(_run(verify), contains(r'[[ $(uname -m) == "$MACHINE" ]]'));
-    expect(_run(verify), contains('tool/packaging/test/native_image.py'));
+    int indexOf(String command) =>
+        steps.indexWhere((step) => _run(step)?.contains(command) ?? false);
+    final pair = indexOf(r'install-ci-docker.sh "$ENGINE" "$COMPOSE"');
+    final checksum = indexOf('sha256sum --strict -c SHA256SUMS\n');
+    final build = indexOf(r'[[ $(uname -m) == "$MACHINE" ]]');
+    expect(pair, isNonNegative);
+    expect(checksum, isNonNegative);
+    expect(build, greaterThan(checksum));
+    for (final (proof, command) in [
+      ('native', 'tool/packaging/test/image_inputs.py'),
+      ('native', 'tool/packaging/test/native_image.py'),
+      for (final suite in [
+        ...['bundle', 'credentials', 'network', 'lifecycle', 'receive'],
+        ...['upgrade', 'https_access'],
+      ])
+        ('bundle', 'evaluation/test/${suite}_test.dart'),
+    ]) {
+      final step = steps.singleWhere((step) => step['id'] == proof);
+      expect(step['if'], 'inputs.$proof');
+      expect(step, isNot(contains('continue-on-error')));
+      expect(_run(step), contains(command));
+      expect(steps.indexOf(step), greaterThan(build));
+      expect(
+        _map(outputs[proof])['value'],
+        '\${{ jobs.$id.outputs.$proof }}',
+      );
+      expect(
+        _map(config['outputs'])[proof],
+        '\${{ steps.$proof.outcome }}',
+      );
+    }
+  });
+
+  test('only the source pair crosses jobs', () {
+    final uploads = <Map<String, Object?>>[];
+    for (final file
+        in _workflowFile.parent.listSync().whereType<File>().toList()) {
+      expect(
+        file.readAsStringSync(),
+        isNot(matches(r'docker (image )?(push|save)|cache-to|--push')),
+        reason: file.path,
+      );
+      for (final job in _map(_workflow(file)['jobs']).values.map(_map)) {
+        for (final step in (job['steps'] as List? ?? []).map(_map)) {
+          final action = '${step['uses'] ?? ''}'.split('@').first;
+          expect(
+            action,
+            anyOf(
+              isEmpty,
+              'actions/checkout',
+              'jdx/mise-action',
+              'actions/upload-artifact',
+              'actions/download-artifact',
+            ),
+            reason: file.path,
+          );
+          if (action == 'actions/upload-artifact') {
+            uploads.add(_map(step['with']));
+          } else if (action == 'actions/download-artifact') {
+            expect(_map(step['with'])['name'], 'correlia-source');
+          }
+        }
+      }
+    }
+    final upload = uploads.single;
+    expect(upload['name'], 'correlia-source');
+    expect(upload['retention-days'], 1);
+    expect(upload['if-no-files-found'], 'error');
+    expect('${upload['path']}'.trim().split('\n'), [
+      r'${{ runner.temp }}/release/correlia-*-source.tar.gz',
+      r'${{ runner.temp }}/release/SHA256SUMS',
+    ]);
+  });
+
+  test('only the protected publisher can write', () {
+    final release = _workflow(
+      File('${_workflowFile.parent.path}/release.yml'),
+    );
+    expect(release['on'], 'workflow_dispatch');
+    expect(release['permissions'], {'contents': 'read'});
+    expect(_map(release['concurrency'])['cancel-in-progress'], false);
+    final jobs = _map(release['jobs']);
+    expect(jobs.keys, unorderedEquals(['checks', 'publish']));
+
+    final checks = _map(jobs['checks']);
+    expect(checks['uses'], './.github/workflows/ci.yml');
+    expect(
+      checks['if'],
+      "github.repository == 'sh1ny/correlia' && "
+      "github.ref == 'refs/heads/main'",
+    );
+
+    final publish = _map(jobs['publish']);
+    expect(publish['needs'], 'checks');
+    expect(publish['environment'], 'release');
+    // No status function, so a failed or skipped check skips the publisher.
+    expect(publish['if'], "github.run_attempt == '1'");
+    expect(publish, isNot(contains('continue-on-error')));
+    expect(publish['permissions'], {
+      'contents': 'write',
+      'actions': 'read',
+      'attestations': 'read',
+    });
+
+    // Every other job in every workflow can only read.
+    final writers = <String>[];
+    for (final file in _workflowFile.parent.listSync().whereType<File>()) {
+      final workflow = _workflow(file);
+      expect(file.readAsStringSync(), isNot(contains('secrets.')));
+      for (final MapEntry(key: id, value: job) in _map(
+        workflow['jobs'],
+      ).entries) {
+        final granted = _map(job)['permissions'] ?? workflow['permissions'];
+        if (_map(granted).values.any((access) => access != 'read')) {
+          writers.add('${file.uri.pathSegments.last}:$id');
+        }
+      }
+    }
+    expect(writers, ['release.yml:publish']);
+
+    final steps = [for (final step in publish['steps']! as List) _map(step)];
+    final script = _run(steps.last)!;
+    int at(String text) {
+      expect(script, contains(text));
+      return script.indexOf(text);
+    }
+
+    // Everything that can refuse comes before the first write.
+    final create = at('gh release create');
+    for (final guard in [
+      'set -euo pipefail',
+      'actions/runs/\$GITHUB_RUN_ID/approvals',
+      '.state == "approved" and .user.login == "sh1ny"',
+      '.environments[]; .name == "release"',
+      '| grep -Fxq true',
+      'git ls-remote --refs --tags origin',
+      'gh api --paginate',
+      'sha256sum --strict -c SHA256SUMS',
+    ]) {
+      expect(at(guard), lessThan(create));
+    }
+    expect(at('--draft --target'), greaterThan(create));
+    expect(at('gh release edit'), greaterThan(create));
+  });
+
+  test('the publisher refuses before it writes', () async {
+    final step = _map(
+      (_map(
+                _map(
+                  _workflow(
+                    File('${_workflowFile.parent.path}/release.yml'),
+                  )['jobs'],
+                )['publish'],
+              )['steps']!
+              as List)
+          .last,
+    );
+    // The hash comes from the job that packed the source, not from the artifact.
+    expect(
+      _map(step['env'])['SUMS'],
+      r'${{ needs.checks.outputs.sums }}',
+    );
+    final packing = _workflow(
+      File('${_workflowFile.parent.path}/evaluation-build.yml'),
+    );
+    final outputs = _map(
+      _map(_map(packing['on'])['workflow_call'])['outputs'],
+    );
+    expect(
+      _map(outputs['sums'])['value'],
+      r'${{ jobs.source.outputs.sums }}',
+    );
+    final source = _map(_map(packing['jobs'])['source']);
+    expect(
+      _map(source['outputs'])['sums'],
+      r'${{ steps.pack.outputs.sums }}',
+    );
+    expect(
+      _map(_map(_map(_ci['on'])['workflow_call'])['outputs'])['sums'],
+      containsPair(
+        'value',
+        r'${{ jobs.evaluation-build.outputs.sums }}',
+      ),
+    );
+
+    final scratch = Directory.systemTemp.createTempSync('correlia-publish-');
+    addTearDown(() => scratch.deleteSync(recursive: true));
+    final calls = File('${scratch.path}/calls');
+    final version = File('${scratch.path}/VERSION');
+    final dist = Directory('${scratch.path}/dist')..createSync();
+    final sums = File('${dist.path}/SHA256SUMS');
+    void pack(String name, String content) {
+      version.writeAsStringSync('$name\n');
+      final archive = 'correlia-$name-source.tar.gz';
+      File('${dist.path}/$archive').writeAsStringSync(content);
+      final hash = Process.runSync('sha256sum', [
+        archive,
+      ], workingDirectory: dist.path);
+      sums.writeAsStringSync('${hash.stdout}');
+    }
+
+    String hashOf(File file) =>
+        '${Process.runSync('sha256sum', [file.path]).stdout}'.split(' ').first;
+
+    final bin = Directory('${scratch.path}/bin')..createSync();
+    for (final (name, body) in [
+      (
+        'gh',
+        r'''
+printf '%s\n' "$*" >> calls
+case "$*" in
+  *"/actions/runs/7/approvals "*) reply=$APPROVALS ;;
+  *"/releases?per_page=100 "*) reply=$RELEASES ;;
+  *) exit 0 ;;
+esac
+[[ $reply != fail ]] || exit 29
+jq -r "${@: -1}" <<<"$reply"
+''',
+      ),
+      ('git', r'[[ $TAGS != fail ]] || exit 37; printf "%s" "$TAGS"'),
+    ]) {
+      final file = File('${bin.path}/$name')
+        ..writeAsStringSync('#!/bin/bash\n$body');
+      Process.runSync('chmod', ['+x', file.path]);
+    }
+    String approval({
+      String state = 'approved',
+      String login = 'sh1ny',
+      String environment = 'release',
+    }) => jsonEncode([
+      {
+        'state': state,
+        'user': {'login': login},
+        'environments': [
+          {'name': environment},
+        ],
+      },
+    ]);
+    Future<(int, List<String>)> publish(Map<String, String> changed) async {
+      if (calls.existsSync()) calls.deleteSync();
+      final result = await _execute(step, {
+        'PATH': '${bin.path}:${Platform.environment['PATH']}',
+        'GH_REPO': 'sh1ny/correlia',
+        'GITHUB_RUN_ID': '7',
+        'GITHUB_SHA': 'abc',
+        'APPROVALS': approval(),
+        'TAGS': '',
+        'RELEASES': '[{"tag_name": "v1.0"}]',
+        'SUMS': hashOf(sums),
+        ...changed,
+      }, workingDirectory: scratch.path);
+      final writes = calls
+          .readAsLinesSync()
+          .where((call) => call.startsWith('release '))
+          .toList();
+      return (result.exitCode, writes);
+    }
+
+    pack('0.1.0', 'approved');
+    final approved = hashOf(sums);
+    for (final (name, changed) in [
+      ('failed approval lookup', {'APPROVALS': 'fail'}),
+      ('no approval', {'APPROVALS': '[]'}),
+      ('rejection', {'APPROVALS': approval(state: 'rejected')}),
+      ('another reviewer', {'APPROVALS': approval(login: 'other')}),
+      ('another environment', {'APPROVALS': approval(environment: 'x')}),
+      ('failed tag lookup', {'TAGS': 'fail'}),
+      ('existing tag', {'TAGS': 'abc\trefs/tags/v0.1.0'}),
+      ('failed release lookup', {'RELEASES': 'fail'}),
+      ('existing draft', {'RELEASES': '[{"tag_name": "v0.1.0"}]'}),
+      ('missing hash', {'SUMS': ''}),
+    ]) {
+      final (code, writes) = await publish(changed);
+      expect(code, isNot(0), reason: name);
+      expect(writes, isEmpty, reason: name);
+    }
+
+    const publishing = [
+      'release edit v0.1.0 --draft=false',
+      'release verify v0.1.0',
+    ];
+    final (code, writes) = await publish({});
+    expect(code, 0);
+    expect(writes.first, startsWith('release create v0.1.0 '));
+    expect(writes.first, contains('--draft --target abc'));
+    expect(writes.first, isNot(contains('--prerelease')));
+    expect(writes.skip(1), publishing);
+
+    // A changed archive, alone and with a matching checksum file.
+    File(
+      '${dist.path}/correlia-0.1.0-source.tar.gz',
+    ).writeAsStringSync('replaced');
+    final (changed, changedWrites) = await publish({});
+    expect(changed, isNot(0));
+    expect(changedWrites, isEmpty);
+    pack('0.1.0', 'replaced');
+    final (replaced, replacedWrites) = await publish({'SUMS': approved});
+    expect(replaced, isNot(0));
+    expect(replacedWrites, isEmpty);
+
+    pack('0.1.0-rc.1', 'rehearsal');
+    final (rehearsal, rehearsalWrites) = await publish({});
+    expect(rehearsal, 0);
+    expect(
+      rehearsalWrites.first,
+      endsWith('--prerelease --latest=false'),
+    );
   });
 
   test('test receipts require a real pass', () async {

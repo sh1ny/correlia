@@ -6,19 +6,19 @@ Package Correlia for both supported Linux CPUs so the same configuration can sig
 ## Requirements
 
 ### Requirement: Complete native runtime
-Each candidate SHALL contain the native server and plugin CLI, their runtime libraries, migrations, schema, local web build and installed NATS output. The build SHALL select multi-platform base images by index digest and check the target CPU of the built files. Private installation files SHALL NOT enter the build inputs, candidate or build output.
+Each locally built image SHALL contain the native server and plugin CLI, their runtime libraries, migrations, schema, local web build and installed NATS output. The build SHALL select multi-platform base images by index digest and check the target CPU of the built files. Private installation files SHALL NOT enter the build inputs or build output.
 
 #### Scenario: LI1 Run the matching binaries
 - **WHEN** a clean machine for each of `linux/amd64` and `linux/arm64` starts the matching image with private inputs and isolated dependencies
 - **THEN** the machine runs native executables and libraries without emulation, the server applies the packaged migrations and serves the built console at `/incidents` without an external asset host
 
 #### Scenario: LI2 Check the built CPU types
-- **WHEN** the build stages the server, CLI, native libraries and both plugin executables
-- **THEN** the ELF machine type of each file must match its intended platform before the build can pass
+- **WHEN** CI builds each native image from the extracted source
+- **THEN** the ELF machine types of the server, CLI, helper and native libraries match the host and each of the two installed plugin executables matches its designated CPU. A mismatch fails verification.
 
 #### Scenario: LI3 Exclude local secrets
-- **WHEN** the build runs in a checkout with distinct private test values in local passwords, operator files and previous build output
-- **THEN** none of those values appears in the transferred context, staged runtime, build output, image config, history or any decompressed image layer
+- **WHEN** an extracted tree contains distinct test values in `.private/`, `.env`, `tls/`, local config, `passwords.yaml` and old build output
+- **THEN** none appears in the transferred context, build log, saved image configuration, history or any decompressed image layer, including files deleted later
 
 ### Requirement: One installed plugin identity
 Both images SHALL carry the same installed `output-nats` version, both executables and one byte-identical canonical lockfile. A format 3 publication SHALL pin both platform checksums. Neither image SHALL rely on a flat fallback.

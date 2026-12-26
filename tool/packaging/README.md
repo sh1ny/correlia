@@ -1,46 +1,53 @@
-# Linux candidate images
+# Linux image
 
-This directory builds and checks one Correlia image for Linux x86-64 and one for Linux arm64. The [Compose bundle](../evaluation/bundle/README.md) uses the same image. Nothing here pushes an image to a registry or a release.
+This directory builds and checks the Correlia image for Linux x86-64 and Linux arm64. The [Compose bundle](../evaluation/bundle/README.md) builds it on the machine that runs it. We publish source only, so nothing here pushes, uploads or saves an image.
 
-## Build the inputs
-
-Run this on Linux x86-64 with the toolchain from `mise.toml` and Docker with Buildx:
+## Pack a source release
 
 ```console
-mise run package:candidate -- build/packaging/candidate.tar
+mise run package:build -- /tmp/correlia-release
 ```
 
-The command builds the server, the `correlia-plugins` command, the `output-nats` plugin and a test helper for both CPUs. The web console, migrations and schema are shared. It writes one tar archive and refuses to replace an existing one.
+This packs the current commit as `correlia-<version>-source.tar.gz` and writes `SHA256SUMS` beside it. Name another commit as the second argument. Local edits and untracked files are never packed. The archive leaves out the paths marked `export-ignore` in `.gitattributes`.
 
-Only files that Git tracks take part in the build. Commit or `git add` a new file before you expect to see it in the archive. Ignored and untracked files, such as `passwords.yaml`, are left out.
+`VERSION` names the product version. A new version also needs reviewed notes in `changes/<version>.md` and the same default image tag in `../evaluation/bundle/compose.yaml`. Packing fails if they do not match.
 
-`check.py` then rejects the inputs if a file is missing or was built for the wrong CPU.
+## Build the image
+
+```console
+cd tool/evaluation/bundle
+docker compose build correlia
+```
+
+You need Docker with Compose. The build fetches Flutter, Dart and Go itself, so the machine needs none of them. It builds the server, the `correlia-plugins` command, the console and a test helper for the machine's own CPU. Set `CORRELIA_IMAGE=correlia:<tag>` to give a test build its own tag. Do not save that setting in an installation's `.env`.
+
+`Dockerfile.dockerignore` starts by leaving everything out and then names each kind of file that the build reads. If the build needs a new kind of file, add it there. Never add a whole folder that can hold private files.
+
+The build stops if `pubspec.lock` would change. The base images and the Flutter commit are pinned. Debian package updates are not, so two builds of the same source can differ.
+
+A build without any cache, measured on 2026-12-26:
+
+| Machine | Time | Extra memory at the peak | Extra disk | Download | Image |
+|---|---|---|---|---|---|
+| x86-64, 6 cores, 15 GB of memory, base images already there | 126 s | 2.1 GiB | 3.2 GB | 594 MiB | 315 MB |
+| x86-64, GitHub `ubuntu-24.04` runner, base images included | 98 to 154 s | 2.6 to 3.2 GiB | 3.9 GiB | 0.9 GiB | 215 MB |
+| arm64, GitHub `ubuntu-24.04-arm` runner, base images included | 107 to 114 s | 2.7 to 3.7 GiB | 3.9 GiB | 0.9 GiB | 236 MB |
+
+The first machine's Docker also counts the compressed layers in the image size. Docker keeps most of the disk space as build cache. `docker system df` shows it.
 
 ## The plugin tree
 
-`plugins.Dockerfile` installs `output-nats` for both CPUs with one `correlia-plugins install` call. Both images get the same tree and the same lockfile, so a config that names a version works on either CPU.
+The build makes `output-nats` for both CPUs and compares both files with `plugins/output-nats/SHA256SUMS`. It installs them with one `correlia-plugins install` call. Images for either CPU get the same files and the same lockfile, so a config that names a version works on both.
 
-An installed version never changes its bytes. If a change gives the plugin different bytes, raise `plugins/output-nats/VERSION` before you ship it, and set the same version in `../evaluation/bundle/ingest.example.yaml`. A new Go toolchain or dependency also changes the bytes. Correlia refuses to run an installed version whose checksum differs from the published one.
+An installed version never changes its bytes. If a change gives the plugin different bytes, the build prints the new checksums and stops. Then raise `plugins/output-nats/VERSION`, put the new checksums in `SHA256SUMS`, set the same version in `../evaluation/bundle/ingest.example.yaml` and tell operators in the release notes to finish queued work before they update. A new Go toolchain or dependency also changes the bytes. Correlia refuses to run an installed version whose checksum differs from the published one.
 
-## Build and check one image
-
-On an x86-64 or arm64 machine, this builds the image for that machine's CPU, checks it and loads it into the local Docker:
+## Check an image
 
 ```console
-bash tool/packaging/image.sh build/packaging/candidate.tar correlia-candidate:local
+python3 tool/packaging/check.py correlia:<tag>
 ```
 
-You need Docker Engine 28.3.3 or newer with the containerd image store. The check runs before the image is loaded. It requires one image manifest for the right CPU, compares every file under `/opt/correlia` with the staged file, checks owners and modes, and reads every layer.
-
-## Assemble the Compose bundle
-
-`mise run package:build` builds the inputs, the image for this machine's CPU and the bundle in `build/evaluation/bundle`. To use inputs you already have, name an output folder and the archive:
-
-```console
-mise run package:build -- build/evaluation/bundle build/packaging/candidate.tar
-```
-
-The bundle holds the shipped files, the image archive and the image name. The image stays loaded in the local Docker.
+It checks that every program was built for the right CPU, that the plugins match the reviewed checksums, and that owners and modes are right. It then searches the saved image for the test values that `image_inputs.py` plants, including files that a later layer deleted.
 
 ## What the image needs at run time
 
@@ -62,32 +69,45 @@ The only other accepted value is `0.0.0.0`. It is for a container whose ports Do
 ## Limits
 
 - The console calls `http://127.0.0.1:18080/`, so on its own it works only from the machine that runs the server. The [HTTPS site](../evaluation/bundle/nginx.conf.example) answers the console's `config.json` with its own address instead.
-- A candidate is for testing. We do not publish images yet.
+- We do not publish images.
 - An arm64 image must be built and tested on an arm64 machine. An emulator does not count as a test.
 
 ## Test
 
+Both tests take the folder of an extracted source release:
+
 ```console
-python3 tool/packaging/test/image_inputs.py
-mise run package:candidate:check -- build/packaging/candidate.tar
+mise run package:build -- /tmp/correlia-release
+mkdir /tmp/correlia-source
+tar -xzf /tmp/correlia-release/correlia-*-source.tar.gz -C /tmp/correlia-source --strip-components=1
+python3 tool/packaging/test/image_inputs.py /tmp/correlia-source
+python3 tool/packaging/test/native_image.py /tmp/correlia-source
 ```
 
-The first command checks the build. It starts with tiny broken inputs, then builds everything in a separate clone with private test values in it. Expect a few minutes.
+The first test builds in a copy of the folder with private test values in it. It requires that none of them reaches the build or the image, and that a changed lockfile or plugin checksum stops the build.
 
-The second command assembles the Compose bundle for this machine's CPU and runs it twice, each time under its own project name. The first run uses the bundle as shipped. It requires that the server listens on every address in its container and that Docker publishes only `127.0.0.1:18080` and `127.0.0.1:18082`. The second run removes the published ports and the listen address, and requires that the server listens on `127.0.0.1` only. Both runs claim the first admin, sign in with a mailed code, send an alert and read the event and incident back from the stream. A third stack proves that the server does not start when another user owns the storage key. Ports 18080 and 18082 must be free.
+The second test builds the image and runs the Compose bundle twice, each time under its own project name. The first run uses the bundle as shipped. It requires that the server listens on every address in its container and that Docker publishes only `127.0.0.1:18080` and `127.0.0.1:18082`. The second run removes the published ports and the listen address, and requires that the server listens on `127.0.0.1` only. Both runs claim the first admin, sign in with a mailed code, send an alert and read the event and incident back from the stream. A third stack proves that the server does not start when another user owns the storage key. Ports 18080 and 18082 must be free.
 
-Both commands remove their containers, volumes and images. If you interrupt the second one, find its project name and remove only that project:
+Both tests remove their containers, volumes and images. The build cache stays. If you interrupt the second one, find its project name and remove only that project:
 
 ```console
-docker compose ls --all --filter name=correlia-candidate
+docker compose ls --all --filter name=correlia-native
 docker compose --project-name <name> down --volumes
 docker image ls correlia
 ```
 
-Then remove the image of that run by its tag, and its folder `/tmp/correlia-candidate-*`.
+Then remove the image of that run by its tag, and its folder `/tmp/correlia-native-*`.
 
 ## CI
 
-`evaluation-build.yml` runs the first command once on x86-64 and passes the checked archive to three jobs in the same run. One assembles the bundle that both Docker Engine jobs test. `linux-image-amd64` runs the second command on `ubuntu-24.04`, and `linux-image-arm64` runs it on `ubuntu-24.04-arm`. `Linux verification` fails if either job fails, is skipped or cancelled, or does not report its check as successful. The jobs have read-only access, use no secrets and push nothing to a registry or a release.
+`evaluation-build.yml` packs the commit once and passes `correlia-<version>-source.tar.gz` and `SHA256SUMS` to three jobs of the same run. Each job checks the sum, unpacks the archive outside Git and builds the image itself:
 
-The repository is public, so any signed-in GitHub user can download the checked archive from the run. It holds the full runtime for both CPUs and no secrets. GitHub deletes it after one day. To run a native job again later, run the whole workflow again.
+| Job | Runner | Docker Engine | What it proves |
+|---|---|---|---|
+| `packaging-x64-engine-29-6` | `ubuntu-24.04` | 29.6.0 | The image check and the Compose bundle |
+| `packaging-x64-engine-29-10` | `ubuntu-24.04` | 29.10.2 | The Compose bundle |
+| `packaging-arm64` | `ubuntu-24.04-arm` | 29.6.0 | The image check |
+
+The image check is the two Python tests above. `Linux verification` needs a separate result for each proof, so it also fails when a job is skipped or cancelled. The summary of each job shows how long the build took and how much memory and disk it used.
+
+Only the two source files pass between jobs, and GitHub deletes them after one day. No job uploads, caches or pushes a compiled server. The jobs have read-only access and use no secrets. [Publish a release](../../docs/releases.md) describes the one job that can write.

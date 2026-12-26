@@ -51,6 +51,9 @@ existing standard validation-rule objects, explicit JSON names, presence and
 enum domains exactly. Optional additions pass; changing or widening an
 existing domain and adding a required field or oneof fail and name the change.
 
+`proto:check`, its compatibility tests and `mise run check` need a Git checkout.
+A source release leaves out the baseline file.
+
 Before publishing any v1.1 contract, that change must extend compatibility
 coverage to the newly published contract while retaining the existing schemas.
 The initial baseline does not protect fields that exist only in a future

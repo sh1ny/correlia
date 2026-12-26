@@ -133,8 +133,8 @@ The owner decided on 2026-12-18 that the M10 foundations run as a second lane ne
 by hand: `specwright-branch`, then `opsx:propose`, once its prerequisites are done (archived and merged,
 as Specwright derives done). The lane and M4 work in separate worktrees and branches.
 
-**Outcome:** Correlia installs as a production image, a compose file or a systemd unit, exposes its own
-metrics, traces and logs, backs up and restores the whole database, keeps its growing tables in bounds,
+**Outcome:** Operators build Correlia from signed source and run it with Compose or systemd. Correlia
+exposes its own metrics, traces and logs, backs up and restores the whole database, keeps its growing tables in bounds,
 protects alert intake from operator writes, and signs people in through OIDC on the same accounts as the
 emailed code. Each item here is something the remaining 1.0 features (M4, M4b, M9) build on but do not
 change. Work that those features would change waits for the M10 final pass.
@@ -156,24 +156,24 @@ change. Work that those features would change waits for the M10 final pass.
   partitions that still hold unfinished work. (agent)
 - Operator writes that fill their storage share leave room for alert intake: alerts are still accepted
   (issue #120). (agent)
-- The owner installs the production image with the compose file and with the systemd unit, then runs a
-  backup and a restore from the guide. (user)
+- The owner builds both installs from the signed source archive, runs the local image with Compose
+  and the native folder with systemd, then backs up and restores from the guide. (user)
 
 **Changes** (in order; each about one PR):
 1. `plugin-install-layout-and-conformance` - the plugin install directory layout, a plugin lockfile with
    checksums, and a protocol conformance suite that `output-nats` passes (D33). In this lane because 1.0
    freezes only the output part of `correlia.plugin.v1` (D36), and M4, M4b and M9 add no external
    plugin. Prerequisites: none.
-2. `production-packaging` - the production container image (non-root, multi-arch, signed) and compose
-   file, hardening M3's minimal ones; a systemd unit for the folder with the server, its libraries, the
-   console and the plugins; versioned releases with changelogs. The image takes change 1's plugin
-   layout. In this lane because the image packages the server binary, the console build and the
-   plugins, and later features change what is built, not how it is packaged. Every listener stays
-   unreachable from other machines (owner, 2026-12-18) until this change's HTTPS part, which also
-   brings the sign-in limit and the early reply of [issue
-   #148](https://github.com/sh1ny/correlia/issues/148). The seven parts (owner, 2026-12-23) are the
-   image, sign-in mail, local production (ADR 0049), Compose, HTTPS, signed releases and systemd. Helm
-   is in the final pass with multi-instance. Prerequisites: change 1.
+2. `production-packaging` - versioned source releases with reviewed changelogs, checksums and a GitHub
+   signature. No published image or compiled server (owner, 2026-12-25). On Linux x86-64 or arm64,
+   operators build the non-root image with Compose or build the native folder for systemd from the
+   same source. Both include the server, its libraries, the console and change 1's plugin layout.
+   Correlia stays on loopback on the host. Only optional nginx opens HTTPS to the listed network
+   after the sign-in limit and early reply for [#148](https://github.com/sh1ny/correlia/issues/148).
+   The seven parts (owner, 2026-12-23) are the image, sign-in mail, local production (ADR 0049),
+   Compose, HTTPS, `signed-source-releases` and systemd. The owner approves each publication.
+   The first stable release, 0.1.0, waits for systemd. Helm stays in the final pass with
+   multi-instance. Prerequisites: change 1.
 3. `observability` - OpenTelemetry traces and metrics for the pipeline, relays and plugins, a Prometheus
    metrics endpoint, structured logs, and Correlia monitoring itself with heartbeat alerts. In this lane
    because the pipeline, relays and plugin host are done, and later features add their own metrics through

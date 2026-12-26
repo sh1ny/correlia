@@ -1,6 +1,6 @@
-"""Runs the shipped Compose bundle with the candidate image of this machine's CPU.
+"""Builds the image from an extracted source on this machine's CPU and runs the shipped Compose bundle.
 
-Usage: python3 tool/packaging/test/native_image.py <candidate archive>
+Usage: python3 tool/packaging/test/native_image.py <extracted source>
 """
 
 import datetime
@@ -15,7 +15,6 @@ import signal
 import socket
 import subprocess
 import sys
-import tarfile
 import tempfile
 import unittest
 import uuid
@@ -25,7 +24,7 @@ sys.path[:0] = [str(TESTS.parent), str(TESTS)]
 import check  # noqa: E402
 import probe  # noqa: E402
 
-ARCH = {'x86_64': 'amd64', 'aarch64': 'arm64'}[platform.machine()]
+ARCH = check.HOST
 OTHER_USER = check.RUNTIME_USER + 1
 SOURCE = 'a63282a7-6aa6-4d61-97c3-66ff84362db1'
 API = 'http://127.0.0.1:18080'
@@ -41,7 +40,7 @@ services:
     environment: {CORRELIA_LISTEN_ADDRESS: }
     ports: !reset []
 '''
-candidate = Path()
+source = Path()
 
 
 def hang_guard(*_):
@@ -56,15 +55,15 @@ def redact(text):
 class Stack:
     """One installation of the shipped bundle with its mailbox, under its own project name."""
 
-    def __init__(self, bundle, local=False):
-        self.name = f'correlia-candidate-{uuid.uuid4().hex[:12]}'
+    def __init__(self, bundle, image, local=False):
+        self.name = f'correlia-native-{uuid.uuid4().hex[:12]}'
         self.local = local
-        self.directory = Path(tempfile.mkdtemp(prefix='correlia-candidate-'))
+        self.directory = Path(tempfile.mkdtemp(prefix='correlia-native-'))
         for path in bundle.iterdir():
-            if path.suffix != '.tar':
+            if path.is_file():
                 shutil.copy(path, self.directory)
-        self.image = (bundle / 'image-reference').read_text().strip()
-        self.environment = {**os.environ, 'COMPOSE_PROJECT_NAME': self.name}
+        self.image = image
+        self.environment = {**os.environ, 'COMPOSE_PROJECT_NAME': self.name, 'CORRELIA_IMAGE': image}
         self.files = ['--file', 'compose.yaml', '--file', 'compose.mail.yaml']
         if local:
             (self.directory / 'compose.local.yaml').write_text(LOCAL)
@@ -181,7 +180,7 @@ class Evidence(unittest.TestCase):
 
 
 class NativeImage(unittest.TestCase):
-    """Assembles the bundle once and shares one shipped and one local launch."""
+    """Builds the image once and shares one shipped and one local launch."""
 
     def setUp(self):
         signal.alarm(HANG_GUARD_SECONDS)
@@ -191,23 +190,18 @@ class NativeImage(unittest.TestCase):
     def setUpClass(cls):
         signal.signal(signal.SIGALRM, hang_guard)
         signal.alarm(HANG_GUARD_SECONDS)
-        directory = tempfile.TemporaryDirectory(prefix='correlia-candidate-')
-        cls.addClassCleanup(directory.cleanup)
-        cls.stage = Path(directory.name) / 'stage'
-        cls.stage.mkdir()
-        with tarfile.open(candidate, 'r:') as archive:
-            archive.extractall(cls.stage, filter='tar')
         cls.version = check.VERSION_FILE.read_text().strip()
-        cls.bundle = Path(directory.name) / 'bundle'
-        subprocess.run(['bash', str(TESTS.parents[1] / 'evaluation/build.sh'), str(cls.bundle), str(candidate)],
-                       check=True)
-        cls.stack, cls.local = Stack(cls.bundle), Stack(cls.bundle, local=True)
-        cls.image = cls.stack.image
+        cls.bundle = source / 'tool/evaluation/bundle'
+        cls.image = f'correlia:native-{uuid.uuid4().hex[:12]}'
+        subprocess.run(['docker', 'compose', 'build', 'correlia'], cwd=cls.bundle, check=True,
+                       env={**os.environ, 'CORRELIA_IMAGE': cls.image})
         cls.addClassCleanup(subprocess.run, ['docker', 'image', 'rm', cls.image], check=True, stdout=subprocess.DEVNULL)
+        cls.tree = check.installed_files(cls.image)
+        cls.stack, cls.local = Stack(cls.bundle, cls.image), Stack(cls.bundle, cls.image, local=True)
         for stack in (cls.stack, cls.local):
             cls.addClassCleanup(stack.close)
             stack.setup()
-            stack.compose('up', '--detach', '--wait')
+            stack.compose('up', '--detach', '--wait', '--no-build')
 
     def test_image_runs_natively_with_its_system_packages(self):
         self.assertEqual(self.stack.shell('uname -m').strip(), platform.machine())
@@ -231,18 +225,19 @@ class NativeImage(unittest.TestCase):
         self.assertTrue(READY in self.stack.compose('logs', '--no-log-prefix', 'correlia'), 'the ready message changed')
         page = self.stack.http(f'{WEB}/incidents')
         self.assertEqual((page['status'], page['type'].split(';')[0]), (200, 'text/html'))
-        built = self.stage / 'common/web/app'
-        self.assertEqual(page['body'], (built / 'index.html').read_text())
+        built = {name.removeprefix('web/app/'): entry.data.decode() for name, entry in self.tree.items()
+                 if name.startswith('web/app/') and name.endswith(('.html', '.js', '.json'))}
+        self.assertEqual(page['body'], built['index.html'])
         for name in ('flutter_bootstrap.js', 'main.dart.js', 'canvaskit/canvaskit.js', 'assets/assets/config.json'):
             with self.subTest(name):
                 served = self.stack.http(f'{WEB}/{name}')
                 self.assertEqual(served['status'], 200)
-                self.assertTrue(served['body'] == (built / name).read_text(), 'the served file differs from the build')
-        self.assertEqual(json.loads((built / 'assets/assets/config.json').read_text()), {'apiUrl': f'{API}/'})
-        self.assertIn('"useLocalCanvasKit":true', (built / 'flutter_bootstrap.js').read_text())
+                self.assertTrue(served['body'] == built[name], 'the served file differs from the build')
+        self.assertEqual(json.loads(built['assets/assets/config.json']), {'apiUrl': f'{API}/'})
+        self.assertIn('"useLocalCanvasKit":true', built['flutter_bootstrap.js'])
         applied = self.sql("SELECT version FROM serverpod_migrations WHERE module = 'correlia'")
-        packaged = (self.stage / 'common/migrations/migration_registry.txt').read_text().split()
-        self.assertEqual(applied, packaged[-1])
+        packaged = self.tree['migrations/migration_registry.txt'].data.split()
+        self.assertEqual(applied, packaged[-1].decode())
 
     def refuses(self, result):
         self.assertNotEqual(result.returncode, 0)
@@ -273,9 +268,9 @@ class NativeImage(unittest.TestCase):
                 self.assertEqual(sibling.returncode, 0, 'a container on the bridge cannot reach the server')
                 self.assertEqual(json.loads(sibling.stdout)['status'], 200)
 
-    def test_published_pins_match_staged_lock(self):
-        lock = (self.stage / 'plugins' / check.LOCKFILE).read_text()
-        self.assertEqual(self.stack.shell(f'cat plugins/{check.LOCKFILE}'), lock)
+    def test_published_pins_match_installed_lock(self):
+        pins = check.reviewed_pins((source / 'plugins/output-nats/SHA256SUMS').read_text())
+        check.check_plugins(self.tree, self.version, pins)
         listing = 'tar --create plugins | sha256sum'
         before = self.stack.shell(listing)
         self.assertEqual(self.stack.shell('bin/correlia-plugins verify').strip(),
@@ -285,9 +280,7 @@ class NativeImage(unittest.TestCase):
                                      'JOIN ingest_config_snapshot s USING ("snapshotId")'))
         [output] = stored['outputs']
         self.assertEqual((output['plugin'], output['version']), ('output-nats', self.version))
-        hashes = {name: value['sha256'] for name, value in
-                  check.check_plugins(self.stage / 'plugins', self.version).items()}
-        self.assertEqual(output['checksums'], hashes)
+        self.assertEqual(output['checksums'], pins)
 
     def test_verify_rejects_changed_installed_file(self):
         """Changes a disposable copy of this machine's installed executable."""
@@ -440,14 +433,14 @@ class NativeImage(unittest.TestCase):
                     self.assertEqual(int(status[field], 16), 0, field)
 
     def test_foreign_key_blocks_start_without_disclosure(self):
-        stack = Stack(self.bundle, local=True)
+        stack = Stack(self.bundle, self.image, local=True)
         self.addCleanup(stack.close)
         stack.setup()
         read_key = 'cat server/storage.key; stat -c :%u:%a server/storage.key'
         stack.private(f'chown {OTHER_USER}:{OTHER_USER} server/storage.key')
         key = stack.private(read_key)
         self.assertTrue(key.endswith(f':{OTHER_USER}:600\n'), 'the key has the wrong owner or mode')
-        self.assertNotEqual(stack.attempt('up', '--detach', '--wait').returncode, 0)
+        self.assertNotEqual(stack.attempt('up', '--detach', '--wait', '--no-build').returncode, 0)
         state = stack.container('correlia')['State']
         self.assertEqual(state['Status'], 'exited')
         self.assertNotEqual(state['ExitCode'], 0)
@@ -461,5 +454,5 @@ class NativeImage(unittest.TestCase):
 if __name__ == '__main__':
     if len(sys.argv) < 2:
         raise SystemExit(__doc__)
-    candidate = Path(sys.argv.pop(1)).resolve()
+    source = Path(sys.argv.pop(1)).resolve()
     unittest.main(verbosity=2)

@@ -1,7 +1,7 @@
 name: correlia-production
 
 x-app-image: &app-image
-  image: '@CORRELIA_IMAGE@'
+  image: ${CORRELIA_IMAGE:-correlia:0.1.0-rc.1}
   pull_policy: never
 x-service: &service
   restart: 'no'
@@ -59,6 +59,9 @@ services:
 
   correlia:
     <<: [*app-image, *service]
+    build:
+      context: ../../..
+      dockerfile: tool/packaging/Dockerfile
     depends_on:
       postgres: {condition: service_healthy}
       nats: {condition: service_healthy}

@@ -70,7 +70,7 @@ The [Compose bundle](../tool/evaluation/bundle/README.md) sets all of this up. T
 - The storage key and the ingest files, as in [Ingest pipeline](ingest-pipeline.md).
 - [Mail settings](#mail-settings) for your mail server.
 
-The [Linux candidate image](../tool/packaging/README.md) contains the right console and creates the database tables itself, so it needs only `--mode production`. If you start the server directly:
+The [Linux image](../tool/packaging/README.md) contains the right console and creates the database tables itself, so it needs only `--mode production`. If you start the server directly:
 
 - Build the console for the production address first. `mise run build:web` alone builds it for port 8080:
 
@@ -239,17 +239,17 @@ Do not run both versions at the same time. There is no database change in this s
 You need Docker, Node.js 22 or newer and Playwright 1.66.1. Ports 18080 and 18082 must be free, so stop any other installation first. Run these commands from the repository root:
 
 ```sh
-mise run package:build -- /tmp/correlia-bundle
+docker compose -f tool/evaluation/bundle/compose.yaml build correlia
 npm install --prefix /tmp/correlia-playwright playwright@1.66.1
 docker run -d --rm --name correlia-playwright --network host --user pwuser \
   mcr.microsoft.com/playwright:v1.66.1-noble \
   npx -y playwright@1.66.1 run-server --host 127.0.0.1 --port 13999
-CORRELIA_EVAL_TEST_BUNDLE=/tmp/correlia-bundle \
+CORRELIA_EVAL_TEST_BUNDLE=$PWD/tool/evaluation/bundle \
   PLAYWRIGHT_DIR=/tmp/correlia-playwright \
   PLAYWRIGHT_SERVER=ws://127.0.0.1:13999/ \
   node tool/evaluation/test/console_sign_in.mjs
 ```
 
-Add `chromium`, `firefox` or `webkit` to the last command to run one browser. Afterwards stop the `correlia-playwright` container, delete the two folders in `/tmp`, and remove the image that `/tmp/correlia-bundle/image-reference` names.
+Add `chromium`, `firefox` or `webkit` to the last command to run one browser. To test an image under another tag, build and run with the same `CORRELIA_IMAGE`, for example `correlia:sign-in-check`. Afterwards stop the `correlia-playwright` container, delete `/tmp/correlia-playwright` and remove the image if you no longer need it.
 
 CI does not run this check. Its evaluation tests cover the cookie in Chrome, and `https_access_test.dart` uses the real forms in Chrome behind the HTTPS site.

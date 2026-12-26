@@ -687,16 +687,20 @@ others, and stop naming the first unsafe directory, changing nothing.
 - **THEN** the plugins it built are removed with its run directory
 
 ### Requirement: Native Linux image proof
-The packaging check SHALL exercise the shipped Compose bundle on native Linux x86-64 and arm64 for the same revision without publishing the image. Each run SHALL use only its own isolated services, private files and volumes. `Linux verification` SHALL require both native results as well as the bundle build and both supported x86-64 Engine/Compose jobs.
+The packaging check SHALL build the same source archive outside Git on native Linux x86-64 and arm64. Each run SHALL use only its own isolated services, private files and volumes. `Linux verification` SHALL require both native results, the source build and both supported x86-64 Engine/Compose checks. No CI download, registry or shared build cache SHALL offer a compiled Correlia server.
 
 #### Scenario: LI9 Prove sign-in and delivery on both CPUs
-- **WHEN** both native jobs run with their own PostgreSQL 16, JetStream and private demo inbox
+- **WHEN** both native jobs verify and unpack the same archive with their own PostgreSQL 16, JetStream and private demo inbox
 - **THEN** each job serves the console, rejects a wrong code, accepts a mailed code backed by an Argon2id hash, reads the signed-in person and proves delivery of the matching alert through the installed output
 - **AND** each job checks both compiled bind choices, publishes only the two loopback ports for the Compose launch and none for the local launch, and neither uses a host database or broker, uploads runtime secrets or leaves its test resources behind on normal completion
 
 #### Scenario: LI10 An incomplete proof blocks the gate
 - **WHEN** either required native job fails, skips, is cancelled while the gate is active or supplies no successful verification output
 - **THEN** the gate names the missing or failed prerequisite and cannot report success even if both supported Docker pairs passed
+
+#### Scenario: SR13 Share source only
+- **WHEN** packaging jobs exchange files on a public pull request, push or manual run
+- **THEN** the only packaging download contains source and its checksum, and neither a runner filesystem nor Docker build output is exported for reuse by another job
 
 ### Requirement: End-to-end tier in two CI jobs
 CI SHALL run the end-to-end tier as two parallel jobs. Together they SHALL run every test of the tier exactly once. `Linux verification` SHALL succeed only if both jobs succeeded and each one recorded at least one passing, non-skipped test case. A failure in one job SHALL NOT cancel the other.
