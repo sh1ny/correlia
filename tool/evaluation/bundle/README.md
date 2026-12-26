@@ -296,7 +296,7 @@ Restore into empty places only, with the image from the backup. Never start an o
 If you installed before the choice was saved in `.env`, [save it there](#choose-your-setup-once) first. Otherwise the commands below start Correlia without your mail file, and nobody can sign in.
 
 1. While the old version still runs, [check and unpack](https://github.com/sh1ny/correlia/blob/main/README.md#install-with-docker-compose) the new release beside it. In the new `tool/evaluation/bundle` folder run `docker compose build correlia`, but not `./setup`. The old image and the old folder stay.
-2. Pause the senders. Read the current revision and snapshot ID as in [Change sources or rules](#change-sources-or-rules).
+2. Go back to the old folder and stay there until the backup in step 4 is made. A backup from the new folder would miss your passwords and keys. Pause the senders. Read the current revision and snapshot ID as in [Change sources or rules](#change-sources-or-rules).
 3. Only if the release notes say that `output-nats` has a new version, finish the queued work with the old release. Repair and replay failed deliveries, then check:
 
    ```sh

@@ -20,7 +20,7 @@ number='(0|[1-9][0-9]*)'
 [[ $version =~ ^$number\.$number\.$number(-rc\.[1-9][0-9]*)?$ ]] ||
   fail 'VERSION must hold one version such as 1.2.3 or 1.2.3-rc.4'
 compose=$(git show "$commit:tool/evaluation/bundle/compose.yaml")
-[[ $compose == *"image: \${CORRELIA_IMAGE:-correlia:$version}"* ]] ||
+[[ $compose$'\n' == *$'\nx-app-image: &app-image\n  image: ${CORRELIA_IMAGE:-correlia:'"$version"$'}\n'* ]] ||
   fail "The default image in tool/evaluation/bundle/compose.yaml must be correlia:$version"
 notes=$(git show "$commit:changes/$version.md")
 [[ $notes == *[![:space:]]* ]] || fail "changes/$version.md is empty"

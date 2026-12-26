@@ -545,6 +545,9 @@ void main() {
     for (final guard in [
       'set -euo pipefail',
       'actions/runs/\$GITHUB_RUN_ID/approvals',
+      '.state == "approved" and .user.login == "sh1ny"',
+      '.environments[]; .name == "release"',
+      '| grep -Fxq true',
       'git ls-remote --refs --tags origin',
       'gh api --paginate',
       'sha256sum --strict -c SHA256SUMS',

@@ -79,7 +79,8 @@ class Source(unittest.TestCase):
 
     def test_version_notes_and_image_agree(self):
         """Changes one part of a small correct repository at a time."""
-        image = f'  image: ${{CORRELIA_IMAGE:-correlia:{VERSION}}}\n'
+        image = f'name: demo\n\nx-app-image: &app-image\n  image: ${{CORRELIA_IMAGE:-correlia:{VERSION}}}\n'
+        other = image.replace('rc.4', 'rc.5')
         good = {'VERSION': f'{VERSION}\n', NOTES: 'Changes\n', COMPOSE: image}
         (self.checkout / BUILD).parent.mkdir(parents=True)
         shutil.copy2(ROOT / BUILD, self.checkout / BUILD)
@@ -99,7 +100,9 @@ class Source(unittest.TestCase):
         for changes, reason in (
                 *(({'VERSION': text}, 'VERSION') for text in
                   ('', '1.2\n', 'v1.2.3\n', '01.2.3\n', '1.2.3-rc.0\n', '1.2.3-beta.1\n', '1.2.3\n1.2.4\n')),
-                ({'VERSION': None}, 'VERSION'), ({COMPOSE: image.replace('rc.4', 'rc.5')}, 'compose.yaml'),
+                ({'VERSION': None}, 'VERSION'), ({COMPOSE: other}, 'compose.yaml'),
+                # The right tag only in a comment.
+                ({COMPOSE: other + ''.join(f'# {line}\n' for line in image.splitlines())}, 'compose.yaml'),
                 ({NOTES: None}, NOTES), ({NOTES: ' \n\n'}, NOTES)):
             with self.subTest(changes):
                 result = attempt(changes)

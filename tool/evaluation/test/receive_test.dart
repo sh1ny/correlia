@@ -149,6 +149,16 @@ void main() {
         bearer: await install.bearer(),
       );
       expect(accepted.status, 202, reason: accepted.body);
+      // The second version delivers new work, too.
+      final fresh = await install.observe(() async {
+        final digest = await install.sql('''
+          SELECT encode(sha256(payload), 'hex') FROM outbox
+          WHERE status = 'delivered' AND convert_from(payload, 'UTF8')::jsonb
+            ->'data'->'labels'->>'alertname' = 'AfterRecreation';
+        ''');
+        return digest.isEmpty ? null : digest;
+      });
+      expect(jsonDecode(await install.broker(['--digests'])), contains(fresh));
     },
     timeout: _browserGuard,
   );
