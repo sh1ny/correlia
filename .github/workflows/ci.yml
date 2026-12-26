@@ -50,9 +50,13 @@ jobs:
 
       # On a fresh runner, pub cannot resolve the workspace's Flutter package
       # until Flutter writes bin/cache/flutter.version.json.
+      # The first Flutter pub command on a runner must run before any test: it
+      # replaces packages in the cache that tests compile from.
       - &flutter
         name: Prepare the Flutter SDK
-        run: mise exec -- flutter --version
+        run: |
+          mise exec -- flutter --version
+          mise exec -- flutter pub get --enforce-lockfile
 
       - id: verify
         name: Run mise check
