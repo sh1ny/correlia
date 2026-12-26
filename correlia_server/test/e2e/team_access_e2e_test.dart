@@ -295,8 +295,17 @@ void main() {
           version: 9,
         ))
           (method, args, 'stale_version'),
-        for (final (method, args) in operatorCalls(shut, target.id, 7))
-          (method, args, 'closed'),
+        for (final (method, args) in operatorCalls(
+          shut,
+          target.id,
+          closed.alert,
+        ))
+          (
+            method,
+            // The note before the link raises the closed incident's version.
+            {...args, if (method == 'link') 'expectedVersion': '2'},
+            'closed',
+          ),
         for (final (method, args) in operatorCalls(id, target.id, 7)) ...[
           (method, {...args, 'requestId': 'bad', 'limit': 0}, 'invalid_input'),
           (
@@ -342,15 +351,14 @@ void main() {
           expect(reply.status, 200, reason: reason);
         } else if (wrong == 'closed') {
           expect(
-            code,
-            isIn([
-              null,
-              'incident_closed',
-              'already_closed',
-              'incident_not_open',
-              // The note before it was added.
-              'stale_version',
-            ]),
+            (reply.status, code),
+            switch (method) {
+              'acknowledge' || 'unacknowledge' => (400, 'incident_closed'),
+              'close' => (400, 'already_closed'),
+              'merge' || 'split' => (400, 'incident_not_open'),
+              'addNote' || 'link' => (200, null),
+              _ => throw StateError('No expected answer for $method'),
+            },
             reason: reason,
           );
         } else if (wrong == 'inactive') {
