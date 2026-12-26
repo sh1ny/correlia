@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:correlia_client/correlia_client.dart';
+import 'package:postgres/postgres.dart' show Connection;
 import 'package:test/test.dart';
 
 import '../support/child_server.dart';
@@ -32,13 +33,13 @@ void main() {
     }
   }
 
-  test('operator_success_redacts_and_attributes', () async {
+  test('admin_success_redacts_and_attributes', () async {
     await withOperatorProcess((p) async {
       final child = await p.start();
       final pg = await p.connect();
-      final operator = await p.join(child, 'operator');
-      final admin = await p.join(child, 'admin-too', PersonRole.admin);
-      final client = p.client(child, operator.token);
+      final first = await p.join(child, 'first', PersonRole.admin);
+      final second = await p.join(child, 'second', PersonRole.admin);
+      final client = p.client(child, first.token);
       Future<void> failRaw(int count) => pg.seedPayload('''
         WITH raw AS (
           INSERT INTO raw_inbox (observed_at,raw_id,source_id,body,body_sha256,content_type,status)
@@ -70,7 +71,7 @@ void main() {
             method,
             {...args, 'actor': 'forged'},
             endpoint: 'deadLetter',
-            token: operator.token,
+            token: first.token,
           );
           expect(status, 200, reason: body);
           replies.add(body);
@@ -144,7 +145,7 @@ void main() {
         );
         await failRaw(2);
         final batch = await p
-            .client(child, admin.token)
+            .client(child, second.token)
             .deadLetter
             .replayBatch(
               QueueFailureFilter(kind: QueueFailureKind.raw),
@@ -157,8 +158,8 @@ void main() {
         );
         expect(audit.map((row) => row.toList()), [
           ['machine', 'demo-runner', 4242, 1],
-          ['operator', operator.actor, raw.failures.single.occurrence, 1],
-          ['operator', admin.actor, 0, 2],
+          ['operator', first.actor, raw.failures.single.occurrence, 1],
+          ['operator', second.actor, 0, 2],
         ]);
         final wireBodies = replies.join('\n');
         final logs = (await pg.execute('''
@@ -167,8 +168,8 @@ void main() {
           UNION ALL SELECT row_to_json(q)::text FROM serverpod_query_log q
         ''')).map((row) => row.single).join('\n');
         for (final canary in [
-          operator.token,
-          admin.token,
+          first.token,
+          second.token,
           'raw-canary',
           'destination-canary',
           'reference-canary',
@@ -193,7 +194,10 @@ void main() {
     await withOperatorProcess((p) async {
       final api = await p.start();
       final pg = await p.connect();
-      final client = p.client(api, (await p.join(api, 'operator')).token);
+      final client = p.client(
+        api,
+        (await p.join(api, 'admin-too', PersonRole.admin)).token,
+      );
       await pg.seedPayload('''
           WITH raw AS (
             INSERT INTO raw_inbox(observed_at,raw_id,source_id,body,body_sha256,content_type,status)
@@ -292,7 +296,7 @@ void main() {
         await child.waitForReadyEvent();
         final client = people.client(
           child,
-          (await people.join(child, 'operator')).token,
+          (await people.join(child, 'admin-too', PersonRole.admin)).token,
         );
         final page = await client.deadLetter.list(
           QueueFailureFilter(kind: QueueFailureKind.delivery),
@@ -320,107 +324,28 @@ void main() {
       );
       final api = await p.start(overrides: retired);
       final pg = await p.connect();
-      await pg.seedPayload('''
-        WITH raw AS (
-          INSERT INTO raw_inbox(observed_at,raw_id,source_id,body,body_sha256,content_type,status)
-          SELECT now(),gen_random_uuid(),'$outputSource',decode('ff','hex'),'digest','application/json','failed'
-          FROM generate_series(1,3) RETURNING observed_at,raw_id,source_id
-        ) SELECT correlia_record_raw_failure(observed_at,raw_id,source_id,NULL,'invalid_json',NULL,now()) FROM raw
-      ''');
-      // No output matches these, so a replay page refuses them and leaves its
-      // continuation without giving a worker anything to do.
-      await pg.seedPayload('''
-        INSERT INTO outbox (created_at,delivery_id,event_observed_at,event_id,event_disposition,output_id,
-          config_snapshot_id,target_url,signing_key_ref,signing_key_commitment,payload,status,dead_reason)
-        SELECT now(),gen_random_uuid(),now(),gen_random_uuid(),'accepted','$outputId',
-          'old-snapshot','https://example.test/','key','commitment',convert_to('{}','UTF8'),'dead','network'
-        FROM generate_series(1,3)
-      ''');
-      Future<List<String>> work() async => [
-        for (final query in [
-          'SELECT t::text FROM raw_inbox t ORDER BY 1',
-          'SELECT t::text FROM pipeline_dead_letter t ORDER BY 1',
-          'SELECT t::text FROM outbox t ORDER BY 1',
-          "SELECT t::text FROM activity t WHERE change_kind='dead_letter_replayed'",
-        ])
-          '${await pg.execute(query)}',
-      ];
-
-      final person = await p.join(api, 'selector');
+      await _seedFailures(pg);
+      final person = await p.join(api, 'selector', PersonRole.admin);
       final queue = p.client(api, person.token).deadLetter;
-      final raw = QueueFailureFilter(kind: QueueFailureKind.raw);
-      final delivery = QueueFailureFilter(kind: QueueFailureKind.delivery);
-      final listed = await queue.list(raw, limit: 1);
-      final replayed = await queue.replayBatch(delivery, limit: 1);
-      expect(replayed.queued, 0);
-      final calls = <(String, Map<String, Object?>)>[
-        ('status', {}),
-        ('list', {'filter': raw.toJson(), 'limit': 1}),
-        (
-          'list',
-          {
-            'filter': raw.toJson(),
-            'limit': 1,
-            'continuation': listed.continuation!,
-          },
-        ),
-        (
-          'replay',
-          {
-            'kind': QueueFailureKind.raw.name,
-            'occurrence': listed.failures.single.occurrence,
-          },
-        ),
-        ('replayBatch', {'filter': raw.toJson(), 'limit': 1}),
-        (
-          'replayBatch',
-          {
-            'filter': delivery.toJson(),
-            'limit': 1,
-            'continuation': replayed.continuation!,
-          },
-        ),
-      ];
-      final before = await work();
-      void hidden(OperatorWireReply reply) {
-        for (final detail in [
-          'invalid_json',
-          outputSource,
-          outputId,
-          'occurrence',
-          'pendingRows',
-        ]) {
-          expect(reply.body, isNot(contains(detail)));
-        }
-      }
+      final (:calls, :listed, :replayed) = await _select(queue);
+      final before = await _work(pg);
 
       final admin = await p.admin(api);
-      await admin.changeRole('selector@example.test', PersonRole.viewer);
-      for (final (method, args) in calls) {
-        final reply = await operatorRpc(
-          api,
-          method,
-          args,
-          endpoint: 'deadLetter',
-          token: person.token,
-        );
-        expect(operatorError(reply), 'operator_access_denied');
-        hidden(reply);
+      for (final role in <PersonRole>[.incidentOperator, .viewer]) {
+        await admin.changeRole('selector@example.test', role);
+        await _expectDenied(api, person.token, calls);
       }
       await forEachDeniedCaller(p, api, retired, (_, call) async {
         for (final (method, args) in calls) {
-          hidden(await call('deadLetter', method, args));
+          _expectHidden(await call('deadLetter', method, args));
         }
       });
-      expect(await work(), before);
+      expect(await _work(pg), before);
 
       // The selections were good all along. Only the role was missing.
-      await admin.changeRole(
-        'selector@example.test',
-        PersonRole.incidentOperator,
-      );
+      await admin.changeRole('selector@example.test', PersonRole.admin);
       final next = await queue.list(
-        raw,
+        _raw,
         limit: 1,
         continuation: listed.continuation,
       );
@@ -429,7 +354,7 @@ void main() {
         isNot(listed.failures.single.occurrence),
       );
       final more = await queue.replayBatch(
-        delivery,
+        _delivery,
         limit: 1,
         continuation: replayed.continuation,
       );
@@ -439,4 +364,152 @@ void main() {
       );
     });
   }, timeout: timeout);
+
+  test('operators_cannot_inspect_failures', () async {
+    await withOperatorProcess((p) async {
+      final api = await p.start();
+      final pg = await p.connect();
+      await _seedFailures(pg);
+      final selector = await p.join(api, 'selector', PersonRole.admin);
+      final (:calls, :listed, replayed: _) = await _select(
+        p.client(api, selector.token).deadLetter,
+      );
+      final operator = await p.join(api, 'operator');
+      final viewer = await p.join(api, 'viewer', PersonRole.viewer);
+      final before = await _work(pg);
+      expect(
+        await _expectDenied(api, operator.token, calls),
+        await _expectDenied(api, viewer.token, calls),
+      );
+      expect(await _work(pg), before);
+
+      final admin = await p.admin(api);
+      final queue = p.client(api, operator.token).deadLetter;
+      await admin.changeRole('operator@example.test', PersonRole.admin);
+      expect((await queue.status()).pendingRows, 0);
+      expect((await queue.list(_raw, limit: 10)).failures, hasLength(3));
+      final eligible = listed.failures.single.occurrence;
+      expect((await queue.replay(QueueFailureKind.raw, eligible)).queued, 1);
+      final after = await _work(pg);
+      await admin.changeRole(
+        'operator@example.test',
+        PersonRole.incidentOperator,
+      );
+      await _expectDenied(api, operator.token, calls);
+      expect(await _work(pg), after);
+    });
+  }, timeout: timeout);
+}
+
+final _raw = QueueFailureFilter(kind: QueueFailureKind.raw);
+final _delivery = QueueFailureFilter(kind: QueueFailureKind.delivery);
+
+/// Queue methods with their arguments.
+typedef _Calls = List<(String method, Map<String, Object?> args)>;
+
+/// Adds three failures of each kind.
+///
+/// No output matches the deliveries, so a replay page refuses them and leaves
+/// its continuation without giving a worker anything to do.
+Future<void> _seedFailures(Connection pg) async {
+  await pg.seedPayload('''
+    WITH raw AS (
+      INSERT INTO raw_inbox(observed_at,raw_id,source_id,body,body_sha256,content_type,status)
+      SELECT now(),gen_random_uuid(),'$outputSource',decode('ff','hex'),'digest','application/json','failed'
+      FROM generate_series(1,3) RETURNING observed_at,raw_id,source_id
+    ) SELECT correlia_record_raw_failure(observed_at,raw_id,source_id,NULL,'invalid_json',NULL,now()) FROM raw
+  ''');
+  await pg.seedPayload('''
+    INSERT INTO outbox (created_at,delivery_id,event_observed_at,event_id,event_disposition,output_id,
+      config_snapshot_id,target_url,signing_key_ref,signing_key_commitment,payload,status,dead_reason)
+    SELECT now(),gen_random_uuid(),now(),gen_random_uuid(),'accepted','$outputId',
+      'old-snapshot','https://example.test/','key','commitment',convert_to('{}','UTF8'),'dead','network'
+    FROM generate_series(1,3)
+  ''');
+}
+
+/// Everything a queue call could change.
+Future<List<String>> _work(Connection pg) async => [
+  for (final from in [
+    'raw_inbox t',
+    'pipeline_dead_letter t',
+    'pipeline_pending t',
+    'pipeline_output_capacity t',
+    'outbox t',
+    'delivery_attempts t',
+    "activity t WHERE change_kind='dead_letter_replayed'",
+  ])
+    '${await pg.execute('SELECT t::text FROM $from ORDER BY 1')}',
+];
+
+/// Takes a page of each kind as an admin and returns every queue call with
+/// that selection, and with input the server would refuse.
+Future<({_Calls calls, QueueFailurePage listed, QueueReplayResult replayed})>
+_select(EndpointDeadLetter queue) async {
+  final listed = await queue.list(_raw, limit: 1);
+  final replayed = await queue.replayBatch(_delivery, limit: 1);
+  expect(replayed.queued, 0);
+  final raw = {'filter': _raw.toJson(), 'limit': 1};
+  final delivery = {'filter': _delivery.toJson(), 'limit': 1};
+  return (
+    calls: [
+      ('status', <String, Object?>{}),
+      for (final (method, continued) in [
+        ('list', {...raw, 'continuation': listed.continuation}),
+        ('replayBatch', {...delivery, 'continuation': replayed.continuation}),
+      ]) ...[
+        (method, raw),
+        (method, delivery),
+        (method, continued),
+        (method, {...raw, 'continuation': 'malformed'}),
+        (method, {...raw, 'limit': -1}),
+      ],
+      for (final (kind, occurrence) in [
+        (QueueFailureKind.raw, listed.failures.single.occurrence),
+        (QueueFailureKind.delivery, replayed.items.single.occurrence),
+        (QueueFailureKind.raw, 999999),
+      ])
+        ('replay', {'kind': kind.name, 'occurrence': occurrence}),
+    ],
+    listed: listed,
+    replayed: replayed,
+  );
+}
+
+/// Checks that [calls] get the role refusal and nothing else, and returns the
+/// replies.
+Future<List<OperatorWireReply>> _expectDenied(
+  ChildServer api,
+  String token,
+  _Calls calls,
+) async {
+  final replies = <OperatorWireReply>[];
+  for (final (method, args) in calls) {
+    final reply = await operatorRpc(
+      api,
+      method,
+      args,
+      endpoint: 'deadLetter',
+      token: token,
+    );
+    expect(reply.status, HttpStatus.badRequest, reason: method);
+    expect(operatorError(reply), 'operator_access_denied', reason: method);
+    _expectHidden(reply);
+    replies.add(reply);
+  }
+  return replies;
+}
+
+/// Checks that a refusal tells nothing about failures, pressure or the input.
+void _expectHidden(OperatorWireReply reply) {
+  for (final detail in [
+    'invalid_',
+    'network',
+    outputSource,
+    outputId,
+    'occurrence',
+    'pendingRows',
+  ]) {
+    expect(reply.body, isNot(contains(detail)));
+  }
 }

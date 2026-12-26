@@ -76,6 +76,7 @@ Future<List<int>> _dead(
 void main() {
   test('signed_in_maintenance_uses_the_shipped_recipe', () async {
     const admin = 'installer@example.test';
+    const maintainer = 'maintainer@example.test';
     const operator = 'operator@example.test';
     const viewer = 'viewer@example.test';
     const name = 'RepairedDestination';
@@ -85,6 +86,7 @@ void main() {
     await install.claimAdmin(admin);
     final token = await install.signIn(admin);
     for (final (email, role) in [
+      (maintainer, 'admin'),
       (operator, 'incidentOperator'),
       (viewer, 'viewer'),
     ]) {
@@ -119,16 +121,19 @@ void main() {
         err:
             'Code requested.\nSign-in failed. Nothing was listed or replayed.\n',
       ));
-      final denied = await install.deadLetters(viewer, args);
-      expect((denied.status, denied.out), (1, ''));
-      expect(denied.err, contains('Correlia refused.'));
+      for (final email in [viewer, operator]) {
+        final denied = await install.deadLetters(email, args);
+        expect((denied.status, denied.out), (1, ''), reason: email);
+        expect(denied.err, contains('Correlia refused.'));
+      }
     }
     expect(await replays(), isEmpty);
+    expect(await sessions(), signedIn, reason: 'a refused run signs out');
 
     final found = <int>[];
     String? continuation;
     do {
-      final listed = await install.deadLetters(operator, [
+      final listed = await install.deadLetters(maintainer, [
         'list',
         '--limit',
         '2',
@@ -157,7 +162,10 @@ void main() {
       WHERE l.kind='delivery' AND l.occurrence_id=$chosen;
     ''')).split('|');
     await _releaseOutput(install);
-    final replayed = await install.deadLetters(operator, ['replay', '$chosen']);
+    final replayed = await install.deadLetters(maintainer, [
+      'replay',
+      '$chosen',
+    ]);
     expect(replayed.status, 0, reason: replayed.err);
     expect(replayed.err, 'Code requested.\n');
     expect(jsonDecode(replayed.out), {
@@ -180,7 +188,7 @@ void main() {
     });
     expect(jsonDecode(await install.broker(['--digests'])), [original]);
     final person = await install.sql(
-      "SELECT 'person:' || id FROM person WHERE email='$operator'",
+      "SELECT 'person:' || id FROM person WHERE email='$maintainer'",
     );
     expect(await replays(), person);
     expect(await sessions(), signedIn, reason: 'every run ends its session');

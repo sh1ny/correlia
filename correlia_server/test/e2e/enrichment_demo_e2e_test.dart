@@ -72,10 +72,10 @@ void main() {
         expect(log.indexOf(verified), greaterThan(listed.end));
       }
       final signedIn = log.indexOf(
-        'Signed in the demo operator with an emailed code.',
+        'Signed in the demo admin with an emailed code.',
       );
       final attributed = log.indexOf(
-        'Both replays are recorded for the signed-in operator.',
+        'Both replays are recorded for the signed-in admin.',
       );
       expect(signedIn, greaterThanOrEqualTo(0), reason: log);
       expect(attributed, greaterThan(log.indexOf('Delivery replay')));

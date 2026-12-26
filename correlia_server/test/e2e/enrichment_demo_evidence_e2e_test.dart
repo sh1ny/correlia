@@ -73,7 +73,7 @@ void main() {
         expect(server.apiPort, isNot(occupiedApi.port));
         final client = people.client(
           server,
-          (await people.join(server, 'operator')).token,
+          (await people.join(server, 'admin-too', PersonRole.admin)).token,
         );
         final dbConnection = await outputConnection(db);
         final changes = StreamIterator(

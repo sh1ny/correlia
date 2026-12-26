@@ -4,7 +4,7 @@ import '../generated/protocol.dart';
 import '../pipeline/operator_runtime.dart';
 import '../pipeline/queue_operations.dart';
 
-/// Queue work for signed-in operators and admins.
+/// Queue work for signed-in admins.
 class DeadLetterEndpoint extends Endpoint {
   @override
   bool get requireLogin => true;
@@ -55,6 +55,7 @@ class DeadLetterEndpoint extends Endpoint {
   ) async {
     final (actor, runtime) = await OperatorRuntime.admit(
       session,
+      .queue,
       denied: QueueOperatorException(code: 'operator_access_denied'),
     );
     try {

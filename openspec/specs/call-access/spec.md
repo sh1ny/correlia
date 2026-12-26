@@ -15,10 +15,10 @@ Only the calls and data views below SHALL be available. Each protected call SHAL
   - Viewer: `me.get`, `serverpod_auth_core.status.signOutDevice`, `alertConsole.snapshot`, `alertConsole.feed`, `alertConsole.wakeUps` (stream), `incidentConsole.snapshot`, `incidentConsole.feed`, `incidentConsole.members`, `incidentConsole.refresh`
   - Viewer: live Alerts and live Incidents including expanded members, no private note text
   - Operator: `incidentOperator.acknowledge`, `incidentOperator.unacknowledge`, `incidentOperator.close`, `incidentOperator.merge`, `incidentOperator.split`, `incidentOperator.link`, `incidentOperator.addNote`, `incidentOperator.listNotes`
-  - Operator: `deadLetter.list`, `deadLetter.status`, `deadLetter.replay`, `deadLetter.replayBatch`, `icinga2Stream.status`, `mappingPreview.preview`, `ruleSimulator.simulate`
-  - Admin: `people.invite`, `people.changeRole`, `people.remove`
+  - Operator: `icinga2Stream.status`, `mappingPreview.preview`, `ruleSimulator.simulate`
+  - Admin: `deadLetter.list`, `deadLetter.status`, `deadLetter.replay`, `deadLetter.replayBatch`, `people.invite`, `people.changeRole`, `people.remove`
 #### Scenario: AC2 Refused calls
-- **WHEN** an anonymous or lower-role caller asks for a protected method, opens the stream or follows a direct link to protected data
+- **WHEN** an anonymous or lower-role caller, including an operator calling any `deadLetter` method, asks for a protected method, opens the stream or follows a direct link to protected data
 - **THEN** no protected result, notification or business effect follows, including for a syntactically valid request with a bad cursor, unknown source or invalid draft
 - **AND** protected unary calls without a valid session return 401 on an otherwise eligible server
 #### Scenario: AC3 Absent even for admins

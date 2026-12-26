@@ -211,15 +211,15 @@ The base service SHALL pass no `CORRELIA_SMTP_*` settings. The optional `compose
 
 ### Requirement: Maintain production queues as a signed-in person
 
-The bundle SHALL support listing and replaying dead deliveries locally with a current operator or admin session obtained by email code. It SHALL NOT create, stage or use an operator credential pair.
+The bundle SHALL support listing and replaying dead deliveries locally with a current admin session obtained by email code. It SHALL NOT create, stage or use an operator credential pair. The shipped recipe SHALL request device sign-out for every session it obtains, after a completed replay as well as after a refusal.
 
 #### Scenario: PK32 Maintenance with a code
-- **WHEN** an invited operator obtains a code through the private mailbox, lists dead deliveries with the shipped recipe and replays one eligible occurrence after repairing its destination
+- **WHEN** an invited admin obtains a code through the private mailbox, lists dead deliveries with the shipped recipe and replays one eligible occurrence after repairing its destination
 - **THEN** the original delivery reaches the destination, the replay names that person and no session or code appears in command arguments, output or logs of the recipe
 
 #### Scenario: PC8 Maintenance refuses other credentials
-- **WHEN** a viewer, a caller with a wrong code or a holder of a machine token tries to list or replay deliveries
-- **THEN** the caller gets no queue data, nothing is replayed and the bundle never generates or stages queue secrets
+- **WHEN** an operator, a viewer, a caller with a wrong code or a holder of a machine token tries to list or replay deliveries
+- **THEN** the caller gets no queue data, nothing is replayed, the recipe requests device sign-out for any session it obtained and the bundle never generates or stages queue secrets
 
 ### Requirement: Save the installation choice once
 The base file SHALL work alone without `.env`. For other installs the guide SHALL set `COMPOSE_FILE` and `COMPOSE_PROFILES` once in the installation's `.env`, explain that explicit `-f` overrides `COMPOSE_FILE`, and use neither file nor profile flags in operator commands, except to stop the example sender. Setup and the optional Alertmanager example SHALL preserve that selection.

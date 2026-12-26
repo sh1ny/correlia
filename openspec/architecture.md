@@ -185,8 +185,8 @@ services. See [ADR 0051](../docs/adr/0051-production-compose-stack.md).
   malformed input (bad timestamp, naive datetime, unknown enum, oversize field) is a 400/422 with a field
   error (`application/problem+json`), never a 500 (legacy B7).
 - **Queue operator API:** typed Serverpod methods for dead-letter inspection, replay and pressure status.
-  Each call needs a signed-in operator or admin, who becomes the replay ledger actor
-  ([ADR 0047](../docs/adr/0047-signed-in-operators.md)). Replies contain operational
+  Each call, reads included, needs a signed-in admin ([ADR 0053](../docs/adr/0053-admin-only-dead-letters.md)), who
+  becomes the replay ledger actor ([ADR 0047](../docs/adr/0047-signed-in-operators.md)). Replies contain operational
   metadata, not raw bodies, delivery payloads or secrets ([ADR 0035](../docs/adr/0035-durable-queue-operations.md)).
 - **Incident operator API:** close, merge, split, link, ownership and private notes, for a signed-in
   operator or admin. Records name that person (ADR 0047). Mutations require the versions seen and a request UUID. Close and moves commit with all
@@ -366,12 +366,13 @@ Accepted ADRs only.
 | [0043](../docs/adr/0043-incident-console-history.md) | Exact prospective console history, activity visibility and member page ordering | none (extends 0017, 0039, 0040 and 0042) |
 | [0045](../docs/adr/0045-plugin-install-layout-lockfile-and-config-format-3.md) | Versioned plugin installs, a shared checksum lockfile and config format 3 with pinned platform checksums | none (extends 0020) |
 | [0046](../docs/adr/0046-people-roles-and-code-sign-in.md) | People and roles live in Correlia and are read on every call; the module proves the mailbox and keeps sessions; invite only, one first-admin claim, at least one admin | 0009 domain admission, token command, scope-based permissions and audit timing only |
-| [0047](../docs/adr/0047-signed-in-operators.md) | Incident and queue operator calls need a signed-in operator or admin, read on every call; new records name `person:<id>` and old machine records stay as they are | Machine credentials and machine attribution in 0035 and 0042 only (extends 0046) |
-| [0048](../docs/adr/0048-signed-in-console-access.md) | One list of calls and live views with a minimum role; nothing else runs, even for an admin; live views end within a minute of lost access; local access still needs sign-in. Partly superseded by 0049 and 0052: production answers too, and other machines can use the HTTPS site | Anonymous local reads in 0044, 0046 and 0047 only (extends 0046 and 0047) |
+| [0047](../docs/adr/0047-signed-in-operators.md) | Incident and queue operator calls need a signed-in operator or admin, read on every call; new records name `person:<id>` and old machine records stay as they are. Partly superseded by 0053: queue calls need an admin | Machine credentials and machine attribution in 0035 and 0042 only (extends 0046) |
+| [0048](../docs/adr/0048-signed-in-console-access.md) | One list of calls and live views with a minimum role; nothing else runs, even for an admin; live views end within a minute of lost access; local access still needs sign-in. Partly superseded by 0049 and 0052: production answers too, and other machines can use the HTTPS site. Partly superseded by 0053: queue calls are in the admin row | Anonymous local reads in 0044, 0046 and 0047 only (extends 0046 and 0047) |
 | [0049](../docs/adr/0049-local-production-listeners.md) | Production listens on `127.0.0.1` unless a private container network selects `0.0.0.0`; it uses the same sign-in and roles; code calls need POST and, from a page in production, a listed origin | The development and test limit in 0048 only (extends 0046 and 0048) |
 | [0050](../docs/adr/0050-addresses-of-incident-actors.md) | Incident reads show every signed-in role the current address of the people an incident names and whether they were removed; records keep `person:<id>` | none (extends 0046, 0047 and 0048) |
 | [0051](../docs/adr/0051-production-compose-stack.md) | Production runs as one Compose stack on Docker's default bridge, published on loopback only, with Engine 28.3.3 or newer; it starts empty, is started by hand and keeps the newest 900 MiB of the stream | [0044](../docs/adr/0044-local-container-evaluation.md) (extends 0014 and 0049) |
 | [0052](../docs/adr/0052-restricted-https-access.md) | Another machine uses one HTTPS name in stock nginx, limited to the operator's network; four sign-in calls at a time per process; an ordinary code request is answered before the lookup; the choice is saved once in `.env` | The pool stall and local-only limits in 0046, the local-only reach in 0048 and 0049, and the ban on another published port in 0051 only (extends 0046, 0048, 0049 and 0051) |
+| [0053](../docs/adr/0053-admin-only-dead-letters.md) | Only an installation admin may list, read the status of or replay failed work; the role is read on every call | The minimum role for queue calls in 0047 and 0048 only (extends 0047 and 0048) |
 
 ### Superseded ADRs
 

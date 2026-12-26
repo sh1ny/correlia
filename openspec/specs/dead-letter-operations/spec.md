@@ -1,17 +1,19 @@
 # dead-letter-operations Specification
 
 ## Purpose
-Let a signed-in operator or admin inspect and replay retained pipeline failures and delivery dead letters without reading their payloads or changing delivery identity. Expose pressure and maintenance state to operators and the M2 demo.
+Let a signed-in installation admin inspect and replay retained pipeline failures and delivery dead letters without reading their payloads or changing delivery identity. Expose pressure and maintenance state to admins and the private demo.
+
+In the listing and replay scenarios, the operator performing maintenance is an authorized admin. The installation role named `operator` does not grant that access.
 
 ## Requirements
 
 ### Requirement: Bounded dead-letter listing
 
-An authorized caller SHALL be able to page pipeline failures and delivery dead letters, with filters for the source or output, error class and failure-time range. Pages SHALL have a bounded size and a deterministic continuation. Clients SHALL pass a continuation unchanged to the same operation and filter. Listed metadata SHALL include the failure identity, age and sanitized error class; raw failures SHALL include the pinned snapshot and the safe field path when present.
+An admin SHALL be able to page pipeline failures and delivery dead letters, with filters for the source or output, error class and failure-time range. Pages SHALL have a bounded size and a deterministic continuation. Clients SHALL pass a continuation unchanged to the same operation and filter. Listed metadata SHALL include the failure identity, age and sanitized error class; raw failures SHALL include the pinned snapshot and the safe field path when present.
 
 #### Scenario: DUR-4 a failed output is visible to an operator
-- **WHEN** an output runs past its automatic retry budget and an authorized operator lists that output's delivery dead letters
-- **THEN** it finds the dead intent with an error class and can identify the exact failure occurrence without receiving the stored delivery bytes
+- **WHEN** an output runs past its automatic retry budget and the person operating the queue signs in as an installation admin and lists that output's delivery dead letters
+- **THEN** the admin finds the dead intent with an error class and can identify the exact failure occurrence without receiving the stored delivery bytes. A person with only the operator role is refused.
 
 #### Scenario: Equal failure times and invalid filters
 - **WHEN** several failures with the same timestamp span pages, and a separate request supplies an invalid filter or a continuation for a different filter
@@ -22,23 +24,23 @@ An authorized caller SHALL be able to page pipeline failures and delivery dead l
 - **THEN** successive pages return matching occurrences in order without traversing the unrelated backlog
 
 #### Scenario: Listing captures committed occurrences
-- **WHEN** an operator starts a listing while a lower-ID failure is still uncommitted and a higher-ID failure is already visible
+- **WHEN** an admin starts a listing while a lower-ID failure is still uncommitted and a higher-ID failure is already visible
 - **THEN** the first page captures the bounds only after competing directory writers finish. With an unchanged continuation, later pages cannot include failures that commit after capture, even if their wall-clock timestamps are earlier than the bound. Capture waits within the request deadline and returns no page on timeout.
 
 ### Requirement: Bounded replay selection and audit
 
-An authorized caller SHALL replay one named occurrence or one bounded batch by explicit filter. Replay SHALL recheck status and expiry and take a shared pending slot and storage allowance for each raw row it requeues. It SHALL report queued, refused and continuation results. The count queued and verified actor SHALL commit with the successful changes.
+An admin SHALL replay one named occurrence or one bounded batch by explicit filter. Replay SHALL recheck status and expiry and take a shared pending slot and storage allowance for each raw row it requeues. It SHALL report queued, refused and continuation results. The count queued and verified actor SHALL commit with the successful changes.
 
 #### Scenario: Bulk replay by filter
-- **WHEN** an operator replays a filter matching more than one batch of pipeline failures or dead deliveries
-- **THEN** only matching occurrences are considered in each batch, the reply identifies how many were queued and refused, and the operator can use the continuation without repeating prior occurrences
+- **WHEN** an admin replays a filter matching more than one batch of pipeline failures or dead deliveries
+- **THEN** only matching occurrences are considered in each batch, the reply identifies how many were queued and refused, and the admin can use the continuation without repeating prior occurrences
 
 #### Scenario: Replay uses the captured failure set
-- **WHEN** an operator starts bulk replay while another transaction has not yet committed its failure
+- **WHEN** an admin starts bulk replay while another transaction has not yet committed its failure
 - **THEN** the first page captures only committed failures and releases the directory lock before replaying work. With an unchanged continuation, later pages exclude failures committed after capture. Replay still checks that each occurrence is active and unexpired. If capture cannot finish within the request deadline, it requeues nothing.
 
 #### Scenario: Malformed replay continuation
-- **WHEN** an authorized operator sends an invalid continuation encoding, tuple shape or inconsistent time or occurrence bounds
+- **WHEN** an admin sends an invalid continuation encoding, tuple shape or inconsistent time or occurrence bounds
 - **THEN** the request returns `invalid_continuation` without selecting or requeueing work or recording a successful replay
 
 #### Scenario: Replay exhausts its request deadline
@@ -105,7 +107,7 @@ Delivery replay SHALL requeue the same intent with its original bytes, event and
 
 ### Requirement: Protected operational status
 
-The operator RPC SHALL report inbox depth and oldest pending age, storage pressure and its sampled, retained and reserved bytes, bounded per-output usage and discard counts, and the last completed maintenance outcome. It SHALL report at most one active sanitized failure per maintenance job, cleared by its next success. Partition retry status remains separate. It SHALL expose blocking reasons without sender data or secrets.
+The admin-only RPC SHALL report inbox depth and oldest pending age, storage pressure and its sampled, retained and reserved bytes, bounded per-output usage and discard counts, and the last completed maintenance outcome. It SHALL report at most one active sanitized failure per maintenance job, cleared by its next success. Partition retry status remains separate. It SHALL expose blocking reasons without sender data or secrets.
 
 #### Scenario: Pressure and recovery visible to the demo
 - **WHEN** inbox or output pressure arises and later clears
@@ -133,19 +135,24 @@ The operator RPC SHALL report inbox depth and oldest pending age, storage pressu
 
 ### Requirement: Authorize queue calls by current person
 
-The typed `deadLetter` calls `list`, `status`, `replay` and `replayBatch` SHALL require a valid session and an active operator or admin on a ready local API or all process. The server SHALL read the current person and role before queue work and attribute successful replays to that person's stable ID. Neither client claims nor machine tokens grant this access. Responses and diagnostics SHALL NOT expose credentials, raw bodies, delivery payloads, destinations or signing references.
+The `deadLetter` calls `list`, `status`, `replay` and `replayBatch` SHALL require a valid session and an active installation admin on a ready `api` or `all` process allowed by `call-access`. The server SHALL read the current person and role before queue work and attribute successful replays to that person's stable ID. Neither client claims nor machine tokens grant access. Responses and diagnostics SHALL NOT expose credentials, raw bodies, delivery payloads, destinations or signing references.
 
 #### Scenario: Q1 People inspect and replay failures
-- **WHEN** a signed-in operator or admin inspects pressure, lists failures and replays one occurrence and a filtered batch with diagnostic logging on
+- **WHEN** a signed-in admin inspects pressure, lists failures and replays one occurrence and a filtered batch with diagnostic logging on
 - **THEN** the calls return sanitized results, and committed replay counts name the person, not a machine, supplied name or email, without changing historical machine entries
 - **AND** neither replies nor logs reveal credentials, payloads, destinations or signing references
 
 #### Scenario: Q2 A selection grants no access
-- **WHEN** an operator obtains a continuation, becomes a viewer and uses the same session for each queue call, including continuing a listing and a replay
+- **WHEN** an admin obtains valid listing and batch replay continuations, becomes an operator or viewer and uses the same session for each queue call, including continuing a listing and a replay
 - **THEN** every call is refused before queue lookup, with no operational data, replay, changed attempt allowance or successful activity
-- **AND** the same refusals apply without a session, after removal, with only source or old machine credentials, or on an unready, worker-only or nonlocal server
+- **AND** the same refusals apply without a session, after removal, with only source or old machine credentials, or on an unready or worker-only server or a request outside the installation boundary
+
+#### Scenario: Q4 Operators cannot inspect failures
+- **WHEN** an active operator calls each of the four methods, with valid inputs and again with a malformed continuation or unknown occurrence where applicable
+- **THEN** each call returns the same `operator_access_denied` refusal as for a viewer, without failure metadata, pressure data, validation details, changed work or replay activity
+- **AND** after promotion to admin the same session can inspect and replay eligible work, while demotion blocks the next call
 
 #### Scenario: Q3 Unattended demo
 - **WHEN** the private enrichment demo runs without terminal input
-- **THEN** it uses a real signed-in person to report pressure, list and replay both kinds of failure and demonstrate recovery, without displaying the setup token, codes, session or payloads
+- **THEN** it uses a real signed-in admin to report pressure, list and replay both kinds of failure and demonstrate recovery, without displaying the setup token, codes, session or payloads
 - **AND** if sign-in fails, the demo reports failure without attempting a machine fallback or reporting recovery

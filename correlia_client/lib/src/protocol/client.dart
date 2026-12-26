@@ -133,7 +133,7 @@ class EndpointCodeSignIn extends _isc.EndpointRef {
   );
 }
 
-/// Queue work for signed-in operators and admins.
+/// Queue work for signed-in admins.
 /// {@category Endpoint}
 class EndpointDeadLetter extends _isc.EndpointRef {
   EndpointDeadLetter(_isc.EndpointCaller caller) : super(caller);

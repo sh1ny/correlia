@@ -323,7 +323,7 @@ void main() {
       );
       expect(incident.single.toList(), [1, null]);
 
-      final person = await p.join(child, 'sam');
+      final person = await p.join(child, 'sam', PersonRole.admin);
       final signedIn = p.client(child, person.token);
       await signedIn.deadLetter.status();
       await signedIn.alertConsole.snapshot();
