@@ -35,17 +35,21 @@ Compose has no live plugin install path. Its plugin tree already has the lock. T
 
 ### D2: Move the Compose-only job
 
-- **Choice:** Move `packaging-x64-engine-29-10` to `ubuntu-22.04`. Keep both native/systemd jobs on 24.04 (`W/ci.yml:199-230`, ADR 0056). Keep the exact Engine and Compose pairs, source download and success checks. Log `uname -r`. After the Compose build, run `python3 tool/packaging/test/systemd_install.py "$RUNNER_TEMP/source" Export` on this job only. It builds the native target from the same cached stages and checks the moved folder without installing a service (`P/test/systemd_install.py:52-100`).
-- **Rejected:** A separate guest job duplicates the build. A manual check alone misses regressions before merge.
-- **Reversal cost:** low, change the runner when GitHub retires it.
-- **Important:** no, this changes test placement only.
-- **Chosen by:** agent
+- **Choice:** Move `packaging-x64-engine-29-10` to `ubuntu-22.04` now. Keep both native/systemd jobs on 24.04 (`W/ci.yml:199-230`, ADR 0056). Keep the exact Engine and Compose pairs, source download and success checks. Log `uname -r` alongside `docker info --format '{{.Driver}}'`. After the Compose build, run `python3 tool/packaging/test/systemd_install.py "$RUNNER_TEMP/source" Export` on this job only. It builds the native target from the same cached stages and checks the moved folder without installing a service (`P/test/systemd_install.py:52-100`).
+- **Rejected:** A separate guest job duplicates the build. Relying on release checks alone now would miss regressions before merge.
+- **Reversal cost:** low, restore the runner label and its test expectation.
+- **Important:** yes, binds future release checks.
+- **Chosen by:** user, option A as relayed by the coordinator.
+
+Record [GitHub's retirement schedule](https://github.com/actions/runner-images/issues/14254) in the runner table in `P/README.md`. GitHub will fail 22.04 jobs from 14:00 UTC until midnight on 23 and 30 March and 6 and 13 April 2027. It retires the image on 17 April 2027. Move this job back to 24.04 **before 23 March 2027** in a later change. After that, the Debian check below supplies the old-kernel proof.
 
 The [runner list](https://github.com/actions/runner-images#available-images) on 2026-12-26 reports x64 [22.04](https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2204-Readme.md) image `20261213.390.1` with `6.8.0-1077-azure`. [24.04](https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md) and [26.04](https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2604-Readme.md) report 7.0. No new job or cold build. The existing job took 16 min 20 s in [run 52002619320](https://github.com/sh1ny/correlia/actions/runs/52002619320). Estimate less than one additional runner minute for the cached export, not measured. The manual check costs zero runner minutes.
 
 Use `VERSION_CODENAME` and `VERSION_ID` from `/etc/os-release` for the apt suite and package suffix instead of hard-coded Noble values. [Docker's Jammy index](https://download.docker.com/linux/ubuntu/dists/jammy/stable/binary-amd64/Packages.gz) lists `5:29.10.2-1~ubuntu.22.04~jammy` for engine and CLI and `5.8.1-1~ubuntu.22.04~jammy` for Compose. Preserve the hosted-only guard and version checks. For the Chrome step (`W/packaging-verify.yml:88-91`), set the existing sysctl only where its `/proc/sys` entry exists. Do not ignore a failed write.
 
-A label does not guarantee a kernel or exclude backports. In `docs/releases.md` step 3 require both builds from the checked archive on Debian 12 with the affected 6.1 overlayfs, not a folder built elsewhere. Record kernel, filesystem, Docker versions, commit, hashes and outcomes. Keep the clone build and all existing checks. Changed hashes restart the checks (`docs/releases.md:79-85`). Never approve the old run for new bytes.
+`remote_https_only` uses the runner's `python3` for the WebSocket probe (`tool/evaluation/test/https_access_test.dart:962-972`, `tool/evaluation/test/network_probe.py:219-236`). Jammy's Python 3.10.12 requires a byte order. In `tool/evaluation/test/network_probe.py:160,166` use `len(opening).to_bytes(2, 'big')` and `int.from_bytes(frames.read(2), 'big')`. This keeps the same network byte order as Python 3.11 and later.
+
+A runner label does not guarantee a kernel or exclude backports. In `docs/releases.md`, put the Debian 12 check in the general publication steps between hash verification and approval, outside the 0.1.0 checklist. Before **every release**, build both packages on Debian 12 with affected 6.1 overlayfs from that run's checked archive. Do not copy a folder from another builder. Record kernel, storage driver, Docker versions, commit, hashes and outcomes. Either failure blocks publication. For 0.1.0 reuse that native build in the existing drill and keep the clone build and all other checks. Changed hashes restart the checks (`docs/releases.md:79-85`).
 
 ### D3: Remove the label in all modes
 
@@ -55,13 +59,15 @@ A label does not guarantee a kernel or exclude backports. In `docs/releases.md` 
 - **Important:** yes, visible change. The owner preferred removal over a setting in the planning brief.
 - **Chosen by:** user
 
-The shared list header at `065f0e7b` is the binding visual reference except for the label and the space it used. No new drawing. The approved `console.html` forms are separate and unchanged (`openspec/changes/archive/2026-12-24-signed-in-console-access/tasks.md:131-139`). Compare matching signed-in screens side by side before a walk or PR. Fix any other difference or ask for approval individually. Likely overlap with `team-scoped-reads`: `F/lib/main.dart`, `F/test/console_shell_test.dart` and the eventual `operator-console` spec merge. Limit edits to the header and its assertions. No role, session or list logic changes.
+The shared list header at `065f0e7b` is the binding visual reference except for the label and the space it used. At 320 px with enlarged text the header may take fewer lines once the label is gone. The approved `console.html` forms are separate and unchanged (`openspec/changes/archive/2026-12-24-signed-in-console-access/tasks.md:131-139`). Compare matching signed-in screens side by side before a walk or PR. Fix any other difference or ask for approval individually.
+
+At `4bb568e7` and `c8e898e2`, `team-scoped-reads` overlaps only at the eventual `openspec/specs/operator-console/spec.md` merge. Keep both added requirements. Neither `F/lib/main.dart` nor `F/test/console_shell_test.dart` overlaps.
 
 ### Guide corrections
 
 In `docs/systemd.md:13-24,75-114,146-155,175-179`:
 
-- Explain that the usual rootful Docker build needs root via sudo or docker group access, which grants root-equivalent control.
+- Explain that the usual rootful Docker build needs root via sudo or docker group access, which grants root-equivalent control. If you built with `sudo`, use `sudo` to delete a failed export.
 - On RHEL 9 and clones with the distribution's `postgresql:16` stream, run `sudo postgresql-setup --initdb` only for a fresh, uninitialized cluster. Enable and start `postgresql` before `createuser` and `createdb`. Use `postgresql.service` for ordering, reload and boot checks. Keep Debian's `postgresql@16-main` distinct and running before role creation.
 - After `nginx -t` succeeds, `sudo systemctl enable --now nginx`, then reload to apply the configuration even when nginx was running. Check HTTPS after reboot.
 - `/readyz` can return 200 before `/startupz`. Serverpod's `HealthCheckService` runs separate indicator lists. Correlia adds shutdown registration and subsystem startup to startup only, and the storage watermark to database readiness for the combined role (`correlia_server/lib/server.dart:124-140`, `correlia_server/lib/src/runtime/startup_state.dart:3-55`, `openspec/specs/process-roles/spec.md:59-74`). This is expected. Require 200 from `18080/startupz` and `18082/incidents` for the console, plus `18080/readyz` before sending alerts. No ordering promise or server change.
@@ -73,7 +79,7 @@ In `docs/systemd.md:13-24,75-114,146-155,175-179`:
 | S1 | Release | Fix 0.1.0 | New minimum kernel | low | yes | user |
 | S2 | Compose | Rebuild image | Writable runtime | low | no | agent |
 | D1 | Lock | Prepare empty file | tmpfs and copy | low | no | agent |
-| D2 | Proof | Reuse Jammy job | Guest job | low | no | agent |
+| D2 | Proof | Temporary Jammy job and Debian builds every release | Manual only now | low | yes | user |
 | D3 | Label | Remove | Mode setting | low | yes | user |
 
 ## Assumptions

@@ -9,7 +9,7 @@ This completes the build part of M10 foundations, change 2. The owner judges bot
 ## What Changes
 
 - Prepare the install lock in the shared build stage. Keep the installer, its exclusive lock and both output formats unchanged.
-- Prove both builds on the same affected kernel before and after the fix. Move one existing Compose check to a hosted 6.8 kernel and name the real build check before publication.
+- Cite the two failed Debian 12 builds and prove both fixed builds on the same kernel version. Move one Compose job to Linux 6.8 until March 2027. Require both Debian 12 builds before every release.
 - Correct Docker access, PostgreSQL and nginx startup, and the health checks in the systemd guide.
 - Remove the fixed development label and replace both Flutter descriptions. Keep the rest of the console unchanged.
 
