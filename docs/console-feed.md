@@ -96,8 +96,9 @@ These gaps remain:
   puts back alerts that the snapshot left out.
 - The current list and the changed incidents in `incidentConsole.feed()` follow the rules. Its
   activity entries can still name a hidden incident as the other side of a change.
-- `closedBy` still names the person who merged an incident into a hidden one. The
-  console does not show that name, but the reply holds it.
+- `closedBy` still names the person who merged an incident into a hidden one, and
+  `splitBy` the person who split an incident from a hidden one. The console does not
+  show these names, but the reply holds them.
 - What a person reads can hint at what they do not. A closed incident without "by hand"
   suggests a merge.
 
