@@ -135,6 +135,7 @@ List<SchemaStep> get schemaSteps => [
     _incidentConsoleVersion,
     File('schema/0026_incident_console_history.sql').readAsStringSync(),
   ),
+  SchemaStep(27, File('schema/0027_team_access.sql').readAsStringSync()),
 ];
 
 /// Installs the publisher-version trigger and backfill boundaries in one

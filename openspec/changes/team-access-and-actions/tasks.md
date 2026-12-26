@@ -9,8 +9,8 @@ The owner approved implementation once the corrections are checked. Wait for the
 | team-access → One incident access decision | TA1 Opposite roles | `correlia_server/test/db/team_access_test.dart` | `TA1 Opposite roles` | red |
 | team-access → One incident access decision | TA2 Many memberships | `correlia_server/test/db/team_access_test.dart` | `TA2 Many memberships` | red |
 | team-access → One incident access decision | TA3 No caller bypass | `correlia_server/test/e2e/incident_operator_delivery_e2e_test.dart` | `TA3 No caller bypass` | red |
-| team-access → Empty registry on installation and upgrade | TA4 Install and upgrade without assignment | `correlia_server/test/db/team_access_schema_test.dart` | `TA4 Install and upgrade without assignment` | red |
-| team-access → Empty registry on installation and upgrade | TA5 One role per person and team | `correlia_server/test/db/team_access_schema_test.dart` | `TA5 One role per person and team` | red |
+| team-access → Empty registry on installation and upgrade | TA4 Install and upgrade without assignment | `correlia_server/test/db/team_access_schema_test.dart` | `TA4 Install and upgrade without assignment` | green |
+| team-access → Empty registry on installation and upgrade | TA5 One role per person and team | `correlia_server/test/db/team_access_schema_test.dart` | `TA5 One role per person and team` | green |
 | people → Current membership | P4 Manage a person | `correlia_server/test/db/people_test.dart` | `role follows the same person` | green |
 | people → Current membership | P5 No delegated privilege | `correlia_server/test/e2e/people_rpc_test.dart` | `only current admins manage people` | green |
 | people → Current membership | P6 Remove and invite again | `correlia_server/test/db/people_test.dart` | `reinvite restores no previous proof` | green |
@@ -67,9 +67,9 @@ Use the existing `db` and `e2e` tags, isolated embedded PostgreSQL, shipped sche
 
 ## 1. Store empty teams and incident assignments
 
-- [ ] 1.1 Record C1 and C2 in ADR 0055 and `openspec/architecture.md` as described in design. Keep the 0053 queue rule and 0054 release entry. Verify links, supersession boundaries and the upgrade warning against the accepted ADRs.
-- [ ] 1.2 Write TA4 and TA5 against normal startup and a populated step-26 database. Show the absent tables and reference fail the tests. Include duplicate keys, identical names, invalid roles, dangling references and failed-step rollback. Pair the opening test with `db/sign_in_registry_test.dart` to prove even an admin has no creation call.
-- [ ] 1.3 Implement D1 and D2 in `schema/0027_team_access.sql` and `lib/src/schema/schema_steps.dart`. Run those cases, `db/schema_step_test.dart` and `db/incident_operator_schema_test.dart` through install, upgrade and second start. Compare previous receipts, notes, placements and people, and check a normal labelled opening stays unassigned. Turn TA4 and TA5 green.
+- [x] 1.1 Record C1 and C2 in ADR 0055 and `openspec/architecture.md` as described in design. Keep the 0053 queue rule and 0054 release entry. Verify links, supersession boundaries and the upgrade warning against the accepted ADRs.
+- [x] 1.2 Write TA4 and TA5 against normal startup and a populated step-26 database. Show the absent tables and reference fail the tests. Include duplicate keys, identical names, invalid roles, dangling references and failed-step rollback. Pair the opening test with `db/sign_in_registry_test.dart` to prove even an admin has no creation call.
+- [x] 1.3 Implement D1 and D2 in `schema/0027_team_access.sql` and `lib/src/schema/schema_steps.dart`. Run those cases, `db/schema_step_test.dart` and `db/incident_operator_schema_test.dart` through install, upgrade and second start. Compare previous receipts, notes, placements and people, and check a normal labelled opening stays unassigned. Turn TA4 and TA5 green.
 
 ## 2. Clear grants on removal
 
