@@ -246,3 +246,48 @@ Map<String, Object?> actionArgs(int incident, int version, int serial) => {
   'expectedVersion': '$version',
   'requestId': actionKey(serial),
 };
+
+/// All eight calls on [id], each with an action key of its own.
+List<(String, Map<String, Object?>)> operatorCalls(
+  int id,
+  int other,
+  int alert, {
+  int version = 1,
+}) => [
+  ('acknowledge', actionArgs(id, version, 11)),
+  ('unacknowledge', actionArgs(id, version, 12)),
+  ('close', actionArgs(id, version, 13)),
+  ('addNote', {...actionArgs(id, version, 14), 'body': 'refused-note'}),
+  (
+    'merge',
+    {
+      ...actionArgs(id, version, 15),
+      'targetIncidentId': '$other',
+      'targetExpectedVersion': '1',
+    },
+  ),
+  (
+    'link',
+    {
+      ...actionArgs(id, version, 16),
+      'relatedIncidentId': '$other',
+      'relatedExpectedVersion': '1',
+    },
+  ),
+  ('split', {...actionArgs(id, version, 17), 'alertId': '$alert'}),
+  ('listNotes', {'incidentId': '$id'}),
+];
+
+/// Everything an operator call can write.
+Future<List<String>> operatorState(Connection pg) async => [
+  for (final table in [
+    'incidents',
+    'incident_alerts',
+    'incident_notes',
+    'incident_links',
+    'incident_operator_requests',
+    'activity',
+    'outbox',
+  ])
+    '${await pg.execute('SELECT t::text FROM $table t ORDER BY 1')}',
+];

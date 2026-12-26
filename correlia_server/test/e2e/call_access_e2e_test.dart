@@ -14,6 +14,7 @@ import '../support/incident_operator_process.dart';
 import '../support/output_process.dart';
 import '../support/readable_feed.dart';
 import '../support/sign_in_process.dart';
+import '../support/team_fixture.dart';
 import '../support/test_people.dart';
 
 const _unknown = '99999999-9999-4999-8999-999999999999';
@@ -103,6 +104,8 @@ List<_Call> _protected(int incident) => [
   (.admin, 'people/remove', {'email': 'bad'}),
 ];
 
+bool _isIncidentWork(_Call call) => call.$2.startsWith('incidentOperator/');
+
 /// How a signed-in person without the role is refused.
 final _roleRefusal = RegExp(
   '"message":"Console access denied"|"code":"operator_access_denied"|'
@@ -176,6 +179,14 @@ void main() {
           }
         }
       }
+      // In an incident of a team, the role in that team is the one that counts.
+      final member = await p.join(child, 'member', PersonRole.viewer);
+      final blue = await operatorIncident(pg, group: 'blue');
+      await pg.execute(teamIncident(blue, 'blue'));
+      await pg.execute(teamGrant(member.id, 'blue', 'operator'));
+      for (final call in _protected(blue).where(_isIncidentWork)) {
+        await _expectAdmitted(child, call, member);
+      }
       for (final person in [viewer, operator, admin]) {
         final client = p.client(child, person.token);
         final wake = client.alertConsole.wakeUps().first;
@@ -200,6 +211,66 @@ void main() {
         anyone.firstAdmin.claim('wrong', 'stranger@example.test', '123456'),
         refused,
       );
+    }),
+  );
+
+  test(
+    'AC13 Team rights stop at the incident',
+    () => withSignInProcess((p) async {
+      final child = await p.start();
+      final pg = await p.operator.connect();
+      final member = await p.join(child, 'member', PersonRole.viewer);
+      final operator = await p.join(child, 'operator');
+      await pg.execute(teamGrant(member.id, 'blue', 'operator'));
+      await pg.execute(teamGrant(operator.id, 'blue', 'viewer'));
+
+      var serial = 0;
+
+      /// The eight valid calls, each on two new incidents of [team].
+      Future<List<_Call>> work(String? team) async {
+        final calls = <_Call>[];
+        for (var i = 0; i < 8; i++) {
+          final [id, other] = [
+            for (final side in ['a', 'b'])
+              await operatorIncident(pg, group: '${++serial}$side'),
+          ];
+          final alert = await operatorMember(pg, id, '$serial-one');
+          await operatorMember(pg, id, '$serial-two');
+          if (team != null) {
+            await pg.execute(teamIncident(id, team));
+            await pg.execute(teamIncident(other, team));
+          }
+          final (method, args) = operatorCalls(id, other, alert)[i];
+          calls.add((
+            .incidentOperator,
+            'incidentOperator/$method',
+            {...args, if (i < 7) 'requestId': actionKey(serial)},
+          ));
+        }
+        return calls;
+      }
+
+      final [blue, unassigned] = [await work('blue'), await work(null)];
+      final before = await _effects(pg);
+      for (final call in _protected(0)) {
+        if (call.$1 == PersonRole.viewer || _isIncidentWork(call)) continue;
+        await _expectRoleRefused(child, call, member);
+        await (call.$1 == PersonRole.admin
+            ? _expectRoleRefused
+            : _expectAdmitted)(child, call, operator);
+      }
+      for (final (calls, person) in [(unassigned, member), (blue, operator)]) {
+        for (final call in calls) {
+          await _expectRoleRefused(child, call, person);
+        }
+      }
+      expect(await _effects(pg), before);
+      for (final (calls, person) in [(blue, member), (unassigned, operator)]) {
+        for (final call in calls) {
+          final reply = await _send(child, call, person.token);
+          expect(reply.status, 200, reason: '${call.$2}: ${reply.body}');
+        }
+      }
     }),
   );
 

@@ -53,9 +53,8 @@ class DeadLetterEndpoint extends Endpoint {
     Session session,
     Future<T> Function(QueueOperations, String) call,
   ) async {
-    final (actor, runtime) = await OperatorRuntime.admit(
+    final (actor, runtime) = await OperatorRuntime.admitToQueue(
       session,
-      .queue,
       denied: QueueOperatorException(code: 'operator_access_denied'),
     );
     try {

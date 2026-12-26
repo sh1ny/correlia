@@ -27,9 +27,10 @@ abstract final class People {
   /// The active person behind the session. Anyone else is answered as if they
   /// were not signed in.
   static Future<PersonRow> require(Session session) async =>
-      await current(session) ?? (throw _notSignedIn);
+      await current(session) ?? (throw notSignedIn);
 
-  static final _notSignedIn = NotAuthorizedException(
+  /// The refusal of a caller who is not an active person.
+  static final notSignedIn = NotAuthorizedException(
     reason: AuthenticationFailureReason.unauthenticated,
   );
 
@@ -74,7 +75,7 @@ abstract final class People {
     if (!(await sessions).any(
       (live) => live.id == caller.serverSideSessionId,
     )) {
-      throw _notSignedIn;
+      throw notSignedIn;
     }
   }
 
