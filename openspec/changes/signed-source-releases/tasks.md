@@ -4,8 +4,8 @@
 
 | Requirement | Scenario | Test file | Test name | State |
 |---|---|---|---|---|
-| source-releases: One reviewed source distribution | SR1 Prepare an identifiable archive | `tool/packaging/test/source.py` | `test_commit_archive_and_sum` | red |
-| source-releases: One reviewed source distribution | SR2 Refuse inconsistent metadata | `tool/packaging/test/source.py` | `test_version_notes_and_image_agree` | red |
+| source-releases: One reviewed source distribution | SR1 Prepare an identifiable archive | `tool/packaging/test/source.py` | `test_commit_archive_and_sum` | green |
+| source-releases: One reviewed source distribution | SR2 Refuse inconsistent metadata | `tool/packaging/test/source.py` | `test_version_notes_and_image_agree` | green |
 | source-releases: Approve the checked bytes | SR3 Approve one run | `tool/test/ci_workflow_test.dart` | `only the protected publisher can write` | red |
 | source-releases: Approve the checked bytes | SR4 No approval or incomplete proof | `.github/workflows/release.yml` | `checks` result, `publish` skip and run approvals query | n/a: hosted approval and artifact state |
 | source-releases: Publish a complete version once | SR6 Publish a release or rehearsal | `.github/workflows/release.yml` | `gh release verify` and release flags | n/a: requires approved public version |
@@ -67,9 +67,9 @@ Use executable inputs and self-contained fixtures, never prose. Await events and
 
 ## 1. Export source
 
-- [ ] 1.1 Write ADR 0054 (0053 is taken on main) for C3 and C4. Preserve ADR 0051's stopped restore, update the architecture index and verify both install paths use one source.
-- [ ] 1.2 Write the two SR1/SR2 archive cases. Show the old build lacks a versioned tree. Check tracked files and modes, dirty inputs, exclusions, notice paths, one checksum and bad version, tag and changelog fixtures. Never read project prose in tests.
-- [ ] 1.3 Add `VERSION`, reviewed changes, matching Compose default, D1 export exclusions and `THIRD_PARTY_NOTICES` with the full BSD auth and Kyle Hubert MIT notices. Reduce `E/build.sh` to metadata checks and Git export. Update mise, the packaging guide and `docs/event-contract-tooling.md`. Say in that guide that `proto:check`, its compatibility tests and `mise run check` need a Git checkout. Verify both archive cases and inspect the release tree for reader links and notices.
+- [x] 1.1 Write ADR 0054 (0053 is taken on main) for C3 and C4. Preserve ADR 0051's stopped restore, update the architecture index and verify both install paths use one source.
+- [x] 1.2 Write the two SR1/SR2 archive cases. Show the old build lacks a versioned tree. Check tracked files and modes, dirty inputs, exclusions, notice paths, one checksum and bad version, tag and changelog fixtures. Never read project prose in tests.
+- [x] 1.3 Add `VERSION`, reviewed changes, matching Compose default, D1 export exclusions and `THIRD_PARTY_NOTICES` with the full BSD auth and Kyle Hubert MIT notices. Reduce `E/build.sh` to metadata checks and Git export. Update mise, the packaging guide and `docs/event-contract-tooling.md`. Say in that guide that `proto:check`, its compatibility tests and `mise run check` need a Git checkout. Verify both archive cases and inspect the release tree for reader links and notices.
 
 ## 2. Build on the operator's CPU
 

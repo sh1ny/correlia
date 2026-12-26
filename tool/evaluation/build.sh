@@ -1,47 +1,35 @@
 #!/usr/bin/env bash
-# Assembles the Compose installation and the image of this machine's CPU. Publishes nothing.
+# Packs one commit as the source archive of a release, with its checksum. Publishes nothing.
 set -euo pipefail
 
 cd -- "$(dirname -- "$0")/../.."
-if [[ $# -gt 2 || $(uname -s) != Linux ]]; then
-  echo 'Usage on Linux: mise run package:build -- [new output directory] [checked candidate archive]' >&2
+fail() {
+  printf '%s\n' "$1" >&2
+  exit 1
+}
+if [[ $# -lt 1 || $# -gt 2 ]]; then
+  echo 'Usage: mise run package:build -- <new output directory> [commit]' >&2
   exit 2
 fi
-output=$(realpath -m -- "${1:-build/evaluation/bundle}")
-if [[ -e $output || -L $output ]]; then
-  echo "Bundle destination already exists: $output" >&2
-  exit 1
-fi
-mkdir -p -- "$(dirname -- "$output")"
-scratch=$(mktemp -d -- "$(dirname -- "$output")/.correlia-bundle.XXXXXXXX")
-image="correlia:$(git rev-parse --short=12 HEAD)-${scratch##*.}"
-image=${image,,}
-loaded=
-cleanup() {
-  if [[ -n $loaded ]]; then docker image rm "$image" >/dev/null; fi
-  rm -rf -- "$scratch"
-}
-trap cleanup EXIT
+out=$(realpath -m -- "$1")
+commit=$(git rev-parse --verify --end-of-options "${2:-HEAD}^{commit}")
 
-candidate=${2:-$scratch/candidate.tar}
-if [[ $# -lt 2 ]]; then bash tool/packaging/stage.sh "$candidate"; fi
-bash tool/packaging/image.sh "$candidate" "$image"
-loaded=1
+# Everything comes from the commit, so local edits and untracked files cannot enter the archive.
+version=$(git show "$commit:VERSION")
+number='(0|[1-9][0-9]*)'
+[[ $version =~ ^$number\.$number\.$number(-rc\.[1-9][0-9]*)?$ ]] ||
+  fail 'VERSION must hold one version such as 1.2.3 or 1.2.3-rc.4'
+compose=$(git show "$commit:tool/evaluation/bundle/compose.yaml")
+[[ $compose == *"image: \${CORRELIA_IMAGE:-correlia:$version}"* ]] ||
+  fail "The default image in tool/evaluation/bundle/compose.yaml must be correlia:$version"
+notes=$(git show "$commit:changes/$version.md")
+[[ $notes == *[![:space:]]* ]] || fail "changes/$version.md is empty"
 
-bundle=$scratch/bundle
-mkdir -- "$bundle"
-source=tool/evaluation/bundle
-install -m 0644 -- "$source"/{README.md,alertmanager.yaml,compose.yaml,compose.alertmanager.yaml,compose.https.yaml,compose.mail.yaml,compose.smtp.yaml,ingest.example.yaml,nats.conf,nginx.conf.example} "$bundle/"
-install -m 0755 -- "$source"/{dead-letters,send-example,setup} "$bundle/"
-sed -i -- "s|@CORRELIA_IMAGE@|$image|g" "$bundle/compose.yaml"
-printf '%s\n' "$image" > "$bundle/image-reference"
-docker image save --output "$bundle/correlia-image.tar" "$image"
-chmod 0755 -- "$bundle"
-chmod 0644 -- "$bundle"/{correlia-image.tar,image-reference}
-mv -T --no-clobber -- "$bundle" "$output"
-if [[ -d $bundle ]]; then
-  echo "Bundle destination already exists: $output" >&2
-  exit 1
-fi
-loaded=
-printf 'Bundle: %s\n' "$output"
+mkdir -p -- "$(dirname -- "$out")"
+mkdir -- "$out"
+name=correlia-$version-source.tar.gz
+git -c tar.umask=0022 archive --format=tar.gz --prefix="correlia-$version/" -o "$out/$name" "$commit"
+cd -- "$out"
+sha256sum "$name" > SHA256SUMS
+printf 'Version %s from commit %s\n' "$version" "$commit"
+sha256sum "$name" SHA256SUMS

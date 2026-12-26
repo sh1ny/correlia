@@ -55,4 +55,4 @@ the non-load database, process and plugin tiers. Tests use only their own embedd
 
 Correlia is licensed under the [Elastic License 2.0](LICENSE). Contributions require the [contributor licence agreement](CLA.md).
 
-Third-party files with their own licence notices keep those licences.
+Third-party files with their own licence notices keep those licences. [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES) lists the notices that are not in the files themselves.

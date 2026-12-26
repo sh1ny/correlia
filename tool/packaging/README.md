@@ -2,6 +2,16 @@
 
 This directory builds and checks one Correlia image for Linux x86-64 and one for Linux arm64. The [Compose bundle](../evaluation/bundle/README.md) uses the same image. Nothing here pushes an image to a registry or a release.
 
+## Pack a source release
+
+```console
+mise run package:build -- /tmp/correlia-release
+```
+
+This packs the current commit as `correlia-<version>-source.tar.gz` and writes `SHA256SUMS` beside it. Name another commit as the second argument. Local edits and untracked files are never packed. The archive leaves out the paths marked `export-ignore` in `.gitattributes`.
+
+`VERSION` names the product version. A new version also needs reviewed notes in `changes/<version>.md` and the same default image tag in `../evaluation/bundle/compose.yaml`. Packing fails if they do not match.
+
 ## Build the inputs
 
 Run this on Linux x86-64 with the toolchain from `mise.toml` and Docker with Buildx:

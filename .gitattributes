@@ -8,3 +8,10 @@
 
 # Icinga 2 capture evidence (tool/icinga2_capture.sh): large generated JSON, kept out of text diffs.
 correlia_server/test/unit/ingest/fixtures/icinga2/[0-9]*/** -diff
+
+# Developer tooling and the frozen contract baseline stay out of source releases.
+/.agents export-ignore
+/.claude export-ignore
+/.codex export-ignore
+/.omp export-ignore
+/contracts/baselines/event-v1.0.binpb export-ignore
