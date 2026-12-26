@@ -1406,6 +1406,9 @@ void main() {
           for (final role in PersonRole.values) {
             session.who = person(longAddress, role: role);
             await reload(tester, '/incidents');
+            expectReachable(find.text('Correlia'));
+            expectReachable(find.text('Live'));
+            expect(find.text('Development only'), findsNothing);
             expectReachable(find.byKey(const ValueKey('person')));
             expectReachable(signOut);
             expect(

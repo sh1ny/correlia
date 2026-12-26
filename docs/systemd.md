@@ -14,14 +14,14 @@ Correlia starts automatically after a reboot. After a crash Correlia restarts, a
 
 ## Build the folder
 
-[Check the download and unpack it](../README.md#install-with-docker-compose). In the unpacked folder run:
+[Check the download and unpack it](../README.md#install-with-docker-compose). Docker normally needs root. Run the build with `sudo` or from an account in the `docker` group. That group gives an account the same power as root. In the unpacked folder run:
 
 ```sh
 docker build -f tool/packaging/Dockerfile --target native \
   --output type=local,dest=../correlia-native .
 ```
 
-This writes the whole server to `../correlia-native` and makes no image. The folder must not exist yet, because Docker mixes new files into an old one. If the build fails, delete the folder and build again. If you built on another computer, copy the folder and the unpacked source to the server over a connection you trust, and keep the file modes.
+This writes the whole server to `../correlia-native` and makes no image. The folder must not exist yet, because Docker mixes new files into an old one. If the build fails, delete the folder and build again. If you built with `sudo`, you also need `sudo` to delete it. If you built on another computer, copy the folder and the unpacked source to the server over a connection you trust, and keep the file modes.
 
 ## Install the files
 
@@ -74,7 +74,20 @@ sudo restorecon -RF /opt/correlia /etc/correlia
 
 ## Prepare PostgreSQL and NATS
 
-PostgreSQL must listen on `127.0.0.1:5432`. Create the login and the database. When `createuser` asks for a password, enter the one that the first command shows:
+PostgreSQL must run and listen on `127.0.0.1:5432`. On Debian and Ubuntu, start its cluster:
+
+```sh
+sudo systemctl enable --now postgresql@16-main
+```
+
+On RHEL 9 and its clones the service of the `postgresql:16` stream is called `postgresql`, and a new installation has no cluster yet. Create it once, and never run the first command on a server that already has PostgreSQL data:
+
+```sh
+sudo postgresql-setup --initdb
+sudo systemctl enable --now postgresql
+```
+
+Create the login and the database. When `createuser` asks for a password, enter the one that the first command shows:
 
 ```sh
 sudo cat /etc/correlia/.private/postgres.password
@@ -82,7 +95,7 @@ sudo -u postgres createuser -P correlia
 sudo -u postgres createdb -O correlia correlia
 ```
 
-`pg_hba.conf` must accept a password for this login. RHEL does not by default. Put this line above the other `host` lines and reload PostgreSQL:
+`pg_hba.conf` must accept a password for this login. RHEL does not by default. Put this line above the other `host` lines and reload PostgreSQL, with `sudo systemctl reload postgresql@16-main` or on RHEL `sudo systemctl reload postgresql`:
 
 ```text
 host  correlia  correlia  127.0.0.1/32  scram-sha-256
@@ -97,7 +110,7 @@ jetstream { store_dir: /var/lib/nats }
 
 Use the [unit from the NATS project](https://github.com/nats-io/nats-server/blob/v2.15.3/util/nats-server.service) with the program path changed to `/usr/bin/nats-server`. NATS asks for no login here, so every program on this computer can read and write the stream.
 
-Tell systemd to start Correlia after both services and stop it before them. Run `sudo systemctl edit correlia` and enter the names of your units, for example:
+Tell systemd to start Correlia after both services and stop it before them. Run `sudo systemctl edit correlia` and enter the names of your units. On RHEL write `postgresql.service` instead of `postgresql@16-main.service`:
 
 ```ini
 [Unit]
@@ -111,7 +124,7 @@ sudo systemctl enable --now postgresql@16-main nats-server
 systemctl is-enabled postgresql@16-main nats-server
 ```
 
-Neither line of the second command may say `disabled`. Use your own unit names here too. Correlia waits for a database or broker that comes up late.
+Neither line of the second command may say `disabled`. On RHEL write `postgresql` instead of `postgresql@16-main` here too. Correlia waits for a database or broker that comes up late.
 
 ## Set up mail
 
@@ -145,7 +158,7 @@ sudo systemd-analyze verify /etc/systemd/system/correlia.service
 sudo systemctl enable --now correlia
 ```
 
-`active` in `systemctl status` means only that the program runs. Correlia is ready when the first two addresses return 200. Wait for the third one before you send alerts:
+`active` in `systemctl status` means only that the program runs. The console is ready when the first two addresses return 200. Before you send alerts, the third one must return 200 too:
 
 ```sh
 for url in 18080/startupz 18082/incidents 18080/readyz; do
@@ -153,7 +166,9 @@ for url in 18080/startupz 18082/incidents 18080/readyz; do
 done
 ```
 
-If they do not, read `sudo journalctl -u correlia -b`. The log can hold a setup token, so do not share it. With a wrong database password the service stays active and tries again every ten seconds. Set the right password with `sudo -u postgres psql -c '\password correlia'`. Ignore the log's advice to remove a Docker volume. When only `/readyz` fails, the database storage can be full. The console still works then.
+`/readyz` can return 200 before `/startupz`. It checks only the database and its storage, while `/startupz` also waits for the other parts of Correlia to start.
+
+If an address does not return 200, read `sudo journalctl -u correlia -b`. The log can hold a setup token, so do not share it. With a wrong database password the service stays active and tries again every ten seconds. Set the right password with `sudo -u postgres psql -c '\password correlia'`. Ignore the log's advice to remove a Docker volume. When only `/readyz` fails, the database storage can be full. The console still works then.
 
 Now [become the first admin](sign-in.md#become-the-first-admin) at `http://127.0.0.1:18082/first-admin`, with the newest token from this log:
 
@@ -175,8 +190,8 @@ Never open ports 18080 and 18082 to other computers. nginx on this server lets i
 2. In `/etc/correlia/correlia.env` set `SERVERPOD_ALLOWED_ORIGINS=https://<name>`, without a slash at the end, and `SERVERPOD_AUTH_COOKIE_SECURE=true`.
 3. On RHEL and its clones, allow web services to connect to Correlia with `sudo setsebool -P httpd_can_network_connect on`. This applies to every confined web service on the server.
 4. Open TCP port 443 in the firewall, only for that network.
-5. Run `sudo systemctl restart correlia`, then `sudo nginx -t` and `sudo systemctl reload nginx`.
-6. Sign in from another computer at `https://<name>/sign-in`. A computer outside the network must get 403 or no answer.
+5. Run `sudo systemctl restart correlia`, then `sudo nginx -t`. If the test passes, run `sudo systemctl enable --now nginx` and then `sudo systemctl reload nginx`. The first command also starts nginx after a reboot. The second applies the new settings if nginx was already running.
+6. Sign in from another computer at `https://<name>/sign-in`. A computer outside the network must get 403 or no answer. Check the site again after the next reboot.
 
 From now on only this name can sign in, not `http://127.0.0.1:18082`. The [Compose guide](../tool/evaluation/bundle/README.md#open-correlia-to-your-network-over-https) explains the site's limits. To go back, sign out everywhere, disable the site, remove both settings and restart Correlia.
 

@@ -31,6 +31,7 @@ ADMIN = 'admin@example.invalid'
 API = 'http://127.0.0.1:18080'
 WEB = 'http://127.0.0.1:18082'
 READY = 'Ready to serve'
+DESCRIPTION = 'Correlia collects monitoring alerts and groups related alerts into incidents.'
 HANG_GUARD_SECONDS = 20 * 60
 PROBE_IMAGE = 'python:3.13-alpine@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e'
 LOOPBACK, EVERY_ADDRESS = '0100007F', '00000000'  # as the kernel writes them
@@ -229,6 +230,9 @@ class NativeImage(unittest.TestCase):
         built = {name.removeprefix('web/app/'): entry.data.decode() for name, entry in self.tree.items()
                  if name.startswith('web/app/') and name.endswith(('.html', '.js', '.json'))}
         self.assertEqual(page['body'], built['index.html'])
+        self.assertIn(f'<meta name="description" content="{DESCRIPTION}">', page['body'])
+        manifest = self.stack.http(f'{WEB}/manifest.json')
+        self.assertEqual((manifest['status'], json.loads(manifest['body'])['description']), (200, DESCRIPTION))
         for name in ('flutter_bootstrap.js', 'main.dart.js', 'canvaskit/canvaskit.js', 'assets/assets/config.json'):
             with self.subTest(name):
                 served = self.stack.http(f'{WEB}/{name}')

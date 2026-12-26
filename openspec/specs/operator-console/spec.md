@@ -495,3 +495,17 @@ The console SHALL size incident links and the opening grouping source ID like th
 - **WHEN** a reader uses normal or enlarged text in Status, Related, To, Moved to, Also in or the grouping explanation
 - **THEN** linked references and short or full inline source IDs match their sentence, including compact departure lines
 - **AND** links still open the same incident, a single phone link still responds across its line, and separate links remain individually operable
+
+### Requirement: Identify the console without a development warning
+
+The console SHALL omit the "Development only" label and describe Correlia in one sentence in the page and web app manifest. Other header controls, status and styling SHALL stay unchanged.
+
+#### Scenario: BK3 Open a signed-in list
+
+- **WHEN** a signed-in person opens the console at desktop or phone width, including enlarged text
+- **THEN** the header shows Correlia and the connection state without a development warning or space reserved for one, and the account and sign-out controls remain accessible
+
+#### Scenario: BK4 Read the packaged descriptions
+
+- **WHEN** a browser loads the packaged page and its web app manifest
+- **THEN** both descriptions say "Correlia collects monitoring alerts and groups related alerts into incidents."

@@ -427,10 +427,6 @@ final class _Shell extends StatelessWidget {
                   color: colors.shellInk,
                   fontSize: 15,
                 );
-                final devStyle = TextStyle(
-                  color: colors.shellMuted,
-                  fontSize: phone ? 14 : 15,
-                );
                 final state = Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -457,8 +453,6 @@ final class _Shell extends StatelessWidget {
                   ),
                   _ => null,
                 };
-                const development = 'Development only';
-                final dev = Text(development, style: devStyle, softWrap: false);
                 final baseStyle = Theme.of(context).textTheme.bodyMedium!;
                 final phaseIcon = MediaQuery.textScalerOf(context).scale(
                   phase.warns || phase == ConsolePhase.delayed ? 16 : 8,
@@ -472,16 +466,11 @@ final class _Shell extends StatelessWidget {
                             ) +
                             consoleTextWidth(
                               context,
-                              development,
-                              baseStyle.merge(devStyle),
-                            ) +
-                            consoleTextWidth(
-                              context,
                               phase.label,
                               baseStyle.merge(phaseStyle),
                             ) +
                             phaseIcon +
-                            35 >
+                            21 >
                         constraints.maxWidth - 2 * gutter;
                 return ConsoleTopAndRest(
                   top: ColoredBox(
@@ -506,7 +495,7 @@ final class _Shell extends StatelessWidget {
                                         crossAxisAlignment:
                                             CrossAxisAlignment.start,
                                         spacing: 6,
-                                        children: [caption, dev, state],
+                                        children: [caption, state],
                                       ),
                                     ),
                                   )
@@ -530,14 +519,7 @@ final class _Shell extends StatelessWidget {
                                                 WrapCrossAlignment.center,
                                             children: [
                                               if (!phone) ?person,
-                                              Wrap(
-                                                spacing: phone ? 14 : 20,
-                                                runSpacing: 4,
-                                                alignment: WrapAlignment.end,
-                                                crossAxisAlignment:
-                                                    WrapCrossAlignment.center,
-                                                children: [dev, state],
-                                              ),
+                                              state,
                                             ],
                                           ),
                                         ),
