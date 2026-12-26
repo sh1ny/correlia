@@ -37,5 +37,5 @@ Case 1 uses `python3 tool/packaging/test/systemd_install.py <source> Export` fro
 
 ## 3. Correct the instructions and record the result
 
-- [ ] 3.1 Apply the four guide corrections in `docs/systemd.md`. Require both Debian 12 builds before every release in the general publication steps of `docs/releases.md` per D2. Say how to download the packed files from the waiting run and that both builds must finish within their one day. Match the operator commands to the release report and the health indicators. On the next release check observe Docker access, fresh database login, nginx after reboot and all three addresses without assuming order. No local service installation.
-- [ ] 3.2 Recount the diff, validate the change strictly and report any gap. Leave merge and the fresh release run to their separate approvals.
+- [x] 3.1 Apply the four guide corrections in `docs/systemd.md`. Require both Debian 12 builds before every release in the general publication steps of `docs/releases.md` per D2. Say how to download the packed files from the waiting run and that both builds must finish within their one day. Match the operator commands to the release report and the health indicators. On the next release check observe Docker access, fresh database login, nginx after reboot and all three addresses without assuming order. No local service installation.
+- [x] 3.2 Recount the diff, validate the change strictly and report any gap. Leave merge and the fresh release run to their separate approvals.
