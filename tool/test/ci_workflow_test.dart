@@ -80,26 +80,50 @@ String _envPrefix(String job) => job.replaceAll('-', '_').toUpperCase();
 /// The two halves of the `e2e` job, as the gate names them.
 const _e2eHalves = ['e2e-0', 'e2e-1'];
 
-const _evaluationJobs = [
-  'evaluation-build',
-  'evaluation-engine-29-6',
-  'evaluation-engine-29-10',
+const _sourceJob = 'evaluation-build';
+
+/// Each runner that builds the image, with its CPU, its Docker pair and the
+/// proofs it gives.
+const _packagingJobs = {
+  'packaging-x64-engine-29-6': (
+    runner: 'ubuntu-24.04',
+    machine: 'x86_64',
+    engine: '29.6.0',
+    compose: '5.1.4',
+    proofs: ['native', 'bundle'],
+  ),
+  'packaging-x64-engine-29-10': (
+    runner: 'ubuntu-24.04',
+    machine: 'x86_64',
+    engine: '29.10.2',
+    compose: '5.8.1',
+    proofs: ['bundle'],
+  ),
+  'packaging-arm64': (
+    runner: 'ubuntu-24.04-arm',
+    machine: 'aarch64',
+    engine: '29.6.0',
+    compose: '5.1.4',
+    proofs: ['native'],
+  ),
+};
+
+final _requiredJobs = [
+  ..._commands.keys,
+  _sourceJob,
+  ..._packagingJobs.keys,
 ];
 
-/// Each required native image job with its runner and the CPU it must report.
-const _nativeJobs = {
-  'linux-image-amd64': (runner: 'ubuntu-24.04', machine: 'x86_64'),
-  'linux-image-arm64': (runner: 'ubuntu-24.04-arm', machine: 'aarch64'),
+/// The proofs of [job], as the gate names them.
+List<String> _proofs(String job) => switch (_packagingJobs[job]) {
+  final target? => [for (final proof in target.proofs) '$job-$proof'],
+  null => job == 'e2e' ? _e2eHalves : [job],
 };
 
 Map<String, String> _successfulJobs() => {
-  for (final job in [
-    ..._commands.keys,
-    ..._evaluationJobs,
-    ..._nativeJobs.keys,
-  ]) ...{
+  for (final job in _requiredJobs) ...{
     '${_envPrefix(job)}_RESULT': 'success',
-    for (final proof in job == 'e2e' ? _e2eHalves : [job])
+    for (final proof in _proofs(job))
       '${_envPrefix(proof)}_VERIFIED': 'success',
   },
 };
@@ -133,7 +157,9 @@ void main() {
     final on = _map(_ci['on']);
     expect(
       on.keys,
-      unorderedEquals(['pull_request', 'push', 'workflow_dispatch']),
+      unorderedEquals([
+        ...['pull_request', 'push', 'workflow_dispatch', 'workflow_call'],
+      ]),
     );
     expect(_map(on['pull_request'])['branches'], ['main']);
     expect(_map(on['push'])['branches'], ['main']);
@@ -145,11 +171,7 @@ void main() {
     expect(gate['name'], 'Linux verification');
     expect(
       gate['needs'],
-      unorderedEquals([
-        ..._commands.keys,
-        ..._evaluationJobs,
-        ..._nativeJobs.keys,
-      ]),
+      unorderedEquals(_requiredJobs),
     );
     expect(
       gate['needs'],
@@ -300,20 +322,24 @@ void main() {
   });
 
   test(
-    'evaluation checks run on both supported pairs after the same build',
+    'evaluation checks run on both supported pairs after the same source',
     () {
       expect(
-        _job('evaluation-build')['uses'],
+        _job(_sourceJob)['uses'],
         './.github/workflows/evaluation-build.yml',
       );
-      for (final (job, engine, compose) in [
-        ('evaluation-engine-29-6', '29.6.0', '5.1.4'),
-        ('evaluation-engine-29-10', '29.10.2', '5.8.1'),
-      ]) {
+      for (final MapEntry(key: job, value: target) in _packagingJobs.entries) {
         final config = _job(job);
-        expect(config['needs'], 'evaluation-build');
-        expect(config['uses'], './.github/workflows/evaluation-verify.yml');
-        expect(config['with'], {'engine': engine, 'compose': compose});
+        expect(config['needs'], _sourceJob);
+        expect(config['uses'], './.github/workflows/packaging-verify.yml');
+        expect(config['with'], {
+          'runner': target.runner,
+          'machine': target.machine,
+          'engine': target.engine,
+          'compose': target.compose,
+          'native': target.proofs.contains('native'),
+          'bundle': target.proofs.contains('bundle'),
+        });
         expect(config, isNot(contains('if')));
         expect(config, isNot(contains('continue-on-error')));
       }
@@ -321,76 +347,64 @@ void main() {
   );
 
   test('evaluation receipts are required for Linux verification', () async {
-    for (final (job, suffix, value) in [
-      ('evaluation-build', 'RESULT', 'failure'),
-      ('evaluation-engine-29-6', 'RESULT', 'cancelled'),
-      ('evaluation-engine-29-10', 'RESULT', 'skipped'),
-      for (final job in _evaluationJobs) (job, 'VERIFIED', ''),
+    for (final (suffix, value) in [
+      ('RESULT', 'failure'),
+      ('RESULT', 'cancelled'),
+      ('RESULT', 'skipped'),
+      ('VERIFIED', ''),
     ]) {
-      final env = _successfulJobs()..['${_envPrefix(job)}_$suffix'] = value;
+      final env = _successfulJobs()
+        ..['${_envPrefix(_sourceJob)}_$suffix'] = value;
       final result = await _gate(env);
-      expect(result.exitCode, isNot(0), reason: '$job $suffix=$value');
-      expect('${result.stdout}${result.stderr}', contains('$job:'));
+      expect(result.exitCode, isNot(0), reason: '$suffix=$value');
+      expect('${result.stdout}${result.stderr}', contains('$_sourceJob:'));
     }
-    final result = await _gate(_successfulJobs());
-    expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
   });
 
   test('native image jobs are required for Linux verification', () async {
-    for (final job in _nativeJobs.keys) {
-      for (final (suffix, value) in [
-        ('RESULT', 'failure'),
-        ('RESULT', 'skipped'),
-        ('RESULT', 'cancelled'),
-        ('VERIFIED', ''),
-        ('VERIFIED', 'failure'),
-      ]) {
-        final env = _successfulJobs()..['${_envPrefix(job)}_$suffix'] = value;
-        final result = await _gate(env);
-        expect(result.exitCode, isNot(0), reason: '$job $suffix=$value');
-        expect('${result.stdout}${result.stderr}', contains('$job:'));
-      }
-    }
-    final env = _map(_steps(_gateId).single['env']);
-    for (final job in _nativeJobs.keys) {
+    final gate = _map(_steps(_gateId).single['env']);
+    for (final MapEntry(key: job, value: target) in _packagingJobs.entries) {
       final prefix = _envPrefix(job);
-      expect(env['${prefix}_RESULT'], '\${{ needs.$job.result }}');
-      expect(env['${prefix}_VERIFIED'], '\${{ needs.$job.outputs.verified }}');
+      expect(gate['${prefix}_RESULT'], '\${{ needs.$job.result }}');
+      for (final value in ['failure', 'skipped', 'cancelled', '']) {
+        final result = await _gate(
+          _successfulJobs()..['${prefix}_RESULT'] = value,
+        );
+        expect(result.exitCode, isNot(0), reason: '$job=$value');
+        for (final proof in _proofs(job)) {
+          expect('${result.stdout}${result.stderr}', contains('$proof:'));
+        }
+      }
+      for (final proof in target.proofs) {
+        final receipt = '${prefix}_${proof.toUpperCase()}_VERIFIED';
+        expect(gate[receipt], '\${{ needs.$job.outputs.$proof }}');
+        for (final value in ['failure', 'skipped', 'cancelled', '']) {
+          final result = await _gate(_successfulJobs()..[receipt] = value);
+          expect(result.exitCode, isNot(0), reason: '$receipt=$value');
+          // The other proof of the same runner is not blamed.
+          expect(
+            RegExp('::error::').allMatches('${result.stdout}'),
+            hasLength(1),
+          );
+          expect('${result.stdout}', contains('$job-$proof:'));
+        }
+      }
     }
   });
 
   test('native image jobs run the real check on their own CPU', () {
-    for (final MapEntry(key: job, value: target) in _nativeJobs.entries) {
-      final config = _job(job);
-      expect(config['needs'], 'evaluation-build');
-      expect(config['uses'], './.github/workflows/linux-image.yml');
-      expect(config['with'], {
-        'runner': target.runner,
-        'machine': target.machine,
-      });
-      expect(config, isNot(contains('if')));
-      expect(config, isNot(contains('continue-on-error')));
-    }
-    final file = File('${_workflowFile.parent.path}/linux-image.yml');
+    final file = File('${_workflowFile.parent.path}/packaging-verify.yml');
     final workflow = _workflow(file);
     expect(workflow['permissions'], {'contents': 'read'});
     expect(file.readAsStringSync(), isNot(contains('secrets.')));
     final MapEntry(key: id, value: job) = _map(workflow['jobs']).entries.single;
-    final native = _map(job);
-    expect(native['runs-on'], r'${{ inputs.runner }}');
-    expect(native, isNot(contains('continue-on-error')));
+    final config = _map(job);
+    expect(config['runs-on'], r'${{ inputs.runner }}');
+    expect(config, isNot(contains('continue-on-error')));
     final outputs = _map(
       _map(_map(workflow['on'])['workflow_call'])['outputs'],
     );
-    expect(
-      _map(outputs['verified'])['value'],
-      '\${{ jobs.$id.outputs.verified }}',
-    );
-    expect(
-      _map(native['outputs'])['verified'],
-      r'${{ steps.verify.outcome }}',
-    );
-    final steps = [for (final step in native['steps']! as List) _map(step)];
+    final steps = [for (final step in config['steps']! as List) _map(step)];
     expect(
       _map(
         steps.singleWhere(
@@ -399,10 +413,78 @@ void main() {
       )['persist-credentials'],
       false,
     );
-    final verify = steps.singleWhere((step) => step['id'] == 'verify');
-    expect(verify, isNot(contains('continue-on-error')));
-    expect(_run(verify), contains(r'[[ $(uname -m) == "$MACHINE" ]]'));
-    expect(_run(verify), contains('tool/packaging/test/native_image.py'));
+    int indexOf(String command) =>
+        steps.indexWhere((step) => _run(step)?.contains(command) ?? false);
+    final pair = indexOf(r'install-ci-docker.sh "$ENGINE" "$COMPOSE"');
+    final checksum = indexOf('sha256sum --strict -c SHA256SUMS\n');
+    final build = indexOf(r'[[ $(uname -m) == "$MACHINE" ]]');
+    expect(pair, isNonNegative);
+    expect(checksum, isNonNegative);
+    expect(build, greaterThan(checksum));
+    for (final (proof, command) in [
+      ('native', 'tool/packaging/test/image_inputs.py'),
+      ('native', 'tool/packaging/test/native_image.py'),
+      for (final suite in [
+        ...['bundle', 'credentials', 'network', 'lifecycle', 'receive'],
+        ...['upgrade', 'https_access'],
+      ])
+        ('bundle', 'evaluation/test/${suite}_test.dart'),
+    ]) {
+      final step = steps.singleWhere((step) => step['id'] == proof);
+      expect(step['if'], 'inputs.$proof');
+      expect(step, isNot(contains('continue-on-error')));
+      expect(_run(step), contains(command));
+      expect(steps.indexOf(step), greaterThan(build));
+      expect(
+        _map(outputs[proof])['value'],
+        '\${{ jobs.$id.outputs.$proof }}',
+      );
+      expect(
+        _map(config['outputs'])[proof],
+        '\${{ steps.$proof.outcome }}',
+      );
+    }
+  });
+
+  test('only the source pair crosses jobs', () {
+    final uploads = <Map<String, Object?>>[];
+    for (final file
+        in _workflowFile.parent.listSync().whereType<File>().toList()) {
+      expect(
+        file.readAsStringSync(),
+        isNot(matches(r'docker (image )?(push|save)|cache-to|--push')),
+        reason: file.path,
+      );
+      for (final job in _map(_workflow(file)['jobs']).values.map(_map)) {
+        for (final step in (job['steps'] as List? ?? []).map(_map)) {
+          final action = '${step['uses'] ?? ''}'.split('@').first;
+          expect(
+            action,
+            anyOf(
+              isEmpty,
+              'actions/checkout',
+              'jdx/mise-action',
+              'actions/upload-artifact',
+              'actions/download-artifact',
+            ),
+            reason: file.path,
+          );
+          if (action == 'actions/upload-artifact') {
+            uploads.add(_map(step['with']));
+          } else if (action == 'actions/download-artifact') {
+            expect(_map(step['with'])['name'], 'correlia-source');
+          }
+        }
+      }
+    }
+    final upload = uploads.single;
+    expect(upload['name'], 'correlia-source');
+    expect(upload['retention-days'], 1);
+    expect(upload['if-no-files-found'], 'error');
+    expect('${upload['path']}'.trim().split('\n'), [
+      r'${{ runner.temp }}/release/correlia-*-source.tar.gz',
+      r'${{ runner.temp }}/release/SHA256SUMS',
+    ]);
   });
 
   test('test receipts require a real pass', () async {

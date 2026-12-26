@@ -1,0 +1,98 @@
+name: Packaging verification
+on:
+  workflow_call:
+    inputs:
+      runner: {required: true, type: string}
+      machine: {required: true, type: string}
+      engine: {required: true, type: string}
+      compose: {required: true, type: string}
+      # Which proofs this runner gives. Each has its own receipt.
+      native: {required: true, type: boolean}
+      bundle: {required: true, type: boolean}
+    outputs:
+      native:
+        value: ${{ jobs.verify.outputs.native }}
+      bundle:
+        value: ${{ jobs.verify.outputs.bundle }}
+permissions:
+  contents: read
+env:
+  MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+jobs:
+  verify:
+    name: Build and run on ${{ inputs.machine }} with Engine ${{ inputs.engine }} and Compose ${{ inputs.compose }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 90
+    outputs:
+      native: ${{ steps.native.outcome }}
+      bundle: ${{ steps.bundle.outcome }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: inputs.bundle
+        uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+        with:
+          version: 2026.11.8
+          install: true
+          cache: true
+      - name: Prepare the locked toolchain of the tests
+        if: inputs.bundle
+        run: |
+          mise exec -- flutter --version
+          mise exec -- flutter pub get --enforce-lockfile
+      - name: Install and verify the exact Docker pair
+        env:
+          ENGINE: ${{ inputs.engine }}
+          COMPOSE: ${{ inputs.compose }}
+        run: bash tool/evaluation/install-ci-docker.sh "$ENGINE" "$COMPOSE"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: correlia-source
+          path: ${{ runner.temp }}/release
+      - name: Verify and unpack the source outside Git
+        working-directory: ${{ runner.temp }}/release
+        run: |
+          sha256sum --strict -c SHA256SUMS
+          mkdir ../source
+          tar -xzf correlia-*-source.tar.gz -C ../source --strip-components=1
+      - name: Build the image as an operator does
+        shell: bash
+        env:
+          MACHINE: ${{ inputs.machine }}
+        run: |
+          [[ $(uname -m) == "$MACHINE" ]]
+          available() { awk '/^MemAvailable/ {print $2}' /proc/meminfo; }
+          disk() { df --output=used -k /var/lib/docker /var/lib/containerd | sort -u | awk '{sum += $1} END {print sum}'; }
+          before=$(available) used=$(disk) lowest=$RUNNER_TEMP/lowest
+          echo "$before" > "$lowest"
+          while sleep 1; do now=$(available); (( now >= $(<"$lowest") )) || echo "$now" > "$lowest"; done &
+          sampler=$!
+          SECONDS=0
+          docker compose --progress plain --file "$RUNNER_TEMP/source/tool/evaluation/bundle/compose.yaml" build correlia
+          took=$SECONDS
+          kill "$sampler"
+          echo "Cold build on $MACHINE: $took s, $(( (before - $(<"$lowest")) / 1024 )) MiB more memory at the peak," \
+            "$(( ($(disk) - used) / 1024 )) MiB more disk." | tee -a "$GITHUB_STEP_SUMMARY"
+          docker system df
+      - id: native
+        name: Check the image, sign in and deliver an alert on this CPU
+        if: inputs.native
+        run: |
+          python3 tool/packaging/test/image_inputs.py "$RUNNER_TEMP/source"
+          python3 tool/packaging/test/native_image.py "$RUNNER_TEMP/source"
+      - name: Allow Chrome to create its sandbox namespaces
+        if: inputs.bundle
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - id: bundle
+        name: Verify the Compose bundle
+        if: inputs.bundle
+        working-directory: tool
+        env:
+          CORRELIA_EVAL_TEST_BUNDLE: ${{ runner.temp }}/source/tool/evaluation/bundle
+        run: >-
+          mise exec -- dart test --concurrency=1
+          evaluation/test/bundle_test.dart
+          evaluation/test/credentials_test.dart evaluation/test/network_test.dart
+          evaluation/test/lifecycle_test.dart evaluation/test/receive_test.dart
+          evaluation/test/upgrade_test.dart evaluation/test/https_access_test.dart

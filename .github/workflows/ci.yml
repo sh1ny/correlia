@@ -13,6 +13,7 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -187,37 +188,42 @@ jobs:
   evaluation-build:
     uses: ./.github/workflows/evaluation-build.yml
 
-  evaluation-engine-29-6:
+  packaging-x64-engine-29-6:
     needs: evaluation-build
-    uses: ./.github/workflows/evaluation-verify.yml
-    with:
-      engine: '29.6.0'
-      compose: '5.1.4'
-
-  evaluation-engine-29-10:
-    needs: evaluation-build
-    uses: ./.github/workflows/evaluation-verify.yml
-    with:
-      engine: '29.10.2'
-      compose: '5.8.1'
-
-  linux-image-amd64:
-    needs: evaluation-build
-    uses: ./.github/workflows/linux-image.yml
+    uses: ./.github/workflows/packaging-verify.yml
     with:
       runner: ubuntu-24.04
       machine: x86_64
+      engine: '29.6.0'
+      compose: '5.1.4'
+      native: true
+      bundle: true
 
-  linux-image-arm64:
+  packaging-x64-engine-29-10:
     needs: evaluation-build
-    uses: ./.github/workflows/linux-image.yml
+    uses: ./.github/workflows/packaging-verify.yml
+    with:
+      runner: ubuntu-24.04
+      machine: x86_64
+      engine: '29.10.2'
+      compose: '5.8.1'
+      native: false
+      bundle: true
+
+  packaging-arm64:
+    needs: evaluation-build
+    uses: ./.github/workflows/packaging-verify.yml
     with:
       runner: ubuntu-24.04-arm
       machine: aarch64
+      engine: '29.6.0'
+      compose: '5.1.4'
+      native: true
+      bundle: false
 
   linux-verification:
     name: Linux verification
-    needs: [check, fast, db, e2e, plugin, icinga2-sender, chrome, evaluation-build, evaluation-engine-29-6, evaluation-engine-29-10, linux-image-amd64, linux-image-arm64]
+    needs: [check, fast, db, e2e, plugin, icinga2-sender, chrome, evaluation-build, packaging-x64-engine-29-6, packaging-x64-engine-29-10, packaging-arm64]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -242,14 +248,13 @@ jobs:
           CHROME_VERIFIED: ${{ needs.chrome.outputs.verified }}
           EVALUATION_BUILD_RESULT: ${{ needs.evaluation-build.result }}
           EVALUATION_BUILD_VERIFIED: ${{ needs.evaluation-build.outputs.verified }}
-          EVALUATION_ENGINE_29_6_RESULT: ${{ needs.evaluation-engine-29-6.result }}
-          EVALUATION_ENGINE_29_6_VERIFIED: ${{ needs.evaluation-engine-29-6.outputs.verified }}
-          EVALUATION_ENGINE_29_10_RESULT: ${{ needs.evaluation-engine-29-10.result }}
-          EVALUATION_ENGINE_29_10_VERIFIED: ${{ needs.evaluation-engine-29-10.outputs.verified }}
-          LINUX_IMAGE_AMD64_RESULT: ${{ needs.linux-image-amd64.result }}
-          LINUX_IMAGE_AMD64_VERIFIED: ${{ needs.linux-image-amd64.outputs.verified }}
-          LINUX_IMAGE_ARM64_RESULT: ${{ needs.linux-image-arm64.result }}
-          LINUX_IMAGE_ARM64_VERIFIED: ${{ needs.linux-image-arm64.outputs.verified }}
+          PACKAGING_X64_ENGINE_29_6_RESULT: ${{ needs.packaging-x64-engine-29-6.result }}
+          PACKAGING_X64_ENGINE_29_6_NATIVE_VERIFIED: ${{ needs.packaging-x64-engine-29-6.outputs.native }}
+          PACKAGING_X64_ENGINE_29_6_BUNDLE_VERIFIED: ${{ needs.packaging-x64-engine-29-6.outputs.bundle }}
+          PACKAGING_X64_ENGINE_29_10_RESULT: ${{ needs.packaging-x64-engine-29-10.result }}
+          PACKAGING_X64_ENGINE_29_10_BUNDLE_VERIFIED: ${{ needs.packaging-x64-engine-29-10.outputs.bundle }}
+          PACKAGING_ARM64_RESULT: ${{ needs.packaging-arm64.result }}
+          PACKAGING_ARM64_NATIVE_VERIFIED: ${{ needs.packaging-arm64.outputs.native }}
         run: |
           failed=0
           require_job() {
@@ -267,8 +272,8 @@ jobs:
           require_job icinga2-sender "$ICINGA2_SENDER_RESULT" "$ICINGA2_SENDER_VERIFIED"
           require_job chrome "$CHROME_RESULT" "$CHROME_VERIFIED"
           require_job evaluation-build "$EVALUATION_BUILD_RESULT" "$EVALUATION_BUILD_VERIFIED"
-          require_job evaluation-engine-29-6 "$EVALUATION_ENGINE_29_6_RESULT" "$EVALUATION_ENGINE_29_6_VERIFIED"
-          require_job evaluation-engine-29-10 "$EVALUATION_ENGINE_29_10_RESULT" "$EVALUATION_ENGINE_29_10_VERIFIED"
-          require_job linux-image-amd64 "$LINUX_IMAGE_AMD64_RESULT" "$LINUX_IMAGE_AMD64_VERIFIED"
-          require_job linux-image-arm64 "$LINUX_IMAGE_ARM64_RESULT" "$LINUX_IMAGE_ARM64_VERIFIED"
+          require_job packaging-x64-engine-29-6-native "$PACKAGING_X64_ENGINE_29_6_RESULT" "$PACKAGING_X64_ENGINE_29_6_NATIVE_VERIFIED"
+          require_job packaging-x64-engine-29-6-bundle "$PACKAGING_X64_ENGINE_29_6_RESULT" "$PACKAGING_X64_ENGINE_29_6_BUNDLE_VERIFIED"
+          require_job packaging-x64-engine-29-10-bundle "$PACKAGING_X64_ENGINE_29_10_RESULT" "$PACKAGING_X64_ENGINE_29_10_BUNDLE_VERIFIED"
+          require_job packaging-arm64-native "$PACKAGING_ARM64_RESULT" "$PACKAGING_ARM64_NATIVE_VERIFIED"
           exit "$failed"
