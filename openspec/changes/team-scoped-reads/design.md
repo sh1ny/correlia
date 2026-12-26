@@ -64,7 +64,7 @@ Follow the SQL-owned `silent_tombstone` precedent (`Q/0007_icinga2_reconcile.sql
 - **Important:** yes, access contract.
 - **Chosen by:** user, 2026-12-25.
 
-For the snapshot, group placements by `alert_id` after `i.crossed_version IS NOT NULL AND i.team_id IS NOT NULL`. Never test `active`, status, latest rule or the list window. `bool_or(TeamAccess.read(i))` over qualifying rows supplies true or false. A left join with no group supplies null. Only then use `TeamAccess.read(k)` where `k` projects `team.key AS team_id` matched to the label. An unregistered key produces a null team on that alias. A false aggregate must not fall through. Use the same SQL builder for the single-key version restricted to that alert ID. `incident_alerts_latest_idx` starts with alert ID (`Q/0023_incidents.sql:68-89`). Use the same grouped query without a registry guard, extra firing join or new index. With no teams PostgreSQL found no assigned incidents and never scanned placements.
+For the snapshot, group placements by `alert_id` after `i.crossed_version IS NOT NULL AND i.team_id IS NOT NULL`. Never filter by placement `active`, incident status, latest rule or the list window. `bool_or(TeamAccess.read(i))` over qualifying rows supplies true or false. A left join with no group supplies null. Only then use `TeamAccess.read(k)` where `k` projects `team.key AS team_id` matched to the label. An unregistered key produces a null team on that alias. A false aggregate must not fall through. Use the same SQL builder for the single-key version restricted to that alert ID. `incident_alerts_latest_idx` starts with alert ID (`Q/0023_incidents.sql:68-89`). For snapshots only, join `alerts f ON f.id=ia.alert_id AND f.status='firing'` before grouping, without a registry guard or new index. Keep departed placements. Do not apply this firing filter to the simulator. With no teams PostgreSQL found no assigned incidents and never scanned placements.
 
 Keep `A:42-57`'s firing predicate, display severity, descending firing time with nulls last and ID tie. Apply the condition before `count(*) OVER()`, ordering and LIMIT 500. No duplicate alert for multiple placements. Empty gives zero, otherwise `omittedCount = readable firing total - returned`. History, current versions, gaps in global IDs and the watermark do not grant rights.
 
@@ -256,27 +256,38 @@ Main remains safe because there is no creation path (`openspec/specs/team-access
 
 ## Alert snapshot measurement, 26 December 2026
 
-PostgreSQL 16.14, Linux x86-64, 4 MB work memory. [Measurement record](measurement.md) includes every plan variant, background CPU use and independent ordered-page checks. All eleven cases returned the expected 500 rows in order. With teams, 24,073 alerts were readable. Without teams, all 120,000 matched today's query. The earlier 77 ms measured another rule.
+PostgreSQL 16.14, Linux x86-64, 4 MB work memory. [Measurement record](measurement.md) includes every plan variant, background CPU use and independent ordered-page checks. Both runs returned the expected 500 rows in order in every case. With teams, 24,073 alerts were readable. Without teams, all 120,000 matched today's query. The earlier 77 ms measured another rule.
+
+**Owner decision required.** Use the firing-alert join for all snapshots. It cut mixed-history p95 by 32.7%, but SQL alone took 546.84 ms at p95 against the proposed 250 ms whole-call target. Do not add a shortcut, index or another mechanism. The simulator still checks a matching resolved alert.
+
+| Workload | Group all p50 / p95 ms | Group firing alerts p50 / p95 ms | Page / total |
+|---|---:|---:|---:|
+| Teams | 153.54 / 198.71 | 135.13 / 162.18 | 500 / 24,073 |
+| Mixed history, teams | 681.63 / 812.22 | 422.21 / 546.84 | 500 / 24,073 |
+| No teams | 99.67 / 157.94 | 89.56 / 96.92 | 500 / 120,000 |
+
+The mixed workload interleaved seven or eight resolved IDs between consecutive firing IDs. Grouping all placements consumed the full million and produced 891,948 groups. Joining firing alerts before grouping reduced that to 82,017 groups but still scanned the million placements and all 1,019,804 alerts twice. The sort of 90,189 qualifying placements spilled 4,056 kB. No team registry shortcut or new index. Part 2f checks the complete RPC, not this SQL decision.
+
+Earlier guard and index comparison, without the extra firing join:
 
 | SQL p50 / p95 in ms | Today | Grouped | With guard | With index | Both |
 |---|---:|---:|---:|---:|---:|
 | Teams | 69.56 / 73.07 | 142.32 / 147.20 | 146.40 / 148.41 | 145.40 / 151.52 | 146.15 / 153.10 |
 | No teams | 70.18 / 99.14 | 80.81 / 89.93 | 78.51 / 82.21 | 78.54 / 81.27 | 78.41 / 79.81 |
-| Million placements, teams | — | 205.01 / 220.78 | — | — | — |
 
-**Keep the grouped query alone.** The baseline scanned alerts, counted and sorted the top 500. With teams PostgreSQL merge-joined ordered alerts to 82,017 placement groups, memoized incident primary-key probes and hashed memberships and labels. It ignored the proposed index. History p95 fell just below 1.5 × 147.20 = 220.80 ms. Neither comparison triggered the extra firing join. The merge consumed only 100,198 placements because resolved IDs came last. Test interleaved history at the real RPC in 2f. Without teams, empty hash joins required no placement scan. The guard skipped an incident scan but unguarded p95 was already below baseline plus 10 ms. The median rose, so this is not evidence of a speedup.
+The baseline scanned alerts, counted and sorted the top 500. With teams PostgreSQL used memoized incident primary-key probes and ignored the proposed index. Without teams, empty hash joins required no placement scan. The guard skipped an incident scan but unguarded p95 was already below baseline plus 10 ms. The median rose, so this is not evidence of a speedup.
 
 The coordinator's first Opus 5.6 review returned APPROVE_WITH_CHANGES. Round two checks the results. Approval and build still wait for the owner.
 
-Run `probe.sql` beside this record with `psql -X` in an isolated PostgreSQL 16 Linux database. JIT off, temporary tables (no parallel scans), one warm query, 30 execution samples per case with node timing off, continuous percentiles, then a separate buffers plan. Check returned page sizes, total readable rows and page IDs. SQL excludes commit, network, contention, serialization and RPC overhead. Repeat real RPC measurements in 2f, never as a CI timing test.
+Run `probe.sql` with `psql -X` for the paired comparison or add `-v matrix=1` for the earlier guard/index matrix in an isolated PostgreSQL 16 Linux database. JIT off, temporary tables (no parallel scans), one warm query, 30 execution samples per case with node timing off, continuous percentiles, then a separate buffers plan. Check returned page sizes, total readable rows and page IDs. SQL excludes commit, network, contention, serialization and RPC overhead. Repeat real RPC measurements in 2f, never as a CI timing test.
 
-Use 20,000 people, 1,000 teams and 100,045 memberships. The caller has 50 teams, 25 as operator. Others have five each. Of 25,000 incidents every 101st is unassigned and every 11th uncrossed. Include 100,196 placements, some departed, 120,000 firing alerts and 100,000 unrelated activity rows. Compare today's `A:42-50` with all four combinations of registry guard and `incidents(team_id,id)`. Repeat without teams or grants, truncating and refilling incidents and alerts with null assignments. For history add 899,804 resolved alerts with one inactive placement each (1,000,000 placements total). Report this stress case without a limit.
+Use 20,000 people, 1,000 teams and 100,045 memberships. The caller has 50 teams, 25 as operator. Others have five each. Of 25,000 incidents every 101st is unassigned and every 11th uncrossed. Include 100,196 placements, some departed, 120,000 firing alerts and 100,000 unrelated activity rows. Compare today's `A:42-50` with all four combinations of registry guard and `incidents(team_id,id)`. Repeat without teams or grants, truncating and refilling incidents and alerts with null assignments. For history add 899,804 resolved alerts with one inactive placement each (1,000,000 placements total). Analyze after refilling. Compare both shapes serially on all three workloads.
 
 | Result | Choice |
 |---|---|
-| Teams, SQL p95 up to 150 ms | Keep the grouped query without an index. Reserve about 100 ms of the proposed 250 ms RPC budget. |
-| Above 150 ms or much slower with history (over 1.5 times the ordinary case triggers a comparison) | Group only placements of firing alerts and measure again. Never drop departed placements of those alerts. |
-| Still above 150 ms | Try the index. Keep it only for at least 20% lower p95. |
-| Still above 250 ms on the ordinary workload | Ask the owner before approval. |
+| Mixed history, all-placement p95 within 10% of firing-only or faster | Keep grouping all placements. |
+| Otherwise | Join firing alerts before grouping on every snapshot. Never drop departed placements of those alerts. |
+| Selected mixed-history SQL p95 above 250 ms | Stop for the owner before approval. Do not add a mechanism. |
+| Earlier ordinary team comparison | Keep the incident index only for at least 20% lower p95. |
 | No teams, unguarded p95 within 10 ms of today's query or faster | Omit the shortcut. |
 | No teams, more than 10 ms slower | Keep the empty-registry shortcut. |

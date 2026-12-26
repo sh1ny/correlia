@@ -55,44 +55,47 @@ BEGIN
  PERFORM pg_temp.measure(s,'all-guard',true);
  DROP INDEX proposed;
 END $$;
+-- Default: compare both shapes. Pass -v matrix=1 for the original guard/index matrix.
+\if :{?matrix}
 SELECT pg_temp.matrix('teams');
--- Ended history: one additional inactive placement per resolved alert.
-INSERT INTO alerts SELECT n,1,'resolved','info',repeat('x',64),'source',now(),now(),null,null FROM generate_series(120001,1019804)n;
-INSERT INTO incident_alerts SELECT 1+((n*23)%25000),n,'r'||(n%4),n-19804,false FROM generate_series(120001,1019804)n;
-ANALYZE alerts; ANALYZE incident_alerts;
-SELECT pg_temp.measure('history','all',false);
-SELECT (h.p95>1.5*a.p95 OR a.p95>150) AS retry FROM samples h,samples a WHERE h.scenario='history' AND a.scenario='teams' AND a.variant='all' AND NOT a.indexed \gset
-\if :retry
-SELECT pg_temp.measure('history','firing',false);
-\endif
-TRUNCATE alerts,incident_alerts;
-INSERT INTO alerts TABLE data;
-INSERT INTO incident_alerts SELECT 1+((n*23::bigint)%25000),1+((n*41::bigint)%90001),'r'||(n%4),n,n%3<>0 FROM generate_series(1,100196)n;
-ANALYZE alerts; ANALYZE incident_alerts;
-\if :retry
+\else
+SELECT pg_temp.measure('teams','all',false);
 SELECT pg_temp.measure('teams','firing',false);
-SELECT pg_temp.measure('teams','firing-guard',false);
-CREATE INDEX proposed ON incidents(team_id,id);
-SELECT pg_temp.measure('teams','firing',true);
-SELECT pg_temp.measure('teams','firing-guard',true);
-DROP INDEX proposed;
+-- Monotone remapping puts seven or eight resolved IDs between firing IDs.
+CREATE FUNCTION pg_temp.live_id(n bigint) RETURNS bigint LANGUAGE sql IMMUTABLE AS
+ 'SELECT 1+(n-1)*1019803/119999';
+CREATE TEMP TABLE resolved AS SELECT j+((j*119999::bigint+899803)/899804) AS id, j+120000 AS n
+ FROM generate_series(1,899804) j;
+TRUNCATE alerts,incident_alerts;
+INSERT INTO alerts
+ SELECT pg_temp.live_id(id) AS id,version,status,severity,summary,source,since,observed,url,team_id FROM data
+ UNION ALL SELECT id,1,'resolved','info',repeat('x',64),'source',timestamp '2026-01-01',timestamp '2026-01-02',null,null FROM resolved
+ ORDER BY id;
+INSERT INTO incident_alerts SELECT 1+((n*23::bigint)%25000),pg_temp.live_id(1+((n*41::bigint)%90001)),'r'||(n%4),n,n%3<>0 FROM generate_series(1,100196)n;
+INSERT INTO incident_alerts SELECT 1+((n*23)%25000),id,'r'||(n%4),n-19804,false FROM resolved;
+ANALYZE alerts; ANALYZE incident_alerts; ANALYZE incidents; ANALYZE team; ANALYZE team_member; ANALYZE person;
+SELECT status,count(*),min(id),max(id) FROM alerts GROUP BY status;
+SELECT count(*) FROM incident_alerts;
+SELECT pg_temp.measure('mixed','all',false);
+SELECT pg_temp.measure('mixed','firing',false);
+TRUNCATE incident_alerts;
+INSERT INTO incident_alerts SELECT 1+((n*23::bigint)%25000),1+((n*41::bigint)%90001),'r'||(n%4),n,n%3<>0 FROM generate_series(1,100196)n;
+ANALYZE incident_alerts;
 \endif
 TRUNCATE team,team_member,incidents,alerts;
 INSERT INTO incidents SELECT n,null,case when n%11<>0 then 1 end FROM generate_series(1,25000)n;
 INSERT INTO alerts SELECT id,version,status,severity,summary,source,since,observed,url,null FROM data;
 ANALYZE alerts; ANALYZE incidents; ANALYZE team; ANALYZE team_member;
+\if :{?matrix}
 SELECT pg_temp.matrix('none');
-\if :retry
+\else
+SELECT pg_temp.measure('none','all',false);
 SELECT pg_temp.measure('none','firing',false);
-SELECT pg_temp.measure('none','firing-guard',false);
-CREATE INDEX proposed ON incidents(team_id,id);
-SELECT pg_temp.measure('none','firing',true);
-SELECT pg_temp.measure('none','firing-guard',true);
-DROP INDEX proposed;
 \endif
 DO $$ BEGIN
- IF EXISTS (SELECT FROM samples WHERE page<>500 OR readable IS NULL OR ((scenario='none' OR variant='today') AND readable<>120000)) OR
- (SELECT count(DISTINCT (readable,ids)) FROM samples WHERE scenario<>'none' AND variant<>'today')<>1 OR
+ IF EXISTS (SELECT FROM samples WHERE page<>500 OR readable IS DISTINCT FROM
+     CASE WHEN scenario='none' OR variant='today' THEN 120000 ELSE 24073 END) OR
+ EXISTS (SELECT FROM samples WHERE variant<>'today' GROUP BY scenario HAVING count(DISTINCT ids)<>1) OR
  (SELECT count(DISTINCT ids) FROM samples WHERE scenario='none' OR variant='today')<>1 THEN RAISE EXCEPTION 'inconsistent pages'; END IF;
 END $$;
 SELECT scenario,variant,indexed,page,readable,p50,p95 FROM samples;

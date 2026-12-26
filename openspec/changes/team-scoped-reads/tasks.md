@@ -2,7 +2,7 @@
 
 ## Test map
 
-The coordinator runs the independent Opus 5.6 review. Round one returned APPROVE_WITH_CHANGES. Wait for round two and owner approval of the plan, drawing and build. Green means existing behaviour, not a run in this planning step. First demonstrate each red failure. Mark it green only after its assertions pass.
+The coordinator runs the independent Opus 5.6 review. Round one returned APPROVE_WITH_CHANGES. The selected query exceeded 250 ms on mixed history. Wait for the owner’s decision on that result, round two and approval of the plan, drawing and build. Green means existing behaviour, not a run in this planning step. First demonstrate each red failure. Mark it green only after its assertions pass.
 
 | Requirement | Scenario | Test file | Test name | State |
 |---|---|---|---|---|
@@ -45,14 +45,14 @@ The coordinator runs the independent Opus 5.6 review. Round one returned APPROVE
 
 | Group and estimate basis | Code | Tests before allowance |
 |---|---:|---:|
-| Step 28, shared context, alert snapshot. Reuse 2b predicates, fixtures and the 228-line change-feed harness. | 170 | 300 |
+| Step 28, shared context, alert snapshot. Reuse 2b predicates, fixtures and the 228-line change-feed harness. | 174 | 300 |
 | Snapshot and details. Modify the 348-line incident reader and 410-line member reader, not the writer. Reuse one window and unchanged actor projection. | 182 | 340 |
 | Stored lookup. Keep the 247-line lookup's decode path and the existing 1,339-line database and 585-line RPC harnesses. | 95 | 225 |
 | Generated reply inputs and Flutter. Two bits, panel propagation, status, grouping, departure, dated wording, semantics and width boundaries. Reuse icons and adjust both namespace checks. | 140 | 300 |
 | Real calls. Reuse the team fixture, admission and override, no new server. | 35 | 165 |
-| Total | 622 | 1,330 |
+| Total | 626 | 1,330 |
 
-Tests with a 70% allowance: 2,261. Hand-written total: 2,883 changed lines including fixture changes. Allow 100 generated lines for two fields in server and client constructors, copy, read and serialization. No generated migration. Allow 1,150 planning and documentation lines including probe, measurement, review, ADR, guide, release text and synced specs. At 38 bytes per code line, 36 per test line, 52 per generated line and 120 per planning line, plus 30 kB context and rounding, allow 279 kB and 110,000 review tokens at 3.3 bytes per token plus 25,000. Stop for the owner above 20 tasks, eight groups, 4,000 hand-written lines, 1 MB, 250,000 tokens or 50% growth. If necessary split stored simulation into a separate change before live views, keeping creation disabled.
+Tests with a 70% allowance: 2,261. Hand-written total: 2,887 changed lines including fixture changes. Allow 100 generated lines for two fields in server and client constructors, copy, read and serialization. No generated migration. Allow 1,200 planning and documentation lines including probe, measurement, review, ADR, guide, release text and synced specs. At 38 bytes per code line, 36 per test line, 52 per generated line and 120 per planning line, plus 30 kB context and rounding, allow 285 kB and 112,000 review tokens at 3.3 bytes per token plus 25,000. Stop for the owner above 20 tasks, eight groups, 4,000 hand-written lines, 1 MB, 250,000 tokens or 50% growth. If necessary split stored simulation into a separate change before live views, keeping creation disabled.
 
 Use the existing tagged embedded Postgres and HTTP fixtures. Each test must pass alone in either shard. Reuse `test/support/team_fixture.dart`. Use made-up data and shipped schema, never prose. Compare visible, absent and inaccessible controls using an independent expected table. Use barriers, injected clocks, statement counts and outcomes, not elapsed time, sleeps or retries. Run via mise. Paths below are relative to `correlia_server/` unless qualified.
 
@@ -61,8 +61,7 @@ Use the existing tagged embedded Postgres and HTTP fixtures. Each test must pass
 - [ ] 1.1 Record C1, C2 and C3 in ADR 0057 and `openspec/architecture.md` as described in design. Keep 0055 and 0056 and the two installation paths. Correct the stale Purpose of `openspec/specs/team-access/spec.md` directly during apply. Sync its changed requirement at archive.
 - [ ] 1.2 Write TR4 against a populated step-27 database and fresh install. Prove the slot is absent first. Add step 28 and register it without an incident index. Check atomic failure, restart, repair preservation, null old and new keys, unknown fixture key, unchanged alert facts, and the existing schema, alert-state and incident upgrade cases. Update both schema expectations at `tool/evaluation/test/lifecycle_test.dart:82,168` from 27 to 28 for CI. Turn TR4 green.
 - [ ] 1.3 Add TR1 to TR3 and TR11 with visible and missing controls, differing roles, multiple placements, a below-threshold crossing without an alert update, label registration and empty registry. Demonstrate the unfiltered snapshot fails. Reuse the existing override and seed actual people for direct `FeedReader` callers, including `test/db/matcher_pipeline_test.dart:294`. Run that file. Test that team count does not change statement count.
-- [ ] 1.4 Implement D1 to D3 in `TeamAccess`, runtime, endpoint and snapshot query. Use the grouped plan in `measurement.md` without a registry shortcut, extra firing join or new index. Preserve the global watermark and the separate feed method. Run TR1 to TR3, TR11, TA1 to TA3 and `test/db/change_feed_test.dart`, `test/db/feed_watermark_test.dart` and `test/e2e/live_feed_e2e_test.dart`. Compare return fields and order without teams. Turn the four new rows green.
-
+- [ ] 1.4 Implement D1 to D3 in `TeamAccess`, runtime, endpoint and snapshot query. Join firing alerts before grouping snapshot placements as in `measurement.md`. Keep departed evidence (TR1), count each firing alert once (TR11) and retain resolved alert checks in simulation (TR26). No registry shortcut or index. Preserve the global watermark and the separate feed method. Run TR1 to TR3, TR11, TA1 to TA3 and `test/db/change_feed_test.dart`, `test/db/feed_watermark_test.dart` and `test/e2e/live_feed_e2e_test.dart`. Compare return fields and order without teams. Turn the four new rows green.
 ## 2. Scope incidents and every member reference
 
 - [ ] 2.1 Write TR9, TR10 and TR17 before changing the snapshot. Include ties, an entirely hidden window, member counts and an unreadable newer incident that affects reopen eligibility. Pass the request identity across the internal-session boundary. Scope counts, both windows, selected details and history together. Run the feed file including CF4 to CF13 and existing actor cases. Check shared feed entries and off-window updates, plus unchanged snapshot and feed results without teams. Turn these rows green.
