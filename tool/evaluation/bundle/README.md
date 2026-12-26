@@ -6,7 +6,7 @@ There is no upgrade path from the evaluation bundle. Install production in a new
 
 ## Before you install
 
-You need Linux on the CPU type that this bundle was built for, x86-64 or arm64. You also need Docker Engine 28.3.3 or newer running as root, and Docker Compose. We test Engine 29.6.0 with Compose 5.1.4 and Engine 29.10.2 with Compose 5.8.1. `./setup` refuses an older Engine, because older versions can open a port to the network that should stay on this server. Check the version again if you ever install another Docker.
+You need Linux on x86-64 or arm64. The build makes an image for that CPU only. You also need Docker Engine 28.3.3 or newer running as root, and Docker Compose. We test Engine 29.6.0 with Compose 5.1.4 and Engine 29.10.2 with Compose 5.8.1. `./setup` refuses an older Engine, because older versions can open a port to the network that should stay on this server. Check the version again if you ever install another Docker.
 
 Use Docker's normal bridge network with NAT. Do not use host networking, direct routing or your own Compose override for this stack, because they can open Correlia to other machines. Do not forward the two ports or put another proxy in front of them. The only supported way in from other machines is nginx with the site file from this folder. It checks the caller's network and limits sign-in requests.
 
@@ -16,10 +16,10 @@ Do not set `COMPOSE_PROJECT_NAME`, do not pass `-p` to Compose and do not copy a
 
 ## Install
 
-1. Copy this folder to its final place, outside a development checkout, with its permissions (`cp -a`). Then load the image and create the private files, as the owner of the folder and without `sudo`:
+1. Unpack the source release in its final place, outside a development checkout. Go to its `tool/evaluation/bundle` folder. Then build the image and create the private files, as the owner of the folder and without `sudo`:
 
    ```sh
-   docker load -i correlia-image.tar
+   docker compose build correlia
    ./setup
    ```
 
@@ -286,7 +286,7 @@ Restore into empty places only, with the image from the backup. Never start an o
    sudo tar --numeric-owner --same-owner -xpf "$restore" -C /
    ```
 
-4. In the restored folder run `docker load -i correlia-image.tar`, then start the stack with `docker compose up -d --wait`.
+4. In the restored folder run `docker compose build correlia` if the image of that version is gone, then start the stack with `docker compose up -d --wait`.
 5. Sign in and check an incident you know before you resume the senders.
 
 ## Update
@@ -307,7 +307,7 @@ If you installed before the choice was saved in `.env`, [save it there](#choose-
 
 3. [Back up](#back-up), and do not start the stack again yet.
 4. Replace the shipped files in this folder with the new ones. Keep `.private/`, `ingest.yaml`, `.env`, `nginx.conf` and `tls/`. Compare your site with the new `nginx.conf.example` and take over what changed. If `output-nats` has a new version, set it in `ingest.yaml`, set the next `revision` and set `expected_active_snapshot` to the ID from step 1.
-5. Run `docker load -i correlia-image.tar`, then start the stack with `docker compose up -d --wait`. It updates the database by itself.
+5. Run `docker compose build correlia`, then start the stack with `docker compose up -d --wait`. It updates the database by itself.
 6. Sign in, check an incident, send one alert and check that it reaches its destination. Then resume the senders.
 
 If the update fails, [restore](#restore) the archive from step 3. Do not start the old image on the updated data.

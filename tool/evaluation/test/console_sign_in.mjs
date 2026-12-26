@@ -104,12 +104,15 @@ class Install {
     assert.ok(reply.ok, `the alert was answered with ${reply.status}`);
   }
 
+  image = async () => process.env.CORRELIA_IMAGE ??
+    /\$\{CORRELIA_IMAGE:-(.+)\}/.exec(await readFile(this.file('compose.yaml'), 'utf8'))[1];
+
   async remove() {
     try {
       await this.compose('down', '-v', '--remove-orphans');
     } finally {
       // The server's private files belong to its own user.
-      const image = (await readFile(this.file('image-reference'), 'utf8')).trim();
+      const image = await this.image();
       await this.execute('docker', 'run', '--rm', '--pull', 'never', '--network', 'none', '--user', '0:0',
         '--entrypoint', 'chown', '--mount', `type=bind,source=${this.directory},target=/install`,
         image, '-R', `${process.getuid()}:${process.getgid()}`, '/install');
@@ -477,7 +480,7 @@ async function prove(engine) {
     throw error;
   });
   try {
-    console.log(`${engine} ${browser.version()}, image ${(await readFile(install.file('image-reference'), 'utf8')).trim()}`);
+    console.log(`${engine} ${browser.version()}, image ${await install.image()}`);
     await correctRejectedFields(browser);
     const signOut = 'serverpod_auth_core.status/signOutDevice';
     const token = await install.setupToken();

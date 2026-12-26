@@ -127,7 +127,7 @@ final class EvaluationInstall {
   String get project =>
       directory.uri.pathSegments.reversed.skip(1).first.toLowerCase();
 
-  /// Prepares an installation from the job's already built bundle.
+  /// Prepares an installation from the job's extracted bundle, whose image is built.
   static Future<EvaluationInstall> create() async {
     final directory = await Directory.systemTemp.createTemp('correlia-m3c6-');
     final install = EvaluationInstall._(directory);
@@ -143,7 +143,9 @@ final class EvaluationInstall {
     });
     final bundle = _bundlePath;
     if (bundle == null) {
-      throw StateError('Set CORRELIA_EVAL_TEST_BUNDLE to the checked bundle');
+      throw StateError(
+        'Set CORRELIA_EVAL_TEST_BUNDLE to the extracted bundle folder',
+      );
     }
     await install.copyBundle(bundle);
     return install;
@@ -155,24 +157,18 @@ final class EvaluationInstall {
       bundle ?? _bundlePath!,
     ).listSync().whereType<File>()) {
       final name = entity.uri.pathSegments.last;
-      if (name != 'correlia-image.tar' && !name.endsWith('.md')) {
+      if (!name.endsWith('.md')) {
         await entity.copy('${directory.path}/$name');
       }
     }
-    // A bundle downloaded from a CI artifact has lost its executable bits.
-    expect(
-      (await execute('chmod', [
-        '700',
-        'setup',
-        'dead-letters',
-        'send-example',
-      ])).exitCode,
-      0,
-    );
   }
 
   /// The name of the image that the bundle runs.
-  String get image => file('image-reference').readAsStringSync().trim();
+  String get image =>
+      Platform.environment['CORRELIA_IMAGE'] ??
+      RegExp(
+        r'\$\{CORRELIA_IMAGE:-(.+)\}',
+      ).firstMatch(file('compose.yaml').readAsStringSync())![1]!;
 
   /// Runs a shell [script] as [user] in a disposable container that sees only
   /// the private folder at [path].

@@ -59,6 +59,9 @@ services:
 
   correlia:
     <<: [*app-image, *service]
+    build:
+      context: ../../..
+      dockerfile: tool/packaging/Dockerfile
     depends_on:
       postgres: {condition: service_healthy}
       nats: {condition: service_healthy}
