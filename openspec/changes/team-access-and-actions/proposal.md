@@ -8,8 +8,8 @@ M4 change 2b covers the action and private note cases of SEC-7 and the single ac
 
 - Add empty teams and memberships. Leave existing incidents unassigned. Remove memberships when an admin removes a person, even though a new invitation restores the same identity.
 - Ask one database access check about every incident named in each of the eight `incidentOperator` calls. Require operator rights on both sides of a merge or link and on the parent of a note or split. Copy the source team to a split child. Keep each side's team on merge.
-- Treat a hidden incident like a missing one. Recheck access on each retry and note page. Keep the person's own committed reply ahead of storage pressure for authorized retries.
-- Preserve the current behavior of an installation without teams, including errors. No new method or client argument.
+- Use one error order on every installation. A person with no operator rights anywhere gets `operator_access_denied` before incident lookup. For everyone else, valid input naming a hidden or missing incident gives `not_found` before receipts and storage. Recheck access on each retry and note page. An authorized retry still returns the person's own committed reply before checking storage.
+- Two replies change on existing installations, even without teams. For an operator naming a missing incident, `not_found` replaces `storage_capacity` when storage is full and `idempotency_conflict` when the request changes inputs under a saved key. No new method or client argument.
 
 ## Capabilities
 

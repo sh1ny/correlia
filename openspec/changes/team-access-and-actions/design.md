@@ -26,7 +26,7 @@ S1 and S2 cover a signed-in outsider guessing IDs, a viewer trying to act and a 
 | HTTPS and part 2a have merged. `call-access` includes LP5, H15 and H16. The incident spec and guide still say local only (`openspec/specs/incident-operator-api/spec.md:98-107`, `docs/ingest-pipeline.md:1608-1610`). | Follow the actual production, local, Host, Origin and readiness checks (`S/console/console_access_policy.dart:15-36`, `S/people/sign_in_runtime.dart:21-30`). Keep all 29 unary methods and one stream, including the restricted module call (`S/people/sign_in_module.dart:77-107`). No new registry entry. |
 | ADR 0053 is taken. `OperatorRuntime.admit` now accepts an area and calls `People.admitOperator` for **both** areas (`S/pipeline/operator_runtime.dart:10-17,63-73`, `S/endpoints/dead_letter_endpoint.dart:52-63`). | Isolate incident admission. Do not relax the queue or change shared tool admission. Reserve 0055 because the source release uses 0054. |
 | The stored installation role is `incidentOperator`, not `operator`. The person ID is UUID, distinct from `authUserId` (`S/models/person_role.spy.yaml:1-10`, `S/models/person.spy.yaml:5-13`). | Bind the correct installation role. Use `operator` only for team storage. Do not join on email or session ID. |
-| A viewer currently gets the same role refusal for unknown and invalid input. A new missing-ID mutation at capacity gets `storage_capacity`, not an unconditional `not_found` (`T/support/denied_callers.dart:70-102`, `T/e2e/call_access_e2e_test.dart:41-69,207-232`, `T/e2e/incident_operator_delivery_e2e_test.dart:221-260`). | Preserve these no-team results, including the actor-key conflict that precedes storage (`R:128-141,206-220`). See D3. |
+| A viewer currently gets the same role refusal for unknown and invalid input. An operator naming a missing ID can get `storage_capacity` at capacity or `idempotency_conflict` for changed inputs under a saved key (`T/support/denied_callers.dart:70-102`, `T/e2e/call_access_e2e_test.dart:41-69,207-232`, `T/e2e/incident_operator_delivery_e2e_test.dart:221-260`, `R:128-141,206-220`). | Keep the refusal for callers without operator rights. Replace both missing-ID replies with `not_found` under D3, even without teams. |
 | The writer does not require threshold crossing for actions (`S/incident/incident_writer.dart:334-345,498-528`, `W:85-94,139-171`). The console does for member pages (`S/console/incident_member_reader.dart:198-199`). | Here “hidden” means no team read grant. Do not add a crossing, tenant or lifecycle restriction to the access predicate. Keep the existing business checks. |
 | The 11,000-line estimate assumes a managed migration. The project already owns incident tables outside the ORM (`openspec/architecture.md:206-217,261-270`). | Use the same SQL path. `incidents.team_id` must exist here, before 2c reads it and before 2e assigns openings. It is not a new rule field. |
 | Standalone database fixtures do not all run SQL steps before removal (`T/db/people_test.dart:33-47,155-175,359-360`, `T/db/sign_in_capacity_test.dart:323-352`). | Initialize the real schema before those tests remove anyone. Keep the HTTPS mail barrier. `T/db/feed_watermark_test.dart:109-123` already does this. |
@@ -63,11 +63,11 @@ Before removing a person, retain the ordered admin and target locks and last-adm
 
 ### D3: One decision on the submitted incidents
 
-- **Choice:** Use the approved SQL condition for read or act on a resource. Check the complete submitted set once per call, before releasing even a saved result. For valid inputs with teams, absence beats read-only, which beats business state. Keep main's receipt and pressure order for admitted work and its no-team errors. A change of access ends authority on the next call, not midway through an admitted write.
-- **Rejected:** Checking only the source permits moving alerts into another team's incident. Checking the saved targets again makes a changed request reveal an old target. Checking state first discloses a hidden version or membership. Returning `not_found` unconditionally would break main's no-team storage case.
+- **Choice:** Refuse callers with no operator rights anywhere before looking up incidents. For everyone else, check all submitted IDs together once per valid call. A hidden or missing ID takes precedence over a read-only side, receipts and storage. Keep main's receipt and pressure order for admitted work. A change of access takes effect on the next call, not midway through an admitted write.
+- **Rejected:** Switching error order when the first team appears would make a missing-ID reply depend on whether any team exists. Checking only the source permits moving alerts into another team's incident. Checking saved targets again could reveal an old target.
 - **Reversal cost:** high. The API, retry clients and later reads share this rule.
-- **Important:** yes, access and retry contract.
-- **Chosen by:** user, approved plan and instruction to preserve main where it differs.
+- **Important:** yes, changes two existing error replies.
+- **Chosen by:** user, 2026-12-26: "One order for everyone".
 
 ### D4: Put the decision in the first query
 
@@ -88,20 +88,21 @@ For valid inputs, pass the parsed source and optional target explicitly, not pos
 #### Query and outcome
 
 1. In `mutate`, start the existing budget and use `OperatorTransaction.query` at the start of attempt zero's first transaction (`R:112-132`). In `listNotes`, use the same decision in the page statement. Bind the session's authenticated module UUID to active `person."authUserId"`, following `S/people/people.dart:14-34`. An absent active person gives the same unauthenticated exception, not an empty page or a database error. Derive `person:<lowercase UUID>` from `person.id` alone. Preserve that exception through the repository's error handlers.
-2. In that statement select only the named IDs allowed by `access(person, read, incident)` and compute `access(person, act, incident)` for each readable one. One branch grants admin. For null `team_id`, grant read or require installation `incidentOperator` for act. Otherwise test membership by `person_id` and `team_id`, requiring team `operator` for act. Parameterize all values with `QueryParameters.named`. Only this helper knows the grants. No Dart filtering, global role maximum, per-team requests or lock on a person during the action. A test can substitute false for both predicates, including for admins, on one isolated runtime.
-3. Reduce to one decision in SQL. Compare the number of readable IDs with the requested cardinality **before** testing whether all permit action. Never treat an empty set as success. Return no side-specific result. Use one [Read Committed statement snapshot](https://www.postgresql.org/docs/16/transaction-iso.html#XACT-READ-COMMITTED) without row locks. Never compose the two sides from successive snapshots.
-4. Preserve main's empty-registry errors without a second policy. In the same statement use `EXISTS (SELECT 1 FROM team)` only to distinguish legacy refusals. With no teams a viewer fails before target lookup. An installation operator or admin with a missing ID retains the receipt-conflict and storage precedence below. With any team, never consult a receipt or sample on a hidden or missing set. The existence bit grants no rights, never leaves SQL as team data and needs no setting or cache. Without that distinction a changed request for a missing ID would either break main or let a former member distinguish an exact hidden retry from a missing control with the same key.
+2. In that statement use the same caller test as for malformed input. Installation admins, installation operators and people with at least one team operator grant qualify for incident lookup. For everyone else return `operator_access_denied` without looking up any target. This test grants no rights on a particular incident.
+3. For eligible callers select only the named IDs allowed by `access(person, read, incident)` and compute `access(person, act, incident)` for each readable one. One branch grants admin. For null `team_id`, grant read or require installation `incidentOperator` for act. Otherwise test membership by `person_id` and `team_id`, requiring team `operator` for act. Parameterize all values with `QueryParameters.named`. Only this helper knows the grants. No Dart filtering, global role maximum, per-team requests or lock on a person during the action. A test can substitute false for both predicates, including for admins, on one isolated runtime.
+4. Reduce to one decision in SQL. Compare the number of readable IDs with the requested cardinality **before** testing whether all permit action. Never treat an empty set as success. Return no side-specific result. Use one [Read Committed statement snapshot](https://www.postgresql.org/docs/16/transaction-iso.html#XACT-READ-COMMITTED) without row locks. Never compose the two sides from successive snapshots.
 5. For `listNotes`, restrict the lateral query to an admitted parent in the same statement (`R:267-304`). Preserve a decision row on refusal and a distinct successful empty page. Never return private columns on a denial. No storage or receipt query. An earlier cursor, source merge or link grants nothing.
 
 #### Error and receipt order
 
 Compare HTTP status and the entire serialized body, not timing. Use the existing code-only `IncidentOperatorException` (`S/models/incident_operator_exception.spy.yaml:1-3`). Typed business refusals are HTTP 400. A missing session on an eligible server is 401 (`T/e2e/call_access_e2e_test.dart:139,218,364-397`). Keep process and startup errors distinct.
 
-| First applicable case after caller and input checks | Result |
+| First applicable case for an active caller | Result |
 |---|---|
-| Teams exist and at least one named ID is absent or unreadable | `not_found`, including a read-only other side, an old key, an exact revoked retry, pressure or an incompatible pair. No receipt, storage, state or member lookup. |
+| No operator rights anywhere | `operator_access_denied` before any target lookup, even for malformed input. |
+| Invalid action or page input | `invalid_input` without looking up targets. |
+| At least one named ID is absent or unreadable | `not_found`, including a read-only other side, an old key, an exact revoked retry, pressure or an incompatible pair. No receipt, storage, state or member lookup. |
 | All readable but not all operable | `operator_access_denied`, even for notes or an old success. |
-| No teams, operator or admin, missing ID | Notes give `not_found`. For mutations preserve main's own-key mismatch, then full sample, otherwise `not_found`. Never convert that miss into permission to write an ID created later. |
 | Admitted mutation with an existing actor and UUID | Same normalized inputs return the committed result. A mismatch gives only `idempotency_conflict`. Never load original targets to authorize the changed request. The split child shares its source's immutable assignment. |
 | Receipt miss | Sample pressure. If full, reread the receipt before returning `storage_capacity`. Commit the refreshed sample even on refusal. Only admitted work proceeds to the claim transaction. |
 | Concurrent duplicate or later state change | `ON CONFLICT DO NOTHING` losing the claim reads the winner in a new statement. Only a successful claimant reaches state, membership, version and output checks. |
@@ -120,7 +121,7 @@ Scalar actions keep group locking, closed-before-stale errors and note insertion
 | S2 | Activation | Administration last | Create before reads are protected | high | yes | user |
 | D1 | Identity | Stable text key and one membership per pair | Surrogate team ID or dormant grants | high | yes | user |
 | D2 | Installation | Existing SQL steps | Managed surrogate IDs or upgrade-only SQL | low | no | agent |
-| D3 | Authorization | Submitted set once per call, before receipts | Check one side or old targets | high | yes | user |
+| D3 | Authorization | One order: caller rights, submitted IDs, then receipts and storage | Switch on team existence or check only one side | high | yes | user |
 | D4 | Placement | Bound predicates in the first query | Scopes, access stream or row security | low | no | agent |
 
 ## Assumptions
@@ -160,7 +161,7 @@ stateDiagram-v2
   Inactive --> ActiveWithoutTeams: reinvite same person
 ```
 
-T3. The second call gets a new decision.
+T3. The second call gets a new decision. The caller still operates A.
 
 ```mermaid
 sequenceDiagram
@@ -208,7 +209,7 @@ flowchart LR
 
 | Resource | Bound, timeout and behavior at 10x or 100x |
 |---|---|
-| Access | One person, one or two incident PK probes, indexed grants, one decision. No team list in Dart. Removal deletes all of one person's memberships in one transaction, proportional to their actual grants. Never leave a partial batch. |
+| Access | One person, up to two incident PK probes, one decision. Checking whether an installation viewer operates anywhere can scan that person's grants until the first operator role. No team list in Dart. Removal deletes all of one person's memberships in one transaction, proportional to their actual grants. Never leave a partial batch. |
 | Actions | Existing 10-second budget across at most three write attempts, including permission SQL, waits and commit checks (`R:11-29,53-86,174-177`). More contention can refuse work, never extend the budget. Moves keep bounded pages and atomic output checks (`W:175-180,210-222`). |
 | Notes | At most 4,096 UTF-8 bytes each, 25 by default, 1 to 100 requested plus one lookahead, five-second SQL timeout (`E:135-144`, `R:275-293`, `S/incident/operator_input.dart:29-54`). More history means more requests. |
 | Durable data | One row per grant, no duplicated grants per incident. Notes and receipts keep existing history retention (`openspec/architecture.md:128-130`). No new queue or cache. Measure real action p95 in 2f, not a CI clock assertion. |
@@ -217,7 +218,7 @@ flowchart LR
 
 - **Before 2c:** If someone inserts teams and assigns incidents directly, a signed-in outsider can still read lists, counts, members, actors, links and changes. An installation operator can still inspect stored events. A private note's contents stay behind the note check, but activity can disclose that work happened. See `S/console/incident_console_reader.dart:54-57,112-131,157-168,192-217`, `S/console/incident_member_reader.dart:198-199,329-332`, `S/feed/feed_reader.dart:42-48,78-85` and `S/simulator/stored_event_lookup.dart:77-85,111-115`. This is not a confidentiality release.
 - **Why main stays safe:** Install and upgrade create no grants or teams. The registry admits no creation method, rule fields exclude team (`S/correlation/correlation_document.dart:136-145`), normal inserts have no assignment (`S/incident/incident_store.dart:393-410,468-469`) and a split can only copy one. A source label alone cannot register a team. Do not seed real installations, downgrade after assignment or claim team isolation, private lists or completed SEC-7. 2c alone still leaves feeds open. Keep creation disabled through 2e. The approved alert precedence belongs to later reads, not these actions.
-- **Upgrade:** Stop old processes, back up, deploy the schema with all roles, run managed migrations then SQL steps, and bring up only upgraded binaries. Adding a nullable column requires [no heap rewrite](https://www.postgresql.org/docs/16/sql-altertable.html#SQL-ALTERTABLE-NOTES), but allow time for locks and foreign-key validation. Use the existing stopped-writer step timeout for 27 (`S/schema/schema_steps.dart:34-41,198-214`). Preserve both tables, the column and their constraints during repair (`docs/ingest-pipeline.md:413-428`). Restore the matching offline backup for rollback.
+- **Upgrade:** Stop old processes, back up, deploy the schema with all roles, run managed migrations then SQL steps, and bring up only upgraded binaries. Adding a nullable column with no default needs no heap rewrite and no check of existing rows. The step only waits for locks, which the existing 30-second lock timeout bounds. Leave the timeout list unchanged ([PostgreSQL](https://www.postgresql.org/docs/16/sql-altertable.html#SQL-ALTERTABLE-NOTES), `S/schema/schema_steps.dart:34-41,198-214`). Preserve both tables, the column and their constraints during repair (`docs/ingest-pipeline.md:413-428`). Restore the matching offline backup for rollback.
 - **Out-of-order calls:** A role or membership change committed before the access statement wins. Later changes apply on the next call. The fixed incident team and non-reused person identity make the decision usable across the two transactions. Lock rediscovery still rechecks the writer's facts, not permission. Reinvitation restores no team rights.
 
 ## Mechanism Ledger (FULL)
@@ -225,16 +226,15 @@ flowchart LR
 | Mechanism | Build? | Reason or condition for reconsideration |
 |---|---|---|
 | Two tables, one reference and a shared predicate | Yes | Roles can disagree. A single installation check either leaks data or wrongly denies work. |
-| In-query empty-registry distinction on refusals | Yes | I12 is observable on main. Delete only if the no-team error contract changes. No independent query or configuration switch. |
 | Extra indexes, role cache, version column, background cleanup | No | Named IDs and the membership primary key suffice. Revisit indexes for scans, not for individual actions. |
 | Membership locks during work, second grant check, receipt target table | No | Not needed for immutable incident teams and next-call revocation. Revisit before any reassignment or immediate cancellation requirement. |
 | Separate retry, sampling or output machinery | No | Keep the current transaction order and deadline. Revisit only if the action contract changes. |
 
 ## Risks / Trade-offs
 
-- The two error regimes can indicate whether any team exists. Neither names a team. Compare hidden and absent controls under identical conditions, including a lost grant and an existing actor key. No constant-time promise.
+- Compare hidden and absent controls under identical conditions, both after losing the last operator grant and while retaining rights elsewhere. Include a saved key. No constant-time promise.
 - The previous managed migration totals 10,590 lines across the five files in `correlia_server/migrations/20261222021726623-people-and-sign-in/`. D2 generates none of them. Allow two diff lines for the existing client comment (`correlia_client/lib/src/protocol/client.dart:317`). Review the **entire** diff, including schema, runner, generator inputs and comment. Run the pinned generation check. Do not exclude a directory, migration SQL or generated-looking hunks. Unexpected generated churn stops the build for explanation and a recount.
-- The coordinator runs the independent Opus 5.6 design review, at most two rounds. The task map accompanies the draft for that review. No verdict, waiver, design approval or build permission is implied. Do not apply until the review record and owner approval are present.
+- The coordinator runs the independent Opus 5.6 design review, at most two rounds. On 2026-12-26 the owner answered "Yes, approve and build" once the corrections are checked. The reviewer supplies the review record before implementation.
 
 ## ADRs
 

@@ -2,7 +2,7 @@
 
 ### Requirement: One incident access decision
 
-Every incident action and private note page SHALL check the active person, roles and all named incidents in one database snapshot, without cached or client grants, per-team queries or later filtering. Installation admins have all rights. Otherwise only team members may read an assigned incident and only team operators may act. All active people may read unassigned incidents and only installation operators and admins may act. Lists and feeds are unchanged.
+The server SHALL check current grants in one snapshot, without client grants, caching, per-team queries or later filtering. Admins have all rights. Otherwise only team members may read assigned incidents and only that team's operators may act. All active people may read unassigned incidents. Only installation operators and admins may act on them. In this release the decision covers only the eight `incidentOperator` calls. Lists, feeds and stored-event simulation do not apply it yet.
 
 #### Scenario: TA1 Opposite roles
 - **WHEN** an installation viewer operates Blue, views Red and has no Green membership
