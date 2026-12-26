@@ -139,6 +139,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          SUMS: ${{ needs.checks.outputs.sums }}
         run: |
           set -euo pipefail
           version=$(<VERSION)
@@ -149,6 +150,7 @@ jobs:
           [[ -z $existing ]] || { echo "Tag $tag exists" >&2; exit 1; }
           drafts=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[].tag_name')
           if grep -Fxq "$tag" <<<"$drafts"; then echo "Release or draft $tag exists" >&2; exit 1; fi
+          sha256sum --strict -c <<<"$SUMS  dist/SHA256SUMS"
           (cd dist && sha256sum --strict -c SHA256SUMS)
           flags=()
           if [[ $version == *-rc.* ]]; then flags=(--prerelease --latest=false); fi
@@ -159,6 +161,7 @@ jobs:
           gh release verify "$tag"
 ```
 
+- The job that packs the source passes the SHA-256 of `SHA256SUMS` through `ci.yml` as the output `sums`. It is the value the run summary shows the owner. The publisher compares it first, so another job that replaces the artifact with a matching pair cannot publish it.
 - Add `workflow_call:` beside the three `W/ci.yml:10-24` events. [Local calls](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations) use the caller SHA and context, so the group is `ci-workflow_dispatch-<run_id>`, distinct from `release`. Only PR runs cancel. Nested calls need only contents read. The existing final `always()` gate checks all results. [Dependencies](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idneeds) and the [implicit success check](https://docs.github.com/en/actions/reference/workflows-and-actions/expressions#status-check-functions) skip publication after failure or skip. Check [run_attempt](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#github-context) on the publisher itself: rerunning only a failed publisher reuses the run ID and its approval history. Dispatch again instead.
 - [Review history](https://docs.github.com/en/rest/actions/workflow-runs#get-the-review-history-for-a-workflow-run) returns reviewer, state and environments. The [installation token permissions](https://docs.github.com/en/rest/authentication/permissions-required-for-github-apps) are actions read for that query, contents write for drafts, uploads and publication, attestations **read** for [release verification](https://cli.github.com/manual/gh_release_verify). No project key, OIDC or signing permission. GitHub binds tag, commit and assets on publication. Notes remain editable.
 - [Release list](https://cli.github.com/manual/gh_release_list) includes drafts for writers but `--limit 100` can miss older ones. Use [paginated API](https://cli.github.com/manual/gh_api) over [all releases](https://docs.github.com/en/rest/releases/releases#list-releases). Both lookups are standalone assignments. Bash `-e` stopped on simulated lookup failures with statuses 29 and 37. Do not combine them with `local`, `export` or a conditional. `-F` matches dots literally.

@@ -130,11 +130,13 @@ Map<String, String> _successfulJobs() => {
 
 Future<ProcessResult> _execute(
   Map<String, Object?> step,
-  Map<String, String> env,
-) => Process.run(
+  Map<String, String> env, {
+  String? workingDirectory,
+}) => Process.run(
   '/bin/bash',
   ['-e', '-o', 'pipefail', '-c', _run(step)!],
   environment: env,
+  workingDirectory: workingDirectory,
 );
 
 Future<ProcessResult> _gate(Map<String, String> env) =>
@@ -556,6 +558,170 @@ void main() {
     }
     expect(at('--draft --target'), greaterThan(create));
     expect(at('gh release edit'), greaterThan(create));
+  });
+
+  test('the publisher refuses before it writes', () async {
+    final step = _map(
+      (_map(
+                _map(
+                  _workflow(
+                    File('${_workflowFile.parent.path}/release.yml'),
+                  )['jobs'],
+                )['publish'],
+              )['steps']!
+              as List)
+          .last,
+    );
+    // The hash comes from the job that packed the source, not from the artifact.
+    expect(
+      _map(step['env'])['SUMS'],
+      r'${{ needs.checks.outputs.sums }}',
+    );
+    final packing = _workflow(
+      File('${_workflowFile.parent.path}/evaluation-build.yml'),
+    );
+    final outputs = _map(
+      _map(_map(packing['on'])['workflow_call'])['outputs'],
+    );
+    expect(
+      _map(outputs['sums'])['value'],
+      r'${{ jobs.source.outputs.sums }}',
+    );
+    final source = _map(_map(packing['jobs'])['source']);
+    expect(
+      _map(source['outputs'])['sums'],
+      r'${{ steps.pack.outputs.sums }}',
+    );
+    expect(
+      _map(_map(_map(_ci['on'])['workflow_call'])['outputs'])['sums'],
+      containsPair(
+        'value',
+        r'${{ jobs.evaluation-build.outputs.sums }}',
+      ),
+    );
+
+    final scratch = Directory.systemTemp.createTempSync('correlia-publish-');
+    addTearDown(() => scratch.deleteSync(recursive: true));
+    final calls = File('${scratch.path}/calls');
+    final version = File('${scratch.path}/VERSION');
+    final dist = Directory('${scratch.path}/dist')..createSync();
+    final sums = File('${dist.path}/SHA256SUMS');
+    void pack(String name, String content) {
+      version.writeAsStringSync('$name\n');
+      final archive = 'correlia-$name-source.tar.gz';
+      File('${dist.path}/$archive').writeAsStringSync(content);
+      final hash = Process.runSync('sha256sum', [
+        archive,
+      ], workingDirectory: dist.path);
+      sums.writeAsStringSync('${hash.stdout}');
+    }
+
+    String hashOf(File file) =>
+        '${Process.runSync('sha256sum', [file.path]).stdout}'.split(' ').first;
+
+    final bin = Directory('${scratch.path}/bin')..createSync();
+    for (final (name, body) in [
+      (
+        'gh',
+        r'''
+printf '%s\n' "$*" >> calls
+case "$*" in
+  *"/actions/runs/7/approvals "*) reply=$APPROVALS ;;
+  *"/releases?per_page=100 "*) reply=$RELEASES ;;
+  *) exit 0 ;;
+esac
+[[ $reply != fail ]] || exit 29
+jq -r "${@: -1}" <<<"$reply"
+''',
+      ),
+      ('git', r'[[ $TAGS != fail ]] || exit 37; printf "%s" "$TAGS"'),
+    ]) {
+      final file = File('${bin.path}/$name')
+        ..writeAsStringSync('#!/bin/bash\n$body');
+      Process.runSync('chmod', ['+x', file.path]);
+    }
+    String approval({
+      String state = 'approved',
+      String login = 'sh1ny',
+      String environment = 'release',
+    }) => jsonEncode([
+      {
+        'state': state,
+        'user': {'login': login},
+        'environments': [
+          {'name': environment},
+        ],
+      },
+    ]);
+    Future<(int, List<String>)> publish(Map<String, String> changed) async {
+      if (calls.existsSync()) calls.deleteSync();
+      final result = await _execute(step, {
+        'PATH': '${bin.path}:${Platform.environment['PATH']}',
+        'GH_REPO': 'sh1ny/correlia',
+        'GITHUB_RUN_ID': '7',
+        'GITHUB_SHA': 'abc',
+        'APPROVALS': approval(),
+        'TAGS': '',
+        'RELEASES': '[{"tag_name": "v1.0"}]',
+        'SUMS': hashOf(sums),
+        ...changed,
+      }, workingDirectory: scratch.path);
+      final writes = calls
+          .readAsLinesSync()
+          .where((call) => call.startsWith('release '))
+          .toList();
+      return (result.exitCode, writes);
+    }
+
+    pack('0.1.0', 'approved');
+    final approved = hashOf(sums);
+    for (final (name, changed) in [
+      ('failed approval lookup', {'APPROVALS': 'fail'}),
+      ('no approval', {'APPROVALS': '[]'}),
+      ('rejection', {'APPROVALS': approval(state: 'rejected')}),
+      ('another reviewer', {'APPROVALS': approval(login: 'other')}),
+      ('another environment', {'APPROVALS': approval(environment: 'x')}),
+      ('failed tag lookup', {'TAGS': 'fail'}),
+      ('existing tag', {'TAGS': 'abc\trefs/tags/v0.1.0'}),
+      ('failed release lookup', {'RELEASES': 'fail'}),
+      ('existing draft', {'RELEASES': '[{"tag_name": "v0.1.0"}]'}),
+      ('missing hash', {'SUMS': ''}),
+    ]) {
+      final (code, writes) = await publish(changed);
+      expect(code, isNot(0), reason: name);
+      expect(writes, isEmpty, reason: name);
+    }
+
+    const publishing = [
+      'release edit v0.1.0 --draft=false',
+      'release verify v0.1.0',
+    ];
+    final (code, writes) = await publish({});
+    expect(code, 0);
+    expect(writes.first, startsWith('release create v0.1.0 '));
+    expect(writes.first, contains('--draft --target abc'));
+    expect(writes.first, isNot(contains('--prerelease')));
+    expect(writes.skip(1), publishing);
+
+    // A changed archive, alone and with a matching checksum file.
+    File(
+      '${dist.path}/correlia-0.1.0-source.tar.gz',
+    ).writeAsStringSync('replaced');
+    final (changed, changedWrites) = await publish({});
+    expect(changed, isNot(0));
+    expect(changedWrites, isEmpty);
+    pack('0.1.0', 'replaced');
+    final (replaced, replacedWrites) = await publish({'SUMS': approved});
+    expect(replaced, isNot(0));
+    expect(replacedWrites, isEmpty);
+
+    pack('0.1.0-rc.1', 'rehearsal');
+    final (rehearsal, rehearsalWrites) = await publish({});
+    expect(rehearsal, 0);
+    expect(
+      rehearsalWrites.first,
+      endsWith('--prerelease --latest=false'),
+    );
   });
 
   test('test receipts require a real pass', () async {

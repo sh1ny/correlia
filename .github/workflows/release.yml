@@ -22,6 +22,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          SUMS: ${{ needs.checks.outputs.sums }}
         run: |
           set -euo pipefail
           version=$(<VERSION)
@@ -32,6 +33,7 @@ jobs:
           [[ -z $existing ]] || { echo "Tag $tag exists" >&2; exit 1; }
           drafts=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[].tag_name')
           if grep -Fxq "$tag" <<<"$drafts"; then echo "Release or draft $tag exists" >&2; exit 1; fi
+          sha256sum --strict -c <<<"$SUMS  dist/SHA256SUMS"
           (cd dist && sha256sum --strict -c SHA256SUMS)
           flags=()
           if [[ $version == *-rc.* ]]; then flags=(--prerelease --latest=false); fi

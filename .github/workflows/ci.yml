@@ -14,6 +14,10 @@ on:
     branches: [main]
   workflow_dispatch:
   workflow_call:
+    outputs:
+      sums:
+        description: The SHA-256 of the source release's SHA256SUMS
+        value: ${{ jobs.evaluation-build.outputs.sums }}
 
 permissions:
   contents: read

@@ -4,6 +4,9 @@ on:
     outputs:
       verified:
         value: ${{ jobs.source.outputs.verified }}
+      sums:
+        description: The SHA-256 of SHA256SUMS
+        value: ${{ jobs.source.outputs.sums }}
 permissions:
   contents: read
 jobs:
@@ -13,6 +16,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       verified: ${{ steps.verified.outcome }}
+      sums: ${{ steps.pack.outputs.sums }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -20,10 +24,13 @@ jobs:
       - name: Check the packing
         run: python3 tool/packaging/test/source.py
       - name: Pack this commit
+        id: pack
         shell: bash
         run: |
           bash tool/evaluation/build.sh "$RUNNER_TEMP/release"
           version=$(<VERSION)
+          sums=$(sha256sum < "$RUNNER_TEMP/release/SHA256SUMS")
+          echo "sums=${sums%% *}" >> "$GITHUB_OUTPUT"
           {
             echo "Correlia $version from commit $GITHUB_SHA"
             echo
