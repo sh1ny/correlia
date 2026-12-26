@@ -103,6 +103,8 @@ class RealBuild(unittest.TestCase):
             path = cls.copy / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(check.CANARY + uuid.uuid4().hex.encode())
+        # A source unpacked under umask 077 must build the same image.
+        subprocess.run(['chmod', '-R', 'go-rwx', cls.copy], check=True)
         cls.image = f'correlia:inputs-{uuid.uuid4().hex[:12]}'
         # The operator's .env holds a test value, so Compose must not read it here.
         result = cls.run_docker('compose', '--env-file', '/dev/null', '--progress', 'plain', 'build', 'correlia',

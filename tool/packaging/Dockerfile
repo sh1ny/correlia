@@ -67,7 +67,7 @@ RUN chmod -R u=rwX,go=rX .
 FROM files AS plugins
 RUN install -d -o 10001 -g 10001 -m 0700 plugins
 COPY --from=go /plugins/ /plugins/
-COPY plugins/output-nats/VERSION /plugins/
+COPY --chmod=0644 plugins/output-nats/VERSION /plugins/
 USER 10001:10001
 RUN bin/correlia-plugins install --dir plugins --name output-nats --version "$(cat /plugins/VERSION)" \
       --platform linux_amd64=/plugins/linux_amd64/output-nats --platform linux_arm64=/plugins/linux_arm64/output-nats \
