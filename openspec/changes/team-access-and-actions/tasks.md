@@ -16,7 +16,7 @@ The owner approved implementation once the corrections are checked. Wait for the
 | people → Current membership | P6 Remove and invite again | `correlia_server/test/db/people_test.dart` | `reinvite restores no previous proof` | green |
 | people → Current membership | P7 One person across sign-in methods | `correlia_server/test/db/people_test.dart` | `linked identities share one role` | green |
 | people → Current membership | P10 Removal clears every team role | `correlia_server/test/e2e/team_access_e2e_test.dart` | `P10 Removal clears every team role` | red |
-| people → Current membership | P11 Failed removal preserves grants | `correlia_server/test/db/people_test.dart` | `P11 Failed removal preserves grants` | red |
+| people → Current membership | P11 Failed removal preserves grants | `correlia_server/test/db/people_test.dart` | `P11 Failed removal preserves grants` | green |
 | call-access → Exact access list | AC1 Admitted calls | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC1 Admitted calls` | red |
 | call-access → Exact access list | AC2 Refused calls | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC2 Refused calls` | green |
 | call-access → Exact access list | AC3 Absent even for admins | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC3 Absent even for admins` | green |
@@ -73,8 +73,8 @@ Use the existing `db` and `e2e` tags, isolated embedded PostgreSQL, shipped sche
 
 ## 2. Clear grants on removal
 
-- [ ] 2.1 Install the SQL steps before removal in `db/people_test.dart` and `db/sign_in_capacity_test.dart`, outside held sign-ins. In the `people_test.dart` setup, delete `team_member` rows before `person` rows. Add seeded memberships to the existing reinvite path. Show P10 fails for retained grants. Use P11 to check rollback. Include another member, a role change, the last admin and a deliberate failure after deletion but before commit.
-- [ ] 2.2 Delete grants by the locked person's ID inside `People.remove`. Carry C4 there. Run P4 through P7, P10 and P11, the existing last-admin and removal races, `db/sign_in_capacity_test.dart` and `db/feed_watermark_test.dart`. Verify old proof and old sessions remain invalid on reinvite. Finish P10's private result check in group 5.
+- [x] 2.1 Install the SQL steps before removal in `db/people_test.dart` and `db/sign_in_capacity_test.dart`, outside held sign-ins. In the `people_test.dart` setup, delete `team_member` rows before `person` rows. Add seeded memberships to the existing reinvite path. Show P10 fails for retained grants. Use P11 to check rollback. Include another member, a role change, the last admin and a deliberate failure after deletion but before commit.
+- [x] 2.2 Delete grants by the locked person's ID inside `People.remove`. Carry C4 there. Run P4 through P7, P10 and P11, the existing last-admin and removal races, `db/sign_in_capacity_test.dart` and `db/feed_watermark_test.dart`. Verify old proof and old sessions remain invalid on reinvite. Finish P10's private result check in group 5.
 
 ## 3. Check every named incident before actions or private reads
 
