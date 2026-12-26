@@ -10,7 +10,7 @@ The change has no spec scenarios (`skip_specs: true`). This row is the contract 
 
 | Requirement | Scenario | Test file | Test name | State |
 |---|---|---|---|---|
-| Design D1 | The shared step runs both commands before the checks and tests | `tool/test/ci_workflow_test.dart` | `each test job uses the pinned setup and verifies its runner` | red |
+| Design D1 | The shared step runs both commands before the checks and tests | `tool/test/ci_workflow_test.dart` | `each test job uses the pinned setup and verifies its runner` | green |
 
 ## 1. Check the cause and the fix on GitHub
 
@@ -25,9 +25,9 @@ The change has no spec scenarios (`skip_specs: true`). This row is the contract 
 
 ## 2. Prepare the packages in the shared step
 
-- [ ] 2.1 In `tool/test/ci_workflow_test.dart`, make the `flutter` lookup in the test of the test map expect both commands, one per line, in the order of D1. Leave the order checks as they are. Verify: `mise exec -- dart test test/ci_workflow_test.dart` in `tool/` fails in this test only, because no step runs exactly those two lines.
-- [ ] 2.2 In `.github/workflows/ci.yml`, add the second command to the `&flutter` step as D1 says. Extend the comment above the step with C1. Verify: the whole `ci_workflow_test.dart` passes. Turn the test map row green.
-- [ ] 2.3 Run `mise run check`. Verify: it passes, and `git diff --name-only origin/main...HEAD` plus the uncommitted files show only the two files and this change's folder.
+- [x] 2.1 In `tool/test/ci_workflow_test.dart`, make the `flutter` lookup in the test of the test map expect both commands, one per line, in the order of D1. Leave the order checks as they are. Verify: `mise exec -- dart test test/ci_workflow_test.dart` in `tool/` fails in this test only, because no step runs exactly those two lines.
+- [x] 2.2 In `.github/workflows/ci.yml`, add the second command to the `&flutter` step as D1 says. Extend the comment above the step with C1. Verify: the whole `ci_workflow_test.dart` passes. Turn the test map row green.
+- [x] 2.3 Run `mise run check`. Verify: it passes, and `git diff --name-only origin/main...HEAD` plus the uncommitted files show only the two files and this change's folder.
 
 ## 3. Look at the cost
 
