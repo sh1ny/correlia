@@ -228,6 +228,9 @@ class Service(unittest.TestCase):
         require_disposable_host()  # before any cleanup is registered
         cls.host = Host()
         cls.addClassCleanup(cls.host.clean)
+        # Everyone can write /opt on a hosted runner. Correlia refuses plugins below such a folder.
+        cls.addClassCleanup(root, 'chmod', f'{ROOT.parent.stat().st_mode & 0o7777:o}', ROOT.parent)
+        root('chmod', '0755', ROOT.parent)
         root('useradd', '--system', '--user-group', '--no-create-home', '--home-dir', '/nonexistent',
              '--shell', '/usr/sbin/nologin', 'correlia')
         cls.host.start_dependencies()
@@ -319,7 +322,7 @@ class Service(unittest.TestCase):
 
     def test_15_matching_delivery(self):
         self.host.bearer = self.private('alertmanager.bearer')
-        self.deliver('SystemdFirst', self.host)
+        type(self).incident = self.deliver('SystemdFirst', self.host)
 
     def test_16_local_sockets_and_restrictions(self):
         main, processes = int(self.host.show('MainPID')), self.host.processes()
@@ -345,6 +348,42 @@ class Service(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, 'Read-only file system'):
             root('nsenter', '--target', main, '--mount', '--setuid', account.pw_uid, '--setgid', account.pw_gid,
                  'touch', release / 'plugins/written')
+
+    def stop(self):
+        root('systemctl', 'stop', 'correlia')
+        self.assertEqual([self.host.show(name) for name in ('ActiveState', 'Result', 'ExecMainCode', 'ExecMainStatus')],
+                         ['inactive', 'success', '1', '0'])  # 1 is CLD_EXITED, so no signal ended it
+        self.assertEqual(self.host.processes(), {})
+        for port in (18080, 18082):
+            with self.subTest(port), self.assertRaises(ConnectionRefusedError):
+                socket.create_connection(('127.0.0.1', port))
+
+    def test_20_stop_switch_and_retain(self):
+        before = self.host.processes()
+        self.stop()
+        self.assertEqual([pid for pid in before if Path(f'/proc/{pid}').exists()], [])
+        release = f'{self.host.version}-next'
+        self.host.install(release)
+        self.host.select(release)
+        root('systemctl', 'start', 'correlia')
+        self.host.wait_ready()
+        main, folder = self.host.show('MainPID'), ROOT / 'releases' / release
+        self.assertEqual(root('readlink', f'/proc/{main}/cwd', f'/proc/{main}/exe').split(),
+                         [str(folder), str(folder / 'bin/main')])
+        self.sign_in(self.host, 3)
+        self.assertEqual(self.sql(f"SELECT count(*) FROM incidents WHERE id = '{self.incident}'"), '1')
+        retained = self.host.probe(None, 'delivery', 'SystemdFirst')
+        self.assertEqual(json.loads(retained.stdout)['incident']['data']['incident_id'], self.incident)
+        self.deliver('SystemdSecond', self.host)
+
+    def test_28_crash_outcome(self):
+        before, invocation = self.host.processes(), self.host.show('InvocationID')
+        self.assertEqual(len(before), 2)
+        root('kill', '-9', self.host.show('MainPID'))
+        self.host.wait_ready(restarts=1, previous=invocation)
+        self.assertEqual(self.host.show('NRestarts'), '1')
+        self.assertEqual(before.keys() & self.host.processes().keys(), set())
+        self.stop()
 
 
 if __name__ == '__main__':
