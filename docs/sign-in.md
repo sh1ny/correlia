@@ -100,6 +100,8 @@ Until the first admin exists, every start prints a new line in the server log:
 
 Only the token from the latest start works.
 
+![First-admin form in Correlia 0.1.0, before any token or address is entered](screenshots/first-sign-in.png)
+
 1. Open `/first-admin` in the console. Paste the token, enter your email address and choose "Send me a code". The page marks a wrong token and sends nothing.
 2. Read the code from your mailbox, enter it and choose "Create the admin". The console opens Incidents and shows your address with the role "admin".
 
@@ -175,7 +177,13 @@ A refused call returns a `PeopleException` with one of these reasons: `notAdmin`
 
 Correlia reads the role on every call, so a change applies from the person's next call, even if they repeat one that already worked. Without a valid session the answer is HTTP 401. A viewer without operator rights in a team gets `operator_access_denied` from `incidentOperator`, whatever they send. A viewer gets the same code from `deadLetter`, and `ConsoleAccessDeniedException` from the simulator, the mapping preview and the Icinga 2 status. An `incidentOperator` gets `operator_access_denied` from `deadLetter`.
 
-Correlia can store a team for an incident and a role for each person in that team, but this version has no supported way to create a team. Do not add one with SQL. The incident lists, live updates and stored events do not check team roles yet, so people outside the team would still see its incidents. If an incident does have a team, only the team's operators and installation admins can use the eight `incidentOperator` calls on it. A merge or link needs operator rights on both incidents. The table's other rows always use the installation role. Removing a person also deletes their team roles, and a new invitation does not bring them back.
+Correlia 0.1.0 does not support creating teams or assigning incidents to them. Do not add teams with SQL.
+The incident lists, live updates and simulator reads of stored events do not filter by team, so people
+outside a team could still see its data. Correlia checks team roles only for the eight
+`incidentOperator` calls. If an incident has a team, those calls require a team operator or an
+installation admin. A merge or link needs operator rights on both incidents. The other calls in
+the table use the installation role. Removing a person deletes their team roles; inviting them
+again does not restore those roles.
 
 An operator who names an incident that does not exist gets `not_found`, also when storage is full or the request reuses a saved key with different input. [Incident operator RPC](ingest-pipeline.md#incident-operator-rpc) lists the order of the answers.
 

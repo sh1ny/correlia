@@ -1,4 +1,11 @@
-# Ingest pipeline schema ownership
+# Ingest pipeline
+
+Correlia accepts observations from Alertmanager webhooks and Icinga 2 webhooks or Event Streams.
+It normalizes them into a common event format. Matcher rules can enrich the events and route them
+to outputs. Correlation rules group firing alerts into incidents and update memberships as alerts
+clear. The worker commits alert and incident changes together in PostgreSQL. Delivery to configured
+outputs happens separately, so a failed destination does not block the console from showing an
+incident that already committed. The [offline walkthrough](project-preview.html) shows those steps.
 
 Serverpod migrations own source and configuration snapshots, the active pointer, secret commitments,
 transport and observation keys, pipeline failures and delivery attempts. Correlia's ordered

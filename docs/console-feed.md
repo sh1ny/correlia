@@ -32,8 +32,8 @@ reflected in the snapshot can appear again.
 
 A cursor encodes its transaction and sequence IDs as decimal text. Do not parse
 or manufacture cursors: retain the returned string and send it back unchanged.
-Invalid cursors are rejected; obtain a fresh snapshot. Activity is retained
-indefinitely in M1, so there is no cursor-expiry response.
+Invalid cursors are rejected; obtain a fresh snapshot. The feed has no
+cursor-expiry response.
 
 The watermark is the oldest transaction active when the read's database snapshot
 begins. Only activity strictly below it is returned, so a transaction committing
@@ -78,7 +78,8 @@ the server. Open `http://localhost:8082/incidents` or use your configured web
 port. The [Compose bundle](../tool/evaluation/bundle/README.md) already
 includes the console and uses port 18082.
 
-Select **Incidents** to switch from Alerts. The root path `/` opens Alerts.
+Sign-in opens **Incidents**. Select **Alerts** to see firing alerts or
+**Incidents** to return. The root path `/` opens Alerts.
 Select an incident row to expand it in the list. The expansion shows why its
 alerts were grouped, which alerts are firing or have left, and any related
 incidents. Select **Show 200 more** when more member alerts are available.
@@ -91,10 +92,16 @@ Groups below threshold are counted but do not get rows. Counts and visible
 values keep updating while the console holds changes to the row order.
 Select **Show changes** when it appears to apply the new order.
 
-The browser cannot change incidents or read notes. Use the separate
+![Expanded open incident in Correlia 0.1.0, showing its grouping and two fictional firing alerts](screenshots/incident-open.png)
+
+Incident reads use the same session and local checks as Alerts. Every signed-in
+role can read both lists and receive live updates. Correlia 0.1.0 does not
+filter these reads by team.
+
+The browser does not acknowledge, close, merge, split or link incidents, and
+does not show private notes. Use the separate
 [incident operator RPC](ingest-pipeline.md#incident-operator-rpc) for those
-operations, as a signed-in operator or admin. Incident reads need the same session and
-pass the same local checks as Alerts before Correlia validates the request.
+operations. See [who may do what](sign-in.md#who-may-do-what) for permissions.
 
 ### Incident read API
 
