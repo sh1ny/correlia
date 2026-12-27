@@ -75,6 +75,8 @@ If you use the demo mailbox and Correlia restarted on its own, the mailbox has l
 docker compose up -d --force-recreate --no-deps mail
 ```
 
+From the second start on, the log says `The database does not match the target database`. If every entry under a table says `Missing Column` or `Missing Index`, this is expected and harmless. They exist. Correlia adds them itself, and the check does not know them. Any other entry, such as `Table "..." is missing`, is a real fault. In both cases, do not run the repair migration that the log suggests.
+
 To stop the stack, run `docker compose stop`.
 
 Never add `-v` to `docker compose down`. It deletes the database and the stream.

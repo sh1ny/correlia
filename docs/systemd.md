@@ -170,6 +170,8 @@ done
 
 If an address does not return 200, read `sudo journalctl -u correlia -b`. The log can hold a setup token, so do not share it. With a wrong database password the service stays active and tries again every ten seconds. Set the right password with `sudo -u postgres psql -c '\password correlia'`. Ignore the log's advice to remove a Docker volume. When only `/readyz` fails, the database storage can be full. The console still works then.
 
+From the second start on, the log says `The database does not match the target database`. If every entry under a table says `Missing Column` or `Missing Index`, this is expected and harmless. They exist. Correlia adds them itself, and the check does not know them. Any other entry, such as `Table "..." is missing`, is a real fault. In both cases, do not run the repair migration that the log suggests.
+
 Now [become the first admin](sign-in.md#become-the-first-admin) at `http://127.0.0.1:18082/first-admin`, with the newest token from this log:
 
 ```sh
