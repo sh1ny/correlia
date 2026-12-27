@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:serverpod/serverpod.dart';
 
 import '../correlation/correlation_document.dart';
+import '../feed/activity_page.dart';
 import '../feed/feed_cursor.dart';
 import '../generated/protocol.dart';
 import '../people/team_access.dart';
@@ -66,58 +67,41 @@ final class IncidentConsoleReader {
         (position.txid == xmin && position.id != BigInt.zero)) {
       throw InvalidCursorException(message: 'Invalid feed cursor');
     }
-    final rows = await _sql.query(
-      '''
-      SELECT txid::text,id::text,entity_id,entity_version,change_kind,occurred_at,
-        related_incident_id,entity_kind='incident' AND correlia_console_visible(change_kind)
-      FROM activity WHERE (txid,id)>(@tx::xid8,@id::bigint) AND txid<@xmin::xid8
-      ORDER BY txid,id LIMIT @limit
-    ''',
-      {
-        'tx': '${position.txid}',
-        'id': '${position.id}',
-        'xmin': '$xmin',
-        'limit': limit + 1,
-      },
+    final scope = await _list;
+    final page = await ActivityPage.read(
+      _sql.query,
+      position: position,
+      watermark: xmin,
+      limit: limit,
+      columns:
+          'a.entity_id,a.entity_version,a.change_kind,a.occurred_at,'
+          'p.id AS related',
+      from:
+          '''
+FROM activity a JOIN incidents i ON i.id=a.entity_id
+CROSS JOIN ${ReadScope.caller} ${ActivityPage.peer(scope)}
+WHERE a.entity_kind='incident' AND i.tenant=@tenant
+  AND i.crossed_version IS NOT NULL AND correlia_console_visible(a.change_kind)
+  AND ${scope.reads('i')} AND ${ActivityPage.linkIsReadable}''',
+      parameters: {'tenant': _tenant, ...scope.parameters},
     );
-    final entries = <DatabaseResultRow>[];
-    final changed = <int>{};
-    var next = position;
-    for (final row in rows.take(limit)) {
-      next = FeedCursor(
-        BigInt.parse(row[0] as String),
-        BigInt.parse(row[1] as String),
-      );
-      if (row[7] == true) {
-        entries.add(row);
-        changed.add(row[2] as int);
-      }
-    }
-    final held =
-        (await _sql.query(
-              'SELECT EXISTS(SELECT 1 FROM activity WHERE txid>=@xmin::xid8)',
-              {'xmin': '$xmin'},
-            )).single[0]
-            as bool;
-    final (window, current) = await _view(next, changed);
+    final changed = {for (final row in page.rows) row['entity_id'] as int};
+    final (window, current) = await _view(page.next, changed);
     return ConsoleIncidentFeed(
       window: window,
       entries: [
-        for (final row in entries)
-          if (current.containsKey(row[2] as int))
-            ConsoleIncidentChange(
-              incidentId: '${row[2]}',
-              incidentVersion: '${row[3]}',
-              kind: row[4] as String,
-              occurredAt: row[5] as DateTime,
-              relatedIncidentId: _decimal(row[6]),
-            ),
+        for (final row in page.rows)
+          ConsoleIncidentChange(
+            incidentId: '${row['entity_id']}',
+            incidentVersion: '${row['entity_version']}',
+            kind: row['change_kind'] as String,
+            occurredAt: row['occurred_at'] as DateTime,
+            relatedIncidentId: _decimal(row['related']),
+          ),
       ],
-      updates: [
-        for (final id in changed) ?current[id],
-      ],
-      more: rows.length > limit,
-      heldBack: held,
+      updates: [for (final id in changed) current[id]!],
+      more: page.more,
+      heldBack: page.held,
     );
   }
 

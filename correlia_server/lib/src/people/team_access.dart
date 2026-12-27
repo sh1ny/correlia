@@ -179,6 +179,10 @@ base class ReadScope {
   String reads(String incident) =>
       _access.allows(.read, person: 'c', incident: incident);
 
+  /// True when the person may change [incident] and use its private notes.
+  String acts(String incident) =>
+      _access.allows(.act, person: 'c', incident: incident);
+
   /// True when the person may read Correlia's own notices.
   String get readsNotices => _access.readsNotices(person: 'c');
 

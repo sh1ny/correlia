@@ -49,6 +49,107 @@ VALUES (now(), 'alert', @id, @version, 'created', 'pipeline')
   );
 }
 
+/// Adds an incident that reached its threshold, of [team] or of none.
+Future<int> _incident(Session session, [String? team]) async {
+  final rows = await session.db.unsafeQuery('''
+INSERT INTO incidents(tenant,rule_id,group_digest,lock_key,display_parts,status,
+  admission_open,opened_seconds,opened_nanos,snapshot_id,threshold_unit,
+  threshold_count,reopen_seconds,version,crossed_version,crossed_seconds,
+  crossed_nanos,created_at,updated_at)
+VALUES ('default','r',gen_random_uuid()::text,1,'[]','open',true,0,0,'legacy',
+  'observations',1,0,1,1,0,0,now(),now()) RETURNING id''');
+  final id = rows.single[0] as int;
+  if (team != null) await session.db.unsafeExecute(teamIncident(id, team));
+  return id;
+}
+
+/// Adds a viewer of the red team.
+Future<PersonRow> _member(Session session) async {
+  final person = await addReader(session);
+  await session.db.unsafeExecute(teamGrant(person.id!, 'red', 'viewer'));
+  return person;
+}
+
+/// One page of either feed: the versions of its entries and its paging facts.
+typedef _Page = ({String ids, bool more, bool held, String cursor});
+
+/// The feed of alerts or of incidents, with one [shown] and one [hidden] row.
+final class _Feed {
+  _Feed._(this.kind, this.shown, this.hidden, this.page);
+
+  final String kind;
+  final int shown;
+  final int hidden;
+  final Future<_Page> Function(TeamReader, String cursor, int limit) page;
+
+  /// Both feeds of [session]. The hidden rows belong to the red team.
+  static Future<List<_Feed>> both(Session session) async {
+    final alert = await _alert(session, 'hidden');
+    await session.db.unsafeExecute(
+      "INSERT INTO team VALUES ('red','Red') ON CONFLICT DO NOTHING",
+    );
+    await session.db.unsafeExecute(
+      "UPDATE alerts SET team_id='red' WHERE id=$alert",
+    );
+    return [
+      _Feed._('alert', await _alert(session, 'shown'), alert, (
+        caller,
+        cursor,
+        limit,
+      ) async {
+        final page = await FeedReader(session).feed(caller, cursor, limit);
+        return (
+          ids: page.entries.map((e) => e.entityVersion).join(' '),
+          more: page.more,
+          held: page.heldBack,
+          cursor: page.nextCursor,
+        );
+      }),
+      _Feed._(
+        'incident',
+        await _incident(session),
+        await _incident(session, 'red'),
+        (caller, cursor, limit) async {
+          final page =
+              await IncidentReadBudget(
+                elapsedForTest: () => Duration.zero,
+              ).run(
+                session,
+                (sql) => IncidentConsoleReader(
+                  sql,
+                  caller,
+                ).feed(FeedCursor.parse(cursor), limit),
+              );
+          return (
+            ids: page.entries.map((e) => e.incidentVersion).join(' '),
+            more: page.more,
+            held: page.heldBack,
+            cursor: page.window.cursor,
+          );
+        },
+      ),
+    ];
+  }
+
+  /// Writes one entry per version in one transaction. A negative version marks
+  /// an entry about the hidden row.
+  Future<void> write(
+    Session session,
+    Iterable<int> versions, {
+    Transaction? transaction,
+  }) => session.db.unsafeExecute(
+    '''
+INSERT INTO activity(occurred_at,entity_kind,entity_id,entity_version,change_kind,actor_kind)
+SELECT now(),@kind,CASE WHEN v>0 THEN $shown ELSE $hidden END,abs(v),'opened','pipeline'
+FROM unnest(@versions::int[]) WITH ORDINALITY u(v,n) ORDER BY n''',
+    parameters: QueryParameters.named({
+      'kind': kind,
+      'versions': versions.toList(),
+    }),
+    transaction: transaction,
+  );
+}
+
 Future<void> _awaitReadable(Session session) async {
   // xmin covers the entire cluster, including other tests' isolated databases.
   // Only the test's timeout ends this wait.
@@ -243,6 +344,107 @@ void main() {
         expect(snapshot.alerts, hasLength(500));
         expect(snapshot.omittedCount, 1);
         expect(snapshot.alerts.first.severity, 'critical');
+      });
+
+      test('LV3 Hidden gaps and a full final page', () async {
+        final session = builder.build();
+        for (final feed in await _Feed.both(session)) {
+          Future<_Page> page(String cursor, int limit) =>
+              feed.page(caller, cursor, limit);
+          await session.db.unsafeExecute('DELETE FROM activity');
+          await feed.write(session, [-1, 2, -3, 4]);
+          await feed.write(session, [-5]);
+          await feed.write(session, [6, -7]);
+          await _awaitReadable(session);
+          final [last, end] = (await session.db.unsafeQuery(
+            'SELECT max(txid)::text,max(id) FILTER(WHERE entity_version=6)::text '
+            'FROM activity',
+          )).single.map((value) => BigInt.parse(value as String)).toList();
+
+          // The smallest limit is one. Every page continues after its last
+          // entry, whether or not there is another.
+          var cursor = 'v1.0.0';
+          for (final (version, more) in [(2, true), (4, true), (6, false)]) {
+            final one = await page(cursor, 0);
+            expect((one.ids, one.more, one.held), ('$version', more, false));
+            expect((await page(cursor, 1)).cursor, one.cursor);
+            cursor = one.cursor;
+          }
+          final full = await page('v1.0.0', 3);
+          expect((full.ids, full.more), ('2 4 6', false));
+          expect(full.cursor, cursor);
+          expect(cursor, 'v1.$last.$end');
+
+          // A page with room left goes past the hidden rest.
+          final team = teamReader(await _member(session));
+          for (final after in [cursor, 'v1.0.0']) {
+            final short = await page(after, 200);
+            expect(short.ids, after == cursor ? '' : '2 4 6');
+            expect((short.more, short.held), (false, false));
+            final next = FeedCursor.parse(short.cursor);
+            expect(next.txid, greaterThan(last));
+            expect(next.id, BigInt.zero);
+            // Even a person who may read them gets none of what was passed.
+            expect((await feed.page(team, short.cursor, 200)).ids, isEmpty);
+          }
+          expect((await feed.page(team, 'v1.0.0', 200)).ids, '1 2 3 4 5 6 7');
+
+          await session.db.unsafeExecute(
+            'DELETE FROM activity WHERE entity_id=${feed.shown}',
+          );
+          final none = await page('v1.0.0', 1);
+          expect((none.ids, none.more, none.held), ('', false, false));
+          expect(FeedCursor.parse(none.cursor).txid, greaterThan(last));
+
+          await feed.write(session, [
+            for (var n = 1; n <= 1001; n++) ...[-n, n],
+          ]);
+          await _awaitReadable(session);
+          final most = await page(none.cursor, 1001);
+          expect(most.ids, [for (var n = 1; n <= 1000; n++) n].join(' '));
+          expect(most.more, isTrue);
+          expect((await page(most.cursor, 1001)).ids, '1001');
+        }
+      });
+
+      test('LV4 A blocker and a quiet team', () async {
+        final session = builder.build();
+        final blocker = builder.build();
+        for (final feed in await _Feed.both(session)) {
+          await session.db.unsafeExecute('DELETE FROM activity');
+          final started = Completer<BigInt>();
+          final release = Completer<void>();
+          final pending = blocker.db.transaction((tx) async {
+            final rows = await blocker.db.unsafeQuery(
+              'SELECT pg_current_xact_id()::text',
+              transaction: tx,
+            );
+            started.complete(BigInt.parse(rows.single[0] as String));
+            await release.future;
+            await feed.write(blocker, [-1, 2], transaction: tx);
+          });
+          late String cursor;
+          try {
+            final held = await started.future;
+            await feed.write(session, [-3]);
+            for (final waits in [false, true]) {
+              if (waits) await feed.write(session, [4, -5]);
+              final page = await feed.page(caller, 'v1.0.0', 200);
+              expect((page.ids, page.more), ('', false));
+              expect(page.held, waits);
+              cursor = page.cursor;
+              expect(FeedCursor.parse(cursor).txid, lessThanOrEqualTo(held));
+            }
+          } finally {
+            release.complete();
+            await pending;
+          }
+          await _awaitReadable(session);
+          final after = await feed.page(caller, cursor, 200);
+          expect((after.ids, after.more, after.held), ('2 4', false, false));
+          expect((await feed.page(caller, after.cursor, 200)).ids, isEmpty);
+        }
+        expect(FeedWakeUp().toJson().keys, ['__className__']);
       });
 
       test('LV9 Stable across calls and processes', () async {

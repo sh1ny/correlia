@@ -12,6 +12,7 @@ import 'package:test/test.dart';
 
 import '../integration/test_tools/serverpod_test_tools.dart';
 import '../support/ingest_schema.dart';
+import '../support/readable_feed.dart';
 import '../support/sign_in_fixture.dart';
 import '../support/team_fixture.dart';
 import '../support/test_people.dart';
@@ -52,10 +53,7 @@ void main() {
         StreamSubscription<FeedWakeUp>? subscription;
         try {
           await started.future;
-          await writer.db.unsafeExecute('''
-INSERT INTO activity (occurred_at, entity_kind, entity_id, entity_version, change_kind, actor_kind)
-VALUES (now(), 'alert', 1, 1, 'created', 'pipeline')
-''');
+          await writer.db.unsafeExecute(alertEntry(1));
           subscription = poller.wakeUps(check: () async {}).listen((_) {
             if (!wake.isCompleted) wake.complete();
           });
@@ -89,10 +87,7 @@ VALUES (now(), 'alert', 1, 1, 'created', 'pipeline')
           if (!wake.isCompleted) wake.complete();
         });
         try {
-          await writer.db.unsafeExecute('''
-INSERT INTO activity (occurred_at, entity_kind, entity_id, entity_version, change_kind, actor_kind)
-VALUES (now(), 'alert', 42, 1, 'created', 'pipeline')
-''');
+          await writer.db.unsafeExecute(alertEntry(42));
           await poller.start();
           await wake.future;
           final page = await reader.feed(caller, cursor, 10);
@@ -123,10 +118,7 @@ VALUES (now(), 'alert', 42, 1, 'created', 'pipeline')
         test('$name ends a live list without a timed check', () async {
           final session = builder.build();
           await initializeIngestSchema(session);
-          Future<void> record() => session.db.unsafeExecute('''
-INSERT INTO activity (occurred_at, entity_kind, entity_id, entity_version, change_kind, actor_kind)
-VALUES (now(), 'alert', 1, 1, 'created', 'pipeline')
-''');
+          Future<void> record() => session.db.unsafeExecute(alertEntry(1));
           final (:client, token: _, mail: _) = await signedInCaller(
             session,
             PersonRole.viewer,

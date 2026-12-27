@@ -12,6 +12,7 @@ import 'package:test/test.dart';
 
 import '../support/child_server.dart';
 import '../support/incident_operator_process.dart';
+import '../support/readable_feed.dart';
 
 Future<Map<String, Object?>> _console(
   ChildServer child,
@@ -29,10 +30,7 @@ Future<Map<String, Object?>> _console(
   return jsonDecode(response.body) as Map<String, Object?>;
 }
 
-Future<void> _seedLaterEntry(Connection pg) => pg.execute('''
-  INSERT INTO activity(occurred_at,entity_kind,entity_id,entity_version,change_kind,actor_kind)
-  VALUES (correlia_now(),'alert',90001,1,'opened','pipeline')
-''');
+Future<void> _seedLaterEntry(Connection pg) => pg.execute(alertEntry(90001));
 
 Future<void> _visibleRollback(
   Client client,

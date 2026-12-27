@@ -34,12 +34,13 @@ reflected in the snapshot can appear again.
 A cursor encodes its transaction and sequence IDs as decimal text. Do not parse
 or manufacture cursors: retain the returned string and send it back unchanged.
 Invalid cursors are rejected; obtain a fresh snapshot. The feed has no
-cursor-expiry response.
+cursor-expiry response. The cursor can move on when a page is short or empty. It passes
+everything below the watermark, including entries the person may not read.
 
 The watermark is the oldest transaction active when the read's database snapshot
 begins. Only activity strictly below it is returned, so a transaction committing
-late cannot be skipped. `heldBack` indicates that committed activity exists at
-or above the watermark. A long-held watermark is logged after 30 seconds.
+late cannot be skipped. `heldBack` indicates that committed activity this person may read
+exists at or above the watermark. `more` also counts only activity this person may read. A long-held watermark is logged after 30 seconds.
 
 `wakeUps()` is a notification stream, not a source of entries. While clients
 are subscribed, each API instance polls the watermark at least every 500 ms and
@@ -65,8 +66,8 @@ the console does this by itself.
 An incident or alert can belong to a team, but this version has no supported way to
 create one. Without teams everyone who is signed in reads everything, as before.
 
-Correlia applies these rules to `alertConsole.snapshot()`, to
-`incidentConsole.snapshot()`, `members` and `refresh`, and to stored events in the
+Correlia applies these rules to the snapshots and feeds of `alertConsole` and
+`incidentConsole`, to `members` and `refresh`, and to stored events in the
 [rule simulator](ingest-pipeline.md#simulate-rules-against-an-event):
 
 - An incident without a team is readable by everyone who is signed in. An incident
@@ -90,12 +91,25 @@ leaves out their numbers, direction, times and count. A merge, split or move tha
 a hidden incident loses its number too. An incident merged into a hidden one shows "Closed at"
 and the time, without a name.
 
+Both feeds decide with the current roles and rows, also for older activity:
+
+- An entry for an alert or incident needs the right to read it now.
+- A manual link gives an entry only if the person may read both incidents. A merge, split or
+  move stays in the feed. `incidentConsole.feed()` leaves out the number of a hidden incident on the
+  other side, and `alertConsole.feed()` never gives that number.
+- `note_added` in `alertConsole.feed()` goes only to people who may read the note: operators of the
+  incident's team, everyone with the `incidentOperator` role if it has no team, and admins.
+  The entry has a time and a version, never the text or the author. `incidentConsole.feed()` never
+  shows notes.
+- Entries that belong to no alert or incident, such as a failed rule or a lost plugin, go only to
+  installation admins and only through `alertConsole.feed()`.
+
 These gaps remain:
 
-- `alertConsole.feed()` still returns every alert to everyone who is signed in, and
-  puts back alerts that the snapshot left out.
-- The current list and the changed incidents in `incidentConsole.feed()` follow the rules. Its
-  activity entries can still name a hidden incident as the other side of a change.
+- Cursors and wake-ups can hint that something happened in Correlia. They do not say what or to
+  which team.
+- An incident's version also counts notes and links that the person cannot see. A version that
+  goes up without a new last change suggests one. A hidden link can also move the last change.
 - `closedBy` still names the person who merged an incident into a hidden one, and
   `splitBy` the person who split an incident from a hidden one. The console does not
   show these names, but the reply holds them.
@@ -179,8 +193,8 @@ Both lists use `alertConsole.wakeUps()`.
 - `incidentConsole.feed(cursor, limit)` clamps the limit to 1–1,000. The browser
   asks for 200. Each page contains the current window and all four totals, even
   if the change affected only a hidden count. Activity is ordered by transaction
-  ID and then activity ID, strictly below the transaction watermark. The cursor advances
-  over hidden and note-only entries without returning their details. An incident
+  ID and then activity ID, strictly below the transaction watermark. Entries for alerts,
+  notes, groups below their threshold and hidden incidents take no place on a page. An incident
   projection can be newer than the accompanying activity. Counts, projections
   and cursor come from one database view.
 - `owner`, `closedBy` and `splitBy` are text to display, not IDs. If the record
@@ -242,7 +256,9 @@ Both lists use `alertConsole.wakeUps()`.
 - Each API process admits at most two incident reads at once. Retry
   `console_read_busy` rather than clearing the current display. An admitted
   read has a two-second budget including connection acquisition. A failed
-  read returns no partial rows or counts. The first load is tested with up
+  read returns no partial rows or counts. A feed read from an old cursor can fail each time with
+  `console_read_failed`, because it must search all activity since then. Take a new snapshot
+  instead of repeating it. The first load is tested with up
   to 100,000 retained incidents. Above that, reads can exceed the budget
   and fail. A member page or refresh also fails if it would return more
   than 16,384 combined Related and “Also in” references.

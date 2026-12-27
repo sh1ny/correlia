@@ -292,7 +292,8 @@ FROM raw_inbox WHERE outcome_json::jsonb->>'duplicate_quarantine' = '1'
               );
             }
             final reader = FeedReader(session);
-            final caller = teamReader(await addReader(session));
+            final caller = teamReader(await addReader(session, role: .admin));
+            final viewer = teamReader(await addReader(session));
             final cursor = (await reader.snapshot(caller)).cursor;
             final count = cutoff ? 1 : 2;
             final workers = <MatcherRegexWorker>[];
@@ -378,6 +379,12 @@ FROM raw_inbox WHERE outcome_json::jsonb->>'duplicate_quarantine' = '1'
             expect(failure.snapshotId, published.snapshotId);
             expect(failure.ruleId, 'blocked');
             expect(failure.failureCount, count);
+            expect(
+              (await reader.feed(viewer, cursor, 100)).entries.where(
+                (entry) => entry.entityKind == 'matcher_failure',
+              ),
+              isEmpty,
+            );
             final deliveries = await session.db.unsafeSimpleQuery('''
 SELECT events.payload = outbox.payload FROM outbox
 JOIN events ON events.event_id=outbox.event_id
