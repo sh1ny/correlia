@@ -285,7 +285,9 @@ openssl x509 -in server.pem -pubkey -noout | openssl pkey -pubin -outform der |
   openssl dgst -sha256 -binary | base64
 ''',
     ]);
-    final process = await Process.start('node', [
+    // The helper leads its own session, so the teardown can stop Chrome with it.
+    final process = await Process.start('setsid', [
+      'node',
       File('evaluation/test/https_browser.mjs').absolute.path,
       '${install.directory.path}/chrome',
       _origin,
@@ -293,16 +295,32 @@ openssl x509 -in server.pem -pubkey -noout | openssl pkey -pubin -outform der |
     ]);
     unawaited(process.stderr.pipe(stderr));
     addTearDown(() async {
-      await process.stdin.close();
-      await process.exitCode;
+      // Fails when the helper is already gone, which is no new fault.
+      process.stdin.close().ignore();
+      await process.exitCode.timeout(
+        const Duration(seconds: 10),
+        onTimeout: () async {
+          await Process.run('pkill', ['-KILL', '-s', '${process.pid}']);
+          return process.exitCode;
+        },
+      );
     });
     return _Browser._(process);
   }
 
   /// Runs one command of `https_browser.mjs`.
+  ///
+  /// A failure names the command and its arguments, but not the text of
+  /// `type`, which can be the setup token or the code.
   Future<Object?> call(String command, [List<String> args = const []]) async {
     _process.stdin.writeln(jsonEncode([command, ...args]));
-    expect(await _replies.moveNext(), isTrue, reason: '$command failed');
+    final shown = command == 'type' ? args.take(1) : args;
+    final step = [command, ...shown].join(' ');
+    final replied = await _replies.moveNext().timeout(
+      const Duration(minutes: 2),
+      onTimeout: () => fail('No reply within two minutes: $step'),
+    );
+    expect(replied, isTrue, reason: '$step failed');
     return jsonDecode(_replies.current);
   }
 
@@ -328,6 +346,8 @@ openssl x509 -in server.pem -pubkey -noout | openssl pkey -pubin -outform der |
         ? await press('Sign in', 'codeSignIn/signIn')
         : await press('Create the admin', 'firstAdmin/claim');
     await call('sees', ['Signed in as $installer, admin']);
+    // The status is wider until then, and "Sign out" moves when it changes.
+    await call('sees', ['Live']);
     return body;
   }
 

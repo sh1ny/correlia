@@ -12,6 +12,14 @@ const chrome = spawn(process.env.CHROME_EXECUTABLE || 'google-chrome', [
   `--ignore-certificate-errors-spki-list=${certificate}`, 'about:blank',
 ], { stdio: ['ignore', 'ignore', 'pipe'] });
 const exited = once(chrome, 'exit');
+// Listens before Chrome is up: the input can end during any step, and a step can wait forever.
+const input = readline.createInterface({ input: process.stdin });
+const lines = input[Symbol.asyncIterator]();
+input.once('close', async () => {
+  chrome.kill('SIGTERM');
+  await exited;
+  process.exit();
+});
 
 let debuggerUrl;
 for await (const line of readline.createInterface({ input: chrome.stderr })) {
@@ -70,12 +78,16 @@ async function run(expression) {
   return result.value;
 }
 
-/** Waits until [expression] holds in the page. The test's own guard ends a hang. */
+/** Waits until [expression] holds in the page. The test's limit for each reply ends a hang. */
 async function until(expression) {
   while (!await run(expression)) await delay(50);
 }
 
-/** Clicks the middle of the element that [expression] finds. */
+/**
+ * Clicks the middle of the element that [expression] finds.
+ *
+ * The page must no longer move: this measures first and clicks later, so a click on a moving element misses.
+ */
 async function click(expression) {
   await until(`!!(${expression})`);
   const [x, y] = await run(`(() => { const { x, y, width, height } = (${expression}).getBoundingClientRect(); return [x + width / 2, y + height / 2]; })()`);
@@ -111,7 +123,7 @@ const commands = {
 
 try {
   for (const domain of ['Network', 'Page']) await send(`${domain}.enable`);
-  for await (const line of readline.createInterface({ input: process.stdin })) {
+  for await (const line of lines) {
     const [name, ...args] = JSON.parse(line);
     console.log(JSON.stringify(await commands[name](...args) ?? null));
   }
