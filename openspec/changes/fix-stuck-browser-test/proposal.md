@@ -13,8 +13,8 @@ The work supports the release and advances no exit criterion of a milestone.
 - The test waits for "Live" after each sign-in.
 - Each browser step has a limit of two minutes. When it expires, the error names the step without the setup token or the code.
 - The helper stops Chrome and exits when its input ends, also during a step. If it does not, the test stops the helper and Chrome together.
-- `docs/systemd.md` and the Compose guide say that the log's database warning after a restart is expected and harmless, and that the suggested repair is not to be run.
-- `changes/0.1.0.md` gets one line about the same warning.
+- `docs/systemd.md` and the Compose guide explain the log's database warning after a restart. It is expected and harmless if it lists only `Missing Column` and `Missing Index` entries. Any other entry is a real fault. In both cases the suggested repair is not to be run.
+- `changes/0.1.0.md` gets one line about the same warning, with the same condition.
 
 Not in this change: product code, including a fixed width for the status, `VERSION`, the CI workflows, retries, and any test that reads the guides or release notes.
 
@@ -51,8 +51,8 @@ DECISION_MAKING: important
 
 ### S2: Explain the database warning
 
-- **Choice:** One short paragraph in each guide and one line in the release notes.
+- **Choice:** One short paragraph in each guide and one line in the release notes. They call the warning harmless only for the entries that Correlia causes itself (D5).
 - **Rejected:** Only the systemd guide. The same server logs the same warning under Compose, as the logs of an earlier Compose installation show.
 - **Reversal cost:** low
 - **Important:** yes, users see it
-- **Chosen by:** user (stated in the task, 2026-12-27, for the Compose guide on the condition that the warning appears there)
+- **Chosen by:** user (stated in the task, 2026-12-27, for the Compose guide on the condition that the warning appears there). **Open:** the condition on "harmless" came from the design review, and the coordinator is asking the owner about it. The merge waits for the answer.

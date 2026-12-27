@@ -65,7 +65,7 @@ The reload, the restart and the reconnect are followed by waits for text, not by
 
 ### D4: The last resort stops the whole session
 
-- **Choice:** Start the helper as `setsid node ...`. `setsid` replaces itself with node, so the process ID stays the same and names the session. The teardown closes the input with `.ignore()`, because a helper that is already gone must not add an error. It waits 10 seconds for the exit, then runs `pkill -KILL -s <pid>` and waits again. None of this fails the test, so a slow exit costs nothing and the original error stays the first one in the log.
+- **Choice:** Start the helper as `setsid node ...`. `setsid` replaces itself with node, so the process ID stays the same and names the session. The teardown closes the input with `.ignore()`, because a helper that is already gone must not add an error. It waits up to 10 seconds for the exit. When that limit expires, the teardown runs `pkill -KILL -s <pid>` and waits again. The limit must lead to the kill and never throw, so a plain `.timeout(...)` without `onTimeout` is wrong here. None of this fails the test, so a slow exit costs nothing and the original error stays the first one in the log.
 - **Tried on this PC** with Chrome 159.0.8154.112 and a throwaway copy of the helper. When the input ended during a step, the old helper still ran after 15 seconds. The changed one was gone in under 0.1 seconds, and no Chrome process was left. With a helper that never exits, the session kill left no process either.
 - **Rejected:** Kill only node: 15 Chrome processes stayed. Kill the process group: Chrome puts some of its processes in groups of their own.
 - **Reversal cost:** low
@@ -76,16 +76,27 @@ The reload, the restart and the reconnect are followed by waits for text, not by
 
 - **Choice:** Use this text in both guides. In `docs/systemd.md` it follows the paragraph that sends the reader to the log. In the Compose guide it goes under "Start again after a reboot or a crash".
 
-  > From the second start on, the log says `The database does not match the target database` and lists columns and indexes as missing. This is expected and harmless. They exist. Correlia adds them itself, and the check does not know them. Do not run the repair migration that the log suggests.
+  > From the second start on, the log says `The database does not match the target database`. If every entry under a table says `Missing Column` or `Missing Index`, this is expected and harmless. They exist. Correlia adds them itself, and the check does not know them. Any other entry, such as `Table "..." is missing`, is a real fault. In both cases, do not run the repair migration that the log suggests.
 
   The last point of "Before you install" in `changes/0.1.0.md`:
 
-  > - After a restart the log warns that "The database does not match the target database". This is expected and harmless. Do not run the repair migration that it suggests.
-- **Cause, checked:** Serverpod compares the database with its own model at every start, before Correlia's SQL steps run (`correlia_server/lib/src/runtime/serverpod_adapter.dart:67-79`), so the first start is clean. "Missing" in the list means missing from the model: Serverpod 4.1.0 calls `liveTable.like(table)`. The log of an earlier installation lists the column `alerts.silent_tombstone` and five indexes. All six come from Correlia's own steps (`correlia_server/schema/0007_icinga2_reconcile.sql:17-22`, `0018_pipeline_partitions.sql:947,954-955`). Serverpod only logs the result and starts. The packages contain no repair migration, so the option alone does nothing. A repair made with Serverpod's tools could drop these objects (`docs/ingest-pipeline.md:429-441`).
+  > - After a restart the log warns that "The database does not match the target database". This is expected and harmless if it lists only `Missing Column` and `Missing Index` entries. Do not run the repair migration that it suggests.
+- **Why the condition:** Serverpod logs the same headline for real damage. Only the entries differ. Checked in `serverpod_database` 4.1.0 (`lib/src/migrations/migration_manager.dart`, `lib/src/migrations/table_comparison_warning.dart`, `lib/src/extensions.dart`):
+
+  | Entry in the log | Meaning |
+  |---|---|
+  | `Missing Column "..."`, `Missing Index "..."` | It exists in the database, but the model does not know it. |
+  | `Table "..." is missing.` | The table is gone. |
+  | `New Column "..." added.`, `New Index "..." added.` | It is gone from the database. |
+  | `Column "..." mismatch:`, `Index "..." mismatch:` | It exists with a different definition. |
+
+  Serverpod writes `Column` and `Index` with a capital letter, as the log of the earlier installation also shows. The review's wording had small letters, which a search of the log would not find.
+- **Cause, checked:** Serverpod compares the database with its own model at every start, before Correlia's SQL steps run (`correlia_server/lib/src/runtime/serverpod_adapter.dart:67-79`), so the first start is clean. "Missing" in the list means missing from the model: Serverpod 4.1.0 calls `liveTable.like(table)`. The log of an earlier installation lists the column `alerts.silent_tombstone` and five indexes. All six come from Correlia's own steps (`correlia_server/schema/0007_icinga2_reconcile.sql:17-22`, `0018_pipeline_partitions.sql:947,954-955`). No other step changes a table of the model, so a sound database shows no other kind of entry. Serverpod only logs the result and starts. The packages contain no repair migration, so the option alone does nothing. A repair made with Serverpod's tools could drop these objects (`docs/ingest-pipeline.md:429-441`).
 - **Rejected:** Name the column and the indexes. Pull request 181 adds one more of each.
 - **Reversal cost:** low
 - **Important:** yes, users see it
-- **Chosen by:** user (content stated in the task; the agent chose the words)
+- **Chosen by:** user (the owner approved the message on 2026-12-27; the reviewer and the agent chose the words)
+- **Open:** The owner approved the message without the condition. The coordinator is asking them about the condition now. The build of the test does not wait for the answer, but the merge does.
 
 ### Decision summary
 
@@ -97,7 +108,7 @@ The reload, the restart and the reconnect are followed by waits for text, not by
 | D2 | Reply limit | Two minutes, step named, no secrets | One minute, limit in the helper | low | no | agent |
 | D3 | End of input | Stop Chrome and exit at any time | Listen only during commands | low | no | agent |
 | D4 | Last resort | Kill the helper's session after 10 seconds | Kill node or its group | low | no | agent |
-| D5 | Guide text | Expected, harmless, no repair | List the objects | low | yes | user |
+| D5 | Guide text | Harmless only for `Missing Column` and `Missing Index`, no repair | List the objects | low | yes | user, condition open |
 
 ## Assumptions
 
