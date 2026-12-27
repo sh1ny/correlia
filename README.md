@@ -44,8 +44,10 @@ evaluation installation to production or move an installation between Compose an
 
 1. Follow the [Compose install guide](tool/evaluation/bundle/README.md#install). Choose the
    [demo mailbox](tool/evaluation/bundle/README.md#choose-your-setup-once) if you do not have a mail server.
-2. Open `/first-admin` and [create the first admin](docs/sign-in.md#become-the-first-admin) with
-   the setup token and an emailed code. Later sign-ins use an emailed code at `/sign-in`.
+2. On the Compose server, open `http://127.0.0.1:18082/first-admin` and
+   [create the first admin](docs/sign-in.md#become-the-first-admin) with the setup token and an
+   emailed code. Use `http://127.0.0.1:18082/sign-in` for later sign-ins. Use `127.0.0.1`,
+   not `localhost`.
 3. [Send the example alert](tool/evaluation/bundle/README.md#send-an-alert). Find `CorreliaExample`
    in **Incidents** and select its row to see why it grouped and which alerts belong to it.
 

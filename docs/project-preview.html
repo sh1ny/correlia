@@ -1075,8 +1075,10 @@ or read and add private notes. The browser has no controls for those actions.
 <ol class="notes">
   <li><a href="../tool/evaluation/bundle/README.md#install">Install with Docker Compose</a>.
     Use the demo mailbox if you are trying Correlia without a mail server.</li>
-  <li><a href="sign-in.md#become-the-first-admin">Become the first admin</a>.
-    The console opens Incidents after you enter the emailed code.</li>
+  <li>On the Compose server, open <code>http://127.0.0.1:18082/first-admin</code> to
+    <a href="sign-in.md#become-the-first-admin">become the first admin</a>. Use
+    <code>127.0.0.1</code>, not <code>localhost</code>. The console opens Incidents after you
+    enter the emailed code.</li>
   <li><a href="../tool/evaluation/bundle/README.md#send-an-alert">Send the bundled example alert</a>.
     Select <strong>CorreliaExample</strong> in Incidents and check that one firing alert
     appears in its members.</li>
