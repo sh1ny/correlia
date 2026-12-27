@@ -59,7 +59,7 @@ incidents in the current list. To acknowledge, close, merge, split, link or work
 notes, operators and admins use the [incident operator API](docs/ingest-pipeline.md#incident-operator-rpc).
 The browser has no controls for those actions. Only admins can manage people or replay failed
 deliveries. The release does not support creating teams or hiding incident reads by team.
-See [who may do what](docs/sign-in.md#who-may-do-what).
+See [access in 0.1.0](docs/sign-in.md#access-in-010).
 
 ## How it works
 

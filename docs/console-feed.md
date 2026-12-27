@@ -94,14 +94,14 @@ Select **Show changes** when it appears to apply the new order.
 
 ![Expanded open incident in Correlia 0.1.0, showing its grouping and two fictional firing alerts](screenshots/incident-open.png)
 
-Incident reads use the same session and local checks as Alerts. Every signed-in
-role can read both lists and receive live updates. Correlia 0.1.0 does not
-filter these reads by team.
+Incident reads use the same session and local checks as Alerts. In 0.1.0,
+every signed-in role can read both lists and receive live updates without team
+filtering. See [access in 0.1.0](sign-in.md#access-in-010).
 
-The browser does not acknowledge, close, merge, split or link incidents, and
-does not show private notes. Use the separate
+The 0.1.0 browser does not acknowledge, close, merge, split or link incidents,
+and does not show private notes. Use the separate
 [incident operator RPC](ingest-pipeline.md#incident-operator-rpc) for those
-operations. See [who may do what](sign-in.md#who-may-do-what) for permissions.
+operations.
 
 ### Incident read API
 

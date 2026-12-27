@@ -177,13 +177,7 @@ A refused call returns a `PeopleException` with one of these reasons: `notAdmin`
 
 Correlia reads the role on every call, so a change applies from the person's next call, even if they repeat one that already worked. Without a valid session the answer is HTTP 401. A viewer without operator rights in a team gets `operator_access_denied` from `incidentOperator`, whatever they send. A viewer gets the same code from `deadLetter`, and `ConsoleAccessDeniedException` from the simulator, the mapping preview and the Icinga 2 status. An `incidentOperator` gets `operator_access_denied` from `deadLetter`.
 
-Correlia 0.1.0 does not support creating teams or assigning incidents to them. Do not add teams with SQL.
-The incident lists, live updates and simulator reads of stored events do not filter by team, so people
-outside a team could still see its data. Correlia checks team roles only for the eight
-`incidentOperator` calls. If an incident has a team, those calls require a team operator or an
-installation admin. A merge or link needs operator rights on both incidents. The other calls in
-the table use the installation role. Removing a person deletes their team roles; inviting them
-again does not restore those roles.
+Correlia can store a team for an incident and a role for each person in that team, but this version has no supported way to create a team. Do not add one with SQL. The incident lists, live updates and stored events do not check team roles yet, so people outside the team would still see its incidents. If an incident does have a team, only the team's operators and installation admins can use the eight `incidentOperator` calls on it. A merge or link needs operator rights on both incidents. The table's other rows always use the installation role. Removing a person also deletes their team roles, and a new invitation does not bring them back.
 
 An operator who names an incident that does not exist gets `not_found`, also when storage is full or the request reuses a saved key with different input. [Incident operator RPC](ingest-pipeline.md#incident-operator-rpc) lists the order of the answers.
 
@@ -192,6 +186,17 @@ A server answers only the calls in this table. Every other call, including the o
 Alert sources use their own credentials. A source credential opens none of these calls, and a session cannot deliver alerts.
 
 New history entries, owners and notes name the person as `person:` and their ID, which `me.get` returns. In the incident list Correlia replaces the ID with the person's email address. Everyone who is signed in sees that address, also after the person was removed. The list then says so. [Incident read API](console-feed.md#incident-read-api) describes the fields. Entries that a machine made before this rule keep the machine's name.
+
+## Access in 0.1.0
+
+In the 0.1.0 release, every signed-in role can read both lists and receive live updates. Correlia
+does not filter those reads or the simulator's stored events by team. There is no supported way
+to create teams or assign incidents to them. Do not add teams with SQL.
+
+Operators and admins use `incidentOperator` to change incidents without a team and to read
+and add private notes. The release checks team roles for those calls if a team is present, but
+that does not keep its incidents private. Only admins can manage people and replay failed
+deliveries. See the [0.1.0 permissions table](https://github.com/sh1ny/correlia/blob/v0.1.0/docs/sign-in.md#who-may-do-what).
 
 ## Sign in from a tool
 
