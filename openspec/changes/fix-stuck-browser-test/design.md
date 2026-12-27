@@ -96,7 +96,7 @@ The reload, the restart and the reconnect are followed by waits for text, not by
 - **Reversal cost:** low
 - **Important:** yes, users see it
 - **Chosen by:** user (the owner approved the message on 2026-12-27; the reviewer and the agent chose the words)
-- **Open:** The owner approved the message without the condition. The coordinator is asking them about the condition now. The build of the test does not wait for the answer, but the merge does.
+- **The condition:** The owner first approved the message without it. They approved the text with the condition later on 2026-12-27: "Use the corrected text about the database warning in the 0.1.0 release notes and guides? → Yes, use the new text (recommended)".
 
 ### Decision summary
 
@@ -108,7 +108,7 @@ The reload, the restart and the reconnect are followed by waits for text, not by
 | D2 | Reply limit | Two minutes, step named, no secrets | One minute, limit in the helper | low | no | agent |
 | D3 | End of input | Stop Chrome and exit at any time | Listen only during commands | low | no | agent |
 | D4 | Last resort | Kill the helper's session after 10 seconds | Kill node or its group | low | no | agent |
-| D5 | Guide text | Harmless only for `Missing Column` and `Missing Index`, no repair | List the objects | low | yes | user, condition open |
+| D5 | Guide text | Harmless only for `Missing Column` and `Missing Index`, no repair | List the objects | low | yes | user |
 
 ## Assumptions
 

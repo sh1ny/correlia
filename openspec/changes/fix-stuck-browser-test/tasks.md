@@ -37,11 +37,11 @@ The change has no spec scenarios (`skip_specs: true`). The row is the test it ch
 
 ## 2. Explain the warning
 
-- [x] 2.1 Add D5's text to `docs/systemd.md`, `tool/evaluation/bundle/README.md` and `changes/0.1.0.md`. Keep the condition and the capital letters in `Missing Column` and `Missing Index`. The owner's answer about the condition is open. If it changes the text, change D5 and all three files. Leave `VERSION` alone and add no test for the text. Verify that `mise run check` passes and that `git diff --stat main` lists only the five files of the proposal and this folder.
+- [x] 2.1 Add D5's text to `docs/systemd.md`, `tool/evaluation/bundle/README.md` and `changes/0.1.0.md`. Keep the condition and the capital letters in `Missing Column` and `Missing Index`. The owner approved the text with the condition on 2026-12-27. Leave `VERSION` alone and add no test for the text. Verify that `mise run check` passes and that `git diff --stat main` lists only the five files of the proposal and this folder.
 
 ## Workflow follow-up
 
 - Push and open the pull request only with the coordinator's agreement. The owner approves the merge separately, and `pr.merge` is `agent`, so do not start Specwright's watch.
 - In the CI logs of both x86-64 packaging jobs, find the test by name and confirm that it passed. If it fails at a step other than "Sign out", GitHub had a second cause. Report it before the release.
-- Do not merge before the owner has answered about the condition in D5. Record the answer there.
+- The owner approved the condition and the merge on 2026-12-27. D5 and S2 record the answer about the condition. The coordinator merges.
 - Archive the change on this branch before the merge. Pull request 181 merges after it.

@@ -37,6 +37,8 @@ CHANGES_APPLIED: yes
 
 The reviewer checked commit `5157358c` on 2026-12-27, only for this change and the 10-second limit. Both are in the plan. Serverpod 4.1.0 does print `Missing Column` and `Missing Index` with capital letters. The owner's answer about the condition is still open, and D5 and S2 say so.
 
+Added by the author after the review: the owner approved the condition later on 2026-12-27. D5 and S2 now record the answer.
+
 ## Rebuttals
 
 - W1: fixed in D5, S2, the proposal and task 2.1, with one correction. The report writes `Missing column` and `Missing index`. Serverpod 4.1.0 prints `Missing Column` and `Missing Index`, so the text uses those.

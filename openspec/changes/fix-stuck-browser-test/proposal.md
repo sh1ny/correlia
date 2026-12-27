@@ -55,4 +55,4 @@ DECISION_MAKING: important
 - **Rejected:** Only the systemd guide. The same server logs the same warning under Compose, as the logs of an earlier Compose installation show.
 - **Reversal cost:** low
 - **Important:** yes, users see it
-- **Chosen by:** user (stated in the task, 2026-12-27, for the Compose guide on the condition that the warning appears there). **Open:** the condition on "harmless" came from the design review, and the coordinator is asking the owner about it. The merge waits for the answer.
+- **Chosen by:** user (stated in the task, 2026-12-27, for the Compose guide on the condition that the warning appears there). The condition on "harmless" came from the design review. The owner approved it on 2026-12-27: "Use the corrected text about the database warning in the 0.1.0 release notes and guides? → Yes, use the new text (recommended)".
