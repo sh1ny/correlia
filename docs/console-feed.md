@@ -22,7 +22,8 @@ all other modes refuse console access; webhook ingress is unaffected.
 
 `snapshot()` returns up to 500 firing alerts, ordered by severity and newest
 firing time, with unknown firing times last, then id as a deterministic tie-breaker.
-It includes an `omittedCount` and an opaque cursor. Snapshot rows and the
+It includes an `omittedCount` and an opaque cursor. Both hold and count only alerts
+that [the person's teams](#what-teams-change) allow. Snapshot rows and the
 cursor come from the same repeatable-read database snapshot. `feed(cursor,
 limit)` returns activity summaries in transaction-ID and sequence-ID order,
 alongside current views of the affected alerts. The server clamps the page limit
@@ -58,6 +59,48 @@ While the API is still starting, it refuses a signed-in caller's snapshots,
 feed reads and new streams with `ConsoleAccessDeniedException` and the message
 `server_starting`. Wait a moment and try again. A list that is already open in
 the console does this by itself.
+
+## What teams change
+
+An incident or alert can belong to a team, but this version has no supported way to
+create one. Without teams everyone who is signed in reads everything, as before.
+
+Correlia applies these rules to `alertConsole.snapshot()`, to
+`incidentConsole.snapshot()`, `members` and `refresh`, and to stored events in the
+[rule simulator](ingest-pipeline.md#simulate-rules-against-an-event):
+
+- An incident without a team is readable by everyone who is signed in. An incident
+  of a team is readable by its members, with either role, and by installation admins.
+- An alert follows the incidents it is in or was in that reached their threshold and
+  have a team. The members of any of those teams may read it, and so may admins. An
+  incident without a team does not make such an alert readable for others. If there is no
+  such incident, the team key stored on the alert decides. An alert without a key, or with
+  a key that no team has, is readable by everyone who is signed in.
+- Whoever reads an incident reads all its members, also alerts that their Alerts list
+  leaves out.
+- Correlia leaves out hidden rows before it counts, sorts and limits. `members` and
+  `refresh` answer `not_found` for a hidden incident, as for one that does not exist.
+
+Correlia reads the person and their teams in the same database view as the rows. A
+change of teams applies from the next read. The person does not sign in again.
+
+If an incident is linked to incidents the person may not read, `linkedElsewhere` is
+true and the console shows "linked elsewhere" once, last under Related. The reply
+leaves out their numbers, direction, times and count. A merge, split or move that involves
+a hidden incident loses its number too. An incident merged into a hidden one shows "Closed at"
+and the time, without a name.
+
+These gaps remain:
+
+- `alertConsole.feed()` still returns every alert to everyone who is signed in, and
+  puts back alerts that the snapshot left out.
+- The current list and the changed incidents in `incidentConsole.feed()` follow the rules. Its
+  activity entries can still name a hidden incident as the other side of a change.
+- `closedBy` still names the person who merged an incident into a hidden one, and
+  `splitBy` the person who split an incident from a hidden one. The console does not
+  show these names, but the reply holds them.
+- What a person reads can hint at what they do not. A closed incident without "by hand"
+  suggests a merge.
 
 ## Source IDs
 
@@ -101,7 +144,7 @@ pass the same local checks as Alerts before Correlia validates the request.
 Both lists use `alertConsole.wakeUps()`.
 
 - `incidentConsole.snapshot()` returns at most 500 incidents that have reached
-  their threshold. Open incidents come first: critical, error, warning, unknown,
+  their threshold and that [the person's teams](#what-teams-change) allow. Open incidents come first: critical, error, warning, unknown,
   info, then none; newest opening time first within each severity. The most
   recently changed ended incidents fill the remaining places. Incident numbers
   break ties. This sort does not change the stored current or peak severity.
@@ -125,7 +168,8 @@ Both lists use `alertConsole.wakeUps()`.
 - An older console ignores the three flags and shows only the address. An older server sends
   IDs and no flags, which counts as false.
 - The four totals are crossed open, crossed ended, uncrossed open and uncrossed
-  resolved. A group that was closed or merged before crossing counts in none.
+  resolved, each without incidents the person may not read. A group that was
+  closed or merged before crossing counts in none.
   The two uncrossed counts cover all retained groups, not just the 500. The
   screen may hold changes to the reading order while its counts and displayed
   values update. A frozen expansion outside the window is not a current row.
@@ -164,7 +208,8 @@ Both lists use `alertConsole.wakeUps()`.
   in an incident's namespace also counts toward ending collisions.
 - Incident and alert IDs are decimal strings, not browser numbers. Cursors
   are opaque and limited to 256 ASCII bytes. Member and refresh reads return
-  `not_found` for both a missing incident and an uncrossed one. A crossed
+  `not_found` for a missing incident, an uncrossed one and one the person may not
+  read. A crossed
   incident outside the 500 can still be read; the cap is not access control.
 - Each API process admits at most two incident reads at once. Retry
   `console_read_busy` rather than clearing the current display. An admitted

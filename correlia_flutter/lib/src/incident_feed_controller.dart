@@ -42,6 +42,20 @@ final class IncidentPanel {
   /// The current relationships, separate from the member order.
   List<ConsoleIncidentRelation> get related => _related;
 
+  /// Whether [related] leaves out incidents the person may not see.
+  bool get linkedElsewhere => _linkedElsewhere;
+  bool _linkedElsewhere = false;
+
+  /// Accepts both facts of one reply. A reply without [related] has neither.
+  void _relate(
+    List<ConsoleIncidentRelation>? related, {
+    required bool elsewhere,
+  }) {
+    if (related == null) return;
+    _related = related;
+    _linkedElsewhere = elsewhere;
+  }
+
   /// Whether a first page or explicit continuation is in progress.
   bool get loading => _loading;
 
@@ -574,7 +588,7 @@ final class IncidentFeedController extends ChangeNotifier {
         }
         panel._acceptedThrough = page.throughPlacement;
         panel._acceptedTotal += page.cohortTotal;
-        if (page.related case final related?) panel._related = related;
+        panel._relate(page.related, elsewhere: page.linkedElsewhere);
         for (final member in page.rows) {
           sourceIds.remember(member.source);
           panel._shown[member.alertId] = member;
@@ -638,7 +652,7 @@ final class IncidentFeedController extends ChangeNotifier {
               )
             : await _api.members(panel.id, cursor: cursor);
         if (!active()) return;
-        if (page.related case final related?) panel._related = related;
+        panel._relate(page.related, elsewhere: page.linkedElsewhere);
         cursor = page.nextCursor;
         for (final row in page.rows) {
           sourceIds.remember(row.source);
@@ -676,7 +690,12 @@ final class IncidentFeedController extends ChangeNotifier {
         throughPlacement: panel._firstThrough,
       );
       if (!active()) return false;
-      _mergeRefresh(panel, first.rows, first.related);
+      _mergeRefresh(
+        panel,
+        first.rows,
+        first.related,
+        elsewhere: first.linkedElsewhere,
+      );
       job.refreshOffset = 0;
     }
     final offset = job.refreshOffset!;
@@ -687,7 +706,12 @@ final class IncidentFeedController extends ChangeNotifier {
       includeRelated: offset == 0,
     );
     if (!active()) return false;
-    _mergeRefresh(panel, update.rows, update.related);
+    _mergeRefresh(
+      panel,
+      update.rows,
+      update.related,
+      elsewhere: update.linkedElsewhere,
+    );
     job.refreshOffset = offset + ids.length;
     if (job.refreshOffset! < panel._shown.length) return false;
     panel._refreshFailed = false;
@@ -697,15 +721,16 @@ final class IncidentFeedController extends ChangeNotifier {
   void _mergeRefresh(
     IncidentPanel panel,
     List<ConsoleIncidentMember> rows,
-    List<ConsoleIncidentRelation>? related,
-  ) {
+    List<ConsoleIncidentRelation>? related, {
+    required bool elsewhere,
+  }) {
     for (final row in rows) {
       if (panel._shown.containsKey(row.alertId)) {
         sourceIds.remember(row.source);
         panel._shown[row.alertId] = row;
       }
     }
-    if (related != null) panel._related = related;
+    panel._relate(related, elsewhere: elsewhere);
     if (rows.isNotEmpty) panel._rendered = null;
     panel._lastRead = clock();
   }
@@ -727,7 +752,12 @@ final class IncidentFeedController extends ChangeNotifier {
           revision != panel._revision) {
         return;
       }
-      _mergeRefresh(panel, update.rows, update.related);
+      _mergeRefresh(
+        panel,
+        update.rows,
+        update.related,
+        elsewhere: update.linkedElsewhere,
+      );
       if (offset + ids.length < panel._shown.length) {
         panel._refreshOffset = offset + ids.length;
         _refresh.add(panel);

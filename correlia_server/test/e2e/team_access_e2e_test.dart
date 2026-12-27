@@ -9,11 +9,16 @@ import 'package:postgres/postgres.dart' show Connection;
 import 'package:test/test.dart';
 
 import '../support/child_server.dart';
+import '../support/incident_fixture.dart' show incidentRule;
+import '../support/incident_operator_pipeline.dart';
 import '../support/incident_operator_process.dart';
+import '../support/incident_pipeline.dart' show problem;
+import '../support/output_process.dart' show postOutputAlert;
 import '../support/team_fixture.dart';
 import '../support/test_people.dart';
 
 const _missing = 99999;
+const _noEvent = '99999999-9999-4999-8999-999999999999';
 const _denied = 'operator_access_denied';
 
 /// One server, its database and the installation viewer Sam.
@@ -36,25 +41,30 @@ final class _Teams {
       });
 
   /// Starts a server on which a slow machine cannot use up the time limit.
-  static Future<ChildServer> start(OperatorProcess p, [String? gate]) =>
-      p.start(
-        overrides: {
-          'CORRELIA_TEST_INCIDENT_RACE': 'true',
-          'CORRELIA_TEST_INCIDENT_AFTER_WRITE_GATE': ?gate,
-        },
-      );
+  static Future<ChildServer> start(
+    OperatorProcess p, {
+    String? gate,
+    String role = 'api',
+  }) => p.start(
+    role: role,
+    overrides: {
+      'CORRELIA_TEST_INCIDENT_RACE': 'true',
+      'CORRELIA_TEST_INCIDENT_AFTER_WRITE_GATE': ?gate,
+    },
+  );
 
-  /// Gives Sam exactly the team [roles].
-  Future<void> become(Map<String, String> roles) async {
-    await pg.execute("DELETE FROM team_member WHERE person_id='${sam.id}'");
+  /// Gives [person], or Sam, exactly the team [roles].
+  Future<void> become(Map<String, String> roles, {TestPerson? person}) async {
+    final id = (person ?? sam).id;
+    await pg.execute("DELETE FROM team_member WHERE person_id='$id'");
     for (final MapEntry(key: team, value: role) in roles.entries) {
-      await pg.execute(teamGrant(sam.id, team, role));
+      await pg.execute(teamGrant(id, team, role));
     }
   }
 
-  /// Adds an incident of [team] with two firing members.
+  /// Adds an incident of [team], or of none, with two firing members.
   Future<({int id, int alert})> incident(
-    String team,
+    String? team,
     String name, {
     String state = 'open',
     String rule = 'r',
@@ -65,7 +75,7 @@ final class _Teams {
       state: state,
       rule: rule,
     );
-    await pg.execute(teamIncident(id, team));
+    if (team != null) await pg.execute(teamIncident(id, team));
     final alert = await operatorMember(pg, id, '$name-one');
     await operatorMember(pg, id, '$name-two');
     return (id: id, alert: alert);
@@ -111,6 +121,178 @@ final class _Teams {
   }
 }
 
+/// One readable incident, one below its threshold and one stored event for
+/// each of red, blue and no team ("public").
+final class _Evidence {
+  _Evidence._(this.t, this._incidents, this._events);
+
+  final _Teams t;
+  final Map<String, ({int id, int alert})> _incidents;
+  final Map<String, Map<String, Object?>> _events;
+
+  /// Stores everything. The [receiver] of the alerts is another process than
+  /// the one that [_Teams.send] asks.
+  static Future<_Evidence> add(_Teams t, ChildServer receiver) async {
+    final incidents = <String, ({int id, int alert})>{};
+    for (final group in ['red', 'blue', 'public']) {
+      final team = group == 'public' ? null : group;
+      await t.incident(team, '$group-hidden');
+      final (:id, :alert) = await t.incident(team, group);
+      incidents[group] = (id: id, alert: alert);
+      await t.pg.execute(
+        'UPDATE incidents SET crossed_version=1,crossed_seconds=0,'
+        'crossed_nanos=0 WHERE id=$id',
+      );
+    }
+    await postOutputAlert(
+      receiver,
+      alerts: [
+        for (final group in incidents.keys) {'alertname': group},
+      ],
+    );
+    List<List<Object?>> stored;
+    do {
+      stored = await t.pg.execute(
+        'SELECT a.summary,e.event_id::text,e.observed_at FROM events e '
+        'JOIN alerts a ON a.fingerprint=correlia_event_subject(e.payload)',
+      );
+    } while (stored.length < incidents.length);
+    // Nothing in this release gives an alert its key.
+    await t.pg.execute(
+      "UPDATE alerts SET team_id=summary WHERE summary IN ('red','blue')",
+    );
+    return _Evidence._(t, incidents, {
+      for (final [group, id, observed] in stored)
+        group as String: {
+          'eventId': id,
+          'observedAt': (observed as DateTime).toUtc().toIso8601String(),
+        },
+    });
+  }
+
+  /// The groups that [person] reads on [server], once every protected read
+  /// agrees on them. A group that is not returned was answered as absent.
+  Future<Set<String>> readable(
+    TestPerson person, {
+    ChildServer? server,
+    bool simulates = true,
+  }) async {
+    Future<OperatorWireReply> ask(
+      String endpoint,
+      String method, [
+      Map<String, Object?> args = const {},
+    ]) async {
+      while (true) {
+        final reply = await operatorRpc(
+          server ?? t.api,
+          method,
+          args,
+          token: person.token,
+          endpoint: endpoint,
+        );
+        // Only a slow machine uses up the time limit of so small a read.
+        if (operatorError(reply) != 'console_read_failed') return reply;
+      }
+    }
+
+    Map<String, Object?> body(OperatorWireReply reply) {
+      expect(reply.status, 200, reason: reply.body);
+      return jsonDecode(reply.body) as Map<String, Object?>;
+    }
+
+    final list = body(await ask('incidentConsole', 'snapshot'));
+    final shown = {for (final row in list['rows'] as List) (row as Map)['id']};
+    final groups = {
+      for (final MapEntry(key: group, value: incident) in _incidents.entries)
+        if (shown.contains('${incident.id}')) group,
+    };
+    expect(shown, hasLength(groups.length));
+    expect(
+      [
+        for (final total in [
+          'openTotal',
+          'endedTotal',
+          'hiddenOpen',
+          'hiddenResolved',
+        ])
+          list[total],
+      ],
+      [groups.length, 0, groups.length, 0],
+    );
+    expect(list['cursor'], matches(r'^v1\.\d+\.\d+$'));
+
+    // The alerts of incidents below their threshold follow their own key, and
+    // these have none.
+    final alerts = body(await ask('alertConsole', 'snapshot'));
+    expect(
+      {for (final alert in alerts['alerts'] as List) (alert as Map)['summary']},
+      {
+        for (final group in groups) ...[group, '$group-one', '$group-two'],
+        for (final group in _incidents.keys) ...[
+          '$group-hidden-one',
+          '$group-hidden-two',
+        ],
+      },
+    );
+    expect(alerts['omittedCount'], 0);
+    expect(alerts['cursor'], matches(r'^v1\.\d+\.\d+$'));
+
+    Future<List<OperatorWireReply>> parent(int id, int alert) async => [
+      await ask('incidentConsole', 'members', {'incidentId': '$id'}),
+      await ask('incidentConsole', 'refresh', {
+        'incidentId': '$id',
+        'alertIds': ['$alert'],
+        'includeRelated': true,
+      }),
+    ];
+    final absent = await parent(_missing, _missing);
+    expect(absent.map(operatorError), ['not_found', 'not_found']);
+    final noEvent = await ask('ruleSimulator', 'simulate', {
+      ..._events['public']!,
+      'eventId': _noEvent,
+    });
+    for (final group in _incidents.keys) {
+      final (:id, :alert) = _incidents[group]!;
+      final replies = await parent(id, alert);
+      final simulation = await ask(
+        'ruleSimulator',
+        'simulate',
+        _events[group]!,
+      );
+      if (groups.contains(group)) {
+        final [members, refresh] = [...replies.map(body)];
+        expect((members['total'], members['firing']), (2, 2));
+        expect(refresh['rows'], hasLength(1));
+      } else {
+        expect(replies, absent, reason: group);
+      }
+      if (!simulates) {
+        expect(simulation.status, 400);
+        expect(simulation.body, contains('Console access denied'));
+        expect(simulation, noEvent);
+      } else if (groups.contains(group)) {
+        expect(body(simulation)['error'], isNull);
+        expect(body(simulation)['storedSnapshotId'], isNotNull);
+      } else {
+        expect(simulation, noEvent, reason: group);
+        expect(simulation.body, contains('event_not_found'));
+      }
+    }
+    return groups;
+  }
+
+  /// How the server answers when [person] asks for the notes of each group.
+  Future<Map<String, String>> notes(TestPerson person) async => {
+    for (final MapEntry(key: group, value: incident) in _incidents.entries)
+      group: switch (await t.send('listNotes', {
+        'incidentId': '${incident.id}',
+      }, by: person)) {
+        (status: 200, body: _) => 'allowed',
+        final refused => operatorError(refused)!,
+      },
+  };
+}
+
 Map<String, Object?> _pair(
   String method,
   (int, int) source,
@@ -128,6 +310,146 @@ Map<String, Object?> _pair(
 };
 
 void main() {
+  test(
+    'TR5 Same session across a grant change',
+    () => _Teams.run((t) async {
+      final other = await _Teams.start(t.p, role: 'all');
+      final evidence = await _Evidence.add(t, other);
+      final olga = await t.p.join(t.api, 'olga');
+      Future<void> reads(Set<String> groups) async {
+        for (final server in [t.api, other]) {
+          expect(await evidence.readable(olga, server: server), groups);
+        }
+      }
+
+      await t.become({'blue': 'viewer'}, person: olga);
+      // The other server delivers events meanwhile, which changes the outbox.
+      Future<List<String>> state() async =>
+          (await operatorState(t.pg))..removeLast();
+      final before = await state();
+      await reads({'blue', 'public'});
+      await t.become({}, person: olga);
+      await reads({'public'});
+      await t.become({'blue': 'operator', 'red': 'viewer'}, person: olga);
+      await reads({'red', 'blue', 'public'});
+      await t.become({'red': 'viewer'}, person: olga);
+      await reads({'red', 'public'});
+      expect(await state(), before);
+    }),
+  );
+
+  test('TR6 Refusing check', () async {
+    final f = await OperatorPipeline.open();
+    await f.p.publish([incidentRule('r', count: 2)]);
+    await f.commit([
+      problem('a', 1),
+      problem('b', 1),
+      problem('c', 1, labels: {'grp': 'below-threshold'}),
+    ], 1);
+    await f.session.db.unsafeExecute("UPDATE person SET role='admin'");
+    final [event, notice, _] = await f.p.rows(
+      'SELECT event_id::text AS id,observed_at FROM events ORDER BY event_id',
+    );
+    await f.session.db.unsafeExecute(
+      'UPDATE events SET raw_observed_at=NULL,raw_id=NULL,system_activity_id=1 '
+      "WHERE event_id='${notice['id']}'",
+    );
+    final incident = (await f.ids()).first;
+    final alert = await f.alertId('a');
+    final console = f.client.incidentConsole;
+    Future<Map<String, Object?>> simulate(Object? id) async =>
+        (await f.client.ruleSimulator.simulate(
+          eventId: id as String,
+          observedAt: (event['observed_at'] as DateTime)
+              .toUtc()
+              .toIso8601String(),
+        )).toJson();
+    Object? error(Map<String, Object?> result) =>
+        (result['error'] as Map?)?['code'];
+
+    /// Everything the admin can count, then both reads of one incident.
+    Future<List<int>> counts() async {
+      final list = await console.snapshot();
+      final alerts = await f.client.alertConsole.snapshot();
+      return [
+        list.rows.length,
+        list.openTotal,
+        list.endedTotal,
+        list.hiddenOpen,
+        list.hiddenResolved,
+        alerts.alerts.length,
+        alerts.omittedCount,
+      ];
+    }
+
+    List<Future<Object> Function()> parent(int id) => [
+      () => console.members('$id'),
+      () => console.refresh('$id', ['$alert'], includeRelated: true),
+    ];
+
+    Future<void> allowed() async {
+      expect(await counts(), [1, 1, 0, 1, 0, 3, 0]);
+      for (final read in parent(incident)) {
+        await read();
+      }
+      expect(error(await simulate(event['id'])), isNull);
+      expect(error(await simulate(notice['id'])), 'raw_unavailable');
+    }
+
+    await allowed();
+    f.runtime.teamAccessForTest = const NoAccess();
+    expect(await counts(), everyElement(0));
+    for (final id in [incident, _missing]) {
+      for (final read in parent(id)) {
+        await expectLater(
+          read(),
+          throwsA(
+            isA<IncidentConsoleException>().having(
+              (e) => e.code,
+              'code',
+              'not_found',
+            ),
+          ),
+        );
+      }
+    }
+    final unknown = await simulate(_noEvent);
+    expect(error(unknown), 'event_not_found');
+    for (final stored in [event, notice]) {
+      expect(await simulate(stored['id']), unknown);
+    }
+    f.runtime.teamAccessForTest = null;
+    await allowed();
+  });
+
+  test(
+    'TR7 Separate roles',
+    () => _Teams.run((t) async {
+      final evidence = await _Evidence.add(
+        t,
+        await _Teams.start(t.p, role: 'all'),
+      );
+      final olga = await t.p.join(t.api, 'olga');
+      await t.become({'blue': 'operator'});
+      await t.become({'red': 'viewer'}, person: olga);
+      expect(await evidence.readable(t.sam, simulates: false), {
+        'blue',
+        'public',
+      });
+      expect(await evidence.readable(olga), {'red', 'public'});
+      expect(await evidence.notes(t.sam), {
+        'red': 'not_found',
+        'blue': 'allowed',
+        'public': _denied,
+      });
+      expect(await evidence.notes(olga), {
+        'red': _denied,
+        'blue': 'not_found',
+        'public': 'allowed',
+      });
+    }),
+  );
+
   test(
     'P10 Removal clears every team role',
     () => _Teams.run((t) async {
@@ -456,7 +778,7 @@ void main() {
     'AC14 Same session after a team change',
     () => _Teams.run((t) async {
       final gate = '${t.p.environment['TEST_GATE_PATH']}-team';
-      final holding = await _Teams.start(t.p, gate);
+      final holding = await _Teams.start(t.p, gate: gate);
       await t.become({'red': 'operator', 'blue': 'operator'});
       final red = (await t.incident('red', 'red')).id;
       final blue = (await t.incident('blue', 'blue')).id;

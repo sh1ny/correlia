@@ -13,14 +13,18 @@ import 'package:correlia_server/src/ingest/config_repository.dart';
 import 'package:correlia_server/src/ingest/ingest_startup.dart';
 import 'package:correlia_server/src/pipeline/pipeline.dart';
 import 'package:correlia_server/src/runtime/process_options.dart';
+import 'package:correlia_server/src/simulator/rule_simulator.dart';
 import 'package:serverpod/serverpod.dart';
 import 'package:test/test.dart';
 
 import '../integration/test_tools/serverpod_test_tools.dart';
 import '../support/icinga2_pipeline.dart' show clearPipelineTables;
+import '../support/counting_session.dart';
 import '../support/ingest_schema.dart';
 import '../support/secret_fixture.dart';
 import '../support/sign_in_fixture.dart';
+import '../support/storage_budget.dart';
+import '../support/team_fixture.dart';
 import '../unit/correlation/fixture.dart';
 import '../unit/event/fixture.dart';
 import '../unit/ingest/alertmanager_decoder_test.dart' as payload;
@@ -431,6 +435,202 @@ void main() {
         expect(result.correlation!.rules.single.parts.single.value, 'yes');
         expect(await _state(session), before);
         expect(await _sessionLogs(session, 'ruleSimulator'), beforeLogs);
+      });
+
+      test('TR30 No diagnostic oracle', () async {
+        await session.db.unsafeSimpleExecute('TRUNCATE team CASCADE');
+        await support.seed(session, [
+          payload.alert(
+            startsAt: support.now.toIso8601String(),
+            labels: {'alertname': 'Hidden', 'team': 'red'},
+          ),
+        ]);
+        final worker = PipelineRepository(
+          session,
+          clock: () => support.now,
+          elapsedForTest: () => Duration.zero,
+        );
+        expect(await worker.pinOne(), isTrue);
+        expect(await worker.processOne(), isTrue);
+
+        var queries = 0;
+        final target = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => target.close(force: true));
+        target.listen((request) async {
+          queries++;
+          await request.drain<void>();
+          request.response.write(
+            '{"status":"success","data":{"resultType":"scalar","result":[0,"2.0"]}}',
+          );
+          await request.response.close();
+        });
+        final rules = _matcher([
+          _rule('query', [
+            {'type': 'query', 'target': 'prom', 'expr': 'up', 'key': 'sample'},
+          ]),
+        ]);
+        await _publish(session, {
+          ...rules,
+          'query_targets': {
+            'prom': {'url': 'http://127.0.0.1:${target.port}/api/v1/query'},
+          },
+        });
+        final startup = IngestStartup(
+          pod: session.serverpod,
+          role: ProcessRole.api,
+          runMode: 'test',
+          environment: const {},
+          queryElapsedForTest: () => Duration.zero,
+        );
+        addTearDown(startup.stop);
+        await startup.start();
+
+        final event = (await session.db.unsafeQuery(
+          'SELECT event_id::text,observed_at FROM events',
+        )).single;
+        final id = event[0]! as String;
+        final observed = (event[1]! as DateTime).toUtc().toIso8601String();
+        final correlation = jsonEncode(correlationSection([]));
+        Future<List<rpc.RuleSimulationResult>> answers(String id) => [
+          client.ruleSimulator.simulate(eventId: id, observedAt: observed),
+          client.ruleSimulator.simulate(
+            eventId: id,
+            observedAt: observed,
+            disposition: 'ready',
+            includeCorrelation: true,
+          ),
+          client.ruleSimulator.simulate(
+            eventId: id,
+            observedAt: observed,
+            draftMatcher: jsonEncode(rules),
+            draftCorrelation: correlation,
+          ),
+          client.ruleSimulator.simulate(
+            eventId: id,
+            observedAt: observed,
+            draftMatcher: '{}',
+          ),
+        ].wait;
+        final reader = teamReader(
+          await addReader(session, role: PersonRole.incidentOperator),
+        );
+        Future<int> evidenceReads() async {
+          final counted = CountingSession(
+            session,
+            include: (sql) =>
+                sql.contains('raw_inbox') ||
+                sql.contains('ingest_config_snapshot') ||
+                sql.contains('ingest_active_config'),
+          );
+          try {
+            await RuleSimulator().simulate(
+              counted,
+              reader: reader,
+              eventId: id,
+              observedAt: observed,
+            );
+          } finally {
+            await counted.close();
+          }
+          return counted.statements;
+        }
+
+        Future<void> check(String? code, {required bool query}) async {
+          await session.db.unsafeExecute('UPDATE alerts SET team_id=NULL');
+          queries = 0;
+          final visible = await answers(id);
+          for (final result in visible.take(3)) {
+            expect(result.error?.code, code);
+          }
+          expect(visible.last.error?.code, isNot('event_not_found'));
+          expect(queries, query ? 3 : 0);
+          expect(await evidenceReads(), greaterThan(0));
+
+          await session.db.unsafeExecute("UPDATE alerts SET team_id='red'");
+          queries = 0;
+          final hidden = await answers(id);
+          final absent = await answers(const Uuid().v4());
+          expect(
+            [for (final result in hidden) result.toJson()],
+            [for (final result in absent) result.toJson()],
+          );
+          for (final result in hidden) {
+            expect(
+              (result.error?.code, result.error?.field),
+              ('event_not_found', 'eventId'),
+            );
+          }
+          expect(queries, 0);
+          expect(await evidenceReads(), 0);
+        }
+
+        await session.db.unsafeExecute("INSERT INTO team VALUES ('red','Red')");
+        await check(null, query: true);
+        await session.db.seedStorageExecute(
+          'UPDATE raw_inbox SET body=@body',
+          parameters: QueryParameters.named({
+            'body': Uint8List.fromList(
+              utf8.encode(
+                jsonEncode(
+                  payload.groupOf([
+                    payload.alert(
+                      startsAt: support.now.toIso8601String(),
+                      labels: {'alertname': 'Other'},
+                    ),
+                  ]),
+                ),
+              ),
+            ),
+          }),
+        );
+        await check('ambiguous_member', query: false);
+        await session.db.unsafeExecute(
+          "UPDATE events SET config_snapshot_id='gone'",
+        );
+        await check('raw_unavailable', query: false);
+        await session.db.seedStorageExecute('DELETE FROM raw_inbox');
+        await check('raw_unavailable', query: false);
+      });
+
+      test('TR31 Internal notices', () async {
+        await session.db.unsafeSimpleExecute('TRUNCATE team CASCADE');
+        await support.seed(session, [
+          payload.alert(
+            startsAt: support.now.toIso8601String(),
+            labels: {'alertname': 'Notice'},
+          ),
+        ]);
+        final worker = PipelineRepository(
+          session,
+          clock: () => support.now,
+          elapsedForTest: () => Duration.zero,
+        );
+        expect(await worker.pinOne(), isTrue);
+        expect(await worker.processOne(), isTrue);
+        final admin = await signedInCaller(session, PersonRole.admin);
+        final event = (await session.db.unsafeQuery(
+          'SELECT event_id::text,observed_at FROM events',
+        )).single;
+        Future<rpc.RuleSimulationResult> ask(rpc.Client by, String id) =>
+            by.ruleSimulator.simulate(
+              eventId: id,
+              observedAt: (event[1]! as DateTime).toUtc().toIso8601String(),
+            );
+        final id = event[0]! as String;
+        expect((await ask(client, id)).error, isNull);
+        await session.db.unsafeExecute(
+          'UPDATE events '
+          'SET raw_observed_at=NULL,raw_id=NULL,system_activity_id=1',
+        );
+        final refused = await ask(client, id);
+        expect(refused.error?.code, 'event_not_found');
+        expect(
+          refused.toJson(),
+          (await ask(client, const Uuid().v4())).toJson(),
+        );
+        final allowed = await ask(admin.client, id);
+        expect(allowed.error?.code, 'raw_unavailable');
+        expect(allowed.trace, isEmpty);
       });
 
       test('published_query_and_draft_agree_without_simulation_writes', () async {

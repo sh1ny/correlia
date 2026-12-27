@@ -96,6 +96,7 @@ ConsoleIncidentMembers members(
   String through = '2',
   String? next,
   List<ConsoleIncidentRelation>? related,
+  bool elsewhere = false,
 }) => ConsoleIncidentMembers(
   rows: rows,
   throughPlacement: through,
@@ -104,6 +105,7 @@ ConsoleIncidentMembers members(
   cohortTotal: accepted ?? rows.length,
   firing: rows.where((r) => r.active).length,
   related: related,
+  linkedElsewhere: elsewhere,
 );
 
 final class FakeIncidentApi implements IncidentConsoleApi {

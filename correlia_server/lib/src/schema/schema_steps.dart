@@ -41,6 +41,7 @@ const _partitionCutoverVersion = 18;
 const _retainedStorageVersion = 22;
 const _incidentOperatorVersion = 25;
 const _incidentConsoleVersion = 26;
+const _teamReadsVersion = 28;
 
 /// A sanitized schema initialization failure.
 final class SchemaStepException implements Exception {
@@ -136,6 +137,10 @@ List<SchemaStep> get schemaSteps => [
     File('schema/0026_incident_console_history.sql').readAsStringSync(),
   ),
   SchemaStep(27, File('schema/0027_team_access.sql').readAsStringSync()),
+  SchemaStep(
+    _teamReadsVersion,
+    File('schema/0028_team_reads.sql').readAsStringSync(),
+  ),
 ];
 
 /// Installs the publisher-version trigger and backfill boundaries in one
@@ -156,8 +161,8 @@ SchemaStep get _publisherVersion2 => SchemaStep(
 /// Every transaction first sets `lock_timeout` to [lockTimeout], so waiting
 /// behind another starter or for a lock on a table fails with
 /// [SchemaFailureClass.lockTimeout] and records nothing.
-/// [partitionCutoverTimeoutSeconds] applies to both the partition cutover and
-/// the retained storage seed.
+/// [partitionCutoverTimeoutSeconds] applies to the partition cutover, the retained
+/// storage seed, the incident steps and the firing-alert index.
 ///
 /// The caller must provide a session not already bound to a transaction.
 Future<void> applySchemaSteps(
@@ -211,7 +216,8 @@ Future<void> applySchemaSteps(
               (step.version == _partitionCutoverVersion ||
                       step.version == _retainedStorageVersion ||
                       step.version == _incidentOperatorVersion ||
-                      step.version == _incidentConsoleVersion
+                      step.version == _incidentConsoleVersion ||
+                      step.version == _teamReadsVersion
                   ? partitionCutoverTimeoutSeconds
                   : null),
         );

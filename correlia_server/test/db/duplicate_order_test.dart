@@ -7,6 +7,7 @@ import '../support/icinga2_pipeline.dart';
 import '../support/icinga2_stream_pipeline.dart';
 import '../support/ingest_schema.dart';
 import '../support/secret_fixture.dart';
+import '../support/team_fixture.dart';
 import '../unit/ingest/alertmanager_decoder_test.dart' as payload;
 import 'ingest_config_test.dart' as fixture;
 import 'pipeline_test.dart' as pipeline;
@@ -148,6 +149,9 @@ void main() {
                 as String;
         final result = await RuleSimulator().simulate(
           session,
+          reader: teamReader(
+            await addReader(session, role: .incidentOperator),
+          ),
           eventId: eventId,
           observedAt: second.toIso8601String(),
         );

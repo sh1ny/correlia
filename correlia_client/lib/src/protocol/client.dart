@@ -60,7 +60,7 @@ class EndpointAlertConsole extends _isc.EndpointRef {
   @override
   String get name => 'alertConsole';
 
-  /// Returns a bounded firing-alert snapshot and its handover cursor.
+  /// Returns the firing alerts the person may read, bounded, and a handover cursor.
   _ida.Future<_iwtce40m.AlertSnapshot> snapshot() =>
       caller.callServerEndpoint<_iwtce40m.AlertSnapshot>(
         'alertConsole',
@@ -256,7 +256,7 @@ class EndpointIncidentConsole extends _isc.EndpointRef {
   @override
   String get name => 'incidentConsole';
 
-  /// Returns the current incident list, exact counts and durable cursor.
+  /// Returns the incidents the person may read, exact counts and a cursor.
   _ida.Future<_idamnoci.ConsoleIncidentSnapshot> snapshot() =>
       caller.callServerEndpoint<_idamnoci.ConsoleIncidentSnapshot>(
         'incidentConsole',
@@ -553,7 +553,8 @@ class EndpointRuleSimulator extends _isc.EndpointRef {
   /// The input is exactly one of [eventJson] (a CloudEvent JSON document) or
   /// [eventId] with [observedAt] and an optional [disposition] (a stored
   /// event). [draftMatcher] is an optional matcher section as JSON text; without
-  /// it the active snapshot's rules run. Input and lookup failures are a
+  /// it the active snapshot's rules run. A stored event that the person may not
+  /// read is `event_not_found`, like a missing one. Input and lookup failures are a
   /// [SimulationError] in the result. A caller without access gets an
   /// exception, and an infrastructure failure, such as a database timeout,
   /// reaches the caller as an RPC error.

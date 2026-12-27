@@ -6,6 +6,7 @@ import '../console/incident_read_budget.dart';
 import '../feed/feed_cursor.dart';
 import '../generated/protocol.dart';
 import '../people/people.dart';
+import '../pipeline/operator_runtime.dart';
 
 /// The incident list, its activity and its members for signed-in people.
 class IncidentConsoleEndpoint extends Endpoint {
@@ -14,10 +15,14 @@ class IncidentConsoleEndpoint extends Endpoint {
   @override
   bool get requireLogin => true;
 
-  /// Returns the current incident list, exact counts and durable cursor.
+  /// Returns the incidents the person may read, exact counts and a cursor.
   Future<ConsoleIncidentSnapshot> snapshot(Session session) async {
     await People.admit(session);
-    return _budget.run(session, (sql) => IncidentConsoleReader(sql).snapshot());
+    final reader = OperatorRuntime.readerOf(session);
+    return _budget.run(
+      session,
+      (sql) => IncidentConsoleReader(sql, reader).snapshot(),
+    );
   }
 
   /// Returns the next activity page with the current incident list and counts.
@@ -34,9 +39,13 @@ class IncidentConsoleEndpoint extends Endpoint {
     } on FormatException {
       throw InvalidCursorException(message: 'Invalid feed cursor');
     }
+    final reader = OperatorRuntime.readerOf(session);
     return _budget.run(
       session,
-      (sql) => IncidentConsoleReader(sql).feed(position, limit.clamp(1, 1000)),
+      (sql) => IncidentConsoleReader(
+        sql,
+        reader,
+      ).feed(position, limit.clamp(1, 1000)),
     );
   }
 
@@ -59,9 +68,10 @@ class IncidentConsoleEndpoint extends Endpoint {
       excludedIds: excludedIds,
       limit: limit,
     );
+    final reader = OperatorRuntime.readerOf(session);
     return _budget.run(
       session,
-      (sql) => IncidentMemberReader(sql).page(request),
+      (sql) => IncidentMemberReader(sql, reader).page(request),
     );
   }
 
@@ -75,10 +85,12 @@ class IncidentConsoleEndpoint extends Endpoint {
     await People.admit(session);
     final id = incidentMemberId(incidentId);
     final ids = incidentRefreshIds(alertIds);
+    final reader = OperatorRuntime.readerOf(session);
     return _budget.run(
       session,
       (sql) => IncidentMemberReader(
         sql,
+        reader,
       ).refresh(id, ids, includeRelated: includeRelated),
     );
   }

@@ -4,14 +4,24 @@ import 'console_foundation.dart';
 import 'console_source_ids.dart';
 
 /// The lifecycle label is independent of the owner and severity.
+///
+/// Only a manual close records how many alerts were firing. Without that count
+/// or a target, the incident was merged into one the person may not see.
 String incidentStatus(ConsoleIncidentView row) => switch (row) {
   ConsoleIncidentView(mergedInto: final id?) => 'Merged into $id',
+  ConsoleIncidentView(status: 'closed', firingAtClose: null) => 'Closed',
   ConsoleIncidentView(status: 'closed') => 'Closed by hand',
   ConsoleIncidentView(status: 'resolved') => 'Resolved',
   ConsoleIncidentView(splitFrom: final String _) => 'Open, split off',
   ConsoleIncidentView(wasReopened: true) => 'Open, reopened',
   _ => 'Open',
 };
+
+/// Facts that hold even when the other incident is withheld.
+extension IncidentOrigin on ConsoleIncidentView {
+  /// Whether this incident was split off, from a visible incident or not.
+  bool get wasSplitOff => splitFrom != null || admissionEnd == 'split';
+}
 
 /// The line under the address of an owner who no longer has access.
 const personRemoved = 'Person removed';
@@ -100,10 +110,12 @@ IncidentStatusText incidentExplanation(
     );
   }
   if (row.status == 'closed') {
-    final who = row.closedBy;
     final when = row.closedAt;
-    final firing = switch (row.firingAtClose) {
-      null => '',
+    final closed = when == null ? '' : ' ${actionTime(when)}';
+    // A name here would read as a close by hand.
+    if (row.firingAtClose == null) return plain('Closed$closed.');
+    final who = row.closedBy;
+    final firing = switch (row.firingAtClose!) {
       0 => ' No alert was firing.',
       1 =>
         ' 1 alert was still firing. It stays here, and new alerts do not join it.',
@@ -111,7 +123,7 @@ IncidentStatusText incidentExplanation(
         ' ${consoleCount(count)} alerts were still firing. They stay here, and new alerts do not join it.',
     };
     return plain(
-      'Closed${who == null ? ' by hand' : ' by ${actorName(who, removed: row.closedByRemoved)}'}${when == null ? '' : ' ${actionTime(when)}'}.$firing',
+      'Closed${who == null ? ' by hand' : ' by ${actorName(who, removed: row.closedByRemoved)}'}$closed.$firing',
     );
   }
   if (row.status == 'resolved') {
@@ -149,6 +161,9 @@ IncidentStatusText incidentExplanation(
       after:
           '${who == null ? '' : ' by ${actorName(who, removed: row.splitByRemoved)}'}${at == null ? '' : ' ${actionTime(at)}'}. New alerts do not join it automatically.',
     );
+  }
+  if (row.admissionEnd == 'split') {
+    return plain('Open. New alerts do not join it automatically.');
   }
   final history = !row.wasReopened
       ? ''
