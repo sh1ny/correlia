@@ -37,7 +37,7 @@ The change has no spec scenarios (`skip_specs: true`). The row is the test it ch
 
 ## 2. Explain the warning
 
-- [ ] 2.1 Add D5's text to `docs/systemd.md`, `tool/evaluation/bundle/README.md` and `changes/0.1.0.md`. Keep the condition and the capital letters in `Missing Column` and `Missing Index`. The owner's answer about the condition is open. If it changes the text, change D5 and all three files. Leave `VERSION` alone and add no test for the text. Verify that `mise run check` passes and that `git diff --stat main` lists only the five files of the proposal and this folder.
+- [x] 2.1 Add D5's text to `docs/systemd.md`, `tool/evaluation/bundle/README.md` and `changes/0.1.0.md`. Keep the condition and the capital letters in `Missing Column` and `Missing Index`. The owner's answer about the condition is open. If it changes the text, change D5 and all three files. Leave `VERSION` alone and add no test for the text. Verify that `mise run check` passes and that `git diff --stat main` lists only the five files of the proposal and this folder.
 
 ## Workflow follow-up
 
