@@ -145,6 +145,12 @@ the answer says that the session has ended, the sign-in page opens. A lost conne
 clears nothing: the rows stay, marked with their age, until the server answers again. If the roles
 changed in the meantime, the old rows disappear before the list shows "Live".
 
+The console also replaces its whole Alerts list every 30 seconds, at every third ten-second check.
+That shows changes that the feed does not report or that `heldBack` keeps out of it, so Alerts no longer
+warns that recent changes may be missing. If a replacement fails, the console tries again at the
+next check. A list with more than 500 alerts is replaced at every check, as before, which costs the
+database more.
+
 Upgrade all API processes together and reload open consoles. A console from an older version
 ignores the stamp and keeps rows that the person may no longer read. A new console shows an error when an older server
 leaves out the stamp, and tries again.
@@ -276,11 +282,11 @@ Both lists use `alertConsole.wakeUps()`.
   than 16,384 combined Related and “Also in” references.
 - On reconnect or cursor rejection the Incidents tab takes one current
   snapshot and refreshes expanded rows; Alerts still resumes from its
-  existing cursor. If an incident feed page reports `more`, the browser
+  existing cursor, unless its full replacement is due. If an incident feed page reports `more`, the browser
   replaces its position with a fresh snapshot. A successful current incident
-  read is live even when `heldBack` is true. Only Alerts shows the held-back
-  notice, after 30 seconds of successful, held-back reads with no alert
-  change or snapshot reload. The console asks `me.get` before it opens a
+  read is live even when `heldBack` is true, and so is a successful Alerts read. "Delayed"
+  means that a list has had no answer for 30 seconds. The console gives up on a single call after 20
+  seconds and then shows "Offline", so a server that stops answering usually leads there first. The console asks `me.get` before it opens a
   broken stream again. An ended session clears both tabs and opens the sign-in
   page. A refusal by the local checks clears both tabs until the reader chooses
   **Try again**. The console treats the reply `server_starting` as a lost

@@ -39,3 +39,29 @@ Both controllers start on either tab. Ignoring wakes, retries, details and initi
 Partial lists already snapshot **every ten seconds**. In the 120,000 firing team case the viewer is partial. At 25 consoles that is 150 reloads per minute, about 36.7 execution seconds at 244.89 ms each or 53.1 at 354 ms. At 100 consoles the latter is 212.4 seconds per minute. These products estimate demand, not concurrent latency or CPU measurements. Synchronized loads compete with writers and can exhaust connections. Wakes can add both reads per console about twice a second under sustained activity. Incident admission is still two per API process.
 
 D8 keeps the earlier partial refill. Combine coincident reads. Slowing partial refills to 30 seconds would cut heavy snapshot demand by two thirds but break the existing ten-second refill promise. That needs the owner's approval if proposed after the real load test. A ten-second snapshot for every list would triple complete-list reloads. A membership check alone misses a newly registered key and a crossing with no alert update.
+
+## The finished queries
+
+On 28 December 2026 the probe ran again with the page and held conditions of the finished code. The snapshot query is the same as in the plan. Method, data and limits are as above, in new PostgreSQL 16 containers without a network. Milliseconds, p50 / p95. The long-history case ran three times and the hidden backlog twice, because the first numbers varied.
+
+| Case | Incidents | Alerts | Timed alert snapshot |
+|---|---:|---:|---:|
+| Empty, 2,000 firing | 28.51 / 30.49 | 0.63 / 0.72 | 8.33 / 8.96 |
+| Empty, 120,000 | 28.23 / 29.54 | 0.61 / 0.70 | 91.40 / 155.09 |
+| Teams, 2,000 | 20.97 / 21.29 | 13.26 / 13.94 | 12.23 / 12.76 |
+| Teams, 120,000 | 21.18 / 21.84 | 13.96 / 14.90 | 86.63 / 91.14 |
+| Teams, long history, 2,000, run 1 | 50.00 / 82.69 | 17.04 / 34.29 | 24.27 / 34.74 |
+| Run 2 | 43.54 / 48.48 | 15.66 / 17.46 | 13.03 / 14.22 |
+| Run 3 | 69.73 / 81.95 | 26.19 / 29.21 | 15.96 / 23.14 |
+| Teams, long history, 120,000, run 1 | 44.52 / 57.18 | 16.67 / 18.60 | 382.80 / 1040.12 |
+| Run 2 | 43.66 / 47.09 | 16.10 / 17.60 | 234.89 / 255.36 |
+| Run 3 | 45.82 / 69.43 | 18.06 / 28.59 | 295.91 / 456.10 |
+| Everything hidden, run 1 | 99.93 / 139.00 | 457.44 / 587.35 | not run |
+| Run 2 | 102.75 / 169.10 | 465.62 / 594.49 | not run |
+
+- The feed pages stay within the local goals, except on a hidden backlog.
+- Hidden backlog: Alerts is slower than the 433.81 / 449.96 planned and stays above the 300 goal. Incidents was not measured in the plan. Its SQL takes about a tenth of a second for 100,000 entries, well below its two-second limit.
+- Long history with 120,000 firing alerts: the unchanged snapshot query varied from 235 to 383 at p50. The plan had 213.30 / 244.89. The machine explains at least part of the spread. The 250 goal for a whole call was missed in all three runs.
+- With half of the incident entries turned into `note_added`, Alerts took 14.92 / 15.57 with teams and 0.75 / 0.88 without, at 2,000 firing. The note condition added at most two milliseconds in this data.
+
+2f repeats these with real calls and writers: 25 and 100 open consoles, long hidden backlogs on both feeds, repeated held probes on both feeds until the blocker ends, and recovery by snapshot after `console_read_failed`. This change does not complete SEC-7.

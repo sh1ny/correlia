@@ -410,7 +410,7 @@ final class _Shell extends StatelessWidget {
                   null => ConsolePhase.denied,
                   (:final alerts, incidents: _)
                       when route == _ConsoleRoute.alerts =>
-                    alerts.heldDelay ? ConsolePhase.delayed : alerts.phase,
+                    alerts.phase,
                   (alerts: _, :final incidents) => incidents.phase,
                 };
                 final tabs = [

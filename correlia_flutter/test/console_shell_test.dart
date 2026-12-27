@@ -407,8 +407,28 @@ void main() {
       alerts.streams.single.add(FeedWakeUp());
       await tester.pumpAndSettle();
     }
+    // Successful reads are live, also while the server holds entries back.
+    expectVisibleText(tester, paragraphIn(find.text('Live')));
+    expect(find.byType(ConsoleWarning), findsNothing);
+    expect(find.textContaining('may be missing'), findsNothing);
+
+    final stalled = alerts.pending = Completer<FeedPage>();
+    alerts.streams.single.add(FeedWakeUp());
+    await tester.pump();
+    for (final timer in [
+      ...timers.timers.where(
+        (t) => t.isActive && t.duration == const Duration(seconds: 30),
+      ),
+    ]) {
+      timer.fire();
+    }
+    await tester.pumpAndSettle();
     expectVisibleText(tester, paragraphIn(find.text('Delayed')));
     expect(find.byType(ConsoleWarning), findsNWidgets(2));
+    alerts.pending = null;
+    stalled.complete(page([], cursor: 'v1.3.0'));
+    await tester.pumpAndSettle();
+    expectVisibleText(tester, paragraphIn(find.text('Live')));
     alerts.failure = ConsoleAccessDeniedException(message: 'local only');
     alerts.streams.single.add(FeedWakeUp());
     await tester.pumpAndSettle();
@@ -1593,7 +1613,12 @@ void main() {
 
   testWidgets('LV13 Reconnect after a change', (tester) async {
     await useTallWindow(tester);
-    for (final ending in ['same rights', 'other rights', 'ended session']) {
+    for (final ending in [
+      'short outage',
+      'same rights',
+      'other rights',
+      'ended session',
+    ]) {
       for (final path in ['/alerts', '/incidents']) {
         final reason = '$ending on $path';
         session.who = ada;
@@ -1614,8 +1639,11 @@ void main() {
         alerts.streams.last.addError(lostReply);
         incidents.streams.last.addError(lostReply);
         await tester.pumpAndSettle();
-        // The waits add up to more than a minute.
-        for (final seconds in [1, 2, 4, 10, 10, 10, 10, 10, 10]) {
+        // The waits add up to more than a minute, except in a short outage.
+        for (final seconds in [
+          1,
+          if (ending != 'short outage') ...[2, 4, 10, 10, 10, 10, 10, 10],
+        ]) {
           expect(find.text('Offline'), findsOneWidget, reason: reason);
           expect(
             find.textContaining('This is the list as of'),
@@ -1635,18 +1663,27 @@ void main() {
         if (ending == 'other rights') {
           session.who = person('ada@example.org');
           rights('2', firing: [], open: []);
-          // The old Incidents list reads first, then both new lists.
+          // Only the old Incidents list gets its answer.
           alerts.pendingSnapshot = firing;
-          incidents.nextSnapshot = () => open.future;
+          var recovered = false;
+          incidents.nextSnapshot = () async {
+            if (recovered) return open.future;
+            recovered = true;
+            return incidents.initial;
+          };
         }
-        await retryAfter(tester, 10);
+        await retryAfter(tester, ending == 'short outage' ? 2 : 10);
         switch (ending) {
-          case 'same rights':
+          case 'short outage' || 'same rights':
+            // A long outage makes a full Alerts snapshot due.
+            final due = ending == 'same rights';
             expect(live, findsOneWidget, reason: reason);
             expect(row, findsOneWidget, reason: reason);
-            expect(alerts.cursors, everyElement('v1.1.0'));
-            expect(alerts.cursors, isNotEmpty);
-            expect(snapshots(), (before.$1, before.$2 + 1), reason: reason);
+            expect(alerts.cursors, due ? isEmpty : ['v1.1.0'], reason: reason);
+            expect(snapshots(), (
+              before.$1 + (due ? 1 : 0),
+              before.$2 + 1,
+            ), reason: reason);
             expect(incidents.refreshes.length, refreshes + 1, reason: reason);
           case 'other rights':
             expect(live, findsNothing, reason: reason);

@@ -54,22 +54,11 @@ final class AlertFeedController extends ChangeNotifier {
   final ConsoleSourceIds sourceIds;
 
   DateTime? lastRead;
-  DateTime? _heldSince;
   Duration? retryDelay;
   ConsolePhase _phase = ConsolePhase.loading;
 
   /// The current connection state.
   ConsolePhase get phase => _phase;
-
-  /// Whether this alert list has had a quiet held-back episode.
-  bool get heldDelay {
-    final since = _heldSince;
-    final read = lastRead;
-    return _phase == ConsolePhase.live &&
-        since != null &&
-        read != null &&
-        read.difference(since) >= const Duration(seconds: 30);
-  }
 
   Future<void>? _flight;
   bool _started = false;
@@ -80,6 +69,7 @@ final class AlertFeedController extends ChangeNotifier {
   bool _disconnected = false;
   int _generation = 0;
   int _retryAttempt = 0;
+  int _safetyTick = 0;
   int _omittedCount = 0;
   String? _cursor;
 
@@ -128,7 +118,10 @@ final class AlertFeedController extends ChangeNotifier {
   void _scheduleSafety() {
     _safety = _timerFactory(const Duration(seconds: 10), () {
       if (!_enabled) return;
-      if (partial) _snapshotRequired = true;
+      // The feed does not report every loss or gain, so replace the whole list
+      // regularly. The due replacement waits here through any lost connection.
+      _safetyTick = (_safetyTick + 1) % 3;
+      if (partial || _safetyTick == 0) _snapshotRequired = true;
       if (!_disconnected) unawaited(pull());
       _scheduleSafety();
       notifyListeners();
@@ -180,7 +173,6 @@ final class AlertFeedController extends ChangeNotifier {
     if (!_enabled) return;
     _disconnected = true;
     _phase = ConsolePhase.offline;
-    _heldSince = null;
     _delay?.cancel();
     if (_retry?.isActive ?? false) {
       notifyListeners();
@@ -236,7 +228,6 @@ final class AlertFeedController extends ChangeNotifier {
     _cursor = null;
     _omittedCount = 0;
     lastRead = null;
-    _heldSince = null;
     _retryAttempt = 0;
     retryDelay = null;
     _disconnected = false;
@@ -280,19 +271,12 @@ final class AlertFeedController extends ChangeNotifier {
           _cursor = snapshot.cursor;
           _omittedCount = snapshot.omittedCount;
           _snapshotRequired = false;
-          _heldSince = null;
         } else {
           final response = await _api.feed(_cursor!, 200);
           if (_disposed || generation != _generation) return;
           if (!_accepted(response.accessStamp)) return;
-          var changed = false;
           for (final alert in response.alerts) {
-            if (_apply(alert)) changed = true;
-          }
-          if (response.heldBack && !changed) {
-            _heldSince ??= clock();
-          } else {
-            _heldSince = null;
+            _apply(alert);
           }
           _cursor = response.nextCursor;
           _pullAgain |= response.more;
@@ -330,7 +314,6 @@ final class AlertFeedController extends ChangeNotifier {
           _phase = ConsolePhase.error;
           _disconnected = false;
           _delay?.cancel();
-          _heldSince = null;
           retryDelay = const Duration(seconds: 10);
           notifyListeners();
         }
@@ -340,10 +323,9 @@ final class AlertFeedController extends ChangeNotifier {
 
   bool _accepted(String stamp) => _accepts?.call(stamp) ?? true;
 
-  bool _apply(AlertView alert) {
-    final previous = _alerts[alert.id];
-    final known = previous?.version ?? _tombstones[alert.id] ?? -1;
-    if (alert.version <= known) return false;
+  void _apply(AlertView alert) {
+    final known = _alerts[alert.id]?.version ?? _tombstones[alert.id] ?? -1;
+    if (alert.version <= known) return;
     sourceIds.remember(alert.sourceInstance);
     if (alert.status == 'resolved') {
       _alerts.remove(alert.id);
@@ -356,7 +338,6 @@ final class AlertFeedController extends ChangeNotifier {
       _tombstones.remove(alert.id);
       _alerts[alert.id] = alert;
     }
-    return previous != null || alert.status != 'resolved';
   }
 
   @override
