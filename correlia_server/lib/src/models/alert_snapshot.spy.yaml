@@ -3,3 +3,4 @@ fields:
   alerts: List<AlertView>
   omittedCount: int
   cursor: String
+  accessStamp: String

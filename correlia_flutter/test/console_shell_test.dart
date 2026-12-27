@@ -27,6 +27,7 @@ void main() {
     session = FakeSessionApi(who: person('ada@example.org'));
     alerts = FakeConsoleApi()
       ..initial = AlertSnapshot(
+        accessStamp: 'a',
         alerts: [
           alertView(1),
           alertView(2, summary: 'CPU high'),

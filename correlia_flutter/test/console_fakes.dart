@@ -29,7 +29,9 @@ FeedPage page(
   List<AlertView> alerts, {
   String cursor = 'v1.2.1',
   bool more = false,
+  String stamp = 'a',
 }) => FeedPage(
+  accessStamp: stamp,
   entries: [],
   alerts: alerts,
   nextCursor: cursor,
@@ -39,6 +41,7 @@ FeedPage page(
 
 final class FakeConsoleApi implements ConsoleApi {
   AlertSnapshot initial = AlertSnapshot(
+    accessStamp: 'a',
     alerts: [],
     omittedCount: 0,
     cursor: 'v1.1.0',

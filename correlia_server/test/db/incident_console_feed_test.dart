@@ -258,6 +258,7 @@ SELECT @time::timestamptz+(id/2)*interval '1 second','incident',id,1,'opened','p
             ).refresh(incident, [alert], includeRelated: true),
           ),
           'alerts': () => FeedReader(session).snapshot(caller),
+          'alert feed': () => FeedReader(session).feed(caller, 'v1.0.0', 10),
           'stored event': () => session.db.transaction(
             (tx) => lookupStoredEvent(session, tx, request, caller),
           ),

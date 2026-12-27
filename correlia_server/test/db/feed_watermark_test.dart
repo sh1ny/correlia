@@ -26,9 +26,8 @@ void main() {
         await initializeIngestSchema(writer);
         await writer.db.unsafeExecute('DELETE FROM activity');
         final reader = FeedReader(builder.build());
-        final cursor = (await reader.snapshot(
-          teamReader(await addReader(reader.session)),
-        )).cursor;
+        final caller = teamReader(await addReader(reader.session));
+        final cursor = (await reader.snapshot(caller)).cursor;
         final started = Completer<void>();
         final release = Completer<void>();
         final firstPoll = Completer<void>();
@@ -65,7 +64,7 @@ VALUES (now(), 'alert', 1, 1, 'created', 'pipeline')
           release.complete();
           await pending;
           await wake.future;
-          expect((await reader.feed(cursor, 10)).entries, hasLength(1));
+          expect((await reader.feed(caller, cursor, 10)).entries, hasLength(1));
         } finally {
           if (!release.isCompleted) release.complete();
           await pending;
@@ -78,9 +77,8 @@ VALUES (now(), 'alert', 1, 1, 'created', 'pipeline')
         await initializeIngestSchema(writer);
         await writer.db.unsafeExecute('DELETE FROM activity');
         final reader = FeedReader(builder.build());
-        final cursor = (await reader.snapshot(
-          teamReader(await addReader(reader.session)),
-        )).cursor;
+        final caller = teamReader(await addReader(reader.session));
+        final cursor = (await reader.snapshot(caller)).cursor;
         final wake = Completer<void>();
         final poller = FeedWatermarkSubsystem(
           openSession: () async => builder.build(),
@@ -97,7 +95,7 @@ VALUES (now(), 'alert', 42, 1, 'created', 'pipeline')
 ''');
           await poller.start();
           await wake.future;
-          final page = await reader.feed(cursor, 10);
+          final page = await reader.feed(caller, cursor, 10);
           expect(page.entries.single.entityId, 42);
         } finally {
           await subscription.cancel();

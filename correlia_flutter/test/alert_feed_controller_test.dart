@@ -104,6 +104,7 @@ void main() {
 
   test('plugin_activity_does_not_modify_alert_list', () async {
     api.initial = AlertSnapshot(
+      accessStamp: 'a',
       alerts: [alertView(1)],
       omittedCount: 0,
       cursor: 'v1.1.0',
@@ -111,6 +112,7 @@ void main() {
     await controller.start();
     api.pages.add(
       FeedPage(
+        accessStamp: 'a',
         entries: [
           FeedEntry(
             entityKind: 'plugin',
@@ -143,6 +145,7 @@ void main() {
       lastObservedAt: testNow.add(const Duration(hours: 1)),
     );
     api.initial = AlertSnapshot(
+      accessStamp: 'a',
       alerts: [fresherUnknown, older, unknown, known],
       omittedCount: 0,
       cursor: 'v1.1.0',
@@ -153,6 +156,7 @@ void main() {
 
   test('older_version_after_newer_one', () async {
     api.initial = AlertSnapshot(
+      accessStamp: 'a',
       alerts: [alertView(1, version: 3, severity: 'critical')],
       omittedCount: 0,
       cursor: 'v1.1.0',
@@ -166,6 +170,7 @@ void main() {
 
   test('delayed_older_response_after_resolution', () async {
     api.initial = AlertSnapshot(
+      accessStamp: 'a',
       alerts: [alertView(1, version: 2)],
       omittedCount: 0,
       cursor: 'v1.1.0',
@@ -180,6 +185,7 @@ void main() {
 
   test('complete_list_grows_past_limit', () async {
     api.initial = AlertSnapshot(
+      accessStamp: 'a',
       alerts: [for (var i = 1; i <= 500; i++) alertView(i)],
       omittedCount: 0,
       cursor: 'v1.1.0',
@@ -189,6 +195,7 @@ void main() {
     await controller.pull();
     expect(controller.partial, isTrue);
     api.initial = AlertSnapshot(
+      accessStamp: 'a',
       alerts: [for (var i = 2; i <= 501; i++) alertView(i)],
       omittedCount: 1,
       cursor: 'v1.3.0',
@@ -202,6 +209,7 @@ void main() {
 
   test('partial_list_refills_after_resolution', () async {
     api.initial = AlertSnapshot(
+      accessStamp: 'a',
       alerts: [alertView(1)],
       omittedCount: 1,
       cursor: 'v1.1.0',
@@ -210,6 +218,7 @@ void main() {
     api.pages.add(page([alertView(1, version: 2, status: 'resolved')]));
     await controller.pull();
     api.initial = AlertSnapshot(
+      accessStamp: 'a',
       alerts: [alertView(2)],
       omittedCount: 0,
       cursor: 'v1.3.0',
@@ -222,6 +231,7 @@ void main() {
 
   test('rejected_cursor_takes_new_snapshot', () async {
     api.initial = AlertSnapshot(
+      accessStamp: 'a',
       alerts: [alertView(1)],
       omittedCount: 0,
       cursor: 'v1.1.0',
@@ -231,6 +241,7 @@ void main() {
     // Fail only the next feed, so the recovery snapshot can complete.
     api.failure = InvalidCursorException(message: 'Invalid feed cursor');
     api.initial = AlertSnapshot(
+      accessStamp: 'a',
       alerts: [alertView(2)],
       omittedCount: 0,
       cursor: 'v1.3.0',
@@ -267,6 +278,7 @@ void main() {
 
   test('read failure retains rows and retries with bounded backoff', () async {
     api.initial = AlertSnapshot(
+      accessStamp: 'a',
       alerts: [alertView(1)],
       omittedCount: 0,
       cursor: 'v1.1.0',
@@ -296,6 +308,7 @@ void main() {
     'ui25 Alerts claims a reconnect only after a wake-up or reply',
     () async {
       api.initial = AlertSnapshot(
+        accessStamp: 'a',
         alerts: [alertView(1)],
         omittedCount: 0,
         cursor: 'v1.1.0',
@@ -340,6 +353,7 @@ void main() {
     'stream loss retries the stream and pulls from the retained cursor',
     () async {
       api.initial = AlertSnapshot(
+        accessStamp: 'a',
         alerts: [alertView(1)],
         omittedCount: 0,
         cursor: 'v1.1.0',

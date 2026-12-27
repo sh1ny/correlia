@@ -130,6 +130,9 @@ final class _Evidence {
   final Map<String, ({int id, int alert})> _incidents;
   final Map<String, Map<String, Object?>> _events;
 
+  /// The stamp of the roles in the last [readable] answers.
+  String? stamp;
+
   /// Stores everything. The [receiver] of the alerts is another process than
   /// the one that [_Teams.send] asks.
   static Future<_Evidence> add(_Teams t, ChildServer receiver) async {
@@ -236,6 +239,8 @@ final class _Evidence {
     );
     expect(alerts['omittedCount'], 0);
     expect(alerts['cursor'], matches(r'^v1\.\d+\.\d+$'));
+    expect(alerts['accessStamp'], list['accessStamp']);
+    stamp = alerts['accessStamp'] as String?;
 
     Future<List<OperatorWireReply>> parent(int id, int alert) async => [
       await ask('incidentConsole', 'members', {'incidentId': '$id'}),
@@ -316,10 +321,16 @@ void main() {
       final other = await _Teams.start(t.p, role: 'all');
       final evidence = await _Evidence.add(t, other);
       final olga = await t.p.join(t.api, 'olga');
+      final stamps = <String?>{};
       Future<void> reads(Set<String> groups) async {
+        final own = <String?>{};
         for (final server in [t.api, other]) {
           expect(await evidence.readable(olga, server: server), groups);
+          own.add(evidence.stamp);
         }
+        // Both servers agree, and no two sets of roles give the same stamp.
+        expect(own, {matches(r'^[0-9a-f]{32}$')});
+        expect(stamps.add(own.single), isTrue);
       }
 
       await t.become({'blue': 'viewer'}, person: olga);

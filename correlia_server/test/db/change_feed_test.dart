@@ -2,10 +2,15 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:correlia_server/src/console/incident_console_reader.dart';
+import 'package:correlia_server/src/console/incident_read_budget.dart';
+import 'package:correlia_server/src/feed/feed_cursor.dart';
 import 'package:correlia_server/src/feed/feed_reader.dart';
 import 'package:correlia_server/src/generated/protocol.dart';
 import 'package:correlia_server/src/people/team_access.dart';
+import 'package:crypto/crypto.dart';
 import 'package:serverpod/serverpod.dart';
 import 'package:test/test.dart';
 
@@ -89,7 +94,7 @@ void main() {
         try {
           await written.future;
           await _activity(b, secondId);
-          final before = await reader.feed(initial.cursor, 100);
+          final before = await reader.feed(caller, initial.cursor, 100);
           expect(before.entries, isEmpty);
           expect(before.heldBack, isTrue);
         } finally {
@@ -97,9 +102,12 @@ void main() {
           await pending;
         }
         await _awaitReadable(b);
-        final after = await reader.feed(initial.cursor, 100);
+        final after = await reader.feed(caller, initial.cursor, 100);
         expect(after.entries.map((e) => e.entityId), [firstId, secondId]);
-        expect((await reader.feed(after.nextCursor, 100)).entries, isEmpty);
+        expect(
+          (await reader.feed(caller, after.nextCursor, 100)).entries,
+          isEmpty,
+        );
       });
 
       test('page_limit', () async {
@@ -113,10 +121,10 @@ void main() {
           await _activity(session, id);
         }
         await _awaitReadable(session);
-        final first = await reader.feed(cursor, 2);
+        final first = await reader.feed(caller, cursor, 2);
         expect(first.entries.map((e) => e.entityId), ids.take(2));
         expect(first.more, isTrue);
-        final second = await reader.feed(first.nextCursor, 2);
+        final second = await reader.feed(caller, first.nextCursor, 2);
         expect(second.entries.map((e) => e.entityId), ids.skip(2));
         expect(second.more, isFalse);
       });
@@ -124,11 +132,11 @@ void main() {
       test('malformed_cursor', () async {
         final reader = FeedReader(builder.build());
         await expectLater(
-          reader.feed('bad', 10),
+          reader.feed(caller, 'bad', 10),
           throwsA(isA<InvalidCursorException>()),
         );
         await expectLater(
-          reader.feed('v1.18446744073709551615.0', 10),
+          reader.feed(caller, 'v1.18446744073709551615.0', 10),
           throwsA(isA<InvalidCursorException>()),
         );
       });
@@ -138,9 +146,12 @@ void main() {
         final reader = FeedReader(session);
         final snapshot = await reader.snapshot(caller);
         await session.db.unsafeExecute('SELECT pg_current_xact_id()');
-        final page = await reader.feed(snapshot.cursor, 10);
+        final page = await reader.feed(caller, snapshot.cursor, 10);
         expect(page.entries, isEmpty);
-        expect((await reader.feed(page.nextCursor, 10)).entries, isEmpty);
+        expect(
+          (await reader.feed(caller, page.nextCursor, 10)).entries,
+          isEmpty,
+        );
       });
 
       test('change_committed_during_snapshot', () async {
@@ -168,9 +179,16 @@ void main() {
           await pending;
         }
         await _awaitReadable(session);
-        expect((await reader.feed(cursor, 10)).entries.map((e) => e.entityId), [
-          id,
-        ]);
+        expect(
+          (await reader.feed(
+            caller,
+            cursor,
+            10,
+          )).entries.map((e) => e.entityId),
+          [
+            id,
+          ],
+        );
       });
 
       test('repeated_change_in_snapshot_and_feed', () async {
@@ -206,7 +224,7 @@ void main() {
           await pending;
         }
         await _awaitReadable(writer);
-        final page = await reader.feed(cursor, 10);
+        final page = await reader.feed(caller, cursor, 10);
         expect(page.entries.map((e) => e.entityVersion), [1, 2]);
         expect(page.alerts.single.status, 'resolved');
         expect(page.alerts.single.version, 2);
@@ -225,6 +243,83 @@ void main() {
         expect(snapshot.alerts, hasLength(500));
         expect(snapshot.omittedCount, 1);
         expect(snapshot.alerts.first.severity, 'critical');
+      });
+
+      test('LV9 Stable across calls and processes', () async {
+        final session = builder.build();
+        final person = await addReader(session);
+        final other = await addReader(session);
+        await _activity(session, await _alert(session, 'listed'));
+        await _awaitReadable(session);
+
+        /// The stamp on which all serialized list replies to [reader] agree.
+        Future<Object?> stamp(PersonRow reader) async {
+          final caller = teamReader(reader);
+          final alerts = FeedReader(session);
+          Future<T> incidents<T>(
+            Future<T> Function(IncidentConsoleReader) read,
+          ) => IncidentReadBudget(elapsedForTest: () => Duration.zero).run(
+            session,
+            (sql) => read(IncidentConsoleReader(sql, caller)),
+          );
+          final full = await alerts.snapshot(caller);
+          final stamps = {
+            for (final reply in [
+              full.toJson(),
+              (await alerts.feed(caller, 'v1.0.0', 10)).toJson(),
+              (await alerts.feed(caller, full.cursor, 10)).toJson(),
+              (await incidents((r) => r.snapshot())).toJson(),
+              (await incidents(
+                (r) => r.feed(FeedCursor.parse('v1.0.0'), 10),
+              )).window.toJson(),
+            ])
+              reply['accessStamp'],
+          };
+          expect(stamps, hasLength(1));
+          return stamps.single;
+        }
+
+        String expected(PersonRow person, String role, String teams) => sha256
+            .convert(utf8.encode('["${person.id}","$role",[$teams]]'))
+            .toString()
+            .substring(0, 32);
+        Future<void> become(Map<String, String> roles) async {
+          await session.db.unsafeExecute('DELETE FROM team_member');
+          for (final MapEntry(key: team, value: role) in roles.entries) {
+            await session.db.unsafeExecute(teamGrant(person.id!, team, role));
+          }
+        }
+
+        final none = await stamp(person);
+        expect(none, expected(person, 'viewer', ''));
+        expect(await stamp(other), isNot(none));
+
+        // Byte order puts the hyphen first. Most language orders skip it.
+        await become({'ab': 'viewer', 'a-c': 'operator', 'B': 'viewer'});
+        final teams = await stamp(person);
+        expect(
+          teams,
+          expected(
+            person,
+            'viewer',
+            '["B","viewer"],["a-c","operator"],["ab","viewer"]',
+          ),
+        );
+        await become({'B': 'viewer', 'a-c': 'operator', 'ab': 'viewer'});
+        await session.db.unsafeExecute("UPDATE team SET name='renamed'");
+        await session.db.unsafeExecute(teamGrant(other.id!, 'new', 'viewer'));
+        await session.db.unsafeExecute('DELETE FROM alerts');
+        expect(await stamp(person), teams);
+
+        final seen = {none, teams};
+        await become({'a-c': 'operator', 'ab': 'viewer'});
+        expect(seen.add(await stamp(person)), isTrue);
+        await become({'a-c': 'viewer', 'ab': 'viewer'});
+        expect(seen.add(await stamp(person)), isTrue);
+        await session.db.unsafeExecute(
+          "UPDATE person SET role='incidentOperator' WHERE id='${person.id}'",
+        );
+        expect(seen.add(await stamp(person)), isTrue);
       });
     },
     rollbackDatabase: RollbackDatabase.disabled,

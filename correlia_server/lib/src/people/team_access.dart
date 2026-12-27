@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
 import 'package:serverpod/serverpod.dart';
 import 'package:serverpod_auth_idp_server/core.dart';
 
@@ -125,6 +128,33 @@ final class TeamReader {
       rows.single[1] as String,
     );
   }
+
+  /// Like [open], for the two lists: also identifies the rights it found.
+  ///
+  /// Other reads use [open], which does not collect the person's teams.
+  Future<ListScope> openList(
+    Future<List<DatabaseResultRow>> Function(String, Map<String, Object?>)
+    query,
+  ) async {
+    // Byte order is the same on every server, whatever its language.
+    final rows = await query(
+      '''
+SELECT p.id::text,p.role,(SELECT coalesce(
+  json_agg(json_build_array(m.team_id,m.role) ORDER BY m.team_id COLLATE "C"),
+  '[]')::text FROM team_member m WHERE m.person_id=p.id)
+FROM person p WHERE p."authUserId"=@caller::uuid AND p.active''',
+      {'caller': authUserId?.uuid},
+    );
+    if (rows.isEmpty) throw People.notSignedIn;
+    final [id as String, role as String, teams as String] = rows.single;
+    final rights = utf8.encode(jsonEncode([id, role, jsonDecode(teams)]));
+    return ListScope._(
+      access,
+      id,
+      role,
+      '${sha256.convert(rights)}'.substring(0, 32),
+    );
+  }
 }
 
 /// What one person may read in one database view.
@@ -132,7 +162,7 @@ final class TeamReader {
 /// Every condition names the person as `c`. A statement that uses one joins
 /// [caller] and binds [parameters]. Apply it before ranking, counting or
 /// limiting: a later filter would let hidden rows change those.
-final class ReadScope {
+base class ReadScope {
   ReadScope._(this._access, String id, String role)
     : parameters = {'callerId': id, 'callerRole': role};
 
@@ -175,4 +205,17 @@ GROUP BY ia.alert_id''';
   ///
   /// A refusal by its incidents is final. It never falls through to the key.
   String get readsAlert => 'coalesce(t.readable,${reads('k')})';
+}
+
+/// What one person may read in one view of a list, and which rights that is.
+final class ListScope extends ReadScope {
+  ListScope._(super._access, super.id, super.role, this.accessStamp)
+    : super._();
+
+  /// The same text for the same person, installation role and team roles, on
+  /// every server.
+  ///
+  /// It tells a client when to drop what it has read. It gives no rights, and
+  /// Correlia never takes it as input, stores it or logs it.
+  final String accessStamp;
 }

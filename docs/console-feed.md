@@ -102,6 +102,27 @@ These gaps remain:
 - What a person reads can hint at what they do not. A closed incident without "by hand"
   suggests a merge.
 
+## When a person's roles change
+
+`alertConsole.snapshot()`, `alertConsole.feed()` and `incidentConsole.snapshot()` return an
+`accessStamp`. In `incidentConsole.feed()` it is inside `window`. The stamp stands for the
+person, their installation role and all their team roles. Every API process gives the same
+stamp for the same roles, also when the list is empty. It is not a secret and gives no
+access. Do not send it back.
+
+A client that keeps rows must compare the stamp of every reply with the first one, before
+it uses the reply. If they differ, it must drop everything it has read from both lists,
+with the cursors, and take new snapshots. An old cursor does not lead to the earlier work of a
+team the person has just joined.
+
+The stamp does not show every change of access. It stays the same when a team gets a key that alerts
+already carry, or when an incident reaches its threshold. Take a new Alerts snapshot
+regularly, even if the stamp is the same.
+
+Upgrade all API processes together and reload open consoles. A console from an older version
+ignores the stamp and keeps rows that the person may no longer read. A new console shows an error when an older server
+leaves out the stamp, and tries again.
+
 ## Source IDs
 
 Above 1,000 px both lists show the last eight characters of source IDs by

@@ -292,9 +292,8 @@ FROM raw_inbox WHERE outcome_json::jsonb->>'duplicate_quarantine' = '1'
               );
             }
             final reader = FeedReader(session);
-            final cursor = (await reader.snapshot(
-              teamReader(await addReader(session)),
-            )).cursor;
+            final caller = teamReader(await addReader(session));
+            final cursor = (await reader.snapshot(caller)).cursor;
             final count = cutoff ? 1 : 2;
             final workers = <MatcherRegexWorker>[];
             addTearDown(() {
@@ -371,7 +370,7 @@ FROM raw_inbox WHERE outcome_json::jsonb->>'duplicate_quarantine' = '1'
                   parameters: QueryParameters.named({'tx': noticeTx}),
                 )).single[0] !=
                 true) {}
-            final feed = await reader.feed(cursor, 100);
+            final feed = await reader.feed(caller, cursor, 100);
             final failure = feed.entries
                 .where((entry) => entry.entityKind == 'matcher_failure')
                 .single
@@ -483,7 +482,7 @@ JOIN events ON events.event_id=outbox.event_id
                 ]),
               );
               expect(
-                (await reader.feed(cursor, 100)).entries.where(
+                (await reader.feed(caller, cursor, 100)).entries.where(
                   (entry) => entry.entityKind == 'matcher_failure',
                 ),
                 hasLength(1),

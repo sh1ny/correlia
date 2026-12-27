@@ -37,7 +37,7 @@
 | change-feed → Live projections respect the parent and peer | LV6 Incident activity and private notes | `correlia_server/test/db/incident_console_feed_test.dart` | `LV6 Incident activity and private notes` | red |
 | change-feed → Live projections respect the parent and peer | LV7 A hidden end of a link or move | `correlia_server/test/db/incident_console_feed_test.dart` | `LV7 A hidden end of a link or move` | red |
 | change-feed → Live projections respect the parent and peer | LV8 Operational notices without teams | `correlia_server/test/e2e/team_access_e2e_test.dart` | `LV8 Operational notices without teams` | red |
-| change-feed → List responses identify the rights used | LV9 Stable across calls and processes | `correlia_server/test/db/change_feed_test.dart`, `correlia_server/test/e2e/team_access_e2e_test.dart` | `LV9 Stable across calls and processes`, `TR5 Same session across a grant change` | red |
+| change-feed → List responses identify the rights used | LV9 Stable across calls and processes | `correlia_server/test/db/change_feed_test.dart`, `correlia_server/test/e2e/team_access_e2e_test.dart` | `LV9 Stable across calls and processes`, `TR5 Same session across a grant change` | green |
 | operator-console → Distinguish stale data, denied access and server failures | UI25 connection loss and recovery preserve the view | `correlia_flutter/test/incident_feed_controller_test.dart` | `ui25_connection_loss_and_recovery_preserve_the_view` | green |
 | operator-console → Distinguish stale data, denied access and server failures | UI26 show held-back delay only for quiet Alerts reads | `correlia_flutter/test/alert_feed_controller_test.dart`, `correlia_flutter/test/console_shell_test.dart` | `ui26_only_stalled_reads_show_delayed`, `enlarged Delayed and No access words fit on a 320 px console` | red |
 | operator-console → Distinguish stale data, denied access and server failures | UI27 refusal clears the whole console session | `correlia_flutter/test/console_shell_test.dart` | `ui27_refusal_clears_the_whole_console_session` | green |
@@ -68,8 +68,8 @@ Allow 70% more tests, including changes to old fixtures: 1,989 test lines, 2,441
 
 ## 1. Identify the rights behind a list
 
-- [ ] 1.1 Record ADR 0058 and C1 to C3, update the architecture sections and index named in the design. Check the superseded clauses against 0017 and 0048. Write LV9 against serialized replies first and show the missing stamp, including an empty reply and reordered keys with punctuation. Extend TR5 in `team_access_e2e_test.dart:314-339` to compare stamps across its two servers.
-- [ ] 1.2 Implement D3's list-only projection in `TeamReader` and `ReadScope`. Add three required string fields, regenerate server and client, update constructor fixtures on both sides and thread the required authenticated reader through `FeedReader.feed`, endpoint and direct test callers. Check LV9, TA1 to TA3, TR1 to TR4 and TR8. Confirm non-list reads do not aggregate memberships and generation adds no migration. Document the field and rollout in `docs/console-feed.md`.
+- [x] 1.1 Record ADR 0058 and C1 to C3, update the architecture sections and index named in the design. Check the superseded clauses against 0017 and 0048. Write LV9 against serialized replies first and show the missing stamp, including an empty reply and reordered keys with punctuation. Extend TR5 in `team_access_e2e_test.dart:314-339` to compare stamps across its two servers.
+- [x] 1.2 Implement D3's list-only projection in `TeamReader` and `ReadScope`. Add three required string fields, regenerate server and client, update constructor fixtures on both sides and thread the required authenticated reader through `FeedReader.feed`, endpoint and direct test callers. Check LV9, TA1 to TA3, TR1 to TR4 and TR8. Confirm non-list reads do not aggregate memberships and generation adds no migration. Document the field and rollout in `docs/console-feed.md`.
 
 ## 2. Scope the two feed pages
 

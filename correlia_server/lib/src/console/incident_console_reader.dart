@@ -43,6 +43,9 @@ final class IncidentConsoleReader {
   /// What the person may read in this view, found at the first use.
   late final Future<ReadScope> scope = _reader.open(_sql.query);
 
+  /// The same for the list and its changes.
+  late final Future<ListScope> _list = _reader.openList(_sql.query);
+
   Future<BigInt> _watermark() async => BigInt.parse(
     (await _sql.query(
           'SELECT pg_snapshot_xmin(pg_current_snapshot())::text',
@@ -179,7 +182,7 @@ final class IncidentConsoleReader {
     FeedCursor cursor,
     Iterable<int> changed,
   ) async {
-    final scope = await this.scope;
+    final scope = await _list;
     final readable = '${ReadScope.caller} WHERE ${scope.reads('i')} AND';
     final counts = (await _sql.query(
       '''
@@ -307,6 +310,7 @@ final class IncidentConsoleReader {
         hiddenResolved: counts[3] as int,
         hasRules: active.isNotEmpty,
         cursor: cursor.encode(),
+        accessStamp: scope.accessStamp,
       ),
       current,
     );

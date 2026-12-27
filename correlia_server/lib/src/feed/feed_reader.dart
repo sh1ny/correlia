@@ -50,7 +50,7 @@ final class FeedReader {
       parameters: QueryParameters.named(values),
       transaction: tx,
     );
-    final scope = await reader.open(query);
+    final scope = await reader.openList(query);
     final assigned = scope.teamIncidents(
       'incident_alerts ia '
       "JOIN alerts f ON f.id=ia.alert_id AND f.status='firing'",
@@ -72,11 +72,13 @@ LIMIT 500
       alerts: rows.map((row) => _view(row.toColumnMap())).toList(),
       omittedCount: total - rows.length,
       cursor: FeedCursor(watermark, BigInt.zero).encode(),
+      accessStamp: scope.accessStamp,
     );
   });
 
-  /// Reads a page and current entity views below the snapshot watermark.
-  Future<FeedPage> feed(String cursor, int limit) async {
+  /// Reads a page and current entity views below the snapshot watermark for
+  /// [reader].
+  Future<FeedPage> feed(TeamReader reader, String cursor, int limit) async {
     final FeedCursor position;
     try {
       position = FeedCursor.parse(cursor);
@@ -93,6 +95,13 @@ LIMIT 500
       if (position.txid > watermark) {
         throw InvalidCursorException(message: 'Invalid feed cursor');
       }
+      final scope = await reader.openList(
+        (sql, values) => session.db.unsafeQuery(
+          sql,
+          parameters: QueryParameters.named(values),
+          transaction: tx,
+        ),
+      );
       final rows = await session.db.unsafeQuery(
         '''
 SELECT a.txid::text AS tx, a.id::text AS position_id, a.occurred_at, a.entity_kind,
@@ -166,6 +175,7 @@ SELECT id, version, status, severity, summary, "sourceInstance", "firingSince",
         nextCursor: next.encode(),
         more: more,
         heldBack: held.single[0] as bool,
+        accessStamp: scope.accessStamp,
       );
     });
   }
