@@ -2,7 +2,7 @@
 
 ### Requirement: Distinguish stale data, denied access and server failures
 
-The console SHALL distinguish a lost connection, retry, catch-up, a stalled read, held-back activity, access denial and a server error. It SHALL keep the last consistent view where access remains permitted, clear all console data on denial, and reject late results from an older request generation.
+The console SHALL distinguish a lost connection, retry, catch-up, a stalled read, access denial and a server error. It SHALL keep the last consistent view where access remains permitted, clear all console data on denial, and reject late results from an older request generation.
 
 #### Scenario: UI25 connection loss and recovery preserve the view
 - **WHEN** the stream drops or transport fails, then reconnects while rows and hidden counts are on screen
@@ -12,8 +12,7 @@ The console SHALL distinguish a lost connection, retry, catch-up, a stalled read
 #### Scenario: UI26 show held-back delay only for quiet Alerts reads
 - **WHEN** either list has an open stream and no successful read for 30 seconds
 - **THEN** that list says “Delayed” with “This list may be out of date.” and its last update time
-- **AND** successful reads report the held-back delay only on Alerts, after 30 seconds of held-back feed reads without an alert change or a reset; it says “Recent changes may be missing from this list. The server cannot send them yet.” once per episode
-- **AND** a changed alert row set or value, a clear held-back flag or any reload except an unchanged periodic 30-second replacement ends the Alerts episode, and current incident rows stay Live on successful reads even while the ledger has held-back entries
+- **AND** successful current reads keep both lists Live even when every page reports `heldBack` for more than 30 seconds. Neither list displays or announces a held-back warning
 
 #### Scenario: UI27 refusal clears the whole console session
 - **WHEN** the local policy denies access to a list, member or stream request while a previous reply is still in flight
@@ -44,17 +43,17 @@ The console SHALL check each connected list every ten seconds, even off tab and 
 
 #### Scenario: LV10 Old cursors cannot hide a grant
 - **WHEN** a person joins a team whose activity precedes both cursors, or changes installation or team role with no new activity, and either list reports new rights
-- **THEN** discard that reply and both cursors, refresh the signed-in role and take both snapshots. Newly readable rows appear up to the normal limits without a sign-in, wake-up or history replay, including on the other tab
+- **THEN** discard that reply and both cursors, take both snapshots and refresh the signed-in role alongside them. Newly readable rows appear up to the normal limits without a sign-in, wake-up or history replay, including on the other tab
 
 #### Scenario: LV11 No frozen exception
 - **WHEN** a person loses membership while reading a focused open incident, with a frozen expansion, a collapsed failed panel, selected text, alerts and changes waiting for Show changes
 - **THEN** the next changed stamp clears both lists, badges, counts, held rows, selections, old source collisions and every panel before loading. No hidden row remains in text, semantics, focus or queued announcements. The person stays signed in on the same tab
 - **AND** even a still-readable expansion closes. When rights do not change, ordinary window eviction still freezes an open row
 
-#### Scenario: LV12 Late replies and refusals
+#### Scenario: LV12 Late replies, refusals and a lost identity check
 - **WHEN** a snapshot, feed, member continuation, refresh, reconnect check or retry from an earlier view finishes after replacement, including a second simultaneous mismatch
 - **THEN** no old result, error, wake-up or timer can change the new view or start another reset. A refusal in the current view clears both tabs under the session and local access rules
-
+- **AND** A lost identity check after a reset leaves the new lists running. They start empty without an identity check page or a manual reload. The header keeps the last confirmed role until the next successful check. A different confirmed person replaces the pair again
 #### Scenario: LV13 Reconnect after a change
 - **WHEN** transport fails for longer than a minute and a membership or the whole session ends before recovery
 - **THEN** offline rows stay marked possibly out of date until a definite answer. Recheck a broken stream before reopening. A changed stamp on recovery replaces both views before showing Live, and a refused session returns to sign-in
@@ -62,13 +61,9 @@ The console SHALL check each connected list every ten seconds, even off tab and 
 
 ### Requirement: Recheck the firing set without an alert event
 
-The console SHALL replace even a complete connected Alerts list every 30 seconds. Keep earlier refills of partial lists. A feed reply or a busy reader SHALL NOT postpone a due replacement. With responsive reads, update the displayed set within a minute even without a new stamp or a wake-up.
+The console SHALL replace even a complete connected Alerts list every third ten-second safety tick. Keep earlier refills of partial lists. A feed reply or a busy reader SHALL NOT postpone a due replacement. With responsive reads, update the displayed set within a minute even without a new stamp or a wake-up.
 
 #### Scenario: LV14 Silent gains and losses
 - **WHEN** a registered key takes an alert away, a threshold crossing changes the qualifying teams without an alert version step, or a label update changes visibility without a visible alert effect
 - **THEN** a timed snapshot removes lost rows and adds newly readable rows with accurate order, filter results, omitted count and cursor, even for an empty or complete list. A partial list still refills on the next ten-second pull
-- **AND** a long feed drain, a wake-up arriving during the replacement or a failed replacement cannot lose the next due read or allow an older page to restore a removed alert
-
-#### Scenario: LV15 Two quiet replacements
-- **WHEN** consecutive successful held-back Alerts pages span two scheduled 30-second replacements with identical displayed rows and values but new cursors
-- **THEN** the warning begins after 30 seconds, stays through both replacements and is announced only once. A row addition, removal, value change, clear probe, access reset, partial refill or cursor recovery ends the episode
+- **AND** a long feed drain or a wake-up during replacement cannot let an older page restore a removed alert. After one failed replacement the next working tick still takes a snapshot within the minute

@@ -91,7 +91,7 @@ Each feed SHALL decide eligibility against current rows, before ordering, the pa
 
 ### Requirement: Live projections respect the parent and peer
 
-Alerts SHALL return only existing readable alert activity, one current row per distinct returned alert ID, readable incident summaries and, for installation admins only, operational entries. Incidents SHALL return only classified visible effects of readable crossed incidents in the current tenant. Both feeds SHALL omit links to hidden peers and mask those peers on local moves. Neither feed reads private notes.
+Alerts SHALL return only existing readable alert activity, one current row per distinct returned alert ID, readable incident summaries and, for installation admins only, operational entries. Incidents SHALL return only classified visible effects of readable crossed incidents in the current tenant. Both feeds SHALL omit links to hidden peers and mask those peers on local moves. Only note readers receive note markers on Alerts. Neither feed reads private notes.
 
 #### Scenario: LV5 Historical alert, current rights
 - **WHEN** an alert changes repeatedly, resolves and refires, with past and present crossed team placements, an unassigned placement and a conflicting label, and another alert has only an uncrossed team placement
@@ -100,7 +100,8 @@ Alerts SHALL return only existing readable alert activity, one current row per d
 
 #### Scenario: LV6 Incident activity and private notes
 - **WHEN** a readable crossed parent, an uncrossed parent and a hidden parent each have lifecycle activity and a note marker, and a readable incident outside the 500 changes
-- **THEN** Alerts returns only summary metadata for the readable parents, including note kind, incident number, version and time, without note text, note author or related ID
+- **THEN** Alerts returns readable parent summaries without note text, note author or related ID. Only a person with operator rights on the parent or an admin receives `note_added`, including its incident number, version and time
+- **AND** a team operator who is an installation viewer receives the team marker. An installation operator who only views that team gets no team marker, not even through `more` or `heldBack`, but can receive an unassigned marker. A viewer with no operator rights gets neither
 - **AND** Incidents includes the off-window update but no notes, unknown kinds, uncrossed effects, alert activity or notices. Both feeds omit missing and hidden parents. All four window counts still follow the snapshot rule
 
 #### Scenario: LV7 A hidden end of a link or move

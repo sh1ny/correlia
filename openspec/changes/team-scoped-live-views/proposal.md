@@ -9,7 +9,7 @@ M4 change 2d advances SEC-7. The next live reply can put back an alert the snaps
 - Apply the same read decision to both feeds, including their paging and delay signals. Keep one global wake-up with no data.
 - **BREAKING** Even without teams, only installation admins receive operational entries in `alertConsole.feed`. Clients must not infer inactivity from an empty page or assume every ledger entry is available. The wire changes and migration advice belong in `changes/0.2.0.md` during implementation.
 - Return an opaque access stamp on both snapshots and feed pages. When rights change, replace both lists, including held rows and expansions. Refresh Alerts periodically even when neither the alert nor the reader changed.
-- Preserve the existing screens, the offline warning and the session boundary. Do not enable teams yet.
+- Keep the existing screens, offline warning and session boundary. Remove the held-back warning on successful reads, require note access for Alerts note markers and keep ten-second partial refills despite slower catch-up on long hidden gaps. Do not enable teams yet.
 
 ## Capabilities
 
@@ -26,7 +26,7 @@ None.
 
 ## Impact
 
-Server readers, three response models and their generated clients, Flutter list ownership and scheduling, tests, API guidance and ADR 0058. No migration, new call, process, dependency or setting. The coordinator runs the FULL design review separately. The task map is a draft for that review, not permission to build.
+Server readers, three response models and their generated clients, Flutter list ownership and scheduling, tests, API guidance and ADR 0058. No migration, new call, process, dependency or setting. The coordinator runs the FULL design review separately. Round one returned REVISE. The task map is a draft for that review, not permission to build.
 
 ## Decision Making
 
