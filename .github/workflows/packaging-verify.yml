@@ -65,6 +65,7 @@ jobs:
           MACHINE: ${{ inputs.machine }}
         run: |
           [[ $(uname -m) == "$MACHINE" ]]
+          echo "Kernel $(uname -r), storage driver $(docker info --format '{{.Driver}}')"
           available() { awk '/^MemAvailable/ {print $2}' /proc/meminfo; }
           disk() { df --output=used -k /var/lib/docker /var/lib/containerd | sort -u | awk '{sum += $1} END {print sum}'; }
           received() { cat "/sys/class/net/$(ip route show default | awk '{print $5; exit}')/statistics/rx_bytes"; }
@@ -80,6 +81,9 @@ jobs:
             "$(( ($(disk) - used) / 1024 )) MiB more disk," \
             "$(( ($(received) - got) / 1048576 )) MiB received, image $(docker image ls correlia --format '{{.Size}}')." \
             | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Export the native folder
+        if: ${{ !inputs.native }}
+        run: python3 tool/packaging/test/systemd_install.py "$RUNNER_TEMP/source" Export
       - id: native
         name: Check the image, sign in and deliver an alert on this CPU
         if: inputs.native
@@ -88,7 +92,11 @@ jobs:
           python3 tool/packaging/test/native_image.py "$RUNNER_TEMP/source"
       - name: Allow Chrome to create its sandbox namespaces
         if: inputs.bundle
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+        run: |
+          # Ubuntu 22.04 has no such setting.
+          if [[ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
       - id: bundle
         name: Verify the Compose bundle
         if: inputs.bundle

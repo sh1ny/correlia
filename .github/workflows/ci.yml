@@ -207,11 +207,13 @@ jobs:
       native: true
       bundle: true
 
+  # Overlayfs lacks O_TMPFILE before Linux 6.10, and the 24.04 runners have a newer kernel.
+  # Return to ubuntu-24.04 before 23 March 2027. See tool/packaging/README.md.
   packaging-x64-engine-29-10:
     needs: evaluation-build
     uses: ./.github/workflows/packaging-verify.yml
     with:
-      runner: ubuntu-24.04
+      runner: ubuntu-22.04
       machine: x86_64
       engine: '29.10.2'
       compose: '5.8.1'

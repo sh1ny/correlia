@@ -65,7 +65,9 @@ COPY correlia_server/schema/ schema/
 RUN chmod -R u=rwX,go=rX .
 
 FROM files AS plugins
-RUN install -d -o 10001 -g 10001 -m 0700 plugins
+# Without this file the installer makes it with O_TMPFILE, which overlayfs lacks before Linux 6.10.
+RUN install -d -o 10001 -g 10001 -m 0700 plugins \
+    && install -o 10001 -g 10001 -m 0600 /dev/null plugins/.correlia-plugins.lock
 COPY --from=go /plugins/ /plugins/
 COPY --chmod=0644 plugins/output-nats/VERSION /plugins/
 USER 10001:10001
