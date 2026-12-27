@@ -33,9 +33,9 @@ VERDICT: APPROVE_WITH_CHANGES
 
 1. In D5, use the report's wording for both guides and for `changes/0.1.0.md`. It calls the warning harmless only if every entry is a missing column or a missing index.
 
-CHANGES_APPLIED: no
+CHANGES_APPLIED: yes
 
-The author has made the change. The flag stays `no` because only the reviewer may set it to `yes`.
+The reviewer checked commit `5157358c` on 2026-12-27, only for this change and the 10-second limit. Both are in the plan. Serverpod 4.1.0 does print `Missing Column` and `Missing Index` with capital letters. The owner's answer about the condition is still open, and D5 and S2 say so.
 
 ## Rebuttals
 
