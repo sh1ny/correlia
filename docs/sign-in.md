@@ -100,6 +100,8 @@ Until the first admin exists, every start prints a new line in the server log:
 
 Only the token from the latest start works.
 
+![First-admin form in Correlia 0.1.0, before any token or address is entered](screenshots/first-sign-in.png)
+
 1. Open `/first-admin` in the console. Paste the token, enter your email address and choose "Send me a code". The page marks a wrong token and sends nothing.
 2. Read the code from your mailbox, enter it and choose "Create the admin". The console opens Incidents and shows your address with the role "admin".
 
@@ -184,6 +186,17 @@ A server answers only the calls in this table. Every other call, including the o
 Alert sources use their own credentials. A source credential opens none of these calls, and a session cannot deliver alerts.
 
 New history entries, owners and notes name the person as `person:` and their ID, which `me.get` returns. In the incident list Correlia replaces the ID with the person's email address. Everyone who is signed in sees that address, also after the person was removed. The list then says so. [Incident read API](console-feed.md#incident-read-api) describes the fields. Entries that a machine made before this rule keep the machine's name.
+
+## Access in 0.1.0
+
+In the 0.1.0 release, every signed-in role can read both lists and receive live updates. Correlia
+does not filter those reads or the simulator's stored events by team. There is no supported way
+to create teams or assign incidents to them. Do not add teams with SQL.
+
+Operators and admins use `incidentOperator` to change incidents without a team and to read
+and add private notes. The release checks team roles for those calls if a team is present, but
+that does not keep its incidents private. Only admins can manage people and replay failed
+deliveries. See the [0.1.0 permissions table](https://github.com/sh1ny/correlia/blob/v0.1.0/docs/sign-in.md#who-may-do-what).
 
 ## Sign in from a tool
 
