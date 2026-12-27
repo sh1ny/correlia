@@ -1,37 +1,22 @@
 # Correlia
 
-Event/alert aggregator and correlator: ingest alerts from monitoring systems, normalize and enrich them
-into one canonical versioned event, publish them to outputs such as NATS, and correlate them into incidents
-worked in a Flutter web console. Built on Dart, Serverpod and PostgreSQL.
+Correlia collects alerts from Prometheus Alertmanager and Icinga 2. It puts them in a common
+event format and uses your rules to group related alerts into incidents. You can follow the
+incidents in a web console and publish events and incident changes to NATS JetStream.
 
-**Status:** M3 (Correlation and incidents) closed on 2026-12-17.
-[M4 (Console v1 and access control)](openspec/roadmap.md) is the current milestone.
-The worker applies alert and incident changes together. See
-[correlation rules](docs/ingest-pipeline.md#define-correlation-rules) and
-[incident subscriptions](docs/ingest-pipeline.md#bootstrap-and-rotation) for configuration.
-
-Use the [local incident console](docs/console-feed.md#incidents) at `/incidents` to inspect
-live incidents, their member alerts and related incidents. Everyone who opens it
-[signs in with an emailed code](docs/sign-in.md), and a new installation starts at `/first-admin`.
-The console is read-only. To change an incident today, use the separate
-[incident operator RPC](docs/ingest-pipeline.md#incident-operator-rpc) as an operator or admin.
-Browser actions are planned for M4.
-
-The [offline walkthrough](docs/project-preview.html) shows the alert lifecycle as of 12 November
-2026, before Icinga2 ingestion and incident correlation.
-
-The earlier Python implementation is kept on the local branch `legacy/python`.
-
-The canonical event payload contract is generated and checked with
-`mise run proto` and `mise run proto:check`. See
-`docs/event-contract-tooling.md` for the generation, compatibility and offline
-cache behavior.
+[Correlia 0.1.0](https://github.com/sh1ny/correlia/releases/tag/v0.1.0) is the first stable release.
+Install it with Docker Compose, or run it as a [systemd service](docs/systemd.md) with your own
+PostgreSQL and NATS.
 
 ## Install with Docker Compose
 
-Correlia is published as source only. You check the download, and one command builds the image on the server that will run it. The commands below use `0.1.0` as an example. Replace it with the version you want from the [releases page](https://github.com/sh1ny/correlia/releases).
+The release contains source only. Verify the download, then build it on the server that will run it.
+To install another version, use its tag and filenames from the [releases page](https://github.com/sh1ny/correlia/releases).
 
-You need a Linux server on x86-64 or arm64, such as Debian 12, Ubuntu 24.04 or RHEL 9, with Docker Engine 28.3.3 or newer running as root and Docker Compose. You do not need Git, Dart, Flutter or Go. The [build guide](tool/packaging/README.md#build-the-image) lists how much time, memory and disk space the build took on our machines.
+You need a Linux server on x86-64 or arm64, such as Debian 12, Ubuntu 24.04 or RHEL 9,
+with Docker Engine 28.3.3 or newer running as root and Docker Compose. You do not need
+Git, Dart, Flutter or Go. The [build guide](tool/packaging/README.md#build-the-image)
+lists measured build times, memory use and disk use.
 
 To check the download you need [GitHub CLI](https://github.com/cli/cli/blob/trunk/docs/install_linux.md) 2.81.0 or newer. Sign in with `gh auth login` first, because the check needs an account even for a public repository. In an empty folder outside a development checkout, run these commands and stop if one fails:
 
@@ -50,11 +35,46 @@ tar -xzf correlia-0.1.0-source.tar.gz
 cd correlia-0.1.0/tool/evaluation/bundle
 ```
 
-Each guide explains the build, setup, mail, backup and updates. The console and webhooks open only on the same computer until you set up [HTTPS for one network](tool/evaluation/bundle/README.md#open-correlia-to-your-network-over-https), and Correlia can connect out to your mail server and other systems. There is no upgrade path from the evaluation bundle.
+Each guide covers the build, setup, mail, backup and updates. Other computers cannot reach
+the console or webhooks until you set up [HTTPS for one network](tool/evaluation/bundle/README.md#open-correlia-to-your-network-over-https).
+Correlia can still connect to your mail server and other systems. You cannot upgrade an
+evaluation installation to production or move an installation between Compose and systemd.
 
-To work on the image itself, see [how to build and check it](tool/packaging/README.md).
+## Try the console
+
+1. Follow the [Compose install guide](tool/evaluation/bundle/README.md#install). Choose the
+   [demo mailbox](tool/evaluation/bundle/README.md#choose-your-setup-once) if you do not have a mail server.
+2. On the Compose server, open `http://127.0.0.1:18082/first-admin` and
+   [create the first admin](docs/sign-in.md#become-the-first-admin) with the setup token and an
+   emailed code. Use `http://127.0.0.1:18082/sign-in` for later sign-ins. Use `127.0.0.1`,
+   not `localhost`.
+3. [Send the example alert](tool/evaluation/bundle/README.md#send-an-alert). Find `CorreliaExample`
+   in **Incidents** and select its row to see why it grouped and which alerts belong to it.
+
+![Correlia 0.1.0 incidents list with fictional open and resolved incidents](docs/screenshots/incidents-list.png)
+
+In 0.1.0, everyone who signs in can read the live Alerts and Incidents lists. In the browser you
+can filter firing alerts, expand incidents, load more member alerts and follow links to related
+incidents in the current list. To acknowledge, close, merge, split, link or work with private
+notes, operators and admins use the [incident operator API](docs/ingest-pipeline.md#incident-operator-rpc).
+The browser has no controls for those actions. Only admins can manage people or replay failed
+deliveries. The release does not support creating teams or hiding incident reads by team.
+See [access in 0.1.0](docs/sign-in.md#access-in-010).
+
+## How it works
+
+The [offline walkthrough](docs/project-preview.html) follows an alert from intake through
+correlation, console updates and output delivery. See the [ingest pipeline guide](docs/ingest-pipeline.md)
+to set up senders, enrichment and correlation rules or to subscribe to incident changes.
 
 ## Local ingest setup
+
+Correlia is built with Dart, Serverpod, Flutter and PostgreSQL. The earlier Python
+implementation is on the local branch `legacy/python`.
+
+To work on the image, see [how to build and check it](tool/packaging/README.md).
+The [event contract tooling guide](docs/event-contract-tooling.md) covers `mise run proto`,
+`mise run proto:check` and the offline cache.
 
 Use the pinned Linux toolchain through mise. `mise run setup` creates missing local Serverpod passwords;
 `mise run run` starts the server. Setup never changes a passwords file that already exists. If yours was

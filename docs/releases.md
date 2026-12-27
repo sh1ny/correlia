@@ -4,7 +4,9 @@ Only the owner can publish a version of Correlia. Merging a pull request never c
 
 A public version is spent for good. If it is wrong, fix it in the next version.
 
-The rehearsal published `0.1.0-rc.1`, so that version is spent. Before you approve `0.1.0`, do the [checks on real servers](#check-the-systemd-install-before-010).
+The rehearsal published `0.1.0-rc.1`. [0.1.0](https://github.com/sh1ny/correlia/releases/tag/v0.1.0)
+is the first stable release. Neither version can be reused. See the [operator install instructions](../README.md#install-with-docker-compose)
+to run a published release.
 
 ## Settings to make once
 
@@ -100,7 +102,11 @@ The Python version's tag `v1.0` stays as it is.
 
 ## Check the systemd install before 0.1.0
 
-CI installs the service on Ubuntu 24.04 on both CPU types. It cannot reboot, and it has no Debian, no RHEL and no second computer. Do these checks by hand on two servers that you can throw away, one with Debian 12 and one with a RHEL 9 clone such as AlmaLinux 9, both on x86-64. If one fails, do not publish. Write down the commit, the hashes, the versions, the results and what you left out, but no secrets or logs.
+This is the manual checklist for the 0.1.0 release. CI installs the service on Ubuntu 24.04
+on both CPU types. It cannot reboot and has no Debian, RHEL or second computer. To repeat the
+manual checks, use two disposable x86-64 servers, one with Debian 12 and one with a RHEL 9
+clone such as AlmaLinux 9. Record the commit, hashes, versions, results and any checks you
+did not run. Do not record secrets or logs.
 
 1. Prepare both servers with systemd, Docker and two other computers, one inside and one outside the network you will allow. On the clone `getenforce` must print `Enforcing`, now and after the reboot. Record `uname -mr`, `/etc/os-release`, `systemctl --version`, `getconf GNU_LIBC_VERSION`, `openssl version`, `psql --version` and `nats-server -v`.
 2. Start the release workflow and leave it waiting for approval. Download its two packed files, compare both SHA-256 values with the run's summary and run `sha256sum --strict -c SHA256SUMS`. Unpack them on both servers. If the run expires, start a new one and compare its hashes. If the files changed, check again from the start.
