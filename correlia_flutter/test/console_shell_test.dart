@@ -1206,6 +1206,469 @@ void main() {
     });
   }
 
+  /// Makes the server answer both lists with the rights called [stamp].
+  void rights(
+    String stamp, {
+    List<AlertView>? firing,
+    List<ConsoleIncidentView>? open,
+    int omitted = 0,
+  }) {
+    alerts.initial = AlertSnapshot(
+      accessStamp: stamp,
+      alerts: firing ?? alerts.initial.alerts,
+      omittedCount: omitted,
+      cursor: 'v1.$stamp.0',
+    );
+    incidents.initial = window(
+      open ?? incidents.initial.rows,
+      stamp: stamp,
+      cursor: 'v1.$stamp.0',
+    );
+  }
+
+  /// The next ten-second check of Alerts and of Incidents.
+  var checks = <FakeTimer>[];
+
+  /// Runs the ten-second check of [list], which needs no wake-up.
+  Future<void> check(WidgetTester tester, String list) async {
+    bool due(FakeTimer t) =>
+        t.isActive && t.duration == const Duration(seconds: 10);
+    if (checks.isEmpty || !checks.every(due)) {
+      // Fresh lists start together, Alerts first.
+      checks = [...timers.timers.where(due).take(2)];
+    }
+    final index = list == 'alerts' ? 0 : 1;
+    final known = timers.timers.length;
+    checks[index].fire();
+    checks[index] = timers.timers.skip(known).firstWhere(due);
+    await settle(tester);
+  }
+
+  Future<void> useTallWindow(WidgetTester tester) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 1200));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+  }
+
+  (int, int) snapshots() => (alerts.snapshots, incidents.snapshots);
+  final live = find.text('Live');
+
+  testWidgets('LV10 Old cursors cannot hide a grant', (tester) async {
+    for (final path in ['/alerts', '/incidents']) {
+      for (final reporter in ['alerts', 'incidents']) {
+        final reason = '$reporter reports on $path';
+        session.who = person('ada@example.org');
+        rights('1', firing: [alertView(1)], open: [incident('1')]);
+        final browser = await reload(tester, path);
+        final before = snapshots();
+        final people = session.count('currentPerson');
+        alerts.cursors.clear();
+        incidents.feeds.clear();
+
+        // The team's work is older than both cursors, so no feed has it.
+        session.who = person('ada@example.org', role: .incidentOperator);
+        rights(
+          '2',
+          firing: [
+            alertView(1),
+            alertView(5, summary: 'Older team alert'),
+          ],
+          open: [incident('1'), incident('5')],
+        );
+        alerts.pages.add(
+          page([alertView(8, summary: 'Refused reply')], stamp: '2'),
+        );
+        await check(tester, reporter);
+        alerts.pages.clear();
+        expect(
+          [...alerts.cursors, ...incidents.feeds],
+          ['v1.1.0'],
+          reason: reason,
+        );
+        expect(snapshots(), (before.$1 + 1, before.$2 + 1), reason: reason);
+        expect(session.count('currentPerson'), people + 1);
+        expectList(browser, path);
+        expect(find.text('ada@example.org · operator'), findsOneWidget);
+        expect(live, findsOneWidget);
+        for (final (name, row) in [
+          ('alerts', find.text('Older team alert')),
+          ('incidents', find.byKey(const ValueKey('incident-5'))),
+        ]) {
+          await tab(tester, name);
+          expect(row, findsOneWidget, reason: reason);
+        }
+        expect(find.text('Refused reply'), findsNothing);
+
+        // A team role may change what is allowed without changing a row.
+        rights('3');
+        await check(tester, reporter);
+        expect(snapshots(), (before.$1 + 2, before.$2 + 2), reason: reason);
+
+        // A partial Alerts list reads snapshots, which carry the stamp too.
+        rights('4', omitted: 3);
+        await check(tester, reporter);
+        rights('5');
+        await check(tester, 'alerts');
+        // The refused snapshot of the old list counts as well.
+        expect(snapshots(), (before.$1 + 5, before.$2 + 4), reason: reason);
+        for (final list in ['alerts', 'incidents']) {
+          await check(tester, list);
+        }
+        expect(alerts.cursors.last, 'v1.5.0');
+        expect(incidents.feeds.last, 'v1.5.0');
+        expect(snapshots(), (before.$1 + 5, before.$2 + 4), reason: reason);
+      }
+    }
+  });
+
+  testWidgets('LV11 No frozen exception', (tester) async {
+    await useTallWindow(tester);
+    final semantics = tester.ensureSemantics();
+    const twin = '00000000-0000-0000-0000-6fc248fa0183';
+    final stays = incident('1');
+    rights(
+      '1',
+      firing: [
+        alertView(1),
+        alertView(2, summary: 'CPU high'),
+      ],
+      open: [stays, incident('2'), incident('3')],
+    );
+    alerts.initial.alerts.last.sourceInstance = twin;
+    final browser = await reload(tester, '/alerts');
+    expect(find.textContaining('6fc248fa0183'), findsWidgets);
+    await tester.enterText(find.byType(TextField), 'CPU');
+    await tester.pumpAndSettle();
+    expect(find.text('Disk full'), findsNothing);
+
+    await tab(tester, 'incidents');
+    incidents.details.addAll([
+      () async => members([member('10', summary: 'Alert in 1')]),
+      () async => members([member('20', summary: 'Alert in 2')]),
+      () async => throw ServerpodClientInternalServerError(),
+    ]);
+    for (final id in ['1', '2', '3']) {
+      await tester.tap(find.byKey(ValueKey('incident-$id')));
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.byKey(const ValueKey('incident-3')));
+    await tester.pumpAndSettle();
+
+    // With the same rights, a row that leaves the 500 keeps its open details.
+    rights('1', open: [incident('4'), stays, incident('3')]);
+    await check(tester, 'incidents');
+    expect(find.textContaining('no longer among the 500'), findsOneWidget);
+    expect(find.text('Alert in 2'), findsOneWidget);
+    expect(find.text('Show changes'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    final focus = FocusManager.instance.primaryFocus!;
+    expect(focus.context, isNotNull);
+    final speech = timers.timers.lastWhere((t) => t.isActive);
+    expect(speech.duration, const Duration(seconds: 10));
+
+    final old = [...timers.timers.where((t) => t.isActive)];
+    final requests = incidents.requests.length;
+    rights('2', firing: [alertView(1)], open: [stays]);
+    final firing = alerts.pendingSnapshot = Completer<AlertSnapshot>();
+    final open = Completer<ConsoleIncidentSnapshot>();
+    incidents.nextSnapshot = () => open.future;
+    await check(tester, 'alerts');
+
+    void expectNothingOld(String when) {
+      final shown = [
+        for (final text in tester.widgetList<RichText>(find.byType(RichText)))
+          text.text.toPlainText(),
+        tester.binding.renderViews.single.debugSemantics!.toStringDeep(),
+      ].join('\n');
+      for (final word in [
+        'Alert in',
+        'CPU',
+        'host-2',
+        'host-3',
+        'host-4',
+        'no longer among',
+        'Show changes',
+        'new incident',
+        '6fc248fa0183',
+      ]) {
+        expect(shown, isNot(contains(word)), reason: when);
+      }
+      expect(find.byKey(const ValueKey('sign-in-card')), findsNothing);
+      expect(find.text('ada@example.org · viewer'), findsOneWidget);
+    }
+
+    expectList(browser, '/incidents');
+    expect(focus.context?.mounted, isNot(true), reason: 'focused row');
+    expect(old.where((t) => t.isActive), isEmpty);
+    expect(speech.isActive, isFalse, reason: 'queued speech');
+    for (final name in ['alerts', 'incidents']) {
+      await tab(tester, name);
+      expectNothingOld('$name before loading');
+      expect(find.text('Disk full'), findsNothing);
+      expect(find.textContaining('host-'), findsNothing);
+      expect(find.text('Connecting'), findsOneWidget);
+      final badge = find.byKey(ValueKey('tab-$name'));
+      final label = tester.widget<RichText>(paragraphIn(badge));
+      expect(label.text.toPlainText(), isNot(matches(RegExp(r'\d'))));
+    }
+
+    firing.complete(alerts.initial);
+    open.complete(incidents.initial);
+    await tester.pumpAndSettle();
+    expectNothingOld('with the new list');
+    expect(find.byKey(const ValueKey('incident-1')), findsOneWidget);
+    expect(incidents.requests, hasLength(requests), reason: 'closed');
+    await tab(tester, 'alerts');
+    expectNothingOld('on the other tab');
+    expect(find.text('Disk full'), findsOneWidget, reason: 'no old filter');
+    semantics.dispose();
+  });
+
+  testWidgets('LV12 Late replies, refusals and a lost identity check', (
+    tester,
+  ) async {
+    final denied = ConsoleAccessDeniedException(message: 'no longer allowed');
+    final outcomes = <String, Object?>{
+      'success': null,
+      'no session': noSession,
+      'denied': denied,
+      'lost': lostReply,
+      'busy': IncidentConsoleException(code: 'console_read_busy'),
+    };
+    void finish<T>(Completer<T> call, T value, Object? error) =>
+        error == null ? call.complete(value) : call.completeError(error);
+
+    for (final late in ['feed', 'snapshot', 'members', 'refresh', 'check']) {
+      for (final MapEntry(key: name, value: error) in outcomes.entries) {
+        final reason = '$late: $name';
+        session.who = ada;
+        rights(
+          '1',
+          firing: [alertView(1)],
+          open: [incident('1')],
+          omitted: late == 'snapshot' ? 1 : 0,
+        );
+        await reload(tester, '/incidents');
+
+        // One call of the old lists stays open while the other list reports.
+        late void Function() answer;
+        final reporter = switch (late) {
+          'feed' || 'snapshot' || 'check' => 'incidents',
+          _ => 'alerts',
+        };
+        switch (late) {
+          case 'feed':
+            final call = alerts.pending = Completer<FeedPage>();
+            final old = page([alertView(9, summary: 'Late')], stamp: '3');
+            answer = () => finish(call, old, error);
+            await check(tester, 'alerts');
+          case 'snapshot':
+            final call = alerts.pendingSnapshot = Completer<AlertSnapshot>();
+            final old = alerts.initial.copyWith(
+              accessStamp: '3',
+              alerts: [alertView(9, summary: 'Late')],
+            );
+            answer = () => finish(call, old, error);
+            await check(tester, 'alerts');
+          case 'members':
+            final call = Completer<ConsoleIncidentMembers>();
+            incidents.details.add(() => call.future);
+            await tester.tap(find.byKey(const ValueKey('incident-1')));
+            final old = members([member('10', summary: 'Late')]);
+            answer = () => finish(call, old, error);
+          case 'refresh':
+            incidents.details.add(() async => members([member('10')]));
+            await tester.tap(find.byKey(const ValueKey('incident-1')));
+            await tester.pumpAndSettle();
+            final call = Completer<ConsoleIncidentMemberRefresh>();
+            incidents.pendingRefreshes.add(() => call.future);
+            await check(tester, 'incidents');
+            final old = ConsoleIncidentMemberRefresh(
+              rows: [member('10', summary: 'Late')],
+            );
+            answer = () => finish(call, old, error);
+          case 'check':
+            if (error != null) session.failures['currentPerson'] = error;
+            final call = session.hold('currentPerson');
+            answer = call.complete;
+            alerts.streams.last.addError(lostReply);
+            await settle(tester);
+            await retryAfter(tester, 1);
+            session.failures.clear();
+        }
+        await settle(tester);
+        final before = snapshots();
+        final people = session.count('currentPerson');
+        final streams = (alerts.streams.length, incidents.streams.length);
+        alerts
+          ..pending = null
+          ..pendingSnapshot = null;
+        rights('2', firing: [alertView(2, summary: 'New rights')]);
+        await check(tester, reporter);
+        void expectFresh() {
+          expect(snapshots(), (before.$1 + 1, before.$2 + 1), reason: reason);
+          expect(session.count('currentPerson'), people + 1, reason: reason);
+          expect(
+            (alerts.streams.length, incidents.streams.length),
+            (streams.$1 + 1, streams.$2 + 1),
+            reason: reason,
+          );
+          expect(live, findsOneWidget, reason: reason);
+          expect(find.text('ada@example.org · admin'), findsOneWidget);
+          expect(find.byKey(const ValueKey('incident-1')), findsOneWidget);
+          expect(find.text('Late'), findsNothing, reason: reason);
+        }
+
+        expectFresh();
+        answer();
+        await tester.pumpAndSettle();
+        expectFresh();
+        await tab(tester, 'alerts');
+        expect(find.text('New rights'), findsOneWidget, reason: reason);
+        expect(find.text('Late'), findsNothing, reason: reason);
+      }
+    }
+
+    // The new lists load while the header still waits for its own answer.
+    for (final outcome in ['lost', 'refused', 'another person', 'obsolete']) {
+      session.who = ada;
+      rights('1', firing: [alertView(1)], open: [incident('1')]);
+      final browser = await reload(tester, '/incidents');
+      final before = snapshots();
+      session.who = person('ada@example.org');
+      session.failures.addAll({
+        if (outcome == 'lost') 'currentPerson': lostReply,
+        if (outcome case 'refused' || 'obsolete') 'currentPerson': noSession,
+      });
+      if (outcome == 'another person') {
+        session.who = person(
+          'grace@example.org',
+        ).copyWith(id: const Uuid().v4obj());
+      }
+      final answer = session.hold('currentPerson');
+      rights('2');
+      await check(tester, 'incidents');
+      expect(snapshots(), (before.$1 + 1, before.$2 + 1));
+      expect(live, findsOneWidget);
+      expect(find.byKey(const ValueKey('incident-1')), findsOneWidget);
+      expect(find.text('ada@example.org · admin'), findsOneWidget);
+      session.failures.clear();
+      if (outcome == 'obsolete') {
+        rights('3');
+        await check(tester, 'alerts');
+        expect(find.text('ada@example.org · viewer'), findsOneWidget);
+      }
+      answer.complete();
+      await tester.pumpAndSettle();
+      if (outcome == 'refused') {
+        expect(find.byKey(const ValueKey('sign-in-card')), findsOneWidget);
+        expect(find.byKey(const ValueKey('incident-1')), findsNothing);
+        expect(timers.timers.where((t) => t.isActive), isEmpty);
+        continue;
+      }
+      expectList(browser, '/incidents');
+      expect(find.text(unknownPerson), findsNothing);
+      expect(live, findsOneWidget);
+      expect(
+        find.text(switch (outcome) {
+          'lost' => 'ada@example.org · admin',
+          'another person' => 'grace@example.org · viewer',
+          _ => 'ada@example.org · viewer',
+        }),
+        findsOneWidget,
+      );
+      final replaced = outcome == 'lost' ? 1 : 2;
+      expect(snapshots(), (before.$1 + replaced, before.$2 + replaced));
+      if (outcome != 'lost') continue;
+
+      // The new lists still obey a refusal, and it clears both.
+      alerts.failure = denied;
+      await check(tester, 'alerts');
+      expect(find.text('This console does not have access'), findsOneWidget);
+      expect(find.byKey(const ValueKey('incident-1')), findsNothing);
+      expect(timers.timers.where((t) => t.isActive), isEmpty);
+      alerts.failure = null;
+    }
+  });
+
+  testWidgets('LV13 Reconnect after a change', (tester) async {
+    await useTallWindow(tester);
+    for (final ending in ['same rights', 'other rights', 'ended session']) {
+      for (final path in ['/alerts', '/incidents']) {
+        final reason = '$ending on $path';
+        session.who = ada;
+        rights('1', firing: [alertView(1)], open: [incident('1')]);
+        final browser = await reload(tester, '/incidents');
+        incidents.details.add(() async => members([member('10')]));
+        await tester.tap(find.byKey(const ValueKey('incident-1')));
+        await tester.pumpAndSettle();
+        await browseTo(tester, browser, path);
+        final row = path == '/alerts'
+            ? find.text('Disk full')
+            : find.text('Alert on node');
+        final before = snapshots();
+        final refreshes = incidents.refreshes.length;
+        alerts.cursors.clear();
+
+        session.failures['currentPerson'] = lostReply;
+        alerts.streams.last.addError(lostReply);
+        incidents.streams.last.addError(lostReply);
+        await tester.pumpAndSettle();
+        // The waits add up to more than a minute.
+        for (final seconds in [1, 2, 4, 10, 10, 10, 10, 10, 10]) {
+          expect(find.text('Offline'), findsOneWidget, reason: reason);
+          expect(
+            find.textContaining('This is the list as of'),
+            findsOneWidget,
+            reason: reason,
+          );
+          expect(row, findsOneWidget, reason: reason);
+          await retryAfter(tester, seconds);
+        }
+        expect(snapshots(), before);
+        expect(alerts.cursors, isEmpty);
+
+        session.failures.clear();
+        final firing = Completer<AlertSnapshot>();
+        final open = Completer<ConsoleIncidentSnapshot>();
+        if (ending == 'ended session') session.who = null;
+        if (ending == 'other rights') {
+          session.who = person('ada@example.org');
+          rights('2', firing: [], open: []);
+          // The old Incidents list reads first, then both new lists.
+          alerts.pendingSnapshot = firing;
+          incidents.nextSnapshot = () => open.future;
+        }
+        await retryAfter(tester, 10);
+        switch (ending) {
+          case 'same rights':
+            expect(live, findsOneWidget, reason: reason);
+            expect(row, findsOneWidget, reason: reason);
+            expect(alerts.cursors, everyElement('v1.1.0'));
+            expect(alerts.cursors, isNotEmpty);
+            expect(snapshots(), (before.$1, before.$2 + 1), reason: reason);
+            expect(incidents.refreshes.length, refreshes + 1, reason: reason);
+          case 'other rights':
+            expect(live, findsNothing, reason: reason);
+            expect(row, findsNothing, reason: reason);
+            expect(find.text('Connecting'), findsOneWidget);
+            firing.complete(alerts.initial);
+            open.complete(incidents.initial);
+            await tester.pumpAndSettle();
+            expect(live, findsOneWidget, reason: reason);
+            expect(row, findsNothing, reason: reason);
+            expect(find.text('ada@example.org · viewer'), findsOneWidget);
+            alerts.pendingSnapshot = null;
+            incidents.nextSnapshot = null;
+          case 'ended session':
+            expect(find.byKey(const ValueKey('sign-in-card')), findsOneWidget);
+            expect(row, findsNothing);
+            expect(snapshots(), before);
+        }
+      }
+    }
+  });
+
   testWidgets('sign-out discards both list states even on Back', (
     tester,
   ) async {

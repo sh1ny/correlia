@@ -113,6 +113,7 @@ final class IncidentFeedController extends ChangeNotifier {
     TimerFactory? timerFactory,
     ValueNotifier<ConsoleStop?>? access,
     this._recheck,
+    this._accepts,
     ConsoleSourceIds? sourceIds,
   }) : clock = clock ?? DateTime.now,
        sourceIds = sourceIds ?? ConsoleSourceIds(),
@@ -131,6 +132,9 @@ final class IncidentFeedController extends ChangeNotifier {
 
   /// Asks who is signed in before a broken stream is opened again.
   final Future<void> Function()? _recheck;
+
+  /// Whether a reply with this access stamp may change the list.
+  final bool Function(String stamp)? _accepts;
   final bool _ownsAccess;
   final bool _ownsSourceIds;
 
@@ -355,6 +359,7 @@ final class IncidentFeedController extends ChangeNotifier {
     }
   }
 
+  bool _accepted(String stamp) => _accepts?.call(stamp) ?? true;
   bool _valid(int generation) => _enabled && generation == _epoch;
   bool _hasPanel(IncidentPanel panel) =>
       _enabled && identical(_panels[panel.id], panel) && panel.frozenAt == null;
@@ -383,13 +388,13 @@ final class IncidentFeedController extends ChangeNotifier {
       if (snapshot) {
         result = await _api.snapshot();
         entries = const [];
-        if (!_valid(generation)) return;
+        if (!_valid(generation) || !_accepted(result.accessStamp)) return;
         _wantSnapshot = false;
       } else {
         final page = await _api.feed(_window!.cursor, 200);
-        if (!_valid(generation)) return;
-        entries = page.entries;
         result = page.window;
+        if (!_valid(generation) || !_accepted(result.accessStamp)) return;
+        entries = page.entries;
         _rememberNamespaces(page.updates);
         _wantSnapshot = page.more;
         _due |= page.more;

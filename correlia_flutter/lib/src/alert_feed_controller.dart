@@ -18,6 +18,7 @@ final class AlertFeedController extends ChangeNotifier {
     TimerFactory? timerFactory,
     ValueNotifier<ConsoleStop?>? access,
     this._recheck,
+    this._accepts,
     ConsoleSourceIds? sourceIds,
   }) : clock = clock ?? DateTime.now,
        sourceIds = sourceIds ?? ConsoleSourceIds(),
@@ -43,6 +44,9 @@ final class AlertFeedController extends ChangeNotifier {
 
   /// Asks who is signed in before a broken stream is opened again.
   final Future<void> Function()? _recheck;
+
+  /// Whether a reply with this access stamp may change the list.
+  final bool Function(String stamp)? _accepts;
   final bool _ownsAccess;
   final bool _ownsSourceIds;
 
@@ -267,6 +271,7 @@ final class AlertFeedController extends ChangeNotifier {
         if (snapshotNeeded) {
           final snapshot = await _api.snapshot();
           if (_disposed || generation != _generation) return;
+          if (!_accepted(snapshot.accessStamp)) return;
           _alerts.clear();
           _tombstones.clear();
           for (final alert in snapshot.alerts) {
@@ -279,6 +284,7 @@ final class AlertFeedController extends ChangeNotifier {
         } else {
           final response = await _api.feed(_cursor!, 200);
           if (_disposed || generation != _generation) return;
+          if (!_accepted(response.accessStamp)) return;
           var changed = false;
           for (final alert in response.alerts) {
             if (_apply(alert)) changed = true;
@@ -331,6 +337,8 @@ final class AlertFeedController extends ChangeNotifier {
       }
     }
   }
+
+  bool _accepted(String stamp) => _accepts?.call(stamp) ?? true;
 
   bool _apply(AlertView alert) {
     final previous = _alerts[alert.id];

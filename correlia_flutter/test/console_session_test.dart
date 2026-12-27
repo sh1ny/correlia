@@ -362,6 +362,21 @@ void main() {
       expect(session.listEpoch, greaterThan(epoch));
     });
 
+    test('only the current lists can replace themselves', () async {
+      final epoch = session.listEpoch;
+      final late = api.hold('currentPerson');
+      final replaced = session.replaceLists(epoch);
+      expect(session.listEpoch, epoch + 1, reason: 'before any answer');
+      await session.replaceLists(epoch);
+      expect(session.listEpoch, epoch + 1);
+      session.stop(ConsoleStop.refused);
+      late.complete();
+      await replaced;
+      await session.replaceLists(session.listEpoch);
+      expect(session.identity, isA<AccessRefused>());
+      expect(api.count('currentPerson'), 2);
+    });
+
     test('a late answer cannot undo what ended the session', () async {
       final late = api.hold('currentPerson');
       final recheck = session.recheck();

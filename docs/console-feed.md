@@ -133,6 +133,18 @@ The stamp does not show every change of access. It stays the same when a team ge
 already carry, or when an incident reaches its threshold. Take a new Alerts snapshot
 regularly, even if the stamp is the same.
 
+The console compares the stamps itself. It checks each list every ten seconds, also the one on the
+other tab. When either list gets a different stamp, both start again at once. The search, the
+selection, the scroll position, held changes and every open incident are gone, also incidents the
+person may still read. This also happens in an installation without teams when an admin changes
+someone's role. The person stays signed in on the same tab.
+
+The new lists load while the console asks `me.get` for the current role. If that call gets no
+answer, the lists keep working and the header shows the last confirmed role until the next successful check. If
+the answer says that the session has ended, the sign-in page opens. A lost connection alone
+clears nothing: the rows stay, marked with their age, until the server answers again. If the roles
+changed in the meantime, the old rows disappear before the list shows "Live".
+
 Upgrade all API processes together and reload open consoles. A console from an older version
 ignores the stamp and keeps rows that the person may no longer read. A new console shows an error when an older server
 leaves out the stamp, and tries again.
