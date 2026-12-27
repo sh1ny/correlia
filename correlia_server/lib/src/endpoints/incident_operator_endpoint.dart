@@ -8,7 +8,6 @@ import '../incident/incident_writer.dart';
 import '../incident/operator_input.dart';
 import '../ingest/ingest_test_gates.dart';
 import '../output/incident_operator_delivery.dart';
-import '../people/team_access.dart';
 import '../pipeline/operator_runtime.dart';
 
 enum _Scalar { acknowledge, unacknowledge, close, note }
@@ -342,7 +341,7 @@ class IncidentOperatorEndpoint extends Endpoint {
     var expired = false;
     return IncidentOperatorRepository(
       session,
-      access: (test ? runtime.teamAccessForTest : null) ?? const TeamAccess(),
+      access: OperatorRuntime.accessOf(session),
       limitForTest: limitForTest,
       afterWriteForTest: gate == null
           ? null

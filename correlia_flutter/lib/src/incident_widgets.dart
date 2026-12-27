@@ -843,24 +843,32 @@ final class _OpeningGrouping extends StatelessWidget {
     required this.width,
     required this.sources,
     required this.related,
+    required this.linkedElsewhere,
   });
   final ConsoleIncidentView row;
   final double width;
   final ConsoleSourceIds sources;
   final List<ConsoleIncidentRelation> related;
+  final bool linkedElsewhere;
 
   @override
   Widget build(BuildContext context) {
     final one = row.members == 1;
     final splitFrom = row.splitFrom;
-    final prefix = splitFrom == null
-        ? 'Rule '
-        : 'This incident keeps the grouping of incident $splitFrom: rule ';
+    final mergedIn = related.any((r) => r.kind == 'merge' && !r.outgoing);
+    // Behind a hidden link, alerts may have come or gone by hand. Then the rule
+    // did not put exactly these alerts together.
+    final stated = row.wasSplitOff || linkedElsewhere && !mergedIn;
+    final prefix = splitFrom != null
+        ? 'This incident keeps the grouping of incident $splitFrom: rule '
+        : stated
+        ? 'This incident has this grouping: rule '
+        : 'Rule ';
     final values = grouping(row, expanded: true);
-    final introduction = switch (splitFrom) {
-      String() => values.isEmpty ? '' : ', ',
+    final introduction = switch (stated) {
+      true => values.isEmpty ? '' : ', ',
       _ when one => ' grouped this alert by ',
-      _ when related.any((r) => r.kind == 'merge' && !r.outgoing) =>
+      _ when mergedIn =>
         ' put these alerts together, except those merged in, because they share ',
       _ => ' put these alerts together because they share ',
     };
@@ -869,10 +877,10 @@ final class _OpeningGrouping extends StatelessWidget {
         ? namespace
         : null;
     final ending = id != null && width > 1000 ? sources.shortened(id) : null;
-    final suffix = switch ((namespace, splitFrom, id, one)) {
+    final suffix = switch ((namespace, stated, id, one)) {
       (null, _, _, _) => '',
-      (_, String(), null, _) => ', namespace ',
-      (_, String(), String(), _) => ', source ',
+      (_, true, null, _) => ', namespace ',
+      (_, true, String(), _) => ', source ',
       (_, _, String(), true) => ', and by its source ',
       (_, _, String(), false) => ', and come from source ',
       (_, _, null, true) => ', and by the namespace of its source, ',
@@ -1121,6 +1129,7 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
           width: width,
           sources: sources,
           related: related,
+          linkedElsewhere: panel.linkedElsewhere,
         ),
       ),
       const SizedBox(height: 12),
@@ -1131,7 +1140,7 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                children: _statusFacts(row, related, now, labelWidth: 92),
+                children: _statusFacts(row, panel, now, labelWidth: 92),
               ),
             ),
             const SizedBox(width: 48),
@@ -1145,7 +1154,7 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
           ],
         )
       else ...[
-        ..._statusFacts(row, related, now),
+        ..._statusFacts(row, panel, now),
         ..._timingFacts(row, now),
       ],
     ];
@@ -1452,10 +1461,11 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
 
   List<Widget> _statusFacts(
     ConsoleIncidentView row,
-    List<ConsoleIncidentRelation> related,
+    IncidentPanel panel,
     DateTime now, {
     double labelWidth = 132,
   }) {
+    final related = panel.related;
     final status = incidentExplanation(row, related, now);
     final target = status.incidentId;
     ConsoleIncidentRelation? statusRelation;
@@ -1482,7 +1492,7 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
         labelWidth: labelWidth,
       ),
       _fact('Severity', Text(severityExplanation(row)), labelWidth: labelWidth),
-      if (other.isNotEmpty)
+      if (other.isNotEmpty || panel.linkedElsewhere)
         _fact(
           'Related',
           Column(
@@ -1490,6 +1500,11 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
             spacing: 4,
             children: [
               for (final relation in other) _related(relation, now),
+              if (panel.linkedElsewhere)
+                Semantics(
+                  container: true,
+                  child: const Text('linked elsewhere'),
+                ),
             ],
           ),
           labelWidth: labelWidth,
@@ -1882,7 +1897,7 @@ final class _MemberRow extends StatelessWidget {
       fontSize: width <= 1000 ? 14 : null,
     );
     final movedPrefix = onPhone ? 'Moved to ' : 'To ';
-    final departure = member.active
+    final departure = member.active || left == null && destination == null
         ? const SizedBox.shrink()
         : destination == null
         ? Text('${onPhone ? '$state ' : ''}$leftText', style: departureStyle)

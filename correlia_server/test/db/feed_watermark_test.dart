@@ -13,6 +13,7 @@ import 'package:test/test.dart';
 import '../integration/test_tools/serverpod_test_tools.dart';
 import '../support/ingest_schema.dart';
 import '../support/sign_in_fixture.dart';
+import '../support/team_fixture.dart';
 import '../support/test_people.dart';
 
 void main() {
@@ -25,7 +26,9 @@ void main() {
         await initializeIngestSchema(writer);
         await writer.db.unsafeExecute('DELETE FROM activity');
         final reader = FeedReader(builder.build());
-        final cursor = (await reader.snapshot()).cursor;
+        final cursor = (await reader.snapshot(
+          teamReader(await addReader(reader.session)),
+        )).cursor;
         final started = Completer<void>();
         final release = Completer<void>();
         final firstPoll = Completer<void>();
@@ -75,7 +78,9 @@ VALUES (now(), 'alert', 1, 1, 'created', 'pipeline')
         await initializeIngestSchema(writer);
         await writer.db.unsafeExecute('DELETE FROM activity');
         final reader = FeedReader(builder.build());
-        final cursor = (await reader.snapshot()).cursor;
+        final cursor = (await reader.snapshot(
+          teamReader(await addReader(reader.session)),
+        )).cursor;
         final wake = Completer<void>();
         final poller = FeedWatermarkSubsystem(
           openSession: () async => builder.build(),

@@ -5,12 +5,20 @@ import 'package:serverpod/serverpod.dart';
 import '../correlation/correlation_document.dart';
 import '../feed/feed_cursor.dart';
 import '../generated/protocol.dart';
+import '../people/team_access.dart';
 import 'incident_read_budget.dart';
 
 const _tenant = 'default';
 const _windowLimit = 500;
 
 typedef _Row = Map<String, Object?>;
+
+/// The links of an incident that the person may read, and whether it has any
+/// that they may not.
+typedef IncidentRelations = ({
+  List<ConsoleIncidentRelation> links,
+  bool elsewhere,
+});
 
 // Storage orders unknown below info for correlation, but the console follows
 // the existing alert list. Display the stored current and peak values.
@@ -23,11 +31,17 @@ const _latestVisible = '''SELECT occurred_at FROM activity
   ORDER BY entity_version DESC,id DESC LIMIT 1''';
 
 /// Reads the bounded incident list and durable changes from one view.
+///
+/// Incidents that the person may not read count nowhere and are never named.
 final class IncidentConsoleReader {
   /// Uses the admitted read's short, read-only transaction.
-  IncidentConsoleReader(this._sql);
+  IncidentConsoleReader(this._sql, this._reader);
 
   final IncidentReadSql _sql;
+  final TeamReader _reader;
+
+  /// What the person may read in this view, found at the first use.
+  late final Future<ReadScope> scope = _reader.open(_sql.query);
 
   Future<BigInt> _watermark() async => BigInt.parse(
     (await _sql.query(
@@ -104,8 +118,10 @@ final class IncidentConsoleReader {
     );
   }
 
-  /// Reads links for a crossed incident without loading either peer's details.
-  Future<List<ConsoleIncidentRelation>> related(int id) async {
+  /// Reads the links of a crossed incident without loading any details of the
+  /// other incidents. The caller checks that the person may read [id].
+  Future<IncidentRelations> related(int id) async {
+    final scope = await this.scope;
     final rows = await _sql.query(
       '''
       WITH peers AS (
@@ -114,8 +130,8 @@ final class IncidentConsoleReader {
         UNION ALL
         SELECT predecessor_id,reason,created_at,false
         FROM incident_links WHERE successor_id=@id
-      )
-      SELECT p.id,p.crossed_version IS NOT NULL AS crossed,
+      ), found AS (
+      SELECT p.id,p.team_id,p.crossed_version IS NOT NULL AS crossed,
         CASE WHEN i.merged_into_id=p.id OR p.merged_into_id=i.id THEN 'merge'
           WHEN i.split_from_id=p.id OR p.split_from_id=i.id THEN 'split'
           ELSE peers.reason END AS kind,
@@ -128,46 +144,60 @@ final class IncidentConsoleReader {
         p.opened_seconds,p.opened_nanos
       FROM peers JOIN incidents p ON p.id=peers.peer JOIN incidents i ON i.id=@id
       WHERE i.tenant=@tenant AND p.tenant=i.tenant AND i.crossed_version IS NOT NULL
-      ORDER BY occurred_at,p.id LIMIT 16385
+      )
+      SELECT hidden.elsewhere,p.* FROM (SELECT EXISTS(
+        SELECT 1 FROM found p CROSS JOIN ${ReadScope.caller}
+        WHERE NOT ${scope.reads('p')}) AS elsewhere) hidden
+      LEFT JOIN (SELECT p.* FROM found p CROSS JOIN ${ReadScope.caller}
+        WHERE ${scope.reads('p')}
+        ORDER BY p.occurred_at,p.id LIMIT 16385) p ON true
+      ORDER BY p.occurred_at,p.id
     ''',
-      {'id': id, 'tenant': _tenant},
+      {'id': id, 'tenant': _tenant, ...scope.parameters},
     );
     if (rows.length > 16384) {
       throw IncidentConsoleException(code: 'console_read_failed');
     }
-    return [
-      for (final row in rows.map((r) => r.toColumnMap()))
-        ConsoleIncidentRelation(
-          incidentId: '${row['id']}',
-          kind: row['kind'] as String,
-          outgoing: row['outgoing'] as bool,
-          crossed: row['crossed'] as bool,
-          occurredAt: row['occurred_at'] as DateTime,
-          openedAt: _time(row, 'opened')!,
-        ),
-    ];
+    return (
+      links: [
+        for (final row in rows.map((r) => r.toColumnMap()))
+          if (row['id'] case final int peer)
+            ConsoleIncidentRelation(
+              incidentId: '$peer',
+              kind: row['kind'] as String,
+              outgoing: row['outgoing'] as bool,
+              crossed: row['crossed'] as bool,
+              occurredAt: row['occurred_at'] as DateTime,
+              openedAt: _time(row, 'opened')!,
+            ),
+      ],
+      elsewhere: rows.first[0] as bool,
+    );
   }
 
   Future<(ConsoleIncidentSnapshot, Map<int, ConsoleIncidentView>)> _view(
     FeedCursor cursor,
     Iterable<int> changed,
   ) async {
+    final scope = await this.scope;
+    final readable = '${ReadScope.caller} WHERE ${scope.reads('i')} AND';
     final counts = (await _sql.query(
       '''
       SELECT count(*) FILTER(WHERE crossed_version IS NOT NULL AND status='open'),
         count(*) FILTER(WHERE crossed_version IS NOT NULL AND status<>'open'),
         count(*) FILTER(WHERE crossed_version IS NULL AND status='open'),
         count(*) FILTER(WHERE crossed_version IS NULL AND status='resolved')
-      FROM incidents WHERE tenant=@tenant
+      FROM incidents i CROSS JOIN $readable tenant=@tenant
     ''',
-      const {'tenant': _tenant},
+      {'tenant': _tenant, ...scope.parameters},
     )).single;
     final open = await _sql.query(
       '''
-      SELECT id FROM incidents WHERE tenant=@tenant AND status='open' AND crossed_version IS NOT NULL
-      ORDER BY $_severityOrder,opened_seconds DESC,opened_nanos DESC,id LIMIT $_windowLimit
+      SELECT i.id FROM incidents i CROSS JOIN $readable
+        tenant=@tenant AND status='open' AND crossed_version IS NOT NULL
+      ORDER BY $_severityOrder,opened_seconds DESC,opened_nanos DESC,i.id LIMIT $_windowLimit
     ''',
-      const {'tenant': _tenant},
+      {'tenant': _tenant, ...scope.parameters},
     );
     final take = _windowLimit - open.length;
     final ordered = [for (final row in open) row[0] as int];
@@ -175,10 +205,10 @@ final class IncidentConsoleReader {
       final ended = await _sql.query(
         '''
         SELECT i.id FROM incidents i LEFT JOIN LATERAL ($_latestVisible) v ON true
-        WHERE i.tenant=@tenant AND i.status<>'open' AND i.crossed_version IS NOT NULL
+        CROSS JOIN $readable i.tenant=@tenant AND i.status<>'open' AND i.crossed_version IS NOT NULL
         ORDER BY v.occurred_at DESC NULLS LAST,i.id LIMIT @take
       ''',
-        {'tenant': _tenant, 'take': take},
+        {'tenant': _tenant, 'take': take, ...scope.parameters},
       );
       ordered.addAll(ended.map((r) => r[0] as int));
     }
@@ -193,7 +223,10 @@ final class IncidentConsoleReader {
         i.current_severity,i.peak_severity,i.acknowledged_at,i.active_members,
         i.opened_seconds,i.opened_nanos,i.resolved_seconds,i.resolved_nanos,i.closed_at,
         i.reopened_seconds,i.reopened_nanos,i.prior_resolved_seconds,i.prior_resolved_nanos,
-        i.reopen_seconds,i.max_open_seconds,i.admission_end,i.split_from_id,i.merged_into_id,i.merged_member_count,
+        i.reopen_seconds,i.max_open_seconds,i.admission_end,
+        CASE WHEN ${scope.reads('origin')} THEN i.split_from_id END AS split_from_id,
+        CASE WHEN ${scope.reads('target')} THEN i.merged_into_id END AS merged_into_id,
+        CASE WHEN ${scope.reads('target')} THEN i.merged_member_count END AS merged_member_count,
         v.occurred_at AS last_change,
         COALESCE(owner.email,i.owner_ref) AS owner,owner.active IS FALSE AS owner_removed,
         COALESCE(closer.email,i.closed_by) AS closed_by,closer.active IS FALSE AS closed_by_removed,
@@ -218,9 +251,16 @@ final class IncidentConsoleReader {
       LEFT JOIN person owner ON 'person:'||owner.id::text=i.owner_ref
       LEFT JOIN person closer ON 'person:'||closer.id::text=i.closed_by
       LEFT JOIN person splitter ON 'person:'||splitter.id::text=split.actor_ref AND i.status='open'
-      WHERE i.tenant=@tenant AND i.id=ANY(@ids::bigint[]) AND i.crossed_version IS NOT NULL
+      LEFT JOIN incidents origin ON origin.id=i.split_from_id
+      LEFT JOIN incidents target ON target.id=i.merged_into_id
+      CROSS JOIN $readable
+        i.tenant=@tenant AND i.id=ANY(@ids::bigint[]) AND i.crossed_version IS NOT NULL
     ''',
-            {'tenant': _tenant, 'ids': selected.toList()},
+            {
+              'tenant': _tenant,
+              'ids': selected.toList(),
+              ...scope.parameters,
+            },
           );
     final rowMaps = [for (final row in rows) row.toColumnMap()];
     final configs = await _sql.query(

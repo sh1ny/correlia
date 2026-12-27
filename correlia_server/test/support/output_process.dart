@@ -48,12 +48,16 @@ extension OutputFixtureStorage on Connection {
   });
 }
 
-/// Posts one alert with [token], by default the source's own, and expects
-/// [status].
+/// Posts firing alerts with the labels in [alerts], by default one alert.
+///
+/// Uses [token], by default the source's own, and expects [status].
 Future<void> postOutputAlert(
   ChildServer child, {
   String? token,
   int status = 202,
+  List<Map<String, String>> alerts = const [
+    {'alertname': 'Recovery'},
+  ],
 }) async {
   final client = HttpClient();
   try {
@@ -69,12 +73,13 @@ Future<void> postOutputAlert(
         'version': '4',
         'status': 'firing',
         'alerts': [
-          {
-            'status': 'firing',
-            'labels': {'alertname': 'Recovery'},
-            'annotations': <String, String>{},
-            'startsAt': DateTime.now().toUtc().toIso8601String(),
-          },
+          for (final labels in alerts)
+            {
+              'status': 'firing',
+              'labels': labels,
+              'annotations': <String, String>{},
+              'startsAt': DateTime.now().toUtc().toIso8601String(),
+            },
         ],
       }),
     );

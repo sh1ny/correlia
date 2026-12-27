@@ -205,7 +205,9 @@ from the real folder. See [ADR 0056](../docs/adr/0056-systemd-install.md).
 - **Identities:** source, transport delivery, observation (event id) and alert (fingerprint), with one
   canonical encoding (ADRs [0024](../docs/adr/0024-identities-and-upstream-evidence.md), [0021](../docs/adr/0021-canonical-event-v1-contract.md)). The fixed UUIDv5
   namespace is `f36aac0f-16fa-46db-951b-bb578b323aed`, distinct from operator alert namespace strings.
-- **Console reads and live updates:** a signed-in viewer reads both lists. Icinga status, the mapping
+- **Console reads and live updates:** a signed-in viewer reads what their teams allow in both
+  lists, in incident details and, as an operator, in the simulator. The live feed does not check teams yet
+  ([ADR 0057](../docs/adr/0057-team-scoped-reads.md)). Icinga status, the mapping
   preview and the rule simulator need an operator or admin. The one stream carries wake-ups only, and the
   server ends it within a minute after its person or session loses access
   ([ADR 0048](../docs/adr/0048-signed-in-console-access.md)). Incident reads give every signed-in role the
@@ -277,6 +279,8 @@ from the real folder. See [ADR 0056](../docs/adr/0056-systemd-install.md).
     `team_member` references the managed `person` table. The step also adds the nullable
     `incidents.team_id`. No supported call, rule or setting creates a team until reads, live updates and
     assignment check access too (ADR 0055).
+  - `alerts.team_id` and `alerts_firing_id_idx`: step 0028 adds the exact key of a team, null on every
+    alert until assignment ships, and an index on the IDs of firing alerts for the alert list (ADR 0057).
 
   `alerts` is a Serverpod-managed table with a unique tenant/fingerprint index.
 
@@ -369,7 +373,7 @@ Accepted ADRs only.
 | [0031](../docs/adr/0031-generic-webhook-mapping-documents.md) | Versioned generic webhook mappings, pinned snapshots, bootstrap-only authoring and publisher version 2 rollout | none |
 | [0032](../docs/adr/0032-matcher-rules-and-versions.md) | Typed matcher rules, Dart and SQL evaluation, guarded publication and operator rollback, pinned runtime failure counts | [0008](../docs/adr/0008-rule-language.md) |
 | [0033](../docs/adr/0033-offline-matcher-upgrade.md) | Offline matcher upgrade with a manual drain before shutdown | 0032 rollout only; matcher behavior and publication are unchanged |
-| [0034](../docs/adr/0034-rule-simulator-and-event-classification.md) | Read-only rule simulator over re-decoded stored events, decoder-owned kind, `classify` and the reserved noise label checked against new content, matcher content digest tables, stable duplicate order | none (extends 0032) |
+| [0034](../docs/adr/0034-rule-simulator-and-event-classification.md) | Read-only rule simulator over re-decoded stored events, decoder-owned kind, `classify` and the reserved noise label checked against new content, matcher content digest tables, stable duplicate order. Partly superseded by 0057: a stored event needs a readable alert, incident or key | none (extends 0032) |
 | [0035](../docs/adr/0035-durable-queue-operations.md) | Scoped dead-letter operations, shared queue pressure, retention and offline partition cutover | none (refines 0016, 0030) |
 | [0036](../docs/adr/0036-query-matcher-and-leased-processing.md) | Prometheus and Thanos instant matcher queries, active targets in the simulator, keyed bearer reuse and leased evaluation outside the processing transaction | none (extends 0032–0034) |
 | [0037](../docs/adr/0037-correlation-rules-and-admission-caps.md) | Structured rule-group keys, opening policy, and an optional age cap on admitting new members | 0017 open-incident uniqueness and lookup only; the state and lock protocol remain in force |
@@ -378,19 +382,20 @@ Accepted ADRs only.
 | [0040](../docs/adr/0040-incident-batch-commit.md) | Atomic raw batches, ordered group buckets, exact rechecks, retry budgets and first-crossing work | 0017 lock mapping, retry limit, batch split and crossing outbox; 0039 lock mapping |
 | [0041](../docs/adr/0041-retryable-webhook-refusals.md) | `503` for shared inbox pressure and Alertmanager source-rate refusals | Inbox HTTP status in 0016 and 0035, and Alertmanager rate-refusal status in 0029 only |
 | [0042](../docs/adr/0042-incident-operator-actions.md) | Atomic manual incident actions, deadline, retry receipts, private notes and subscriber copies | One-incident operator limit in 0039 and 0040; fulfils the deadline handoff in 0039 |
-| [0043](../docs/adr/0043-incident-console-history.md) | Exact prospective console history, activity visibility and member page ordering | none (extends 0017, 0039, 0040 and 0042) |
+| [0043](../docs/adr/0043-incident-console-history.md) | Exact prospective console history, activity visibility and member page ordering. Narrowed by 0057 to incidents the person may read | none (extends 0017, 0039, 0040 and 0042) |
 | [0045](../docs/adr/0045-plugin-install-layout-lockfile-and-config-format-3.md) | Versioned plugin installs, a shared checksum lockfile and config format 3 with pinned platform checksums | none (extends 0020) |
 | [0046](../docs/adr/0046-people-roles-and-code-sign-in.md) | People and roles live in Correlia and are read on every call; the module proves the mailbox and keeps sessions; invite only, one first-admin claim, at least one admin | 0009 domain admission, token command, scope-based permissions and audit timing only |
 | [0047](../docs/adr/0047-signed-in-operators.md) | Incident and queue operator calls need a signed-in operator or admin, read on every call; new records name `person:<id>` and old machine records stay as they are. Partly superseded by 0053: queue calls need an admin. Partly superseded by 0055: a team role decides for an incident of a team | Machine credentials and machine attribution in 0035 and 0042 only (extends 0046) |
-| [0048](../docs/adr/0048-signed-in-console-access.md) | One list of calls and live views with a minimum role; nothing else runs, even for an admin; live views end within a minute of lost access; local access still needs sign-in. Partly superseded by 0049 and 0052: production answers too, and other machines can use the HTTPS site. Partly superseded by 0053: queue calls are in the admin row. Partly superseded by 0055: a team role decides for an incident of a team | Anonymous local reads in 0044, 0046 and 0047 only (extends 0046 and 0047) |
+| [0048](../docs/adr/0048-signed-in-console-access.md) | One list of calls and live views with a minimum role; nothing else runs, even for an admin; live views end within a minute of lost access; local access still needs sign-in. Partly superseded by 0049 and 0052: production answers too, and other machines can use the HTTPS site. Partly superseded by 0053: queue calls are in the admin row. Partly superseded by 0055: a team role decides for an incident of a team. Partly superseded by 0057: teams also limit the alert and incident lists and details | Anonymous local reads in 0044, 0046 and 0047 only (extends 0046 and 0047) |
 | [0049](../docs/adr/0049-local-production-listeners.md) | Production listens on `127.0.0.1` unless a private container network selects `0.0.0.0`; it uses the same sign-in and roles; code calls need POST and, from a page in production, a listed origin | The development and test limit in 0048 only (extends 0046 and 0048) |
-| [0050](../docs/adr/0050-addresses-of-incident-actors.md) | Incident reads show every signed-in role the current address of the people an incident names and whether they were removed; records keep `person:<id>` | none (extends 0046, 0047 and 0048) |
+| [0050](../docs/adr/0050-addresses-of-incident-actors.md) | Incident reads show every signed-in role the current address of the people an incident names and whether they were removed; records keep `person:<id>`. Narrowed by 0057 to incidents the person may read | none (extends 0046, 0047 and 0048) |
 | [0051](../docs/adr/0051-production-compose-stack.md) | Production runs as one Compose stack on Docker's default bridge, published on loopback only, with Engine 28.3.3 or newer; it starts empty, is started by hand and keeps the newest 900 MiB of the stream | [0044](../docs/adr/0044-local-container-evaluation.md) (extends 0014 and 0049) |
 | [0052](../docs/adr/0052-restricted-https-access.md) | Another machine uses one HTTPS name in stock nginx, limited to the operator's network; four sign-in calls at a time per process; an ordinary code request is answered before the lookup; the choice is saved once in `.env` | The pool stall and local-only limits in 0046, the local-only reach in 0048 and 0049, and the ban on another published port in 0051 only (extends 0046, 0048, 0049 and 0051) |
 | [0053](../docs/adr/0053-admin-only-dead-letters.md) | Only an installation admin may list, read the status of or replay failed work; the role is read on every call | The minimum role for queue calls in 0047 and 0048 only (extends 0047 and 0048) |
 | [0054](../docs/adr/0054-source-releases.md) | A release is a signed source archive of one commit; the Compose install and the later systemd install build it locally; no compiled server is published, and the owner approves every release; going back needs the matching stopped backup | None (extends 0014 and 0051) |
 | [0055](../docs/adr/0055-team-access-and-actions.md) | A role per team decides incident actions and private notes, checked once per call for every named incident; a hidden incident answers like a missing one; teams are stored but cannot be created yet | The minimum role for assigned incidents in 0047 and 0048 only (extends 0039, 0046, 0047, 0048 and 0053) |
 | [0056](../docs/adr/0056-systemd-install.md) | A server without Docker runs the folder exported from the same Dockerfile under one restricted unit; it starts after a reboot and a crash; one link selects the version, and going back needs the matching stopped backup; only the operator's nginx admits other computers | None (extends 0045, 0049, 0051, 0052 and 0054) |
+| [0057](../docs/adr/0057-team-scoped-reads.md) | Lists, incident details and stored simulation show what the teams of a person allow, chosen in SQL before counts and limits; the teams of crossed incidents win over the key of an alert; hidden links are one flag; teams still cannot be created | Reading by every signed-in person in 0048 and of any stored event in 0034 only (extends 0043, 0050 and 0055) |
 
 ### Superseded ADRs
 

@@ -25,7 +25,8 @@ abstract class ConsoleIncidentMembers
     required this.firing,
     required this.cohortTotal,
     this.related,
-  });
+    bool? linkedElsewhere,
+  }) : linkedElsewhere = linkedElsewhere ?? false;
 
   factory ConsoleIncidentMembers({
     required List<_irvacncc.ConsoleIncidentMember> rows,
@@ -35,6 +36,7 @@ abstract class ConsoleIncidentMembers
     required int firing,
     required int cohortTotal,
     List<_im3jblgo.ConsoleIncidentRelation>? related,
+    bool? linkedElsewhere,
   }) = _ConsoleIncidentMembersImpl;
 
   factory ConsoleIncidentMembers.fromJson(
@@ -56,6 +58,11 @@ abstract class ConsoleIncidentMembers
                 .deserialize<List<_im3jblgo.ConsoleIncidentRelation>>(
                   jsonSerialization['related'],
                 ),
+      linkedElsewhere: jsonSerialization['linkedElsewhere'] == null
+          ? null
+          : _is.BoolJsonExtension.fromJson(
+              jsonSerialization['linkedElsewhere'],
+            ),
     );
   }
 
@@ -73,6 +80,9 @@ abstract class ConsoleIncidentMembers
 
   List<_im3jblgo.ConsoleIncidentRelation>? related;
 
+  /// Whether related leaves out a link to an incident the person may not read.
+  bool linkedElsewhere;
+
   /// Returns a shallow copy of this [ConsoleIncidentMembers]
   /// with some or all fields replaced by the given arguments.
   @_is.useResult
@@ -85,6 +95,7 @@ abstract class ConsoleIncidentMembers
     int? cohortTotal,
     List<_im3jblgo.ConsoleIncidentRelation>? related =
         const _is.$UndefinedList<_im3jblgo.ConsoleIncidentRelation>(),
+    bool? linkedElsewhere,
   });
   @override
   Map<String, dynamic> toJson() {
@@ -98,6 +109,7 @@ abstract class ConsoleIncidentMembers
       'cohortTotal': cohortTotal,
       if (related != null)
         'related': related?.toJson(valueToJson: (v) => v.toJson()),
+      'linkedElsewhere': linkedElsewhere,
     };
   }
 
@@ -113,6 +125,7 @@ abstract class ConsoleIncidentMembers
       'cohortTotal': cohortTotal,
       if (related != null)
         'related': related?.toJson(valueToJson: (v) => v.toJsonForProtocol()),
+      'linkedElsewhere': linkedElsewhere,
     };
   }
 
@@ -133,6 +146,7 @@ class _ConsoleIncidentMembersImpl extends ConsoleIncidentMembers {
     required int firing,
     required int cohortTotal,
     List<_im3jblgo.ConsoleIncidentRelation>? related,
+    bool? linkedElsewhere,
   }) : super._(
          rows: rows,
          throughPlacement: throughPlacement,
@@ -141,6 +155,7 @@ class _ConsoleIncidentMembersImpl extends ConsoleIncidentMembers {
          firing: firing,
          cohortTotal: cohortTotal,
          related: related,
+         linkedElsewhere: linkedElsewhere,
        );
 
   /// Returns a shallow copy of this [ConsoleIncidentMembers]
@@ -156,6 +171,7 @@ class _ConsoleIncidentMembersImpl extends ConsoleIncidentMembers {
     int? cohortTotal,
     List<_im3jblgo.ConsoleIncidentRelation>? related =
         const _is.$UndefinedList<_im3jblgo.ConsoleIncidentRelation>(),
+    bool? linkedElsewhere,
   }) {
     return ConsoleIncidentMembers(
       rows: rows ?? this.rows.map((e0) => e0.copyWith()).toList(),
@@ -167,6 +183,7 @@ class _ConsoleIncidentMembersImpl extends ConsoleIncidentMembers {
       related: related is _is.UndefinedSentinel
           ? this.related?.map((e0) => e0.copyWith()).toList()
           : related,
+      linkedElsewhere: linkedElsewhere ?? this.linkedElsewhere,
     );
   }
 }

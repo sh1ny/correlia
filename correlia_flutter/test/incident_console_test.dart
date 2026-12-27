@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:ui' show PointerDeviceKind;
+import 'dart:ui' show PointerDeviceKind, SemanticsRole, Tristate;
 
 import 'package:correlia_client/correlia_client.dart';
 import 'package:correlia_flutter/src/console_connection.dart';
@@ -11,7 +11,8 @@ import 'package:correlia_flutter/src/incident_list_page.dart';
 import 'package:correlia_flutter/src/incident_widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
-import 'package:flutter/semantics.dart' show DebugSemanticsDumpOrder;
+import 'package:flutter/semantics.dart'
+    show DebugSemanticsDumpOrder, SemanticsNode;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -405,7 +406,11 @@ void main() {
       tester,
       window([
         unknown,
-        incident('2', status: 'closed', firing: 0).copyWith(closedAt: testNow),
+        incident(
+          '2',
+          status: 'closed',
+          firing: 0,
+        ).copyWith(closedAt: testNow, firingAtClose: 0),
         incident('3').copyWith(
           owner: 'person:6d0f',
           acknowledgedAt: testNow,
@@ -454,7 +459,12 @@ void main() {
     );
     final clock = consoleClock(testNow);
     for (final (id, inRow, fact, status) in [
-      ('2', 'Not acknowledged', 'Nobody', 'Closed by hand at $clock.'),
+      (
+        '2',
+        'Not acknowledged',
+        'Nobody',
+        'Closed by hand at $clock. No alert was firing.',
+      ),
       ('3', 'person:6d0f', 'person:6d0f at $clock', null),
       ('4', 'Not acknowledged', 'Nobody yet', null),
     ]) {
@@ -1225,7 +1235,11 @@ void main() {
         '2',
         rule: 'reopen-rule',
       ).copyWith(wasReopened: true, peakSeverity: 'critical'),
-      incident('3', rule: 'close-rule', status: 'closed'),
+      incident(
+        '3',
+        rule: 'close-rule',
+        status: 'closed',
+      ).copyWith(firingAtClose: 0),
       incident(
         '4',
         rule: 'merge-rule',
@@ -3012,4 +3026,461 @@ void main() {
     );
     semantics.dispose();
   });
+
+  const elsewhere = 'linked elsewhere';
+
+  /// The rack-power incident of the approved drawing.
+  ConsoleIncidentView rack(
+    String id, {
+    String status = 'open',
+    int firing = 0,
+  }) =>
+      incident(
+        id,
+        status: status,
+        firing: firing,
+        members: 3,
+        rule: 'rack-power',
+      ).copyWith(
+        parts: [
+          ConsoleIncidentPart(
+            selector: 'labels.rack',
+            value: 'fra2-r14',
+            shortened: false,
+            hashed: false,
+          ),
+        ],
+      );
+  const rackGrouping =
+      'This incident has this grouping: rule rack-power, '
+      'labels.rack = fra2-r14';
+
+  /// Every node read out, with whether it can be acted on.
+  List<({String text, bool plain, bool live})> spoken(WidgetTester tester) {
+    final nodes = <({String text, bool plain, bool live})>[];
+    void visit(SemanticsNode node) {
+      final data = node.getSemanticsData();
+      nodes.add((
+        text: [data.label, data.tooltip, data.value, data.hint].join('|'),
+        plain:
+            data.actions == 0 &&
+            !data.flagsCollection.isLink &&
+            !data.flagsCollection.isButton &&
+            data.flagsCollection.isFocused == Tristate.none,
+        live: data.flagsCollection.isLiveRegion,
+      ));
+      node.visitChildren((child) {
+        visit(child);
+        return true;
+      });
+    }
+
+    visit(tester.getSemantics(find.byType(IncidentListPage)));
+    return nodes;
+  }
+
+  List<String> live(WidgetTester tester) => [
+    for (final node in spoken(tester))
+      if (node.live) node.text,
+  ];
+
+  void expectOneLine(WidgetTester tester) {
+    expect(find.text(elsewhere), findsOneWidget);
+    final read = spoken(tester).where((n) => n.text.contains(elsewhere));
+    expect(read.map((n) => (n.text, n.plain, n.live)), [
+      ('$elsewhere|||', true, false),
+    ]);
+    final fact = find
+        .ancestor(of: find.text(elsewhere), matching: find.byType(Column))
+        .first;
+    expect(
+      find.descendant(of: fact, matching: find.byType(ConsoleGlyph)),
+      findsNothing,
+    );
+    expect(
+      find.ancestor(of: find.text(elsewhere), matching: find.byType(Tooltip)),
+      findsNothing,
+    );
+  }
+
+  for (final (width, scale) in [
+    for (final width in [390.0, 699.0, 700.0, 1000.0, 1001.0, 1440.0])
+      for (final scale in [1.0, 2.0]) (width, scale),
+  ]) {
+    testWidgets('TR21 Only hidden links at $width and $scale', (tester) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        api.details.add(
+          () async => members([member('10')], related: [], elsewhere: true),
+        );
+        await show(
+          tester,
+          window([rack('1044', firing: 1)]),
+          width: width,
+          scale: scale,
+          shippedTheme: true,
+        );
+        expect(find.text(elsewhere), findsNothing);
+        await expand(tester, '1044');
+        expect(find.text('Related'), findsOneWidget);
+        expectOneLine(tester);
+        expect(
+          find.text('$rackGrouping.', findRichText: true),
+          findsOneWidget,
+        );
+        expect(find.textContaining('put these alerts together'), findsNothing);
+        final line = tester.renderObject<RenderParagraph>(
+          find.descendant(
+            of: find.text(elsewhere),
+            matching: find.byType(RichText),
+          ),
+        );
+        final status = tester.renderObject<RenderParagraph>(
+          find.descendant(
+            of: find.textContaining('No alert is firing.').evaluate().isEmpty
+                ? find.textContaining('Warning now.')
+                : find.textContaining('No alert is firing.'),
+            matching: find.byType(RichText),
+          ),
+        );
+        expect(line.text.style, status.text.style);
+        expect(
+          line.localToGlobal(Offset.zero).dx,
+          status.localToGlobal(Offset.zero).dx,
+        );
+        expect(focusedIncident(), '1044');
+        expect(tester.takeException(), isNull);
+      } finally {
+        semantics.dispose();
+      }
+    });
+  }
+
+  testWidgets('TR22 Mixed and replaced links', (tester) async {
+    final semantics = tester.ensureSemantics();
+    try {
+      final readable = [
+        relation('2', 'manual', outgoing: true),
+        relation('8', 'manual', outgoing: true, crossed: false),
+        relation('9', 'merge'),
+      ];
+      api.details.add(
+        () async => members([
+          member('10').copyWith(alsoIn: ['1042']),
+          member('11', summary: 'Only hidden'),
+        ], related: readable),
+      );
+      final rows = [rack('1', firing: 2), incident('2'), incident('1042')];
+      await show(tester, window(rows));
+      await expand(tester, '1');
+      Finder merged(String text) =>
+          find.textContaining(text, findRichText: true);
+      const exception = 'except those merged in';
+      expect(merged(exception), findsOneWidget);
+      expect(find.text(elsewhere), findsNothing);
+      expect(find.bySemanticsLabel('Also in incident 1042'), findsOneWidget);
+      expect(merged('Also in'), findsOneWidget);
+      final announced = live(tester);
+      final focus = FocusManager.instance.primaryFocus;
+
+      var version = 1;
+      Future<void> refresh(
+        List<ConsoleIncidentRelation>? related, {
+        bool hidden = false,
+      }) async {
+        api.refreshResult = ConsoleIncidentMemberRefresh(
+          rows: [],
+          related: related,
+          linkedElsewhere: hidden,
+        );
+        await update(
+          tester,
+          window([
+            rows.first.copyWith(version: '${++version}'),
+            ...rows.skip(1),
+          ]),
+        );
+        await tester.pumpAndSettle();
+        expect(live(tester), announced);
+        expect(FocusManager.instance.primaryFocus, same(focus));
+      }
+
+      void expectReadable() {
+        expect(find.bySemanticsLabel('incident 2'), findsOneWidget);
+        expect(
+          find.textContaining(
+            "incident 8, which is below its rule's threshold and not listed.",
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('Incident 9 (not in this list) was merged'),
+          findsOneWidget,
+        );
+      }
+
+      expectReadable();
+      await refresh(readable, hidden: true);
+      expectReadable();
+      expectOneLine(tester);
+      expect(merged(exception), findsOneWidget);
+      final last = tester.getTopLeft(find.text(elsewhere));
+      for (final other in ['incident 8,', 'Incident 9 (']) {
+        expect(
+          tester.getTopLeft(find.textContaining(other)).dy,
+          lessThan(last.dy),
+        );
+      }
+      await refresh(null);
+      expectReadable();
+      expectOneLine(tester);
+      await refresh(readable.take(2).toList(), hidden: true);
+      expect(merged(exception), findsNothing);
+      expect(merged(rackGrouping), findsOneWidget);
+      await refresh([], hidden: true);
+      expectOneLine(tester);
+      await refresh(readable.take(1).toList());
+      expect(find.text(elsewhere), findsNothing);
+      expect(find.bySemanticsLabel('incident 2'), findsOneWidget);
+      expect(merged(rackGrouping), findsNothing);
+      await refresh([]);
+      expect(find.text('Related'), findsNothing);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.home);
+      await refresh(readable.take(1).toList(), hidden: true);
+      await tester.tap(find.bySemanticsLabel('incident 2'));
+      await tester.pumpAndSettle();
+      expect(focusedIncident(), '2');
+    } finally {
+      semantics.dispose();
+    }
+  });
+
+  testWidgets('TR23 Neutral history', (tester) async {
+    final semantics = tester.ensureSemantics();
+    try {
+      now = DateTime(2026, 12, 24, 15);
+      DateTime at(int hour, int minute, int second, [int day = 24]) =>
+          DateTime(2026, 12, day, hour, minute, second);
+      const marta = 'marta.kowalska@example.test';
+      final merged = rack('1', status: 'closed').copyWith(
+        closedAt: at(14, 20, 33),
+        closedBy: 'piotr.lindqvist@example.test',
+        closedByRemoved: true,
+      );
+      final split = rack('1', firing: 1).copyWith(
+        admissionEnd: 'split',
+        splitBy: 'piotr.lindqvist@example.test',
+        splitByRemoved: true,
+      );
+      final manual = rack(
+        '1',
+        status: 'closed',
+      ).copyWith(closedBy: marta);
+      final cases =
+          <(ConsoleIncidentView, String, ConsoleSymbol, String, bool)>[
+            (
+              merged,
+              'Closed',
+              ConsoleSymbol.closed,
+              'Closed at 14:20:33.',
+              true,
+            ),
+            (
+              merged.copyWith(closedAt: at(14, 20, 33, 23)),
+              'Closed',
+              ConsoleSymbol.closed,
+              'Closed on 23 Dec at 14:20:33.',
+              true,
+            ),
+            (
+              merged.copyWith(closedAt: null),
+              'Closed',
+              ConsoleSymbol.closed,
+              'Closed.',
+              true,
+            ),
+            (
+              split,
+              'Open',
+              ConsoleSymbol.open,
+              'Open. New alerts do not join it automatically.',
+              true,
+            ),
+            (
+              manual.copyWith(closedAt: at(13, 26, 4), firingAtClose: 2),
+              'Closed by hand',
+              ConsoleSymbol.closed,
+              'Closed by $marta at 13:26:04. 2 alerts were still firing. '
+                  'They stay here, and new alerts do not join it.',
+              true,
+            ),
+            (
+              manual.copyWith(
+                closedAt: at(12, 31, 45),
+                firingAtClose: 0,
+                admissionEnd: 'split',
+              ),
+              'Closed by hand',
+              ConsoleSymbol.closed,
+              'Closed by $marta at 12:31:45. No alert was firing.',
+              true,
+            ),
+            (
+              rack('1', status: 'resolved').copyWith(
+                resolvedAt: at(14, 22, 41),
+              ),
+              'Resolved',
+              ConsoleSymbol.resolved,
+              'Resolved at 14:22:41, when its last alert cleared. '
+                  'It does not reopen.',
+              true,
+            ),
+            (
+              rack('1', firing: 1).copyWith(admissionEnd: 'cap'),
+              'Open',
+              ConsoleSymbol.open,
+              'Open. It reached the age limit in its rule, so new alerts no '
+                  'longer join it automatically.',
+              true,
+            ),
+          ];
+      Future<void> check(double width) async {
+        for (final (row_, status, icon, sentence, _) in cases) {
+          for (final incoming in [false, true]) {
+            api.details.add(
+              () async => members(
+                [],
+                related: [if (incoming) relation('9', 'merge')],
+                elsewhere: true,
+              ),
+            );
+            await update(tester, window([row_]));
+            await expand(tester, '1');
+            final folded = row('1');
+            expect(
+              tester.getSemantics(folded).label,
+              startsWith('Incident 1, $status. '),
+              reason: sentence,
+            );
+            expect(
+              find.descendant(of: folded, matching: find.text(status)),
+              findsOneWidget,
+            );
+            expect(
+              tester
+                  .widgetList<ConsoleGlyph>(
+                    find.descendant(
+                      of: folded,
+                      matching: find.byType(ConsoleGlyph),
+                    ),
+                  )
+                  .map((glyph) => glyph.symbol),
+              contains(icon),
+            );
+            expect(find.text(sentence), findsOneWidget, reason: sentence);
+            expectOneLine(tester);
+            final splitOff = row_.admissionEnd == 'split';
+            expect(
+              find.text('$rackGrouping.', findRichText: true),
+              splitOff || !incoming ? findsOneWidget : findsNothing,
+              reason: sentence,
+            );
+            expect(find.textContaining('piotr.lindqvist'), findsNothing);
+            expect(
+              spoken(tester).where((n) => n.text.contains('piotr.lindqvist')),
+              isEmpty,
+            );
+            controller.collapse('1');
+            await tester.pump();
+          }
+        }
+      }
+
+      await show(tester, window([]), shippedTheme: true);
+      await tester.pumpAndSettle();
+      await check(1440);
+      await tester.binding.setSurfaceSize(const Size(390, 900));
+      await tester.pumpAndSettle();
+      await check(390);
+    } finally {
+      semantics.dispose();
+    }
+  });
+
+  for (final (width, scale) in [
+    for (final width in [390.0, 699.0, 700.0, 1000.0, 1001.0, 1440.0])
+      for (final scale in [1.0, 2.0]) (width, scale),
+  ]) {
+    testWidgets('TR23 Neutral history of an alert at $width and $scale', (
+      tester,
+    ) async {
+      api.details.add(
+        () async => members([
+          member('12', summary: 'Here'),
+          member('10', active: false, summary: 'Gone'),
+          member(
+            '11',
+            active: false,
+            departure: 'cleared',
+            summary: 'Clear',
+          ).copyWith(leftAt: testNow),
+        ], related: []),
+      );
+      await show(
+        tester,
+        window([rack('1', firing: 1)]),
+        width: width,
+        scale: scale,
+        shippedTheme: true,
+      );
+      // Rows below the window are not built.
+      await tester.binding.setSurfaceSize(Size(width, 2400));
+      await tester.pumpAndSettle();
+      await expand(tester, '1');
+
+      /// The texts, icons and height of one alert's row.
+      ({List<String> texts, int icons, double height}) alert(String summary) {
+        final text = find.text(summary, skipOffstage: false);
+        final cells = find
+            .ancestor(
+              of: text,
+              matching: find.byWidgetPredicate(
+                (w) => w is Semantics && w.properties.role == SemanticsRole.row,
+                skipOffstage: false,
+              ),
+            )
+            .evaluate()
+            .first;
+        final texts = <String>[];
+        var icons = 0;
+        void visit(Element element) {
+          switch (element.widget) {
+            case Text(:final data, :final textSpan):
+              texts.add(data ?? textSpan!.toPlainText());
+            case ConsoleGlyph():
+              icons++;
+          }
+          element.visitChildren(visit);
+        }
+
+        visit(cells);
+        return (texts: texts, icons: icons, height: cells.size!.height);
+      }
+
+      final gone = alert('Gone');
+      final here = alert('Here');
+      expect(gone.texts.where((text) => text.contains('Left')), ['Left']);
+      expect(gone.texts, isNot(contains('')));
+      expect(gone.icons, here.icons - 1);
+      expect(gone.height, here.height);
+      final at = consoleClock(testNow);
+      expect(gone.texts.where((text) => text.contains(at)), hasLength(1));
+      expect(
+        alert('Clear').texts.where((text) => text.contains(at)),
+        hasLength(2),
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

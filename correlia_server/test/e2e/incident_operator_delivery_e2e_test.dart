@@ -16,7 +16,6 @@ import 'package:correlia_server/src/ingest/config_repository.dart';
 import 'package:correlia_server/src/output/delivery_permit.dart';
 import 'package:correlia_server/src/output/output_relay.dart';
 import 'package:correlia_server/src/output/webhook_output.dart';
-import 'package:correlia_server/src/people/team_access.dart';
 import 'package:correlia_server/src/pipeline/queue_operations.dart';
 import 'package:correlia_server/src/plugin/output_plugin_connection.dart';
 import 'package:crypto/crypto.dart';
@@ -382,7 +381,7 @@ void main() {
     ];
     final before = await state();
 
-    f.runtime.teamAccessForTest = const _NoAccess();
+    f.runtime.teamAccessForTest = const NoAccess();
     for (final (name, args) in calls) {
       await expectLater(
         f.action(name, args),
@@ -1307,16 +1306,4 @@ void main() {
       0,
     );
   });
-}
-
-/// Refuses every incident to everyone.
-final class _NoAccess extends TeamAccess {
-  const _NoAccess();
-
-  @override
-  String allows(
-    TeamRight right, {
-    required String person,
-    required String incident,
-  }) => 'false';
 }

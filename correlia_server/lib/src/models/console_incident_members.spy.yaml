@@ -7,3 +7,5 @@ fields:
   firing: int
   cohortTotal: int
   related: List<ConsoleIncidentRelation>?
+  ### Whether related leaves out a link to an incident the person may not read.
+  linkedElsewhere: bool, default=false

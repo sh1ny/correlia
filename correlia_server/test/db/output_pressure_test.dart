@@ -27,6 +27,7 @@ import 'ingest_config_test.dart' as config;
 import 'pipeline_routing_test.dart' show secondOutput;
 import 'pipeline_test.dart' as raw;
 import '../support/storage_budget.dart';
+import '../support/team_fixture.dart';
 
 const _first = config.outputId;
 const _second = secondOutput;
@@ -1557,6 +1558,7 @@ void main() {
         ''')).single;
         final simulation = await RuleSimulator().simulate(
           session,
+          reader: teamReader(await addReader(session, role: .admin)),
           eventId: notice[1]! as String,
           observedAt: (notice[0]! as DateTime).toUtc().toIso8601String(),
         );

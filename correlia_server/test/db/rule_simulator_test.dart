@@ -8,7 +8,7 @@ import 'dart:typed_data';
 
 import 'package:correlia_server/event.dart';
 import 'package:correlia_server/src/generated/protocol.dart'
-    show RuleSimulationResult;
+    show PersonRow, RuleSimulationResult;
 import 'package:correlia_server/src/ingest/bootstrap.dart';
 import 'package:correlia_server/src/ingest/config_repository.dart';
 import 'package:correlia_server/src/matcher/matcher_document.dart';
@@ -31,6 +31,7 @@ import '../unit/ingest/alertmanager_decoder_test.dart' as payload;
 import 'ingest_config_test.dart' as fixture;
 import 'pipeline_test.dart' as support;
 import '../support/storage_budget.dart';
+import '../support/team_fixture.dart';
 
 const _source = fixture.sourceId;
 const _outA = fixture.outputId;
@@ -193,14 +194,19 @@ SELECT event_id::text, observed_at, disposition, config_snapshot_id,
     ),
 ];
 
+Future<PersonRow> _operator(Session session) =>
+    addReader(session, role: .incidentOperator);
+
 Future<RuleSimulationResult> _simulateStored(
   Session session,
   _Stored stored, {
   Object? draft,
   String? disposition,
   RuleSimulator? simulator,
-}) => (simulator ?? RuleSimulator()).simulate(
+  PersonRow? by,
+}) async => (simulator ?? RuleSimulator()).simulate(
   session,
+  reader: teamReader(by ?? await _operator(session)),
   eventId: stored.id,
   observedAt: stored.observed.toIso8601String(),
   disposition: disposition,
@@ -234,6 +240,43 @@ MatcherRegexWorker _overrunningWorker() {
     },
   );
 }
+
+/// Registers [teams], each with one viewer who also simulates everywhere.
+Future<Map<String, PersonRow>> _teams(
+  Session session,
+  List<String> teams,
+) async {
+  await session.db.unsafeSimpleExecute('TRUNCATE team,person CASCADE');
+  final readers = {'nobody': await _operator(session)};
+  for (final team in teams) {
+    final person = readers[team] = await _operator(session);
+    await session.db.unsafeExecute(teamGrant(person.id!, team, 'viewer'));
+  }
+  return readers;
+}
+
+/// Puts the only alert in an incident of [team] that it has already left.
+Future<void> _place(Session session, String team, {required bool crossed}) =>
+    session.db.unsafeExecute(
+      """
+WITH incident AS (
+  INSERT INTO incidents(tenant,rule_id,group_digest,lock_key,display_parts,
+    status,admission_open,opened_seconds,opened_nanos,snapshot_id,
+    threshold_unit,threshold_count,reopen_seconds,version,crossed_version,
+    crossed_seconds,crossed_nanos,created_at,updated_at,team_id)
+  VALUES ('default','r',@team,1,'[]','resolved',true,0,0,'s',
+    'distinct_active_alerts',1,300,1,CASE WHEN @crossed THEN 1 END,
+    CASE WHEN @crossed THEN 0 END,CASE WHEN @crossed THEN 0 END,now(),now(),
+    @team)
+  RETURNING id
+)
+INSERT INTO incident_alerts(incident_id,alert_id,rule_id,active,severity,
+  first_joined_seconds,first_joined_nanos,last_joined_seconds,
+  last_joined_nanos,left_seconds,left_nanos,join_seq)
+SELECT incident.id,alerts.id,'r',false,'warning',0,0,0,0,1,0,
+  nextval('incident_join_seq') FROM incident,alerts""",
+      parameters: QueryParameters.named({'team': team, 'crossed': crossed}),
+    );
 
 /// Rewrites the stored matcher of [snapshotId], as if the previous binary had
 /// published [section] under that snapshot.
@@ -511,10 +554,224 @@ SELECT observed_at,event_id,'future_dated',raw_observed_at,raw_id,source_id,conf
         expect(result.finalLabelMap, containsPair('which', 'b'));
       });
 
+      /// Who of [readers] gets [stored]. Everyone else gets the answer for an
+      /// event that does not exist.
+      Future<Set<String>> found(
+        Map<String, PersonRow> readers,
+        _Stored stored, {
+        String? disposition,
+      }) async {
+        final result = <String>{};
+        for (final MapEntry(:key, :value) in readers.entries) {
+          final one = await _simulateStored(
+            session,
+            stored,
+            by: value,
+            disposition: disposition,
+          );
+          if (one.error case final error?) {
+            expect((error.code, error.field), ('event_not_found', 'eventId'));
+            expect(one.storedLabels, isNull);
+            expect(one.trace, isEmpty);
+          } else {
+            result.add(key);
+          }
+        }
+        return result;
+      }
+
+      test('TR26 Alert over event', () async {
+        final readers = await _teams(session, ['red', 'green', 'blue']);
+        await _publish(session);
+        await _process(session, [
+          _alert(labels: {'team': 'green'}),
+        ]);
+        final stored = (await _stored(session)).single;
+        Future<void> alert(String values) =>
+            session.db.unsafeExecute('UPDATE alerts SET $values');
+        await alert('team_id=NULL');
+        expect(await found(readers, stored), readers.keys.toSet());
+        await alert("team_id='red'");
+        expect(await found(readers, stored), {'red'});
+        await alert("status='resolved'");
+        expect(await found(readers, stored), {'red'});
+        await _place(session, 'green', crossed: false);
+        expect(await found(readers, stored), {'red'});
+        await _place(session, 'blue', crossed: true);
+        expect(await found(readers, stored), {'blue'});
+        await alert('team_id=NULL');
+        expect(await found(readers, stored), {'blue'});
+      });
+
+      test('TR27 Event only', () async {
+        final readers = await _teams(session, ['red', 'green']);
+        await _publish(
+          session,
+          matcher: _matcher([
+            _rule('kept', _description('kept text'), [_label('hit', 'yes')]),
+          ]),
+        );
+        final everyone = readers.keys.toSet();
+        for (final (index, (team, expected)) in [
+          (null, everyone),
+          ('unknown', everyone),
+          ('Red', everyone),
+          ('red', {'red'}),
+        ].indexed) {
+          final name = 'Only $index';
+          await _process(session, [
+            _alert(
+              name: name,
+              description: 'kept text',
+              labels: {'team': ?team},
+            ),
+            _alert(name: '$name ', labels: {'team': 'green'}),
+          ]);
+          final stored = (await _stored(session)).singleWhere(
+            (row) => row.event.labels['alertname'] == name,
+          );
+          await session.db.unsafeExecute(
+            'DELETE FROM alerts WHERE fingerprint=(SELECT '
+            'correlia_event_subject(payload) FROM events WHERE event_id=@id::uuid)',
+            parameters: QueryParameters.named({'id': stored.id}),
+          );
+          expect(await _count(session, 'alerts'), index + 1);
+          await session.db.unsafeExecute("UPDATE alerts SET team_id='green'");
+          expect(await found(readers, stored), expected, reason: '$team');
+          final result = await _simulateStored(
+            session,
+            stored,
+            by: readers['red'],
+          );
+          expect(_outcomes(result), ['matched']);
+          expect(result.finalLabelMap['team'], team);
+          expect(result.storedLabelMap, stored.event.labels);
+        }
+      });
+
+      test('TR28 Escaped zero', () async {
+        // A Dart '\\' is one backslash, so none of these keys has a real NUL.
+        const keys = [r'a\u0000', r'a\\u0000', r'\u0000\\\u0000'];
+        final readers = await _teams(session, [
+          ...keys,
+          r'a\u0001',
+          'a\u0001',
+          r'a\\u0001',
+          r'\u0001\\\u0001',
+        ]);
+        const text = 'zero \u0000 after \\\u0000 and \\\\\u0000';
+        final rules = _matcher([
+          _rule('text', _description(text), [_label('hit', 'yes')]),
+        ]);
+        await _publish(session);
+        for (final (index, key) in keys.indexed) {
+          await _process(session, [
+            _alert(
+              name: 'Zero $index',
+              description: text,
+              labels: {'team': key},
+            ),
+          ]);
+        }
+        await session.db.unsafeExecute('TRUNCATE alerts CASCADE');
+        Future<List<String>> payloads() async => [
+          for (final row in await session.db.unsafeQuery(
+            'SELECT payload FROM events ORDER BY event_id',
+          ))
+            utf8.decode(_bytes(row[0])),
+        ];
+        final before = await payloads();
+        for (final bytes in before) {
+          expect(bytes, contains(r'zero \u0000 after \\\u0000 and \\\\\u0000'));
+        }
+        final rows = await _stored(session);
+        expect(rows, hasLength(3));
+        for (final stored in rows) {
+          final key = stored.event.labels['team']!;
+          expect(stored.event.description, text);
+          expect(await found(readers, stored), {key});
+          final result = await _simulateStored(
+            session,
+            stored,
+            by: readers[key],
+            draft: rules,
+          );
+          expect(_outcomes(result), ['matched']);
+          expect(result.finalLabelMap['team'], key);
+        }
+        expect(await payloads(), before);
+
+        // No team can have a NUL in its key, so this event has no team.
+        await _process(session, [
+          _alert(name: 'Real zero', labels: {'team': 'a\u0000'}),
+        ]);
+        await session.db.unsafeExecute('TRUNCATE alerts CASCADE');
+        final zero = (await _stored(session)).singleWhere(
+          (stored) => stored.event.labels['team'] == 'a\u0000',
+        );
+        expect(await found(readers, zero), readers.keys.toSet());
+      });
+
+      test('TR29 Disposition order', () async {
+        final readers = await _teams(session, ['red', 'green', 'blue']);
+        await _publish(session);
+        await _process(session, [
+          _alert(labels: {'team': 'red'}),
+        ]);
+        final ready = (await _stored(session)).single;
+        for (final (disposition, team) in [
+          ('late', 'green'),
+          ('future_dated', 'blue'),
+        ]) {
+          final copy = ready.event.toJson();
+          copy['labels'] = {...ready.event.labels, 'team': team};
+          await session.db.seedStorageExecute(
+            """INSERT INTO events (observed_at,event_id,disposition,raw_observed_at,raw_id,source_id,config_snapshot_id,source_time,payload,state_outcome,effective_source_time)
+SELECT observed_at,event_id,'$disposition',raw_observed_at,raw_id,source_id,config_snapshot_id,source_time,@payload,state_outcome,effective_source_time FROM events WHERE disposition='ready'""",
+            parameters: QueryParameters.named({
+              'payload': CloudEvent(
+                event: CanonicalEvent.fromJson(copy),
+              ).toJsonBytes(),
+            }),
+          );
+        }
+        await session.db.unsafeExecute('TRUNCATE alerts CASCADE');
+        await session.db.unsafeExecute(
+          "UPDATE events SET config_snapshot_id='gone' "
+          "WHERE disposition='ready'",
+        );
+        await session.db.unsafeExecute(
+          teamGrant(readers['green']!.id!, 'blue', 'viewer'),
+        );
+        Future<(String?, String?)> chosen(
+          String person, [
+          String? disposition,
+        ]) async {
+          final result = await _simulateStored(
+            session,
+            ready,
+            by: readers[person],
+            disposition: disposition,
+          );
+          return (result.error?.code, result.storedLabelMap?['team']);
+        }
+
+        expect(await chosen('red'), ('raw_unavailable', null));
+        expect(await chosen('green'), (null, 'green'));
+        expect(await chosen('blue'), (null, 'blue'));
+        expect(await chosen('nobody'), ('event_not_found', null));
+        expect(await chosen('green', 'future_dated'), (null, 'blue'));
+        expect(await found(readers, ready, disposition: 'late'), {'green'});
+        for (final person in ['green', 'blue', 'nobody']) {
+          expect(await chosen(person, 'ready'), ('event_not_found', null));
+        }
+      });
+
       test('unknown_stored_event', () async {
         await _publish(session);
         final result = await RuleSimulator().simulate(
           session,
+          reader: teamReader(await _operator(session)),
           eventId: '86fe3b73-ec2d-5dd3-b104-11f2ec79469c',
           observedAt: '2026-11-10T12:00:00Z',
         );
@@ -528,6 +785,7 @@ SELECT observed_at,event_id,'future_dated',raw_observed_at,raw_id,source_id,conf
         await _publish(session);
         await _process(session, [_alert()]);
         final stored = (await _stored(session)).single;
+        final operator = await _operator(session);
         final found = await session.db.transaction(
           (tx) => lookupStoredEvent(
             session,
@@ -536,6 +794,7 @@ SELECT observed_at,event_id,'future_dated',raw_observed_at,raw_id,source_id,conf
               eventId: stored.id,
               observedAt: stored.observed,
             ),
+            teamReader(operator),
           ),
         );
         switch (found) {

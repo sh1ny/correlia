@@ -1,6 +1,7 @@
 import 'package:serverpod/serverpod.dart';
 
 import '../generated/protocol.dart';
+import '../people/team_access.dart';
 import 'feed_cursor.dart';
 
 /// Reads a consistent alert snapshot and the durable activity feed.
@@ -31,22 +32,41 @@ final class FeedReader {
     generatorUrl: row['generatorUrl'] as String?,
   );
 
-  /// Reads the bounded firing list and handover cursor in one snapshot.
-  Future<AlertSnapshot> snapshot() => session.db.transaction((tx) async {
+  /// Reads the bounded firing list of [reader] and the handover cursor in one
+  /// snapshot. Alerts they may not read count nowhere.
+  Future<AlertSnapshot> snapshot(TeamReader reader) => session.db.transaction((
+    tx,
+  ) async {
     await session.db.unsafeExecute(
       'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ',
       transaction: tx,
     );
     final watermark = await _watermark(tx);
-    final rows = await session.db.unsafeQuery('''
-SELECT id, version, status, severity, summary, "sourceInstance", "firingSince",
-       "lastObservedAt", "generatorUrl", count(*) OVER() AS total
-FROM alerts WHERE status = 'firing'
-ORDER BY CASE severity WHEN 'critical' THEN 0 WHEN 'error' THEN 1
+    Future<List<DatabaseResultRow>> query(
+      String sql,
+      Map<String, Object?> values,
+    ) => session.db.unsafeQuery(
+      sql,
+      parameters: QueryParameters.named(values),
+      transaction: tx,
+    );
+    final scope = await reader.open(query);
+    final assigned = scope.teamIncidents(
+      'incident_alerts ia '
+      "JOIN alerts f ON f.id=ia.alert_id AND f.status='firing'",
+    );
+    final rows = await query('''
+SELECT a.id, a.version, a.status, a.severity, a.summary, a."sourceInstance",
+  a."firingSince", a."lastObservedAt", a."generatorUrl", count(*) OVER() AS total
+FROM alerts a CROSS JOIN ${ReadScope.caller}
+LEFT JOIN ($assigned) t ON t.alert_id=a.id
+${ReadScope.registered('a.team_id')}
+WHERE a.status = 'firing' AND ${scope.readsAlert}
+ORDER BY CASE a.severity WHEN 'critical' THEN 0 WHEN 'error' THEN 1
   WHEN 'warning' THEN 2 WHEN 'unknown' THEN 3 WHEN 'info' THEN 4 ELSE 3 END,
-  "firingSince" DESC NULLS LAST, id
+  a."firingSince" DESC NULLS LAST, a.id
 LIMIT 500
-''', transaction: tx);
+''', scope.parameters);
     final total = rows.isEmpty ? 0 : rows.first.toColumnMap()['total'] as int;
     return AlertSnapshot(
       alerts: rows.map((row) => _view(row.toColumnMap())).toList(),
