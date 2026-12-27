@@ -23,17 +23,17 @@ The change has no spec scenarios (`skip_specs: true`). The row is the test it ch
 
 | Requirement | Scenario | Test file | Test name | State |
 |---|---|---|---|---|
-| Enable HTTPS separately | The status changes while the test clicks "Sign out" | `T/https_access_test.dart` | `built console claims signs in reloads receives a live alert and signs out` | red |
+| Enable HTTPS separately | The status changes while the test clicks "Sign out" | `T/https_access_test.dart` | `built console claims signs in reloads receives a live alert and signs out` | green |
 
 ## 1. Fix the test
 
-- [ ] 1.1 Do D2, D3 and D4 in `T/https_access_test.dart` and `T/https_browser.mjs`, and write C1 in the doc comment of `click`. In the teardown, the 10-second limit leads to the kill and never throws. Do not add the wait for "Live" yet. Verify with `mise exec -- dart analyze` and by reading that no message can hold the text of a `type` step.
-- [ ] 1.2 [evidence] Force the hangs, each with a temporary edit that you undo → evidence/forced-hangs.md
+- [x] 1.1 Do D2, D3 and D4 in `T/https_access_test.dart` and `T/https_browser.mjs`, and write C1 in the doc comment of `click`. In the teardown, the 10-second limit leads to the kill and never throws. Do not add the wait for "Live" yet. Verify with `mise exec -- dart analyze` and by reading that no message can hold the text of a `type` step.
+- [x] 1.2 [evidence] Force the hangs, each with a temporary edit that you undo → evidence/forced-hangs.md
   - Wait 150 ms between measuring and clicking in `click`. Verify that the test fails after about two minutes, that the error names `press`, "Sign out" and its path, and that it comes before any teardown error.
   - Type the setup token into a field label that does not exist. Verify that the error names only that label, and that the output holds no 43-character token and no six-digit code.
   - Do the same with a `close` listener that never exits. Verify that the teardown kills the session after 10 seconds.
   - After each run, verify within a few seconds that no helper or Chrome is left: `pgrep -af 'https_browser[.]mjs|claude-fix-stuck-browser/chrom[e]'` prints nothing.
-- [ ] 1.3 [evidence] Do D1. Verify that the test passes three times with the 150 ms delay. Undo the delay and verify that it passes 15 times in a row. Record each result and duration, and cite the 7 hangs in 19 runs before the fix from issue 183. One hang stops the work: report the step it names → evidence/runs-after.md
+- [x] 1.3 [evidence] Do D1. Verify that the test passes three times with the 150 ms delay. Undo the delay and verify that it passes 15 times in a row. Record each result and duration, and cite the 7 hangs in 19 runs before the fix from issue 183. One hang stops the work: report the step it names → evidence/runs-after.md
 
 ## 2. Explain the warning
 
