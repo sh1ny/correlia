@@ -425,8 +425,7 @@ that backup with the older version.
 
 The step adds two empty tables, `team` and `team_member`, and an empty `team_id` on every
 incident. Nobody's rights change. Correlia has no supported way to create a team in this
-version. Do not add teams with SQL. Live updates do not check team roles completely, so
-people outside a team would still see its alerts.
+version. Do not add teams with SQL.
 
 Two replies change for operators on every installation, also without teams. An incident
 ID that does not exist now gives `not_found` when storage is full, where it gave
@@ -454,6 +453,37 @@ Two things change on every installation, also without teams:
   where it was `raw_unavailable`. An admin still gets `raw_unavailable`.
 - On an alert that left an incident without a recorded time or destination, the console no
   longer repeats the label on a phone or leaves an empty line in the compact list.
+
+### Upgrade for team assignment
+
+Upgrade with everything stopped:
+
+1. Stop admission and let the workers finish the pending deliveries. A delivery that
+   stays pending keeps the configuration it was accepted with, and the new version
+   finishes it.
+2. Stop every Correlia process and its supervisor, on every machine.
+3. Take a PostgreSQL backup.
+4. Start one upgraded process and wait until it is ready. Then start the others and
+   reload open consoles.
+
+Step 0029 replaces three database functions. It adds no table, column or index and does
+not change stored rows. If the step fails, all of it rolls back and the database stays at
+step 0028. Remove the cause and start that process again. A configuration file that fails
+after the step does not undo the step. Correct the file and start the new version again.
+
+The step requires configuration publisher 7 and raw processor 3, also on an installation
+without teams. An older version can then no longer publish a configuration, nor finish,
+fail, delay or delete a pending delivery. PostgreSQL refuses with
+`outdated configuration publisher` or `outdated pipeline processor`, and everything else in
+that transaction rolls back. Find the old process and stop it.
+
+These checks only refuse writes. An older process can still accept deliveries and read the
+database, and it may show an alert or incident of a team to people outside that team. Never
+run both versions at the same time.
+
+To go back, stop everything and restore the backup with the older version. You lose
+everything received after the backup. Do not start an older version on the upgraded
+database and do not restore single tables.
 
 ## Repair migrations
 

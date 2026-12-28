@@ -66,8 +66,8 @@ Future<void> storeFixturePayload(
 }) => session.db.seedStorageExecute(sql, parameters: parameters);
 
 const _fixtureProcessor = '''SELECT set_config('correlia.processor_version',
-  CASE WHEN EXISTS (SELECT 1 FROM correlia_schema_versions WHERE version=26)
-  THEN '2' ELSE '1' END,true)''';
+  (SELECT CASE WHEN max(version)>=29 THEN '3' WHEN max(version)>=26 THEN '2'
+   ELSE '1' END FROM correlia_schema_versions),true)''';
 
 /// Makes metered SQL fixture data explicit without disabling the commit guard.
 extension StorageFixtureWrites on Database {

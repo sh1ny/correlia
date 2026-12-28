@@ -342,30 +342,36 @@ void main() {
         );
       });
 
+      /// Writes revision [revision] as an old or current publisher whose
+      /// expectation of the active snapshot is right.
       Future<void> publishAs(
-        String version,
-        Object? correlation,
-      ) => session.db.transaction((tx) async {
+        String? version,
+        Object? correlation, {
+        int revision = 2,
+      }) => session.db.transaction((tx) async {
         await session.db.unsafeQuery(
           'SELECT pg_advisory_xact_lock(1129271884)',
           transaction: tx,
         );
-        await session.db.unsafeSimpleExecute(
-          "SET LOCAL correlia.publisher_version = '$version'",
-          transaction: tx,
-        );
+        if (version != null) {
+          await session.db.unsafeSimpleExecute(
+            "SET LOCAL correlia.publisher_version = '$version'",
+            transaction: tx,
+          );
+        }
         final json = jsonEncode({
-          ..._config(2, correlation: correlation),
+          ..._config(revision, correlation: correlation),
         });
         await session.db.unsafeExecute(
           '''INSERT INTO ingest_config_snapshot ("snapshotId",revision,"publicJson")
-                  VALUES ('publisher-$version',2,@json)''',
+                  VALUES ('publisher-$version',$revision,@json)''',
           parameters: QueryParameters.named({'json': json}),
           transaction: tx,
         );
         await session.db.unsafeExecute(
-          '''UPDATE ingest_active_config SET "snapshotId"='publisher-$version'
-                  WHERE singleton=1''',
+          '''INSERT INTO ingest_active_config (singleton,"snapshotId")
+                  VALUES (1,'publisher-$version')
+                  ON CONFLICT (singleton) DO UPDATE SET "snapshotId"=excluded."snapshotId"''',
           transaction: tx,
         );
       });
@@ -493,8 +499,67 @@ void main() {
         },
       );
 
+      test('AS5 An old publisher cannot erase assignment', () async {
+        final outdated = throwsA(
+          isA<DatabaseQueryException>()
+              .having((e) => e.code, 'SQLSTATE', '55000')
+              .having(
+                (e) => e.message,
+                'message',
+                'outdated configuration publisher',
+              ),
+        );
+        Future<List<Object?>> stored() async => [
+          (await repository.activeSnapshot())?['snapshotId'],
+          for (final table in [
+            'team',
+            'ingest_config_snapshot',
+            'ingest_secret_commitment',
+          ])
+            await pipeline.count(session, table),
+        ];
+        Future<void> refuses(int revision) async {
+          final before = await stored();
+          for (final version in [null, '6']) {
+            await expectLater(
+              publishAs(version, _rules(), revision: revision),
+              outdated,
+            );
+            // The secret inventory has a trigger of its own.
+            await expectLater(
+              session.db.transaction((tx) async {
+                if (version != null) {
+                  await session.db.unsafeSimpleExecute(
+                    "SET LOCAL correlia.publisher_version = '$version'",
+                    transaction: tx,
+                  );
+                }
+                await session.db.unsafeExecute(
+                  '''INSERT INTO ingest_secret_commitment (reference,digest)
+                      VALUES ('old','${'0' * 64}')''',
+                  transaction: tx,
+                );
+              }),
+              outdated,
+            );
+            expect(await stored(), before, reason: 'version $version');
+          }
+        }
+
+        await refuses(1);
+        await publishAs(
+          '7',
+          correlationSection([
+            {...correlationRule('r', _labels), 'team': 'payments'},
+          ]),
+          revision: 1,
+        );
+        expect((await stored()).first, 'publisher-7');
+        await refuses(2);
+      });
+
       test('The current publisher changes the configuration', () async {
-        expect(configurationPublisherVersion, 6);
+        expect(configurationPublisherVersion, 7);
         final first = await publish(
           _config(1, correlation: _rules(), expected: (id: null)),
         );

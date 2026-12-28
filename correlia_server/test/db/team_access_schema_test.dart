@@ -12,9 +12,11 @@ import '../integration/test_tools/serverpod_test_tools.dart';
 import '../support/incident_fixture.dart';
 import '../support/incident_pipeline.dart';
 import '../support/ingest_schema.dart';
+import '../support/old_alert.dart';
 import '../support/sign_in_fixture.dart';
 import '../support/storage_budget.dart';
 import '../support/team_fixture.dart';
+import '../unit/ingest/alertmanager_decoder_test.dart' as payload;
 
 const _step = 27;
 const _request = '3ea06e31-130c-46c0-ae48-3c45d05886c9';
@@ -94,6 +96,23 @@ Future<void> _expectPublicAlerts(Session session, int count) async {
   }
 }
 
+/// Seeds what an older release stored for [_open] of [names].
+///
+/// Its schema refuses today's processor.
+Future<void> _seedOld(Session session, List<String> names) async {
+  for (final name in names) {
+    final event = payload
+        .decode(
+          payload.groupOf([
+            problem(name, 1, labels: {'grp': name, 'team': 'blue'}),
+          ]),
+        )
+        .events
+        .single;
+    await session.db.unsafeSimpleExecute(oldIncident(event.fingerprint));
+  }
+}
+
 /// Opens an incident for each alert name, all of them labelled with a team.
 Future<void> _open(IncidentPipeline p, List<String> names, int seconds) =>
     p.commit([
@@ -139,7 +158,7 @@ void main() {
         final sam = await addPerson(session, 'sam@example.test');
         await addPerson(session, 'ann@example.test', role: PersonRole.admin);
         await p.publish([incidentRule('r')]);
-        await _open(p, ['one', 'two'], 1);
+        await _seedOld(session, ['one', 'two']);
         final actor = 'person:${sam.id}';
         await session.db.unsafeSimpleExecute('''
           INSERT INTO incident_notes(incident_id,note_version,actor_ref,created_at,body)
@@ -220,7 +239,7 @@ void main() {
         final p = IncidentPipeline(session);
         await installStorageFixture(session, p.now);
         await p.publish([incidentRule('r')]);
-        await _open(p, ['one', 'two'], 1);
+        await _seedOld(session, ['one', 'two']);
         Future<List<List<Object?>>> alerts() => _rows(
           session,
           "SELECT (to_jsonb(a)-'team_id')::text FROM alerts a ORDER BY id",
