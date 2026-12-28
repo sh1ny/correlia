@@ -64,7 +64,8 @@ the console does this by itself.
 ## What teams change
 
 An incident or alert can belong to a team, but this version has no supported way to
-create one. Without teams everyone who is signed in reads everything, as before.
+create one. Without teams everyone who is signed in still reads every alert and incident.
+Correlia's own notices and private notes have stricter rules, which the lists below give.
 
 Correlia applies these rules to the snapshots and feeds of `alertConsole` and
 `incidentConsole`, to `members` and `refresh`, and to stored events in the
@@ -276,7 +277,7 @@ Both lists use `alertConsole.wakeUps()`.
   read has a two-second budget including connection acquisition. A failed
   read returns no partial rows or counts. A feed read from an old cursor can fail each time with
   `console_read_failed`, because it must search all activity since then. Take a new snapshot
-  instead of repeating it. The first load is tested with up
+  instead of repeating it. The console does this at its next check. The first load is tested with up
   to 100,000 retained incidents. Above that, reads can exceed the budget
   and fail. A member page or refresh also fails if it would return more
   than 16,384 combined Related and “Also in” references.

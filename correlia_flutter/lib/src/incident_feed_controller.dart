@@ -466,6 +466,11 @@ final class IncidentFeedController extends ChangeNotifier {
       } else if (consoleOffline(error)) {
         _lost();
       } else {
+        if (error is IncidentConsoleException &&
+            error.code == 'console_read_failed') {
+          // Repeating an old cursor can exceed the server's time limit again.
+          _wantSnapshot = true;
+        }
         _serverError();
       }
     }
