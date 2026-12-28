@@ -73,6 +73,94 @@ void main() {
         expect(counts, containsPair('duplicate', '1'));
       });
 
+      test('AS14 Reconciliation', () async {
+        var revision = 1;
+        Future<void> assign(
+          String team, {
+          String policy = 'soft_and_hard',
+        }) async {
+          snapshot = await publishStreamDb(
+            session,
+            revision: ++revision,
+            expectedActiveSnapshot: snapshot,
+            policy: policy,
+            matcher: {
+              'language': 'matcher',
+              'version': 1,
+              'rules': [
+                {
+                  'id': 'own',
+                  'when': {'field': 'summary', 'op': 'exists'},
+                  'actions': [
+                    {'type': 'team', 'value': team},
+                  ],
+                },
+              ],
+            },
+          );
+        }
+
+        var second = 0;
+        Future<Map<String, Object?>> after(
+          int time,
+          int state, {
+          String service = 'known',
+          bool sync = false,
+          int stateType = 1,
+        }) async {
+          await session.db.unsafeExecute('DELETE FROM icinga2_sync_progress');
+          await deliver(
+            streamDbCheck(
+              older.add(Duration(seconds: time)),
+              state: state,
+              stateType: stateType,
+              service: service,
+              sync: sync,
+            ),
+            sync: sync,
+            receipt: now.add(Duration(seconds: ++second)),
+          );
+          return (await queryRows(session, """
+            SELECT status,team_id,silent_tombstone,version FROM alerts
+            WHERE summary LIKE '%$service%'
+          """)).single;
+        }
+
+        Matcher row(String status, String? team, {bool silent = false}) =>
+            allOf(
+              containsPair('status', status),
+              containsPair('team_id', team),
+              containsPair('silent_tombstone', silent),
+            );
+
+        await assign('first');
+        final fired = await after(0, 2);
+        expect(fired, row('firing', 'first'));
+        await assign('second');
+        final confirmed = await after(1, 2, sync: true);
+        expect(confirmed, fired);
+        expect(await after(2, 0, sync: true), row('resolved', 'second'));
+        await assign('third');
+        expect(await after(3, 2, sync: true), row('firing', 'third'));
+
+        expect(
+          await after(0, 0, service: 'gone', sync: true),
+          row('resolved', null, silent: true),
+        );
+        expect(
+          await after(1, 2, service: 'gone', sync: true),
+          row('firing', 'third'),
+        );
+        expect(
+          await after(0, 2, service: 'missed', sync: true),
+          row('firing', 'third'),
+        );
+
+        await assign('fourth', policy: 'hard_only');
+        expect(await after(4, 2, stateType: 0), row('firing', 'third'));
+        expect(await after(5, 0), row('resolved', 'fourth'));
+      });
+
       test('late_stream_item_after_resolution', () async {
         await deliver(streamDbCheck(older, state: 0));
         final original = await theAlert(session);

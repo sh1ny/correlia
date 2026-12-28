@@ -444,8 +444,8 @@ one-hour client deadline of the other stopped-writer steps. For a very large tab
 the column, the index and the version record roll back together. Remove the cause and start
 that process again.
 
-The step does not work out teams for existing alerts, so they stay without one.
-Nothing in this version writes `alerts.team_id`. Do not fill it with SQL.
+The step does not work out teams for existing alerts. Step 0029 starts to store one, see
+[the team key of an alert](#the-team-key-of-an-alert). Do not fill the column with SQL.
 
 Two things change on every installation, also without teams:
 
@@ -484,6 +484,42 @@ run both versions at the same time.
 To go back, stop everything and restore the backup with the older version. You lose
 everything received after the backup. Do not start an older version on the upgraded
 database and do not restore single tables.
+
+### The team key of an alert
+
+Correlia stores the `team` label of an alert in `alerts.team_id`, taken from the event after
+enrichment. This also works without correlation rules. The severity of the alert is still
+the one the source sent.
+
+Only an observation that wins changes the key: the first one, a newer one, a resolution, a
+refire, or a sync that creates a firing alert or repairs the stored state. A winner without
+the label clears the key. These leave it as it is, even when they update
+`lastObservedAt`:
+
+- a duplicate, stale, late, future-dated, soft or informational observation
+- a sync that only confirms the stored state
+
+A sync that finds an unknown object already recovered stores a silent alert without a key.
+A confirming sync can also win over a stream copy of the same check. The alert then keeps
+its older key until the next winner.
+
+The key is the exact text of the label. Spaces, upper case and unknown names are stored as
+they are, and only an exact match with a registered key counts. A label that contains the
+character U+0000 gives no key. The event keeps its label. A source can still reject or
+shorten a label before enrichment, as it does with every label. An enrichment action that
+fails or runs out of time changes nothing.
+
+A new key alone raises no version and writes no activity entry. If the source counts `team`
+as part of the alert's identity, a changed source label makes a second alert, and the first
+one keeps its key. A `team` set by enrichment never does that.
+
+Alerts from before step 0029 have no key until an observation wins. Correlia does not work
+one out from old events, and there is no date by which every old alert has one. Until then
+everyone signed in can read such an alert, unless an incident of a team crossed its
+threshold for it.
+
+Stored simulation uses the same key for an event that belongs to an alert. An operator can
+therefore gain or lose access to an old event when a later observation changes the key.
 
 ## Repair migrations
 

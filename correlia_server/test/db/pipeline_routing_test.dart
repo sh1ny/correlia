@@ -56,6 +56,8 @@ void main() {
         final session = builder.build();
         await initializeIngestSchema(session);
         for (final table in [
+          'activity',
+          'alerts',
           'pipeline_failures',
           'observation_keys',
           'outbox',
@@ -151,6 +153,7 @@ void main() {
         await pipeline.pinOne();
         await pipeline.processOne();
         expect(await support.count(session, 'events'), 0);
+        expect(await support.count(session, 'alerts'), 0);
         expect(await support.count(session, 'observation_keys'), 0);
         expect(await support.count(session, 'outbox'), 0);
         expect(

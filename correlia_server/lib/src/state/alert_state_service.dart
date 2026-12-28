@@ -52,6 +52,14 @@ Observation _observation(CanonicalEvent event, Duration skew) {
   );
 }
 
+/// The team key that the winning [event] gives its alert.
+///
+/// PostgreSQL text cannot hold NUL, and no team key contains one.
+String? _teamKey(CanonicalEvent? event) {
+  final team = event?.labels['team'];
+  return team == null || team.contains('\u0000') ? null : team;
+}
+
 typedef _Row = Map<String, Object?>;
 typedef _Item = ({StateInput input, Observation observation});
 
@@ -147,14 +155,25 @@ final class AlertStateService {
         rows[row['fingerprint'] as String] = row;
       }
     }
-    return _fold(batch, rows, null);
+    return _fold(batch, rows, null, null);
   }
 
+  /// Locks or inserts the alerts of [batch] and folds its inputs over them.
+  ///
+  /// [finals] maps each selected event to its enriched form, which gives the
+  /// alert its team. A winner that is missing there gives none. Without the map
+  /// the events of [batch] are final.
+  ///
+  /// The initial insert can be the only write. Freshness-only updates must
+  /// preserve the key.
   Future<AlertPlan> locked(
     Transaction tx,
     AlertBatch batch,
-    DateTime now,
-  ) async {
+    DateTime now, {
+    Map<CanonicalEvent, CanonicalEvent>? finals,
+  }) async {
+    String? teamOf(CanonicalEvent event) =>
+        _teamKey(finals == null ? event : finals[event]);
     final rows = <String, _Row>{};
     final readOnly = <String>[];
     for (final page in statePages(batch.fingerprints)) {
@@ -178,13 +197,13 @@ final class AlertStateService {
           readOnly.add(key);
           continue;
         }
-        final initial = candidate == null
-            ? null
-            : decideTransition(null, candidate.observation).state!;
         requests.add({
           'tenant': group.first.input.event.tenant,
           'fingerprint': key,
-          if (initial != null) ..._fields(initial, now),
+          if (candidate case (:final input, :final observation)?) ...{
+            ..._fields(decideTransition(null, observation).state!, now),
+            'team_id': teamOf(input.event),
+          },
         });
       }
       for (final page in writePages(requests)) {
@@ -239,10 +258,15 @@ final class AlertStateService {
         rows[row[0]]!['member'] = true;
       }
     }
-    return _fold(batch, rows, now);
+    return _fold(batch, rows, now, teamOf);
   }
 
-  AlertPlan _fold(AlertBatch batch, Map<String, _Row> rows, DateTime? now) {
+  AlertPlan _fold(
+    AlertBatch batch,
+    Map<String, _Row> rows,
+    DateTime? now,
+    String? Function(CanonicalEvent)? teamOf,
+  ) {
     final plan = AlertPlan();
     for (final fingerprint in batch.fingerprints) {
       final row = rows[fingerprint];
@@ -251,6 +275,7 @@ final class AlertStateService {
       if (row?['member'] == true) plan.active.add(fingerprint);
       var state = row == null || created ? null : _fromRow(row);
       var tombstone = row?['silent_tombstone'] == true;
+      var team = created ? null : row?['team_id'] as String?;
       var dirty = false, updated = false;
       for (final (:input, :observation) in batch.groups[fingerprint]!) {
         final d = decideStreamTransition(
@@ -270,6 +295,7 @@ final class AlertStateService {
         if (d.outcome == StreamOutcome.applied ||
             d.outcome == StreamOutcome.repaired) {
           updated = true;
+          team = teamOf!(input.event);
         }
         if (result.activityKind case final kind?) {
           tombstone = false;
@@ -292,6 +318,7 @@ final class AlertStateService {
         plan._updates.add({
           'id': row!['id'],
           'silent_tombstone': tombstone,
+          'team_id': team,
           ..._fields(state!, updated ? now! : row['updatedAt'] as DateTime),
         });
       }
@@ -313,7 +340,8 @@ final class AlertStateService {
         "fenceEffectiveSeconds"=x."fenceEffectiveSeconds","fenceEffectiveNanos"=x."fenceEffectiveNanos",
         "fenceObservedSeconds"=x."fenceObservedSeconds","fenceObservedNanos"=x."fenceObservedNanos",
         "fenceEventId"=x."fenceEventId","lastObservedAt"=greatest(a."lastObservedAt",x."lastObservedAt"),
-        version=x.version,"updatedAt"=x."updatedAt",silent_tombstone=x.silent_tombstone
+        version=x.version,"updatedAt"=x."updatedAt",silent_tombstone=x.silent_tombstone,
+        team_id=x.team_id
         FROM json_populate_recordset(NULL::alerts,@data::json) x WHERE a.id=x.id''',
         {'data': page.data},
       );

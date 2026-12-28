@@ -74,6 +74,7 @@ final class IncidentPipeline {
     Fields? matcher,
     bool routed = false,
     List<String> subscribers = const [],
+    List<String> excluded = const [],
     List<Fields>? outputs,
     Fields? operations,
     Map<String, String> additionalSecrets = const {},
@@ -100,6 +101,7 @@ final class IncidentPipeline {
                   {'ref': 'token', 'type': 'bearer'},
                 ],
                 'output_ids': [if (routed) fixture.outputId],
+                if (excluded.isNotEmpty) 'excluded_identity_labels': excluded,
               },
             ],
             'outputs':

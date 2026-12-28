@@ -218,6 +218,12 @@ void main() {
         await installStorageFixture(session, p.now);
         await p.publish([incidentRule('r')]);
         await _open(p, ['one', 'two'], 1);
+        expect(
+          await _rows(session, 'SELECT DISTINCT team_id FROM alerts'),
+          [
+            ['blue'],
+          ],
+        );
         await _expectNoTeams(session);
         await _expectPublicAlerts(session, 2);
       });
@@ -275,17 +281,14 @@ void main() {
           expect(await alerts(), before);
           await _expectPublicAlerts(session, 2);
         }
-        // Neither a new alert nor an update writes a team yet.
-        await session.db.unsafeExecute(
-          "UPDATE alerts SET team_id='unknown' WHERE id=(SELECT min(id) FROM alerts)",
-        );
-        await _open(p, ['one', 'two', 'three'], 2);
+        // An old alert stays without a team until an observation wins.
+        await _open(p, ['one', 'three'], 2);
         expect(
           await _rows(session, 'SELECT team_id FROM alerts ORDER BY id'),
           [
-            ['unknown'],
+            ['blue'],
             [null],
-            [null],
+            ['blue'],
           ],
         );
         await _expectNoTeams(session);

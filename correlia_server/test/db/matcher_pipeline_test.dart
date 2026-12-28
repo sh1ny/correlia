@@ -13,6 +13,8 @@ import 'package:serverpod/serverpod.dart';
 import 'package:test/test.dart';
 
 import '../integration/test_tools/serverpod_test_tools.dart';
+import '../support/incident_fixture.dart';
+import '../support/incident_pipeline.dart';
 import '../support/ingest_schema.dart';
 import '../support/secret_fixture.dart';
 import '../support/team_fixture.dart';
@@ -190,6 +192,75 @@ FROM raw_inbox WHERE outcome_json::jsonb->>'duplicate_quarantine' = '1'
           )).single[0],
           4,
         );
+      });
+    },
+    rollbackDatabase: RollbackDatabase.disabled,
+    testGroupTagsOverride: ['db'],
+  );
+
+  withServerpod(
+    'team label input',
+    (builder, _) {
+      test('AS16 Bad label input', () async {
+        final p = IncidentPipeline(builder.build());
+        await IncidentHarness.reset(p.session);
+        await p.publish([], excluded: ['team']);
+        await p.commit([
+          problem('node', 0, labels: {'team': 'blue'}),
+        ]);
+        final before = await p.rows('SELECT * FROM alerts');
+        expect(before.single['team_id'], 'blue');
+        final canonical = (await p.events()).single.toJson();
+        for (final (value, code) in [
+          (7, 'invalid_type'),
+          ('x' * 1025, 'too_long'),
+        ]) {
+          expect(
+            () => CanonicalEvent.fromJson({
+              ...canonical,
+              'labels': {...canonical['labels']! as Fields, 'team': value},
+            }),
+            throwsA(
+              isA<EventValidationError>().having((e) => e.code, 'code', code),
+            ),
+          );
+        }
+        final bad = problem('node', 1);
+        bad['labels'] = {...bad['labels']! as Fields, 'team': 7};
+        await p.seed([bad], at: 1);
+        expect(await p.worker().processOne(), isTrue);
+        expect(await p.rows('SELECT * FROM alerts'), before);
+
+        // The patch is over the byte allowance, so the event keeps its team.
+        await p.publish(
+          [],
+          excluded: ['team'],
+          matcher: {
+            'language': 'matcher',
+            'version': 1,
+            'rules': [
+              {
+                'id': 'large',
+                'when': {'field': 'summary', 'op': 'exists'},
+                'actions': [
+                  {'type': 'team', 'value': 'x' * 1024},
+                ],
+              },
+            ],
+          },
+        );
+        final worker = PipelineRepository(
+          p.session,
+          clock: p.clock,
+          elapsedForTest: () => Duration.zero,
+          fanoutLimitForTest: 2100,
+        );
+        await p.seed([
+          problem('node', 2, labels: {'team': 'red'}),
+        ], at: 2);
+        expect(await worker.processOne(), isTrue);
+        expect((await p.events()).last.labels['team'], 'red');
+        expect(await p.scalar('SELECT team_id FROM alerts'), 'red');
       });
     },
     rollbackDatabase: RollbackDatabase.disabled,

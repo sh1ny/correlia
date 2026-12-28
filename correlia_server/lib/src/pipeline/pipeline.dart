@@ -1281,7 +1281,12 @@ ON CONFLICT (observed_at,event_id,disposition) DO NOTHING RETURNING event_id''',
               await afterGroupLocksForTest?.call(tx);
             }
           }
-          final locked = await service.locked(tx, ordered, now);
+          final locked = await service.locked(
+            tx,
+            ordered,
+            now,
+            finals: selection.events,
+          );
           _validatePlan(forecast, locked, correlation, stream);
           deadline.check();
           if (overBound) throw const EventFieldError('alerts', 'batch_bound');
