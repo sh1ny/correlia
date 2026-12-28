@@ -25,7 +25,7 @@ M4 change 2f, the last of six parts, lets an installation admin register the tea
 
 ## Impact
 
-Serverpod endpoints, generated protocol and client, People administration, SQL step 0030 on the two registry tables, tests, guides, ADR 0060 and the architecture index. No new dependency, screen, separate command, rule format, output restriction or server setting. Do not edit `VERSION` or the published 0.1.0 notes. The coordinator runs the independent FULL review. This draft authorizes neither implementation nor release.
+Serverpod endpoints, generated protocol and client, People administration, tests, guides, a Python API example, ADR 0060 and the architecture index. No schema change, new dependency, screen, separate management command, rule format, output restriction or server setting. Do not edit `VERSION` or the published 0.1.0 notes. The coordinator runs the independent FULL review. This draft authorizes neither implementation nor release.
 
 ## Decision Making
 

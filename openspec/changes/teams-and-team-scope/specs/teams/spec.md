@@ -12,7 +12,7 @@ Let installation admins register a permanent team key and manage who can read an
 
 #### Scenario: TM1 Exact identity
 - **WHEN** an admin creates ` Red/% `, `red/%` and canonically distinct spellings with the same name, then renames one twice to the same new name
-- **THEN** each result preserves the supplied values, the teams start empty, and only that team's name changes, also after restart
+- **THEN** each result preserves the supplied values, the teams start empty, and only that team's name changes
 
 #### Scenario: TM2 Duplicate create
 - **WHEN** two admins create the same key with different names and the winner repeats the request after adding a member
@@ -25,7 +25,7 @@ Let installation admins register a permanent team key and manage who can read an
 
 ### Requirement: Find a team by name
 
-`teams.search(prefix)` SHALL return up to 50 `{key,name}` pairs in ascending database-lowercased name order by UTF-8 bytes, then key order. Match the literal start of the lowercased name against the lowercased prefix. A prefix is 1 to 128 Unicode scalars without C0, DEL or C1 controls. There is no total or continuation. The exact key works in `listMembers` regardless of rank.
+`teams.search(prefix)` SHALL return up to 50 `{key,name}` pairs in ascending database-lowercased name order by UTF-8 bytes, then key order. Match the literal start of the lowercased name against the lowercased prefix. A prefix is 0 to 128 Unicode scalars without C0, DEL or C1 controls. An empty prefix gives the first 50 teams. There is no total or continuation. The exact key works in `listMembers` regardless of rank.
 
 #### Scenario: TM4 Narrow a search
 - **WHEN** the admin types a mixed-case prefix containing percent, underscore and backslash, then a longer prefix and then one without matches
@@ -34,7 +34,7 @@ Let installation admins register a permanent team key and manage who can read an
 #### Scenario: TM5 Search boundary
 - **WHEN** 51 teams share a name and an admin searches by that name
 - **THEN** the first 50 keys appear in order and the admin can check the last by key
-- **AND** an empty, overlong or malformed prefix gives `invalidPrefix` rather than the directory
+- **AND** an overlong or malformed prefix gives `invalidPrefix`, and an empty one gives the first 50
 
 ### Requirement: Set a member's role
 

@@ -51,7 +51,7 @@ Only the calls and data views below SHALL be available. Each protected call SHAL
 - **AND** missing sessions give 401 and the other refusals give HTTP 400 with `notAdmin`, without disclosing the key, person or input error
 
 #### Scenario: AC16 All calls and streams
-- **WHEN** each listed method and stream receives requests without a session and from a viewer, operator, admin, outsider and people with conflicting roles
+- **WHEN** each protected method and stream receives requests without a session and from a viewer, operator, admin, outsider and people with conflicting roles, and each public method runs without a session and with a signed-in caller
 - **THEN** each returns only the listed result or refusal and has only the allowed effects, including the empty wake-up and the caller's own sign-out
 - **AND** an unlisted method or a change between streaming and unary grants no access
 
