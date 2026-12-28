@@ -22,6 +22,7 @@ import 'package:crypto/crypto.dart';
 import 'package:test/test.dart';
 
 import '../plugin/support/natsdev.dart';
+import '../support/approved_calls.dart';
 import '../support/incident_fixture.dart';
 import '../support/incident_operator_pipeline.dart';
 import '../support/incident_pipeline.dart';
@@ -382,6 +383,7 @@ void main() {
     final before = await state();
 
     f.runtime.teamAccessForTest = const NoAccess();
+    f.called.clear();
     for (final (name, args) in calls) {
       await expectLater(
         f.action(name, args),
@@ -393,6 +395,7 @@ void main() {
       f.client.incidentOperator.listNotes(incidentId: '$source'),
       operatorRefuses('not_found'),
     );
+    expect(f.called, callsWhere((rule) => rule == .work));
     expect(await state(), before);
 
     f.runtime.teamAccessForTest = null;

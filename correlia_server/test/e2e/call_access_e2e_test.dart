@@ -3,12 +3,14 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:correlia_client/correlia_client.dart';
 import 'package:postgres/postgres.dart' show Connection;
 import 'package:test/test.dart';
 
+import '../support/approved_calls.dart';
 import '../support/child_server.dart';
 import '../support/incident_operator_process.dart';
 import '../support/output_process.dart';
@@ -102,6 +104,15 @@ List<_Call> _protected(int incident) => [
   (.admin, 'people/invite', {'email': 'bad', 'role': 'viewer'}),
   (.admin, 'people/changeRole', {'email': 'bad', 'role': 'viewer'}),
   (.admin, 'people/remove', {'email': 'bad'}),
+  (.admin, 'teams/create', {'key': 'bad', 'name': ''}),
+  (.admin, 'teams/rename', {'key': 'bad', 'name': ''}),
+  (.admin, 'teams/search', {'prefix': 'bad\n'}),
+  (.admin, 'teams/listMembers', {'key': 'bad', 'after': 'bad'}),
+  (
+    .admin,
+    'teams/setMember',
+    {'key': 'bad', 'email': 'bad', 'role': 'bad'},
+  ),
 ];
 
 bool _isIncidentWork(_Call call) => call.$2.startsWith('incidentOperator/');
@@ -154,9 +165,364 @@ Future<List<String>> _effects(Connection pg) async => [
     'outbox',
     'raw_inbox',
     'person',
+    'team',
+    'team_member',
   ])
     '${await pg.execute('SELECT t::text FROM $table t ORDER BY 1')}',
 ];
+
+const _denied = 'operator_access_denied';
+const _wakeUps = 'alertConsole.wakeUps (stream)';
+const _signOut = 'serverpod_auth_core.status.signOutDevice';
+
+/// The team of the work in the persona test. No team is called `public`.
+const _groups = ['red', 'blue', 'public'];
+
+/// One kind of person, with what they may do written out by hand.
+///
+/// [sees] holds the work they may read. [work] is the answer to a valid action
+/// on work of each team, `ok` when it is allowed.
+typedef _Persona = ({
+  String name,
+  PersonRole? role,
+  Map<String, String> teams,
+  bool tools,
+  Set<String> sees,
+  Map<String, String> work,
+});
+
+extension on _Persona {
+  bool get isAnonymous => role == null;
+  bool get isAdmin => name == 'chief';
+}
+
+const _nowhere = {
+  'red': _denied,
+  'blue': _denied,
+  'public': _denied,
+  'missing': _denied,
+};
+
+/// Everybody who tries every protected call. The admin comes last.
+const _personas = <_Persona>[
+  (
+    name: 'anonymous',
+    role: null,
+    teams: {},
+    tools: false,
+    sees: {},
+    work: _nowhere,
+  ),
+  (
+    name: 'viewer',
+    role: .viewer,
+    teams: {},
+    tools: false,
+    sees: {'public'},
+    work: _nowhere,
+  ),
+  (
+    // Was an admin when this session began.
+    name: 'demoted',
+    role: .admin,
+    teams: {},
+    tools: false,
+    sees: {'public'},
+    work: _nowhere,
+  ),
+  (
+    name: 'operator',
+    role: .incidentOperator,
+    teams: {},
+    tools: true,
+    sees: {'public'},
+    work: {
+      'red': 'not_found',
+      'blue': 'not_found',
+      'public': 'ok',
+      'missing': 'not_found',
+    },
+  ),
+  (
+    name: 'outsider',
+    role: .viewer,
+    teams: {'green': 'operator'},
+    tools: false,
+    sees: {'public'},
+    work: {
+      'red': 'not_found',
+      'blue': 'not_found',
+      'public': _denied,
+      'missing': 'not_found',
+    },
+  ),
+  (
+    name: 'blue-operator',
+    role: .viewer,
+    teams: {'blue': 'operator', 'red': 'viewer'},
+    tools: false,
+    sees: {'red', 'blue', 'public'},
+    work: {
+      'red': _denied,
+      'blue': 'ok',
+      'public': _denied,
+      'missing': 'not_found',
+    },
+  ),
+  (
+    name: 'red-operator',
+    role: .incidentOperator,
+    teams: {'blue': 'viewer', 'red': 'operator'},
+    tools: true,
+    sees: {'red', 'blue', 'public'},
+    work: {
+      'red': 'ok',
+      'blue': _denied,
+      'public': 'ok',
+      'missing': 'not_found',
+    },
+  ),
+  (
+    name: 'chief',
+    role: .admin,
+    teams: {},
+    tools: true,
+    sees: {'red', 'blue', 'public'},
+    work: {'red': 'ok', 'blue': 'ok', 'public': 'ok', 'missing': 'not_found'},
+  ),
+];
+
+/// The input of each admin call: first one that succeeds in this order, then
+/// wrong ones.
+const _adminInputs = <String, List<Map<String, Object?>>>{
+  'deadLetter.list': [
+    {
+      'filter': {'kind': 'raw'},
+      'limit': 10,
+    },
+    {
+      'filter': {'kind': 'raw'},
+      'limit': 10,
+      'continuation': 'bad!',
+    },
+  ],
+  'deadLetter.replay': [
+    {'kind': 'raw', 'occurrence': 1},
+    {'kind': 'raw', 'occurrence': -1},
+  ],
+  'deadLetter.replayBatch': [
+    {
+      'filter': {'kind': 'raw'},
+      'limit': 10,
+    },
+    {
+      'filter': {'kind': 'raw'},
+      'limit': 10,
+      'continuation': 'bad!',
+    },
+  ],
+  'deadLetter.status': [{}],
+  'people.invite': [
+    {'email': 'new@example.test', 'role': 'viewer'},
+    {'email': 'bad', 'role': 'viewer'},
+  ],
+  'people.changeRole': [
+    {'email': 'new@example.test', 'role': 'incidentOperator'},
+    {'email': 'bad', 'role': 'viewer'},
+  ],
+  'people.remove': [
+    {'email': 'new@example.test'},
+    {'email': 'bad'},
+  ],
+  'teams.create': [
+    {'key': 'gold', 'name': 'Gold'},
+    {'key': 'bad', 'name': ''},
+  ],
+  'teams.rename': [
+    {'key': 'gold', 'name': 'Golden'},
+    {'key': 'bad', 'name': ''},
+  ],
+  'teams.search': [
+    {'prefix': 'gol'},
+    {'prefix': 'bad\n'},
+  ],
+  'teams.setMember': [
+    {'key': 'gold', 'email': 'viewer@example.test', 'role': 'viewer'},
+    {'key': 'bad', 'email': 'viewer@example.test', 'role': 'bad'},
+  ],
+  'teams.listMembers': [
+    {'key': 'gold', 'after': null},
+    {'key': 'bad', 'after': 'bad'},
+  ],
+};
+
+/// What the reply to the admin's correct input says.
+const _adminAnswers = {
+  'deadLetter.list': '"failures":[]',
+  'deadLetter.replay': '"queued":0,"refused":1',
+  'deadLetter.replayBatch': '"queued":0,"refused":0',
+  'teams.create': '"key":"gold","name":"Gold"',
+  'teams.rename': '"key":"gold","name":"Golden"',
+  'teams.search': '"key":"gold","name":"Golden"',
+  'teams.listMembers': '"email":"viewer@example.test","role":"viewer"',
+};
+
+/// How the admin's wrong input is refused.
+const _adminRefusals = {
+  'deadLetter.list': 'invalid_continuation',
+  'deadLetter.replay': 'invalid_occurrence',
+  'deadLetter.replayBatch': 'invalid_continuation',
+  'people.invite': 'invalidEmail',
+  'people.changeRole': 'invalidEmail',
+  'people.remove': 'invalidEmail',
+  'teams.create': 'invalidName',
+  'teams.rename': 'invalidName',
+  'teams.search': 'invalidPrefix',
+  'teams.setMember': 'invalidRole',
+  'teams.listMembers': 'invalidCursor',
+};
+
+/// The code or reason of a refusal, or null when there is none.
+String? _answer(RawReply reply) => switch (jsonDecode(reply.body)) {
+  {'data': {'code': final String code}} => code,
+  {'data': {'reason': final String reason}} => reason,
+  {'data': {'message': final String message}} => message,
+  _ => null,
+};
+
+/// Sends calls and remembers who made which.
+final class _Caller {
+  _Caller(this._child);
+
+  final ChildServer _child;
+
+  /// The calls each kind of person made.
+  final calls = <String, Set<String>>{};
+
+  /// Notes that [who] used [call].
+  void used((_Persona, TestPerson?) who, String call) =>
+      (calls[who.$1.name] ??= {}).add(call);
+
+  /// Sends [call] with [input] as [who].
+  Future<RawReply> send(
+    (_Persona, TestPerson?) who,
+    String call, [
+    Map<String, Object?> input = const {},
+  ]) {
+    used(who, call);
+    final cut = call.lastIndexOf('.');
+    final path = '${call.substring(0, cut)}/${call.substring(cut + 1)}';
+    return _send(_child, (.viewer, path, input), who.$2?.token);
+  }
+
+  /// Opens the live view as [who].
+  Stream<FeedWakeUp> wakeUps(SignInProcess p, (_Persona, TestPerson?) who) {
+    used(who, _wakeUps);
+    return p.client(_child, who.$2?.token).alertConsole.wakeUps();
+  }
+}
+
+/// Checks that every scoped read of [who] shows the work they may see and
+/// answers for the rest as if it did not exist.
+Future<void> _expectReads(
+  _Caller caller,
+  (_Persona, TestPerson?) who,
+  Map<String, ({int id, int other, int alert})> incidents,
+  Map<String, Map<String, Object?>> events,
+) async {
+  final (persona, _) = who;
+  final sees = persona.sees;
+  Future<Map<String, Object?>> read(
+    String call, [
+    Map<String, Object?> input = const {},
+  ]) async {
+    while (true) {
+      final reply = await caller.send(who, call, input);
+      // Only a slow machine uses up the time limit of so small a read.
+      if (_answer(reply) == 'console_read_failed') continue;
+      expect(reply.status, 200, reason: '$call: ${reply.body}');
+      final body = jsonDecode(reply.body) as Map<String, Object?>;
+      if (body['heldBack'] != true) return body;
+    }
+  }
+
+  final ids = {for (final group in sees) '${incidents[group]!.id}'};
+  Set<Object?> column(Object? rows, String name) => {
+    for (final row in rows! as List<Object?>) (row! as Map)[name],
+  };
+  final summaries = {
+    for (final group in sees) ...[group, '$group-one', '$group-two'],
+  };
+  final alerts = await read('alertConsole.snapshot');
+  expect(column(alerts['alerts'], 'summary'), summaries);
+  expect(alerts['omittedCount'], 0);
+  final list = await read('incidentConsole.snapshot');
+  expect(column(list['rows'], 'id'), ids);
+  expect((list['openTotal'], list['hiddenOpen']), (ids.length, ids.length));
+
+  const start = {'cursor': 'v1.0.0', 'limit': 100};
+  final live = await read('alertConsole.feed', start);
+  expect(column(live['alerts'], 'summary'), sees);
+  final feed = await read('incidentConsole.feed', start);
+  expect(column(feed['entries'], 'incidentId'), ids);
+  expect(column((feed['window']! as Map)['rows'], 'id'), ids);
+
+  Future<List<RawReply>> parent(int id, int alert) async => [
+    await caller.send(who, 'incidentConsole.members', {'incidentId': '$id'}),
+    await caller.send(who, 'incidentConsole.refresh', {
+      'incidentId': '$id',
+      'alertIds': ['$alert'],
+      'includeRelated': true,
+    }),
+  ];
+  Future<RawReply> simulate(Map<String, Object?> event) =>
+      caller.send(who, 'ruleSimulator.simulate', event);
+  Object? text((int, String?, String) reply) => reply;
+  (int, String?, String) flat(RawReply reply) =>
+      (reply.status, _answer(reply), reply.body);
+
+  final absent = (await parent(99999, 99999)).map(flat).toList();
+  expect(absent.map((reply) => reply.$2), ['not_found', 'not_found']);
+  final noEvent = flat(
+    await simulate({...events['public']!, 'eventId': _unknown}),
+  );
+  expect(
+    noEvent.$3,
+    contains(persona.tools ? 'event_not_found' : 'Console access denied'),
+  );
+  for (final group in _groups) {
+    final (:id, other: _, :alert) = incidents[group]!;
+    final replies = (await parent(id, alert)).map(flat).toList();
+    final simulation = flat(await simulate(events[group]!));
+    if (sees.contains(group)) {
+      expect(replies.map((reply) => reply.$1), [200, 200], reason: group);
+    } else {
+      expect(replies.map(text), absent.map(text), reason: group);
+    }
+    if (persona.tools && sees.contains(group)) {
+      expect(simulation.$3, contains('"storedSnapshotId"'), reason: group);
+      expect(simulation.$3, isNot(contains('event_not_found')));
+    } else {
+      expect(simulation, noEvent, reason: group);
+    }
+  }
+
+  for (final (call, input) in [
+    ('icinga2Stream.status', {'sourceId': outputSource}),
+    (
+      'mappingPreview.preview',
+      {'sourceId': outputSource, 'sample': '{}', 'draftMapping': 'bad'},
+    ),
+    ('ruleSimulator.simulate', {'eventJson': '{}', 'draftMatcher': 'bad'}),
+  ]) {
+    final reply = await caller.send(who, call, input);
+    expect(
+      (reply.status, _answer(reply)),
+      persona.tools ? (200, null) : (400, 'Console access denied'),
+      reason: '${persona.name} $call',
+    );
+  }
+}
 
 void main() {
   test(
@@ -224,33 +590,11 @@ void main() {
       await pg.execute(teamGrant(member.id, 'blue', 'operator'));
       await pg.execute(teamGrant(operator.id, 'blue', 'viewer'));
 
-      var serial = 0;
-
-      /// The eight valid calls, each on two new incidents of [team].
-      Future<List<_Call>> work(String? team) async {
-        final calls = <_Call>[];
-        for (var i = 0; i < 8; i++) {
-          final [id, other] = [
-            for (final side in ['a', 'b'])
-              await operatorIncident(pg, group: '${++serial}$side'),
-          ];
-          final alert = await operatorMember(pg, id, '$serial-one');
-          await operatorMember(pg, id, '$serial-two');
-          if (team != null) {
-            await pg.execute(teamIncident(id, team));
-            await pg.execute(teamIncident(other, team));
-          }
-          final (method, args) = operatorCalls(id, other, alert)[i];
-          calls.add((
-            .incidentOperator,
-            'incidentOperator/$method',
-            {...args, if (i < 7) 'requestId': actionKey(serial)},
-          ));
-        }
-        return calls;
-      }
-
-      final [blue, unassigned] = [await work('blue'), await work(null)];
+      final work = _Work(pg);
+      final [blue, unassigned] = [
+        await work.calls('blue'),
+        await work.calls(null),
+      ];
       final before = await _effects(pg);
       for (final call in _protected(0)) {
         if (call.$1 == PersonRole.viewer || _isIncidentWork(call)) continue;
@@ -271,6 +615,274 @@ void main() {
           expect(reply.status, 200, reason: '${call.$2}: ${reply.body}');
         }
       }
+    }),
+  );
+
+  test(
+    'AC16 All calls and streams',
+    () => withSignInProcess((p) async {
+      final child = await p.start();
+      final pg = await p.operator.connect();
+      final people = await p.admin(child);
+      final caller = _Caller(child);
+      final everyone = <(_Persona, TestPerson?)>[
+        for (final persona in _personas)
+          (
+            persona,
+            persona.role == null
+                ? null
+                : await p.join(child, persona.name, persona.role!),
+          ),
+      ];
+      await people.changeRole('demoted@example.test', PersonRole.viewer);
+      final admin = everyone.last;
+      expect(admin.$1.name, 'chief');
+
+      // Only the calls under test make the teams.
+      for (final key in ['red', 'blue', 'green']) {
+        final reply = await caller.send(admin, 'teams.create', {
+          'key': key,
+          'name': key,
+        });
+        expect(reply.status, 200, reason: reply.body);
+      }
+      for (final (persona, _) in everyone) {
+        for (final MapEntry(key: team, value: role) in persona.teams.entries) {
+          final reply = await caller.send(admin, 'teams.setMember', {
+            'key': team,
+            'email': '${persona.name}@example.test',
+            'role': role,
+          });
+          expect(reply.status, 200, reason: reply.body);
+        }
+      }
+
+      final incidents = <String, ({int id, int other, int alert})>{};
+      for (final group in _groups) {
+        final [id, other] = [
+          for (final name in [group, '$group-other'])
+            await operatorIncident(pg, group: name),
+        ];
+        final alert = await operatorMember(pg, id, '$group-one');
+        await operatorMember(pg, id, '$group-two');
+        if (group != 'public') {
+          await pg.execute(teamIncident(id, group));
+          await pg.execute(teamIncident(other, group));
+        }
+        incidents[group] = (id: id, other: other, alert: alert);
+      }
+
+      // Every refusal first, while nothing else changes the tables.
+      final before = await _effects(pg);
+      for (final who in everyone) {
+        final (persona, person) = who;
+        if (person == null) {
+          for (final call in callsWhere((rule) => rule != .open)) {
+            if (call == _wakeUps) {
+              await expectLater(
+                caller.wakeUps(p, who).first,
+                throwsA(isA<Exception>()),
+              );
+              continue;
+            }
+            for (final input in [
+              ..._adminInputs[call] ?? const <Map<String, Object?>>[{}],
+            ]) {
+              final reply = await caller.send(who, call, input);
+              expect(reply.status, 401, reason: '$call: ${reply.body}');
+            }
+          }
+        } else {
+          final me = await caller.send(who, 'me.get');
+          expect(jsonDecode(me.body), {
+            '__className__': 'CurrentPerson',
+            'id': '${person.id}',
+            'email': '${persona.name}@example.test',
+            'role': persona.name == 'demoted' ? 'viewer' : persona.role!.name,
+          });
+          if (!persona.isAdmin) {
+            for (final call in callsWhere((rule) => rule == .admin)) {
+              for (final input in _adminInputs[call]!) {
+                final reply = await caller.send(who, call, input);
+                expect(reply.status, 400, reason: call);
+                expect(
+                  _answer(reply),
+                  call.startsWith('deadLetter') ? _denied : 'notAdmin',
+                );
+                expect(reply.body, isNot(contains('bad')));
+              }
+            }
+          }
+          for (final group in [..._groups, 'missing']) {
+            final (:id, :other, :alert) =
+                incidents[group] ?? (id: 99998, other: 99999, alert: 99999);
+            final wanted = persona.work[group]!;
+            if (wanted == 'ok') continue;
+            for (final (method, args) in operatorCalls(id, other, alert)) {
+              final reply = await caller.send(
+                who,
+                'incidentOperator.$method',
+                args,
+              );
+              expect(
+                (reply.status, _answer(reply)),
+                (400, wanted),
+                reason: '${persona.name} $group $method',
+              );
+            }
+          }
+        }
+        if (persona.isAnonymous || persona.name == 'viewer') {
+          final codes = p.mail.codesFor('stranger@example.test').length;
+          for (final (call, input) in [
+            ('codeSignIn.requestCode', {'email': 'stranger@example.test'}),
+            (
+              'codeSignIn.signIn',
+              {'email': 'stranger@example.test', 'code': '123456'},
+            ),
+            (
+              'firstAdmin.requestCode',
+              {'token': 'wrong', 'email': 'stranger@example.test'},
+            ),
+            (
+              'firstAdmin.claim',
+              {
+                'token': 'wrong',
+                'email': 'stranger@example.test',
+                'code': '123456',
+              },
+            ),
+          ]) {
+            final reply = await caller.send(who, call, input);
+            expect(reply.body, isNot(contains('"token"')), reason: call);
+            if (call == 'codeSignIn.requestCode') {
+              expect(reply.status, 200, reason: reply.body);
+            } else {
+              expect(reply.status, 400, reason: reply.body);
+              expect(reply.body, contains('SignInRefusedException'));
+            }
+          }
+          expect(p.mail.codesFor('stranger@example.test'), hasLength(codes));
+        }
+      }
+      expect(await _effects(pg), before);
+
+      // Stored alerts and events. The third label names no team.
+      for (final (:id, other: _, alert: _) in incidents.values) {
+        await pg.execute(
+          'UPDATE incidents SET crossed_version=1,crossed_seconds=0,'
+          'crossed_nanos=0 WHERE id=$id',
+        );
+        await pg.execute(
+          'INSERT INTO activity(occurred_at,entity_kind,entity_id,'
+          'entity_version,change_kind,actor_kind) '
+          "VALUES (now(),'incident',$id,1,'opened','pipeline')",
+        );
+      }
+      await postOutputAlert(
+        child,
+        alerts: [
+          for (final group in _groups) {'alertname': group, 'team': group},
+        ],
+      );
+      final events = <String, Map<String, Object?>>{};
+      while (events.length < _groups.length) {
+        for (final [group, id, observed] in await pg.execute(
+          'SELECT a.summary,e.event_id::text,e.observed_at FROM events e '
+          'JOIN alerts a ON a.fingerprint=correlia_event_subject(e.payload)',
+        )) {
+          events[group! as String] = {
+            'eventId': id,
+            'observedAt': (observed! as DateTime).toUtc().toIso8601String(),
+          };
+        }
+      }
+      for (final who in everyone.skip(1)) {
+        await _expectReads(caller, who, incidents, events);
+      }
+
+      // Then everything that is allowed, on work of its own.
+      final work = _Work(pg);
+      for (final who in everyone.skip(1)) {
+        for (final group in _groups) {
+          if (who.$1.work[group] != 'ok') continue;
+          for (final (_, path, input) in await work.calls(
+            group == 'public' ? null : group,
+          )) {
+            final call = path.replaceAll('/', '.');
+            final reply = await caller.send(who, call, input);
+            expect(reply.status, 200, reason: '$call: ${reply.body}');
+          }
+        }
+        final list = await _LiveList.open(
+          p.client(child, who.$2!.token),
+          child,
+        );
+        caller.used(who, _wakeUps);
+        await list.close();
+      }
+      for (final call in _adminInputs.keys) {
+        final [allowed, ...wrong] = _adminInputs[call]!;
+        final reply = await caller.send(admin, call, allowed);
+        final reason = '$call: ${reply.body}';
+        expect(reply.status, 200, reason: reason);
+        expect(reply.body, contains(_adminAnswers[call] ?? ''));
+        for (final input in wrong) {
+          final reply = await caller.send(admin, call, input);
+          expect(
+            (reply.status, _answer(reply)),
+            (400, _adminRefusals[call]),
+            reason: call,
+          );
+        }
+      }
+      expect(
+        await pg.execute(
+          'SELECT p.email,p.role,p.active,m.team_id,m.role FROM person p '
+          'LEFT JOIN team_member m ON m.person_id=p.id '
+          "WHERE p.email IN ('new@example.test','viewer@example.test') "
+          'ORDER BY p.email',
+        ),
+        [
+          ['new@example.test', 'incidentOperator', false, null, null],
+          ['viewer@example.test', 'viewer', true, 'gold', 'viewer'],
+        ],
+      );
+
+      // Each person ends only their own session. The next one still works.
+      for (final (index, who) in everyone.indexed.skip(1)) {
+        expect(
+          (await caller.send(who, _signOut)).status,
+          200,
+          reason: who.$1.name,
+        );
+        expect((await caller.send(who, 'me.get')).status, 401);
+        if (index + 1 < everyone.length) {
+          expect(
+            (await caller.send(everyone[index + 1], 'me.get')).status,
+            200,
+          );
+        }
+      }
+
+      final open = callsWhere((rule) => rule == .open);
+      final protected = callsWhere((rule) => rule != .open);
+      expect(protected, hasLength(32));
+      expect(
+        {
+          for (final (_, path, _) in _protected(0)) path.replaceAll('/', '.'),
+          _wakeUps,
+          _signOut,
+        },
+        protected,
+      );
+      expect(caller.calls, {
+        for (final persona in _personas)
+          persona.name: {
+            ...protected,
+            if (persona.isAnonymous || persona.name == 'viewer') ...open,
+          },
+      });
     }),
   );
 
@@ -610,6 +1222,39 @@ void main() {
         }
       }),
     );
+  }
+}
+
+/// Makes valid calls on new incidents, so no call depends on another one.
+final class _Work {
+  _Work(this._pg);
+
+  final Connection _pg;
+  var _serial = 0;
+
+  /// The eight valid calls, each on two new incidents of [team].
+  Future<List<_Call>> calls(String? team) async {
+    final calls = <_Call>[];
+    for (var i = 0; i < 8; i++) {
+      final serial = ++_serial;
+      final [id, other] = [
+        for (final side in ['a', 'b'])
+          await operatorIncident(_pg, group: '$serial$side'),
+      ];
+      final alert = await operatorMember(_pg, id, '$serial-one');
+      await operatorMember(_pg, id, '$serial-two');
+      if (team != null) {
+        await _pg.execute(teamIncident(id, team));
+        await _pg.execute(teamIncident(other, team));
+      }
+      final (method, args) = operatorCalls(id, other, alert)[i];
+      calls.add((
+        .incidentOperator,
+        'incidentOperator/$method',
+        {...args, if (i < 7) 'requestId': actionKey(serial)},
+      ));
+    }
+    return calls;
   }
 }
 

@@ -95,6 +95,7 @@ const _calls = {
   ('', 'me'): {'get'},
   ('', 'people'): {'invite', 'changeRole', 'remove'},
   ('', 'ruleSimulator'): {'simulate'},
+  ('', 'teams'): {'create', 'rename', 'search', 'listMembers', 'setMember'},
   (_core, 'status'): {_signOut},
 };
 

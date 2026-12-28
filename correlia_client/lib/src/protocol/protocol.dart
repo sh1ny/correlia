@@ -11,6 +11,7 @@
 // ignore_for_file: dead_code, unnecessary_type_check
 
 // ignore_for_file: no_leading_underscores_for_library_prefixes
+import 'package:correlia_client/src/protocol/team_info.dart' as _i0yygsj8;
 import 'package:serverpod_auth_core_client/serverpod_auth_core_client.dart'
     as _iacc;
 import 'package:serverpod_auth_idp_client/serverpod_auth_idp_client.dart'
@@ -297,6 +298,7 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<List<_ig6ud1nu.TeamMemberInfo>>,
           _isc.getType<List<String>>,
           _isc.getType<List<String>?>,
+          _isc.getType<List<_i0yygsj8.TeamInfo>>,
         ],
         modules: const [
           _iaic.Protocol.new,
@@ -1029,6 +1031,12 @@ class Protocol extends _isc.SerializationManager
       return (data != null
               ? (data as List).map((e) => deserialize<String>(e)).toList()
               : null)
+          as T;
+    }
+    if (t == List<_i0yygsj8.TeamInfo>) {
+      return (data as List)
+              .map((e) => deserialize<_i0yygsj8.TeamInfo>(e))
+              .toList()
           as T;
     }
     final modules = deserializationMetadata.modulesForDeserialization(

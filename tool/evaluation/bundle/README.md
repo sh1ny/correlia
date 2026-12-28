@@ -249,6 +249,18 @@ Repair the destination first. Then replay one failure by its `occurrence` number
 
 A script can pipe the code in. It starts `./dead-letters`, waits for the line `Code requested.` on standard error, reads the new message for that address and writes the code to standard input. A script without access to the mailbox cannot sign in.
 
+## Set up teams
+
+An admin creates teams and gives people a role in them with an example script. It needs Python 3 on this computer and nothing else:
+
+```sh
+python3 ../../../correlia_server/tool/team_session.py
+```
+
+The script asks for your address and a new code. Then it takes one call per line, prints each reply and signs out on an empty line. Follow [Create a team, step by step](../../../docs/sign-in.md#create-a-team-step-by-step), because a new team hides the alerts that carry its key from everyone else at once. Run the query of its first step from this folder, with `psql` replaced by `docker compose exec -T --user postgres postgres psql -U postgres`.
+
+On a new installation, start with rules that name no team. After you have become the first admin, create the teams and add their members. Then set `team` in the rules as in [Change sources or rules](#change-sources-or-rules). If a rule names a team that does not exist, Correlia does not start.
+
 ## Back up
 
 A backup needs three things from the same moment: the database volume, the stream volume and this folder with its hidden files. Make it while the stack is stopped. Set `backup` to a new file outside this folder:

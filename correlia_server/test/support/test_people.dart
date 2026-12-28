@@ -25,7 +25,9 @@ class TestPeople {
   final SmtpReceiver mail;
 
   final _clients = <Client>[];
-  String? _adminToken;
+
+  /// The session of the first admin, once [claimAdmin] has made one.
+  String? adminToken;
 
   /// The settings that make a server send its mail to [mail].
   Map<String, String> get smtp => {
@@ -56,7 +58,7 @@ class TestPeople {
     final caller = client(child).firstAdmin;
     await caller.requestCode(token, email);
     final code = mail.codesFor(email).last;
-    return _adminToken = (await caller.claim(token, email, code)).token;
+    return adminToken = (await caller.claim(token, email, code)).token;
   }
 
   /// Runs [ask], which makes [child] mail the invited [email] a code, and
@@ -104,7 +106,7 @@ class TestPeople {
 
   /// The people calls of the first admin, claimed on [child] when nobody has.
   Future<EndpointPeople> admin(ChildServer child) async {
-    final token = _adminToken ?? await claimAdmin(child, 'admin@example.test');
+    final token = adminToken ?? await claimAdmin(child, 'admin@example.test');
     return client(child, token).people;
   }
 

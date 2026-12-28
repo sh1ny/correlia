@@ -31,6 +31,7 @@ import '../endpoints/mapping_preview_endpoint.dart' as _idbsfgu3;
 import '../endpoints/me_endpoint.dart' as _io0suj43;
 import '../endpoints/people_endpoint.dart' as _iqqt4psm;
 import '../endpoints/rule_simulator_endpoint.dart' as _if0vnxqm;
+import '../endpoints/teams_endpoint.dart' as _iegjjm7f;
 
 class Endpoints extends _is.EndpointDispatch {
   @override
@@ -100,6 +101,12 @@ class Endpoints extends _is.EndpointDispatch {
         ..initialize(
           server,
           'ruleSimulator',
+          null,
+        ),
+      'teams': _iegjjm7f.TeamsEndpoint()
+        ..initialize(
+          server,
+          'teams',
           null,
         ),
     };
@@ -1034,6 +1041,134 @@ class Endpoints extends _is.EndpointDispatch {
                         includeCorrelation: params['includeCorrelation'],
                         draftCorrelation: params['draftCorrelation'],
                       ),
+        ),
+      },
+    );
+    connectors['teams'] = _is.EndpointConnector(
+      name: 'teams',
+      endpoint: endpoints['teams']!,
+      methodConnectors: {
+        'create': _is.MethodConnector(
+          name: 'create',
+          params: {
+            'key': _is.ParameterDescription(
+              name: 'key',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'name': _is.ParameterDescription(
+              name: 'name',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['teams'] as _iegjjm7f.TeamsEndpoint).create(
+                session,
+                params['key'],
+                params['name'],
+              ),
+        ),
+        'rename': _is.MethodConnector(
+          name: 'rename',
+          params: {
+            'key': _is.ParameterDescription(
+              name: 'key',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'name': _is.ParameterDescription(
+              name: 'name',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['teams'] as _iegjjm7f.TeamsEndpoint).rename(
+                session,
+                params['key'],
+                params['name'],
+              ),
+        ),
+        'search': _is.MethodConnector(
+          name: 'search',
+          params: {
+            'prefix': _is.ParameterDescription(
+              name: 'prefix',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async => (endpoints['teams'] as _iegjjm7f.TeamsEndpoint).search(
+                session,
+                params['prefix'],
+              ),
+        ),
+        'listMembers': _is.MethodConnector(
+          name: 'listMembers',
+          params: {
+            'key': _is.ParameterDescription(
+              name: 'key',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'after': _is.ParameterDescription(
+              name: 'after',
+              type: _is.getType<String?>(),
+              nullable: true,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['teams'] as _iegjjm7f.TeamsEndpoint).listMembers(
+                    session,
+                    params['key'],
+                    params['after'],
+                  ),
+        ),
+        'setMember': _is.MethodConnector(
+          name: 'setMember',
+          params: {
+            'key': _is.ParameterDescription(
+              name: 'key',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'email': _is.ParameterDescription(
+              name: 'email',
+              type: _is.getType<String>(),
+              nullable: false,
+            ),
+            'role': _is.ParameterDescription(
+              name: 'role',
+              type: _is.getType<String?>(),
+              nullable: true,
+            ),
+          },
+          call:
+              (
+                _is.Session session,
+                Map<String, dynamic> params,
+              ) async =>
+                  (endpoints['teams'] as _iegjjm7f.TeamsEndpoint).setMember(
+                    session,
+                    params['key'],
+                    params['email'],
+                    params['role'],
+                  ),
         ),
       },
     );

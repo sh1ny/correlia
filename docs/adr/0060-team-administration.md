@@ -1,6 +1,6 @@
 # 0060. Installation admins create teams and set who is in them
 
-- Status: proposed (2026-12-28)
+- Status: accepted (2026-12-28)
 - Extends: [ADR 0046](0046-people-roles-and-code-sign-in.md), [ADR 0055](0055-team-access-and-actions.md)
   and [ADR 0059](0059-team-assignment.md).
 - Ends: only the temporary ban on creating teams in ADRs 0055, 0057, 0058 and 0059. Their other rules stay.
