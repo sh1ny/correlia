@@ -68,7 +68,7 @@ The next protected call after a committed installation role change, team members
 
 ### Requirement: Admission does not grant every row
 
-After normal admission the server SHALL apply team-access to `incidentConsole.snapshot`, `.members`, `.refresh`, `alertConsole.snapshot` and stored inputs of `ruleSimulator.simulate`. Read the active person, installation role, memberships and data in one consistent view per read. Each subsequent request uses current rights. Scope the shared incident window too. Keep feed paging, the alert feed, wake-ups, notes, actions, tools and queue admission unchanged.
+After normal admission the server SHALL apply team-access to `incidentConsole.snapshot`, `.members`, `.refresh`, `.feed`, `alertConsole.snapshot`, `alertConsole.feed` and stored inputs of `ruleSimulator.simulate`. Read the active person, installation role, memberships and data in one consistent view per read. Each subsequent request uses current rights. Keep the global data-free wake-up, session checks and admission for notes, actions, tools and queues unchanged.
 
 #### Scenario: TR5 Same session across a grant change
 - **WHEN** a read pauses after taking its database view and a second session removes membership, then grants it back after the next reads
@@ -85,3 +85,13 @@ After normal admission the server SHALL apply team-access to `incidentConsole.sn
 #### Scenario: TR8 Active caller required
 - **WHEN** an admitted caller becomes inactive before the protected database view
 - **THEN** inactivity refuses the read without rows or counts
+
+#### Scenario: LV1 One view per live read
+- **WHEN** a team grant changes after either feed takes its view but before it returns, then the same session pulls again on another API process
+- **THEN** the first page, projections, counts, paging signals and stamp agree with the old grants and the second with the new grants, even using a cursor obtained by an admin
+- **AND** an inactive person at the start of the view receives no page or stamp
+
+#### Scenario: LV2 No bypass for a live admin
+- **WHEN** a signed-in admin pulls both feeds with a decision that refuses every resource, including notices, with activity below and above the watermark
+- **THEN** no entries, current rows, updates, peer IDs or positive protected counts appear and both paging flags are false on both feeds
+- **AND** ordinary controls for the same admin see the eligible activity, and an empty wake-up grants no access
