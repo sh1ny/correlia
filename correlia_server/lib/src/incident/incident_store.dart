@@ -416,6 +416,7 @@ _Row _incidentRow(_Incident i) => {
   if (i.opening case final c?) ...{
     'tenant': i.group.tenant,
     'rule_id': i.group.ruleId,
+    'team_id': c.rule.team,
     'group_digest': i.group.groupDigest,
     'lock_key': i.group.lockKey,
     'group_namespace': _displayText(c.key.namespace),

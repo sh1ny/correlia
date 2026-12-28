@@ -2,11 +2,16 @@
 library;
 
 import 'package:correlia_server/event.dart';
+import 'package:correlia_server/src/generated/protocol.dart';
+import 'package:correlia_server/src/incident/incident_operator_repository.dart';
 import 'package:correlia_server/src/incident/incident_writer.dart';
 import 'package:test/test.dart';
 
 import '../integration/test_tools/serverpod_test_tools.dart';
 import '../support/incident_fixture.dart';
+import '../support/incident_operator_process.dart' show actionKey;
+import '../support/incident_pipeline.dart';
+import '../support/team_fixture.dart';
 
 Matcher _refused(String code) =>
     throwsA(isA<IncidentWriteError>().having((e) => e.code, 'code', code));
@@ -321,6 +326,112 @@ ORDER BY id''',
         expect(after['version'], before['version']);
         expect(after['owner_ref'], isNull);
         expect(await h.entries(b), entries);
+      });
+
+      test('AS9 Operator moves', () async {
+        final p = IncidentPipeline(h.session);
+        final people = await teamPeople(p.session, ['red', 'blue']);
+        final operator = people['both'] = await addReader(p.session);
+        for (final team in ['red', 'blue']) {
+          await p.session.db.unsafeExecute(
+            teamGrant(operator.id!, team, 'operator'),
+          );
+        }
+        final caller = builder
+            .copyWith(
+              authentication: AuthenticationOverride.authenticationInfo(
+                operator.authUserId.uuid,
+                {},
+              ),
+            )
+            .build();
+        var serial = 0;
+        Future<int> act(
+          MembershipAction Function(OperatorIncident source, int? target) build,
+          int source, [
+          int? target,
+        ]) async {
+          Future<int> version(int id) async =>
+              (await h.incident(id))['version'] as int;
+          final action = build((
+            id: source,
+            version: await version(source),
+          ), target == null ? null : await version(target));
+          final result = await IncidentOperatorRepository(caller).mutate(
+            [source, ?target],
+            actionKey(++serial),
+            [serial],
+            (sql, actor, now) async {
+              final done =
+                  await IncidentWriter(
+                    caller,
+                    beforeQuery: sql.beforeQuery,
+                  ).changeMembership(
+                    sql.transaction,
+                    action,
+                    actor: OperatorActor(actor),
+                    now: now,
+                  );
+              return IncidentActionResult(
+                incidentId: '${done.source.id}',
+                version: '${done.source.version}',
+                relatedIncidentId: '${done.target.id}',
+                relatedVersion: '${done.target.version}',
+              );
+            },
+          );
+          return int.parse(result.relatedIncidentId!);
+        }
+
+        Future<void> publish(String? team) =>
+            p.publish([incidentRule('r', count: 1, team: team)]);
+        await publish('red');
+        await p.commit([problem('moved', 0), problem('stays', 0)]);
+        await publish('blue');
+        await p.commit([
+          problem('target', 1, labels: {'grp': 'two'}),
+        ], at: 1);
+        final [red, blue] = await h.incidentIds();
+        const reds = {'admin', 'red', 'both'};
+        const blues = {'admin', 'blue', 'both'};
+        final apart = {'moved': reds, 'stays': reds, 'target': blues};
+        expect(await alertReaders(p.session, people), apart);
+
+        await act(
+          (from, version) => LinkIncidents(from, (id: blue, version: version!)),
+          red,
+          blue,
+        );
+        expect(await h.links(), [(red, blue, 'manual')]);
+        expect(await alertReaders(p.session, people), apart);
+
+        final moved =
+            (await h.rows(
+                  "SELECT id FROM alerts WHERE summary='moved'",
+                )).single['id']
+                as int;
+        final split = await act((from, _) => SplitIncident(from, moved), red);
+        expect((await h.incident(split))['team_id'], 'red');
+        expect(await alertReaders(p.session, people), apart);
+
+        await publish(null);
+        await act(
+          (from, version) =>
+              MergeIncidents(from, (id: blue, version: version!)),
+          split,
+          blue,
+        );
+        expect(
+          {
+            for (final row in await h.rows('SELECT id,team_id FROM incidents'))
+              row['id']: row['team_id'],
+          },
+          {red: 'red', split: 'red', blue: 'blue'},
+        );
+        expect(await alertReaders(p.session, people), {
+          ...apart,
+          'moved': {...reds, ...blues},
+        });
       });
     },
     rollbackDatabase: RollbackDatabase.disabled,

@@ -5,6 +5,8 @@ import 'package:test/test.dart';
 
 import '../integration/test_tools/serverpod_test_tools.dart';
 import '../support/incident_fixture.dart';
+import '../support/incident_pipeline.dart';
+import '../support/team_fixture.dart';
 
 void main() {
   withServerpod(
@@ -21,6 +23,70 @@ void main() {
       tearDown(() async => h.expectCountersMatch());
 
       const labels = {'grp': 'g1', 'alt': 'z'};
+
+      test('AS8 Reopen or replace', () async {
+        final p = IncidentPipeline(h.session);
+        final people = await teamPeople(p.session, ['red', 'blue']);
+        Future<void> fire(List<String> groups, int t, {bool clear = false}) =>
+            p.commit([
+              for (final group in groups)
+                problem(
+                  '$group $t',
+                  t,
+                  clear: clear,
+                  labels: {'alertname': 'node', 'grp': group},
+                ),
+            ], at: t);
+        Future<void> publish(String team) => p.publish([
+          incidentRule('r', count: 1, cap: 300, reopen: 60, team: team),
+        ]);
+        await publish('red');
+        await fire(['reopen', 'expiry', 'close', 'cap'], 0);
+        // The writer opens the groups of one batch in the order of their digests.
+        Future<int> last(String group) async =>
+            (await h.rows(
+                  'SELECT max(id) AS id FROM incidents '
+                  'WHERE display_parts::text LIKE @group',
+                  {'group': '%"$group"%'},
+                )).single['id']
+                as int;
+        final reopen = await last('reopen');
+        final expiry = await last('expiry');
+        final close = await last('close');
+        final cap = await last('cap');
+        await fire(['reopen', 'expiry', 'close'], 10, clear: true);
+        await h.close(close);
+        await publish('blue');
+        await fire(['reopen', 'close'], 20);
+        await fire(['expiry'], 400);
+        // A new alert, because a member of the capped incident would rejoin it.
+        await p.commit([
+          problem('late', 401, labels: {'grp': 'cap'}),
+        ], at: 401);
+
+        final afterExpiry = await last('expiry');
+        final afterClose = await last('close');
+        final afterCap = await last('cap');
+        expect(await last('reopen'), reopen);
+        expect(
+          {
+            for (final row in await h.rows('SELECT id,team_id FROM incidents'))
+              row['id']: row['team_id'],
+          },
+          {
+            for (final id in [reopen, expiry, close, cap]) id: 'red',
+            for (final id in [afterClose, afterExpiry, afterCap]) id: 'blue',
+          },
+        );
+        expect(await h.status(reopen), 'open');
+        expect(
+          await h.links(),
+          containsAll([(close, afterClose, 'closed'), (cap, afterCap, 'cap')]),
+        );
+        final readers = await alertReaders(p.session, people);
+        expect(readers['late'], {'admin', 'blue'});
+        expect(readers['reopen 20'], {'admin', 'red'});
+      });
 
       test('cor7_a_re_fire_after_close_starts_a_linked_incident', () async {
         await h.fire('x', t: 0);

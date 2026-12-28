@@ -31,6 +31,7 @@ Fields problem(
     startsAt: stamp(clear ? t - 1 : t),
     status: clear ? 'resolved' : 'firing',
     endsAt: clear ? stamp(t) : '0001-01-01T00:00:00Z',
+    annotations: {'summary': name},
   );
 }
 

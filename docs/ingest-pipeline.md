@@ -521,6 +521,64 @@ threshold for it.
 Stored simulation uses the same key for an event that belongs to an alert. An operator can
 therefore gain or lose access to an old event when a later observation changes the key.
 
+#### A false label hides or shows an alert
+
+Whoever controls a source, a mapping, a query result or an enrichment rule can set the `team`
+label. As soon as a team has that key, a wrong label can hide an alert from the people who need
+it or show it to another team. A failed enrichment action can leave the label of the source in
+place. Review the sources and enrichment rules before a key is registered: it applies at the next
+read to every alert that already stores it. A team without members leaves such an alert to the
+admins only. Data that Correlia has already sent cannot be recalled, and NATS and webhooks
+receive all alerts routed to them.
+
+#### Find out why someone cannot see an alert
+
+First check that the alert still fires and that the list is not full. The list shows only firing
+alerts and at most 500 of them. Then run this query with `psql` on the database. It only reads.
+Fill in the three values at the top, with the person's address in lower case:
+
+```sql
+\set tenant 'default'
+\set fingerprint 'FINGERPRINT'
+\set email 'person@example.com'
+SELECT a.status, a."lastObservedAt",
+  a.team_id AS alert_key, k.key IS NOT NULL AS key_registered,
+  i.id AS incident, i.team_id AS incident_team, i.rule_id, i.snapshot_id,
+  i.active AS member_now,
+  p.role AS person_role, p.active AS person_active,
+  (SELECT string_agg(t.team_id || ' ' || t.role, ', ' ORDER BY t.team_id)
+   FROM team_member t WHERE t.person_id = p.id) AS person_teams
+FROM alerts a
+LEFT JOIN team k ON k.key = a.team_id
+LEFT JOIN person p ON p.email = :'email'
+LEFT JOIN (
+  SELECT m.alert_id, m.active, c.id, c.team_id, c.rule_id, c.snapshot_id
+  FROM incident_alerts m JOIN incidents c ON c.id = m.incident_id
+  WHERE c.crossed_version IS NOT NULL
+) i ON i.alert_id = a.id
+WHERE a.tenant = :'tenant' AND a.fingerprint = :'fingerprint'
+ORDER BY i.id;
+```
+
+There is one row for each incident that reached its threshold with this alert in it, also when the
+alert has left that incident. An alert without such an incident has one row with empty incident
+columns. No row at all means that the tenant or the fingerprint is wrong. If you have the `id` of
+the alert from `alertConsole` instead of its fingerprint, use `WHERE a.id = 123`. Empty person
+columns mean that nobody has that address.
+
+Read the rows in this order:
+
+1. A person whose `person_active` is false sees nothing. An active admin sees every firing alert.
+2. If any row has an `incident_team`, the person needs one of those teams in `person_teams`. The
+   key of the alert no longer counts, and a row without a team does not help.
+3. Otherwise, if `key_registered` is true, the person needs the team in `alert_key`.
+4. Otherwise everyone who is signed in sees the alert while it fires.
+
+`snapshot_id` is the configuration that opened the incident. Compare the team of `rule_id` there
+with today's file, because an edited rule changes new incidents only. An empty `alert_key` can mean
+an alert from before step 0029 or a last observation without the label. The query cannot tell
+these apart.
+
 ## Repair migrations
 
 Serverpod's repair diff may propose dropping SQL-owned objects it does not recognize. Review the

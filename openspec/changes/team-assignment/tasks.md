@@ -4,36 +4,36 @@
 
 | Requirement | Scenario | Test file | Test name | State |
 |---|---|---|---|---|
-| correlation-rules → An optional team names a registered key | AS1 JSON and YAML preserve keys | `correlia_server/test/unit/correlation/rules_test.dart` | `AS1 JSON and YAML preserve keys` green |
-| correlation-rules → An optional team names a registered key | AS2 Malformed assignment | `correlia_server/test/unit/correlation/rules_test.dart` | `AS2 Malformed assignment` green |
-| correlation-rules → An optional team names a registered key | AS3 First missing key | `correlia_server/test/db/correlation_publication_test.dart` | `AS3 First missing key` green |
-| correlation-rules → An optional team names a registered key | AS4 Guarded restore | `correlia_server/test/db/correlation_publication_test.dart` | `AS4 Guarded restore` green |
+| correlation-rules → An optional team names a registered key | AS1 JSON and YAML preserve keys | `correlia_server/test/unit/correlation/rules_test.dart` | `AS1 JSON and YAML preserve keys` | green |
+| correlation-rules → An optional team names a registered key | AS2 Malformed assignment | `correlia_server/test/unit/correlation/rules_test.dart` | `AS2 Malformed assignment` | green |
+| correlation-rules → An optional team names a registered key | AS3 First missing key | `correlia_server/test/db/correlation_publication_test.dart` | `AS3 First missing key` | green |
+| correlation-rules → An optional team names a registered key | AS4 Guarded restore | `correlia_server/test/db/correlation_publication_test.dart` | `AS4 Guarded restore` | green |
 | correlation-rules → Fence configuration publishers that do not understand correlation rules | An older publisher attempts to erase correlation rules | `correlia_server/test/db/correlation_publication_test.dart` | `publisher version three cannot remove correlation` | green |
 | correlation-rules → Fence configuration publishers that do not understand correlation rules | The previous publisher cannot erase a reopen window | `correlia_server/test/db/correlation_publication_test.dart` | `the_previous_publisher_cannot_erase_a_reopen_window` | green |
-| correlation-rules → Fence configuration publishers that do not understand correlation rules | The current publisher changes the configuration | `correlia_server/test/db/correlation_publication_test.dart` | `The current publisher changes the configuration` green |
+| correlation-rules → Fence configuration publishers that do not understand correlation rules | The current publisher changes the configuration | `correlia_server/test/db/correlation_publication_test.dart` | `The current publisher changes the configuration` | green |
 | correlation-rules → Fence configuration publishers that do not understand correlation rules | A version-5 publisher cannot erase incident subscriptions | `correlia_server/test/db/correlation_publication_test.dart` | `A version-5 publisher cannot erase incident subscriptions` | green |
-| correlation-rules → Fence configuration publishers that do not understand correlation rules | AS5 An old publisher cannot erase assignment | `correlia_server/test/db/correlation_publication_test.dart` | `AS5 An old publisher cannot erase assignment` green |
-| incident-correlation → An incident keeps its opening team | AS6 Independent openings | `correlia_server/test/db/team_assignment_test.dart` | `AS6 Independent openings` | red |
-| incident-correlation → An incident keeps its opening team | AS7 Edit while admitting | `correlia_server/test/db/incident_admission_test.dart` | `AS7 Edit while admitting` | red |
-| incident-correlation → An incident keeps its opening team | AS8 Reopen or replace | `correlia_server/test/db/incident_refire_test.dart` | `AS8 Reopen or replace` | red |
-| incident-correlation → An incident keeps its opening team | AS9 Operator moves | `correlia_server/test/db/incident_operator_test.dart` | `AS9 Operator moves` | red |
-| alert-state → An alert stores the final applicable team label | AS11 Insert and recovery | `correlia_server/test/db/incident_selection_test.dart` | `AS11 Insert and recovery` green |
-| alert-state → An alert stores the final applicable team label | AS12 Replace and clear | `correlia_server/test/db/team_assignment_test.dart` | `AS12 Replace and clear` green |
-| alert-state → An alert stores the final applicable team label | AS13 Losing evidence | `correlia_server/test/db/alert_state_test.dart` | `AS13 Losing evidence` green |
-| alert-state → An alert stores the final applicable team label | AS14 Reconciliation | `correlia_server/test/db/icinga2_stream_state_test.dart` | `AS14 Reconciliation` green |
-| alert-state → An alert stores the final applicable team label | AS15 Exact text | `correlia_server/test/db/team_assignment_test.dart` | `AS15 Exact text` green |
-| alert-state → An alert stores the final applicable team label | AS16 Bad label input | `correlia_server/test/db/matcher_pipeline_test.dart` | `AS16 Bad label input` green |
-| alert-state → An alert stores the final applicable team label | AS17 Ordered fold | `correlia_server/test/db/incident_pipeline_race_test.dart` | `AS17 Ordered fold` green |
+| correlation-rules → Fence configuration publishers that do not understand correlation rules | AS5 An old publisher cannot erase assignment | `correlia_server/test/db/correlation_publication_test.dart` | `AS5 An old publisher cannot erase assignment` | green |
+| incident-correlation → An incident keeps its opening team | AS6 Independent openings | `correlia_server/test/db/team_assignment_test.dart` | `AS6 Independent openings` | green |
+| incident-correlation → An incident keeps its opening team | AS7 Edit while admitting | `correlia_server/test/db/incident_admission_test.dart` | `AS7 Edit while admitting` | green |
+| incident-correlation → An incident keeps its opening team | AS8 Reopen or replace | `correlia_server/test/db/incident_refire_test.dart` | `AS8 Reopen or replace` | green |
+| incident-correlation → An incident keeps its opening team | AS9 Operator moves | `correlia_server/test/db/incident_operator_test.dart` | `AS9 Operator moves` | green |
+| alert-state → An alert stores the final applicable team label | AS11 Insert and recovery | `correlia_server/test/db/incident_selection_test.dart` | `AS11 Insert and recovery` | green |
+| alert-state → An alert stores the final applicable team label | AS12 Replace and clear | `correlia_server/test/db/team_assignment_test.dart` | `AS12 Replace and clear` | green |
+| alert-state → An alert stores the final applicable team label | AS13 Losing evidence | `correlia_server/test/db/alert_state_test.dart` | `AS13 Losing evidence` | green |
+| alert-state → An alert stores the final applicable team label | AS14 Reconciliation | `correlia_server/test/db/icinga2_stream_state_test.dart` | `AS14 Reconciliation` | green |
+| alert-state → An alert stores the final applicable team label | AS15 Exact text | `correlia_server/test/db/team_assignment_test.dart` | `AS15 Exact text` | green |
+| alert-state → An alert stores the final applicable team label | AS16 Bad label input | `correlia_server/test/db/matcher_pipeline_test.dart` | `AS16 Bad label input` | green |
+| alert-state → An alert stores the final applicable team label | AS17 Ordered fold | `correlia_server/test/db/incident_pipeline_race_test.dart` | `AS17 Ordered fold` | green |
 | alert-state → Applied observations update state in place | ID-7c severity changes in place | `correlia_server/test/db/alert_state_test.dart` | `id_7c_severity_changes_in_place` | green |
 | alert-state → Applied observations update state in place | ID-7b severity-labelled alerts are separate | `correlia_server/test/db/alert_state_test.dart` | `id_7b_severity_labelled_alerts_are_separate` | green |
 | alert-state → Applied observations update state in place | Newer repeat with no visible change | `correlia_server/test/unit/state/transition_test.dart` | `newer_repeat_with_no_visible_change` | green |
-| durable-pipeline → Assignment commits under the processing pin | AS18 Offline cutover | `correlia_server/test/db/incident_pipeline_upgrade_test.dart` | `AS18 Offline cutover` green |
-| durable-pipeline → Assignment commits under the processing pin | AS19 Retry and replay | `correlia_server/test/db/incident_pipeline_retry_test.dart` | `AS19 Retry and replay` | red |
-| durable-pipeline → Assignment commits under the processing pin | AS21 Query under a pin | `correlia_server/test/db/incident_selection_test.dart` | `AS21 Query under a pin` | red |
+| durable-pipeline → Assignment commits under the processing pin | AS18 Offline cutover | `correlia_server/test/db/incident_pipeline_upgrade_test.dart` | `AS18 Offline cutover` | green |
+| durable-pipeline → Assignment commits under the processing pin | AS19 Retry and replay | `correlia_server/test/db/incident_pipeline_retry_test.dart` | `AS19 Retry and replay` | green |
+| durable-pipeline → Assignment commits under the processing pin | AS21 Query under a pin | `correlia_server/test/db/incident_selection_test.dart` | `AS21 Query under a pin` | green |
 | team-access → Alert visibility follows crossed teams | TR1 Past teams win | `correlia_server/test/db/team_alert_snapshot_test.dart` | `TR1 Past teams win` | green |
 | team-access → Alert visibility follows crossed teams | TR2 Crossing changes access | `correlia_server/test/db/team_alert_snapshot_test.dart` | `TR2 Crossing changes access` | green |
 | team-access → Alert visibility follows crossed teams | TR3 Registered key | `correlia_server/test/db/team_alert_snapshot_test.dart` | `TR3 Registered key` | green |
-| team-access → Alert visibility follows crossed teams | TR4 Fresh install and upgrade keep the firing index | `correlia_server/test/db/team_access_schema_test.dart` | `TR4 Fresh install and upgrade keep the firing index` green |
+| team-access → Alert visibility follows crossed teams | TR4 Fresh install and upgrade keep the firing index | `correlia_server/test/db/team_access_schema_test.dart` | `TR4 Fresh install and upgrade keep the firing index` | green |
 
 Coverage shared across scenarios (paths under `correlia_server/test/`):
 
@@ -78,9 +78,9 @@ Use the existing test fixtures and shipped inputs, never prose. Give each `withS
 
 ## 4. Pin ordinary incident openings and prove access
 
-- [ ] 4.1 Add AS6 through AS9, AS19 and AS21. Open through the pipeline and show the candidate's team is lost on main. In AS7 process two pins in sequence and assert the opening snapshot and team together. Exercise cap, close, reopen, rule edits, hidden counts, merge, split and link with operator rights on both sides. Use separate retry and explicit replay histories, including delivery-only replay. Test query acceptance and first crossing. Pair outsiders with an admin, members, a public control and a missing control on the reads.
-- [ ] 4.2 Implement D3 in the opening branch only. Verify AS6 through AS9, AS19, AS21, TA5 and TR1 through TR3. Run the existing admission, refire, operator, locking, race, selection, retry, raw and delivery replay, team read, feed and stored-simulation cases touched by these fixtures. Check opening snapshots, both assignments, counts and output bytes after rollback and retry. Confirm a hidden link or placement gives no rights and a readable incident still shows all members. No new access predicate.
-- [ ] 4.3 Record C1 and C2 in ADR 0059 and update `../openspec/architecture.md` and its ADR index. Add a false-label warning and one copyable read-only query to `../docs/ingest-pipeline.md`. For a tenant and fingerprint return the stored key, registration status and every crossed incident with team, rule and snapshot. Check former placements and an alert without incidents. Explain visibility in `../docs/console-feed.md`. Compare with the release note, TR1 through TR4 and ADRs 0055, 0057 and 0058. Check for misleading claims about old data, administration, audit, timers and outputs. No team administration or SEC-7 sign-off.
+- [x] 4.1 Add AS6 through AS9, AS19 and AS21. Open through the pipeline and show the candidate's team is lost on main. In AS7 process two pins in sequence and assert the opening snapshot and team together. Exercise cap, close, reopen, rule edits, hidden counts, merge, split and link with operator rights on both sides. Use separate retry and explicit replay histories, including delivery-only replay. Test query acceptance and first crossing. Pair outsiders with an admin, members, a public control and a missing control on the reads.
+- [x] 4.2 Implement D3 in the opening branch only. Verify AS6 through AS9, AS19, AS21, TA5 and TR1 through TR3. Run the existing admission, refire, operator, locking, race, selection, retry, raw and delivery replay, team read, feed and stored-simulation cases touched by these fixtures. Check opening snapshots, both assignments, counts and output bytes after rollback and retry. Confirm a hidden link or placement gives no rights and a readable incident still shows all members. No new access predicate.
+- [x] 4.3 Record C1 and C2 in ADR 0059 and update `../openspec/architecture.md` and its ADR index. Add a false-label warning and one copyable read-only query to `../docs/ingest-pipeline.md`. For a tenant and fingerprint return the stored key, registration status and every crossed incident with team, rule and snapshot. Check former placements and an alert without incidents. Explain visibility in `../docs/console-feed.md`. Compare with the release note, TR1 through TR4 and ADRs 0055, 0057 and 0058. Check for misleading claims about old data, administration, audit, timers and outputs. No team administration or SEC-7 sign-off.
 
 ## 5. Check the finished upgrade and burst cost locally
 

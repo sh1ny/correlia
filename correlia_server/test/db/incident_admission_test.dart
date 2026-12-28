@@ -6,6 +6,8 @@ import 'package:test/test.dart';
 
 import '../integration/test_tools/serverpod_test_tools.dart';
 import '../support/incident_fixture.dart';
+import '../support/incident_pipeline.dart';
+import '../support/team_fixture.dart';
 
 void main() {
   withServerpod(
@@ -142,6 +144,63 @@ void main() {
         expect((await h.membership(a, 'x'))!['active'], isFalse);
         expect(await h.activeIn('x'), isEmpty);
         expect(await h.incidentIds(), [a]);
+      });
+
+      test('AS7 Edit while admitting', () async {
+        final p = IncidentPipeline(h.session);
+        await teamPeople(p.session, ['red', 'blue']);
+        var second = 0;
+        for (final (name, before, after) in [
+          ('change', 'red', 'blue'),
+          ('loss', 'red', null),
+          ('gain', null, 'red'),
+        ]) {
+          Fields alert(String alert, {bool clear = false}) =>
+              problem(alert, second, clear: clear, labels: {'grp': name});
+          Future<void> pin(String? team, String first) async {
+            await p.publish([incidentRule('r', count: 3, team: team)]);
+            await p.seed([alert(first)], at: ++second);
+          }
+
+          await pin(before, 'x');
+          final opening = p.pin;
+          await pin(after, 'y');
+          expect(await p.worker().processOne(), isTrue);
+          expect(await p.worker().processOne(), isTrue);
+          final id = (await h.incidentIds()).last;
+          Future<void> keeps(String status, int active, bool crossed) async {
+            expect((await h.incidentIds()).last, id);
+            final row = await h.incident(id);
+            expect(
+              [
+                row['snapshot_id'],
+                row['team_id'],
+                row['status'],
+                row['active_members'],
+                row['crossed_version'] != null,
+              ],
+              [opening, before, status, active, crossed],
+              reason: name,
+            );
+          }
+
+          Future<void> step(List<String> names, {bool clear = false}) async {
+            second++;
+            await p.commit([
+              for (final name in names) alert(name, clear: clear),
+            ], at: second);
+          }
+
+          await keeps('open', 2, false);
+          await step(['y'], clear: true);
+          await step(['y']);
+          await keeps('open', 2, false);
+          await step(['z']);
+          await keeps('open', 3, true);
+          await step(['x', 'y', 'z'], clear: true);
+          await keeps('resolved', 0, true);
+        }
+        expect(await h.incidentIds(), hasLength(3));
       });
 
       test('a_nul_in_a_grouping_value_opens_its_incident', () async {

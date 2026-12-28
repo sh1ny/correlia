@@ -29,6 +29,7 @@ Map<String, Object?> incidentRule(
   int? reopen,
   Map<String, Object?>? when,
   bool acrossNamespaces = false,
+  String? team,
 }) => correlationRule(
   id,
   {
@@ -44,6 +45,7 @@ Map<String, Object?> incidentRule(
   cap: cap,
   reopen: reopen,
   when: when,
+  team: team,
 );
 
 /// One ledger entry: (version, change kind, actor kind, actor reference,
