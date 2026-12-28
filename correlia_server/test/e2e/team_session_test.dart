@@ -88,6 +88,28 @@ void main() {
       final removed = await session(['teams/setMember {$sam,"role":null}', '']);
       expect(removed.code, 0, reason: removed.err);
       expect(await members(), isEmpty);
+
+      // Only the example refuses a call without a role. The server takes a
+      // missing or misspelled one as null and removes the person.
+      for (final slip in [
+        <String, Object?>{},
+        {'rol': 'operator'},
+      ]) {
+        for (final (role, left) in [
+          ({'role': 'operator'}, granted),
+          (slip, isEmpty),
+        ]) {
+          final reply = await operatorRpc(
+            child,
+            'setMember',
+            {'key': 'payments', 'email': 'sam@example.test', ...role},
+            token: p.adminToken,
+            endpoint: 'teams',
+          );
+          expect(reply.status, 200, reason: '$role: ${reply.body}');
+          expect(await members(), left, reason: '$role');
+        }
+      }
     }),
   );
 }
