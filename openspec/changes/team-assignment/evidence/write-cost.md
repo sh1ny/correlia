@@ -22,7 +22,9 @@ added 7.08 ms at the median. These are times for isolated statements. They do no
 at the same time. Part 2f measures that.
 
 `AS15 Exact text` in `team_assignment_test.dart` commits 300 alerts in one batch with keys of 1,024 four-byte
-characters, and again with 1,024 characters that JSON has to escape. Both need several pages.
+characters, about 1.2 MB, and again with 1,024 control characters that JSON escapes to six bytes each, about
+1.8 MB. Both batches are over the 1 MiB page limit, so each needs several pages. The test checks the
+stored keys. It does not count the statements.
 
 ## Test map
 

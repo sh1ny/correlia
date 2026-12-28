@@ -264,9 +264,9 @@ void main() {
       });
 
       test('AS15 Exact text', () async {
-        // At four bytes a character these keys need several pages of rows.
+        // Four bytes a character, and six once escaped, need several pages.
         const alerts = 300;
-        for (final (second, letter) in ['\u{1F600}', '"'].indexed) {
+        for (final (second, letter) in ['\u{1F600}', '\u0001'].indexed) {
           await p.publish([], matcher: _own(letter * 1024));
           await p.commit([
             for (var i = 0; i < alerts; i++) problem('node-$i', second),
