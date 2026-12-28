@@ -47,6 +47,9 @@ void main() {
         session = builder.build();
         initializeSignIn(session.serverpod, RecordingMail());
         await IncidentHarness.reset(session);
+        await session.db.unsafeExecute(
+          'TRUNCATE serverpod_auth_core_user CASCADE',
+        );
         admin = by((await teamPeople(session, []))['admin']!);
         other = by(await addReader(session, role: PersonRole.admin));
       });
