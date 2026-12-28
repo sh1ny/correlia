@@ -963,6 +963,45 @@ To restore rules, publish the earlier section at a higher revision with the curr
 and output configuration. An empty section is equivalent to omission. Spelling out defaults or
 reordering `same_labels.keys` alone does not change the snapshot. Pending work keeps its original pin.
 
+A rule can name the team that its new incidents belong to, by exact key. Without `team` they
+belong to no team. The same rule in YAML and in JSON:
+
+```yaml
+- id: host
+  team: payments
+  when: {field: observer.source_kind, op: equals, value: icinga2}
+  group_by: {kind: same_host}
+  threshold: {count: 3}
+```
+
+```json
+{"id":"host","team":"payments","when":{"field":"observer.source_kind","op":"equals","value":"icinga2"},"group_by":{"kind":"same_host"},"threshold":{"count":3}}
+```
+
+Correlia compares the key as it is written. It does not trim it, change its case or look for a
+team by its display name. Put quotes around a YAML key that would read as a number, `null`, `true`
+or `false`. A key that is empty, is not text or contains the character U+0000 fails with
+`invalid_team`.
+
+Every start and every publication with a configuration file checks that the named teams exist in
+this installation, also when the file has not changed. Correlia never creates a team for a rule. For
+an unknown key it stops with exit code 1 and names the first such rule in the file, counted from 0:
+
+```text
+ingest bootstrap config correlation.rules[0].team: unknown_team
+```
+
+The active configuration does not change. Correct the key or remove `team`, then start again. This
+version has no supported way to create a team, so for now every key is unknown.
+
+Adding, changing or removing `team` is an edit like any other and needs
+`expected_active_snapshot`. It affects only incidents opened after it. A configuration without
+`team` keeps its snapshot ID. A file from another installation needs that team here too, and the
+team of that key here can have other members.
+
+The [rule simulator](#simulate-rules-against-an-event) checks only the form of `team` in a draft. A
+draft that names an unknown team can be simulated, but publishing it fails.
+
 Upgrade offline. Pause admission, drain pending inbox work and the outbox, then stop every older
 process and its supervisor before starting the new release. Schema step 20 raises the publisher
 protocol to 4, so older binaries cannot publish a revision that drops correlation rules.

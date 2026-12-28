@@ -55,8 +55,10 @@ Map<String, Object?> correlationRule(
   Map<String, Object?> threshold = const {'count': 3},
   Object? cap,
   Object? reopen,
+  String? team,
 }) => {
   'id': id,
+  'team': ?team,
   'when': when ?? {'field': 'summary', 'op': 'exists'},
   'group_by': grouping,
   'priority': ?priority,

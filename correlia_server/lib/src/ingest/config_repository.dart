@@ -160,6 +160,38 @@ final class IngestConfigRepository {
     );
   }
 
+  /// Refuses the first rule, in file order, that names an unregistered team.
+  Future<void> _refuseUnknownTeams(
+    IngestBootstrap input,
+    Transaction transaction,
+  ) async {
+    // `correlation.rules` is sorted by priority, unlike the canonical section.
+    final teams = [
+      for (final rule
+          in input.correlation.snapshotJson['rules'] as List<Object?>? ??
+              const [])
+        (rule! as Map<String, Object?>)['team'] as String?,
+    ];
+    if (teams.nonNulls.isEmpty) return;
+    final rows = await session.db.unsafeQuery(
+      'SELECT key FROM team WHERE key=ANY(@keys::text[])',
+      parameters: QueryParameters.named({
+        'keys': teams.nonNulls.toSet().toList(),
+      }),
+      transaction: transaction,
+    );
+    final known = {for (final row in rows) row[0]! as String};
+    for (final (index, team) in teams.indexed) {
+      if (team != null && !known.contains(team)) {
+        throw BootstrapError(
+          'config',
+          'correlation.rules[$index].team',
+          'unknown_team',
+        );
+      }
+    }
+  }
+
   Future<IngestBootstrap> _publish(
     Future<IngestBootstrap> Function(Transaction) prepare,
     Map<String, Uint8List> imported, {
@@ -256,6 +288,7 @@ final class IngestConfigRepository {
             );
           }
         }
+        await _refuseUnknownTeams(input, transaction);
         await _refuseSourceChanges(input, transaction);
         await beforeInventoryForTest?.call(transaction);
         await recordPublicationReuse(
