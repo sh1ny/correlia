@@ -86,8 +86,8 @@ FROM alerts WHERE team_id IS NOT NULL GROUP BY team_id ORDER BY team_id;
 
 ## 5. Verify the finished installation locally
 
-- [ ] 5.1 [evidence] Load once, reuse the fixture for single calls and the five one-minute console runs, and run the mixed writer case separately. Record both hidden backlogs, held reads on every poll, `note_added`, p50 and p95, counts, errors, contention and recovery. No CI timing. Per D4 report the 100,000-entry hidden backlog on both feeds without applying normal speed goals. Report the heavy snapshot as agreed. Bring every other missed goal to the owner before merge with a proposed fix. → evidence/load.md
-- [ ] 5.2 [evidence] Run the generated-code check and H15 and H16 on a fresh isolated install. Exercise the shipped prompt, higher-revision activation and stopped upgrade. Reuse the 2c and 2d widget cases above. In a headless browser check one alert disappears on registration and returns after a grant. Record the registry, persona and denial results, startup and browser outcomes and only then assess SEC-7 for current calls. → evidence/activation.md
+- [x] 5.1 [evidence] Load once, reuse the fixture for single calls and the five one-minute console runs, and run the mixed writer case separately. Record both hidden backlogs, held reads on every poll, `note_added`, p50 and p95, counts, errors, contention and recovery. No CI timing. Per D4 report the 100,000-entry hidden backlog on both feeds without applying normal speed goals. Report the heavy snapshot as agreed. Bring every other missed goal to the owner before merge with a proposed fix. → evidence/load.md
+- [x] 5.2 [evidence] Run the generated-code check and H15 and H16 on a fresh isolated install. Exercise the shipped prompt, higher-revision activation and stopped upgrade. Reuse the 2c and 2d widget cases above. In a headless browser check one alert disappears on registration and returns after a grant. Record the registry, persona and denial results, startup and browser outcomes and only then assess SEC-7 for current calls. → evidence/activation.md
 
 ## Workflow follow-up
 

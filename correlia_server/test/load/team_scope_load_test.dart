@@ -413,14 +413,17 @@ final class _Load {
     String incidentKind = 'opened',
     bool held = false,
   }) async {
+    // The places are worked out first, so that the join can hash on them.
     await pg.execute(
-      '''INSERT INTO activity(occurred_at,entity_kind,entity_id,entity_version,change_kind,actor_kind)
+      '''WITH source AS MATERIALIZED (
+        SELECT row_number() OVER (PARTITION BY kind ORDER BY id)-1 AS place,kind,id FROM ($source) s
+      ), wanted AS MATERIALIZED (
+        SELECT g,kind,(g/2)%size AS place FROM generate_series(1,$count) g
+        JOIN (SELECT kind,count(*) AS size FROM source GROUP BY kind) sizes
+          ON kind=CASE WHEN g%2=0 THEN 'alert' ELSE 'incident' END
+      ) INSERT INTO activity(occurred_at,entity_kind,entity_id,entity_version,change_kind,actor_kind)
       SELECT now(),kind,id,1,CASE kind WHEN 'alert' THEN 'firing' ELSE '$incidentKind' END,'pipeline'
-      FROM generate_series(1,$count) g JOIN (
-        SELECT row_number() OVER (PARTITION BY kind ORDER BY id)-1 AS place,
-          count(*) OVER (PARTITION BY kind) AS size,kind,id FROM ($source) s) r
-        ON kind=CASE WHEN g%2=0 THEN 'alert' ELSE 'incident' END AND place=(g/2)%size
-      ORDER BY g''',
+      FROM wanted JOIN source USING (kind,place) ORDER BY g''',
     );
     if (held) return;
     final done = await _one('SELECT pg_current_xact_id()::text');
@@ -658,6 +661,7 @@ final class _Load {
           ..._times(micros),
           'scheduled': count * 6,
           'missed_ticks': missed,
+          'busy_refusals': mine.fold<int>(0, (sum, lane) => sum + lane.refused),
           'errors': errors,
           'longest_stale_ms': [
             for (final lane in mine) lane.stale.inMilliseconds,
@@ -698,7 +702,7 @@ final class _Lane {
 
   /// The longest time between two answers.
   Duration stale = Duration.zero;
-  var missed = 0, _busy = false;
+  var missed = 0, refused = 0, _busy = false;
 
   Future<void> pull(int tick) async {
     if (_busy) {
@@ -708,7 +712,17 @@ final class _Lane {
     _busy = true;
     final watch = Stopwatch()..start();
     try {
-      await _pull(tick);
+      while (true) {
+        try {
+          await _pull(tick);
+          break;
+        } on IncidentConsoleException catch (error) {
+          if (error.code != 'console_read_busy') rethrow;
+          // The browser console asks again after the same delay.
+          refused++;
+          await Future<void>.delayed(const Duration(milliseconds: 500));
+        }
+      }
       micros.add(watch.elapsedMicroseconds);
       final gap = _clock.elapsed - _read;
       if (gap > stale) stale = gap;
