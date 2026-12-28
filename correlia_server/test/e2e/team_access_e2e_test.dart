@@ -2,6 +2,7 @@
 @Timeout(Duration(minutes: 5))
 library;
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:correlia_client/correlia_client.dart';
@@ -14,6 +15,7 @@ import '../support/incident_operator_pipeline.dart';
 import '../support/incident_operator_process.dart';
 import '../support/incident_pipeline.dart' show problem;
 import '../support/output_process.dart' show postOutputAlert;
+import '../support/readable_feed.dart';
 import '../support/team_fixture.dart';
 import '../support/test_people.dart';
 
@@ -81,6 +83,13 @@ final class _Teams {
     return (id: id, alert: alert);
   }
 
+  /// Adds an entry to the ledger behind both feeds.
+  Future<void> record(String entity, int id, String change) => pg.execute(
+    'INSERT INTO activity(occurred_at,entity_kind,entity_id,entity_version,'
+    'change_kind,actor_kind) '
+    "VALUES (correlia_now(),'$entity',$id,1,'$change','pipeline')",
+  );
+
   /// Makes storage look full, or takes the limit away.
   Future<void> storageFull(bool full) => pg.execute(
     'UPDATE pipeline_queue_policy SET disk_watermark_percent=100,'
@@ -124,16 +133,24 @@ final class _Teams {
 /// One readable incident, one below its threshold and one stored event for
 /// each of red, blue and no team ("public").
 final class _Evidence {
-  _Evidence._(this.t, this._incidents, this._events);
+  _Evidence._(this.t, this._cursor, this._incidents, this._events);
 
   final _Teams t;
+
+  /// The feed position of an admin before any of the evidence.
+  final String _cursor;
   final Map<String, ({int id, int alert})> _incidents;
   final Map<String, Map<String, Object?>> _events;
+
+  /// The stamp of the roles in the last [readable] answers.
+  String? stamp;
 
   /// Stores everything. The [receiver] of the alerts is another process than
   /// the one that [_Teams.send] asks.
   static Future<_Evidence> add(_Teams t, ChildServer receiver) async {
     final incidents = <String, ({int id, int alert})>{};
+    final admin = await t.p.join(t.api, 'ada', PersonRole.admin);
+    final start = await t.p.client(t.api, admin.token).alertConsole.snapshot();
     for (final group in ['red', 'blue', 'public']) {
       final team = group == 'public' ? null : group;
       await t.incident(team, '$group-hidden');
@@ -143,6 +160,7 @@ final class _Evidence {
         'UPDATE incidents SET crossed_version=1,crossed_seconds=0,'
         'crossed_nanos=0 WHERE id=$id',
       );
+      await t.record('incident', id, 'opened');
     }
     await postOutputAlert(
       receiver,
@@ -161,7 +179,8 @@ final class _Evidence {
     await t.pg.execute(
       "UPDATE alerts SET team_id=summary WHERE summary IN ('red','blue')",
     );
-    return _Evidence._(t, incidents, {
+    await t.record('output_queue', 1, 'output_overflow');
+    return _Evidence._(t, start.cursor, incidents, {
       for (final [group, id, observed] in stored)
         group as String: {
           'eventId': id,
@@ -236,6 +255,59 @@ final class _Evidence {
     );
     expect(alerts['omittedCount'], 0);
     expect(alerts['cursor'], matches(r'^v1\.\d+\.\d+$'));
+    expect(alerts['accessStamp'], list['accessStamp']);
+    stamp = alerts['accessStamp'] as String?;
+
+    // The feeds give the same groups and nothing else, one entry at a time.
+    // Only entries that the person may read can be held back.
+    Future<List<Map<Object?, Object?>>> follow(String endpoint) async {
+      final entries = <Map<Object?, Object?>>[];
+      var cursor = _cursor;
+      while (true) {
+        final page = body(
+          await ask(endpoint, 'feed', {'cursor': cursor, 'limit': 1}),
+        );
+        final source = switch (page['window']) {
+          final Map<Object?, Object?> window => window,
+          _ => page,
+        };
+        expect(source['accessStamp'], stamp);
+        if (page['window'] case final Map<Object?, Object?> window) {
+          expect(window['rows'], list['rows']);
+          expect(window['openTotal'], groups.length);
+          expect(window['hiddenOpen'], groups.length);
+          cursor = window['cursor'] as String;
+        } else {
+          cursor = page['nextCursor'] as String;
+          for (final alert in page['alerts'] as List) {
+            expect(groups, contains((alert as Map)['summary']));
+          }
+        }
+        entries.addAll((page['entries'] as List).cast());
+        if (page['more'] == false && page['heldBack'] == false) return entries;
+      }
+    }
+
+    final ids = [
+      for (final group in groups) '${_incidents[group]!.id}',
+    ];
+    final live = await follow('alertConsole');
+    expect(
+      [
+        for (final entry in live)
+          if (entry['entityKind'] == 'incident') '${entry['entityId']}',
+      ],
+      unorderedEquals(ids),
+    );
+    expect(
+      live.where((entry) => entry['entityKind'] == 'alert'),
+      hasLength(groups.length),
+    );
+    expect(live, hasLength(2 * groups.length));
+    expect(
+      (await follow('incidentConsole')).map((entry) => entry['incidentId']),
+      unorderedEquals(ids),
+    );
 
     Future<List<OperatorWireReply>> parent(int id, int alert) async => [
       await ask('incidentConsole', 'members', {'incidentId': '$id'}),
@@ -316,10 +388,16 @@ void main() {
       final other = await _Teams.start(t.p, role: 'all');
       final evidence = await _Evidence.add(t, other);
       final olga = await t.p.join(t.api, 'olga');
+      final stamps = <String?>{};
       Future<void> reads(Set<String> groups) async {
+        final own = <String?>{};
         for (final server in [t.api, other]) {
           expect(await evidence.readable(olga, server: server), groups);
+          own.add(evidence.stamp);
         }
+        // Both servers agree, and no two sets of roles give the same stamp.
+        expect(own, {matches(r'^[0-9a-f]{32}$')});
+        expect(stamps.add(own.single), isTrue);
       }
 
       await t.become({'blue': 'viewer'}, person: olga);
@@ -396,8 +474,62 @@ void main() {
       expect(error(await simulate(notice['id'])), 'raw_unavailable');
     }
 
+    Future<void> record() async {
+      for (final (kind, id) in [
+        ('alert', alert),
+        ('incident', incident),
+        ('plugin', 1),
+      ]) {
+        await f.session.db.unsafeExecute(
+          'INSERT INTO activity(occurred_at,entity_kind,entity_id,'
+          'entity_version,change_kind,actor_kind) '
+          "VALUES (now(),'$kind',$id,1,'opened','pipeline')",
+        );
+      }
+    }
+
+    /// Whether the feeds show anything at all, on each of their parts.
+    Future<List<bool>> live() async {
+      final alerts = await f.client.alertConsole.feed('v1.0.0', 100);
+      final incidents = await console.feed('v1.0.0', 100);
+      return [
+        for (final kind in ['alert', 'incident', 'plugin'])
+          alerts.entries.any((entry) => entry.entityKind == kind),
+        alerts.alerts.isNotEmpty,
+        alerts.heldBack,
+        (await f.client.alertConsole.feed('v1.0.0', 1)).more,
+        incidents.entries.isNotEmpty,
+        incidents.updates.isNotEmpty,
+        incidents.window.rows.isNotEmpty,
+        incidents.window.openTotal + incidents.window.hiddenOpen > 0,
+        incidents.heldBack,
+        (await console.feed('v1.0.0', 1)).more,
+      ];
+    }
+
     await allowed();
-    f.runtime.teamAccessForTest = const NoAccess();
+    await record();
+    await readableFeed(f.client, 'v1.0.0');
+    final started = Completer<void>();
+    final release = Completer<void>();
+    final holding = f.session.db.transaction((tx) async {
+      await f.session.db.unsafeQuery(
+        'SELECT pg_current_xact_id()',
+        transaction: tx,
+      );
+      started.complete();
+      await release.future;
+    });
+    try {
+      await started.future;
+      await record();
+      expect(await live(), everyElement(isTrue));
+      f.runtime.teamAccessForTest = const NoAccess();
+      expect(await live(), everyElement(isFalse));
+    } finally {
+      release.complete();
+      await holding;
+    }
     expect(await counts(), everyElement(0));
     for (final id in [incident, _missing]) {
       for (final read in parent(id)) {
@@ -447,6 +579,96 @@ void main() {
         'blue': 'not_found',
         'public': 'allowed',
       });
+    }),
+  );
+
+  test(
+    'LV8 Operational notices without teams',
+    () => _Teams.run((t) async {
+      final ada = await t.p.join(t.api, 'ada', PersonRole.admin);
+      final olga = await t.p.join(t.api, 'olga');
+      final (:id, :alert) = await t.incident(null, 'public');
+      await t.pg.execute(
+        'UPDATE incidents SET crossed_version=1,crossed_seconds=0,'
+        'crossed_nanos=0 WHERE id=$id',
+      );
+      await t.record('alert', alert, 'created');
+      await t.record('incident', id, 'opened');
+      const notices = [
+        ('pipeline_failure', 'dead_letter_replayed'),
+        ('delivery_failure', 'dead_letter_replayed'),
+        ('pipeline_failure', 'replayed_reconcile_no_event'),
+        ('pipeline_queue', 'dead_letter_expired'),
+        ('output_queue', 'output_overflow'),
+        ('output_queue', 'output_discarded'),
+        ('plugin', 'plugin_degraded'),
+        ('plugin', 'plugin_recovered'),
+      ];
+      for (final (entity, change) in notices) {
+        await t.record(entity, 7, change);
+      }
+      await t.pg.execute(
+        "SELECT correlia_record_matcher_failure('snapshot','rule',3,"
+        "'$_noEvent',correlia_now())",
+      );
+      final admin = t.p.client(t.api, ada.token);
+      const ordinary = [('alert', 'created'), ('incident', 'opened')];
+      final all = await readableFeed(admin, 'v1.0.0');
+      expect(all.entries.map((e) => (e.entityKind, e.changeKind)), [
+        ...ordinary,
+        ...notices,
+        ('matcher_failure', 'rule_failed'),
+      ]);
+      final failure = all.entries.last.matcherFailure!;
+      expect(
+        (failure.snapshotId, failure.ruleId, failure.failureCount),
+        ('snapshot', 'rule', 3),
+      );
+
+      Future<void> none(TestPerson person) async {
+        final page = await readableFeed(
+          t.p.client(t.api, person.token),
+          'v1.0.0',
+        );
+        expect(
+          page.entries.map((e) => (e.entityKind, e.changeKind)),
+          ordinary,
+        );
+        expect(page.alerts.single.id, alert);
+        expect(page.entries.map((e) => e.matcherFailure), [null, null]);
+      }
+
+      Future<void> incidents(TestPerson person) async {
+        final reply = await operatorRpc(
+          t.api,
+          'feed',
+          {'cursor': 'v1.0.0', 'limit': 100},
+          token: person.token,
+          endpoint: 'incidentConsole',
+        );
+        if (operatorError(reply) == 'console_read_failed') {
+          return incidents(person);
+        }
+        final page = jsonDecode(reply.body) as Map<String, Object?>;
+        expect(
+          [for (final entry in page['entries'] as List) (entry as Map)['kind']],
+          ['opened'],
+        );
+      }
+
+      for (final person in [t.sam, olga]) {
+        await none(person);
+      }
+      for (final person in [t.sam, olga, ada]) {
+        await incidents(person);
+      }
+      await t.become({'red': 'operator'});
+      await none(t.sam);
+      await (await t.p.admin(t.api)).changeRole(
+        'ada@example.test',
+        PersonRole.viewer,
+      );
+      await none(ada);
     }),
   );
 

@@ -249,6 +249,22 @@ void main() {
     },
   );
 
+  test('a feed read that fails is followed by a snapshot', () async {
+    api.initial = window([incident('1')]);
+    await controller.start();
+    api.pages.add(
+      () async => throw IncidentConsoleException(code: 'console_read_failed'),
+    );
+    await controller.pull();
+    expect((controller.phase, api.snapshots), (ConsolePhase.error, 1));
+
+    // The same old cursor could fail again every time.
+    api.initial = window([incident('2')]);
+    await controller.pull();
+    expect((controller.phase, api.snapshots), (ConsolePhase.live, 2));
+    expect(controller.window!.rows.single.id, '2');
+  });
+
   test('ui28_server_errors_do_not_look_like_denied_access', () async {
     api.nextSnapshot = () async => throw ServerpodClientInternalServerError();
     await controller.start();

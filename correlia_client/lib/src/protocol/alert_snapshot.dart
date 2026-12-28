@@ -20,12 +20,14 @@ abstract class AlertSnapshot
     required this.alerts,
     required this.omittedCount,
     required this.cursor,
+    required this.accessStamp,
   });
 
   factory AlertSnapshot({
     required List<_i897ft9c.AlertView> alerts,
     required int omittedCount,
     required String cursor,
+    required String accessStamp,
   }) = _AlertSnapshotImpl;
 
   factory AlertSnapshot.fromJson(Map<String, dynamic> jsonSerialization) {
@@ -35,6 +37,7 @@ abstract class AlertSnapshot
       ),
       omittedCount: jsonSerialization['omittedCount'] as int,
       cursor: jsonSerialization['cursor'] as String,
+      accessStamp: jsonSerialization['accessStamp'] as String,
     );
   }
 
@@ -44,6 +47,8 @@ abstract class AlertSnapshot
 
   String cursor;
 
+  String accessStamp;
+
   /// Returns a shallow copy of this [AlertSnapshot]
   /// with some or all fields replaced by the given arguments.
   @_isc.useResult
@@ -51,6 +56,7 @@ abstract class AlertSnapshot
     List<_i897ft9c.AlertView>? alerts,
     int? omittedCount,
     String? cursor,
+    String? accessStamp,
   });
   @override
   Map<String, dynamic> toJson() {
@@ -59,6 +65,7 @@ abstract class AlertSnapshot
       'alerts': alerts.toJson(valueToJson: (v) => v.toJson()),
       'omittedCount': omittedCount,
       'cursor': cursor,
+      'accessStamp': accessStamp,
     };
   }
 
@@ -69,6 +76,7 @@ abstract class AlertSnapshot
       'alerts': alerts.toJson(valueToJson: (v) => v.toJsonForProtocol()),
       'omittedCount': omittedCount,
       'cursor': cursor,
+      'accessStamp': accessStamp,
     };
   }
 
@@ -83,10 +91,12 @@ class _AlertSnapshotImpl extends AlertSnapshot {
     required List<_i897ft9c.AlertView> alerts,
     required int omittedCount,
     required String cursor,
+    required String accessStamp,
   }) : super._(
          alerts: alerts,
          omittedCount: omittedCount,
          cursor: cursor,
+         accessStamp: accessStamp,
        );
 
   /// Returns a shallow copy of this [AlertSnapshot]
@@ -97,11 +107,13 @@ class _AlertSnapshotImpl extends AlertSnapshot {
     List<_i897ft9c.AlertView>? alerts,
     int? omittedCount,
     String? cursor,
+    String? accessStamp,
   }) {
     return AlertSnapshot(
       alerts: alerts ?? this.alerts.map((e0) => e0.copyWith()).toList(),
       omittedCount: omittedCount ?? this.omittedCount,
       cursor: cursor ?? this.cursor,
+      accessStamp: accessStamp ?? this.accessStamp,
     );
   }
 }

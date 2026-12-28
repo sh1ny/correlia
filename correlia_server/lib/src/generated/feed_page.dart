@@ -23,6 +23,7 @@ abstract class FeedPage
     required this.nextCursor,
     required this.more,
     required this.heldBack,
+    required this.accessStamp,
   });
 
   factory FeedPage({
@@ -31,6 +32,7 @@ abstract class FeedPage
     required String nextCursor,
     required bool more,
     required bool heldBack,
+    required String accessStamp,
   }) = _FeedPageImpl;
 
   factory FeedPage.fromJson(Map<String, dynamic> jsonSerialization) {
@@ -44,6 +46,7 @@ abstract class FeedPage
       nextCursor: jsonSerialization['nextCursor'] as String,
       more: _is.BoolJsonExtension.fromJson(jsonSerialization['more']),
       heldBack: _is.BoolJsonExtension.fromJson(jsonSerialization['heldBack']),
+      accessStamp: jsonSerialization['accessStamp'] as String,
     );
   }
 
@@ -57,6 +60,8 @@ abstract class FeedPage
 
   bool heldBack;
 
+  String accessStamp;
+
   /// Returns a shallow copy of this [FeedPage]
   /// with some or all fields replaced by the given arguments.
   @_is.useResult
@@ -66,6 +71,7 @@ abstract class FeedPage
     String? nextCursor,
     bool? more,
     bool? heldBack,
+    String? accessStamp,
   });
   @override
   Map<String, dynamic> toJson() {
@@ -76,6 +82,7 @@ abstract class FeedPage
       'nextCursor': nextCursor,
       'more': more,
       'heldBack': heldBack,
+      'accessStamp': accessStamp,
     };
   }
 
@@ -88,6 +95,7 @@ abstract class FeedPage
       'nextCursor': nextCursor,
       'more': more,
       'heldBack': heldBack,
+      'accessStamp': accessStamp,
     };
   }
 
@@ -104,12 +112,14 @@ class _FeedPageImpl extends FeedPage {
     required String nextCursor,
     required bool more,
     required bool heldBack,
+    required String accessStamp,
   }) : super._(
          entries: entries,
          alerts: alerts,
          nextCursor: nextCursor,
          more: more,
          heldBack: heldBack,
+         accessStamp: accessStamp,
        );
 
   /// Returns a shallow copy of this [FeedPage]
@@ -122,6 +132,7 @@ class _FeedPageImpl extends FeedPage {
     String? nextCursor,
     bool? more,
     bool? heldBack,
+    String? accessStamp,
   }) {
     return FeedPage(
       entries: entries ?? this.entries.map((e0) => e0.copyWith()).toList(),
@@ -129,6 +140,7 @@ class _FeedPageImpl extends FeedPage {
       nextCursor: nextCursor ?? this.nextCursor,
       more: more ?? this.more,
       heldBack: heldBack ?? this.heldBack,
+      accessStamp: accessStamp ?? this.accessStamp,
     );
   }
 }

@@ -300,6 +300,9 @@ final class _ListsState extends State<_Lists> {
   late final int _epoch;
   Future<void>? _rechecking;
 
+  /// The rights behind the first reply, which both lists must share.
+  String? _stamp;
+
   @override
   void initState() {
     super.initState();
@@ -311,6 +314,7 @@ final class _ListsState extends State<_Lists> {
       timerFactory: app.timerFactory,
       access: _access,
       recheck: _recheck,
+      accepts: _accepts,
       sourceIds: _sourceIds,
     );
     _incidents = IncidentFeedController(
@@ -319,6 +323,7 @@ final class _ListsState extends State<_Lists> {
       timerFactory: app.timerFactory,
       access: _access,
       recheck: _recheck,
+      accepts: _accepts,
       sourceIds: _sourceIds,
     );
     // Both controllers listen first, so they stop before the page changes.
@@ -332,6 +337,15 @@ final class _ListsState extends State<_Lists> {
   Future<void> _recheck() => _rechecking ??= widget.session
       .recheck()
       .whenComplete(() => _rechecking = null);
+
+  /// Whether a reply with [stamp] belongs on these lists.
+  ///
+  /// Other rights replace both lists before the reply can change either one.
+  bool _accepts(String stamp) {
+    if ((_stamp ??= stamp) == stamp) return true;
+    unawaited(widget.session.replaceLists(_epoch));
+    return false;
+  }
 
   void _stopped() => widget.session.stop(_access.value!);
 
@@ -396,7 +410,7 @@ final class _Shell extends StatelessWidget {
                   null => ConsolePhase.denied,
                   (:final alerts, incidents: _)
                       when route == _ConsoleRoute.alerts =>
-                    alerts.heldDelay ? ConsolePhase.delayed : alerts.phase,
+                    alerts.phase,
                   (alerts: _, :final incidents) => incidents.phase,
                 };
                 final tabs = [

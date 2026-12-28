@@ -83,7 +83,6 @@ final class _AlertListPageState extends State<AlertListPage> {
           controller.phase,
           controller.lastRead,
           controller.retryDelay,
-          held: controller.heldDelay,
         );
         final total = alerts.length + controller.omittedCount;
         final String count;

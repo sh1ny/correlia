@@ -29,7 +29,9 @@ FeedPage page(
   List<AlertView> alerts, {
   String cursor = 'v1.2.1',
   bool more = false,
+  String stamp = 'a',
 }) => FeedPage(
+  accessStamp: stamp,
   entries: [],
   alerts: alerts,
   nextCursor: cursor,
@@ -39,6 +41,7 @@ FeedPage page(
 
 final class FakeConsoleApi implements ConsoleApi {
   AlertSnapshot initial = AlertSnapshot(
+    accessStamp: 'a',
     alerts: [],
     omittedCount: 0,
     cursor: 'v1.1.0',
@@ -49,12 +52,13 @@ final class FakeConsoleApi implements ConsoleApi {
   int snapshots = 0;
   Object? failure;
   Completer<FeedPage>? pending;
+  Completer<AlertSnapshot>? pendingSnapshot;
 
   @override
   Future<AlertSnapshot> snapshot() async {
     snapshots++;
     if (failure case final Object error) throw error;
-    return initial;
+    return pendingSnapshot?.future ?? initial;
   }
 
   @override
@@ -62,7 +66,9 @@ final class FakeConsoleApi implements ConsoleApi {
     cursors.add(cursor);
     if (failure case final Object error) throw error;
     if (pending case final Completer<FeedPage> request) return request.future;
-    return pages.isEmpty ? page([], cursor: cursor) : pages.removeAt(0);
+    return pages.isEmpty
+        ? page([], cursor: cursor, stamp: initial.accessStamp)
+        : pages.removeAt(0);
   }
 
   @override

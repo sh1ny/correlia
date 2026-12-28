@@ -23,7 +23,9 @@ class AlertConsoleEndpoint extends Endpoint {
   /// Reads a page of durable activity and its current alert views.
   Future<FeedPage> feed(Session session, String cursor, int limit) async {
     await People.admit(session);
-    return FeedReader(session).feed(cursor, limit);
+    return FeedReader(
+      session,
+    ).feed(OperatorRuntime.readerOf(session), cursor, limit);
   }
 
   /// Emits wake-ups while this client is subscribed and its session lasts.

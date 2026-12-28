@@ -2,6 +2,7 @@ import 'package:serverpod/serverpod.dart';
 
 import '../generated/protocol.dart';
 import '../people/team_access.dart';
+import 'activity_page.dart';
 import 'feed_cursor.dart';
 
 /// Reads a consistent alert snapshot and the durable activity feed.
@@ -50,7 +51,7 @@ final class FeedReader {
       parameters: QueryParameters.named(values),
       transaction: tx,
     );
-    final scope = await reader.open(query);
+    final scope = await reader.openList(query);
     final assigned = scope.teamIncidents(
       'incident_alerts ia '
       "JOIN alerts f ON f.id=ia.alert_id AND f.status='firing'",
@@ -72,18 +73,42 @@ LIMIT 500
       alerts: rows.map((row) => _view(row.toColumnMap())).toList(),
       omittedCount: total - rows.length,
       cursor: FeedCursor(watermark, BigInt.zero).encode(),
+      accessStamp: scope.accessStamp,
     );
   });
 
-  /// Reads a page and current entity views below the snapshot watermark.
-  Future<FeedPage> feed(String cursor, int limit) async {
+  /// The activity that the person behind [scope] may read here.
+  ///
+  /// The current rows decide, not those of the time of the entry. An alert is
+  /// looked up for each entry: a join would first collect every alert.
+  static String _readable(ReadScope scope) {
+    final placed = scope.teamIncidents(
+      '(SELECT * FROM incident_alerts WHERE alert_id=x.id) ia',
+    );
+    return '''
+FROM activity a CROSS JOIN ${ReadScope.caller}
+LEFT JOIN matcher_failure f ON a.entity_kind='matcher_failure' AND f.id=a.entity_id
+WHERE CASE a.entity_kind
+  WHEN 'alert' THEN (SELECT ${scope.readsAlert}
+    FROM alerts x LEFT JOIN LATERAL ($placed) t ON true
+    ${ReadScope.registered('x.team_id')} WHERE x.id=a.entity_id)
+  WHEN 'incident' THEN EXISTS(SELECT 1
+    FROM incidents i ${ActivityPage.peer(scope)}
+    WHERE i.id=a.entity_id AND ${scope.reads('i')}
+      AND ${ActivityPage.linkIsReadable}
+      AND (a.change_kind<>'note_added' OR ${scope.acts('i')}))
+  ELSE ${scope.readsNotices} END''';
+  }
+
+  /// Reads the next page of activity that [reader] may see, with the current
+  /// state of its alerts, below the snapshot watermark.
+  Future<FeedPage> feed(TeamReader reader, String cursor, int limit) async {
     final FeedCursor position;
     try {
       position = FeedCursor.parse(cursor);
     } on FormatException {
       throw InvalidCursorException(message: 'Invalid feed cursor');
     }
-    final pageLimit = limit.clamp(1, 1000);
     return session.db.transaction((tx) async {
       await session.db.unsafeExecute(
         'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ',
@@ -93,57 +118,41 @@ LIMIT 500
       if (position.txid > watermark) {
         throw InvalidCursorException(message: 'Invalid feed cursor');
       }
-      final rows = await session.db.unsafeQuery(
-        '''
-SELECT a.txid::text AS tx, a.id::text AS position_id, a.occurred_at, a.entity_kind,
-       a.entity_id, a.entity_version, a.change_kind,
-       f.snapshot_id, f.rule_id, f.failure_count
-FROM activity a
-LEFT JOIN matcher_failure f ON a.entity_kind = 'matcher_failure' AND f.id = a.entity_id
-WHERE (a.txid, a.id) > (CAST(@tx AS xid8), CAST(@id AS bigint))
-  AND a.txid < CAST(@watermark AS xid8)
-ORDER BY a.txid, a.id LIMIT @limit
-''',
-        parameters: QueryParameters.named({
-          'tx': position.txid.toString(),
-          'id': position.id.toString(),
-          'watermark': watermark.toString(),
-          'limit': pageLimit + 1,
-        }),
+      Future<List<DatabaseResultRow>> query(
+        String sql,
+        Map<String, Object?> values,
+      ) => session.db.unsafeQuery(
+        sql,
+        parameters: QueryParameters.named(values),
         transaction: tx,
       );
-      final more = rows.length > pageLimit;
-      final page = rows
-          .take(pageLimit)
-          .map((row) => row.toColumnMap())
-          .toList();
-      final ids = page
-          .where((row) => row['entity_kind'] == 'alert')
-          .map((row) => row['entity_id'] as int)
-          .toSet();
+      final scope = await reader.openList(query);
+      final page = await ActivityPage.read(
+        query,
+        position: position,
+        watermark: watermark,
+        limit: limit,
+        columns:
+            'a.occurred_at,a.entity_kind,a.entity_id,a.entity_version,'
+            'a.change_kind,f.snapshot_id,f.rule_id,f.failure_count',
+        from: _readable(scope),
+        parameters: scope.parameters,
+      );
+      final ids = {
+        for (final row in page.rows)
+          if (row['entity_kind'] == 'alert') row['entity_id'] as int,
+      };
       final alerts = ids.isEmpty
           ? <AlertView>[]
-          : (await session.db.unsafeQuery(
+          : (await query(
               '''
 SELECT id, version, status, severity, summary, "sourceInstance", "firingSince",
        "lastObservedAt", "generatorUrl" FROM alerts WHERE id = ANY(@ids)
 ''',
-              parameters: QueryParameters.named({'ids': ids.toList()}),
-              transaction: tx,
+              {'ids': ids.toList()},
             )).map((row) => _view(row.toColumnMap())).toList();
-      final held = await session.db.unsafeQuery(
-        'SELECT EXISTS(SELECT 1 FROM activity WHERE txid >= CAST(@watermark AS xid8))',
-        parameters: QueryParameters.named({'watermark': watermark.toString()}),
-        transaction: tx,
-      );
-      final next = page.isEmpty
-          ? position
-          : FeedCursor(
-              BigInt.parse(page.last['tx'] as String),
-              BigInt.parse(page.last['position_id'] as String),
-            );
       return FeedPage(
-        entries: page
+        entries: page.rows
             .map(
               (row) => FeedEntry(
                 entityKind: row['entity_kind'] as String,
@@ -163,9 +172,10 @@ SELECT id, version, status, severity, summary, "sourceInstance", "firingSince",
             )
             .toList(),
         alerts: alerts,
-        nextCursor: next.encode(),
-        more: more,
-        heldBack: held.single[0] as bool,
+        nextCursor: page.next.encode(),
+        more: page.more,
+        heldBack: page.held,
+        accessStamp: scope.accessStamp,
       );
     });
   }

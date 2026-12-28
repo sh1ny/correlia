@@ -49,6 +49,7 @@ void main() {
   setUp(() {
     alerts = FakeConsoleApi()
       ..initial = AlertSnapshot(
+        accessStamp: 'a',
         alerts: [
           alertView(
             1,

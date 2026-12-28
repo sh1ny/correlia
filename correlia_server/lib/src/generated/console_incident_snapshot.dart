@@ -24,6 +24,7 @@ abstract class ConsoleIncidentSnapshot
     required this.hiddenResolved,
     required this.hasRules,
     required this.cursor,
+    required this.accessStamp,
   });
 
   factory ConsoleIncidentSnapshot({
@@ -34,6 +35,7 @@ abstract class ConsoleIncidentSnapshot
     required int hiddenResolved,
     required bool hasRules,
     required String cursor,
+    required String accessStamp,
   }) = _ConsoleIncidentSnapshotImpl;
 
   factory ConsoleIncidentSnapshot.fromJson(
@@ -50,6 +52,7 @@ abstract class ConsoleIncidentSnapshot
       hiddenResolved: jsonSerialization['hiddenResolved'] as int,
       hasRules: _is.BoolJsonExtension.fromJson(jsonSerialization['hasRules']),
       cursor: jsonSerialization['cursor'] as String,
+      accessStamp: jsonSerialization['accessStamp'] as String,
     );
   }
 
@@ -67,6 +70,8 @@ abstract class ConsoleIncidentSnapshot
 
   String cursor;
 
+  String accessStamp;
+
   /// Returns a shallow copy of this [ConsoleIncidentSnapshot]
   /// with some or all fields replaced by the given arguments.
   @_is.useResult
@@ -78,6 +83,7 @@ abstract class ConsoleIncidentSnapshot
     int? hiddenResolved,
     bool? hasRules,
     String? cursor,
+    String? accessStamp,
   });
   @override
   Map<String, dynamic> toJson() {
@@ -90,6 +96,7 @@ abstract class ConsoleIncidentSnapshot
       'hiddenResolved': hiddenResolved,
       'hasRules': hasRules,
       'cursor': cursor,
+      'accessStamp': accessStamp,
     };
   }
 
@@ -104,6 +111,7 @@ abstract class ConsoleIncidentSnapshot
       'hiddenResolved': hiddenResolved,
       'hasRules': hasRules,
       'cursor': cursor,
+      'accessStamp': accessStamp,
     };
   }
 
@@ -122,6 +130,7 @@ class _ConsoleIncidentSnapshotImpl extends ConsoleIncidentSnapshot {
     required int hiddenResolved,
     required bool hasRules,
     required String cursor,
+    required String accessStamp,
   }) : super._(
          rows: rows,
          openTotal: openTotal,
@@ -130,6 +139,7 @@ class _ConsoleIncidentSnapshotImpl extends ConsoleIncidentSnapshot {
          hiddenResolved: hiddenResolved,
          hasRules: hasRules,
          cursor: cursor,
+         accessStamp: accessStamp,
        );
 
   /// Returns a shallow copy of this [ConsoleIncidentSnapshot]
@@ -144,6 +154,7 @@ class _ConsoleIncidentSnapshotImpl extends ConsoleIncidentSnapshot {
     int? hiddenResolved,
     bool? hasRules,
     String? cursor,
+    String? accessStamp,
   }) {
     return ConsoleIncidentSnapshot(
       rows: rows ?? this.rows.map((e0) => e0.copyWith()).toList(),
@@ -153,6 +164,7 @@ class _ConsoleIncidentSnapshotImpl extends ConsoleIncidentSnapshot {
       hiddenResolved: hiddenResolved ?? this.hiddenResolved,
       hasRules: hasRules ?? this.hasRules,
       cursor: cursor ?? this.cursor,
+      accessStamp: accessStamp ?? this.accessStamp,
     );
   }
 }

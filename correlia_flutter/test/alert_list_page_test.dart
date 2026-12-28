@@ -50,6 +50,7 @@ void main() {
   });
   testWidgets('resolved_alert_leaves_the_list', (tester) async {
     api.initial = AlertSnapshot(
+      accessStamp: 'a',
       alerts: [alertView(1)],
       omittedCount: 0,
       cursor: 'v1.1.0',
@@ -63,6 +64,7 @@ void main() {
   });
   testWidgets('snapshot_bound_exceeded', (tester) async {
     api.initial = AlertSnapshot(
+      accessStamp: 'a',
       alerts: [alertView(1)],
       omittedCount: 1,
       cursor: 'v1.1.0',
@@ -77,6 +79,7 @@ void main() {
     tester,
   ) async {
     api.initial = AlertSnapshot(
+      accessStamp: 'a',
       alerts: [for (var id = 1; id <= 500; id++) alertView(id)],
       omittedCount: 0,
       cursor: 'v1.1.0',
@@ -90,6 +93,7 @@ void main() {
     expect(find.textContaining('not shown'), findsNothing);
 
     api.initial = AlertSnapshot(
+      accessStamp: 'a',
       alerts: [for (var id = 2; id <= 501; id++) alertView(id)],
       omittedCount: 1,
       cursor: 'v1.3.0',
@@ -100,6 +104,7 @@ void main() {
   });
   testWidgets('filter_narrows_the_list', (tester) async {
     api.initial = AlertSnapshot(
+      accessStamp: 'a',
       alerts: [
         alertView(1),
         alertView(2, summary: 'CPU high'),
@@ -128,6 +133,7 @@ void main() {
   });
   testWidgets('filter_matches_nothing', (tester) async {
     api.initial = AlertSnapshot(
+      accessStamp: 'a',
       alerts: [alertView(1)],
       omittedCount: 0,
       cursor: 'v1.1.0',
@@ -151,6 +157,7 @@ void main() {
     tester,
   ) async {
     api.initial = AlertSnapshot(
+      accessStamp: 'a',
       alerts: [
         for (var id = 1; id <= 500; id++)
           alertView(id, summary: id <= 3 ? 'Disk full' : 'CPU high'),
@@ -179,6 +186,7 @@ void main() {
 
   testWidgets('generator_link_and_selectable_text', (tester) async {
     api.initial = AlertSnapshot(
+      accessStamp: 'a',
       alerts: [
         alertView(1, generatorUrl: 'https://monitor.example/alert'),
         alertView(2, summary: 'CPU high'),
@@ -206,6 +214,7 @@ void main() {
   });
   testWidgets('server_restart_shows_disconnected_then_resumes', (tester) async {
     api.initial = AlertSnapshot(
+      accessStamp: 'a',
       alerts: [alertView(1)],
       omittedCount: 0,
       cursor: 'v1.1.0',

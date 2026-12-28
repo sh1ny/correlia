@@ -184,6 +184,24 @@ final class ConsoleSession extends ChangeNotifier {
     _show(SignedIn(person));
   }
 
+  /// Starts both lists again after a reply showed that the rights changed.
+  ///
+  /// [epoch] is the [listEpoch] of the lists that got the reply, so lists that
+  /// were already replaced change nothing. The new lists do not wait for the
+  /// server to confirm the person, and a lost answer leaves them running.
+  Future<void> replaceLists(int epoch) async {
+    if (epoch != _listEpoch || _identity is! SignedIn) return;
+    final generation = ++_generation;
+    _listEpoch++;
+    _show(_identity);
+    try {
+      await recheck();
+    } catch (error) {
+      if (generation != _generation) return;
+      if (consoleStop(error) case final reason?) stop(reason);
+    }
+  }
+
   /// Forgets the person at once because the server stopped answering them.
   void stop(ConsoleStop reason) {
     if (reason == ConsoleStop.replaced || _identity is! SignedIn) return;

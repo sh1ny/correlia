@@ -382,14 +382,10 @@ String consoleExactTime(DateTime value) {
 String? consoleConnectionText(
   ConsolePhase phase,
   DateTime? lastRead,
-  Duration? retry, {
-  bool held = false,
-}) {
+  Duration? retry,
+) {
   final at = lastRead == null ? null : consoleClock(lastRead);
   final retryIn = retry == null ? '' : ' Trying again in ${retry.inSeconds} s.';
-  if (held) {
-    return 'Recent changes may be missing from this list. The server cannot send them yet.';
-  }
   return switch (phase) {
     ConsolePhase.offline =>
       at == null

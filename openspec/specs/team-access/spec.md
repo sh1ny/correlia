@@ -7,12 +7,13 @@ Decide which incidents a person may see and operate, from their role in the inci
 
 ### Requirement: One incident access decision
 
-The server SHALL check grants in one snapshot without client grants, caching, per-team queries or later filtering. Admins have all rights. Otherwise only team members may read assigned incidents and only that team's operators may act. All active people may read unassigned incidents. Only installation operators and admins may act on them. Cover all eight `incidentOperator` calls, snapshots, members, refresh, stored simulation and the shared incident window. Feed paging remains global.
+The server SHALL check grants in one snapshot without client grants, caching, per-team queries or later filtering. Admins have all rights. Otherwise only team members may read assigned incidents and only that team's operators may act. All active people may read unassigned incidents. Only installation operators and admins may act on them. Cover all eight `incidentOperator` calls, snapshots, members, refresh, stored simulation and both feeds, including paging, current views and related IDs.
 
 #### Scenario: TA1 Opposite roles
 - **WHEN** an installation viewer operates Blue, views Red and has no Green membership
 - **THEN** the check allows reading Blue, Red and unassigned incidents, allows acting only in Blue and grants nothing in Green
 - **AND** becoming an installation operator adds action rights only on unassigned incidents, and becoming an admin grants all rights even without memberships
+- **AND** Operational feed notices require installation admin access.
 
 #### Scenario: TA2 Many memberships
 - **WHEN** a person has 50 memberships in a registry of 1,000 teams and only one of the specified pair allows them to act
@@ -37,7 +38,7 @@ A new installation and an upgrade from the previous release SHALL start with no 
 
 ### Requirement: Alert visibility follows crossed teams
 
-For an alert, the server SHALL use all current and past placements in incidents that crossed threshold and have a team. If any qualify, only members of at least one such team and installation admins may read the alert. Otherwise the exact stored team key decides. A null or unknown key allows all active people. A known key requires membership or admin. This governs alert snapshots and stored simulation, not membership facts inside a readable incident.
+For an alert, the server SHALL use all current and past placements in incidents that crossed threshold and have a team. If any qualify, only members of at least one such team and installation admins may read the alert. Otherwise the exact stored team key decides. A null or unknown key allows all active people. A known key requires membership or admin. This governs alert snapshots, live alert entries and current rows, and stored simulation, not membership facts inside a readable incident.
 
 #### Scenario: TR1 Past teams win
 - **WHEN** a Red alert leaves a crossed Red incident, joins a crossed Blue incident, has an old unassigned placement and carries a Green label

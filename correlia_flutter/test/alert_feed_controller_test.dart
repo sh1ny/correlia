@@ -9,7 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'console_fakes.dart';
 
 void main() {
-  test('ui26_show_held_back_delay_only_for_quiet_alerts_reads', () async {
+  test('ui26_only_stalled_reads_show_delayed', () async {
     final api = FakeConsoleApi();
     final timers = FakeTimers();
     var now = testNow;
@@ -20,18 +20,91 @@ void main() {
     );
     addTearDown(api.close);
     addTearDown(controller.dispose);
+    final phases = <ConsolePhase>{};
+    controller.addListener(() => phases.add(controller.phase));
+
+    void serverHas(List<AlertView> alerts, {int omitted = 0}) =>
+        api.initial = AlertSnapshot(
+          accessStamp: 'a',
+          alerts: alerts,
+          omittedCount: omitted,
+          cursor: 'v1.${api.snapshots + 1}.0',
+        );
+    Future<void> tick() async {
+      now = now.add(const Duration(seconds: 10));
+      timers.fireSafety();
+      await flush();
+    }
+
+    List<int> shown() => [for (final alert in controller.alerts) alert.id];
+    (int, int) reads() => (api.snapshots, api.cursors.length);
+    FeedPage held() => page([], cursor: 'v1.5.0').copyWith(heldBack: true);
+
+    serverHas([alertView(1), alertView(2)]);
     await controller.start();
-    FeedPage quiet(String cursor) =>
-        page([], cursor: cursor).copyWith(heldBack: true);
-    for (var i = 0; i <= 3; i++) {
-      now = testNow.add(Duration(seconds: i * 10));
-      api.pages.add(quiet('v1.2.${i + 1}'));
+    expect(reads(), (1, 0));
+
+    // A blocker holds the feed back while the firing set changes silently.
+    // Alert 2 only repeats, which moves its last update but not its version.
+    final seen = testNow.add(const Duration(seconds: 25));
+    serverHas([alertView(2).copyWith(lastObservedAt: seen), alertView(3)]);
+    for (var i = 0; i < 2; i++) {
+      api.pages.addAll([held(), held()]);
+      await tick();
+      // Wake-ups between the ticks do not put the replacement off.
       await controller.pull();
     }
-    expect(controller.heldDelay, true);
-    api.pages.add(page([alertView(1)]).copyWith(heldBack: true));
-    await controller.pull();
-    expect(controller.heldDelay, false);
+    expect(shown(), [1, 2]);
+    expect(reads(), (1, 4));
+    await tick();
+    expect(shown(), [2, 3]);
+    expect(controller.alerts.first.lastObservedAt, seen);
+    expect(controller.lastRead, now);
+    expect(reads(), (2, 4));
+
+    // A tick during a long drain replaces the list before the next page.
+    serverHas([alertView(3)]);
+    await tick();
+    final drain = api.pending = Completer<FeedPage>();
+    await tick();
+    await tick();
+    expect(reads(), (2, 6));
+    api.pending = null;
+    drain.complete(page([alertView(4)], more: true));
+    await flush();
+    expect(reads(), (3, 6));
+    expect(shown(), [3]);
+
+    // A failed replacement is tried again on the next tick.
+    serverHas([alertView(5)]);
+    await tick();
+    await tick();
+    expect(phases, {ConsolePhase.live});
+    api.failure = ServerpodClientInternalServerError();
+    await tick();
+    expect(shown(), [3]);
+    expect(controller.phase, ConsolePhase.error);
+    expect(reads(), (4, 8));
+    api.failure = null;
+    await tick();
+    expect(shown(), [5]);
+    expect(controller.phase, ConsolePhase.live);
+    expect(reads(), (5, 8));
+
+    // A partial list still refills on every tick.
+    serverHas([alertView(5)], omitted: 1);
+    await tick();
+    await tick();
+    expect(controller.partial, isTrue);
+    expect(reads(), (6, 9));
+    await tick();
+    expect(reads(), (7, 9));
+    expect(phases, {ConsolePhase.live, ConsolePhase.error});
+    expect(
+      timers.timers.where((t) => t.isActive).map((t) => t.duration.inSeconds),
+      unorderedEquals([10, 30]),
+      reason: 'no extra timer',
+    );
   });
 
   test('ui26 a stalled Alerts read reports the last successful read', () async {
@@ -52,7 +125,6 @@ void main() {
     final pending = api.pending = Completer<FeedPage>();
     final reading = controller.pull();
     now = now.add(const Duration(seconds: 30));
-    expect(controller.heldDelay, isFalse);
     timers.timers
         .singleWhere(
           (t) => t.isActive && t.duration == const Duration(seconds: 30),
@@ -67,14 +139,12 @@ void main() {
         controller.phase,
         controller.lastRead,
         controller.retryDelay,
-        held: controller.heldDelay,
       ),
       'This list may be out of date. Last update ${consoleClock(testNow)}.',
     );
     pending.complete(page([alertView(1)]));
     await reading;
     expect((controller.phase, controller.lastRead), (ConsolePhase.live, now));
-    expect(controller.heldDelay, isFalse);
   });
 
   late FakeConsoleApi api;
@@ -104,6 +174,7 @@ void main() {
 
   test('plugin_activity_does_not_modify_alert_list', () async {
     api.initial = AlertSnapshot(
+      accessStamp: 'a',
       alerts: [alertView(1)],
       omittedCount: 0,
       cursor: 'v1.1.0',
@@ -111,6 +182,7 @@ void main() {
     await controller.start();
     api.pages.add(
       FeedPage(
+        accessStamp: 'a',
         entries: [
           FeedEntry(
             entityKind: 'plugin',
@@ -143,6 +215,7 @@ void main() {
       lastObservedAt: testNow.add(const Duration(hours: 1)),
     );
     api.initial = AlertSnapshot(
+      accessStamp: 'a',
       alerts: [fresherUnknown, older, unknown, known],
       omittedCount: 0,
       cursor: 'v1.1.0',
@@ -153,6 +226,7 @@ void main() {
 
   test('older_version_after_newer_one', () async {
     api.initial = AlertSnapshot(
+      accessStamp: 'a',
       alerts: [alertView(1, version: 3, severity: 'critical')],
       omittedCount: 0,
       cursor: 'v1.1.0',
@@ -166,6 +240,7 @@ void main() {
 
   test('delayed_older_response_after_resolution', () async {
     api.initial = AlertSnapshot(
+      accessStamp: 'a',
       alerts: [alertView(1, version: 2)],
       omittedCount: 0,
       cursor: 'v1.1.0',
@@ -180,6 +255,7 @@ void main() {
 
   test('complete_list_grows_past_limit', () async {
     api.initial = AlertSnapshot(
+      accessStamp: 'a',
       alerts: [for (var i = 1; i <= 500; i++) alertView(i)],
       omittedCount: 0,
       cursor: 'v1.1.0',
@@ -189,6 +265,7 @@ void main() {
     await controller.pull();
     expect(controller.partial, isTrue);
     api.initial = AlertSnapshot(
+      accessStamp: 'a',
       alerts: [for (var i = 2; i <= 501; i++) alertView(i)],
       omittedCount: 1,
       cursor: 'v1.3.0',
@@ -202,6 +279,7 @@ void main() {
 
   test('partial_list_refills_after_resolution', () async {
     api.initial = AlertSnapshot(
+      accessStamp: 'a',
       alerts: [alertView(1)],
       omittedCount: 1,
       cursor: 'v1.1.0',
@@ -210,6 +288,7 @@ void main() {
     api.pages.add(page([alertView(1, version: 2, status: 'resolved')]));
     await controller.pull();
     api.initial = AlertSnapshot(
+      accessStamp: 'a',
       alerts: [alertView(2)],
       omittedCount: 0,
       cursor: 'v1.3.0',
@@ -222,6 +301,7 @@ void main() {
 
   test('rejected_cursor_takes_new_snapshot', () async {
     api.initial = AlertSnapshot(
+      accessStamp: 'a',
       alerts: [alertView(1)],
       omittedCount: 0,
       cursor: 'v1.1.0',
@@ -231,6 +311,7 @@ void main() {
     // Fail only the next feed, so the recovery snapshot can complete.
     api.failure = InvalidCursorException(message: 'Invalid feed cursor');
     api.initial = AlertSnapshot(
+      accessStamp: 'a',
       alerts: [alertView(2)],
       omittedCount: 0,
       cursor: 'v1.3.0',
@@ -267,6 +348,7 @@ void main() {
 
   test('read failure retains rows and retries with bounded backoff', () async {
     api.initial = AlertSnapshot(
+      accessStamp: 'a',
       alerts: [alertView(1)],
       omittedCount: 0,
       cursor: 'v1.1.0',
@@ -296,6 +378,7 @@ void main() {
     'ui25 Alerts claims a reconnect only after a wake-up or reply',
     () async {
       api.initial = AlertSnapshot(
+        accessStamp: 'a',
         alerts: [alertView(1)],
         omittedCount: 0,
         cursor: 'v1.1.0',
@@ -340,6 +423,7 @@ void main() {
     'stream loss retries the stream and pulls from the retained cursor',
     () async {
       api.initial = AlertSnapshot(
+        accessStamp: 'a',
         alerts: [alertView(1)],
         omittedCount: 0,
         cursor: 'v1.1.0',

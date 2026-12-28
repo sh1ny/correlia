@@ -42,10 +42,7 @@ class IncidentConsoleEndpoint extends Endpoint {
     final reader = OperatorRuntime.readerOf(session);
     return _budget.run(
       session,
-      (sql) => IncidentConsoleReader(
-        sql,
-        reader,
-      ).feed(position, limit.clamp(1, 1000)),
+      (sql) => IncidentConsoleReader(sql, reader).feed(position, limit),
     );
   }
 

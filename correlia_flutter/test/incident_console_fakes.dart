@@ -45,7 +45,9 @@ ConsoleIncidentSnapshot window(
   int hiddenResolved = 0,
   bool hasRules = true,
   String cursor = 'v1.1.0',
+  String stamp = 'a',
 }) => ConsoleIncidentSnapshot(
+  accessStamp: stamp,
   rows: rows,
   openTotal: open ?? rows.where((r) => r.status == 'open').length,
   endedTotal: ended ?? rows.where((r) => r.status != 'open').length,

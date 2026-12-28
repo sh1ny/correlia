@@ -27,6 +27,7 @@ void main() {
     timers = FakeTimers();
     alerts = FakeConsoleApi()
       ..initial = AlertSnapshot(
+        accessStamp: 'a',
         alerts: [
           alertView(
             1,
@@ -363,6 +364,7 @@ void main() {
       'mode changes preserve an alert row and the hidden tab member at their reading offsets',
       (tester) async {
         alerts.initial = AlertSnapshot(
+          accessStamp: 'a',
           alerts: [
             for (var id = 1; id <= 50; id++)
               alertView(

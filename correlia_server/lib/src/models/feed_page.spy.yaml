@@ -5,3 +5,4 @@ fields:
   nextCursor: String
   more: bool
   heldBack: bool
+  accessStamp: String

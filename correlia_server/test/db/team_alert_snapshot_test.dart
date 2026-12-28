@@ -182,6 +182,90 @@ void main() {
         });
       });
 
+      test('LV5 Historical alert, current rights', () async {
+        for (final team in ['red', 'blue', 'green']) {
+          await member(team);
+        }
+        h.publish([
+          incidentRule('r', count: 1),
+          incidentRule('pair', keys: ['pair'], count: 2),
+        ]);
+        for (final (index, group) in ['old', 'red', 'blue'].indexed) {
+          await h.fire('moving', t: 2 * index, labels: {'grp': group});
+          final [id] = await h.activeIn('moving');
+          if (group != 'old') await assign(id, group);
+          if (group != 'blue') await h.clear('moving', t: 2 * index + 1);
+        }
+        await label('moving', 'green');
+        // Its only incident has a team but is below its threshold.
+        await h.fire('single', t: 9, labels: {'pair': 'x'});
+        await assign((await h.incidentsOf('pair')).single, 'red');
+        final moving = await h.alertId('moving');
+        final single = await h.alertId('single');
+
+        Future<void> change(int version, String status) =>
+            session.db.unsafeExecute(
+              "UPDATE alerts SET version=$version,status='$status' "
+              'WHERE id=$moving',
+            );
+        await session.db.unsafeSimpleExecute('''
+DELETE FROM activity;
+INSERT INTO activity(occurred_at,entity_kind,entity_id,entity_version,change_kind,actor_kind)
+SELECT now(),'alert',id,n,'changed','pipeline'
+FROM (VALUES (1,$single),(2,$moving),(3,999999),(4,$moving),(5,$single)) v(n,id)
+ORDER BY n;
+''');
+        Future<FeedPage> feed(String person, {int limit = 100}) async {
+          while (true) {
+            final page = await FeedReader(
+              session,
+            ).feed(teamReader(people[person]!), 'v1.0.0', limit);
+            if (!page.heldBack) return page;
+          }
+        }
+
+        const everyone = {'outsider', 'admin', 'red', 'blue', 'green'};
+        for (final (version, status, key, owners) in [
+          (5, 'firing', null, everyone),
+          (6, 'resolved', 'nobody', everyone),
+          (7, 'firing', 'blue', {'admin', 'blue'}),
+        ]) {
+          await change(version, status);
+          if (key != null) await label('single', key);
+          final expected = {
+            'moving': {'admin', 'red', 'blue'},
+            'single': owners,
+          };
+          expect(await readers(), {
+            for (final MapEntry(key: alert, value: readers) in expected.entries)
+              if (alert == 'single' || status == 'firing') alert: readers,
+          });
+          for (final person in everyone) {
+            final page = await feed(person);
+            final shown = [
+              for (final alert in ['single', 'moving'])
+                if (expected[alert]!.contains(person)) alert,
+            ];
+            expect(page.entries.map((entry) => entry.entityVersion), [
+              if (shown.contains('single')) 1,
+              if (shown.contains('moving')) ...[2, 4],
+              if (shown.contains('single')) 5,
+            ]);
+            expect(
+              page.alerts.map((a) => (a.summary, a.version, a.status)),
+              unorderedEquals([
+                if (shown.contains('single')) ('single', 1, 'firing'),
+                if (shown.contains('moving')) ('moving', version, status),
+              ]),
+            );
+          }
+        }
+        // The next entry sets `more` but adds no alert to the page.
+        final first = await feed('admin', limit: 1);
+        expect(first.more, isTrue);
+        expect(first.alerts.single.summary, 'single');
+      });
+
       test('TR11 Omitted alerts', () async {
         await member('red');
         await member('blue');

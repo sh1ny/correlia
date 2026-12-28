@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:correlia_server/event.dart';
 import 'package:correlia_server/src/console/incident_console_reader.dart';
@@ -80,19 +81,21 @@ void main() {
         int id,
         int version,
         String kind, {
+        int? related,
         Transaction? tx,
         Session? via,
       }) async {
         await (via ?? session).db.unsafeExecute(
           '''
-          INSERT INTO activity(occurred_at,entity_kind,entity_id,entity_version,change_kind,actor_kind)
-          VALUES (@time,'incident',@id,@version,@kind,'pipeline')
+          INSERT INTO activity(occurred_at,entity_kind,entity_id,entity_version,change_kind,actor_kind,related_incident_id)
+          VALUES (@time,'incident',@id,@version,@kind,'pipeline',@related)
         ''',
           parameters: QueryParameters.named({
             'time': h.now,
             'id': id,
             'version': version,
             'kind': kind,
+            'related': related,
           }),
           transaction: tx,
         );
@@ -108,6 +111,40 @@ void main() {
         while (true) {
           final page = await feed(cursor, limit: limit, by: by);
           if (!page.heldBack) return page;
+        }
+      }
+
+      Future<FeedPage> alertFeed(
+        PersonRow by, {
+        String cursor = 'v1.0.0',
+        int limit = 100,
+      }) => FeedReader(session).feed(teamReader(by), cursor, limit);
+
+      /// Waits until nothing that [admin], who sees most, may read is held back.
+      Future<void> settle(PersonRow admin) async {
+        while ((await alertFeed(admin)).heldBack) {}
+      }
+
+      /// Runs [body] while another transaction holds the watermark.
+      Future<void> blocking(Future<void> Function() body) async {
+        final started = Completer<void>();
+        final release = Completer<void>();
+        final other = builder.build();
+        final holding = other.db.transaction((tx) async {
+          await other.db.unsafeQuery(
+            'SELECT pg_current_xact_id()',
+            transaction: tx,
+          );
+          started.complete();
+          await release.future;
+        });
+        try {
+          await started.future;
+          await body();
+        } finally {
+          release.complete();
+          await holding;
+          await other.close();
         }
       }
 
@@ -225,6 +262,274 @@ SELECT @time::timestamptz+(id/2)*interval '1 second','incident',id,1,'opened','p
         final again = await snapshot();
         expect(ids(again), ids(before));
         expect(totals(again), totals(before));
+
+        // Both feeds, from a position that only an admin has seen.
+        final admin = await addReader(session, role: .admin);
+        final cursor = (await snapshot(by: admin)).cursor;
+        final alert = await h.alertId('blue');
+        await session.db.unsafeExecute(
+          "UPDATE alerts SET team_id='blue' WHERE id=$alert",
+        );
+        await session.db.unsafeExecute('''
+          INSERT INTO activity(occurred_at,entity_kind,entity_id,entity_version,change_kind,actor_kind)
+          VALUES (now(),'alert',$alert,1,'created','pipeline')''');
+        await activity(int.parse(before.rows.first.id), 2, 'acknowledged');
+        await settle(admin);
+        final feeds = <Future<(String, String, int, bool)> Function()>[
+          () async {
+            final page = await alertFeed(viewer, cursor: cursor, limit: 1);
+            return (
+              page.accessStamp,
+              page.alerts.map((alert) => alert.summary).join(),
+              page.entries.length,
+              page.more,
+            );
+          },
+          () async {
+            final page = await feed(cursor, limit: 1);
+            final shown = [...page.window.rows, ...page.updates];
+            return (
+              page.window.accessStamp,
+              '${shown.map((row) => row.id)} ${totals(page.window)}',
+              page.entries.length,
+              page.more,
+            );
+          },
+        ];
+        for (final read in feeds) {
+          final old = await read();
+          expect(old.$3, 1);
+          final locked = Completer<int>();
+          final change = Completer<void>();
+          final other = builder.build();
+          final changing = other.db.transaction((tx) async {
+            final [pid] = (await other.db.unsafeQuery(
+              'SELECT pg_backend_pid()',
+              transaction: tx,
+            )).single;
+            await other.db.unsafeExecute(
+              'LOCK TABLE team_member IN ACCESS EXCLUSIVE MODE',
+              transaction: tx,
+            );
+            locked.complete(pid as int);
+            await change.future;
+            await other.db.unsafeExecute(
+              teamGrant(viewer.id!, 'blue', null),
+              transaction: tx,
+            );
+          });
+          final (String, String, int, bool) during;
+          try {
+            final holder = await locked.future;
+            // The read has its view and now waits for the roles.
+            final reading = read();
+            while ((await session.db.unsafeQuery(
+              'SELECT 1 FROM pg_stat_activity '
+              'WHERE $holder=ANY(pg_blocking_pids(pid))',
+            )).isEmpty) {}
+            change.complete();
+            await changing;
+            during = await reading;
+          } finally {
+            if (!change.isCompleted) change.complete();
+            await changing;
+            await other.close();
+          }
+          expect(during, old);
+          final now = await read();
+          expect(now.$1, isNot(old.$1));
+          expect((now.$3, now.$4), (0, false));
+          await grant(viewer, 'blue', 'viewer');
+          expect(await read(), old);
+        }
+      });
+
+      test('LV6 Incident activity and private notes', () async {
+        h.publish([incidentRule('r', count: 2)]);
+        for (final group in ['blue', 'open', 'red']) {
+          await h.fire('$group a', t: 1, labels: {'grp': group});
+          await h.fire('$group b', t: 1, labels: {'grp': group});
+        }
+        await h.fire('below', t: 1, labels: {'grp': 'below'});
+        final [blue, open, red, below] = await h.incidentIds();
+        final names = {
+          blue: 'blue',
+          open: 'open',
+          red: 'red',
+          below: 'below',
+        };
+        await session.db.unsafeExecute(teamIncident(blue, 'blue'));
+        await session.db.unsafeExecute(teamIncident(red, 'red'));
+        final blueOperator = await addReader(session);
+        final operator = await addReader(session, role: .incidentOperator);
+        final admin = await addReader(session, role: .admin);
+        await grant(blueOperator, 'blue', 'operator');
+        await grant(operator, 'blue', 'viewer');
+        final people = [viewer, blueOperator, operator, admin];
+
+        await session.db.unsafeExecute('DELETE FROM activity');
+        for (final id in names.keys) {
+          await activity(id, 1, 'opened');
+          final version = (await ref(id)).version;
+          await h.operate(
+            id,
+            (writer, tx, now) => writer.addNote(
+              tx,
+              id,
+              expectedVersion: version,
+              actor: const OperatorActor('note-author'),
+              now: now,
+              body: 'private-note',
+            ),
+          );
+        }
+        await activity(open, 9, 'unclassified');
+        await activity(999999, 1, 'opened');
+        await settle(admin);
+        const public = [
+          'open opened',
+          'open unclassified',
+          'below opened',
+        ];
+        final markers = [
+          public,
+          [...public, 'blue opened', 'blue note_added'],
+          [
+            ...public,
+            'blue opened',
+            'open note_added',
+            'below note_added',
+          ],
+          [
+            ...public,
+            for (final name in ['blue', 'red']) '$name opened',
+            for (final name in names.values) '$name note_added',
+          ],
+        ];
+        for (final (index, person) in people.indexed) {
+          final alerts = await alertFeed(person);
+          expect(
+            alerts.entries.map((e) => '${names[e.entityId]} ${e.changeKind}'),
+            unorderedEquals(markers[index]),
+          );
+          final page = await feed('v1.0.0', by: person);
+          expect(
+            page.entries.map(
+              (e) => '${names[int.parse(e.incidentId)]} ${e.kind}',
+            ),
+            [
+              if (person != viewer) 'blue opened',
+              'open opened',
+              if (person == admin) 'red opened',
+            ],
+          );
+          expect(totals(page.window), (page.entries.length, 0, 1, 0));
+          for (final reply in [alerts.toJson(), page.toJson()]) {
+            final text = jsonEncode(reply);
+            expect(text, isNot(contains('private-note')));
+            expect(text, isNot(contains('note-author')));
+          }
+        }
+
+        // A note that the person may not see changes no paging fact either.
+        await session.db.unsafeExecute('DELETE FROM activity');
+        await activity(blue, 1, 'opened');
+        await activity(blue, 2, 'note_added');
+        await settle(admin);
+        await blocking(() async {
+          await activity(blue, 3, 'note_added');
+          for (final person in people) {
+            final page = await alertFeed(person, limit: 1);
+            final sees = person == blueOperator || person == admin;
+            expect((page.more, page.heldBack), (sees, sees));
+            final incidents = await feed('v1.0.0', limit: 1, by: person);
+            expect((incidents.more, incidents.heldBack), (false, false));
+          }
+        });
+
+        // A change to an incident that has no place among the 500.
+        await insertIncidents([(null, 'open', true, 'critical', 500)]);
+        await settle(admin);
+        final cursor = (await snapshot()).cursor;
+        await activity(open, 10, 'acknowledged');
+        final page = await readable(cursor);
+        expect(ids(page.window), isNot(contains('$open')));
+        expect(page.updates.map((row) => row.id), ['$open']);
+        expect(totals(page.window), (501, 0, 1, 0));
+      });
+
+      test('LV7 A hidden end of a link or move', () async {
+        h.publish([incidentRule('r', count: 1)]);
+        for (final (t, name) in ['hub', 'peer', 'red1', 'red2'].indexed) {
+          await h.fire(name, t: t, labels: {'grp': name});
+        }
+        final [hub, peer, red1, red2] = await h.incidentIds();
+        for (final other in [peer, red1, red2]) {
+          await action(LinkIncidents(await ref(hub), await ref(other)));
+        }
+        await session.db.unsafeExecute(teamIncident(red1, 'red'));
+        await session.db.unsafeExecute(teamIncident(red2, 'red'));
+        await session.db.unsafeExecute('DELETE FROM activity');
+        const moves = [
+          'merged_in',
+          'merged_out',
+          'split_opened',
+          'split_out',
+          'threshold_crossed',
+        ];
+        for (final other in [red1, peer, red2]) {
+          for (final kind in ['linked', ...moves]) {
+            await activity(hub, other, kind, related: other);
+            await activity(other, hub, kind, related: hub);
+          }
+        }
+        final admin = await addReader(session, role: .admin);
+        await settle(admin);
+
+        final alerts = await alertFeed(viewer);
+        expect(
+          alerts.entries.map(
+            (e) => (e.entityId, e.entityVersion, e.changeKind),
+          ),
+          [
+            for (final kind in moves) (hub, red1, kind),
+            for (final kind in ['linked', ...moves]) ...[
+              (hub, peer, kind),
+              (peer, hub, kind),
+            ],
+            for (final kind in moves) (hub, red2, kind),
+          ],
+        );
+        final page = await feed('v1.0.0');
+        expect(
+          page.entries.map((e) => (e.incidentId, e.kind, e.relatedIncidentId)),
+          [
+            for (final kind in moves) ('$hub', kind, null),
+            for (final kind in ['linked', ...moves]) ...[
+              ('$hub', kind, '$peer'),
+              ('$peer', kind, '$hub'),
+            ],
+            for (final kind in moves) ('$hub', kind, null),
+          ],
+        );
+        expect(
+          {...ids(page.window), ...page.updates.map((row) => row.id)},
+          {'$hub', '$peer'},
+        );
+        final relations = await read((r) => r.related(hub));
+        expect(relations.links.map((link) => link.incidentId), ['$peer']);
+        expect(relations.elsewhere, isTrue);
+
+        final all = await feed('v1.0.0', by: admin);
+        expect(all.entries, hasLength(36));
+        expect(all.entries.where((e) => e.relatedIncidentId == null), isEmpty);
+        expect((await alertFeed(admin)).entries, hasLength(36));
+
+        // A link says nothing without its other end.
+        final cursor = (await snapshot()).cursor;
+        await activity(hub, 99, 'linked');
+        await activity(hub, 99, 'linked', related: 999999);
+        expect((await readable(cursor, by: admin)).entries, isEmpty);
       });
 
       test('TR8 Active caller required', () async {
@@ -258,6 +563,7 @@ SELECT @time::timestamptz+(id/2)*interval '1 second','incident',id,1,'opened','p
             ).refresh(incident, [alert], includeRelated: true),
           ),
           'alerts': () => FeedReader(session).snapshot(caller),
+          'alert feed': () => FeedReader(session).feed(caller, 'v1.0.0', 10),
           'stored event': () => session.db.transaction(
             (tx) => lookupStoredEvent(session, tx, request, caller),
           ),
@@ -421,6 +727,13 @@ SELECT @time::timestamptz+(id/2)*interval '1 second','incident',id,1,'opened','p
         final page = await readable('v1.0.0', limit: 1000);
         expect(rows(page.window.rows), masked);
         expect(rows(page.updates), masked);
+        // The stored entries of the real merge and split name nobody hidden.
+        final kinds = page.entries.map((entry) => entry.kind);
+        expect(kinds, containsAll(['merged_out', 'split_opened']));
+        expect(
+          page.entries.where((entry) => entry.relatedIncidentId != null),
+          isEmpty,
+        );
       });
 
       test('cf4_both_sides_of_the_500_boundary', () async {
@@ -554,16 +867,27 @@ SELECT @time::timestamptz+(id/2)*interval '1 second','incident',id,1,'opened','p
           h.publish([incidentRule('r', count: 1)]);
           await h.fire('first', t: 1);
           final id = (await h.incidentIds()).single;
+          await insertIncidents([(null, 'open', true, 'warning', 1)]);
+          final peer = (await h.incidentIds()).last;
           await waitForSetupActivity();
           final blocked = builder.build();
           addTearDown(blocked.close);
           final started = Completer<void>();
           final release = Completer<void>();
           final holding = blocked.db.transaction((tx) async {
-            await activity(id, 1, 'linked', tx: tx, via: blocked);
+            await activity(
+              id,
+              1,
+              'linked',
+              related: peer,
+              tx: tx,
+              via: blocked,
+            );
             started.complete();
             await release.future;
           });
+          int members(ConsoleIncidentSnapshot window) =>
+              window.rows.singleWhere((row) => row.id == '$id').members;
           late ConsoleIncidentSnapshot initial;
           try {
             await Future.any([started.future, holding]);
@@ -572,19 +896,20 @@ SELECT @time::timestamptz+(id/2)*interval '1 second','incident',id,1,'opened','p
             final held = await feed(initial.cursor, limit: 1);
             expect(held.heldBack, true);
             expect(held.entries, isEmpty);
-            expect(held.window.rows.single.members, 2);
+            expect(members(held.window), 2);
           } finally {
             release.complete();
             await holding;
           }
           final first = await readable(initial.cursor, limit: 1);
           expect(first.entries.single.kind, 'linked');
+          expect(first.entries.single.relatedIncidentId, '$peer');
           expect(first.more, true);
           final second = await readable(first.window.cursor, limit: 1);
           expect(second.entries.single.kind, 'member_joined');
           expect(second.more, false);
           expect(ids(second.window), ids(await snapshot()));
-          expect(second.window.rows.single.members, 2);
+          expect(members(second.window), 2);
         },
       );
 
@@ -740,6 +1065,10 @@ SELECT @time::timestamptz+(id/2)*interval '1 second','incident',id,1,'opened','p
       );
 
       test('cf11_cursor_rejection_and_stopped_watermark', () async {
+        h.publish([incidentRule('r', count: 1)]);
+        await h.fire('one', t: 1);
+        final id = (await h.incidentIds()).single;
+        await waitForSetupActivity();
         final current = await snapshot();
         await expectLater(
           feed('v1.18446744073709551615.0'),
@@ -747,22 +1076,26 @@ SELECT @time::timestamptz+(id/2)*interval '1 second','incident',id,1,'opened','p
         );
         final blocked = builder.build();
         addTearDown(blocked.close);
-        final started = Completer<void>();
+        final started = Completer<BigInt>();
         final release = Completer<void>();
         final holding = blocked.db.transaction((tx) async {
-          await blocked.db.unsafeQuery(
-            'SELECT pg_current_xact_id()',
+          final rows = await blocked.db.unsafeQuery(
+            'SELECT pg_current_xact_id()::text',
             transaction: tx,
           );
-          started.complete();
+          started.complete(BigInt.parse(rows.single[0] as String));
           await release.future;
         });
         try {
           await Future.any([started.future, holding]);
-          await activity(1, 1, 'opened');
+          final blocker = await started.future;
+          await activity(id, 2, 'acknowledged');
           final page = await feed(current.cursor);
           expect(page.heldBack, true);
-          expect(page.window.cursor, current.cursor);
+          // The page stops where the oldest open transaction does, at most.
+          final end = FeedCursor.parse(page.window.cursor);
+          expect(end.txid, lessThanOrEqualTo(blocker));
+          expect(end.id, BigInt.zero);
           expect(page.entries, isEmpty);
         } finally {
           release.complete();
