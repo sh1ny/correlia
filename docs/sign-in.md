@@ -173,6 +173,7 @@ A role in a team decides who can see and work its incidents and alerts. [What te
 | `teams.rename(key, name)` | Changes the display name. Access stays the same. |
 | `teams.search(prefix)` | Returns up to 50 teams whose name starts with this text. An empty text gives the first 50. |
 | `teams.listMembers(key, after)` | Returns the team and up to 50 people with a role in it. |
+| `teams.setMember(key, email, role)` | Sets the person's role in this team to `viewer` or `operator`, or takes it away when `role` is null. |
 
 The key is what rules and `team` labels name. It is exact, so `Payments`, `payments` and `payments ` with a space are three different keys. A key can never change, be deleted or pass to another team. The name is for people, and several teams can share one.
 
@@ -184,7 +185,13 @@ A search ignores the case of the letters. For letters outside A to Z that depend
 
 `teams.listMembers` starts with `after` set to null. Pass the `next` of each reply as `after` to get the next page, until `next` is null. The order is by person ID. A person who joins while you read can land on a page you already have, so start again for a final check. Admins are listed only if they have a role in the team.
 
-A caller who is not an active admin gets a `PeopleException` with `notAdmin`, whatever they sent. The other refusals are a `TeamException` with one of these reasons: `invalidKey`, `invalidName`, `invalidPrefix`, `invalidCursor`, `invalidRole`, `keyTaken` or `unknownTeam`. A refused call changes nothing.
+`teams.setMember` never invites anyone. Use [`people.invite`](#manage-people) first. It changes neither the installation role nor roles in other teams. Always send `role`: a request without it can count as null and take the role away. Setting the same role again succeeds. If two admins change the same person in the same team, the last edit stays.
+
+Removing a person takes all their team roles away. Inviting them again brings none of them back, so set each role again. If a person is being invited for the first time at the same moment, `teams.setMember` can answer `notFound`. Try again once the invitation has succeeded.
+
+If the reply to a change is lost, read the team with `teams.listMembers`, all pages, before you send it again. Another admin may have changed it since.
+
+A caller who is not an active admin gets a `PeopleException` with `notAdmin`, whatever they sent. `teams.setMember` uses the same exception for `invalidEmail` and for `notFound`, when no active person has the address. The other refusals are a `TeamException` with one of these reasons: `invalidKey`, `invalidName`, `invalidPrefix`, `invalidCursor`, `invalidRole`, `keyTaken` or `unknownTeam`. A refused call changes nothing.
 
 ## Who may do what
 

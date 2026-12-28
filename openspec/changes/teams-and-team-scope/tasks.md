@@ -9,8 +9,8 @@
 | teams → Register and name a team | TM3 Invalid text | `correlia_server/test/db/teams_test.dart` | `TM3 Invalid text` | green |
 | teams → Find a team by name | TM4 Narrow a search | `correlia_server/test/db/teams_test.dart` | `TM4 Narrow a search` | green |
 | teams → Find a team by name | TM5 Search boundary | `correlia_server/test/db/teams_test.dart` | `TM5 Search boundary` | green |
-| teams → Set a member's role | TM6 Set and clear | `correlia_server/test/db/teams_test.dart` | `TM6 Set and clear` | red |
-| teams → Set a member's role | TM7 No implicit invitation | `correlia_server/test/db/teams_test.dart` | `TM7 No implicit invitation` | red |
+| teams → Set a member's role | TM6 Set and clear | `correlia_server/test/db/teams_test.dart` | `TM6 Set and clear` | green |
+| teams → Set a member's role | TM7 No implicit invitation | `correlia_server/test/db/teams_test.dart` | `TM7 No implicit invitation` | green |
 | teams → Read a team's members | TM8 Continue past a removed member | `correlia_server/test/db/teams_test.dart` | `TM8 Continue past a removed member` | green |
 | teams → Read a team's members | TM9 Empty or invalid page | `correlia_server/test/db/teams_test.dart` | `TM9 Empty or invalid page` | green |
 | team-access → Empty registry on installation and upgrade | TA4 Install and upgrade without assignment | `correlia_server/test/db/team_access_schema_test.dart` | `TA4 Install and upgrade without assignment` | green |
@@ -18,8 +18,8 @@
 | team-access → Empty registry on installation and upgrade | TA6 Registration activates stored evidence | `correlia_server/test/e2e/team_access_e2e_test.dart` | `TA6 Registration activates stored evidence` | red |
 | people → Team roles follow the person | P10 Removal clears every team role | `correlia_server/test/e2e/team_access_e2e_test.dart` | `P10 Removal clears every team role` | green |
 | people → Team roles follow the person | P11 Failed removal preserves grants | `correlia_server/test/db/people_test.dart` | `P11 Failed removal preserves grants` | green |
-| people → Team roles follow the person | P12 Grant against removal and invitation | `correlia_server/test/db/people_test.dart` | `P12 Grant against removal and invitation` | red |
-| people → Team roles follow the person | P13 Admin and target demotion | `correlia_server/test/db/people_test.dart` | `P13 Admin and target demotion` | red |
+| people → Team roles follow the person | P12 Grant against removal and invitation | `correlia_server/test/db/people_test.dart` | `P12 Grant against removal and invitation` | green |
+| people → Team roles follow the person | P13 Admin and target demotion | `correlia_server/test/db/people_test.dart` | `P13 Admin and target demotion` | green |
 | call-access → Exact access list | AC1 Admitted calls | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC1 Admitted calls` | red |
 | call-access → Exact access list | AC2 Refused calls | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC2 Refused calls` | red |
 | call-access → Exact access list | AC3 Absent even for admins | `correlia_server/test/e2e/call_access_e2e_test.dart` | `AC3 Absent even for admins` | green |
@@ -67,8 +67,8 @@ Use mise, deterministic fixtures, isolated embedded PostgreSQL, explicit tier ta
 
 ## 3. Serialize membership edits
 
-- [ ] 3.1 Write TM6, TM7, P12 and P13 first. Exercise both lock orders with two administrators, including an admin target, caller removal and demotion, a removed address, a first and repeated invitation, no-op deletes and a transaction rolled back after mutation. Verify failures do not change other grants, sessions or invitation state.
-- [ ] 3.2 Implement the shared People transaction and one-pair mutation in D2. Keep the existing last-admin path and installation errors. Run `test/db/{teams,people}_test.dart` and P10 in `test/e2e/team_access_e2e_test.dart`, including P11 through P13. Flip the new passing rows and document the retry and re-invite behavior next to the calls.
+- [x] 3.1 Write TM6, TM7, P12 and P13 first. Exercise both lock orders with two administrators, including an admin target, caller removal and demotion, a removed address, a first and repeated invitation, no-op deletes and a transaction rolled back after mutation. Verify failures do not change other grants, sessions or invitation state.
+- [x] 3.2 Implement the shared People transaction and one-pair mutation in D2. Keep the existing last-admin path and installation errors. Run `test/db/{teams,people}_test.dart` and P10 in `test/e2e/team_access_e2e_test.dart`, including P11 through P13. Flip the new passing rows and document the retry and re-invite behavior next to the calls.
 
 ## 4. Prove the boundary and expose all five calls together
 

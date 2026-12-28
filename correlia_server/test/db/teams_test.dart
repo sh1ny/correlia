@@ -4,6 +4,8 @@ library;
 import 'dart:async';
 
 import 'package:correlia_server/src/generated/protocol.dart';
+import 'package:correlia_server/src/people/people.dart';
+import 'package:correlia_server/src/people/sign_in_module.dart';
 import 'package:correlia_server/src/people/teams.dart';
 import 'package:serverpod/serverpod.dart';
 import 'package:test/test.dart';
@@ -43,6 +45,7 @@ void main() {
 
       setUp(() async {
         session = builder.build();
+        initializeSignIn(session.serverpod, RecordingMail());
         await IncidentHarness.reset(session);
         admin = by((await teamPeople(session, []))['admin']!);
         other = by(await addReader(session, role: PersonRole.admin));
@@ -200,6 +203,84 @@ INSERT INTO team_member SELECT id,'$team','viewer' FROM added''');
           );
         }
         expect(await Teams.search(admin, _wide(128)), isEmpty);
+      });
+
+      /// Every person and every team role, as text.
+      Future<List<List<Object?>>> people() async => [
+        ...await rows('SELECT p::text FROM person p ORDER BY id'),
+        ...await rows('SELECT m::text FROM team_member m ORDER BY 1'),
+      ];
+
+      test('TM6 Set and clear', () async {
+        await Teams.create(admin, 'blue', 'Blue');
+        await Teams.create(admin, 'red', 'Red');
+        final sam = await addPerson(session, 'sam@example.test');
+        await session.db.unsafeExecute(teamGrant(sam.id!, 'red', 'viewer'));
+        Future<List<String>> roles(PersonRow person) async => [
+          for (final row in await rows(
+            "SELECT team_id||' '||role FROM team_member "
+            "WHERE person_id='${person.id}' ORDER BY 1",
+          ))
+            row.single! as String,
+        ];
+
+        for (final (email, role, expected) in [
+          (' Sam@Example.test', 'viewer', ['blue viewer', 'red viewer']),
+          ('sam@example.TEST ', 'viewer', ['blue viewer', 'red viewer']),
+          ('sam@example.test', 'operator', ['blue operator', 'red viewer']),
+          ('sam@example.test', null, ['red viewer']),
+          ('sam@example.test', null, ['red viewer']),
+        ]) {
+          await People.setTeamRole(admin, 'blue', email, role);
+          expect(await roles(sam), expected);
+        }
+        expect(
+          (await PersonRow.db.findById(session, sam.id!))!.role,
+          PersonRole.viewer,
+        );
+
+        // An admin's role in a team starts to count when they are demoted.
+        final bob = await addPerson(session, 'bob@example.test', role: .admin);
+        await People.setTeamRole(admin, 'blue', bob.email, 'viewer');
+        await Teams.search(by(bob), '');
+        await People.changeRole(admin, bob.email, PersonRole.viewer);
+        expect(await roles(bob), ['blue viewer']);
+      });
+
+      test('TM7 No implicit invitation', () async {
+        await Teams.create(admin, 'blue', 'Blue');
+        final sam = await addPerson(session, 'sam@example.test');
+        final gone = await addPerson(session, 'gone@example.test');
+        await People.setTeamRole(admin, 'blue', sam.email, 'viewer');
+        await People.remove(admin, gone.email);
+        final before = await people();
+        Matcher refused(PeopleRefusal refusal) => throwsA(
+          isA<PeopleException>().having((e) => e.reason, 'reason', refusal),
+        );
+        for (final (key, email, role, refusal) in [
+          // Several things are wrong. The first in the documented order shows.
+          ('', 'sam', 'admin', refused(.invalidEmail)),
+          ('', 'nobody@example.test', 'admin', refusedTeam(.invalidKey)),
+          for (final role in ['admin', 'incidentOperator', '', 'Viewer'])
+            ('red', 'nobody@example.test', role, refusedTeam(.invalidRole)),
+          for (final role in ['viewer', null]) ...[
+            ('red', 'nobody@example.test', role, refusedTeam(.unknownTeam)),
+            ('blue', 'a@b.test,c@b.test', role, refused(.invalidEmail)),
+            ('blue', 'nobody@example.test', role, refused(.notFound)),
+            ('blue', gone.email, role, refused(.notFound)),
+          ],
+        ]) {
+          await expectLater(
+            People.setTeamRole(admin, key, email, role),
+            refusal,
+            reason: '$key $email $role',
+          );
+        }
+        await expectLater(
+          People.setTeamRole(by(sam), '', 'x', 'x'),
+          refused(.notAdmin),
+        );
+        expect(await people(), before);
       });
 
       test('TM8 Continue past a removed member', () async {

@@ -333,6 +333,175 @@ DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_removal();
         );
       });
 
+      /// Starts [changes] one after another while Ann's row is locked, so that
+      /// they run in this order. Returns why each was refused, or null.
+      Future<List<Object?>> inOrder(
+        List<Future<void> Function()> changes,
+      ) async {
+        final release = Completer<void>();
+        final held = Completer<void>();
+        final holder = session.db.transaction((tx) async {
+          await PersonRow.db.lockRows(
+            session,
+            where: (t) => t.email.equals(_ann),
+            lockMode: LockMode.forUpdate,
+            transaction: tx,
+          );
+          held.complete();
+          await release.future;
+        });
+        await held.future;
+        final results = <Future<Object?>>[];
+        for (final change in changes) {
+          results.add(
+            change().then<Object?>(
+              (_) => null,
+              onError: (Object error) => switch (error) {
+                PeopleException(:final reason) => reason,
+                TeamException(:final reason) => reason,
+                _ => throw error,
+              },
+            ),
+          );
+          await waitForBlocked(session, results.length);
+        }
+        release.complete();
+        await holder;
+        return Future.wait(results);
+      }
+
+      Future<void> addTeams() => session.db.unsafeExecute(
+        "INSERT INTO team VALUES ('blue','Blue'),('red','Red') "
+        'ON CONFLICT DO NOTHING',
+      );
+
+      for (final role in [PersonRole.viewer, PersonRole.admin]) {
+        test(
+          'P12 Grant against removal and invitation: ${role.name}',
+          () async {
+            await addTeams();
+            final ann = by(await addPerson(session, _ann, role: .admin));
+            final bob = by(await addPerson(session, _bob, role: .admin));
+            final sam = await addPerson(session, _sam, role: role);
+            Future<void> grant() =>
+                People.setTeamRole(bob, 'blue', _sam, 'operator');
+            Future<void> remove() => People.remove(ann, _sam);
+            Future<void> invite() => People.invite(ann, _sam, role);
+
+            expect(await inOrder([grant, remove]), [null, null]);
+            expect(await teamRoles(sam), isEmpty);
+            await invite();
+            expect(await teamRoles(sam), isEmpty);
+
+            expect(
+              await inOrder([remove, grant, invite]),
+              [null, PeopleRefusal.notFound, null],
+            );
+            expect(await teamRoles(sam), isEmpty);
+            expect((await find(_sam)).id, sam.id);
+
+            expect(await inOrder([remove, invite, grant]), [null, null, null]);
+            expect(await teamRoles(sam), ['blue operator']);
+          },
+        );
+      }
+
+      test('P12 Grant against removal and invitation: first', () async {
+        await addTeams();
+        final ann = by(await addPerson(session, _ann, role: .admin));
+        final bob = by(await addPerson(session, _bob, role: .admin));
+        Future<void> invite() => People.invite(ann, _sam, PersonRole.viewer);
+        Future<void> grant() => People.setTeamRole(bob, 'red', _sam, 'viewer');
+        final [invited, granted] = await inOrder([invite, grant]);
+        expect(invited, isNull);
+        expect(granted, anyOf(isNull, PeopleRefusal.notFound));
+        final sam = await find(_sam);
+        expect(await teamRoles(sam), [if (granted == null) 'red viewer']);
+        await grant();
+        expect(await teamRoles(sam), ['red viewer']);
+      });
+
+      test('P13 Admin and target demotion', () async {
+        await addTeams();
+        final ann = by(await addPerson(session, _ann, role: .admin));
+        final bob = by(await addPerson(session, _bob, role: .admin));
+        final sam = await addPerson(session, _sam, role: .admin);
+        await People.setTeamRole(ann, 'red', _sam, 'viewer');
+        Future<void> Function() edit(Session by, String? role) =>
+            () => People.setTeamRole(by, 'blue', _sam, role);
+
+        // Both stay admins, so the last edit wins, also when it removes.
+        for (final (first, second) in [
+          ('viewer', 'operator'),
+          ('operator', null),
+          (null, 'viewer'),
+        ]) {
+          expect(
+            await inOrder([edit(ann, first), edit(bob, second)]),
+            [null, null],
+          );
+          expect(
+            await teamRoles(sam),
+            [if (second != null) 'blue $second', 'red viewer'],
+          );
+        }
+
+        // Neither the target's demotion nor their rights change a team role.
+        expect(
+          await inOrder([
+            () => People.changeRole(ann, _sam, PersonRole.viewer),
+            edit(bob, 'operator'),
+          ]),
+          [null, null],
+        );
+        expect(await teamRoles(sam), ['blue operator', 'red viewer']);
+
+        // A caller who lost the right while waiting changes nothing.
+        for (final leave in [
+          () => People.changeRole(ann, _bob, PersonRole.viewer),
+          () => People.remove(ann, _bob),
+        ]) {
+          expect(
+            await inOrder([edit(bob, 'viewer'), leave, edit(bob, null)]),
+            [null, null, PeopleRefusal.notAdmin],
+          );
+          expect(await teamRoles(sam), ['blue viewer', 'red viewer']);
+          if ((await find(_bob)).active) {
+            await People.changeRole(ann, _bob, PersonRole.admin);
+          }
+        }
+      });
+
+      test('a team role that fails at the commit changes nothing', () async {
+        await addTeams();
+        final ann = by(await addPerson(session, _ann, role: .admin));
+        final sam = await addPerson(session, _sam);
+        await People.setTeamRole(ann, 'blue', _sam, 'viewer');
+        await People.setTeamRole(ann, 'red', _sam, 'viewer');
+        final token = await signIn(_sam);
+        await CodeSignIn.requestCode(session, _sam);
+        await session.db.unsafeSimpleExecute('''
+CREATE FUNCTION refuse_role() RETURNS trigger LANGUAGE plpgsql AS \$\$
+BEGIN RAISE EXCEPTION 'role refused by the test'; END \$\$;
+CREATE CONSTRAINT TRIGGER refuse_role AFTER UPDATE OR DELETE ON team_member
+DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_role();
+''');
+        try {
+          for (final role in ['operator', null]) {
+            await expectLater(
+              People.setTeamRole(ann, 'blue', _sam, role),
+              throwsA(isA<DatabaseException>()),
+            );
+          }
+        } finally {
+          await session.db.unsafeExecute('DROP FUNCTION refuse_role CASCADE');
+        }
+        expect(await teamRoles(sam), ['blue viewer', 'red viewer']);
+        expect((await find(_sam)).active, isTrue);
+        expect(await authenticate(session, token), isNotNull);
+        await CodeSignIn.signIn(session, _sam, mail.codeFor(_sam));
+      });
+
       group('concurrent departures keep one admin', () {
         Future<void> remove(Session by, String email) =>
             People.remove(by, email);
@@ -440,9 +609,10 @@ DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_removal();
         await Future.wait([
           for (var i = 0; i < 30; i++)
             expectLater(
-              switch (i % 3) {
+              switch (i % 4) {
                 0 => People.invite(sam, 'x$i@example.test', PersonRole.admin),
                 1 => People.changeRole(sam, _sam, PersonRole.admin),
+                2 => People.setTeamRole(sam, 'blue', _sam, 'operator'),
                 _ => People.remove(sam, _ann),
               },
               refusedAs(PeopleRefusal.notAdmin),

@@ -4,6 +4,7 @@ import 'package:serverpod_auth_idp_server/providers/email.dart';
 
 import '../generated/protocol.dart';
 import 'sign_in_runtime.dart';
+import 'teams.dart';
 
 /// The invited people and their roles.
 ///
@@ -141,9 +142,9 @@ abstract final class People {
   /// Ends the access of the active person with [email]: their role, every team
   /// role, every session and any unused code.
   ///
-  /// The person stays locked until all of that commits. Code that gives team
-  /// roles must take the same lock and check that the person is still active,
-  /// or a role could outlive the removal.
+  /// The person stays locked until all of that commits. [setTeamRole] takes the
+  /// same lock and checks that they are still active, or a role could outlive
+  /// the removal.
   static Future<void> remove(Session session, String email) =>
       _asAdmin(session, email, (tx, address, person, admins) async {
         final target = _activePerson(person);
@@ -169,6 +170,47 @@ abstract final class People {
           transaction: tx,
         );
       });
+
+  /// Gives the active person with [email] the [role] `viewer` or `operator` in
+  /// the team with [key], or takes theirs away when it is null.
+  ///
+  /// The last edit wins, and repeating one succeeds. It takes the same locks as
+  /// [remove], so it either ends with the removal or is refused after it.
+  static Future<void> setTeamRole(
+    Session session,
+    String key,
+    String email,
+    String? role,
+  ) => _asAdmin(session, email, (tx, _, person, _) async {
+    final team = {'key': Teams.checkedKey(key)};
+    if (role != null && role != 'viewer' && role != 'operator') {
+      throw TeamException(reason: TeamRefusal.invalidRole);
+    }
+    // No lock on the team: it cannot disappear, and an opening incident would
+    // wait for one.
+    final found = await session.db.unsafeQuery(
+      'SELECT 1 FROM team WHERE key=@key',
+      parameters: QueryParameters.named(team),
+      transaction: tx,
+    );
+    if (found.isEmpty) throw Teams.unknown;
+    final target = _activePerson(person);
+    await session.db.unsafeExecute(
+      role == null
+          ? 'DELETE FROM team_member '
+                'WHERE person_id=@person::uuid AND team_id=@key'
+          : 'INSERT INTO team_member (person_id,team_id,role) '
+                'VALUES (@person::uuid,@key,@role) '
+                'ON CONFLICT (person_id,team_id) DO UPDATE '
+                'SET role=excluded.role',
+      parameters: QueryParameters.named({
+        ...team,
+        'person': target.id!.uuid,
+        'role': ?role,
+      }),
+      transaction: tx,
+    );
+  });
 
   /// Adds a person who can sign in with [address] and has no password.
   static Future<PersonRow> create(
