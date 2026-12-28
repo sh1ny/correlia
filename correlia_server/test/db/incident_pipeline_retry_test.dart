@@ -14,7 +14,9 @@ import 'package:test/test.dart';
 import '../integration/test_tools/serverpod_test_tools.dart';
 import '../support/incident_fixture.dart';
 import '../support/incident_pipeline.dart';
+import '../support/secret_fixture.dart';
 import '../support/storage_budget.dart';
+import '../support/team_fixture.dart';
 import 'ingest_config_test.dart' show outputId;
 
 void main() {
@@ -627,6 +629,96 @@ void main() {
         expect(row['observation_count'], 1);
         await p.ledger(['opened', 'threshold_crossed']);
       });
+
+      for (final replayed in [false, true]) {
+        test('AS19 Retry and replay', () async {
+          await teamPeople(p.session, ['red', 'blue', 'green']);
+          Future<String> publish(String team) => p.publish(
+            [incidentRule('r', count: 1, team: team)],
+            matcher: {
+              'language': 'matcher',
+              'version': 1,
+              'rules': [
+                {
+                  'id': 'own',
+                  'when': {'field': 'summary', 'op': 'exists'},
+                  'actions': [
+                    {'type': 'team', 'value': 'label $team'},
+                  ],
+                },
+              ],
+            },
+            routed: true,
+            subscribers: [outputId],
+          );
+          Future<List<Object?>> keys() async => [
+            for (final row in await p.rows(
+              'SELECT a.team_id AS alert,i.team_id,i.snapshot_id '
+              'FROM alerts a,incidents i',
+            ))
+              ...row.values,
+          ];
+          final a = await publish('red');
+          await p.seed([problem('node', 0)]);
+          // A permanent error exhausts its attempts and fails the raw row.
+          await inject(replayed ? '23514' : '40001');
+          final worker = p.worker();
+          for (var n = 0; n < (replayed ? 5 : 1); n++) {
+            expect(await worker.processOne(), isTrue);
+            await clean();
+          }
+          final b = await publish('blue');
+          await p.session.db.unsafeSimpleExecute(
+            'DROP FUNCTION inject_failure() CASCADE',
+          );
+          final ops = QueueOperations(
+            p.session,
+            secretStore: testSecretStore,
+            clock: p.clock,
+          );
+          Future<void> replay(QueueFailureKind kind) async {
+            final failure = (await ops.list(
+              QueueFailureFilter(kind: kind),
+            )).failures.first;
+            final result = await ops.replayOne(
+              kind,
+              failure.occurrence,
+              'operator',
+            );
+            expect(result.queued, 1);
+          }
+
+          expect(
+            await p.scalar('SELECT status FROM raw_inbox'),
+            replayed ? 'failed' : 'pending',
+          );
+          if (replayed) await replay(QueueFailureKind.raw);
+          final c = await publish('green');
+          expect(await worker.processOne(), isTrue);
+          final expected = replayed
+              ? ['label blue', 'blue', b]
+              : ['label red', 'red', a];
+          expect(await keys(), expected);
+          expect((await p.events()).single.labels['team'], expected.first);
+          expect(p.pin, c);
+
+          Future<List<Fields>> bytes() => p.rows(
+            'SELECT delivery_id,payload::text FROM outbox ORDER BY 1',
+          );
+          final sent = await bytes();
+          expect(sent, hasLength(3));
+          await p.session.db.unsafeExecute(
+            "UPDATE outbox SET status='dead',dead_reason='network'",
+          );
+          await replay(QueueFailureKind.delivery);
+          expect(
+            await p.scalar("SELECT count(*) FROM outbox WHERE status='queued'"),
+            1,
+          );
+          expect(await bytes(), sent);
+          expect(await keys(), expected);
+        });
+      }
     },
     rollbackDatabase: RollbackDatabase.disabled,
     ephemeralDatabase: true,

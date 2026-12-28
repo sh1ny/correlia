@@ -1,3 +1,4 @@
+import 'package:correlia_server/src/feed/feed_reader.dart';
 import 'package:correlia_server/src/generated/protocol.dart';
 import 'package:correlia_server/src/people/team_access.dart';
 import 'package:serverpod/serverpod.dart';
@@ -56,3 +57,37 @@ String teamIncident(int incident, String team) =>
     '''
 WITH added AS (INSERT INTO team VALUES ('$team','$team') ON CONFLICT DO NOTHING)
 UPDATE incidents SET team_id='$team' WHERE id=$incident''';
+
+/// Replaces every team and person with [teams], one [role] member of each, an
+/// installation admin and an outsider without a team.
+Future<Map<String, PersonRow>> teamPeople(
+  Session session,
+  List<String> teams, {
+  String role = 'viewer',
+}) async {
+  await session.db.unsafeSimpleExecute('TRUNCATE team,person CASCADE');
+  final people = {
+    'outsider': await addReader(session),
+    'admin': await addReader(session, role: PersonRole.admin),
+  };
+  for (final team in teams) {
+    final person = people[team] = await addReader(session);
+    await session.db.unsafeExecute(teamGrant(person.id!, team, role));
+  }
+  return people;
+}
+
+/// The names of the [people] who see each firing alert, by its summary.
+Future<Map<String, Set<String>>> alertReaders(
+  Session session,
+  Map<String, PersonRow> people,
+) async {
+  final seen = <String, Set<String>>{};
+  for (final MapEntry(key: name, value: person) in people.entries) {
+    final page = await FeedReader(session).snapshot(teamReader(person));
+    for (final alert in page.alerts) {
+      (seen[alert.summary] ??= {}).add(name);
+    }
+  }
+  return seen;
+}

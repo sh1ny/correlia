@@ -817,7 +817,7 @@ void main() {
           expect(await worker.pinOne(), isTrue);
           await session.db.transaction((tx) async {
             await session.db.unsafeSimpleExecute(r'''
-            SET LOCAL correlia.processor_version = '2';
+            SET LOCAL correlia.processor_version = '3';
             UPDATE raw_inbox SET attempt_count=4;
             CREATE FUNCTION test_outbox_execution_timeout() RETURNS trigger LANGUAGE plpgsql AS $$
             BEGIN RAISE EXCEPTION 'test execution timeout' USING ERRCODE='57014'; END $$;

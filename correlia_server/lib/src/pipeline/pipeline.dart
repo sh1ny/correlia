@@ -501,7 +501,7 @@ final class PipelineRepository {
 
   Future<bool> _markProcessor(Transaction tx) async {
     final rows = await session.db.unsafeQuery(
-      '''SELECT set_config('correlia.processor_version','2',true),
+      '''SELECT set_config('correlia.processor_version','3',true),
          correlia_wide_gap(resume_at,coalesce(@now::timestamptz,statement_timestamp()))
          FROM pipeline_wide_turn''',
       parameters: QueryParameters.named({'now': _turnClock?.call().toUtc()}),
@@ -1281,7 +1281,12 @@ ON CONFLICT (observed_at,event_id,disposition) DO NOTHING RETURNING event_id''',
               await afterGroupLocksForTest?.call(tx);
             }
           }
-          final locked = await service.locked(tx, ordered, now);
+          final locked = await service.locked(
+            tx,
+            ordered,
+            now,
+            finals: selection.events,
+          );
           _validatePlan(forecast, locked, correlation, stream);
           deadline.check();
           if (overBound) throw const EventFieldError('alerts', 'batch_bound');

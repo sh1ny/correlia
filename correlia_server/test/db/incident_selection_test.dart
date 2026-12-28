@@ -11,6 +11,7 @@ import 'package:test/test.dart';
 import '../integration/test_tools/serverpod_test_tools.dart';
 import '../support/incident_fixture.dart';
 import '../support/incident_pipeline.dart';
+import '../support/team_fixture.dart';
 
 Fields _matcher(List<Fields> rules) => {
   'language': 'matcher',
@@ -203,6 +204,126 @@ void main() {
         expect(row['display_parts'].toString(), contains('42'));
         await p.ledger(['opened']);
       });
+      test('AS21 Query under a pin', () async {
+        await teamPeople(p.session, ['red', 'blue', 'green']);
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        final client = MatcherQueryClient(arm: (_, _) => () {});
+        addTearDown(() async {
+          client.close();
+          await server.close(force: true);
+        });
+        server.listen((r) async {
+          await r.drain<void>();
+          r.response.write(
+            jsonEncode({
+              'status': 'success',
+              'data': {
+                'resultType': 'scalar',
+                'result': [0, '42'],
+              },
+            }),
+          );
+          await r.response.close();
+        });
+        final first = await p.publish(
+          [incidentRule('r', team: 'red')],
+          matcher: {
+            ..._matcher([
+              _rule('own', [
+                {
+                  'type': 'query',
+                  'target': 'demo',
+                  'expr': 'up',
+                  'key': 'team',
+                },
+              ]),
+            ]),
+            'query_targets': {
+              'demo': {'url': 'http://127.0.0.1:${server.port}/api/v1/query'},
+            },
+          },
+        );
+        final owner = PipelineRepository(
+          p.session,
+          clock: p.clock,
+          leaseClockForTest: p.clock,
+          queryClient: client,
+          elapsedForTest: () => Duration.zero,
+          evaluationElapsedForTest: () => Duration.zero,
+          beforeLeaseLockForTest: (_) async {
+            await p.publish(
+              [incidentRule('r', team: 'blue')],
+              matcher: _matcher([
+                _rule('own', [
+                  {'type': 'team', 'value': 'green'},
+                ]),
+              ]),
+            );
+          },
+        );
+        await p.commit([problem('node', 0)], owner: owner);
+        expect(p.pin, isNot(first));
+        expect(await p.scalar('SELECT team_id FROM alerts'), '42');
+        final row = (await p.incidents()).single;
+        expect((row['snapshot_id'], row['team_id']), (first, 'red'));
+      });
+      for (final correlated in [false, true]) {
+        test('AS11 Insert and recovery', () async {
+          await p.session.db.unsafeSimpleExecute(r"""
+            CREATE FUNCTION reject_update() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN RAISE EXCEPTION 'second write'; END; $$;
+            CREATE TRIGGER reject_update BEFORE UPDATE ON alerts
+            FOR EACH ROW EXECUTE FUNCTION reject_update();
+          """);
+          addTearDown(
+            () => p.session.db.unsafeSimpleExecute(
+              'DROP FUNCTION reject_update() CASCADE',
+            ),
+          );
+          await p.publish(
+            [if (correlated) independent],
+            matcher: _matcher([
+              _rule('own', [
+                {'type': 'team', 'value': 'final'},
+                {
+                  'type': 'map_severity',
+                  'values': {'warning': 'critical'},
+                },
+              ]),
+            ]),
+          );
+          await p.commit([
+            problem('fires', 0, labels: {'team': 'source'}),
+            problem('clears', 0, clear: true, labels: {'team': 'source'}),
+          ]);
+          expect(
+            await p.rows(
+              'SELECT status,severity,team_id,version FROM alerts ORDER BY status',
+            ),
+            [
+              for (final status in ['firing', 'resolved'])
+                {
+                  'status': status,
+                  'severity': 'warning',
+                  'team_id': 'final',
+                  'version': 1,
+                },
+            ],
+          );
+          for (final event in await p.events()) {
+            expect(event.labels['team'], 'final');
+            expect(event.severity.name, 'critical');
+            expect(event.labelsOrigin['team'], isNotNull);
+          }
+          expect(
+            await p.scalar(
+              "SELECT count(*) FROM activity WHERE entity_kind='alert'",
+            ),
+            2,
+          );
+          await p.ledger([if (correlated) 'opened']);
+        });
+      }
       test('A rejected patch contributes nothing', () async {
         await p.publish(
           [independent, dependent],

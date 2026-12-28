@@ -27,9 +27,10 @@ Map<String, Object?> firing(
   String start, {
   String name = 'Example',
   String severity = 'warning',
+  String? team,
 }) => payload.alert(
   startsAt: start,
-  labels: {'alertname': name, 'severity': severity},
+  labels: {'alertname': name, 'severity': severity, 'team': ?team},
 );
 Map<String, Object?> recovery(
   String start,
@@ -73,7 +74,7 @@ Future<void> reset(Session session, {bool excludeSeverity = false}) async {
                 'enabled': true,
                 'token_ref': 'source-token',
                 'output_ids': [fixture.outputId],
-                'excluded_identity_labels': ['severity'],
+                'excluded_identity_labels': ['severity', 'team'],
               },
             ],
             'outputs': [
@@ -481,6 +482,81 @@ void main() {
         expect(after['version'], before['version']);
         expect(after['lastObservedAt'], later);
         expect((await latestOutcome(s))['duplicate_observation'], 1);
+      });
+      test('AS13 Losing evidence', () async {
+        final session = builder.build();
+        await reset(session, excludeSeverity: true);
+        const lateStart = '2026-11-01T11:00:00Z';
+        const futureStart = '2026-11-13T12:00:00Z';
+        for (final start in [lateStart, futureStart]) {
+          await deliver(session, [firing(start, team: 'wrong')], base);
+          expect(await pipeline.count(session, 'alerts'), 0);
+        }
+        const start = '2026-11-10T11:30:00Z';
+        await deliver(session, [firing(start, team: 'blue')], base);
+        final won = await state(session);
+        expect(won['team_id'], 'blue');
+        Future<void> loses(String outcome, String start, int minute) async {
+          final now = base.add(Duration(minutes: minute));
+          await deliver(session, [firing(start, team: 'wrong')], now);
+          expect((await latestOutcome(session))[outcome], 1, reason: outcome);
+          final after = await state(session);
+          expect(after['team_id'], 'blue', reason: outcome);
+          expect(after['version'], won['version'], reason: outcome);
+        }
+
+        await loses('stale', '2026-11-10T11:00:00Z', 1);
+        await loses('duplicate_observation', start, 2);
+        // The duplicate wrote the row, so the key survived an UPDATE.
+        expect(
+          (await state(session))['lastObservedAt'],
+          base.add(const Duration(minutes: 2)),
+        );
+        await loses('late', '2026-11-01T10:00:00Z', 3);
+        await loses('future_dated', '2026-11-13T13:00:00Z', 4);
+
+        // Without a matcher the supplied event is final.
+        final data =
+            jsonDecode(
+                  (await session.db.unsafeQuery(
+                        """SELECT (convert_from(payload,'UTF8')::jsonb->'data')::text
+                        FROM events WHERE state_outcome='applied'""",
+                      )).single[0]
+                      as String,
+                )
+                as Map<String, Object?>;
+        final service = AlertStateService(
+          session,
+          skewAllowance: skewAllowance,
+          beforeQuery: () async {},
+        );
+        Future<void> apply(String status, String team, int minute) {
+          final now = base.add(Duration(minutes: minute));
+          final event = CanonicalEvent.fromJson({
+            ...data,
+            'status': status,
+            'source_time': now.toIso8601String(),
+            'reported_source_time': now.toIso8601String(),
+            'observed_at': now.toIso8601String(),
+            'labels': {
+              ...data['labels']! as Map<String, Object?>,
+              'team': team,
+            },
+          });
+          return session.db.transaction(
+            (tx) => service.apply(
+              tx,
+              [StateInput(event, duplicate: false)],
+              rawId: '00000000-0000-4000-8000-000000000099',
+              now: now,
+            ),
+          );
+        }
+
+        await apply('EVENT_STATUS_INFO', 'wrong', 5);
+        expect((await state(session))['team_id'], 'blue');
+        await apply('EVENT_STATUS_FIRING', 'red', 6);
+        expect((await state(session))['team_id'], 'red');
       });
       test('duplicate_of_late_observation', () async {
         final s = builder.build();

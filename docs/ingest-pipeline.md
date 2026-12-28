@@ -425,8 +425,7 @@ that backup with the older version.
 
 The step adds two empty tables, `team` and `team_member`, and an empty `team_id` on every
 incident. Nobody's rights change. Correlia has no supported way to create a team in this
-version. Do not add teams with SQL. Live updates do not check team roles completely, so
-people outside a team would still see its alerts.
+version. Do not add teams with SQL.
 
 Two replies change for operators on every installation, also without teams. An incident
 ID that does not exist now gives `not_found` when storage is full, where it gave
@@ -445,8 +444,8 @@ one-hour client deadline of the other stopped-writer steps. For a very large tab
 the column, the index and the version record roll back together. Remove the cause and start
 that process again.
 
-The step does not work out teams for existing alerts, so they stay without one.
-Nothing in this version writes `alerts.team_id`. Do not fill it with SQL.
+The step does not work out teams for existing alerts. Step 0029 starts to store one, see
+[the team key of an alert](#the-team-key-of-an-alert). Do not fill the column with SQL.
 
 Two things change on every installation, also without teams:
 
@@ -454,6 +453,131 @@ Two things change on every installation, also without teams:
   where it was `raw_unavailable`. An admin still gets `raw_unavailable`.
 - On an alert that left an incident without a recorded time or destination, the console no
   longer repeats the label on a phone or leaves an empty line in the compact list.
+
+### Upgrade for team assignment
+
+Upgrade with everything stopped:
+
+1. Stop admission and let the workers finish the pending deliveries. A delivery that
+   stays pending keeps the configuration it was accepted with, and the new version
+   finishes it.
+2. Stop every Correlia process and its supervisor, on every machine.
+3. Take a PostgreSQL backup.
+4. Start one upgraded process and wait until it is ready. Then start the others and
+   reload open consoles.
+
+Step 0029 replaces three database functions. It adds no table, column or index and does
+not change stored rows. If the step fails, all of it rolls back and the database stays at
+step 0028. Remove the cause and start that process again. A configuration file that fails
+after the step does not undo the step. Correct the file and start the new version again.
+
+The step requires configuration publisher 7 and raw processor 3, also on an installation
+without teams. An older version can then no longer publish a configuration, nor finish,
+fail, delay or delete a pending delivery. PostgreSQL refuses with
+`outdated configuration publisher` or `outdated pipeline processor`, and everything else in
+that transaction rolls back. Find the old process and stop it.
+
+These checks only refuse writes. An older process can still accept deliveries and read the
+database, and it may show an alert or incident of a team to people outside that team. Never
+run both versions at the same time.
+
+To go back, stop everything and restore the backup with the older version. You lose
+everything received after the backup. Do not start an older version on the upgraded
+database and do not restore single tables.
+
+### The team key of an alert
+
+Correlia stores the `team` label of an alert in `alerts.team_id`, taken from the event after
+enrichment. This also works without correlation rules. The severity of the alert is still
+the one the source sent.
+
+Only an observation that wins changes the key: the first one, a newer one, a resolution, a
+refire, or a sync that creates a firing alert or repairs the stored state. A winner without
+the label clears the key. These leave it as it is, even when they update
+`lastObservedAt`:
+
+- a duplicate, stale, late, future-dated, soft or informational observation
+- a sync that only confirms the stored state
+
+A sync that finds an unknown object already recovered stores a silent alert without a key.
+A confirming sync can also win over a stream copy of the same check. The alert then keeps
+its older key until the next winner.
+
+The key is the exact text of the label. Spaces, upper case and unknown names are stored as
+they are, and only an exact match with a registered key counts. A label that contains the
+character U+0000 gives no key. The event keeps its label. A source can still reject or
+shorten a label before enrichment, as it does with every label. An enrichment action that
+fails or runs out of time changes nothing.
+
+A new key alone raises no version and writes no activity entry. If the source counts `team`
+as part of the alert's identity, a changed source label makes a second alert, and the first
+one keeps its key. A `team` set by enrichment never does that.
+
+Alerts from before step 0029 have no key until an observation wins. Correlia does not work
+one out from old events, and there is no date by which every old alert has one. Until then
+everyone signed in can read such an alert, unless an incident of a team crossed its
+threshold for it.
+
+Stored simulation uses the same key for an event that belongs to an alert. An operator can
+therefore gain or lose access to an old event when a later observation changes the key.
+
+#### A false label hides or shows an alert
+
+Whoever controls a source, a mapping, a query result or an enrichment rule can set the `team`
+label. As soon as a team has that key, a wrong label can hide an alert from the people who need
+it or show it to another team. A failed enrichment action can leave the label of the source in
+place. Review the sources and enrichment rules before a key is registered: it applies at the next
+read to every alert that already stores it. A team without members leaves such an alert to the
+admins only. Data that Correlia has already sent cannot be recalled, and NATS and webhooks
+receive all alerts routed to them.
+
+#### Find out why someone cannot see an alert
+
+First check that the alert still fires and that the list is not full. The list shows only firing
+alerts and at most 500 of them. Then run this query with `psql` on the database. It only reads.
+Fill in the three values at the top, with the person's address in lower case:
+
+```sql
+\set tenant 'default'
+\set fingerprint 'FINGERPRINT'
+\set email 'person@example.com'
+SELECT a.status, a."lastObservedAt",
+  a.team_id AS alert_key, k.key IS NOT NULL AS key_registered,
+  i.id AS incident, i.team_id AS incident_team, i.rule_id, i.snapshot_id,
+  i.active AS member_now,
+  p.role AS person_role, p.active AS person_active,
+  (SELECT string_agg(t.team_id || ' ' || t.role, ', ' ORDER BY t.team_id)
+   FROM team_member t WHERE t.person_id = p.id) AS person_teams
+FROM alerts a
+LEFT JOIN team k ON k.key = a.team_id
+LEFT JOIN person p ON p.email = :'email'
+LEFT JOIN (
+  SELECT m.alert_id, m.active, c.id, c.team_id, c.rule_id, c.snapshot_id
+  FROM incident_alerts m JOIN incidents c ON c.id = m.incident_id
+  WHERE c.crossed_version IS NOT NULL
+) i ON i.alert_id = a.id
+WHERE a.tenant = :'tenant' AND a.fingerprint = :'fingerprint'
+ORDER BY i.id;
+```
+
+There is one row for each incident that reached its threshold with this alert in it, also when the
+alert has left that incident. An alert without such an incident has one row with empty incident
+columns. No row at all means that the tenant or the fingerprint is wrong. If you have the `id` of
+the alert from `alertConsole` instead of its fingerprint, use `WHERE a.id = 123`. Empty person
+columns mean that nobody has that address.
+
+Read the rows in this order:
+
+1. A person whose `person_active` is false sees nothing. An active admin sees every firing alert.
+2. If any row has an `incident_team`, the person needs one of those teams in `person_teams`. The
+   key of the alert no longer counts, and a row without a team does not help.
+3. Otherwise, if `key_registered` is true, the person needs the team in `alert_key`.
+4. Otherwise everyone who is signed in sees the alert while it fires.
+
+`snapshot_id` is the configuration that opened the incident. Compare the team of `rule_id` there
+with today's file, because an edited rule changes new incidents only. An empty `alert_key` can mean
+an alert from before step 0029 or a last observation without the label. The query cannot tell
+these apart.
 
 ## Repair migrations
 
@@ -896,6 +1020,45 @@ restoring a nonempty correlation section. Use explicit `null` when no snapshot i
 To restore rules, publish the earlier section at a higher revision with the current source
 and output configuration. An empty section is equivalent to omission. Spelling out defaults or
 reordering `same_labels.keys` alone does not change the snapshot. Pending work keeps its original pin.
+
+A rule can name the team that its new incidents belong to, by exact key. Without `team` they
+belong to no team. The same rule in YAML and in JSON:
+
+```yaml
+- id: host
+  team: payments
+  when: {field: observer.source_kind, op: equals, value: icinga2}
+  group_by: {kind: same_host}
+  threshold: {count: 3}
+```
+
+```json
+{"id":"host","team":"payments","when":{"field":"observer.source_kind","op":"equals","value":"icinga2"},"group_by":{"kind":"same_host"},"threshold":{"count":3}}
+```
+
+Correlia compares the key as it is written. It does not trim it, change its case or look for a
+team by its display name. Put quotes around a YAML key that would read as a number, `null`, `true`
+or `false`. A key that is empty, is not text or contains the character U+0000 fails with
+`invalid_team`.
+
+Every start and every publication with a configuration file checks that the named teams exist in
+this installation, also when the file has not changed. Correlia never creates a team for a rule. For
+an unknown key it stops with exit code 1 and names the first such rule in the file, counted from 0:
+
+```text
+ingest bootstrap config correlation.rules[0].team: unknown_team
+```
+
+The active configuration does not change. Correct the key or remove `team`, then start again. This
+version has no supported way to create a team, so for now every key is unknown.
+
+Adding, changing or removing `team` is an edit like any other and needs
+`expected_active_snapshot`. It affects only incidents opened after it. A configuration without
+`team` keeps its snapshot ID. A file from another installation needs that team here too, and the
+team of that key here can have other members.
+
+The [rule simulator](#simulate-rules-against-an-event) checks only the form of `team` in a draft. A
+draft that names an unknown team can be simulated, but publishing it fails.
 
 Upgrade offline. Pause admission, drain pending inbox work and the outbox, then stop every older
 process and its supervisor before starting the new release. Schema step 20 raises the publisher

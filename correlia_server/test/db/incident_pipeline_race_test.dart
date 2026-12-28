@@ -77,6 +77,59 @@ void main() {
         }
       }
 
+      test('AS17 Ordered fold', () async {
+        await p.publish([rule], excluded: ['team']);
+        Fields own(int t, String? team, {String name = 'node'}) =>
+            problem(name, t, labels: {'team': ?team});
+        Future<List<Fields>> stored() => p.rows(
+          "SELECT team_id,version FROM alerts ORDER BY id",
+        );
+        await p.commit([
+          own(3, 'last'),
+          own(1, 'early'),
+          own(2, 'middle'),
+          own(3, 'copy'),
+        ], at: 3);
+        expect((await stored()).single['team_id'], 'last');
+        await p.commit([own(5, null), own(4, 'four'), own(3, 'again')], at: 5);
+        expect((await stored()).single['team_id'], isNull);
+
+        // Another writer commits between the forecast and the locked fold.
+        Future<PipelineRepository> crossed(Fields mine, Fields theirs) async {
+          var ran = false;
+          final peer = p.worker();
+          await p.seed([mine], at: 20);
+          final owner = PipelineRepository(
+            other,
+            clock: p.clock,
+            retryDelay: (_) => Duration.zero,
+            elapsedForTest: () => Duration.zero,
+            afterDiscoveryForTest: (_) async {
+              if (ran) return;
+              ran = true;
+              await p.seed([theirs], at: 21);
+              expect(await peer.processOne(), isTrue);
+            },
+          );
+          expect(await owner.processOne(), isTrue);
+          expect(ran, isTrue);
+          return owner;
+        }
+
+        // The forecast still wins over an older peer.
+        await crossed(own(8, 'mine'), own(7, 'peer'));
+        expect((await stored()).single['team_id'], 'mine');
+        // The forecast loses to a newer peer and leaks nothing.
+        final owner = await crossed(own(9, 'loser'), own(10, 'winner'));
+        expect((await stored()).single['team_id'], 'winner');
+        while (await owner.processOne()) {}
+        expect((await stored()).single['team_id'], 'winner');
+        expect(
+          await p.scalar("SELECT count(*) FROM raw_inbox WHERE status!='done'"),
+          0,
+        );
+      });
+
       test('A deferred firing precedes its clear', () async {
         await p.publish([
           incidentRule('wide', keys: ['alertname'], count: 1),

@@ -102,6 +102,141 @@ void main() {
     });
   });
 
+  test('AS1 JSON and YAML preserve keys', () async {
+    // The bytes and ID of this configuration before `team` existed.
+    const omitted =
+        '{"format_version":2,"revision":1,"sources":[],"outputs":[],"correlation":{"language":"matcher","rules":[{"group_by":{"field":"identity_fields.host","kind":"same_host"},"id":"r","priority":0,"threshold":{"count":3,"unit":"distinct_active_alerts"},"when":{"field":"summary","op":"exists"}}],"version":1}}';
+    const omittedId =
+        'ecd0d962e87cbe3a1efe5dedb85ff5ce59756feee3942456849d4924f3b5ad30';
+    final root = await Directory.systemTemp.createTemp('correlia-team-rule-');
+    addTearDown(() => root.delete(recursive: true));
+    Future<IngestBootstrap> load(String name, String text) async {
+      final file = File('${root.path}/$name');
+      await file.writeAsString(text);
+      return (await IngestBootstrap.load({
+        'CORRELIA_INGEST_CONFIG': file.path,
+      }, runMode: 'test'))!;
+    }
+
+    final ids = <String>{};
+    for (final version in [2, 3]) {
+      for (final team in [
+        null,
+        'payments',
+        'Payments',
+        ' payments ',
+        'null',
+        '7',
+        'cafe\u0301',
+        'caf\u00e9',
+      ]) {
+        final json = await load(
+          'config.json',
+          jsonEncode({
+            'format_version': version,
+            'revision': 1,
+            'sources': <Object?>[],
+            'outputs': <Object?>[],
+            'correlation': correlationSection([
+              correlationRule('r', _host, team: team),
+            ]),
+          }),
+        );
+        final yaml = await load('config.yaml', """
+format_version: $version
+revision: 1
+sources: []
+outputs: []
+correlation:
+  language: matcher
+  version: 1
+  rules:
+    - id: r
+${team == null ? '' : "      team: '$team'\n"}      when: {field: summary, op: exists}
+      group_by: {kind: same_host}
+      threshold: {count: 3}
+""");
+        expect(yaml.publicJson, json.publicJson);
+        expect(yaml.snapshotId, json.snapshotId);
+        ids.add(json.snapshotId);
+        if (team == null) {
+          expect(json.publicJson, omitted);
+          expect(json.snapshotId, omittedId);
+        }
+        expect(json.correlation.rules.single.team, team);
+        final stored = CorrelationDocument.parse(
+          (jsonDecode(json.publicJson) as Map<String, Object?>)['correlation'],
+          fromSnapshot: true,
+        );
+        expect(stored.rules.single.team, team);
+        expect(stored.snapshotJson, json.correlation.snapshotJson);
+      }
+    }
+    expect(ids, hasLength(8));
+
+    final event = correlationEvent();
+    final [red, blue] = await evaluate([
+      correlationRule('r', _host, team: 'red'),
+      correlationRule('other', _host, team: 'blue'),
+    ], event);
+    expect(
+      (red as CorrelationMatch).key.digest,
+      (await _match(_host, event)).key.digest,
+    );
+    expect((blue as CorrelationMatch).key.digest, red.key.digest);
+  });
+
+  test('AS2 Malformed assignment', () {
+    for (final (index, bad) in <Object?>[
+      null,
+      7,
+      true,
+      ['secret-team'],
+      {'key': 'secret-team'},
+      '',
+      jsonDecode(r'"secret-team\ud800"'),
+      jsonDecode(r'"\udc00secret-team"'),
+      'secret-team\u0000',
+    ].indexed) {
+      final section = correlationSection([
+        correlationRule('first', _host),
+        {...correlationRule('second', _host), 'team': bad},
+      ]);
+      for (final stored in [false, true]) {
+        expect(
+          () => CorrelationDocument.parse(section, fromSnapshot: stored),
+          throwsA(
+            isA<CorrelationDocumentError>()
+                .having((e) => e.field, 'field', 'correlation.rules[1].team')
+                .having((e) => e.code, 'code', 'invalid_team'),
+          ),
+          reason: 'case $index',
+        );
+      }
+      expect(
+        () => IngestBootstrap.parse(
+          {
+            'format_version': 2,
+            'revision': 1,
+            'sources': <Object?>[],
+            'outputs': <Object?>[],
+            'correlation': section,
+          },
+          <String, Object?>{},
+          runMode: 'test',
+        ),
+        throwsA(
+          isA<BootstrapError>().having(
+            (e) => '$e',
+            'message',
+            'ingest bootstrap config correlation.rules[1].team: invalid_team',
+          ),
+        ),
+        reason: 'case $index',
+      );
+    }
+  });
+
   test('section size limit applies to the canonical snapshot too', () {
     Map<String, Object?> section(int leaves) => correlationSection([
       for (var index = 0; index < 31; index++)

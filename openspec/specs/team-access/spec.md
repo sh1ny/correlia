@@ -54,5 +54,5 @@ For an alert, the server SHALL use all current and past placements in incidents 
 
 #### Scenario: TR4 Fresh install and upgrade keep the firing index
 - **WHEN** a fresh installation and a populated previous installation start twice and process labelled alerts without a team registry entry
-- **THEN** there is no registered team, existing alerts retain their identity and null assignment, no winner writes a team yet and all signed-in readers see the same firing alerts
+- **THEN** there is no registered team, old alerts retain their IDs and null keys until a winning update, new winners store their exact labels and all signed-in readers see the same firing alerts
 - **AND** both installations retain one valid, non-unique `alerts_firing_id_idx` on `alerts(id)` restricted to `status = 'firing'` after restart

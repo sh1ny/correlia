@@ -32,6 +32,7 @@ final class CorrelationGrouping {
 final class CorrelationRule {
   const CorrelationRule._(
     this.id,
+    this.team,
     this.priority,
     this.condition,
     this.grouping,
@@ -42,6 +43,9 @@ final class CorrelationRule {
 
   /// The ID that scopes this rule's groups across configuration revisions.
   final String id;
+
+  /// The registered team key that new incidents of this rule belong to.
+  final String? team;
 
   /// The rule's evaluation priority; higher numbers run first.
   final int priority;
@@ -136,6 +140,7 @@ final class CorrelationDocument {
       final field = 'correlation.rules[$index]';
       final rule = _object(value, const {
         'id',
+        'team',
         'priority',
         'when',
         'group_by',
@@ -148,6 +153,9 @@ final class CorrelationDocument {
         _bad('$field.id', 'identifier');
       }
       if (!ids.add(id)) _bad('$field.id', 'duplicate');
+      final team = rule.containsKey('team')
+          ? _team(rule['team'], '$field.team')
+          : null;
       final priority = rule.containsKey('priority')
           ? _number(rule['priority'], '$field.priority', min: -2147483648)
           : 0;
@@ -184,6 +192,7 @@ final class CorrelationDocument {
         index,
         CorrelationRule._(
           id,
+          team,
           priority,
           condition,
           groupings.putIfAbsent(jsonEncode(groupJson), () => grouping),
@@ -195,6 +204,7 @@ final class CorrelationDocument {
       encoded.add(
         Map.unmodifiable({
           'id': id,
+          'team': ?team,
           'priority': priority,
           'when': transformMatcherConditionText(
             conditionJson,
@@ -437,6 +447,17 @@ GroupSelector _selector(String raw, String field) {
   } on EventValidationError catch (error) {
     _bad(field, error.code);
   }
+}
+
+/// Checks the form of a team key. Publication checks that the team exists.
+String _team(Object? raw, String field) {
+  if (raw is! String ||
+      raw.isEmpty ||
+      // A surrogate here has no partner. PostgreSQL text cannot hold NUL.
+      raw.runes.any((r) => r == 0 || r >= 0xd800 && r <= 0xdfff)) {
+    _bad(field, 'invalid_team');
+  }
+  return raw;
 }
 
 int _number(Object? raw, String field, {int min = 1}) {

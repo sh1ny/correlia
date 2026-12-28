@@ -306,6 +306,236 @@ void main() {
         }
       });
 
+      /// Every table that a publication writes, as text.
+      Future<List<String>> published() async => [
+        for (final table in [
+          'team',
+          'ingest_active_config',
+          'ingest_config_snapshot',
+          'ingest_source',
+          'ingest_source_credential',
+          'ingest_secret_commitment',
+          'secret_record',
+        ])
+          for (final row in await session.db.unsafeQuery(
+            'SELECT to_jsonb(t)::text FROM $table t ORDER BY 1',
+          ))
+            '$table ${row[0]}',
+      ];
+
+      Future<void> register(String key) async {
+        addTearDown(() => session.db.unsafeExecute('DELETE FROM team'));
+        await session.db.unsafeExecute(
+          'INSERT INTO team(key,name) VALUES (@key,@name)',
+          parameters: QueryParameters.named({
+            'key': key,
+            'name': 'Name of $key',
+          }),
+        );
+      }
+
+      Map<String, Object?> teams(Map<String, int> priorities) =>
+          correlationSection([
+            for (final (index, MapEntry(:key, :value))
+                in priorities.entries.indexed)
+              correlationRule('r$index', _labels, priority: value, team: key),
+          ]);
+
+      test('AS3 First missing key', () async {
+        Matcher unknown(int index) => throwsA(
+          isA<BootstrapError>().having(
+            (e) => '$e',
+            'message',
+            'ingest bootstrap config correlation.rules[$index].team: '
+                'unknown_team',
+          ),
+        );
+        // Nothing is registered or active yet.
+        var before = await published();
+        for (final entry in [publish, null]) {
+          final config = _config(
+            1,
+            correlation: teams({'payments': 0}),
+            expected: (id: null),
+          );
+          await expectLater(
+            entry != null
+                ? entry(config)
+                : repository.publish(
+                    IngestBootstrap.parse(
+                      config,
+                      {'token': fixtures.token(7)},
+                      runMode: 'test',
+                    ),
+                  ),
+            unknown(0),
+          );
+          expect(await published(), before);
+        }
+
+        await register('payments');
+        final active = await publish(
+          _config(1, correlation: _rules(), expected: (id: null)),
+        );
+        before = await published();
+        for (final (priorities, index) in [
+          ({'payments': 0, 'first': 1, 'second': 9}, 1),
+          ({'second': 1, 'first': 9}, 0),
+          ({'Name of payments': 0}, 0),
+          ({'Payments': 0}, 0),
+          ({' payments': 0}, 0),
+          ({'payments ': 0}, 0),
+          ({'payment': 0}, 0),
+        ]) {
+          await expectLater(
+            repository.publishConfig(
+              _config(
+                2,
+                correlation: teams(priorities),
+                expected: (id: active.snapshotId),
+              ),
+              // An import that would change the secret tables.
+              {'token': fixtures.token(8)},
+              runMode: 'test',
+            ),
+            unknown(index),
+          );
+          expect(await published(), before);
+        }
+        // The guard and the revision are checked first.
+        for (final (revision, expected, code) in [
+          (2, null, 'required'),
+          (2, (id: null), 'snapshot_mismatch'),
+        ]) {
+          await expectLater(
+            publish(
+              _config(
+                revision,
+                correlation: teams({'first': 0}),
+                expected: expected,
+              ),
+            ),
+            throwsA(_bootstrapError('expected_active_snapshot', code)),
+          );
+        }
+        await expectLater(
+          publish(
+            _config(
+              1,
+              correlation: teams({'first': 0}),
+              expected: (id: active.snapshotId),
+            ),
+          ),
+          throwsA(isA<SnapshotActivationError>()),
+        );
+        expect(await published(), before);
+      });
+
+      test('AS4 Guarded restore', () async {
+        await register('payments');
+        await register('storage');
+        // Counters can still hold an earlier transaction, so compare two reads.
+        final looked = <int>[];
+        var earlier = 0;
+        Future<int> scans(Transaction tx) async =>
+            (await session.db.unsafeQuery(
+                  """SELECT (seq_scan+coalesce(idx_scan,0))::int
+                  FROM pg_stat_xact_user_tables WHERE relname='team'""",
+                  transaction: tx,
+                )).single[0]
+                as int;
+        final counting = IngestConfigRepository(
+          session,
+          secretStore: testSecretStore,
+          beforeActiveLockForTest: (tx) async => earlier = await scans(tx),
+          beforeInventoryForTest: (tx) async =>
+              looked.add(await scans(tx) - earlier),
+        );
+        Future<IngestBootstrap> run(
+          int revision,
+          Map<String, Object?>? rules,
+          String? expected,
+        ) => counting.publishConfig(
+          _config(revision, correlation: rules, expected: (id: expected)),
+          {'token': fixtures.token(7)},
+          runMode: 'test',
+          clock: () => pipeline.now,
+        );
+        final assigned = teams({'payments': 0});
+        final first = await run(1, assigned, null);
+        await pipeline.seed(session, [
+          payload.alert(startsAt: pipeline.now.toIso8601String()),
+        ], observed: pipeline.now);
+        expect(
+          await PipelineRepository(
+            session,
+            elapsedForTest: () => Duration.zero,
+          ).pinOne(),
+          isTrue,
+        );
+        Future<void> isActive(IngestBootstrap input) async {
+          final active = await repository.activeSnapshot();
+          expect(active?['snapshotId'], input.snapshotId);
+        }
+
+        // An exact restart changes nothing, even with a stale expectation.
+        final before = await published();
+        expect((await run(1, assigned, null)).snapshotId, first.snapshotId);
+        expect(await published(), before);
+        for (final change in [
+          teams({'storage': 0}),
+          _rules(),
+        ]) {
+          await expectLater(
+            run(2, change, null),
+            throwsA(
+              _bootstrapError('expected_active_snapshot', 'snapshot_mismatch'),
+            ),
+          );
+        }
+        await isActive(first);
+        final edited = await run(2, teams({'storage': 0}), first.snapshotId);
+        await isActive(edited);
+        looked.clear();
+        final removed = await run(3, _rules(), edited.snapshotId);
+        expect(looked, [0]);
+        await isActive(removed);
+        await session.db.unsafeExecute("DELETE FROM team WHERE key='payments'");
+        await expectLater(
+          run(4, assigned, removed.snapshotId),
+          throwsA(_bootstrapError('correlation.rules[0].team', 'unknown_team')),
+        );
+        await isActive(removed);
+        await register('payments');
+        final restored = await run(4, assigned, removed.snapshotId);
+        await isActive(restored);
+        expect(restored.snapshotId, isNot(first.snapshotId));
+        final pins = await session.db.unsafeQuery(
+          'SELECT config_snapshot_id FROM raw_inbox',
+        );
+        expect(pins.single[0], first.snapshotId);
+
+        // Many rules share one lookup, and a restart repeats the check.
+        looked.clear();
+        final many = correlationSection([
+          for (var i = 0; i < 32; i++)
+            correlationRule(
+              'r$i',
+              _labels,
+              team: i.isEven ? 'payments' : 'storage',
+            ),
+        ]);
+        await run(5, many, restored.snapshotId);
+        await run(5, many, restored.snapshotId);
+        // One statement scans the index at most once for each distinct key.
+        expect(looked, [inInclusiveRange(1, 2), inInclusiveRange(1, 2)]);
+        await session.db.unsafeExecute("DELETE FROM team WHERE key='storage'");
+        await expectLater(
+          run(5, many, restored.snapshotId),
+          throwsA(_bootstrapError('correlation.rules[1].team', 'unknown_team')),
+        );
+      });
+
       test('publisher version three cannot remove correlation', () async {
         final active = await publish(
           _config(1, correlation: _rules(), expected: (id: null)),
@@ -342,30 +572,36 @@ void main() {
         );
       });
 
+      /// Writes revision [revision] as an old or current publisher whose
+      /// expectation of the active snapshot is right.
       Future<void> publishAs(
-        String version,
-        Object? correlation,
-      ) => session.db.transaction((tx) async {
+        String? version,
+        Object? correlation, {
+        int revision = 2,
+      }) => session.db.transaction((tx) async {
         await session.db.unsafeQuery(
           'SELECT pg_advisory_xact_lock(1129271884)',
           transaction: tx,
         );
-        await session.db.unsafeSimpleExecute(
-          "SET LOCAL correlia.publisher_version = '$version'",
-          transaction: tx,
-        );
+        if (version != null) {
+          await session.db.unsafeSimpleExecute(
+            "SET LOCAL correlia.publisher_version = '$version'",
+            transaction: tx,
+          );
+        }
         final json = jsonEncode({
-          ..._config(2, correlation: correlation),
+          ..._config(revision, correlation: correlation),
         });
         await session.db.unsafeExecute(
           '''INSERT INTO ingest_config_snapshot ("snapshotId",revision,"publicJson")
-                  VALUES ('publisher-$version',2,@json)''',
+                  VALUES ('publisher-$version',$revision,@json)''',
           parameters: QueryParameters.named({'json': json}),
           transaction: tx,
         );
         await session.db.unsafeExecute(
-          '''UPDATE ingest_active_config SET "snapshotId"='publisher-$version'
-                  WHERE singleton=1''',
+          '''INSERT INTO ingest_active_config (singleton,"snapshotId")
+                  VALUES (1,'publisher-$version')
+                  ON CONFLICT (singleton) DO UPDATE SET "snapshotId"=excluded."snapshotId"''',
           transaction: tx,
         );
       });
@@ -493,8 +729,67 @@ void main() {
         },
       );
 
+      test('AS5 An old publisher cannot erase assignment', () async {
+        final outdated = throwsA(
+          isA<DatabaseQueryException>()
+              .having((e) => e.code, 'SQLSTATE', '55000')
+              .having(
+                (e) => e.message,
+                'message',
+                'outdated configuration publisher',
+              ),
+        );
+        Future<List<Object?>> stored() async => [
+          (await repository.activeSnapshot())?['snapshotId'],
+          for (final table in [
+            'team',
+            'ingest_config_snapshot',
+            'ingest_secret_commitment',
+          ])
+            await pipeline.count(session, table),
+        ];
+        Future<void> refuses(int revision) async {
+          final before = await stored();
+          for (final version in [null, '6']) {
+            await expectLater(
+              publishAs(version, _rules(), revision: revision),
+              outdated,
+            );
+            // The secret inventory has a trigger of its own.
+            await expectLater(
+              session.db.transaction((tx) async {
+                if (version != null) {
+                  await session.db.unsafeSimpleExecute(
+                    "SET LOCAL correlia.publisher_version = '$version'",
+                    transaction: tx,
+                  );
+                }
+                await session.db.unsafeExecute(
+                  '''INSERT INTO ingest_secret_commitment (reference,digest)
+                      VALUES ('old','${'0' * 64}')''',
+                  transaction: tx,
+                );
+              }),
+              outdated,
+            );
+            expect(await stored(), before, reason: 'version $version');
+          }
+        }
+
+        await refuses(1);
+        await publishAs(
+          '7',
+          correlationSection([
+            {...correlationRule('r', _labels), 'team': 'payments'},
+          ]),
+          revision: 1,
+        );
+        expect((await stored()).first, 'publisher-7');
+        await refuses(2);
+      });
+
       test('The current publisher changes the configuration', () async {
-        expect(configurationPublisherVersion, 6);
+        expect(configurationPublisherVersion, 7);
         final first = await publish(
           _config(1, correlation: _rules(), expected: (id: null)),
         );

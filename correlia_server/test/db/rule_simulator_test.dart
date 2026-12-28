@@ -1039,6 +1039,43 @@ SELECT observed_at,event_id,'$disposition',raw_observed_at,raw_id,source_id,conf
         },
       );
 
+      test('a_team_in_a_draft_is_only_checked_for_syntax', () async {
+        await _publish(session);
+        Future<RuleSimulationResult> preview(
+          Object? team, {
+          bool omit = false,
+        }) => RuleSimulator().simulate(
+          session,
+          eventJson: _pasted(),
+          draftCorrelation: jsonEncode({
+            'language': 'matcher',
+            'version': 1,
+            'rules': [
+              {
+                'id': 'r',
+                if (!omit) 'team': team,
+                'when': {'field': 'summary', 'op': 'exists'},
+                'group_by': {
+                  'kind': 'same_labels',
+                  'keys': ['alertname'],
+                },
+                'threshold': {'count': 3},
+              },
+            ],
+          }),
+        );
+        final plain = await preview(null, omit: true);
+        expect(plain.error, isNull);
+        expect(plain.correlation, isNotNull);
+        final named = await preview('not-registered');
+        expect(named.toJson(), plain.toJson());
+        final bad = await preview('');
+        expect(
+          (bad.error?.code, bad.error?.field),
+          ('invalid_team', 'correlation.rules[0].team'),
+        );
+      });
+
       test('a_draft_equal_to_earlier_content_is_still_new', () async {
         final benign = _matcher([
           _rule('example', _anySummary, [_label('team', 'ops')]),

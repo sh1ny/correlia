@@ -31,6 +31,7 @@ Fields problem(
     startsAt: stamp(clear ? t - 1 : t),
     status: clear ? 'resolved' : 'firing',
     endsAt: clear ? stamp(t) : '0001-01-01T00:00:00Z',
+    annotations: {'summary': name},
   );
 }
 
@@ -74,6 +75,7 @@ final class IncidentPipeline {
     Fields? matcher,
     bool routed = false,
     List<String> subscribers = const [],
+    List<String> excluded = const [],
     List<Fields>? outputs,
     Fields? operations,
     Map<String, String> additionalSecrets = const {},
@@ -100,6 +102,7 @@ final class IncidentPipeline {
                   {'ref': 'token', 'type': 'bearer'},
                 ],
                 'output_ids': [if (routed) fixture.outputId],
+                if (excluded.isNotEmpty) 'excluded_identity_labels': excluded,
               },
             ],
             'outputs':
