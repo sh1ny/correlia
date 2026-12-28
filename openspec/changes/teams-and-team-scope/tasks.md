@@ -58,7 +58,7 @@ Use mise, deterministic fixtures, isolated embedded PostgreSQL, explicit tier ta
 
 ## 1. Record the activation conditions
 
-- [ ] 1.1 Draft ADR 0060 as proposed, carrying C1, C2 and C3. Mark it proposed in `../openspec/architecture.md` and correct M4 change 2 in `../openspec/roadmap.md` as specified. Check the index links, attribution timing and access criteria. Keep the creation ban until 4.3. Re-run TA4 and TA5 in `test/db/team_access_schema_test.dart` to guard the existing registry. No schema or lifecycle change.
+- [x] 1.1 Draft ADR 0060 as proposed, carrying C1, C2 and C3. Mark it proposed in `../openspec/architecture.md` and correct M4 change 2 in `../openspec/roadmap.md` as specified. Check the index links, attribution timing and access criteria. Keep the creation ban until 4.3. Re-run TA4 and TA5 in `test/db/team_access_schema_test.dart` to guard the existing registry. No schema or lifecycle change.
 
 ## 2. Register teams and page by name and person
 

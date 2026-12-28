@@ -85,8 +85,9 @@ every request, and a person reads and acts only on incidents of their teams.
    change can add other grants, such as one team sharing with another, by extending this check alone.
    The existing reads and actions move onto it: the incident list and its live updates, members, notes,
    the alert list and its live updates, the counts of groups below their threshold, and the operator
-   actions. A read the check refuses answers as if the incident did not exist (SEC-7). Every write
-   records the person who made it. Team scope is built for a large company: hundreds or thousands of
+   actions. A read the check refuses answers as if the incident did not exist (SEC-7). Incident
+   actions record the person who made them. From M4b the audit log also records who changes a team or its
+   members. Team scope is built for a large company: hundreds or thousands of
    teams, and a person in several. The check runs inside the database query as a condition on indexed
    team IDs, never as a filter in Dart after rows are loaded and never as one query per team. Live
    updates and the change feed are scoped by team without one subscription per team. Every team picker,
