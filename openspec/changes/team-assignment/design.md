@@ -62,6 +62,7 @@ correlation:
 Both `publish` and `publishConfig` reach `_publish` under the publication lock (`S/ingest/config_repository.dart:84-115,156-194,208-265,288-299`). After the existing guard and revision checks, before inventory, imports or the identical-restart return, collect named keys in canonical **file** order. The evaluated rules are priority-sorted. Use the ordered `snapshotJson.rules` list, not its sorted counterpart. Skip SQL when empty. Otherwise use one `SELECT key FROM team WHERE key=ANY(@keys::text[])` with bound values in the same transaction. Compare the returned set to each original string in Dart. Report the first absent field by zero-based file index, even with repeated keys. No team creation or deletion here. A later registration after this statement requires retrying publication. Existing syntax, snapshot conflict and credential failures retain their order.
 
 An exact restart with the same keys does not move the active pointer. For a change, require `expected_active_snapshot` as today, explicitly null before first activation. Restore earlier content at a higher revision with the current expectation, not by reactivating an old ID. Removing the field requires the same guard. Pins survive. A different installation must publish against its own active ID and registry. The same key there means that installation's team, which may have different members. A snapshot is not a transferable grant.
+Keep the lookup on exact restart. The revision check only runs for a changed snapshot with an active predecessor. Skipping restart there while still checking first activation would need another branch or change which error wins. The shared path makes one query for named teams and none for ordinary files.
 
 File-free replicas and pinned readers use stored content, not publication (`S/ingest/ingest_startup.dart:98-124`, `S/pipeline/query_lease.dart:321-329`). Do not check the registry on every read. A full restore must include the registry and memberships. Copying individual database rows is unsupported. A syntactically valid orphaned pin may still match, join or reopen an existing incident without changing its team. A new opening fails its foreign key, never converts the key to null. Treat it as a processing failure, not a public opening. Restore consistent data or fix the configuration and replay failed raw work. An older reader with the closed field list at `S/correlation/correlation_document.dart:136-145,467-470` rejects an assigned rule as `unexpected_field` at the rule, not as omission. Never use an older binary to validate a new file.
 
@@ -105,7 +106,7 @@ Stop admission, drain as the operator guide requires, stop every role and superv
 `S/pipeline/pipeline.dart:967-1027,1084-1105,1171-1209` reserves keys, omits silent sync evidence and applies accepted matcher patches. `_Selection.events` already maps original to final event **before** the empty-document and non-firing returns (`S/pipeline/incident_processing.dart:45-64`). It covers exactly applied and repaired candidates (`S/incident/incident_input.dart:3-18`). Reuse this map by reference, keyed by the original event, for the locked service. Do not recompute enrichment, replace source severity or key by fingerprint alone. For direct state-only calls without a matcher the supplied event is final. Distinguish that mode from a missing entry in a pipeline forecast.
 
 1. In `AlertStateService.locked`, for the initial candidate include the final label in its existing JSON record. A lock-only request has no candidate. A silent new tombstone has no label. Add `team_id` and `input.team_id` to the explicit insert in `correlia_lock_alerts`. Keep `ON CONFLICT DO NOTHING`, ordered locks, retry after tombstone deletion and the single-insert fast path. Do not add a blanket second UPDATE.
-2. In `_fold` start with the locked row's key, or null for a created row. Only `applied` and `repaired` replace it, in the existing ordering-key loop. Use the same extraction as for insert. A missing forecast event on a locked winner means the plan changed. Discard the attempt through `_PlanChanged` before any write can commit. Do not fall back to the source if a final label is absent. `_validatePlan` compares eligibility even when no incident work is possible (`S/pipeline/incident_processing.dart:21-42`). Keep the original map for `selection.changes`.
+2. In `_fold` start with the locked row's key, or null for a created row. Only `applied` and `repaired` replace it, in the existing ordering-key loop. Use the same extraction as for insert. A locked winner can lack a selected event in two cases: the forecast differed, or the batch is over its fanout bound and selection stopped early. The fold leaves the key null and does not throw. The existing `_validatePlan` and `batch_bound` checks run after the fold and before `writer.prepare` or `service.write`. A changed forecast retries under the pin. An oversized batch with unchanged eligibility fails once. Both paths roll back any provisional insert made by `correlia_lock_alerts` (`S/pipeline/pipeline.dart:1126-1160,1284-1309,1381-1388`, `S/pipeline/incident_processing.dart:21-42`). Never substitute the source label. Keep the original map for `selection.changes`.
 3. Include the folded value in every dirty record, including freshness-only writes, and set `team_id=x.team_id` in the existing UPDATE. Otherwise a stale update can null the column. Preserve `greatest`, activity and version rules (`S/state/alert_state_service.dart:245-323`). An absent field in a winning event clears the key. It does not keep yesterday's value.
 
 | Input | Result |
@@ -179,7 +180,9 @@ sequenceDiagram
   P->>D: Lock groups then lock or insert alerts
   alt Forecast differs in eligibility
     P->>D: Roll back attempt and retry under pin
-  else Same eligibility
+  else Same eligibility but over fanout bound
+    P->>D: Roll back provisional writes and record batch_bound
+  else Same eligibility within bound
     P->>D: Prepare incidents and write folded keys
     P->>D: Commit incidents, evidence, outputs and raw outcome
   end
@@ -229,7 +232,13 @@ flowchart TD
 
 A file publisher can assign a rule to the wrong existing team, remove its assignment for future openings or change enrichment. A source, mapping or query result can supply a false label. A failed patch can leave the source value in force. A person operating both incidents can move members into another crossed team. An admin can replay raw work under corrected rules and later register a previously unknown key or change membership. Registering a key with no members can leave only admins able to see matching alerts. An unknown or cleared key can expose them to everyone signed in. None of these overrides past crossed team placements. NATS and webhooks still receive routed data regardless of console rights.
 
-Release notes are enough to announce the offline upgrade and the absence of a backfill, not to diagnose a missing alert. Add a read-only procedure to the operator guide. An admin first distinguishes resolution and list limits from loss of access. With a database operator, check the alert by tenant and fingerprint, all its `incident_alerts` rows including departures, the incidents' `crossed_version`, `team_id`, `rule_id` and `snapshot_id`, then the registered label and the person's memberships. Compare the opening snapshot with the current file. Use retained stored labels and origins, not a fresh simulation alone, to investigate source versus matcher. The fence can name a silent confirmation, and raw and event history can expire. A null value cannot distinguish old data from a clear. No existing console view proves who supplied a bad label or why every historical change happened. Do not add an audit service or reveal a hidden key to the caller.
+Release notes explain the offline upgrade and lack of backfill, not why an alert disappeared. After checking resolution and list limits, an admin can ask a database operator to run one read-only query from the guide. Given the tenant and fingerprint, return the alert's stored key, whether it is registered and every incident that crossed threshold, including former placements, with its team, rule and opening snapshot. Keep the alert row even without a match. Compare those teams with the person's memberships and the opening snapshot with today's file. Retained labels and origins help distinguish a source label from a matcher edit. The fence can name a silent confirmation. Evidence can expire and null cannot distinguish old data from a clear. No audit service or disclosure of hidden keys to callers.
+
+### For part 2f
+
+A new installation must start without `team` on its rules. An admin creates the team through the running API before the publisher submits a higher revision naming it. Do not lock team rows with `FOR UPDATE` in 2f. Incident foreign key checks take `FOR KEY SHARE`, which would then wait even though a rename only changes `name`.
+
+Open owner question for 2f, not a condition for 2e: is database access acceptable for diagnosis until the M4b screens, or should 2f show admins the key and deciding incidents? The reviewer recommends the guide and query because admins already see all alerts and incidents and M4b includes the screens. The owner has not decided.
 
 ## Resource Bounds (FULL)
 
@@ -277,7 +286,7 @@ Checked the installed Serverpod 4.1.0 package and `serverpod_database` API, `Dat
 ## Risks / Trade-offs
 
 - Keys are durable access inputs even when nobody can register them yet. Warn before registration, review senders and mappings, and check real memberships in 2f. Do not claim SEC-7 here.
-- Long labels add storage and page pressure. Recheck with the final SQL in the last group, without timing assertions in CI.
+- Long labels add storage and page pressure. Repeat the measurement in the last group only if the built SQL differs from the measured SQL. No timing assertions in CI.
 - A stale reader can expose data despite both write fences. Use only a stopped upgrade.
 - Counted every requirement description, including whole modified blocks before the first scenario. In delta order by capability: correlation-rules 355 and 319, incident-correlation 295, alert-state 318 and 478, durable-pipeline 312, team-access 492 characters. All are within 500.
 

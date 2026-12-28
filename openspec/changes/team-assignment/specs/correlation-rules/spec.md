@@ -18,9 +18,9 @@ In ingest formats 2 and 3 a correlation rule MAY name a team with `team`. The pu
 - **WHEN** a valid guarded publication names two absent teams in reverse priority order, a display name, a case or space variant, or any team on an empty installation
 - **THEN** the first absent key in file order gets `ingest bootstrap config correlation.rules[i].team: unknown_team`, without key text, registry changes, imports or activation, while a syntactically valid draft can still be simulated
 
-#### Scenario: AS4 Guarded restore and transfer
-- **WHEN** an assigned file is restarted, edited, removed, restored at a higher revision or published against another registry
-- **THEN** exact restart preserves the pin, changes need the current expectation, and publication including restore requires the key locally even if another installation has accepted the file
+#### Scenario: AS4 Guarded restore
+- **WHEN** a publisher restarts with an assigned file, edits or removes the assignment, then restores it at a higher revision
+- **THEN** exact restart preserves the pin, changes need the current expectation and restore requires the key locally
 
 ## MODIFIED Requirements
 

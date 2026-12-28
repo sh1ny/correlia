@@ -14,10 +14,6 @@ Step 29 SHALL install assignment writes and require processor 3 for changes to p
 - **WHEN** a delivery insert aborts an assigned batch under A, B activates, and work is retried automatically or explicitly replayed as failed raw under B before C activates
 - **THEN** nothing leaks on abort, retry uses A, raw replay uses B for enrichment and new openings, and replaying the delivery later changes neither key
 
-#### Scenario: AS20 Lost referenced team
-- **WHEN** a fixture transfers a pinned rule without its team and the rule would open a new incident
-- **THEN** the foreign key prevents commit, no unassigned substitute appears, and the failed attempt retains the pin under the ordinary processing error policy
-
-#### Scenario: AS21 Query and rejection
-- **WHEN** a staged query supplies a team under A, B activates before commit, and one patch survives while a second loses its budget
-- **THEN** the stored key follows only the accepted final label from A, and the opening uses A even when that label differs from the rule team
+#### Scenario: AS21 Query under a pin
+- **WHEN** a staged query supplies an accepted team label under A and B activates before commit
+- **THEN** the stored key follows the final label from A and the opening uses A even when that label differs from the rule team

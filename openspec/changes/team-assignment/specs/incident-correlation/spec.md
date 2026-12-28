@@ -11,8 +11,8 @@ Every new ordinary incident SHALL store the team or absence of a team from the c
 - **THEN** the incidents start Red, Blue and unassigned respectively, only Blue grants alert access until Red crosses, and a Red outsider cannot count the hidden Red group
 
 #### Scenario: AS7 Edit while admitting
-- **WHEN** a Red rule becomes Blue or loses its team while its group admits new members, or a previously unassigned rule acquires a team
-- **THEN** active members, new joins, rejoins, the first crossing and recovery keep the original team or null and do not create a second group for the edit
+- **WHEN** two batches enter the same group in sequence under different pins, one before and one after a rule changes teams, loses its team or gains one
+- **THEN** the first opening fixes both snapshot and team or null, and joins, rejoins, first crossing and recovery preserve that one group and its assignment
 
 #### Scenario: AS8 Reopen or replace
 - **WHEN** after a change from Red to Blue a resolved group reopens inside its window, or a new group follows expiry, manual close or the admission cap
@@ -21,7 +21,3 @@ Every new ordinary incident SHALL store the team or absence of a team from the c
 #### Scenario: AS9 Operator moves
 - **WHEN** an authorized operator links Red to Blue, splits Red, then merges the split into Blue after the original rule changes
 - **THEN** the new split starts Red, the target stays Blue, both Red rows stay Red and the moved alert retains access through both crossed teams, not the link alone
-
-#### Scenario: AS10 Two pins race
-- **WHEN** two workers under different team assignments race to open the same admitting group in either serialization order
-- **THEN** only the opening candidate assigns the one incident and both members follow that team, regardless of which snapshot is now active

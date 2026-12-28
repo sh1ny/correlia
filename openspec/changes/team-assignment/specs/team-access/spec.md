@@ -22,7 +22,3 @@ For an alert, the server SHALL use all current and past placements in incidents 
 - **WHEN** a fresh installation and a populated previous installation start twice and process labelled alerts without a team registry entry
 - **THEN** there is no registered team, old alerts retain their IDs and null keys until a winning update, new winners store their exact labels and all signed-in readers see the same firing alerts
 - **AND** both installations retain one valid, non-unique `alerts_firing_id_idx` on `alerts(id)` restricted to `status = 'firing'` after restart
-
-#### Scenario: AS22 Registration without a new observation
-- **WHEN** a fixture registers a stored key while an upgraded null-key alert and a newly labelled alert have no crossed team placements
-- **THEN** the latter disappears for outsiders from snapshots, feed results and stored simulation, the old one remains public until an applicable update or team crossing, and the admin retains access
