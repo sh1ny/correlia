@@ -257,7 +257,7 @@ An admin creates teams and gives people a role in them with an example script. I
 python3 ../../../correlia_server/tool/team_session.py
 ```
 
-The script asks for your address and a new code. Then it takes one call per line, prints each reply and signs out on an empty line. Follow [Create a team, step by step](../../../docs/sign-in.md#create-a-team-step-by-step), because a new team hides the alerts that carry its key from everyone else at once. Run the query of its first step from this folder, with `psql` replaced by `docker compose exec -T --user postgres postgres psql -U postgres`.
+The script asks for your address and a new code. Then it takes one call per line, prints each reply and signs out on an empty line. Follow [Create a team, step by step](../../../docs/sign-in.md#create-a-team-step-by-step), because a new team hides the alerts that carry its key from everyone else at once. Alerts from incidents of another team still follow that team. Run the query of its first step from this folder, with `psql` replaced by `docker compose exec -T --user postgres postgres psql -U postgres`.
 
 On a new installation, start with rules that name no team. After you have become the first admin, create the teams and add their members. Then set `team` in the rules as in [Change sources or rules](#change-sources-or-rules). If a rule names a team that does not exist, Correlia does not start.
 

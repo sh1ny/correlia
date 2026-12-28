@@ -142,7 +142,7 @@ INSERT INTO team_member SELECT id,'$team','viewer' FROM added''');
       });
 
       test('TM3 Invalid text', () async {
-        for (final text in ['', ' \u00a0\t', ..._malformed, 'x' * 129]) {
+        for (final text in ['', ' ', '\u00a0', ..._malformed, 'x' * 129]) {
           for (final call in [Teams.create, Teams.rename]) {
             await expectLater(
               call(admin, text, 'Name'),

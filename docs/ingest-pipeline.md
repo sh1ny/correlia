@@ -527,9 +527,9 @@ Whoever controls a source, a mapping, a query result or an enrichment rule can s
 label. As soon as a team has that key, a wrong label can hide an alert from the people who need
 it or show it to another team. A failed enrichment action can leave the label of the source in
 place. Review the sources and enrichment rules before a key is registered: it applies at the next
-read to every alert that already stores it. A team without members leaves such an alert to the
-admins only. Data that Correlia has already sent cannot be recalled, and NATS and webhooks
-receive all alerts routed to them.
+read to every alert that already stores it, unless an incident of a team crossed its threshold for
+that alert. A team without members leaves such an alert to the admins only. Data that Correlia
+has already sent cannot be recalled, and NATS and webhooks receive all alerts routed to them.
 
 #### Check the stored keys before you create a team
 

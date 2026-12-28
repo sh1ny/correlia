@@ -356,6 +356,21 @@ const _adminInputs = <String, List<Map<String, Object?>>>{
   ],
 };
 
+/// Correct input for a team and a person that exist while callers are refused.
+const _existingInputs = <String, Map<String, Object?>>{
+  'people.changeRole': {'email': 'viewer@example.test', 'role': 'admin'},
+  'people.remove': {'email': 'viewer@example.test'},
+  'teams.create': {'key': 'blue', 'name': 'Taken'},
+  'teams.rename': {'key': 'blue', 'name': 'Taken'},
+  'teams.search': {'prefix': 'blu'},
+  'teams.setMember': {
+    'key': 'blue',
+    'email': 'viewer@example.test',
+    'role': 'operator',
+  },
+  'teams.listMembers': {'key': 'blue', 'after': null},
+};
+
 /// What the reply to the admin's correct input says.
 const _adminAnswers = {
   'deadLetter.list': '"failures":[]',
@@ -687,6 +702,7 @@ void main() {
             }
             for (final input in [
               ..._adminInputs[call] ?? const <Map<String, Object?>>[{}],
+              ?_existingInputs[call],
             ]) {
               final reply = await caller.send(who, call, input);
               expect(reply.status, 401, reason: '$call: ${reply.body}');
@@ -702,7 +718,10 @@ void main() {
           });
           if (!persona.isAdmin) {
             for (final call in callsWhere((rule) => rule == .admin)) {
-              for (final input in _adminInputs[call]!) {
+              for (final input in [
+                ..._adminInputs[call]!,
+                ?_existingInputs[call],
+              ]) {
                 final reply = await caller.send(who, call, input);
                 expect(reply.status, 400, reason: call);
                 expect(

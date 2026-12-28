@@ -195,7 +195,9 @@ A caller who is not an active admin gets a `PeopleException` with `notAdmin`, wh
 
 ### Create a team, step by step
 
-Creating a team takes effect at the next read. Everything that already carries its key belongs to it from then on. Until you add the first member, only admins see those alerts. So prepare everything first.
+Creating a team takes effect at the next read. From then on, an alert that already stores its key follows this team. Until you add the first member, only admins see such an alert. So prepare everything first.
+
+The key does not decide for an alert that is or was in an incident of another team, once that incident has crossed its threshold. People in that team keep seeing it, and members of the new team do not see it because of its key. Stored simulation uses the same rule for an event whose alert still exists.
 
 1. Check which keys your alerts store with the [query in the ingest guide](ingest-pipeline.md#check-the-stored-keys-before-you-create-a-team). To avoid any gap, create the team and add its people before a source or enrichment rule sets this label.
 2. Write down the address and role of every member.

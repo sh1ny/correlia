@@ -1,6 +1,6 @@
 # Load measurements
 
-Run on 28 and 29 December 2026 with real API calls. Two single calls miss their goal in both full runs: each feed while 100,000 hidden entries are held back by an older transaction. Three more incident pages landed on both sides of the 150 ms goal. Everything else with a goal met it. When 100 consoles ask at the same instant, incident lists arrive 8.4 seconds late at p95. At 120,000 firing alerts, 100 consoles overload one server. The owner decides about the misses before the merge.
+Run on 28 and 29 December 2026 with real API calls. Two single calls miss their goal in both full runs: each feed while 100,000 hidden entries are held back by an older transaction. Three more incident pages landed on both sides of the 150 ms goal. Everything else with a goal met it. When 100 consoles ask at the same instant, incident lists arrive 8.4 seconds late at p95. At 120,000 firing alerts, 100 consoles overload one server. On 29 December 2026 the owner was asked whether this part can go ahead with these results and answered "Yes, fix the two later". The index for the incident feed is [issue 191](https://github.com/sh1ny/correlia/issues/191) and the random delay in the console is [issue 190](https://github.com/sh1ny/correlia/issues/190).
 
 ## Machine and method
 
@@ -86,7 +86,7 @@ A temporary copy of the test timed the parts with 500,000 older entries in the t
 
 Fresh planner statistics changed none of this by more than the spread between runs.
 
-- Incidents: the smallest fix is one partial index on `activity(txid,id)` for the entries that the incident list shows. With it the feed took 83.2 / 146.7 ms, against 199.5 / 244.8 without it in the same run on the busier machine. It also shortened the `note_added` page, from 118.1 / 141.2 to 83.9 / 125.5. It needs a schema step, which this change does not have. Its cost for writes is not measured.
+- Incidents: the smallest fix is one partial index on `activity(txid,id)` for the entries that the incident list shows. With it the feed took 83.2 / 146.7 ms, against 199.5 / 244.8 without it in the same run on the busier machine. It also shortened the `note_added` page, from 118.1 / 141.2 to 83.9 / 125.5. It needs a schema step, which this change does not have. Its cost for writes is not measured. Issue 191 tracks it.
 - Alerts: no query I tried is faster. The time grows with the number of held entries, so the goal holds up to about 75,000 of them. Going further needs stored state or a different promise about held entries.
 
 ## Open consoles for one minute
@@ -116,7 +116,7 @@ A read counts as skipped when the one before it has not finished. Times include 
 | 25 at 120,000 | 69.2 | 2,457 | 29.5 / 16.8 | 495 |
 | 100 at 120,000 | 574.0 | 9,067 | 93.8 / 24.5 | 1,749 |
 
-- **All at once.** The server admits two incident reads at a time and answers the others "busy". The lists stay on the screen and arrive late. Real consoles can fall into step, because each stored change wakes all of them. The smallest fix is a random delay of up to a few seconds before a woken console reads. That is console code, outside this change.
+- **All at once.** The server admits two incident reads at a time and answers the others "busy". The lists stay on the screen and arrive late. Real consoles can fall into step, because each stored change wakes all of them. The smallest fix is a random delay of up to a few seconds before a woken console reads. That is console code, outside this change. Issue 190 tracks it.
 - **120,000 firing.** One whole alert snapshot took 280.9 / 531.7 ms for the reader and 279.7 / 313.0 for an admin in the first run, 407.4 / 581.2 and 417.1 / 490.7 in the second. This is report only. It uses the database fully with 100 consoles. The smallest fix is to refill a partial list every 30 seconds instead of every ten, which changes what the console promises.
 
 ## Writes beside team edits
