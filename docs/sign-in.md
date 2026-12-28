@@ -163,6 +163,29 @@ The last admin cannot be removed or given another role. Make someone else an adm
 
 A refused call returns a `PeopleException` with one of these reasons: `notAdmin`, `invalidEmail`, `alreadyInvited`, `notFound` or `lastAdmin`.
 
+## Manage teams
+
+A role in a team decides who can see and work its incidents and alerts. [What teams change](console-feed.md#what-teams-change) describes the effect. Only an installation admin can use these calls. A role in a team does not help, and an admin needs no role in it.
+
+| Call | Effect |
+|---|---|
+| `teams.create(key, name)` | Registers a team without members. You do not join it. |
+| `teams.rename(key, name)` | Changes the display name. Access stays the same. |
+| `teams.search(prefix)` | Returns up to 50 teams whose name starts with this text. An empty text gives the first 50. |
+| `teams.listMembers(key, after)` | Returns the team and up to 50 people with a role in it. |
+
+The key is what rules and `team` labels name. It is exact, so `Payments`, `payments` and `payments ` with a space are three different keys. A key can never change, be deleted or pass to another team. The name is for people, and several teams can share one.
+
+A key and a name each have 1 to 128 characters. They cannot be blank or contain control characters. Correlia stores them as you send them, spaces included. If a label is longer than 128 characters, no team can have it as its key.
+
+If two admins create the same key, the first one wins. Every later attempt gets `keyTaken`, also when the name is the same. If two admins rename a team, the last name stays.
+
+A search ignores the case of the letters. For letters outside A to Z that depends on the language setting of the database. `%`, `_` and `\` stand for themselves. The result is sorted by name and then by key. It does not say whether there are more teams, so type more of the name to narrow it. If more than 50 teams share a name, use the key with `teams.listMembers`.
+
+`teams.listMembers` starts with `after` set to null. Pass the `next` of each reply as `after` to get the next page, until `next` is null. The order is by person ID. A person who joins while you read can land on a page you already have, so start again for a final check. Admins are listed only if they have a role in the team.
+
+A caller who is not an active admin gets a `PeopleException` with `notAdmin`, whatever they sent. The other refusals are a `TeamException` with one of these reasons: `invalidKey`, `invalidName`, `invalidPrefix`, `invalidCursor`, `invalidRole`, `keyTaken` or `unknownTeam`. A refused call changes nothing.
+
 ## Who may do what
 
 | Calls | Nobody signed in | `viewer` | `incidentOperator` | `admin` |

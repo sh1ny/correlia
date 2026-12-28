@@ -1,0 +1,4 @@
+### Why a call about teams was refused.
+exception: TeamException
+fields:
+  reason: TeamRefusal

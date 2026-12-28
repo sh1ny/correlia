@@ -1,0 +1,7 @@
+### A registered team.
+class: TeamInfo
+fields:
+  ### The permanent key that rules and `team` labels name.
+  key: String
+  ### The display name. Several teams can share one.
+  name: String

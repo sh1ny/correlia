@@ -4,15 +4,15 @@
 
 | Requirement | Scenario | Test file | Test name | State |
 |---|---|---|---|---|
-| teams → Register and name a team | TM1 Exact identity | `correlia_server/test/db/teams_test.dart` | `TM1 Exact identity` | red |
-| teams → Register and name a team | TM2 Duplicate create | `correlia_server/test/db/teams_test.dart` | `TM2 Duplicate create` | red |
-| teams → Register and name a team | TM3 Invalid text | `correlia_server/test/db/teams_test.dart` | `TM3 Invalid text` | red |
-| teams → Find a team by name | TM4 Narrow a search | `correlia_server/test/db/teams_test.dart` | `TM4 Narrow a search` | red |
-| teams → Find a team by name | TM5 Search boundary | `correlia_server/test/db/teams_test.dart` | `TM5 Search boundary` | red |
+| teams → Register and name a team | TM1 Exact identity | `correlia_server/test/db/teams_test.dart` | `TM1 Exact identity` | green |
+| teams → Register and name a team | TM2 Duplicate create | `correlia_server/test/db/teams_test.dart` | `TM2 Duplicate create` | green |
+| teams → Register and name a team | TM3 Invalid text | `correlia_server/test/db/teams_test.dart` | `TM3 Invalid text` | green |
+| teams → Find a team by name | TM4 Narrow a search | `correlia_server/test/db/teams_test.dart` | `TM4 Narrow a search` | green |
+| teams → Find a team by name | TM5 Search boundary | `correlia_server/test/db/teams_test.dart` | `TM5 Search boundary` | green |
 | teams → Set a member's role | TM6 Set and clear | `correlia_server/test/db/teams_test.dart` | `TM6 Set and clear` | red |
 | teams → Set a member's role | TM7 No implicit invitation | `correlia_server/test/db/teams_test.dart` | `TM7 No implicit invitation` | red |
-| teams → Read a team's members | TM8 Continue past a removed member | `correlia_server/test/db/teams_test.dart` | `TM8 Continue past a removed member` | red |
-| teams → Read a team's members | TM9 Empty or invalid page | `correlia_server/test/db/teams_test.dart` | `TM9 Empty or invalid page` | red |
+| teams → Read a team's members | TM8 Continue past a removed member | `correlia_server/test/db/teams_test.dart` | `TM8 Continue past a removed member` | green |
+| teams → Read a team's members | TM9 Empty or invalid page | `correlia_server/test/db/teams_test.dart` | `TM9 Empty or invalid page` | green |
 | team-access → Empty registry on installation and upgrade | TA4 Install and upgrade without assignment | `correlia_server/test/db/team_access_schema_test.dart` | `TA4 Install and upgrade without assignment` | green |
 | team-access → Empty registry on installation and upgrade | TA5 One role per person and team | `correlia_server/test/db/team_access_schema_test.dart` | `TA5 One role per person and team` | green |
 | team-access → Empty registry on installation and upgrade | TA6 Registration activates stored evidence | `correlia_server/test/e2e/team_access_e2e_test.dart` | `TA6 Registration activates stored evidence` | red |
@@ -62,8 +62,8 @@ Use mise, deterministic fixtures, isolated embedded PostgreSQL, explicit tier ta
 
 ## 2. Register teams and page by name and person
 
-- [ ] 2.1 Write TM1 through TM5 and TM8 through TM9 against the administration service. Show the missing behavior first. Include distinct admins, competing renames, exact Unicode and wildcard cases, an empty prefix, key lookup beyond 50 identical names, removed anchors, page sizes 0, 50, 51 and 101, malformed cursors, duplicate creation and the opening compatibility barrier in D2. Use existing fixture grants until group 3.
-- [ ] 2.2 Implement D1 validation and non-table protocol models, People admin admission, create, rename, search and member reads. Generate with `mise run generate`. Run the group 2 cases and flip passing rows. Check only bound SQL values and no team row `FOR UPDATE`. Document keys, order, errors and paging in `../docs/sign-in.md`.
+- [x] 2.1 Write TM1 through TM5 and TM8 through TM9 against the administration service. Show the missing behavior first. Include distinct admins, competing renames, exact Unicode and wildcard cases, an empty prefix, key lookup beyond 50 identical names, removed anchors, page sizes 0, 50, 51 and 101, malformed cursors, duplicate creation and the opening compatibility barrier in D2. Use existing fixture grants until group 3.
+- [x] 2.2 Implement D1 validation and non-table protocol models, People admin admission, create, rename, search and member reads. Generate with `mise run generate`. Run the group 2 cases and flip passing rows. Check only bound SQL values and no team row `FOR UPDATE`. Document keys, order, errors and paging in `../docs/sign-in.md`.
 
 ## 3. Serialize membership edits
 

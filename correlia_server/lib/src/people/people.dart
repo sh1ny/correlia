@@ -56,6 +56,20 @@ abstract final class People {
     };
   }
 
+  /// The active admin behind the session. Anyone else is refused.
+  ///
+  /// Await it before the call looks at any input, so the answer to others
+  /// never depends on what they sent.
+  static Future<PersonRow> requireAdmin(
+    Session session, {
+    Transaction? transaction,
+  }) async {
+    final actor = await current(session, transaction: transaction);
+    return actor != null && actor.role == PersonRole.admin
+        ? actor
+        : throw PeopleException(reason: PeopleRefusal.notAdmin);
+  }
+
   /// Throws unless the person behind the session is still active and the very
   /// session that opened this call has neither ended nor expired.
   ///
@@ -196,10 +210,7 @@ abstract final class People {
   ) => session.db.transaction((tx) async {
     // Checked before the lock, so people without authority never wait for it
     // while they hold a database connection.
-    final actor = await current(session, transaction: tx);
-    if (actor?.role != PersonRole.admin) {
-      throw PeopleException(reason: PeopleRefusal.notAdmin);
-    }
+    final actor = await requireAdmin(session, transaction: tx);
     final address = signInAddress(email);
     if (address == null) {
       throw PeopleException(reason: PeopleRefusal.invalidEmail);
@@ -219,7 +230,7 @@ abstract final class People {
       for (final person in locked)
         if (person.active && person.role == PersonRole.admin) person,
     ];
-    if (!admins.any((admin) => admin.id == actor!.id)) {
+    if (!admins.any((admin) => admin.id == actor.id)) {
       throw PeopleException(reason: PeopleRefusal.notAdmin);
     }
     final person = locked.where((person) => person.email == address);
