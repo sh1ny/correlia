@@ -49,6 +49,12 @@ Future<void> main(List<String> args) async {
       beforeBrokerStopForTest: stopBrokerAtCompletion ? loseBroker : null,
       beforeServerStopForTest: stopServerAtCompletion ? loseServer : null,
       typedCodeForTest: refuseSignIn ? _otherCode : null,
+      limitForTest: switch (scenario) {
+        // Five minutes less than the Real Chrome test's own guard.
+        'viewer' => const Duration(minutes: 20),
+        'viewer-expired' => Duration.zero,
+        _ => null,
+      },
       serverExitForTest: (child) async {
         activeServer = child;
         final code = await child.exited;

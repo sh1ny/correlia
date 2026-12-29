@@ -61,8 +61,9 @@ final class DemoServer {
   /// Check mode may retry a proved pre-ready bind rollback within one phase
   /// deadline. Interactive mode always uses the same fixed ports.
   ///
-  /// [startupLimit] is that deadline. Only tests pass it, so a slow machine
-  /// cannot fail them. The demo command keeps the default.
+  /// [startupLimit] is that deadline. [httpLimit] replaces the limits of each
+  /// HTTP and RPC call. Only tests change them, so a slow machine cannot fail
+  /// those. The demo command keeps the defaults.
   Future<DemoServerSession> startReady(
     String phase,
     ProcessRole role, {
@@ -76,7 +77,8 @@ final class DemoServer {
     bool Function()? stopRequested,
     @visibleForTesting Future<DemoPorts> Function()? pickPortsForTest,
     @visibleForTesting void Function()? beforeConsoleProbeForTest,
-    @visibleForTesting Duration startupLimit = _startupLimit,
+    Duration startupLimit = _startupLimit,
+    Duration? httpLimit,
   }) async {
     final clock = Stopwatch()..start();
     final attempts = checkMode ? 3 : 1;
@@ -117,6 +119,7 @@ final class DemoServer {
         owner,
         api,
         _origin(ports.web),
+        httpLimit,
       );
       try {
         if (await _waitReady(
@@ -372,8 +375,15 @@ final class DemoServerSession {
     this.owner,
     this.api,
     this.web,
-  ) : http = OwnedHttpClient(owner, {api, web}) {
-    rpc = Client('$api', httpClientOverride: http);
+    Duration? httpLimit,
+  ) : http = httpLimit == null
+          ? OwnedHttpClient(owner, {api, web})
+          : OwnedHttpClient(owner, {api, web}, timeout: httpLimit) {
+    rpc = Client(
+      '$api',
+      httpClientOverride: http,
+      connectionTimeout: httpLimit,
+    );
     unawaited(
       child.exited.then((_) {
         _exited = true;
