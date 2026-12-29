@@ -101,6 +101,10 @@ every request, and a person reads and acts only on incidents of their teams.
    filter is set. Enter opens an incident and Space expands its row. On a phone the filters fold behind
    one button. Both themes, accessibility basics and localization setup (English only). Prerequisites:
    change 2.
+   Proposed order within 3: 3a `incident-list-in-new-frame`, 3b `console-source-names`,
+   3c `incident-query-pages`, 3d `incident-text-search`, 3e `incident-filter-choices`,
+   3f `incident-list-controls`, 3g `incident-name-filters`, 3h `personal-incident-views`,
+   3i `incident-view-controls`. Changes 4 and 5 depend on all of 3.
 4. `incident-page-and-actions` - the incident page: severity now and peak, why the alerts are together,
    every alert as a bar on one time axis, related incidents, one ordered history, notes for operators and
    admins, and deliveries. Each of these reads asks the access check. On a phone, "why these alerts are
