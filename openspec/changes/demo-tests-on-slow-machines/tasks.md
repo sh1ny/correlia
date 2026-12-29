@@ -12,14 +12,17 @@ B is `correlia_server/tool/demo/test/browser_enrichment_demo_test.dart`. All row
 | Real Chrome demo waits | Slow work completes | B | Late prompt and verification advance the viewer | red |
 | Real Chrome demo waits | Progress stops | B | Guard names missing observation and shows both open pipes | red |
 | Real Chrome demo waits | The demo fails first | B | Error or unexpected exit ends the active step | red |
+| Real Chrome demo waits | The demo exhausts its own budget | B | Zero viewer budget names build-nats and exits with 1 | red |
 
 ## 1. Observe the demo
 
-- [ ] 1.1 Add the three small stream and guard cases in B. Confirm failure for missing progress, lost diagnostics and late detection. Cover split and batched lines, warnings, premature zero and nonzero exits, a held browser action and an error before EOF.
+- [ ] 1.1 Add the three small stream and guard cases in B. Confirm failure for missing progress, lost diagnostics and late detection. Cover all initial markers in one chunk, warnings, premature zero and nonzero exits, a held browser action and an error before EOF.
 - [ ] 1.2 Implement D2 and the manual guard input in B. Verify the cases without Chrome, real delays or credentials. Check normal stop, a late error and one cleanup. Mark those rows green.
 
 ## 2. Run both real paths
 
-- [ ] 2.1 Hold initial port selection as in Proof and demonstrate the old readiness timeout by advancing only the scoped timers. Keep every browser assertion.
-- [ ] 2.2 Apply D1 to both launches and the demo's test path. Document C1 and check that normal interactive and check-mode defaults stay unchanged. Connect D2 through Chrome and teardown, including the verified retry and SIGINT.
+Fail immediately on `Demo failed:` and handle losing futures' errors. Arm `Verified` before Enter. Disable exit watches before planned server stops, Chrome close and final Ctrl-C.
+
+- [ ] 2.1 Demonstrate the old readiness timeout by overriding timers only during held port selection. Restore real timers and keep every browser assertion.
+- [ ] 2.2 Add the zero-duration viewer driver test first. Require `Demo failed: build-nats: deadline expected command completed, got expired` and exit 1. Apply D1 to both launches, the driver scenario, the broker, stream and HTTP limits. Recompute time left at each stage. Verify the zero case and mark its row green. Document C1 and preserve normal and `--check` defaults. Connect D2 through Chrome and teardown. Keep accessible names except while a code is visible.
 - [ ] 2.3 From `correlia_server`, run `mise exec -- dart test tool/demo/test/browser_enrichment_demo_test.dart` with headless Chrome. Require both real cases, release and all focused tests to pass. Mark the remaining row green.

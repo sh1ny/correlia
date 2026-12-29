@@ -21,7 +21,7 @@ None.
 
 ## Impact
 
-Only the two checks in `correlia_server/tool/demo/test/browser_enrichment_demo_test.dart` and their test-only path through `enrichment_demo.dart`. No new dependencies, CI settings or release notes.
+The two checks in `correlia_server/tool/demo/test/browser_enrichment_demo_test.dart` use `correlia_server/test/support/enrichment_demo_driver.dart` and test-only arguments in `enrichment_demo.dart` and `private_server.dart`. No new dependencies, CI settings or release notes. The remaining short limits go to #154 (design D3).
 
 ## Decision Making
 
@@ -31,7 +31,7 @@ DECISION_MAKING: important
 ### S1: Limit the fix to #188
 
 - **Choice:** Protect these tests against slow work, missing progress and early failure. Keep the real browser and all assertions.
-- **Rejected:** Changing the console, public demo limits, other tests or #154 helpers would change unrelated behaviour. Exclude #190, #191, #194, new features, releases and `VERSION`.
+- **Rejected:** Changing the console, public demo limits or other tests would change unrelated behaviour. The original brief excluded #154 helpers, #190, #191, #194, new features, releases and `VERSION`.
 - **Reversal cost:** low
 - **Important:** no. The scope leaves user behaviour unchanged.
 - **Chosen by:** user

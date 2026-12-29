@@ -19,8 +19,9 @@ See [proposal](proposal.md). Paths below are relative to `correlia_server/tool/d
 
 ### What failed on 28 December (UTC)
 
-- Doctor took 98 s. The test command began at 03:44:44, hooks printed at 03:45:16. At 03:50:38 the first start had exhausted its 60 s without proving readiness. Stop verification also failed. Slow startup fits the timings. The log cannot distinguish slow compilation, server trouble or a stalled probe. It does not prove a surviving process.
-- At 03:59:19 at least one initial match timed out (B:237-250). The cause was not found. The log identifies neither the missing match nor the last phase. This precedes Chrome, Enter and the later verification wait (B:251-279), so #183's moving sign-out button cannot explain it. Three allowed builds alone can outlast the output wait.
+- Review 1 compared 22 successful runs including the rerun. Setup took 1:04 to 1:31, versus 5:41 on the failed runner, about four times as long. Both tests together normally took 4:13 to 6:38. A similar slowdown could push the viewer alone past eight minutes. Setup speed does not prove test speed.
+- Doctor took 98 s. The test command began at 03:44:44, hooks printed at 03:45:16. At 03:50:38 the first start had exhausted its 60 s without proving readiness. Stop verification also failed. Slow startup is likely, not proven. The log cannot distinguish compilation, server trouble or a stalled probe. It does not prove a surviving process.
+- At 03:59:19 at least one initial match timed out. The cause was not found. The demo was most likely still running. Closed stdout would normally produce `The demo ended early`, though a descendant could hold the pipe open (B:229-250). All three waits subscribe together. No evidence of a lost line. The log names neither the missing match nor the last phase. This precedes Chrome and Enter (B:251-279), ruling out #183's moving sign-out button.
 
 ### Local experiments (temporary copies, no UI needed)
 
@@ -42,20 +43,30 @@ See [proposal](proposal.md). Paths below are relative to `correlia_server/tool/d
 
 ### D1: Share the test guard
 
-- **Choice:** Give each test one 25 min observation budget starting before checkout. Explicit 35 min runner backstops leave cleanup room and 20 min of the job for setup and overhead. Pass remaining time to `startupLimit` for first and retry and to admin sign-in. Await build exit, DevTools replies and observed predicates without their own cutoffs. Keep polling where no notification exists.
-- For the viewer, run the copied browser file with a private argument that calls `runEnrichmentDemo([])` instead of registering tests. Pass one optional test-only duration there, following E:33-40. Spend it once across child stages, builds (including flock), broker line and starts by passing the remaining time. The parent guard covers the whole run. Neither command entry nor `--check` supplies it. Keep readiness and shutdown inside the runner timeout (`openspec/specs/workspace-tooling/spec.md:252-256`).
-- **Rejected:** Passing only `startupLimit` in B misses all four E starts. Removing the default changes the command. A new environment setting or helper process is unnecessary. The existing driver injects unrelated faults (`correlia_server/test/support/enrichment_demo_driver.dart:47-67`).
+- **Choice:** Give each test one 25 min observation budget starting before checkout. Set explicit 35 min runner backstops. Cleanup can take additional time, so the 90 min job remains the final cap. Pass remaining time to `startupLimit` for first and retry and to admin sign-in. Await build exit, DevTools replies and observed predicates without their own cutoffs. Keep polling where no notification exists.
+- For the viewer, start `test/support/enrichment_demo_driver.dart` with a new scenario that injects no fault and passes one optional test-only duration to `runEnrichmentDemo`. That duration is 20 min from the demo's start, 5 min less than the test guard. Every child stage, build, broker line and server start gets the time that remains. While the duration is set, also pass `--ready-limit` and `--stop-limit` to `natsdev serve`, `--setup-limit` to `natsdev stream`, and a longer `OwnedHttpClient.timeout` through an optional `startReady` argument. The first test passes that argument too. Without the duration, every limit and command argument stays as it is today, with and without `--check`. Keep readiness and shutdown inside the runner timeout (`openspec/specs/workspace-tooling/spec.md:252-256`).
+- The five minutes allow for setup and error reporting. They do not guarantee which guard fires first. Normally the demo reports the command (E:908-920). If checkout and `dart run` use up that allowance and the demo hangs, the test guard fires first. It names the pending observation and shows output so far, which may not identify the command (E:208-219). Do not compute a parent deadline for the driver.
+- The checkout copies the driver and its faults depend on the scenario (`tool/lib/src/build_inputs.dart:35`, `correlia_server/test/support/enrichment_demo_driver.dart:8-14,47-67`). Leave `flock` alone: its lock is private to the checkout (E:235-241). The settings already exist (`tool/natsdev/main.go:57-58,224`, `owned_http.dart:128-134`, `private_server.dart:368-376`).
+- **Rejected:** Passing only `startupLimit` in B misses all four E starts. Removing the default changes the command. No new environment setting or helper process is needed.
 - **Reversal cost:** low
 - **Important:** no
 - **Chosen by:** agent
 
 ### D2: Observe output and death throughout the test
 
-- **Choice:** Use Dart streams, `Completer`, `Timer` and `Process.exitCode`. Keep one reader per pipe from launch through shutdown. Record the pending observation (phase, prompt field, row, recovery or exit) and the last actual progress line, not a guessed substep. Keep both streams, including partial text, and show them on failure. For the first test use phase names and safe build/start diagnostics only (`private_server.dart:164-176`, `operator.dart:15-16`). Never dump server logs, codes, session values, typed text or raw accessibility trees.
+- **Choice:** Use Dart streams, `Completer`, `Timer` and `Process.exitCode`. Read both pipes from launch through shutdown. Keep the lines in a list and show them only on failure, with the pending observation (phase, prompt field, row, recovery or exit). For the first test use phase names and safe build/start diagnostics (`private_server.dart:164-176`, `operator.dart:15-16`). Keep accessible names in browser diagnostics (B:614-617), except while a code is on screen. Never dump server logs, codes, session values, typed text or raw accessibility trees.
 - **Rejected:** Runner timeout alone cannot name the step. A joined stderr stream hides errors until exit. A process library cannot identify the demo's markers or requested stop. No dependency or new progress protocol.
 - **Reversal cost:** low
 - **Important:** no
 - **Chosen by:** agent
+
+### D3: Limits that stay
+
+- **Choice:** Leave these for #154: 60 s per helper step and 30 s per server stop, already listed there; and, for the coordinator to add, 2 s for private database reads, 2 s for the demo's instant query, 5 s for the simulator's HTTP calls, 30 s for reading JetStream, 5 s for the catalog lock, 30 s for the sweep and 5 s for the native guard to reap.
+- **Rejected:** Raising them here needs new parameters through several files, or changes what the normal command does.
+- **Reversal cost:** low
+- **Important:** yes
+- **Chosen by:** user (2026-12-29). "The ones with a setting", described as "10 to 15 more lines, the rest go on issue 154".
 
 ### Decision summary
 
@@ -64,6 +75,7 @@ See [proposal](proposal.md). Paths below are relative to `correlia_server/tool/d
 | S1 | Scope | #188 | Broader fixes | low | no | user |
 | D1 | Waits | Shared guard | Raise one limit | low | no | agent |
 | D2 | Failure | Live readers | Wait for EOF | low | no | agent |
+| D3 | Limits | Existing settings, rest to #154 | Change shared limits | low | yes | user |
 
 ## Assumptions
 
@@ -71,7 +83,7 @@ None. Neither diagnosis depends on an estimate of CI speed.
 
 ## Carried constraints
 
-- **C1:** Only the browser test overrides the demo's phase budgets. Kind: invariant. Destination: doc comment: `correlia_server/tool/demo/enrichment_demo.dart` `runEnrichmentDemo`
+- **C1:** Only tests override the demo's limits. Kind: invariant. Destination: doc comment: `correlia_server/tool/demo/enrichment_demo.dart` `runEnrichmentDemo`
 
 ## Diagrams (FULL)
 
@@ -118,12 +130,12 @@ flowchart LR
 
 | Work | Bound | At bound | Timeout | 10x / 100x |
 |---|---|---|---|---|
-| Transcript | Stream safe chunks to test output, keep 64 KiB tail per pipe | Mark truncation, keep draining | D1 | Same memory |
+| Transcript | All demo lines until exit, no byte cap | Print only on failure | D1 | Linear growth, a few dozen lines normally. The demo prints fixed stages and rows, not continuous child logs (E:465-478,515-522,865-872). |
 | Pending work | One active step, four markers | Complete once, ignore duplicates | D1 | No queued polls |
 
 ## Flow & State Gaps (FULL)
 
-Latch markers even in one chunk. Arm verification before writing Enter. Race the whole browser flow against first failure, not just output waits. Stop polling and issuing actions after failure, complete pending DevTools calls and disarm the guard. Watch the current server's exit only until its planned stop. Report unexpected exit without waiting for pipe closure. If stdout ends first, preserve missing marker names and keep watching exit and stderr. Treat warnings as output, not failure (E:63). Keep error detection active during requested shutdown and await both drains before success.
+Latch markers even in one chunk. Arm verification before writing Enter. Race the whole browser flow against first failure, not just output waits. Fail immediately on `Demo failed:`. Handle errors from losing futures without replacing the first failure. Stop polling and issuing actions, complete pending DevTools calls and disarm the guard. Disable exit watches before planned stops of each server, Chrome (including its socket) and the final Ctrl-C. Report unexpected exit without waiting for pipe closure. If stdout ends first, preserve missing marker names and keep watching exit and stderr. Treat warnings as output, not failure (E:63). Keep error detection active during requested shutdown and await both drains before success.
 
 Register cleanup on acquisition. Interrupt the demo once, await exit, escalate only that process after two minutes if stuck and await its exit. Preserve the first error. Use `stopRequested` during direct startup, join any in-flight start and stop its result before release. Keep existing stop verification and reverse teardown. Each checkout owns its locks, tree and database; the outer test deletes even a kept private copy (`correlia_server/test/support/demo_checkout.dart:7-10`, `run_directory.dart:57-75`). Test one selects ephemeral ports, test two uses fixed ports (`private_server.dart:89-91,494-509`). No shared catalog or intended port collision. A stray process could cost CPU but there is no evidence it blocked test two.
 
@@ -136,11 +148,15 @@ Register cleanup on acquisition. Interrupt the demo once, await exit, escalate o
 
 ## Proof
 
-Use a scoped timer override as in `correlia_server/test/e2e/demo_run_process_test.dart:78-92`. Hold port selection on a completer in the actual first start, fire timers due within the former minute before releasing valid ports, then require real readiness and the existing assertions. Feed split and batched output through stream controllers, advance past the old eight minutes, deliver the prompt and verification, and require progress. Separately fire the guard while pipes remain open. Assert the pending step and both streams. Deliver an error without exit and an exit during a held browser action with the guard unfired. Check requested shutdown, late failure and one cleanup. No sleeps, elapsed assertions, prose fixtures or retries.
+Override timers only during held port selection (`correlia_server/test/e2e/demo_run_process_test.dart:78-92`). Hold selection on a completer in the actual first start, fire timers due within the former minute, then release valid ports. Use real timers for the rest. Require real readiness and all browser assertions.
+
+Advance past the old eight minutes, feed all initial markers in one chunk through a stream controller, then deliver verification after Enter. Separately fire the guard while pipes remain open. Assert the pending observation and both streams. Deliver an error without exit and an exit during a held browser action with the guard unfired. Check requested shutdown, late failure and one cleanup.
+
+Run the same viewer driver with zero duration. Reject an exhausted budget at command entry, before spawning or passing a nonpositive flag. Require `Demo failed: build-nats: deadline expected command completed, got expired` and exit 1 (E:86-87,210,918-920; `evidence.dart:28`). No sleeps, elapsed assertions, prose fixtures or retries.
 
 ## Risks / Trade-offs
 
-A hung run may take longer. A real service or #154 deadline can still fail and must remain visible. No evidence requires a product fix. The coordinator runs the design review (at most two rounds). Owner approval precedes implementation.
+A slow machine can still trip D3, especially the 30 s stop across four server phases and the broker. The simulator creates its own HTTP client (`simulator_entry.dart:12-15`). The broker takes its stop flag at launch, but the outer stop grace still applies. `Process.run` exposes no child handle during checkout or initial simulator help (B:20-26, `correlia_server/test/support/demo_checkout.dart:10-15`). The coordinator runs the design review (at most two rounds). Owner approval precedes implementation.
 
 ## ADRs
 
