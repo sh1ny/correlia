@@ -1611,7 +1611,7 @@ class _TeamsEndpoint {
     _ist.TestSessionBuilder sessionBuilder,
     String key,
     String email,
-    String? role,
+    String role,
   ) async {
     return _ist.callAwaitableFunctionAndHandleExceptions(() async {
       var _localUniqueSession =

@@ -8,8 +8,9 @@ import '../people/teams.dart';
 /// Lets admins create and name teams and set who is in them.
 ///
 /// Every call needs an active installation admin. Being an operator of a team
-/// is not enough. Anyone else gets [PeopleRefusal.notAdmin], whatever they
-/// sent.
+/// is not enough. Anyone else who is signed in gets [PeopleRefusal.notAdmin],
+/// whatever values they sent. Serverpod refuses a request without a required
+/// parameter before that check.
 class TeamsEndpoint extends Endpoint {
   @override
   bool get requireLogin => true;
@@ -48,12 +49,12 @@ class TeamsEndpoint extends Endpoint {
   }
 
   /// Gives the person with [email] the team [role] `viewer` or `operator`, or
-  /// takes their role in this team away when it is null.
+  /// takes their role in this team away when it is `remove`.
   Future<void> setMember(
     Session session,
     String key,
     String email,
-    String? role,
+    String role,
   ) {
     SignInRuntime.check(session);
     return People.setTeamRole(session, key, email, role);

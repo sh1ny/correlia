@@ -1154,8 +1154,8 @@ class Endpoints extends _is.EndpointDispatch {
             ),
             'role': _is.ParameterDescription(
               name: 'role',
-              type: _is.getType<String?>(),
-              nullable: true,
+              type: _is.getType<String>(),
+              nullable: false,
             ),
           },
           call:

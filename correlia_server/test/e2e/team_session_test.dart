@@ -19,6 +19,7 @@ void main() {
       final pg = await p.connect();
       final people = await p.admin(child);
       await people.invite('sam@example.test', .viewer);
+      final viewer = (await p.join(child, 'viewer', .viewer)).token;
       Future<List<List<Object?>>> rows(String sql) => pg.execute(sql);
       Future<Object?> sessions() async => (await rows(
         'SELECT count(*) FROM serverpod_auth_core_session',
@@ -26,7 +27,19 @@ void main() {
       final before = await sessions();
       Future<List<List<Object?>>> members() => rows(
         'SELECT m.team_id,p.email,m.role FROM team_member m '
-        'JOIN person p ON p.id=m.person_id',
+        'JOIN person p ON p.id=m.person_id ORDER BY p.email',
+      );
+
+      /// Posts a role edit for Sam with [fields] added or replaced.
+      Future<OperatorWireReply> setSam(
+        Map<String, Object?> fields,
+        String? token,
+      ) => operatorRpc(
+        child,
+        'setMember',
+        {'key': 'payments', 'email': 'sam@example.test', ...fields},
+        token: token,
+        endpoint: 'teams',
       );
 
       var admins = 0;
@@ -53,6 +66,7 @@ void main() {
       }
 
       const sam = '"key":"payments","email":"sam@example.test"';
+      const other = '"key":"payments","email":"viewer@example.test"';
       final made = await session([
         r'teams/create {"key":"payments","name":"Caf\u00e9"}',
         'teams/setMember {$sam,"role":"operator"}',
@@ -69,47 +83,83 @@ void main() {
         ['payments', 'sam@example.test', 'operator'],
       ]);
 
+      // The server refuses every request that does not name a role or `remove`.
+      const missing = 'Missing required query parameter: role';
+      Matcher refusal(String type, String reason) =>
+          allOf(contains(type), contains('"reason":"$reason"'));
+      final notAdmin = refusal('PeopleException', 'notAdmin');
+      final invalidRole = refusal('TeamException', 'invalidRole');
+      for (final (role, forViewer, forAdmin) in [
+        (<String, Object?>{}, equals(missing), equals(missing)),
+        ({'rol': 'operator'}, equals(missing), equals(missing)),
+        ({'role': null}, equals(missing), equals(missing)),
+        ({'role': 'Remove'}, notAdmin, invalidRole),
+        ({'role': 'remove '}, notAdmin, invalidRole),
+        ({'role': ''}, notAdmin, invalidRole),
+      ]) {
+        for (final (token, status, body) in [
+          (null, 401, isEmpty),
+          (viewer, 400, forViewer),
+          (p.adminToken, 400, forAdmin),
+        ]) {
+          final reply = await setSam(role, token);
+          expect(reply.status, status, reason: '$role: ${reply.body}');
+          expect(reply.body, body, reason: '$role');
+          expect(await members(), granted, reason: '$role');
+        }
+      }
+      for (final (token, status, body) in [
+        (null, 401, isEmpty),
+        (viewer, 400, notAdmin),
+      ]) {
+        final reply = await setSam({'role': 'remove'}, token);
+        expect(reply.status, status, reason: reply.body);
+        expect(reply.body, body);
+        expect(await members(), granted);
+      }
+      // A team and a person that do not exist give a viewer the same answer.
+      final unknown = await setSam(
+        {'key': 'none', 'email': 'nobody@example.test'},
+        viewer,
+      );
+      expect((unknown.status, unknown.body), (400, missing));
+
+      const choices = '"viewer", "operator" or "remove"';
       for (final (line, message) in [
-        ('teams/setMember {$sam}', '"role":null'),
+        ('teams/setMember {$sam}', choices),
+        ('teams/setMember {$sam,"rol":"operator"}', choices),
+        ('teams/setMember {$sam,"role":null}', choices),
+        ('teams/setMember {$sam,"role":"Remove"}', choices),
+        ('teams/setMember {$sam,"role":["remove"]}', choices),
         ('me/get {}', 'Not sent'),
         ('teams/search []', 'Not sent'),
         ('teams/create {"key":"payments","name":"Again"}', 'was refused'),
       ]) {
         final failed = await session([
           line,
-          'teams/setMember {$sam,"role":null}',
+          'teams/setMember {$sam,"role":"remove"}',
           '',
         ]);
         expect(failed.code, 1, reason: line);
         expect(failed.err, contains(message));
+        // Only the last line reached the server, which printed a reply.
+        expect(
+          failed.out,
+          message == 'was refused' ? contains('\n400 ') : isNot(contains('\n')),
+          reason: line,
+        );
         expect(await members(), granted, reason: line);
       }
       expect((await session([], interrupt: true)).code, 130);
-      final removed = await session(['teams/setMember {$sam,"role":null}', '']);
+      final removed = await session([
+        'teams/setMember {$other,"role":"viewer"}',
+        'teams/setMember {$sam,"role":"remove"}',
+        '',
+      ]);
       expect(removed.code, 0, reason: removed.err);
-      expect(await members(), isEmpty);
-
-      // Only the example refuses a call without a role. The server takes a
-      // missing or misspelled one as null and removes the person.
-      for (final slip in [
-        <String, Object?>{},
-        {'rol': 'operator'},
-      ]) {
-        for (final (role, left) in [
-          ({'role': 'operator'}, granted),
-          (slip, isEmpty),
-        ]) {
-          final reply = await operatorRpc(
-            child,
-            'setMember',
-            {'key': 'payments', 'email': 'sam@example.test', ...role},
-            token: p.adminToken,
-            endpoint: 'teams',
-          );
-          expect(reply.status, 200, reason: '$role: ${reply.body}');
-          expect(await members(), left, reason: '$role');
-        }
-      }
+      expect(await members(), [
+        ['payments', 'viewer@example.test', 'viewer'],
+      ]);
     }),
   );
 }
