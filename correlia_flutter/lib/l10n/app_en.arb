@@ -1,5 +1,11 @@
 {
   "@@locale": "en",
+  "navigation": "Main",
+  "@navigation": {"description": "Spoken name of the console navigation"},
+  "openNavigation": "Open navigation",
+  "closeNavigation": "Close navigation",
+  "watch": "Watch",
+  "@watch": {"description": "Heading above the live lists in the navigation"},
   "incidentsTitle": "Incidents",
   "alertsTitle": "Alerts",
   "incidentsOpen": "{count} open",
@@ -26,6 +32,11 @@
   "@signedInAs": {
     "description": "Spoken name of the account",
     "placeholders": {"email": {"type": "String"}, "role": {"type": "String"}}
+  },
+  "roleName": "{role, select, viewer{Viewer} incidentOperator{Operator} other{Admin}}",
+  "@roleName": {
+    "description": "Installation role below the address",
+    "placeholders": {"role": {"type": "String"}}
   },
   "signOut": "Sign out"
 }

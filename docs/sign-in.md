@@ -103,7 +103,7 @@ Only the token from the latest start works.
 ![First-admin form in Correlia 0.1.0, before any token or address is entered](screenshots/first-sign-in.png)
 
 1. Open `/first-admin` in the console. Paste the token, enter your email address and choose "Send me a code". The page marks a wrong token and sends nothing.
-2. Read the code from your mailbox, enter it and choose "Create the admin". The console opens Incidents and shows your address with the role "admin".
+2. Read the code from your mailbox, enter it and choose "Create the admin". The console opens Incidents. Your address and the role "Admin" are at the bottom of the navigation.
 
 If no mail arrives, check the [mail settings](#mail-settings). "Use another address" goes back with the token and address still filled in, so you can correct the address or ask again. A new request cancels the earlier code. If the server restarted in the meantime, copy the new token from the log.
 
@@ -115,7 +115,7 @@ The page uses `firstAdmin.requestCode(token, email)` and `firstAdmin.claim(token
 
 ## Sign in
 
-Open `/sign-in` in the console, enter your email address and then the code from your mailbox. Spaces in the code do not matter. The console opens Incidents and shows your address and role.
+Open `/sign-in` in the console, enter your email address and then the code from your mailbox. Spaces in the code do not matter. The console opens Incidents. Your address and role are at the bottom of the navigation on the left. In a small window, open the menu to see them.
 
 The page shows the same next step for every address, so it cannot tell you whether an address was invited or whether mail was sent. If no code arrives, check the address, look in the server log for a failed delivery, and ask an admin whether you are invited. "Use another address" goes back so you can ask again.
 
@@ -133,7 +133,7 @@ The page uses two calls. `codeSignIn.requestCode` takes an email and always give
 
 ## Sign out
 
-Choose "Sign out" next to your address on either list. It signs out this browser only, not your other devices. Both lists close, and the sign-in page says "You are signed out." If the session had already ended, the page says the same.
+Choose "Sign out" under your address at the bottom of the navigation. In a small window, open the menu first. It signs out this browser only, not your other devices. Both lists close, and the sign-in page says "You are signed out." If the session had already ended, the page says the same.
 
 If the page says that Correlia did not confirm the sign-out, the server's answer did not arrive or was a failure. Your session may still be active. The page does not try again on its own. Open Incidents or Alerts and reload the page there. If your address comes back, choose "Sign out" again.
 

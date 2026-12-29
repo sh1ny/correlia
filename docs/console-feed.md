@@ -135,14 +135,14 @@ The stamp does not show every change of access. It stays the same when a team ge
 already carry, or when an incident reaches its threshold. Take a new Alerts snapshot
 regularly, even if the stamp is the same.
 
-The console compares the stamps itself. It checks each list every ten seconds, also the one on the
-other tab. When either list gets a different stamp, both start again at once. The search, the
+The console compares the stamps itself. It checks each list every ten seconds, also the one that
+is not on screen. When either list gets a different stamp, both start again at once. The search, the
 selection, the scroll position, held changes and every open incident are gone, also incidents the
 person may still read. This also happens in an installation without teams when an admin changes
-someone's role. The person stays signed in on the same tab.
+someone's role. The person stays signed in on the same page.
 
 The new lists load while the console asks `me.get` for the current role. If that call gets no
-answer, the lists keep working and the header shows the last confirmed role until the next successful check. If
+answer, the lists keep working and the navigation shows the last confirmed role until the next successful check. If
 the answer says that the session has ended, the sign-in page opens. A lost connection alone
 clears nothing: the rows stay, marked with their age, until the server answers again. If the roles
 changed in the meantime, the old rows disappear before the list shows "Live".
@@ -159,11 +159,11 @@ leaves out the stamp, and tries again.
 
 ## Source IDs
 
-Above 1,000 px both lists show the last eight characters of source IDs by
-default. A short ending is not a unique identifier outside this page. If
+When a list is wider than 1,000 px, it shows the last eight characters of source IDs by
+default. The navigation takes 216 px of the window, so that is a window wider than 1,216 px. A short ending is not a unique identifier outside this page. If
 two IDs this page has received have the same ending, both appear in full.
 Select **Show full** to see and copy complete IDs in either list; use them
-in configuration and support requests. On narrow screens the alert rows
+in configuration and support requests. In a narrower list the alert rows
 and expanded explanations always show complete IDs. Folded incident
 labels stay short unless the ending collides. The Alerts filter still
 searches the full ID. The console does not show a source name or kind.
@@ -176,8 +176,15 @@ the server. Open `http://localhost:8082/incidents` or use your configured web
 port. The [Compose bundle](../tool/evaluation/bundle/README.md) already
 includes the console and uses port 18082.
 
-Sign-in opens **Incidents**. Select **Alerts** to see firing alerts or
-**Incidents** to return. The root path `/` opens Alerts.
+Sign-in opens **Incidents**, and so does the root path `/`. Use `/alerts` to open
+Alerts directly. An unknown path also opens Alerts.
+
+**Incidents** and **Alerts** are under Watch in the navigation on the left. The number beside each
+one says how many incidents are open and how many alerts are firing. A list that has not loaded
+has no number. The bottom of the navigation shows your email address, your role in the
+installation and **Sign out**. In a window up to 900 px wide, select the menu button at the top left
+to open the same navigation. Escape, **Close navigation** or a tap beside it closes it.
+
 Select an incident row to expand it in the list. The expansion shows why its
 alerts were grouped, which alerts are firing or have left, and any related
 incidents. Select **Show 200 more** when more member alerts are available.
@@ -282,15 +289,15 @@ Both lists use `alertConsole.wakeUps()`.
   to 100,000 retained incidents. Above that, reads can exceed the budget
   and fail. A member page or refresh also fails if it would return more
   than 16,384 combined Related and “Also in” references.
-- On reconnect or cursor rejection the Incidents tab takes one current
+- On reconnect or cursor rejection the Incidents list takes one current
   snapshot and refreshes expanded rows; Alerts still resumes from its
   existing cursor, unless its full replacement is due. If an incident feed page reports `more`, the browser
   replaces its position with a fresh snapshot. A successful current incident
   read is live even when `heldBack` is true, and so is a successful Alerts read. "Delayed"
   means that a list has had no answer for 30 seconds. The console gives up on a single call after 20
   seconds and then shows "Offline", so a server that stops answering usually leads there first. The console asks `me.get` before it opens a
-  broken stream again. An ended session clears both tabs and opens the sign-in
-  page. A refusal by the local checks clears both tabs until the reader chooses
+  broken stream again. An ended session clears both lists and opens the sign-in
+  page. A refusal by the local checks clears both lists until the reader chooses
   **Try again**. The console treats the reply `server_starting` as a lost
   connection, keeps its rows and tries again.
 

@@ -7,7 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 const [profile, origin, certificate] = process.argv.slice(2);
 const chrome = spawn(process.env.CHROME_EXECUTABLE || 'google-chrome', [
   '--headless=new', '--remote-debugging-port=0', '--disable-background-networking', '--disable-extensions',
-  '--no-first-run', `--user-data-dir=${profile}`, `--host-resolver-rules=MAP ${new URL(origin).host} 127.0.0.1`,
+  '--no-first-run', '--window-size=1280,800', `--user-data-dir=${profile}`, `--host-resolver-rules=MAP ${new URL(origin).host} 127.0.0.1`,
   // Trusts this one test certificate. Every other TLS error stays fatal.
   `--ignore-certificate-errors-spki-list=${certificate}`, 'about:blank',
 ], { stdio: ['ignore', 'ignore', 'pipe'] });

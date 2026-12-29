@@ -957,7 +957,7 @@ final class _IncidentListPageState extends State<IncidentListPage> {
                               Theme.of(context).textTheme.bodyMedium!,
                             ),
                             minimumSize: Size(0, width < 700 ? 44 : 32),
-                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                            padding: const EdgeInsets.symmetric(horizontal: 13),
                             visualDensity: VisualDensity.standard,
                             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           ),

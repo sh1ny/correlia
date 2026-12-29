@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'console_foundation.dart';
+
 /// The IDs encountered by both console lists and their shared display mode.
 final class ConsoleSourceIds extends ChangeNotifier {
   final _first = <String, String>{};
@@ -85,8 +87,9 @@ final class ConsoleSourceHeader extends StatelessWidget {
           focusNode: focusNode,
           onPressed: ids._toggle,
           style: TextButton.styleFrom(
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            minimumSize: const Size(0, 30),
+            padding: EdgeInsets.zero,
+            minimumSize: const Size(0, 24),
+            visualDensity: VisualDensity.standard,
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
           child: Semantics(
@@ -96,7 +99,10 @@ final class ConsoleSourceHeader extends StatelessWidget {
             child: Text(
               action,
               softWrap: false,
-              style: const TextStyle(decoration: TextDecoration.underline),
+              style: consoleLinkText(
+                Theme.of(context).textTheme.bodySmall!,
+                ConsoleColors.of(context).link,
+              ),
             ),
           ),
         ),

@@ -49,8 +49,9 @@ void main() {
         'claim $setupToken jonas@example.org 654321',
       ]),
     );
-    expectList(browser, '/incidents');
-    expect(find.text('jonas@example.org · admin'), findsOneWidget);
+    expectList(tester, browser, '/incidents');
+    await openMenu(tester);
+    expect(account('jonas@example.org', 'admin'), findsOneWidget);
   });
 
   group('only the setup request distinguishes token and address errors', () {

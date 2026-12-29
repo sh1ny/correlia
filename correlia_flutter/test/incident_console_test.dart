@@ -1187,7 +1187,7 @@ void main() {
         final bars = within(
           '1',
           find.byWidgetPredicate(
-            (w) => w is CustomPaint && w.size == const Size(22, 14),
+            (w) => w is CustomPaint && w.size == const Size(22, 12),
           ),
         );
         expect(bars, findsOneWidget);
@@ -1542,11 +1542,11 @@ void main() {
         final colors = ConsoleColors.of(tester.element(severity));
         final ink = muted ? colors.muted : colors.severity('warning');
         expect(word.style?.color, ink);
-        expect(word.style?.fontWeight, muted ? isNull : FontWeight.w700);
+        expect(word.style?.fontWeight, muted ? isNull : FontWeight.w600);
         final bars = find.descendant(
           of: readingRow,
           matching: find.byWidgetPredicate(
-            (w) => w is CustomPaint && w.size == const Size(22, 14),
+            (w) => w is CustomPaint && w.size == const Size(22, 12),
           ),
         );
         expect(tester.renderObject(bars), paints..rect(color: ink));

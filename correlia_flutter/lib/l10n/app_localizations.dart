@@ -94,6 +94,30 @@ abstract class AppLocalizations {
   /// A list of this localizations delegate's supported locales.
   static const List<Locale> supportedLocales = <Locale>[Locale('en')];
 
+  /// Spoken name of the console navigation
+  ///
+  /// In en, this message translates to:
+  /// **'Main'**
+  String get navigation;
+
+  /// No description provided for @openNavigation.
+  ///
+  /// In en, this message translates to:
+  /// **'Open navigation'**
+  String get openNavigation;
+
+  /// No description provided for @closeNavigation.
+  ///
+  /// In en, this message translates to:
+  /// **'Close navigation'**
+  String get closeNavigation;
+
+  /// Heading above the live lists in the navigation
+  ///
+  /// In en, this message translates to:
+  /// **'Watch'**
+  String get watch;
+
   /// No description provided for @incidentsTitle.
   ///
   /// In en, this message translates to:
@@ -135,6 +159,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Signed in as {email}, {role, select, viewer{viewer} incidentOperator{operator} other{admin}}'**
   String signedInAs(String email, String role);
+
+  /// Installation role below the address
+  ///
+  /// In en, this message translates to:
+  /// **'{role, select, viewer{Viewer} incidentOperator{Operator} other{Admin}}'**
+  String roleName(String role);
 
   /// No description provided for @signOut.
   ///

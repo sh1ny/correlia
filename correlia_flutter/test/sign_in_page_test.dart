@@ -38,8 +38,9 @@ void main() {
     await settle(tester);
 
     expect(session.calls, contains('signIn Ada@Example.org 123456'));
-    expectList(browser, '/incidents');
-    expect(find.text('ada@example.org · operator'), findsOneWidget);
+    expectList(tester, browser, '/incidents');
+    await openMenu(tester);
+    expect(account('ada@example.org', 'operator'), findsOneWidget);
   });
 
   testWidgets('every acknowledgement permits the same address again', (
@@ -168,8 +169,9 @@ void main() {
     // The server had accepted the code after all.
     session.who = person('ada@example.org');
     await press(tester, 'Open Incidents');
-    expectList(browser, '/incidents');
-    expect(find.text('ada@example.org · viewer'), findsOneWidget);
+    expectList(tester, browser, '/incidents');
+    await openMenu(tester);
+    expect(account('ada@example.org', 'viewer'), findsOneWidget);
     expect(session.count('signIn'), 1);
   });
 
@@ -199,7 +201,7 @@ void main() {
     session.who = person('ada@example.org');
     reply.complete();
     await settle(tester);
-    expectList(browser, '/alerts');
+    expectList(tester, browser, '/alerts');
 
     await browseTo(tester, browser, '/sign-in');
     expect(fieldText(tester, signInAddress), isEmpty);
@@ -221,7 +223,7 @@ void main() {
     await tester.idle();
     await settle(tester);
 
-    expectList(browser, '/alerts');
+    expectList(tester, browser, '/alerts');
   });
 
   testWidgets('Back to the other list leaves the form that replaced a list', (
@@ -241,6 +243,6 @@ void main() {
     session.who = person('ada@example.org');
     reply.complete();
     await settle(tester);
-    expectList(browser, '/alerts');
+    expectList(tester, browser, '/alerts');
   });
 }

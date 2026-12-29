@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'console_fakes.dart';
 import 'incident_console_fakes.dart';
 import 'session_fakes.dart';
+import 'sign_in_fakes.dart';
 
 const _source = '27e8a60d-b41f-4c73-9e52-0f9d38c6ab27';
 const _collision = 'a126b882-1bf0-43a8-9194-17fa38c6ab27';
@@ -119,7 +120,10 @@ void main() {
   }
 
   Future<void> tab(WidgetTester tester, String name) async {
+    if (menuButton.evaluate().isNotEmpty) await openMenu(tester);
     await tester.tap(find.byKey(ValueKey('tab-$name')));
+    await followed(tester);
+    await settle(tester);
     await tester.pumpAndSettle();
   }
 
@@ -181,7 +185,7 @@ void main() {
       final wide = inRow('1', find.textContaining('site = fra2'));
       final short = inRow('1', find.byTooltip(_source));
       expect(tester.getCenter(short).dy, closeTo(tester.getCenter(wide).dy, 1));
-      await size(tester, 1000);
+      await size(tester, 1216);
       expect(
         tester.getTopLeft(short).dy,
         greaterThan(tester.getTopLeft(wide).dy),
@@ -261,26 +265,26 @@ void main() {
       final short = first.copyWith(id: '4', parts: shortValues);
       final shortAny = any.copyWith(id: '5', parts: shortValues);
       await loadConsoleFont(tester);
-      await start(tester, [first, any, named, short, shortAny], width: 1001);
+      await start(tester, [first, any, named, short, shortAny], width: 1217);
       final narrowName = label(tester, '1');
       for (final (width, sourceInline, anyInline) in [
-        (1001.0, true, true),
-        (1100.0, true, true),
-        (1239.0, true, true),
-        (1240.0, true, true),
-        (1280.0, true, true),
-        (1300.0, true, true),
-        (1366.0, true, true),
-        (1439.0, true, true),
-        (1440.0, false, false),
-        (1510.0, false, true),
+        (1217.0, true, true),
+        (1316.0, true, true),
+        (1455.0, true, true),
+        (1456.0, true, true),
+        (1496.0, true, true),
+        (1516.0, true, true),
+        (1582.0, true, true),
+        (1655.0, true, true),
+        (1656.0, false, false),
+        (1726.0, false, true),
       ]) {
         await size(tester, width);
         for (final (id, text, inline) in [
           ('1', 'source $_ending', sourceInline),
           ('2', 'any source', anyInline),
           ('3', 'namespace $_named', false),
-          ('4', 'source $_ending', width != 1440),
+          ('4', 'source $_ending', width != 1656),
         ]) {
           final scope = inRow(id, find.text(text));
           final values = inRow(
@@ -707,7 +711,7 @@ void main() {
           expect(label(tester, '1'), contains('source ending $_ending.'));
           await tester.tap(find.bySemanticsLabel('Show short source IDs'));
           await tester.pumpAndSettle();
-          await size(tester, 1000);
+          await size(tester, 1216);
           expect(prose(_source), findsOneWidget);
           expect(label(tester, '1'), contains('source ending $_ending.'));
           await size(tester, 1440);
@@ -735,7 +739,7 @@ void main() {
       final semantics = tester.ensureSemantics();
       try {
         final first = _looksLike('1', _source);
-        await start(tester, [first], path: '/');
+        await start(tester, [first], path: '/alerts');
         expect(
           find.bySemanticsLabel(
             'warning: Primary source alert; source ending $_ending',

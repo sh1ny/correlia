@@ -9,6 +9,18 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
+  String get navigation => 'Main';
+
+  @override
+  String get openNavigation => 'Open navigation';
+
+  @override
+  String get closeNavigation => 'Close navigation';
+
+  @override
+  String get watch => 'Watch';
+
+  @override
   String get incidentsTitle => 'Incidents';
 
   @override
@@ -73,6 +85,19 @@ class AppLocalizationsEn extends AppLocalizations {
       },
     );
     return 'Signed in as $email, $_temp0';
+  }
+
+  @override
+  String roleName(String role) {
+    String _temp0 = intl.Intl.selectLogic(
+      role,
+      {
+        'viewer': 'Viewer',
+        'incidentOperator': 'Operator',
+        'other': 'Admin',
+      },
+    );
+    return '$_temp0';
   }
 
   @override

@@ -56,6 +56,10 @@ Future<void> settle(WidgetTester tester) async {
   }
 }
 
+/// Lets the engine hand a followed link back, which needs real time.
+Future<void> followed(WidgetTester tester) =>
+    tester.runAsync(() => Future<void>.delayed(Duration.zero));
+
 /// Moves the browser to [path], as its Back button does.
 Future<void> browseTo(
   WidgetTester tester,
@@ -127,12 +131,36 @@ bool isDisposed(ChangeNotifier controller) {
   }
 }
 
+/// The button that opens the navigation in a narrow window.
+final menuButton = find.byKey(const ValueKey('menu-button'));
+
+/// The way out in the navigation.
+final signOut = find.widgetWithText(TextButton, 'Sign out');
+
+/// The account of [email] with the installation role called [role].
+Finder account(String email, String role) => find.descendant(
+  of: find.byWidgetPredicate(
+    (widget) =>
+        widget is Semantics &&
+        widget.properties.label == 'Signed in as $email, $role',
+  ),
+  matching: find.text('${role[0].toUpperCase()}${role.substring(1)}'),
+);
+
+/// Opens the navigation in a narrow window.
+Future<void> openMenu(WidgetTester tester) async {
+  await tester.tap(menuButton);
+  await tester.pumpAndSettle();
+}
+
 /// Expects that the browser shows the list at [path].
 void expectList(
+  WidgetTester tester,
   PlatformRouteInformationProvider browser,
   String path,
 ) {
   expect(browser.value.uri.path, path);
   expect(find.byKey(const ValueKey('sign-in-card')), findsNothing);
-  expect(find.byKey(const ValueKey('tab-incidents')), findsOneWidget);
+  final title = tester.widget<Text>(find.byKey(const ValueKey('page-title')));
+  expect(title.data, path == '/alerts' ? 'Alerts' : 'Incidents');
 }

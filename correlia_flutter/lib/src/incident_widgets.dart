@@ -1728,10 +1728,9 @@ final class _IncidentLink extends StatelessWidget {
       child: ExcludeSemantics(
         child: Text(
           caption,
-          style: TextStyle(
-            color: ConsoleColors.of(context).link,
-            fontSize: fontSize,
-            decoration: TextDecoration.underline,
+          style: consoleLinkText(
+            TextStyle(fontSize: fontSize),
+            ConsoleColors.of(context).link,
           ),
         ),
       ),
