@@ -30,6 +30,9 @@ const _brokerName = 'jetstream';
 Future<void> main(List<String> args) => runEnrichmentDemo(args);
 
 /// Runs the production demo with optional process-test barriers.
+///
+/// [limitForTest] replaces every stage limit with the time left of one budget
+/// that starts now. Only tests override the demo's limits.
 Future<void> runEnrichmentDemo(
   List<String> args, {
   @visibleForTesting Future<void> Function(DemoChild)? beforeBrokerStopForTest,
@@ -37,7 +40,9 @@ Future<void> runEnrichmentDemo(
   @visibleForTesting Future<void> Function(DemoChild)? beforeServerStopForTest,
   @visibleForTesting Future<int> Function(DemoChild)? serverExitForTest,
   @visibleForTesting String Function(String)? typedCodeForTest,
+  @visibleForTesting Duration? limitForTest,
 }) async {
+  final clock = Stopwatch()..start();
   final check = switch (args) {
     [] => false,
     ['--check'] => true,
@@ -73,6 +78,8 @@ Future<void> runEnrichmentDemo(
       beforeServerStopForTest: beforeServerStopForTest,
       serverExitForTest: serverExitForTest,
       typedCodeForTest: typedCodeForTest,
+      clock: clock,
+      limitForTest: limitForTest,
     );
     await demo.exercise();
   } on DemoStartCancelled {
@@ -165,6 +172,8 @@ final class _Demo {
     this.beforeServerStopForTest,
     this.serverExitForTest,
     this.typedCodeForTest,
+    required this._clock,
+    this.limitForTest,
   }) : inputs = DemoInputs(_run.directory),
        _server = DemoServer(_run, _checkout),
        console = Directory(p.join(_run.directory.path, 'console'));
@@ -178,6 +187,8 @@ final class _Demo {
   final Future<void> Function(DemoChild)? beforeServerStopForTest;
   final Future<int> Function(DemoChild)? serverExitForTest;
   final String Function(String)? typedCodeForTest;
+  final Stopwatch _clock;
+  final Duration? limitForTest;
   final DemoInputs inputs;
   final Directory console;
   final DemoServer _server;
@@ -202,6 +213,15 @@ final class _Demo {
   DemoLoopbacks get _fixture => _fixtures!;
   EndpointDeadLetter get _queue => _ready.rpc.deadLetter;
   File get _viewerCode => File(p.join(_root, 'viewer-code'));
+
+  /// The time left for [stage], or null when the normal limits apply.
+  Duration? _left(String stage) {
+    final limit = limitForTest;
+    if (limit == null) return null;
+    final left = limit - _clock.elapsed;
+    if (left > Duration.zero) return left;
+    throw DemoEvidenceError(stage, 'deadline', 'command completed', 'expired');
+  }
 
   Future<void> exercise() async {
     _cancel.check();
@@ -452,7 +472,7 @@ final class _Demo {
         }
       },
       report: stdout.writeln,
-      limit: _stageLimit,
+      limit: _left('delivery replay') ?? _stageLimit,
       checkCancelled: _cancel.check,
     );
     final actor = _operator!.actor;
@@ -549,6 +569,8 @@ final class _Demo {
       mailPort: _mail?.port,
       pluginDirectory: _plugins,
       stopRequested: () => _cancel.requested,
+      startupLimit: _left(phase) ?? _stageLimit,
+      httpLimit: _left(phase),
     );
     final exit = serverExitForTest?.call(session.child) ?? session.child.exited;
     unawaited(
@@ -568,14 +590,16 @@ final class _Demo {
         _operator = await DemoOperator.signIn(
           session,
           _mail!,
-          limit: _stageLimit,
+          limit: _left('$phase sign-in') ?? _stageLimit,
           typedCodeForTest: typedCodeForTest,
         );
         stdout.writeln('Signed in the demo admin with an emailed code.');
         // An interactive run mails the viewer's codes later.
         if (check) await _closeMail();
       }
-      await session.rpc.alertConsole.snapshot().timeout(_stageLimit);
+      await session.rpc.alertConsole.snapshot().timeout(
+        _left('$phase snapshot') ?? _stageLimit,
+      );
     } on Object {
       // An interrupt or a lost process is the real cause.
       _cancel.check();
@@ -601,6 +625,7 @@ final class _Demo {
 
   Future<void> _startBroker() async {
     _cancel.check();
+    final limit = _left(_brokerName);
     final broker = _broker = await _run.launch(
       _brokerName,
       DemoLaunchMode.nats,
@@ -617,6 +642,12 @@ final class _Demo {
         _run.attemptToken(_brokerName),
         '--demo-tls-ca',
         _natsCA.path,
+        if (limit != null) ...[
+          '--ready-limit',
+          _goDuration(limit),
+          '--stop-limit',
+          _goDuration(limit),
+        ],
       ],
     );
     final exit = brokerExitForTest?.call(broker) ?? broker.exited;
@@ -635,6 +666,7 @@ final class _Demo {
       if (_cancel.requested) await broker.closeInput();
       line = await broker.waitForLine(
         RegExp(r'^ready tls://127\.0\.0\.1:[0-9]+$'),
+        timeout: _left(_brokerName) ?? _stageLimit,
       );
     } on Object {
       _cancel.check();
@@ -655,6 +687,10 @@ final class _Demo {
       '--tls-ca',
       _natsCA.path,
       '--exit-on-stdin-close',
+      if (_left('stream') case final left?) ...[
+        '--setup-limit',
+        _goDuration(left),
+      ],
     ], mode: DemoLaunchMode.managed);
     requireDemo(
       (await setup.stdoutFile.readAsString()).trim(),
@@ -876,7 +912,7 @@ final class _Demo {
       waitDemoEvidence(
         scenario,
         check,
-        limit: _stageLimit,
+        limit: _left(scenario) ?? _stageLimit,
         checkCancelled: _cancel.check,
       );
 
@@ -900,6 +936,7 @@ final class _Demo {
     Duration limit = _stageLimit,
   }) async {
     _cancel.check();
+    limit = _left(name) ?? limit;
     final clock = Stopwatch()..start();
     final child = await spawn();
     _cancel.active = child;
@@ -964,6 +1001,8 @@ final class _Demo {
     }
   }
 }
+
+String _goDuration(Duration limit) => '${limit.inMicroseconds}us';
 
 String _quote(String value) => "'${value.replaceAll("'", "'\"'\"'")}'";
 

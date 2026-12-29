@@ -82,13 +82,15 @@ void main() {
   test(
     'Real Flutter app uses localhost after an API retry and clears a live alert',
     () async {
-      final checkout = await demoCheckout();
+      final watch = _Watch();
+      final checkout = await watch.step('the checkout', demoCheckout);
       // `dart run` builds the native hashing library that sign-in needs.
-      final built = await Process.run(
+      final help = Process.run(
         Platform.resolvedExecutable,
         ['run', '--verbosity=error', 'tool/simulate.dart', '--help'],
         workingDirectory: checkout.path,
       );
+      final built = await watch.step('the simulator help', () => help);
       expect(built.exitCode, 0, reason: '${built.stderr}');
       final helper = File(p.join(checkout.path, 'tool', 'demo', 'demo_os.py'));
       final run = await DemoRun.reserve(checkout, helper: helper);
@@ -123,7 +125,7 @@ void main() {
       );
       addTearDown(build.stop);
       expect(
-        await build.exited.timeout(const Duration(minutes: 5)),
+        await watch.step('the console build', () => build.exited),
         0,
         reason: build.stderrFile.readAsStringSync(),
       );
@@ -144,35 +146,63 @@ void main() {
       Future<DemoServerSession> start(
         String phase, {
         Future<DemoPorts> Function()? select,
-      }) => server.startReady(
-        phase,
-        ProcessRole.all,
-        consoleDirectory: bundle,
-        checkMode: true,
-        ingestConfig: config,
-        secretKey: inputs.encryptionKey,
-        secretImport: inputs.importer,
-        mailPort: mail.port,
-        // This browser test lives outside test/ so the default tiers stay browser-free.
-        // ignore: invalid_use_of_visible_for_testing_member
-        pickPortsForTest: select,
+      }) => watch.step('the $phase server to be ready', () {
+        final starting = server.startReady(
+          phase,
+          ProcessRole.all,
+          consoleDirectory: bundle,
+          checkMode: true,
+          ingestConfig: config,
+          secretKey: inputs.encryptionKey,
+          secretImport: inputs.importer,
+          mailPort: mail.port,
+          // This browser test lives outside test/ so the default tiers stay browser-free.
+          // ignore: invalid_use_of_visible_for_testing_member
+          pickPortsForTest: select,
+          stopRequested: () => watch.failed,
+          startupLimit: watch.left,
+          httpLimit: watch.left,
+        );
+        // A start that outlives the first failure is stopped before the run ends.
+        addTearDown(
+          () => starting.then(
+            (session) => session.stop(),
+            onError: (Object error) => printOnFailure('$error'),
+          ),
+        );
+        return starting;
+      });
+      var selecting = true;
+      final initial = await _skipping(
+        const Duration(minutes: 1),
+        held: () => selecting,
+        () => start(
+          'first',
+          select: () async {
+            // The old limit passes here. All later timers are real.
+            await pumpEventQueue();
+            selecting = false;
+            return (
+              api: await _port(),
+              web: await _port(),
+              insights: await _port(),
+            );
+          },
+        ),
       );
-      final initial = await start('first');
-      addTearDown(initial.stop);
-      final operator = await DemoOperator.signIn(
-        initial,
-        mail,
-        limit: const Duration(minutes: 5),
+      final planStop = watch.exits('The first server', initial.child.exited);
+      final operator = await watch.step(
+        'the admin sign-in',
+        () => DemoOperator.signIn(initial, mail, limit: watch.left),
       );
 
-      final chromium = await _Chrome.open(run);
-      addTearDown(chromium.close);
+      final chromium = await _Chrome.open(watch, run);
       final web = Uri.http('localhost:${initial.web.port}', '/');
       await chromium.send('Page.navigate', {'url': '$web'});
       await chromium.signIn(codes);
-      await _until(
+      await watch.until(
+        'the first alert snapshot',
         () async => chromium.snapshotResponses.isNotEmpty,
-        diagnostic: () => chromium.diagnostic,
       );
       expect(
         chromium.snapshotResponses.first,
@@ -181,7 +211,8 @@ void main() {
       // Leave the old page before its live feed can reconnect to the thief.
       // The same Chrome tab and profile keep the normal HTTP cache.
       await chromium.send('Page.navigate', {'url': 'about:blank'});
-      expect(await initial.stop(), 0);
+      planStop();
+      expect(await watch.step('the first server to stop', initial.stop), 0);
       final thief = await HttpServer.bind(
         InternetAddress.loopbackIPv4,
         initial.api.port,
@@ -202,7 +233,7 @@ void main() {
           insights: await _port(),
         ),
       );
-      addTearDown(current.stop);
+      watch.exits('The retried server', current.child.exited);
       current.rpc.authKeyProvider = operator;
       expect(current.web, initial.web);
       expect(current.api.port, isNot(thief.port));
@@ -212,6 +243,7 @@ void main() {
         ).existsSync(),
         isTrue,
       );
+      watch.pending = 'the accepted alert';
       final started = DateTime.now().toUtc();
       expect(
         (await inputs.post(
@@ -220,7 +252,8 @@ void main() {
         )).status,
         202,
       );
-      await _until(
+      await watch.until(
+        'the stored alert',
         () async =>
             (await current.rpc.alertConsole.snapshot())
                 .alerts
@@ -231,28 +264,26 @@ void main() {
 
       await chromium.send('Page.navigate', {'url': '$web'});
       await chromium.send('Page.bringToFront');
-      await _until(
+      await watch.until(
+        'a snapshot from the new API',
         () async => chromium.snapshotResponses.contains(
           'http://localhost:${current.api.port}',
         ),
-        diagnostic: () => chromium.diagnostic,
       );
-      await _until(
-        () => chromium.rendered('Demo certificate expiry'),
-        diagnostic: () => chromium.diagnostic,
-      );
+      await chromium.shows('Demo certificate expiry');
       final wakeUps = Uri(
         scheme: 'ws',
         host: 'localhost',
         port: current.api.port,
         path: '/v1/websocket',
       );
-      await _until(
+      await watch.until(
+        'the live WebSocket',
         () async => chromium.upgradedSockets.contains(wakeUps),
-        diagnostic: () => chromium.diagnostic,
       );
       final navigations = chromium.mainNavigations;
       final wakes = chromium.wakeUpFrames;
+      watch.pending = 'the accepted recovery';
       expect(
         (await inputs.post(
           current,
@@ -264,64 +295,51 @@ void main() {
         )).status,
         202,
       );
-      await _until(
+      await watch.until(
+        'the live recovery',
         () async =>
             chromium.wakeUpFrames > wakes &&
             await chromium.rendered('No firing alerts'),
-        diagnostic: () => chromium.diagnostic,
       );
-      await _until(
-        () => chromium.rendered('Live', exact: true),
-        diagnostic: () => chromium.diagnostic,
-      );
+      await chromium.shows('Live', exact: true);
       expect(await chromium.rendered('Development only', exact: true), isFalse);
       expect(chromium.mainNavigations, navigations);
       expect(foreign, isEmpty);
     },
-    timeout: const Timeout(Duration(minutes: 10)),
+    timeout: const Timeout(Duration(minutes: 35)),
   );
 
-  test('signed viewer sees the four rows clear', () async {
-    final checkout = await demoCheckout();
-    final demo = await Process.start(Platform.resolvedExecutable, [
-      'run',
-      '--verbosity=error',
-      p.join('tool', 'demo', 'enrichment_demo.dart'),
-    ], workingDirectory: checkout.path);
-    addTearDown(() async {
-      demo.kill(ProcessSignal.sigint);
-      await demo.exitCode;
-    });
-    final errors = demo.stderr.transform(utf8.decoder).join();
-    final lines = demo.stdout
-        .transform(utf8.decoder)
-        .transform(const LineSplitter())
-        .asBroadcastStream();
-    Future<Match> printed(Pattern text) async {
-      try {
-        return await lines
-            .expand(text.allMatches)
-            .first
-            .timeout(const Duration(minutes: 8));
-      } on StateError {
-        fail('The demo ended early: ${await errors}');
-      }
-    }
+  test('Zero viewer budget names build-nats and exits with 1', () async {
+    final watch = _Watch();
+    final checkout = await watch.step('the checkout', demoCheckout);
+    final demo = await _startViewer(watch, checkout, 'viewer-expired');
+    await _expectFailure(
+      demo.printed('the storage server', 'Starting storage'),
+      [],
+    );
+    expect(await demo.finished, 1);
+    expect(
+      watch.output,
+      contains(
+        'Demo failed: build-nats: '
+        'deadline expected command completed, got expired',
+      ),
+    );
+  }, timeout: const Timeout(Duration(minutes: 35)));
 
-    final [console, code, _] = await Future.wait([
-      printed(RegExp(r'^Console: (.+)$')),
-      printed(RegExp(r'Read the latest code in (.+)\. Choose Alerts\.$')),
-      printed('press Enter to send recoveries.'),
-    ]);
+  test('signed viewer sees the four rows clear', () async {
+    final watch = _Watch();
+    final checkout = await watch.step('the checkout', demoCheckout);
+    final demo = await _startViewer(watch, checkout, 'viewer');
+    final (console, code) = await demo.prompt();
     final run = await DemoRun.reserve(
       checkout,
       helper: File(p.join(checkout.path, 'tool', 'demo', 'demo_os.py')),
     );
     addTearDown(run.release);
-    final chromium = await _Chrome.open(run);
-    addTearDown(chromium.close);
-    await chromium.send('Page.navigate', {'url': console[1]});
-    final codes = File(code[1]!);
+    final chromium = await _Chrome.open(watch, run);
+    await chromium.send('Page.navigate', {'url': console});
+    final codes = File(code);
     await chromium.signIn(codes);
     await chromium.click('[role=button]', 'Alerts');
     for (final row in [
@@ -330,25 +348,32 @@ void main() {
       'demo-icinga!disk CRITICAL',
       'Demo certificate expiry',
     ]) {
-      await _until(
-        () => chromium.rendered(row),
-        diagnostic: () => chromium.diagnostic,
-      );
+      await chromium.shows(row);
     }
     final navigations = chromium.mainNavigations;
 
-    final verified = printed('Verified all eight delivered observations.');
-    demo.stdin.writeln();
-    await verified;
-    await _until(
-      () => chromium.rendered('No firing alerts'),
-      diagnostic: () => chromium.diagnostic,
-    );
+    await demo.recover();
+    await chromium.shows('No firing alerts');
     expect(chromium.mainNavigations, navigations);
-    demo.kill(ProcessSignal.sigint);
-    expect(await demo.exitCode, 0, reason: await errors);
+    expect(await watch.step('a clean demo exit', demo.interrupt), 0);
     expect(codes.existsSync(), isFalse);
-  }, timeout: const Timeout(Duration(minutes: 12)));
+  }, timeout: const Timeout(Duration(minutes: 35)));
+}
+
+Future<_ViewerDemo> _startViewer(
+  _Watch watch,
+  Directory checkout,
+  String scenario,
+) async {
+  final process = await Process.start(Platform.resolvedExecutable, [
+    'run',
+    '--verbosity=error',
+    p.join('test', 'support', 'enrichment_demo_driver.dart'),
+    scenario,
+  ], workingDirectory: checkout.path);
+  final demo = _ViewerDemo(watch, process);
+  addTearDown(demo.close);
+  return demo;
 }
 
 final _config = {
@@ -457,11 +482,17 @@ final class _Watch {
   final _failure = Completer<Never>();
   final output = <String>[];
   var pending = 'the start';
+  String Function()? browser;
 
   Duration get left => _limit - _clock.elapsed;
   bool get failed => _failure.isCompleted;
-  String get report =>
-      ['Waiting for: $pending', 'Demo output so far:', ...output].join('\n');
+  Future<Never> get failure => _failure.future;
+  String get report => [
+    'Waiting for: $pending',
+    ?browser?.call(),
+    'Demo output so far:',
+    ...output,
+  ].join('\n');
 
   void fail(String reason) {
     if (!failed) _failure.completeError(TestFailure('$reason\n$report'));
@@ -472,6 +503,14 @@ final class _Watch {
     if (!failed) pending = observation;
     return Future.any([_failure.future, if (!failed) wait()]);
   }
+
+  /// Polls until [observed] is true.
+  Future<void> until(String observation, Future<bool> Function() observed) =>
+      step(observation, () async {
+        while (!await observed() && !failed) {
+          await Future<void>.delayed(const Duration(milliseconds: 25));
+        }
+      });
 
   /// Fails when [exit] completes. Call the result before a planned stop.
   void Function() exits(String name, Future<int> exit) {
@@ -569,29 +608,27 @@ Future<int> _port() async {
   return port;
 }
 
-Future<void> _until(
-  Future<bool> Function() observed, {
-  String Function()? diagnostic,
-}) async {
-  final clock = Stopwatch()..start();
-  while (clock.elapsed < const Duration(seconds: 90)) {
-    if (await observed()) return;
-    await Future<void>.delayed(const Duration(milliseconds: 25));
-  }
-  fail(
-    'Browser or server did not produce the expected observation: '
-    '${diagnostic?.call() ?? 'no diagnostics'}',
-  );
-}
-
 typedef _Message = Map<String, Object?>;
 
 final class _Chrome {
-  _Chrome._(this._process, this._socket) {
-    _socket.listen(_message);
+  _Chrome._(this._watch, this._process, this._socket) {
+    _watch.browser = () => diagnostic;
+    _socket.listen(
+      _message,
+      onError: (Object error) => _watch.fail('Chrome DevTools: $error'),
+      onDone: () => _watch.fail('Chrome closed its DevTools socket'),
+    );
+    _watch.failure.then<void>(
+      (_) {},
+      onError: (Object error) {
+        for (final reply in _pending.values) {
+          if (!reply.isCompleted) reply.completeError(error);
+        }
+      },
+    );
   }
 
-  static Future<_Chrome> open(DemoRun run) async {
+  static Future<_Chrome> open(_Watch watch, DemoRun run) async {
     final executable =
         Platform.environment['CHROME_EXECUTABLE'] ?? 'google-chrome';
     final profile = p.join(run.directory.path, 'chrome-profile');
@@ -612,12 +649,25 @@ final class _Chrome {
       ],
     );
     addTearDown(process.stop);
+    watch.exits('Chrome', process.exited);
     final active = File(p.join(profile, 'DevToolsActivePort'));
-    await _until(
+    await watch.until(
+      'the DevTools port',
       () async =>
           active.existsSync() && (await active.readAsLines()).length >= 2,
     );
     final port = int.parse((await active.readAsLines()).first);
+    final socket = await watch.step('the DevTools page', () => _connect(port));
+    final chrome = _Chrome._(watch, process, socket);
+    addTearDown(chrome.close);
+    await chrome.send('Network.enable');
+    await chrome.send('Page.enable');
+    await chrome.send('Accessibility.enable');
+    await chrome.send('Runtime.enable');
+    return chrome;
+  }
+
+  static Future<WebSocket> _connect(int port) async {
     final client = HttpClient()..findProxy = (_) => 'DIRECT';
     final String debugUrl;
     try {
@@ -636,14 +686,10 @@ final class _Chrome {
     } finally {
       client.close(force: true);
     }
-    final chrome = _Chrome._(process, await WebSocket.connect(debugUrl));
-    await chrome.send('Network.enable');
-    await chrome.send('Page.enable');
-    await chrome.send('Accessibility.enable');
-    await chrome.send('Runtime.enable');
-    return chrome;
+    return WebSocket.connect(debugUrl);
   }
 
+  final _Watch _watch;
   final DemoChild _process;
   final WebSocket _socket;
   final _pending = <int, Completer<_Message>>{};
@@ -656,13 +702,15 @@ final class _Chrome {
   final snapshotResponses = <String>[];
   int _next = 0;
   List<String> _accessibility = [];
+  var _codeOnScreen = false;
 
   Future<_Message> send(String method, [_Message params = const {}]) async {
+    if (_watch.failed) return _watch.failure;
     final id = ++_next;
     final response = _pending[id] = Completer<_Message>();
     _socket.add(jsonEncode({'id': id, 'method': method, 'params': params}));
     try {
-      return await response.future.timeout(const Duration(seconds: 15));
+      return await response.future;
     } finally {
       _pending.remove(id);
     }
@@ -742,6 +790,9 @@ final class _Chrome {
     }
   }
 
+  Future<void> shows(String text, {bool exact = false}) =>
+      _watch.until('"$text" on screen', () => rendered(text, exact: exact));
+
   Future<bool> rendered(String text, {bool exact = false}) async {
     // Click Flutter's existing accessibility control if it is still shown.
     await send('Runtime.evaluate', {
@@ -775,13 +826,12 @@ final class _Chrome {
     expect(codes.existsSync(), isFalse, reason: 'no earlier code to mistake');
     await click('[role=button]', 'Send me a code');
     await _find('input', 'Code');
-    await _until(() async => codes.existsSync(), diagnostic: () => diagnostic);
+    await _watch.until('the emailed code', () async => codes.existsSync());
+    _codeOnScreen = true;
     await fill('Code', codes.readAsStringSync().trim());
     await click('[role=button]', 'Sign in');
-    await _until(
-      () => rendered('Signed in as $demoViewer'),
-      diagnostic: () => diagnostic,
-    );
+    await shows('Signed in as $demoViewer');
+    _codeOnScreen = false;
   }
 
   /// Types [text] into the field with [label].
@@ -789,7 +839,8 @@ final class _Chrome {
     await click('input', label);
     // Flutter handles the mouse on this element once it takes over editing.
     // Text before that is lost.
-    await _until(
+    await _watch.until(
+      'the field "$label" to take text',
       () async =>
           await _evaluate('''
         (() => {
@@ -799,7 +850,6 @@ final class _Chrome {
         })()
       ''') ==
           true,
-      diagnostic: () => diagnostic,
     );
     await send('Input.insertText', {'text': text});
   }
@@ -822,7 +872,7 @@ final class _Chrome {
   /// Waits for an element and returns its centre.
   Future<(num, num)> _find(String selector, String name) async {
     (num, num)? centre;
-    await _until(() async {
+    await _watch.until('the element "$name"', () async {
       // Also turns on Flutter's accessibility tree.
       await rendered(name);
       final found = await _evaluate('''
@@ -839,7 +889,7 @@ final class _Chrome {
       ''');
       if (found case [final num x, final num y]) centre = (x, y);
       return centre != null;
-    }, diagnostic: () => diagnostic);
+    });
     return centre!;
   }
 
@@ -854,7 +904,7 @@ final class _Chrome {
   String get diagnostic =>
       'snapshot origins: $snapshotResponses; browser errors: $_diagnostics; '
       'upgraded WebSockets: $upgradedSockets; wake-ups: $wakeUpFrames; '
-      'accessible names: $_accessibility';
+      'accessible names: ${_codeOnScreen ? 'hidden with the code' : _accessibility}';
 
   Future<void> close() async {
     await _socket.close();
