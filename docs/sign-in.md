@@ -191,7 +191,7 @@ Removing a person takes all their team roles away. Inviting them again brings no
 
 If the reply to a change is lost, read the team with `teams.listMembers`, all pages, before you send it again. Another admin may have changed it since.
 
-A signed-in caller who is not an active admin gets a `PeopleException` with `notAdmin`, whatever values they sent. The exception is a request without a required parameter, or with null for one, such as `role`. It gets HTTP 400 with the text `Missing required query parameter: role`, also from an admin. `teams.setMember` uses the same exception for `invalidEmail` and for `notFound`, when no active person has the address. The other refusals are a `TeamException` with one of these reasons: `invalidKey`, `invalidName`, `invalidPrefix`, `invalidCursor`, `invalidRole`, `keyTaken` or `unknownTeam`. A refused call changes nothing.
+A signed-in caller who is not an active admin gets a `PeopleException` with `notAdmin`, whatever values they sent. One case differs. A request without a required parameter, or with null for one, such as `role`, gets HTTP 400 with the text `Missing required query parameter: role`, also from an admin. `teams.setMember` also uses `PeopleException` for `invalidEmail` and for `notFound`, when no active person has the address. The other refusals are a `TeamException` with one of these reasons: `invalidKey`, `invalidName`, `invalidPrefix`, `invalidCursor`, `invalidRole`, `keyTaken` or `unknownTeam`. A refused call changes nothing.
 
 ### Create a team, step by step
 
