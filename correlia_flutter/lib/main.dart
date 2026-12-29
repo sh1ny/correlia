@@ -7,6 +7,7 @@ import 'package:flutter/semantics.dart' show SemanticsBinding, SemanticsHandle;
 import 'package:flutter_web_plugins/url_strategy.dart';
 
 import 'client.dart';
+import 'l10n/app_localizations.dart';
 import 'src/alert_feed_controller.dart';
 import 'src/alert_list_page.dart';
 import 'src/console_api.dart';
@@ -75,6 +76,8 @@ class _CorreliaAppState extends State<CorreliaApp> {
   @override
   Widget build(BuildContext context) => MaterialApp.router(
     title: 'Correlia',
+    localizationsDelegates: AppLocalizations.localizationsDelegates,
+    supportedLocales: AppLocalizations.supportedLocales,
     theme: consoleTheme(Brightness.light),
     darkTheme: consoleTheme(Brightness.dark),
     themeAnimationDuration: Duration.zero,
@@ -390,6 +393,7 @@ final class _Shell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = ConsoleColors.of(context);
+    final messages = AppLocalizations.of(context);
     return Title(
       title: '${route.title} · Correlia',
       color: colors.shell,
@@ -416,6 +420,7 @@ final class _Shell extends StatelessWidget {
                 final tabs = [
                   _tab(
                     context,
+                    messages,
                     colors,
                     _ConsoleRoute.alerts,
                     switch (lists?.alerts) {
@@ -427,6 +432,7 @@ final class _Shell extends StatelessWidget {
                   ),
                   _tab(
                     context,
+                    messages,
                     colors,
                     _ConsoleRoute.incidents,
                     lists?.incidents.window?.openTotal,
@@ -521,7 +527,9 @@ final class _Shell extends StatelessWidget {
                                         ),
                                         child: caption,
                                       ),
-                                      if (!phone) ...tabs,
+                                      if (!phone)
+                                        for (final tab in tabs)
+                                          Flexible(child: tab),
                                       Expanded(
                                         child: Align(
                                           alignment: Alignment.centerRight,
@@ -597,6 +605,7 @@ final class _Shell extends StatelessWidget {
 
   Widget _tab(
     BuildContext context,
+    AppLocalizations messages,
     ConsoleColors colors,
     _ConsoleRoute value,
     int? count,
@@ -635,6 +644,11 @@ final class _Shell extends StatelessWidget {
               shape: const RoundedRectangleBorder(),
             ),
             child: Text.rich(
+              semanticsLabel: count == null
+                  ? null
+                  : value == _ConsoleRoute.incidents
+                  ? messages.incidentsLink(count)
+                  : messages.alertsLink(count),
               TextSpan(
                 children: [
                   TextSpan(
@@ -646,7 +660,7 @@ final class _Shell extends StatelessWidget {
                   if (count != null)
                     TextSpan(
                       text:
-                          '  ${consoleCount(count)}${value == _ConsoleRoute.incidents ? ' open' : ''}',
+                          '  ${value == _ConsoleRoute.incidents ? messages.incidentsOpen(count) : messages.alertsFiring(count)}',
                       style: const TextStyle(fontWeight: FontWeight.w400),
                     ),
                 ],
@@ -778,7 +792,9 @@ final class _Person extends StatelessWidget {
     final name = Text(
       '${person.email} · $role',
       key: const ValueKey('person'),
-      semanticsLabel: 'Signed in as ${person.email}, $role',
+      semanticsLabel: AppLocalizations.of(
+        context,
+      ).signedInAs(person.email, person.role.name),
       style: TextStyle(color: colors.shellInk, fontSize: phone ? 14 : 15),
     );
     // A very long address scrolls, so that the lists keep most of the page.
@@ -796,7 +812,7 @@ final class _Person extends StatelessWidget {
         backgroundColor: colors.shell,
         side: BorderSide(color: colors.shellMuted),
       ),
-      child: const Text('Sign out'),
+      child: Text(AppLocalizations.of(context).signOut),
     );
     return phone
         ? Row(

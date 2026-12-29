@@ -1,0 +1,31 @@
+{
+  "@@locale": "en",
+  "incidentsTitle": "Incidents",
+  "alertsTitle": "Alerts",
+  "incidentsOpen": "{count} open",
+  "@incidentsOpen": {
+    "description": "Open incidents after the Incidents link",
+    "placeholders": {"count": {"type": "int", "format": "decimalPattern"}}
+  },
+  "alertsFiring": "{count} firing",
+  "@alertsFiring": {
+    "description": "Firing alerts after the Alerts link",
+    "placeholders": {"count": {"type": "int", "format": "decimalPattern"}}
+  },
+  "incidentsLink": "{count, plural, one{Incidents, {count} open incident} other{Incidents, {count} open incidents}}",
+  "@incidentsLink": {
+    "description": "Spoken name of the Incidents link",
+    "placeholders": {"count": {"type": "int", "format": "decimalPattern"}}
+  },
+  "alertsLink": "{count, plural, one{Alerts, {count} firing alert} other{Alerts, {count} firing alerts}}",
+  "@alertsLink": {
+    "description": "Spoken name of the Alerts link",
+    "placeholders": {"count": {"type": "int", "format": "decimalPattern"}}
+  },
+  "signedInAs": "Signed in as {email}, {role, select, viewer{viewer} incidentOperator{operator} other{admin}}",
+  "@signedInAs": {
+    "description": "Spoken name of the account",
+    "placeholders": {"email": {"type": "String"}, "role": {"type": "String"}}
+  },
+  "signOut": "Sign out"
+}

@@ -1,0 +1,3 @@
+# `flutter gen-l10n` writes the Dart files next to the messages.
+format: true
+nullable-getter: false

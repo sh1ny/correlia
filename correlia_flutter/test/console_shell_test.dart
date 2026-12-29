@@ -128,6 +128,75 @@ void main() {
   Finder paragraphIn(Finder parent) =>
       find.descendant(of: parent, matching: find.byType(RichText));
 
+  testWidgets('FR8 Counts and labels', (tester) async {
+    final semantics = tester.ensureSemantics();
+    try {
+      for (final (open, firing, incidentsName, alertsName) in [
+        (0, 0, 'Incidents, 0 open incidents', 'Alerts, 0 firing alerts'),
+        (1, 1, 'Incidents, 1 open incident', 'Alerts, 1 firing alert'),
+        (
+          1204,
+          3171,
+          'Incidents, 1,204 open incidents',
+          'Alerts, 3,171 firing alerts',
+        ),
+      ]) {
+        incidents.initial = window([
+          if (open > 0) incident('1'),
+        ], open: open);
+        alerts.initial = alerts.initial.copyWith(
+          alerts: [if (firing > 0) alertView(1)],
+          omittedCount: firing > 0 ? firing - 1 : 0,
+        );
+        await tester.pumpWidget(const SizedBox());
+        await start(tester, path: '/incidents');
+        for (final (name, count, spoken) in [
+          ('incidents', '${consoleCount(open)} open', incidentsName),
+          ('alerts', '${consoleCount(firing)} firing', alertsName),
+        ]) {
+          final link = find.byKey(ValueKey('tab-$name'));
+          expect(
+            find.descendant(
+              of: link,
+              matching: find.textContaining(count, findRichText: true),
+            ),
+            findsOneWidget,
+          );
+          expect(tester.getSemantics(link).label, spoken);
+        }
+      }
+    } finally {
+      semantics.dispose();
+    }
+  });
+
+  testWidgets('FR9 Another browser language', (tester) async {
+    tester.platformDispatcher
+      ..localesTestValue = const [Locale('de', 'DE')]
+      ..localeTestValue = const Locale('de', 'DE');
+    addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+    addTearDown(tester.platformDispatcher.clearLocaleTestValue);
+    session.who = person('ada+night@example.org');
+    for (final path in ['/incidents', '/alerts']) {
+      await tester.pumpWidget(const SizedBox());
+      await start(tester, path: path);
+      final link = find.byKey(const ValueKey('tab-incidents'));
+      expect(Localizations.localeOf(tester.element(link)).languageCode, 'en');
+      expect(
+        find.bySemanticsLabel('Incidents, 1 open incident'),
+        findsOneWidget,
+      );
+      expect(find.bySemanticsLabel('Alerts, 2 firing alerts'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel('Signed in as ada+night@example.org, viewer'),
+        findsOneWidget,
+      );
+      expect(find.text('Sign out'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
+    expect(session.calls.toSet(), {'restore', 'currentPerson'});
+  });
+
   for (final (width, scale) in [
     (320.0, 1.5),
     (320.0, 2.0),
@@ -143,7 +212,7 @@ void main() {
       await start(tester, path: '/incidents');
       for (final (name, text) in [
         ('incidents', 'Incidents  12 open'),
-        ('alerts', 'Alerts  3,171'),
+        ('alerts', 'Alerts  3,171 firing'),
       ]) {
         final button = find.byKey(ValueKey('tab-$name'));
         final paragraph = paragraphIn(button);
@@ -574,7 +643,7 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Incidents'), findsOneWidget);
-      expect(find.text('Alerts  2'), findsOneWidget);
+      expect(find.text('Alerts  2 firing'), findsOneWidget);
 
       pending.complete(window([incident('1')]));
       await tester.pumpAndSettle();

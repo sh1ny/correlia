@@ -24,8 +24,8 @@
 | operator-console → Navigate in the signed-in frame | FR4 The reader loses access in the menu | `correlia_flutter/test/console_shell_test.dart` | `FR4 The reader loses access in the menu` | red |
 | operator-console → Navigate in the signed-in frame | FR5 The window changes size | `correlia_flutter/test/console_shell_test.dart` | `FR5 The window changes size` | red |
 | operator-console → Navigate in the signed-in frame | FR6 A manually closed incident still has firing alerts | `correlia_flutter/test/incident_console_test.dart` | `FR6 A manually closed incident still has firing alerts` | red |
-| operator-console → Read the frame in English | FR8 Counts and labels | `correlia_flutter/test/console_shell_test.dart` | `FR8 Counts and labels` | red |
-| operator-console → Read the frame in English | FR9 Another browser language | `correlia_flutter/test/console_shell_test.dart` | `FR9 Another browser language` | red |
+| operator-console → Read the frame in English | FR8 Counts and labels | `correlia_flutter/test/console_shell_test.dart` | `FR8 Counts and labels` | green |
+| operator-console → Read the frame in English | FR9 Another browser language | `correlia_flutter/test/console_shell_test.dart` | `FR9 Another browser language` | green |
 
 On 2026-12-29 the owner approved the corrected plan and the build of part A once the three B1 passages pass a word-for-word check. This does not approve a merge. Parts B to F each need their own plan and approval. The unchanged green rows have existing coverage, not a new test result. UI1 replaces the horizontal-tab version. Keep its browser-history, focus, member paging and live-update assertions. UI29 changes the folds, not the requirement to read every fact.
 
@@ -33,9 +33,9 @@ Use the Dart and console skills in AGENTS.md. Run named widget files from `corre
 
 ## 1. English messages
 
-- [ ] 1.1 Check the owner approved B with Keep, the corrections and the build. Match the reference hashes and record approved exceptions. Use A1 for the width checks in groups 3 and 4. Stop on any gap.
-- [ ] 1.2 Write FR8 and FR9 against the existing navigation labels with server fixture counts of zero, one and several, an unsupported locale and a plus address. Observe the missing English count forms before adding messages. Keep the tests when the links move in group 2.
-- [ ] 1.3 Add the SDK dependencies, generation setting, English ARB, delegates and frame messages to the existing app. Run `mise exec -- flutter gen-l10n` twice from the app and check identical output. Ensure clean setup generates before analysis. Pass FR8 and FR9 and rerun sign-in layout tests with English fallback. Mark both rows green.
+- [x] 1.1 Check the owner approved B with Keep, the corrections and the build. Match the reference hashes and record approved exceptions. Use A1 for the width checks in groups 3 and 4. Stop on any gap.
+- [x] 1.2 Write FR8 and FR9 against the existing navigation labels with server fixture counts of zero, one and several, an unsupported locale and a plus address. Observe the missing English count forms before adding messages. Keep the tests when the links move in group 2.
+- [x] 1.3 Add the SDK dependencies, generation setting, English ARB, delegates and frame messages to the existing app. Run `mise exec -- flutter gen-l10n` twice from the app and check identical output. Ensure clean setup generates before analysis. Pass FR8 and FR9 and rerun sign-in layout tests with English fallback. Mark both rows green.
 
 ## 2. One navigation for both widths
 
