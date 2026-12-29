@@ -2,7 +2,7 @@
 
 ## Why
 
-The top bar fits two lists, not the setup and operations pages to come. The owner chose six changes on 2026-12-29. Part A moves both lists before adding query controls. The coordinator arranges the second review. The plan and build still need approval.
+The top bar fits two lists, not the setup and operations pages to come. The owner chose six changes on 2026-12-29. Part A moves both lists before adding query controls. On 2026-12-29 the owner approved the corrected plan and the build of part A once the three B1 passages pass a word-for-word check. This does not approve a merge. Parts B to F each need their own plan and approval.
 
 ## What Changes
 

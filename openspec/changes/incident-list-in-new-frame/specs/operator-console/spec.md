@@ -25,7 +25,7 @@ The console SHALL use the same light and dark foundation on both lists, no horiz
 #### Scenario: UI29 narrow layouts and enlarged text fit without clipping
 - **GIVEN** widths below are available list pixels after excluding the fixed navigation and accounting for text scale up to 200 percent
 - **WHEN** the incident list is at least 1184 px wide at normal scale, then narrows through 1183, 1100, 1000, 760 and 759 px
-- **THEN** from 1184 px the row has ten cells on one line at least 40 px high. From 760 to 1183 px it keeps every fact on two lines at least 56 px high. Below 760 px the phone row keeps the peak after the severity, status, number, rule and values, owner, alert count and both times
+- **THEN** from 1184 px the row has ten cells on one line at least 40 px high. From 760 to 1183 px it keeps every fact on two lines at least 56 px high. Below 760 px the phone row keeps the severity, the peak after it when it differs, status, number, rule and values, owner, alert count and both times
 - **AND** expanded facts use two columns from 1184 px and the member table shows all columns above 1000 px. Enlarged text increases minimum heights
 - **AND** at all widths and in both themes fields fit without horizontal scrolling or clipped content, short times have exact tooltips, and phone targets remain at least 44 pixels
 - **AND** long counts wrap rather than truncate. A short status and its tag in the one-line layout convey the same facts as the full status on narrower rows and in speech
