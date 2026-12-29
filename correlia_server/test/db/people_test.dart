@@ -427,14 +427,14 @@ DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_removal();
         final bob = by(await addPerson(session, _bob, role: .admin));
         final sam = await addPerson(session, _sam, role: .admin);
         await People.setTeamRole(ann, 'red', _sam, 'viewer');
-        Future<void> Function() edit(Session by, String? role) =>
+        Future<void> Function() edit(Session by, String role) =>
             () => People.setTeamRole(by, 'blue', _sam, role);
 
         // Both stay admins, so the last edit wins, also when it removes.
         for (final (first, second) in [
           ('viewer', 'operator'),
-          ('operator', null),
-          (null, 'viewer'),
+          ('operator', 'remove'),
+          ('remove', 'viewer'),
         ]) {
           expect(
             await inOrder([edit(ann, first), edit(bob, second)]),
@@ -442,7 +442,7 @@ DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_removal();
           );
           expect(
             await teamRoles(sam),
-            [if (second != null) 'blue $second', 'red viewer'],
+            [if (second != 'remove') 'blue $second', 'red viewer'],
           );
         }
 
@@ -462,7 +462,7 @@ DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_removal();
           () => People.remove(ann, _bob),
         ]) {
           expect(
-            await inOrder([edit(bob, 'viewer'), leave, edit(bob, null)]),
+            await inOrder([edit(bob, 'viewer'), leave, edit(bob, 'remove')]),
             [null, null, PeopleRefusal.notAdmin],
           );
           expect(await teamRoles(sam), ['blue viewer', 'red viewer']);
@@ -487,7 +487,7 @@ CREATE CONSTRAINT TRIGGER refuse_role AFTER UPDATE OR DELETE ON team_member
 DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_role();
 ''');
         try {
-          for (final role in ['operator', null]) {
+          for (final role in ['operator', 'remove']) {
             await expectLater(
               People.setTeamRole(ann, 'blue', _sam, role),
               throwsA(isA<DatabaseException>()),

@@ -243,7 +243,7 @@ Future<void> _mixed(TestSessionBuilder builder, {required bool edits}) async {
         admin,
         team,
         people['outsider']!.email,
-        const ['viewer', 'operator', null][n % 3],
+        const ['viewer', 'operator', 'remove'][n % 3],
       ),
     ),
     Future(() async {

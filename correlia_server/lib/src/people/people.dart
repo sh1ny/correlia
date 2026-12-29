@@ -172,7 +172,7 @@ abstract final class People {
       });
 
   /// Gives the active person with [email] the [role] `viewer` or `operator` in
-  /// the team with [key], or takes theirs away when it is null.
+  /// the team with [key], or takes theirs away when it is `remove`.
   ///
   /// The last edit wins, and repeating one succeeds. It takes the same locks as
   /// [remove], so it either ends with the removal or is refused after it.
@@ -180,10 +180,10 @@ abstract final class People {
     Session session,
     String key,
     String email,
-    String? role,
+    String role,
   ) => _asAdmin(session, email, (tx, _, person, _) async {
     final team = {'key': Teams.checkedKey(key)};
-    if (role != null && role != 'viewer' && role != 'operator') {
+    if (role != 'viewer' && role != 'operator' && role != 'remove') {
       throw TeamException(reason: TeamRefusal.invalidRole);
     }
     // No lock on the team: it cannot disappear, and an opening incident would
@@ -196,7 +196,7 @@ abstract final class People {
     if (found.isEmpty) throw Teams.unknown;
     final target = _activePerson(person);
     await session.db.unsafeExecute(
-      role == null
+      role == 'remove'
           ? 'DELETE FROM team_member '
                 'WHERE person_id=@person::uuid AND team_id=@key'
           : 'INSERT INTO team_member (person_id,team_id,role) '
@@ -206,7 +206,7 @@ abstract final class People {
       parameters: QueryParameters.named({
         ...team,
         'person': target.id!.uuid,
-        'role': ?role,
+        if (role != 'remove') 'role': role,
       }),
       transaction: tx,
     );

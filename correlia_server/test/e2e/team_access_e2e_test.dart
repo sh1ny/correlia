@@ -551,7 +551,7 @@ void main() {
         'role': 'viewer',
       });
       await sees(oscar, {'typo', ...green});
-      await t.manage('setMember', {...olgaPays, 'role': null});
+      await t.manage('setMember', {...olgaPays, 'role': 'remove'});
       expect(await sees(olga, {'typo'}), none);
       await sees(ada, all);
     }),

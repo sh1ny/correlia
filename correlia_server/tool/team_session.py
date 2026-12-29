@@ -70,9 +70,9 @@ def parse(line):
         body = None
     if not isinstance(body, dict):
         raise Failed('Not sent. Put one JSON object after the name of the call.')
-    if path == 'teams/setMember' and 'role' not in body:
-        raise Failed('Not sent. Supply "role":"viewer", "role":"operator" or explicitly "role":null '
-                     'to remove membership.')
+    if path == 'teams/setMember' and body.get('role') not in ('viewer', 'operator', 'remove'):
+        raise Failed('Not sent. Set "role" to "viewer", "operator" or "remove". '
+                     '"remove" ends the membership.')
     return path, body
 
 

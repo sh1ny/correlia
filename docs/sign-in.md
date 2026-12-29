@@ -173,7 +173,7 @@ A role in a team decides who can see and work its incidents and alerts. [What te
 | `teams.rename(key, name)` | Changes the display name. Access stays the same. |
 | `teams.search(prefix)` | Returns up to 50 teams whose name starts with this text. An empty text gives the first 50. |
 | `teams.listMembers(key, after)` | Returns the team and up to 50 people with a role in it. |
-| `teams.setMember(key, email, role)` | Sets the person's role in this team to `viewer` or `operator`, or takes it away when `role` is null. |
+| `teams.setMember(key, email, role)` | Sets the person's role in this team to `viewer` or `operator`, or takes it away when `role` is `remove`. |
 
 The key is what rules and `team` labels name. It is exact, so `Payments`, `payments` and `payments ` with a space are three different keys. A key can never change, be deleted or pass to another team. The name is for people, and several teams can share one.
 
@@ -185,13 +185,13 @@ A search ignores the case of the letters. For letters outside A to Z that depend
 
 `teams.listMembers` starts with `after` set to null. Pass the `next` of each reply as `after` to get the next page, until `next` is null. The order is by person ID. A person who joins while you read can land on a page you already have, so start again for a final check. Admins are listed only if they have a role in the team.
 
-`teams.setMember` never invites anyone. Use [`people.invite`](#manage-people) first. It changes neither the installation role nor roles in other teams. Always send `role`: a request without it can count as null and take the role away. Setting the same role again succeeds. If two admins change the same person in the same team, the last edit stays.
+`teams.setMember` never invites anyone. Use [`people.invite`](#manage-people) first. It changes neither the installation role nor roles in other teams. `role` must be exactly `viewer`, `operator` or `remove`, in lower case and without spaces around it. Only `remove` takes a role away. Setting the same role again succeeds, and so does removing a role that the person does not have. If two admins change the same person in the same team, the last edit stays.
 
 Removing a person takes all their team roles away. Inviting them again brings none of them back, so set each role again. If a person is being invited for the first time at the same moment, `teams.setMember` can answer `notFound`. Try again once the invitation has succeeded.
 
 If the reply to a change is lost, read the team with `teams.listMembers`, all pages, before you send it again. Another admin may have changed it since.
 
-A caller who is not an active admin gets a `PeopleException` with `notAdmin`, whatever they sent. `teams.setMember` uses the same exception for `invalidEmail` and for `notFound`, when no active person has the address. The other refusals are a `TeamException` with one of these reasons: `invalidKey`, `invalidName`, `invalidPrefix`, `invalidCursor`, `invalidRole`, `keyTaken` or `unknownTeam`. A refused call changes nothing.
+A signed-in caller who is not an active admin gets a `PeopleException` with `notAdmin`, whatever values they sent. One case differs. A request without a required parameter, or with null for one, such as `role`, gets HTTP 400 with the text `Missing required query parameter: role`, also from an admin. `teams.setMember` also uses `PeopleException` for `invalidEmail` and for `notFound`, when no active person has the address. The other refusals are a `TeamException` with one of these reasons: `invalidKey`, `invalidName`, `invalidPrefix`, `invalidCursor`, `invalidRole`, `keyTaken` or `unknownTeam`. A refused call changes nothing.
 
 ### Create a team, step by step
 
@@ -228,7 +228,7 @@ The key does not decide for an alert that is or was in an incident of another te
 6. Compare the key, the name, the addresses and the roles in the last reply with your list. If `next` is not null, send `teams/listMembers` again with that value as `after`. Then ask a member and somebody outside the team what they see. Stay signed in to the console as an admin until they confirm it.
 7. If a rule should open incidents for the team, [name the team in the rule](ingest-pipeline.md#define-correlation-rules) now.
 
-If you get `keyTaken` or no answer, start a new session and read the team with `teams/listMembers` before you change anything. To take a role away later, send `"role":null`. The script refuses `teams/setMember` without `role`.
+If you get `keyTaken` or no answer, start a new session and read the team with `teams/listMembers` before you change anything. To take a role away later, send `"role":"remove"`. The script does not send a `teams/setMember` line that has another `role` or none. It signs you out without sending the later lines.
 
 If you created a wrong key, run the query from step 1 for it:
 
@@ -250,7 +250,7 @@ Do not delete or change a key with SQL. Nothing can take back what somebody has 
 | `people`, all three calls | no | no | no | yes |
 | `teams`, all five calls | no | no | no | yes |
 
-Correlia reads the role on every call, so a change applies from the person's next call, even if they repeat one that already worked. Without a valid session the answer is HTTP 401. A viewer without operator rights in a team gets `operator_access_denied` from `incidentOperator`, whatever they send. A viewer gets the same code from `deadLetter`, and `ConsoleAccessDeniedException` from the simulator, the mapping preview and the Icinga 2 status. An `incidentOperator` gets `operator_access_denied` from `deadLetter`. `people` and `teams` answer everyone but an admin with `notAdmin`. All these refusals are HTTP 400.
+Correlia reads the role on every call, so a change applies from the person's next call, even if they repeat one that already worked. Without a valid session the answer is HTTP 401. A viewer without operator rights in a team gets `operator_access_denied` from `incidentOperator`, whatever they send. A viewer gets the same code from `deadLetter`, and `ConsoleAccessDeniedException` from the simulator, the mapping preview and the Icinga 2 status. An `incidentOperator` gets `operator_access_denied` from `deadLetter`. `people` and `teams` answer everyone but an admin with `notAdmin`, unless the request lacks a required parameter. All these refusals are HTTP 400.
 
 An admin can [create teams and give people a role in them](#manage-teams). Do not add teams with SQL. The alert list, the incident list, their live updates, incident details and stored events in the simulator check team roles, as [What teams change](console-feed.md#what-teams-change) describes. Correlia's own notices in the alert feed, such as a failed rule or a lost plugin, go only to installation admins. If an incident does have a team, only the team's operators and installation admins can use the eight `incidentOperator` calls on it. A merge or link needs operator rights on both incidents. The table's other rows always use the installation role. Removing a person also deletes their team roles, and a new invitation does not bring them back.
 

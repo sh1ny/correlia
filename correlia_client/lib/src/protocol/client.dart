@@ -590,8 +590,9 @@ class EndpointRuleSimulator extends _isc.EndpointRef {
 /// Lets admins create and name teams and set who is in them.
 ///
 /// Every call needs an active installation admin. Being an operator of a team
-/// is not enough. Anyone else gets [PeopleRefusal.notAdmin], whatever they
-/// sent.
+/// is not enough. Anyone else who is signed in gets [PeopleRefusal.notAdmin],
+/// whatever values they sent. Serverpod refuses a request without a required
+/// parameter before that check.
 /// {@category Endpoint}
 class EndpointTeams extends _isc.EndpointRef {
   EndpointTeams(_isc.EndpointCaller caller) : super(caller);
@@ -649,11 +650,11 @@ class EndpointTeams extends _isc.EndpointRef {
   );
 
   /// Gives the person with [email] the team [role] `viewer` or `operator`, or
-  /// takes their role in this team away when it is null.
+  /// takes their role in this team away when it is `remove`.
   _ida.Future<void> setMember(
     String key,
     String email,
-    String? role,
+    String role,
   ) => caller.callServerEndpoint<void>(
     'teams',
     'setMember',

@@ -231,8 +231,8 @@ INSERT INTO team_member SELECT id,'$team','viewer' FROM added''');
           (' Sam@Example.test', 'viewer', ['blue viewer', 'red viewer']),
           ('sam@example.TEST ', 'viewer', ['blue viewer', 'red viewer']),
           ('sam@example.test', 'operator', ['blue operator', 'red viewer']),
-          ('sam@example.test', null, ['red viewer']),
-          ('sam@example.test', null, ['red viewer']),
+          ('sam@example.test', 'remove', ['red viewer']),
+          ('sam@example.test', 'remove', ['red viewer']),
         ]) {
           await People.setTeamRole(admin, 'blue', email, role);
           expect(await roles(sam), expected);
@@ -266,7 +266,7 @@ INSERT INTO team_member SELECT id,'$team','viewer' FROM added''');
           ('', 'nobody@example.test', 'admin', refusedTeam(.invalidKey)),
           for (final role in ['admin', 'incidentOperator', '', 'Viewer'])
             ('red', 'nobody@example.test', role, refusedTeam(.invalidRole)),
-          for (final role in ['viewer', null]) ...[
+          for (final role in ['viewer', 'remove']) ...[
             ('red', 'nobody@example.test', role, refusedTeam(.unknownTeam)),
             ('blue', 'a@b.test,c@b.test', role, refused(.invalidEmail)),
             ('blue', 'nobody@example.test', role, refused(.notFound)),
