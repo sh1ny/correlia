@@ -1,6 +1,6 @@
 # Tasks
 
-Draft for the coordinator's design review. Do not apply before review and owner approval.
+Owner approval (2026-12-29): "Should I close the gap and then build the Chrome demo test fix?" The owner chose "Yes, fix it and build", described as "One short check of the new text comes first". The plan includes the RPC fix. Build only after that check passes. This does not authorize a merge.
 
 ## Test map
 
@@ -24,5 +24,5 @@ B is `correlia_server/tool/demo/test/browser_enrichment_demo_test.dart`. All row
 Fail immediately on `Demo failed:` and handle losing futures' errors. Arm `Verified` before Enter. Disable exit watches before planned server stops, Chrome close and final Ctrl-C.
 
 - [ ] 2.1 Demonstrate the old readiness timeout by overriding timers only during held port selection. Restore real timers and keep every browser assertion.
-- [ ] 2.2 Add the zero-duration viewer driver test first. Require `Demo failed: build-nats: deadline expected command completed, got expired` and exit 1. Apply D1 to both launches, the driver scenario, the broker, stream and HTTP limits. Recompute time left at each stage. Verify the zero case and mark its row green. Document C1 and preserve normal and `--check` defaults. Connect D2 through Chrome and teardown. Keep accessible names except while a code is visible.
+- [ ] 2.2 Add the zero-duration viewer driver test first. Require `Demo failed: build-nats: deadline expected command completed, got expired` and exit 1. Apply D1 to both launches, the driver scenario, the broker, stream, HTTP and RPC limits. Recompute time left at each stage. Verify the zero case and mark its row green. Document C1 and preserve normal and `--check` defaults. Connect D2 through Chrome and teardown. Keep accessible names except while a code is visible.
 - [ ] 2.3 From `correlia_server`, run `mise exec -- dart test tool/demo/test/browser_enrichment_demo_test.dart` with headless Chrome. Require both real cases, release and all focused tests to pass. Mark the remaining row green.

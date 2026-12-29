@@ -4,7 +4,7 @@
 
 ### Requirement: Real Chrome demo waits
 
-Both Real Chrome tests SHALL wait for observations. Only hang guards SHALL time their waits, server starts, HTTP calls, builds, broker, stream setup, sign-in and evidence stages. Failures SHALL name the pending observation and show demo output so far without credentials. Normal demo limits SHALL stay unchanged. Tests can still hit #154 limits on helpers, stops, reaping, private SQL, instant queries, simulator HTTP, JetStream reads, catalog locks and sweeps.
+Both Real Chrome tests SHALL wait for observations. Only hang guards SHALL time their waits, server starts, HTTP calls, builds, broker, stream setup, sign-in and evidence stages. Failures SHALL name the pending observation and show demo output so far without credentials. Normal demo limits SHALL stay unchanged. Limits tracked in #154 are exempt: helpers, stops, reaping, private SQL, instant queries, simulator HTTP, JetStream reads, catalog locks and sweeps.
 
 #### Scenario: Slow work completes
 - **WHEN** readiness or the viewer prompt arrives after the old cutoff while the test and demo are still waiting
