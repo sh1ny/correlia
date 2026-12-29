@@ -9,15 +9,15 @@ B is `correlia_server/tool/demo/test/browser_enrichment_demo_test.dart`. All row
 | Requirement | Scenario | Test file | Test name | State |
 |---|---|---|---|---|
 | Real Chrome demo waits | Slow work completes | B | Real Flutter app uses localhost after an API retry and clears a live alert | red |
-| Real Chrome demo waits | Slow work completes | B | Late prompt and verification advance the viewer | red |
-| Real Chrome demo waits | Progress stops | B | Guard names missing observation and shows both open pipes | red |
-| Real Chrome demo waits | The demo fails first | B | Error or unexpected exit ends the active step | red |
+| Real Chrome demo waits | Slow work completes | B | Late prompt and verification advance the viewer | green |
+| Real Chrome demo waits | Progress stops | B | Guard names missing observation and shows both open pipes | green |
+| Real Chrome demo waits | The demo fails first | B | Error or unexpected exit ends the active step | green |
 | Real Chrome demo waits | The demo exhausts its own budget | B | Zero viewer budget names build-nats and exits with 1 | red |
 
 ## 1. Observe the demo
 
-- [ ] 1.1 Add the three small stream and guard cases in B. Confirm failure for missing progress, lost diagnostics and late detection. Cover all initial markers in one chunk, warnings, premature zero and nonzero exits, a held browser action and an error before EOF.
-- [ ] 1.2 Implement D2 and the manual guard input in B. Verify the cases without Chrome, real delays or credentials. Check normal stop, a late error and one cleanup. Mark those rows green.
+- [x] 1.1 Add the three small stream and guard cases in B. Confirm failure for missing progress, lost diagnostics and late detection. Cover all initial markers in one chunk, warnings, premature zero and nonzero exits, a held browser action and an error before EOF.
+- [x] 1.2 Implement D2 and the manual guard input in B. Verify the cases without Chrome, real delays or credentials. Check normal stop, a late error and one cleanup. Mark those rows green.
 
 ## 2. Run both real paths
 

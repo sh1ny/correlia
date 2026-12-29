@@ -14,6 +14,71 @@ import '../private_server.dart';
 import '../run_directory.dart';
 
 void main() {
+  test('Late prompt and verification advance the viewer', () async {
+    final process = _FakeDemo();
+    await _skipping(const Duration(minutes: 8), () async {
+      final demo = _ViewerDemo(_Watch(), process);
+      final prompt = demo.prompt();
+      await pumpEventQueue();
+      process.warn('Kept earlier demo old: busy');
+      process.say(
+        'Console: http://localhost:1/\n'
+        'Read the latest code in /run/code. Choose Alerts.\n'
+        'Confirm the alerts, then press Enter to send recoveries.',
+      );
+      expect(await prompt, ('http://localhost:1/', '/run/code'));
+      final verified = demo.recover();
+      expect(await process.typed.stream.first, utf8.encode('\n'));
+      await pumpEventQueue();
+      process.say('Verified all eight delivered observations.');
+      await verified;
+      final stopped = demo.interrupt();
+      process.end(0);
+      expect(await stopped, 0);
+      await demo.close();
+    });
+    expect(process.signals, [ProcessSignal.sigint]);
+  });
+
+  test('Guard names missing observation and shows both open pipes', () async {
+    final process = _FakeDemo()
+      ..say('Console: http://localhost:1/')
+      ..warn('Kept earlier demo old: busy');
+    await _skipping(
+      const Duration(minutes: 25),
+      () => _expectFailure(_ViewerDemo(_Watch(), process).prompt(), [
+        'No observation in',
+        'Waiting for: the path of the sign-in code',
+        'Console: http://localhost:1/',
+        'Kept earlier demo old: busy',
+      ]),
+    );
+  });
+
+  test('Error or unexpected exit ends the active step', () async {
+    for (final (end, reason) in [
+      ((_FakeDemo demo) => demo.warn('Demo failed: inbox'), 'failed: inbox'),
+      ((_FakeDemo demo) => demo.exit.complete(0), 'The demo exited with 0'),
+      ((_FakeDemo demo) => demo.exit.complete(3), 'The demo exited with 3'),
+    ]) {
+      final watch = _Watch();
+      final process = _FakeDemo();
+      _ViewerDemo(watch, process);
+      final held = watch.step('the row X', () => Completer<void>().future);
+      end(process);
+      await _expectFailure(held, [reason, 'Waiting for: the row X']);
+    }
+    // An error during the requested stop outweighs the clean exit after it.
+    final watch = _Watch();
+    final process = _FakeDemo()
+      ..warn('Could not stop JetStream: stuck')
+      ..end(0);
+    final demo = _ViewerDemo(watch, process);
+    await _expectFailure(watch.step('a clean exit', demo.interrupt), [
+      'Could not stop JetStream: stuck',
+    ]);
+  });
+
   test(
     'Real Flutter app uses localhost after an API retry and clears a live alert',
     () async {
@@ -321,6 +386,181 @@ final _config = {
     },
   ],
 };
+
+/// Runs [body] as if [passed] were over for each shorter timer set while [held].
+T _skipping<T>(
+  Duration passed,
+  T Function() body, {
+  bool Function()? held,
+}) => runZoned(
+  body,
+  zoneSpecification: ZoneSpecification(
+    createTimer: (_, parent, zone, delay, callback) => parent.createTimer(
+      zone,
+      delay <= passed && held?.call() != false ? Duration.zero : delay,
+      callback,
+    ),
+  ),
+);
+
+final class _FakeDemo implements Process {
+  final out = StreamController<List<int>>();
+  final err = StreamController<List<int>>();
+  final typed = StreamController<List<int>>();
+  final exit = Completer<int>();
+  final signals = <ProcessSignal>[];
+
+  void say(String text) => out.add(utf8.encode('$text\n'));
+  void warn(String text) => err.add(utf8.encode('$text\n'));
+  void end(int code) {
+    unawaited(out.close());
+    unawaited(err.close());
+    exit.complete(code);
+  }
+
+  @override
+  late final stdout = out.stream;
+  @override
+  late final stderr = err.stream;
+  @override
+  late final stdin = IOSink(typed);
+  @override
+  late final exitCode = exit.future;
+  @override
+  int get pid => 0;
+  @override
+  bool kill([ProcessSignal signal = ProcessSignal.sigterm]) {
+    signals.add(signal);
+    return true;
+  }
+}
+
+Future<void> _expectFailure(Future<void> run, List<String> parts) =>
+    expectLater(
+      run,
+      throwsA(predicate((e) => stringContainsInOrder(parts).matches('$e', {}))),
+    );
+
+/// The observation a test waits for, and the first failure that ends the wait.
+final class _Watch {
+  _Watch() {
+    final guard = Timer(_limit, () => fail('No observation in $_limit'));
+    addTearDown(() {
+      guard.cancel();
+      printOnFailure(report);
+    });
+    _failure.future.ignore();
+  }
+
+  static const _limit = Duration(minutes: 25);
+  final _clock = Stopwatch()..start();
+  final _failure = Completer<Never>();
+  final output = <String>[];
+  var pending = 'the start';
+
+  Duration get left => _limit - _clock.elapsed;
+  bool get failed => _failure.isCompleted;
+  String get report =>
+      ['Waiting for: $pending', 'Demo output so far:', ...output].join('\n');
+
+  void fail(String reason) {
+    if (!failed) _failure.completeError(TestFailure('$reason\n$report'));
+  }
+
+  /// Waits for [observation] or the first failure, whichever comes first.
+  Future<T> step<T>(String observation, Future<T> Function() wait) {
+    if (!failed) pending = observation;
+    return Future.any([_failure.future, if (!failed) wait()]);
+  }
+
+  /// Fails when [exit] completes. Call the result before a planned stop.
+  void Function() exits(String name, Future<int> exit) {
+    var planned = false;
+    exit.then((code) => planned ? null : fail('$name exited with $code'));
+    return () => planned = true;
+  }
+}
+
+/// The interactive demo process, read from launch until both pipes close.
+final class _ViewerDemo {
+  _ViewerDemo(this._watch, this._process) {
+    _planExit = _watch.exits('The demo', _process.exitCode);
+    _drained = [_process.stdout, _process.stderr].map(_read).wait;
+    _process.stdin.done.ignore();
+  }
+
+  final _Watch _watch;
+  final Process _process;
+  late final void Function() _planExit;
+  late final Future<void> _drained;
+  var _line = Completer<void>();
+  var _interrupted = false;
+
+  /// The exit code, once both pipes are read to their end.
+  Future<int> get finished => _drained.then((_) => _process.exitCode);
+
+  Future<void> _read(Stream<List<int>> pipe) => pipe
+      .handleError((Object error) => _watch.fail('Demo output: $error'))
+      .transform(const Utf8Decoder(allowMalformed: true))
+      .transform(const LineSplitter())
+      .forEach((line) {
+        _watch.output.add(line);
+        if (line.startsWith(RegExp('Demo failed:|Could not stop'))) {
+          _watch.fail(line);
+        }
+        _line.complete();
+        _line = Completer();
+      });
+
+  /// Waits for [text], which may be printed already.
+  Future<Match> printed(String observation, Pattern text) =>
+      _watch.step(observation, () async {
+        while (true) {
+          final match = _watch.output.expand(text.allMatches).firstOrNull;
+          if (match != null) return match;
+          await _line.future;
+        }
+      });
+
+  /// The console URL and the path of the code, once the demo waits for Enter.
+  Future<(String, String)> prompt() async {
+    final console = await printed(
+      'the console URL',
+      RegExp(r'^Console: (.+)$'),
+    );
+    final code = await printed(
+      'the path of the sign-in code',
+      RegExp(r'Read the latest code in (.+)\. Choose Alerts\.$'),
+    );
+    await printed('the Enter prompt', 'press Enter to send recoveries.');
+    return (console[1]!, code[1]!);
+  }
+
+  Future<void> recover() {
+    final verified = printed(
+      'the verified recoveries',
+      'Verified all eight delivered observations.',
+    );
+    _process.stdin.writeln();
+    return verified;
+  }
+
+  /// Sends Ctrl-C once.
+  Future<int> interrupt() {
+    _planExit();
+    if (!_interrupted) _process.kill(ProcessSignal.sigint);
+    _interrupted = true;
+    return finished;
+  }
+
+  Future<void> close() => interrupt().timeout(
+    const Duration(minutes: 2),
+    onTimeout: () {
+      _process.kill(ProcessSignal.sigkill);
+      return _process.exitCode;
+    },
+  );
+}
 
 Future<int> _port() async {
   final socket = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
