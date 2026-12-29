@@ -4,6 +4,7 @@ import 'dart:ui' show PointerDeviceKind;
 import 'package:correlia_client/correlia_client.dart';
 import 'package:correlia_flutter/main.dart';
 import 'package:correlia_flutter/src/console_reading_position.dart';
+import 'package:correlia_flutter/src/console_source_ids.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -292,6 +293,25 @@ void main() {
       await tab(tester, 'alerts');
       expect(find.text('4e5c91d7'), findsOneWidget);
       expect(_full(_sourceA), findsNothing);
+    });
+
+    testWidgets('the compact alert table keeps a source ID on one line', (
+      tester,
+    ) async {
+      await tester.runAsync(
+        (FontLoader('Atkinson Hyperlegible Next')..addFont(
+              rootBundle.load('assets/fonts/AtkinsonHyperlegibleNext.ttf'),
+            ))
+            .load,
+      );
+      await boot(tester, 760);
+      expect(
+        {
+          for (final part in sourceIdSegments(_sourceA))
+            tester.getTopLeft(find.text(part).first).dy,
+        },
+        hasLength(1),
+      );
     });
 
     testWidgets(

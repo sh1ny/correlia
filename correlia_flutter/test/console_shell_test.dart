@@ -6,6 +6,7 @@ import 'package:correlia_flutter/main.dart';
 import 'package:correlia_flutter/src/alert_list_page.dart';
 import 'package:correlia_flutter/src/console_foundation.dart';
 import 'package:correlia_flutter/src/console_glyph.dart';
+import 'package:correlia_flutter/src/console_source_ids.dart';
 import 'package:correlia_flutter/src/incident_list_page.dart';
 import 'package:correlia_flutter/src/incident_widgets.dart';
 import 'package:flutter/material.dart';
@@ -448,47 +449,46 @@ void main() {
   });
 
   for (final scale in [1.0, 2.0]) {
-    testWidgets('Show changes reflows with its message at 320 px and $scale×', (
-      tester,
-    ) async {
-      await useLargeText(tester, scale: scale);
-      final first = incident('1');
-      incidents.initial = window([first]);
-      incidents.details.add(() async => members([member('10')]));
-      await start(tester, path: '/incidents');
-      await tester.tap(find.byKey(const ValueKey('incident-1')));
-      await tester.pumpAndSettle();
-      incidents.pages.add(
-        () async => changes(window([incident('3'), first])),
-      );
-      incidents.streams.single.add(FeedWakeUp());
-      await tester.pump();
-      timers.timers
-          .singleWhere(
-            (t) =>
-                t.isActive && t.duration == const Duration(milliseconds: 500),
-          )
-          .fire();
-      await tester.pumpAndSettle();
-      final action = find.widgetWithText(TextButton, 'Show changes');
-      final summary = find.textContaining('new incident');
-      expectVisibleText(tester, paragraphIn(action));
-      expectVisibleText(tester, paragraphIn(summary));
-      final message = tester.getRect(summary);
-      final button = tester.getRect(action);
-      if (scale > 1) {
+    testWidgets(
+      'Show changes fills the line below its message at 320 px and $scale×',
+      (
+        tester,
+      ) async {
+        await useLargeText(tester, scale: scale);
+        final first = incident('1');
+        incidents.initial = window([first]);
+        incidents.details.add(() async => members([member('10')]));
+        await start(tester, path: '/incidents');
+        await tester.tap(find.byKey(const ValueKey('incident-1')));
+        await tester.pumpAndSettle();
+        incidents.pages.add(
+          () async => changes(window([incident('3'), first])),
+        );
+        incidents.streams.single.add(FeedWakeUp());
+        await tester.pump();
+        timers.timers
+            .singleWhere(
+              (t) =>
+                  t.isActive && t.duration == const Duration(milliseconds: 500),
+            )
+            .fire();
+        await tester.pumpAndSettle();
+        final action = find.widgetWithText(TextButton, 'Show changes');
+        final summary = find.textContaining('new incident');
+        expectVisibleText(tester, paragraphIn(action));
+        expectVisibleText(tester, paragraphIn(summary));
+        final message = tester.getRect(summary);
+        final button = tester.getRect(action);
         expect(button.top, greaterThanOrEqualTo(message.bottom));
         expect(button.left, message.left);
-        expect(button.right, greaterThanOrEqualTo(message.right));
-      } else {
-        expect(message.right, lessThan(button.left));
-        expect(button.center.dy, inInclusiveRange(message.top, message.bottom));
-      }
-      await tester.tap(action);
-      await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('incident-3')), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
+        expect(button.right, 320 - 16);
+        expect(find.textContaining('Last update'), findsNothing);
+        await tester.tap(action);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('incident-3')), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
 
   testWidgets('enlarged Delayed and No access words fit on a 320 px console', (
@@ -838,6 +838,34 @@ void main() {
       await key(LogicalKeyboardKey.tab);
     }
     expect(visited, isNotEmpty);
+  });
+
+  testWidgets('UI3 a lost first connection keeps the alert placeholders', (
+    tester,
+  ) async {
+    alerts.failure = TimeoutException('transport gone');
+    await start(tester, path: '/alerts');
+    expect(find.textContaining('Connection lost.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('alert-skeletons')), findsOneWidget);
+  });
+
+  // On the web a selection area adds a browser element that takes focus.
+  testWidgets('ui30 selectable text is not a stop for Tab', (tester) async {
+    final inside = FocusNode();
+    addTearDown(inside.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ConsoleTextSelection(
+          child: Focus(
+            focusNode: inside,
+            child: const Text('mira@example.org'),
+          ),
+        ),
+      ),
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    expect(inside.hasFocus, isFalse);
   });
 
   testWidgets('ui2_direct_navigation_and_the_existing_alert_list', (

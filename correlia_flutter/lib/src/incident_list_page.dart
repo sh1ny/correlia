@@ -682,6 +682,11 @@ final class _IncidentListPageState extends State<IncidentListPage> {
       );
       final firstError =
           snapshot == null && _controller.phase == ConsolePhase.error;
+      // A lost first connection keeps the placeholders until a read answers.
+      final waiting =
+          snapshot == null &&
+          !firstError &&
+          _controller.phase != ConsolePhase.denied;
       final slivers = <Widget>[];
       if (snapshot == null) {
         if (firstError) {
@@ -701,7 +706,7 @@ final class _IncidentListPageState extends State<IncidentListPage> {
               ),
             ),
           );
-        } else if (_controller.phase == ConsolePhase.loading) {
+        } else if (waiting) {
           slivers.add(
             SliverToBoxAdapter(
               child: Column(
@@ -927,7 +932,7 @@ final class _IncidentListPageState extends State<IncidentListPage> {
                 live: _controller.phase == ConsolePhase.error,
                 warning: status != null,
                 compactTimestamp: snapshot?.rows.isEmpty ?? false,
-                lastRead: status == null && (!_waiting || width >= 700)
+                lastRead: status == null && !_waiting
                     ? _controller.lastRead
                     : null,
                 tone: switch (_controller.phase) {
@@ -949,6 +954,7 @@ final class _IncidentListPageState extends State<IncidentListPage> {
                     ? ConsoleMessageAction(
                         text: _waitingText(),
                         label: 'Show changes',
+                        stacked: width < 700,
                         action: TextButton(
                           style: TextButton.styleFrom(
                             backgroundColor: colors.link,
@@ -968,8 +974,7 @@ final class _IncidentListPageState extends State<IncidentListPage> {
                       )
                     : Text(summary),
               ),
-            if (width >= incidentPhoneWidth &&
-                (hasRows || _controller.phase == ConsolePhase.loading))
+            if (width >= incidentPhoneWidth && (hasRows || waiting))
               IncidentHeaders(width: width),
             Expanded(
               child: SelectionArea(

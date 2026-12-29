@@ -96,6 +96,16 @@ void main() {
     await tester.pump();
   }
 
+  testWidgets('UI3 a lost first connection keeps the placeholder rows', (
+    tester,
+  ) async {
+    api.nextSnapshot = () => Future.error(TimeoutException('transport gone'));
+    await show(tester, window([]));
+    expect(find.textContaining('Connection lost.'), findsOneWidget);
+    expect(find.byType(IncidentSkeleton), findsNWidgets(14));
+    expect(find.text('Severity now'), findsOneWidget);
+  });
+
   testWidgets('ui3_first_snapshot_is_pending_or_empty', (tester) async {
     final pending = Completer<ConsoleIncidentSnapshot>();
     api.nextSnapshot = () => pending.future;
@@ -2470,7 +2480,7 @@ void main() {
     );
   }
 
-  testWidgets('Show changes keeps focus when its message wraps', (
+  testWidgets('Show changes keeps focus when its message grows', (
     tester,
   ) async {
     await tester.runAsync(() async {
@@ -2495,9 +2505,9 @@ void main() {
     await tester.pump();
     expect(FocusManager.instance.primaryFocus, same(focus));
     expect(
-      tester.getRect(action).left,
-      greaterThan(
-        tester.getRect(find.text('1 new incident, highest warning.')).right,
+      tester.getRect(action).top,
+      greaterThanOrEqualTo(
+        tester.getRect(find.text('1 new incident, highest warning.')).bottom,
       ),
     );
 

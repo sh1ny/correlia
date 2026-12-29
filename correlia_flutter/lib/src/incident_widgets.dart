@@ -62,9 +62,13 @@ final class IncidentLine extends StatelessWidget {
           padding ??
           EdgeInsets.fromLTRB(
             consoleMargin(width),
-            total == null ? 10 : 18,
+            total != null
+                ? 18
+                : width < 700
+                ? 8
+                : 10,
             consoleMargin(width),
-            total == null ? 9 : 8,
+            total != null || width < 700 ? 8 : 9,
           ),
       decoration: padding == null
           ? BoxDecoration(
@@ -438,14 +442,17 @@ final class _IncidentCells extends StatelessWidget {
                 Align(alignment: Alignment.centerLeft, child: small(time)),
             ]
           : [
-              _Ends([
-                Wrap(
-                  spacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: facts,
-                ),
-                status,
-              ]),
+              ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 21),
+                child: _Ends([
+                  Wrap(
+                    spacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: facts,
+                  ),
+                  status,
+                ]),
+              ),
               cells[5],
               _Ends([cells[6], cells[7]]),
               const SizedBox.shrink(),
@@ -1517,7 +1524,7 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
                         : !initialFailure && (failed || panel.hasMore)
                         ? 12
                         : 0,
-                    bottom: width < 700 ? 18 : 20,
+                    bottom: 24,
                   ),
                 ),
                 child: Column(
@@ -1909,13 +1916,19 @@ final class _MemberCells extends StatelessWidget {
     if (width < 700) {
       final identity = Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        children: [cells[2], cells[3]],
+        spacing: 3,
+        children: [
+          Wrap(spacing: 14, children: [cells[0], cells[1]]),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [cells[2], cells[3]],
+          ),
+        ],
       );
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 3,
         children: [
-          Wrap(spacing: 14, children: [cells[0], cells[1]]),
           if (sourceLink case final link?)
             Row(
               children: [
@@ -1926,8 +1939,9 @@ final class _MemberCells extends StatelessWidget {
           else
             identity,
           cells[4],
-          cells[5],
-          cells[6],
+          // An empty cell would still add its spacing.
+          for (final index in const [5, 6])
+            if (_cells[index] is! SizedBox) cells[index],
         ],
       );
     }

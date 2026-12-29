@@ -109,7 +109,8 @@ final class _AlertListPageState extends State<AlertListPage> {
             controller.lastRead == null;
         final loading =
             controller.lastRead == null &&
-            controller.phase == ConsolePhase.loading;
+            !firstFailure &&
+            controller.phase != ConsolePhase.denied;
         return Material(
           color: colors.surface,
           animationDuration: Duration.zero,
@@ -297,11 +298,11 @@ final class _WideAlertCells extends StatelessWidget {
         if (source case final column?)
           SizedBox(width: 170 * scale, child: column),
         SizedBox(
-          width: 110 * scale,
+          width: (source == null ? 90 : 110) * scale,
           child: Align(alignment: Alignment.centerRight, child: age),
         ),
         SizedBox(
-          width: 120 * scale,
+          width: (source == null ? 110 : 120) * scale,
           child: Align(alignment: Alignment.centerRight, child: time),
         ),
         SizedBox(
@@ -363,10 +364,14 @@ final class _AlertSkeletons extends StatelessWidget {
                   )
                 : Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: 12,
+                    spacing: 3,
                     children: [
-                      Row(children: [bar(width: 72)]),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [bar(width: 72), bar(width: 44)],
+                      ),
                       alert,
+                      const SizedBox.shrink(),
                     ],
                   ),
           );

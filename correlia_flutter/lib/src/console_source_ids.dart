@@ -125,7 +125,10 @@ final class _SourceSelectionState extends State<ConsoleTextSelection> {
 
   @override
   Widget build(BuildContext context) =>
-      SelectionArea(focusNode: _focus, child: widget.child);
+      // On the web the selection area holds a browser element that takes focus.
+      ExcludeFocusTraversal(
+        child: SelectionArea(focusNode: _focus, child: widget.child),
+      );
 
   @override
   void dispose() {

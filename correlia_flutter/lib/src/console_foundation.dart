@@ -170,12 +170,16 @@ final class ConsoleMessageAction extends StatelessWidget {
     this.style,
     this.warning = false,
     this.actionFirst = false,
+    this.stacked = false,
   });
 
   final String text, label;
   final Widget action;
   final TextStyle? style;
   final bool warning, actionFirst;
+
+  /// Whether the action always takes a full line below the message.
+  final bool stacked;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -194,7 +198,7 @@ final class ConsoleMessageAction extends StatelessWidget {
           26;
       final enlarged = scale.scale(15) > 15;
       final availableForText = constraints.maxWidth - buttonWidth - 12;
-      final below = availableForText < (enlarged ? textWidth : 132);
+      final below = stacked || availableForText < (enlarged ? textWidth : 132);
       final message = warning
           ? Semantics(
               liveRegion: true,
@@ -217,8 +221,10 @@ final class ConsoleMessageAction extends StatelessWidget {
       // Relayout without remounting a focused action when the message grows.
       final button = SizedBox(
         key: const ValueKey('action'),
-        width: below && enlarged ? double.infinity : null,
-        child: action,
+        width: stacked || below && enlarged ? double.infinity : null,
+        child: stacked
+            ? Padding(padding: const EdgeInsets.only(bottom: 4), child: action)
+            : action,
       );
       final copy = Flexible(
         key: const ValueKey('message'),
@@ -231,7 +237,11 @@ final class ConsoleMessageAction extends StatelessWidget {
         crossAxisAlignment: below
             ? CrossAxisAlignment.start
             : CrossAxisAlignment.center,
-        spacing: below ? 8 : 12,
+        spacing: stacked
+            ? 4
+            : below
+            ? 8
+            : 12,
         children: !below && actionFirst ? [button, copy] : [copy, button],
       );
     },
