@@ -9,6 +9,7 @@ import 'package:correlia_client/correlia_client.dart';
 import 'package:postgres/postgres.dart' show Connection;
 import 'package:test/test.dart';
 
+import '../support/approved_calls.dart';
 import '../support/child_server.dart';
 import '../support/incident_fixture.dart' show incidentRule;
 import '../support/incident_operator_pipeline.dart';
@@ -31,6 +32,22 @@ final class _Teams {
   final ChildServer api;
   final Connection pg;
   final TestPerson sam;
+
+  /// The calls that each session token made through [send] and [_Evidence].
+  final calls = <String, Set<String>>{};
+
+  /// Makes the admin call [method] about teams.
+  Future<void> manage(String method, Map<String, Object?> args) async {
+    await p.admin(api);
+    final reply = await operatorRpc(
+      api,
+      method,
+      args,
+      token: p.adminToken,
+      endpoint: 'teams',
+    );
+    expect(reply.status, 200, reason: '$method: ${reply.body}');
+  }
 
   static Future<void> run(Future<void> Function(_Teams) body) =>
       withOperatorProcess((p) async {
@@ -101,7 +118,18 @@ final class _Teams {
     Map<String, Object?> args, {
     TestPerson? by,
     ChildServer? to,
-  }) => operatorRpc(to ?? api, method, args, token: (by ?? sam).token);
+    String endpoint = 'incidentOperator',
+  }) {
+    final (:token, id: _) = by ?? sam;
+    (calls[token] ??= {}).add('$endpoint.$method');
+    return operatorRpc(
+      to ?? api,
+      method,
+      args,
+      token: token,
+      endpoint: endpoint,
+    );
+  }
 
   Future<Map<String, Object?>> succeed(
     String method,
@@ -117,11 +145,12 @@ final class _Teams {
   /// changes nothing.
   Future<void> refuseAll(
     String code,
-    Iterable<(String, Map<String, Object?>)> calls,
-  ) async {
+    Iterable<(String, Map<String, Object?>)> calls, {
+    TestPerson? by,
+  }) async {
     final before = await operatorState(pg);
     final replies = {
-      for (final (method, args) in calls) await send(method, args),
+      for (final (method, args) in calls) await send(method, args, by: by),
     };
     expect(replies, hasLength(1));
     expect(replies.single.status, 400);
@@ -131,11 +160,20 @@ final class _Teams {
 }
 
 /// One readable incident, one below its threshold and one stored event for
-/// each of red, blue and no team ("public").
+/// each of red, blue and "public", which no team has as its key.
 final class _Evidence {
-  _Evidence._(this.t, this._cursor, this._incidents, this._events);
+  _Evidence._(
+    this.t,
+    this.admin,
+    this._cursor,
+    this._incidents,
+    this._events,
+  );
 
   final _Teams t;
+
+  /// An installation admin without any team.
+  final TestPerson admin;
 
   /// The feed position of an admin before any of the evidence.
   final String _cursor;
@@ -165,7 +203,7 @@ final class _Evidence {
     await postOutputAlert(
       receiver,
       alerts: [
-        for (final group in incidents.keys) {'alertname': group},
+        for (final group in incidents.keys) {'alertname': group, 'team': group},
       ],
     );
     List<List<Object?>> stored;
@@ -175,12 +213,8 @@ final class _Evidence {
         'JOIN alerts a ON a.fingerprint=correlia_event_subject(e.payload)',
       );
     } while (stored.length < incidents.length);
-    // Nothing in this release gives an alert its key.
-    await t.pg.execute(
-      "UPDATE alerts SET team_id=summary WHERE summary IN ('red','blue')",
-    );
     await t.record('output_queue', 1, 'output_overflow');
-    return _Evidence._(t, start.cursor, incidents, {
+    return _Evidence._(t, admin, start.cursor, incidents, {
       for (final [group, id, observed] in stored)
         group as String: {
           'eventId': id,
@@ -202,11 +236,11 @@ final class _Evidence {
       Map<String, Object?> args = const {},
     ]) async {
       while (true) {
-        final reply = await operatorRpc(
-          server ?? t.api,
+        final reply = await t.send(
           method,
           args,
-          token: person.token,
+          by: person,
+          to: server,
           endpoint: endpoint,
         );
         // Only a slow machine uses up the time limit of so small a read.
@@ -303,7 +337,14 @@ final class _Evidence {
       live.where((entry) => entry['entityKind'] == 'alert'),
       hasLength(groups.length),
     );
-    expect(live, hasLength(2 * groups.length));
+    // Admins also see that an output overflowed.
+    expect(
+      live.map((entry) => entry['entityKind']).toSet().difference({
+        'alert',
+        'incident',
+      }),
+      person == admin ? {'output_queue'} : isEmpty,
+    );
     expect(
       (await follow('incidentConsole')).map((entry) => entry['incidentId']),
       unorderedEquals(ids),
@@ -416,6 +457,167 @@ void main() {
     }),
   );
 
+  test(
+    'TA6 Registration activates stored evidence',
+    () => _Teams.run((t) async {
+      final other = await _Teams.start(t.p, role: 'all');
+      final ada = await t.p.join(t.api, 'ada', PersonRole.admin);
+      final olga = await t.p.join(t.api, 'olga');
+      final oscar = await t.p.join(t.api, 'oscar');
+      final cursor =
+          (await t.p.client(t.api, ada.token).alertConsole.snapshot()).cursor;
+      await t.manage('create', {'key': 'green', 'name': 'Green'});
+      final (:id, :alert) = await t.incident('green', 'green');
+      await t.pg.execute(
+        'UPDATE incidents SET crossed_version=1,crossed_seconds=0,'
+        'crossed_nanos=0 WHERE id=$id',
+      );
+      await t.pg.execute(
+        "UPDATE alerts SET team_id='payments' WHERE id=$alert",
+      );
+      await t.record('incident', id, 'opened');
+      await t.record('alert', alert, 'created');
+      await postOutputAlert(
+        other,
+        alerts: [
+          {'alertname': 'stored', 'team': 'payments'},
+          {'alertname': 'typo', 'team': 'Payments'},
+        ],
+      );
+      final events = <String, Map<String, Object?>>{};
+      while (events.length < 2) {
+        for (final [name, event, observed] in await t.pg.execute(
+          'SELECT a.summary,e.event_id::text,e.observed_at FROM events e '
+          'JOIN alerts a ON a.fingerprint=correlia_event_subject(e.payload)',
+        )) {
+          events[name! as String] = {
+            'eventId': event,
+            'observedAt': (observed! as DateTime).toUtc().toIso8601String(),
+          };
+        }
+      }
+
+      /// Checks what [person] sees on both servers, always from the same old
+      /// cursor, and returns the stamp.
+      Future<String> sees(TestPerson person, Set<String> names) async {
+        final stamps = <String>{};
+        for (final server in [t.api, other]) {
+          final client = t.p.client(server, person.token);
+          final green = names.contains('green-one');
+          final list = await client.alertConsole.snapshot();
+          expect(list.alerts.map((row) => row.summary), unorderedEquals(names));
+          stamps.add(list.accessStamp);
+          final feed = await readableFeed(client, cursor);
+          expect(
+            feed.alerts.map((row) => row.summary),
+            unorderedEquals(names.difference({'green-two'})),
+          );
+          final incidents = await client.incidentConsole.feed(cursor, 100);
+          expect(incidents.entries, hasLength(green ? 1 : 0));
+          expect(incidents.window.rows, hasLength(green ? 1 : 0));
+          for (final MapEntry(key: name, value: event) in events.entries) {
+            final result = await client.ruleSimulator.simulate(
+              eventId: event['eventId']! as String,
+              observedAt: event['observedAt']! as String,
+            );
+            expect(
+              result.error?.code,
+              names.contains(name) ? isNull : 'event_not_found',
+              reason: name,
+            );
+          }
+        }
+        return stamps.single;
+      }
+
+      const green = {'green-one', 'green-two'};
+      const all = {'stored', 'typo', ...green};
+      final none = await sees(olga, {'stored', 'typo'});
+      await t.manage('create', {'key': 'payments', 'name': 'Payments'});
+      expect(await sees(olga, {'typo'}), none);
+      await sees(oscar, {'typo'});
+      await sees(ada, all);
+
+      const olgaPays = {'key': 'payments', 'email': 'olga@example.test'};
+      await t.manage('setMember', {...olgaPays, 'role': 'viewer'});
+      final viewer = await sees(olga, {'stored', 'typo'});
+      expect(viewer, isNot(none));
+      await sees(oscar, {'typo'});
+      await t.manage('rename', {'key': 'payments', 'name': 'Billing'});
+      expect(await sees(olga, {'stored', 'typo'}), viewer);
+      await t.manage('setMember', {
+        'key': 'green',
+        'email': 'oscar@example.test',
+        'role': 'viewer',
+      });
+      await sees(oscar, {'typo', ...green});
+      await t.manage('setMember', {...olgaPays, 'role': null});
+      expect(await sees(olga, {'typo'}), none);
+      await sees(ada, all);
+    }),
+  );
+
+  test(
+    'AC17 No resource bypass',
+    () => _Teams.run((t) async {
+      for (final key in ['red', 'blue']) {
+        await t.manage('create', {'key': key, 'name': key});
+      }
+      final other = await _Teams.start(t.p, role: 'all');
+      final evidence = await _Evidence.add(t, other);
+      final olga = await t.p.join(t.api, 'olga');
+      final bob = await t.p.join(t.api, 'bob', PersonRole.viewer);
+      final ada = evidence.admin;
+      await t.manage('setMember', {
+        'key': 'red',
+        'email': 'bob@example.test',
+        'role': 'operator',
+      });
+      expect(await evidence.readable(olga), {'public'});
+      expect(await evidence.readable(bob, simulates: false), {'red', 'public'});
+      expect(await evidence.readable(ada), {'red', 'blue', 'public'});
+      // Its deliveries would change the outbox during the comparisons below.
+      await other.stop();
+
+      var serial = 0;
+
+      /// The eight valid calls, each on new incidents of Red.
+      Future<List<(String, Map<String, Object?>)>> work() async => [
+        for (var i = 0; i < 8; i++)
+          await () async {
+            serial++;
+            final (:id, :alert) = await t.incident('red', 'work-$serial');
+            final target = await t.incident('red', 'target-$serial');
+            final (method, args) = operatorCalls(id, target.id, alert)[i];
+            return (
+              method,
+              {...args, if (i < 7) 'requestId': actionKey(serial)},
+            );
+          }(),
+      ];
+      final hidden = await work();
+      final tried = [
+        ...hidden,
+        ...operatorCalls(_missing, _missing - 1, _missing),
+      ];
+      await t.refuseAll('not_found', tried, by: olga);
+      for (final (person, calls) in [(ada, hidden), (bob, await work())]) {
+        for (final (method, args) in calls) {
+          final reply = await t.send(method, args, by: person);
+          expect(reply.status, 200, reason: '$method: ${reply.body}');
+        }
+      }
+      // The saved results of the admin stay hidden too.
+      await t.refuseAll('not_found', tried, by: olga);
+
+      final scoped = callsWhere((rule) => rule.isScoped);
+      expect(scoped, hasLength(15));
+      for (final person in [olga, bob, ada]) {
+        expect(t.calls[person.token], scoped);
+      }
+    }),
+  );
+
   test('TR6 Refusing check', () async {
     final f = await OperatorPipeline.open();
     await f.p.publish([incidentRule('r', count: 2)]);
@@ -525,6 +727,7 @@ void main() {
       await record();
       expect(await live(), everyElement(isTrue));
       f.runtime.teamAccessForTest = const NoAccess();
+      f.called.clear();
       expect(await live(), everyElement(isFalse));
     } finally {
       release.complete();
@@ -550,6 +753,10 @@ void main() {
     for (final stored in [event, notice]) {
       expect(await simulate(stored['id']), unknown);
     }
+    expect(
+      f.called,
+      callsWhere((rule) => rule == .read || rule == .storedTool),
+    );
     f.runtime.teamAccessForTest = null;
     await allowed();
   });

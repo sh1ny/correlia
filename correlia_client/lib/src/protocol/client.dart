@@ -44,6 +44,9 @@ import 'package:correlia_client/src/protocol/queue/queue_status.dart'
     as _ihsacgcw;
 import 'package:correlia_client/src/protocol/rule_simulation_result.dart'
     as _icgerf50;
+import 'package:correlia_client/src/protocol/team_info.dart' as _i0yygsj8;
+import 'package:correlia_client/src/protocol/team_member_page.dart'
+    as _i2a601sk;
 import 'package:http/http.dart' as _i85jenna;
 import 'package:serverpod_auth_core_client/serverpod_auth_core_client.dart'
     as _iacc;
@@ -584,6 +587,84 @@ class EndpointRuleSimulator extends _isc.EndpointRef {
   );
 }
 
+/// Lets admins create and name teams and set who is in them.
+///
+/// Every call needs an active installation admin. Being an operator of a team
+/// is not enough. Anyone else gets [PeopleRefusal.notAdmin], whatever they
+/// sent.
+/// {@category Endpoint}
+class EndpointTeams extends _isc.EndpointRef {
+  EndpointTeams(_isc.EndpointCaller caller) : super(caller);
+
+  @override
+  String get name => 'teams';
+
+  /// Registers a team with the permanent [key] and the display [name].
+  ///
+  /// Work that already carries the key belongs to the team from the next read.
+  _ida.Future<_i0yygsj8.TeamInfo> create(
+    String key,
+    String name,
+  ) => caller.callServerEndpoint<_i0yygsj8.TeamInfo>(
+    'teams',
+    'create',
+    {
+      'key': key,
+      'name': name,
+    },
+  );
+
+  /// Gives the team with [key] another display [name].
+  _ida.Future<_i0yygsj8.TeamInfo> rename(
+    String key,
+    String name,
+  ) => caller.callServerEndpoint<_i0yygsj8.TeamInfo>(
+    'teams',
+    'rename',
+    {
+      'key': key,
+      'name': name,
+    },
+  );
+
+  /// Returns the first 50 teams whose name starts with [prefix].
+  _ida.Future<List<_i0yygsj8.TeamInfo>> search(String prefix) =>
+      caller.callServerEndpoint<List<_i0yygsj8.TeamInfo>>(
+        'teams',
+        'search',
+        {'prefix': prefix},
+      );
+
+  /// Returns up to 50 members of the team with [key], after the ID [after].
+  _ida.Future<_i2a601sk.TeamMemberPage> listMembers(
+    String key,
+    String? after,
+  ) => caller.callServerEndpoint<_i2a601sk.TeamMemberPage>(
+    'teams',
+    'listMembers',
+    {
+      'key': key,
+      'after': after,
+    },
+  );
+
+  /// Gives the person with [email] the team [role] `viewer` or `operator`, or
+  /// takes their role in this team away when it is null.
+  _ida.Future<void> setMember(
+    String key,
+    String email,
+    String? role,
+  ) => caller.callServerEndpoint<void>(
+    'teams',
+    'setMember',
+    {
+      'key': key,
+      'email': email,
+      'role': role,
+    },
+  );
+}
+
 class Modules {
   Modules(Client client) {
     serverpod_auth_idp = _iaic.Caller(client);
@@ -633,6 +714,7 @@ class Client extends _isc.ServerpodClientShared {
     me = EndpointMe(this);
     people = EndpointPeople(this);
     ruleSimulator = EndpointRuleSimulator(this);
+    teams = EndpointTeams(this);
     modules = Modules(this);
   }
 
@@ -658,6 +740,8 @@ class Client extends _isc.ServerpodClientShared {
 
   late final EndpointRuleSimulator ruleSimulator;
 
+  late final EndpointTeams teams;
+
   late final Modules modules;
 
   @override
@@ -673,6 +757,7 @@ class Client extends _isc.ServerpodClientShared {
     'me': me,
     'people': people,
     'ruleSimulator': ruleSimulator,
+    'teams': teams,
   };
 
   @override

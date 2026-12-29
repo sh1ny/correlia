@@ -424,8 +424,8 @@ Restart only upgraded binaries. An older process ignores team roles. To go back,
 that backup with the older version.
 
 The step adds two empty tables, `team` and `team_member`, and an empty `team_id` on every
-incident. Nobody's rights change. Correlia has no supported way to create a team in this
-version. Do not add teams with SQL.
+incident. Nobody's rights change until an admin [creates a team](sign-in.md#manage-teams).
+Do not add teams with SQL.
 
 Two replies change for operators on every installation, also without teams. An incident
 ID that does not exist now gives `not_found` when storage is full, where it gave
@@ -527,9 +527,36 @@ Whoever controls a source, a mapping, a query result or an enrichment rule can s
 label. As soon as a team has that key, a wrong label can hide an alert from the people who need
 it or show it to another team. A failed enrichment action can leave the label of the source in
 place. Review the sources and enrichment rules before a key is registered: it applies at the next
-read to every alert that already stores it. A team without members leaves such an alert to the
-admins only. Data that Correlia has already sent cannot be recalled, and NATS and webhooks
-receive all alerts routed to them.
+read to every alert that already stores it, unless an incident of a team crossed its threshold for
+that alert. A team without members leaves such an alert to the admins only. Data that Correlia
+has already sent cannot be recalled, and NATS and webhooks receive all alerts routed to them.
+
+#### Check the stored keys before you create a team
+
+This query lists every key that alerts store, with the number of firing and of all alerts. Compare
+it with the key you want to create:
+
+```sh
+psql -X -At -d correlia -c "
+SELECT to_json(team_id) AS key, octet_length(team_id) AS bytes,
+  count(*) FILTER (WHERE status='firing') AS firing, count(*) AS stored
+FROM alerts WHERE team_id IS NOT NULL GROUP BY team_id ORDER BY team_id;"
+```
+
+Each line has the key in quotes, its length in bytes, and the two counts. The quotes show spaces
+at the ends. If two keys look alike but have different lengths, they are different keys.
+
+With the Compose bundle, replace `psql` at the start with
+`docker compose exec -T --user postgres postgres psql -U postgres`. With systemd, replace it with
+`sudo -u postgres psql`. Leave the rest as it is.
+
+Right after an upgrade from 0.1.0 no alert has a stored key, so an empty result proves nothing.
+Run the query only after every source has sent new alerts through the new version. A duplicate of
+an old alert does not count, because it stores no key. An alert that keeps firing can stay without
+a key, and then everyone who is signed in still sees it.
+
+Correct a wrong spelling at the source or in the enrichment rule that sets it, and check that a new
+alert stores the right key. [Create a team](sign-in.md#create-a-team-step-by-step) has the next steps.
 
 #### Find out why someone cannot see an alert
 
@@ -1049,8 +1076,8 @@ an unknown key it stops with exit code 1 and names the first such rule in the fi
 ingest bootstrap config correlation.rules[0].team: unknown_team
 ```
 
-The active configuration does not change. Correct the key or remove `team`, then start again. This
-version has no supported way to create a team, so for now every key is unknown.
+The active configuration does not change. Correct the key or remove `team`, then start again.
+[Create the team](sign-in.md#manage-teams) and add its members before a rule names it.
 
 Adding, changing or removing `team` is an edit like any other and needs
 `expected_active_snapshot`. It affects only incidents opened after it. A configuration without

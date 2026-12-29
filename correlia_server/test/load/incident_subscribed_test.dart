@@ -4,6 +4,8 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:correlia_server/src/people/people.dart';
+import 'package:correlia_server/src/people/teams.dart';
 import 'package:correlia_server/src/pipeline/pipeline.dart';
 import 'package:test/test.dart';
 
@@ -13,6 +15,27 @@ import '../support/counting_session.dart';
 import '../support/incident_fixture.dart';
 import '../support/incident_pipeline.dart';
 import '../support/storage_budget.dart';
+import '../support/team_fixture.dart';
+
+/// Publishes [rules] correlation rules whose incidents all go to one output.
+Future<String> _publish(IncidentPipeline p, int rules, {String? team}) =>
+    p.publish(
+      [
+        for (var n = 0; n < rules; n++)
+          incidentRule('r$n', count: 1, keys: ['host'], team: team),
+      ],
+      subscribers: [outputId],
+      outputs: [
+        {
+          'id': outputId,
+          'kind': 'plugin',
+          'plugin': 'output-nats',
+          'sha256': 'a' * 64,
+          'config': {'server': 'nats://127.0.0.1:4222', 'stream': 'CORRELIA'},
+          'secret_refs': {'token': 'key'},
+        },
+      ],
+    );
 
 void main() {
   withServerpod(
@@ -22,26 +45,7 @@ void main() {
         final p = IncidentPipeline(builder.build());
         await IncidentHarness.reset(p.session);
         await installStorageFixture(p.session, p.clock());
-        final pin = await p.publish(
-          [
-            for (var n = 0; n < 16; n++)
-              incidentRule('r$n', count: 1, keys: ['host']),
-          ],
-          subscribers: [outputId],
-          outputs: [
-            {
-              'id': outputId,
-              'kind': 'plugin',
-              'plugin': 'output-nats',
-              'sha256': 'a' * 64,
-              'config': {
-                'server': 'nats://127.0.0.1:4222',
-                'stream': 'CORRELIA',
-              },
-              'secret_refs': {'token': 'key'},
-            },
-          ],
-        );
+        final pin = await _publish(p, 16);
         final workerSession = CountingSession(p.session);
         addTearDown(workerSession.close);
         final worker = PipelineRepository(workerSession, clock: p.clock);
@@ -138,9 +142,150 @@ void main() {
         expect(children.single['physical'], 16384);
         expect(children.single['stored_rows'], 16384);
       });
+
+      // The second pair shows how much two equal runs differ.
+      test('Two workers beside team edits', () async {
+        final p = IncidentPipeline(builder.build());
+        await installStorageFixture(p.session, p.clock());
+        for (final edits in [false, true, false, true]) {
+          await _mixed(builder, edits: edits);
+        }
+      });
     },
     rollbackDatabase: RollbackDatabase.disabled,
     ephemeralDatabase: true,
     testGroupTagsOverride: ['load'],
   );
+}
+
+/// Lets two workers open, repeat and clear alerts of team incidents, with or
+/// without an admin who renames the team and changes its members meanwhile.
+Future<void> _mixed(TestSessionBuilder builder, {required bool edits}) async {
+  const alerts = 128, rules = 4, team = 'edited';
+  final batches = Platform.environment['CORRELIA_TEAM_LOAD'] == 'full' ? 60 : 6;
+  final p = IncidentPipeline(builder.build());
+  await IncidentHarness.reset(p.session);
+  final people = await teamPeople(p.session, [team]);
+  p.pin =
+      await p.scalar(
+            'SELECT (SELECT "snapshotId" FROM ingest_active_config)',
+          )
+          as String?;
+  p.revision =
+      await p.scalar(
+            'SELECT coalesce(max(revision),0) FROM ingest_config_snapshot',
+          )
+          as int;
+  await _publish(p, rules, team: team);
+  final workers = [
+    for (var n = 0; n < 2; n++)
+      PipelineRepository(
+        builder.build(),
+        clock: p.clock,
+        retryDelay: (_) => Duration.zero,
+      ),
+  ];
+  // Three batches in turn open 128 alerts, repeat them and clear them.
+  for (var n = 0; n < batches; n++) {
+    await p.seed(
+      [
+        for (var i = 0; i < alerts; i++)
+          problem(
+            'a',
+            n,
+            clear: n % 3 == 2,
+            labels: {'host': 'node${n ~/ 3}-$i'},
+          ),
+      ],
+      at: n,
+      owner: workers.first,
+    );
+  }
+  Future<int> pending() async =>
+      await p.scalar("SELECT count(*) FROM raw_inbox WHERE status='pending'")
+          as int;
+  var working = true;
+  final edited = <String, List<int>>{'rename': [], 'grant': []};
+  var (samples, waits) = (0, 0);
+  final admin = builder
+      .copyWith(
+        authentication: AuthenticationOverride.authenticationInfo(
+          people['admin']!.authUserId.uuid,
+          {},
+        ),
+      )
+      .build();
+  Future<void> repeat(String name, Future<void> Function(int) edit) async {
+    for (var n = 0; working && edits; n++) {
+      final watch = Stopwatch()..start();
+      await edit(n);
+      edited[name]!.add(watch.elapsedMicroseconds);
+    }
+  }
+
+  final timer = Stopwatch()..start();
+  final work =
+      Future.wait([
+        for (final worker in workers)
+          Future(() async {
+            while (await worker.processOne() || await pending() > 0) {}
+          }),
+      ]).whenComplete(() {
+        timer.stop();
+        working = false;
+      });
+  await Future.wait([
+    work,
+    repeat('rename', (n) => Teams.rename(admin, team, 'Name $n')),
+    repeat(
+      'grant',
+      (n) => People.setTeamRole(
+        admin,
+        team,
+        people['outsider']!.email,
+        const ['viewer', 'operator', null][n % 3],
+      ),
+    ),
+    Future(() async {
+      while (working) {
+        samples++;
+        waits +=
+            await p.scalar(
+                  "SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'",
+                )
+                as int;
+      }
+    }),
+  ]);
+  final result = (await p.rows(
+    '''SELECT
+    (SELECT count(*) FROM raw_inbox WHERE status='done') AS done,
+    (SELECT max(attempt_count) FROM raw_inbox) AS charged,
+    (SELECT count(*) FROM events) AS events,
+    (SELECT count(*) FROM outbox) AS stored,
+    (SELECT count(*) FROM activity WHERE entity_kind='incident') AS effects,
+    count(*) AS incidents,count(*) FILTER (WHERE team_id='$team') AS assigned FROM incidents''',
+  )).single;
+  stdout.writeln(
+    jsonEncode({
+      'edits': edits,
+      'elapsed_us': timer.elapsedMicroseconds,
+      for (final MapEntry(:key, :value) in edited.entries) ...{
+        '${key}s': value.length,
+        '${key}_p50_us': value.isEmpty
+            ? null
+            : (value..sort())[value.length ~/ 2],
+        '${key}_max_us': value.lastOrNull,
+      },
+      'lock_wait_samples': '$waits in $samples',
+      'retries': [for (final w in workers) w.counters.retryReasons],
+      'transient': [for (final w in workers) w.counters.transientRetries],
+      ...result,
+    }),
+  );
+  expect(result['done'], batches);
+  expect(result['events'], batches * alerts);
+  expect(result['incidents'], rules * alerts * batches ~/ 3);
+  expect(result['assigned'], result['incidents']);
+  expect(result['stored'], result['effects']);
 }

@@ -163,6 +163,80 @@ The last admin cannot be removed or given another role. Make someone else an adm
 
 A refused call returns a `PeopleException` with one of these reasons: `notAdmin`, `invalidEmail`, `alreadyInvited`, `notFound` or `lastAdmin`.
 
+## Manage teams
+
+A role in a team decides who can see and work its incidents and alerts. [What teams change](console-feed.md#what-teams-change) describes the effect. Only an installation admin can use these calls. A role in a team does not help, and an admin needs no role in it.
+
+| Call | Effect |
+|---|---|
+| `teams.create(key, name)` | Registers a team without members. You do not join it. |
+| `teams.rename(key, name)` | Changes the display name. Access stays the same. |
+| `teams.search(prefix)` | Returns up to 50 teams whose name starts with this text. An empty text gives the first 50. |
+| `teams.listMembers(key, after)` | Returns the team and up to 50 people with a role in it. |
+| `teams.setMember(key, email, role)` | Sets the person's role in this team to `viewer` or `operator`, or takes it away when `role` is null. |
+
+The key is what rules and `team` labels name. It is exact, so `Payments`, `payments` and `payments ` with a space are three different keys. A key can never change, be deleted or pass to another team. The name is for people, and several teams can share one.
+
+A key and a name each have 1 to 128 characters. They cannot be blank or contain control characters. Correlia stores them as you send them, spaces included. If a label is longer than 128 characters, no team can have it as its key.
+
+If two admins create the same key, the first one wins. Every later attempt gets `keyTaken`, also when the name is the same. If two admins rename a team, the last name stays.
+
+A search ignores the case of the letters. For letters outside A to Z that depends on the language setting of the database. `%`, `_` and `\` stand for themselves. The result is sorted by name and then by key. It does not say whether there are more teams, so type more of the name to narrow it. If more than 50 teams share a name, use the key with `teams.listMembers`.
+
+`teams.listMembers` starts with `after` set to null. Pass the `next` of each reply as `after` to get the next page, until `next` is null. The order is by person ID. A person who joins while you read can land on a page you already have, so start again for a final check. Admins are listed only if they have a role in the team.
+
+`teams.setMember` never invites anyone. Use [`people.invite`](#manage-people) first. It changes neither the installation role nor roles in other teams. Always send `role`: a request without it can count as null and take the role away. Setting the same role again succeeds. If two admins change the same person in the same team, the last edit stays.
+
+Removing a person takes all their team roles away. Inviting them again brings none of them back, so set each role again. If a person is being invited for the first time at the same moment, `teams.setMember` can answer `notFound`. Try again once the invitation has succeeded.
+
+If the reply to a change is lost, read the team with `teams.listMembers`, all pages, before you send it again. Another admin may have changed it since.
+
+A caller who is not an active admin gets a `PeopleException` with `notAdmin`, whatever they sent. `teams.setMember` uses the same exception for `invalidEmail` and for `notFound`, when no active person has the address. The other refusals are a `TeamException` with one of these reasons: `invalidKey`, `invalidName`, `invalidPrefix`, `invalidCursor`, `invalidRole`, `keyTaken` or `unknownTeam`. A refused call changes nothing.
+
+### Create a team, step by step
+
+Creating a team takes effect at the next read. From then on, an alert that already stores its key follows this team. Until you add the first member, only admins see such an alert. So prepare everything first.
+
+The key does not decide for an alert that is or was in an incident of another team, once that incident has crossed its threshold. People in that team keep seeing it, and members of the new team do not see it because of its key. Stored simulation uses the same rule for an event whose alert still exists.
+
+1. Check which keys your alerts store with the [query in the ingest guide](ingest-pipeline.md#check-the-stored-keys-before-you-create-a-team). To avoid any gap, create the team and add its people before a source or enrichment rule sets this label.
+2. Write down the address and role of every member.
+3. Start [`team_session.py`](../correlia_server/tool/team_session.py) on the server. It needs Python 3 and nothing else:
+
+   ```sh
+   python3 correlia_server/tool/team_session.py
+   ```
+
+   It asks for your address and the code from the mail, and signs in. Then it reads one call per line, sends it and prints the HTTP status and the reply. An empty line, Ctrl+C or the first refused call signs you out. Lines after a refused call are not sent. It never prints the session token. From another computer, forward port 18080 with `ssh -L 18080:127.0.0.1:18080 <server>` and run a copy of the file there. On Windows the command is `py team_session.py`.
+4. Look at the teams you have, and invite everyone who is missing. An invitation sends no mail:
+
+   ```text
+   teams/search {"prefix":""}
+   people/invite {"email":"sam@example.org","role":"viewer"}
+   ```
+
+   `alreadyInvited` means that the person is already active. The script then ends, so start it again before you go on.
+5. Prepare these lines and paste them together:
+
+   ```text
+   teams/create {"key":"payments","name":"Payments"}
+   teams/setMember {"key":"payments","email":"sam@example.org","role":"operator"}
+   teams/setMember {"key":"payments","email":"ann@example.org","role":"viewer"}
+   teams/listMembers {"key":"payments","after":null}
+   ```
+
+6. Compare the key, the name, the addresses and the roles in the last reply with your list. If `next` is not null, send `teams/listMembers` again with that value as `after`. Then ask a member and somebody outside the team what they see. Stay signed in to the console as an admin until they confirm it.
+7. If a rule should open incidents for the team, [name the team in the rule](ingest-pipeline.md#define-correlation-rules) now.
+
+If you get `keyTaken` or no answer, start a new session and read the team with `teams/listMembers` before you change anything. To take a role away later, send `"role":null`. The script refuses `teams/setMember` without `role`.
+
+If you created a wrong key, run the query from step 1 for it:
+
+- If no alert has the key, leave the team empty and create the right one. The wrong key stays registered, so also check the labels of later alerts.
+- If alerts have the key, take away the roles that should not be there and give the team a name that warns others. Create the right team and correct the sources and rules. Old incidents keep the wrong key, so give the people who work them a role in that team. Keep an admin watching its alerts.
+
+Do not delete or change a key with SQL. Nothing can take back what somebody has already read.
+
 ## Who may do what
 
 | Calls | Nobody signed in | `viewer` | `incidentOperator` | `admin` |
@@ -173,11 +247,12 @@ A refused call returns a `PeopleException` with one of these reasons: `notAdmin`
 | `ruleSimulator`, `mappingPreview`, `icinga2Stream` | no | no | yes | yes |
 | `incidentOperator`, all eight calls including `listNotes`, for incidents without a team | no | no | yes | yes |
 | `deadLetter`, all four calls | no | no | no | yes |
-| `people` | no | no | no | yes |
+| `people`, all three calls | no | no | no | yes |
+| `teams`, all five calls | no | no | no | yes |
 
-Correlia reads the role on every call, so a change applies from the person's next call, even if they repeat one that already worked. Without a valid session the answer is HTTP 401. A viewer without operator rights in a team gets `operator_access_denied` from `incidentOperator`, whatever they send. A viewer gets the same code from `deadLetter`, and `ConsoleAccessDeniedException` from the simulator, the mapping preview and the Icinga 2 status. An `incidentOperator` gets `operator_access_denied` from `deadLetter`.
+Correlia reads the role on every call, so a change applies from the person's next call, even if they repeat one that already worked. Without a valid session the answer is HTTP 401. A viewer without operator rights in a team gets `operator_access_denied` from `incidentOperator`, whatever they send. A viewer gets the same code from `deadLetter`, and `ConsoleAccessDeniedException` from the simulator, the mapping preview and the Icinga 2 status. An `incidentOperator` gets `operator_access_denied` from `deadLetter`. `people` and `teams` answer everyone but an admin with `notAdmin`. All these refusals are HTTP 400.
 
-Correlia can store a team for an incident and a role for each person in that team, but this version has no supported way to create a team. Do not add one with SQL. The alert list, the incident list, their live updates, incident details and stored events in the simulator check team roles, as [What teams change](console-feed.md#what-teams-change) describes. Correlia's own notices in the alert feed, such as a failed rule or a lost plugin, go only to installation admins. If an incident does have a team, only the team's operators and installation admins can use the eight `incidentOperator` calls on it. A merge or link needs operator rights on both incidents. The table's other rows always use the installation role. Removing a person also deletes their team roles, and a new invitation does not bring them back.
+An admin can [create teams and give people a role in them](#manage-teams). Do not add teams with SQL. The alert list, the incident list, their live updates, incident details and stored events in the simulator check team roles, as [What teams change](console-feed.md#what-teams-change) describes. Correlia's own notices in the alert feed, such as a failed rule or a lost plugin, go only to installation admins. If an incident does have a team, only the team's operators and installation admins can use the eight `incidentOperator` calls on it. A merge or link needs operator rights on both incidents. The table's other rows always use the installation role. Removing a person also deletes their team roles, and a new invitation does not bring them back.
 
 An operator who names an incident that does not exist gets `not_found`, also when storage is full or the request reuses a saved key with different input. [Incident operator RPC](ingest-pipeline.md#incident-operator-rpc) lists the order of the answers.
 
@@ -234,6 +309,8 @@ Future<void> main() async {
 ```
 
 Keep the token in memory. Do not print it, save it or pass it as an argument. Sign out when the tool is done.
+
+[`team_session.py`](../correlia_server/tool/team_session.py) does the same in Python, without packages. It sends JSON with POST to `http://127.0.0.1:18080/<endpoint>/<method>`, the token as `Authorization: Bearer <token>`.
 
 ## Upgrade from machine credentials
 

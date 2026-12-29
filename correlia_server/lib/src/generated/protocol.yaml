@@ -39,3 +39,9 @@ people:
   - remove:
 ruleSimulator:
   - simulate:
+teams:
+  - create:
+  - rename:
+  - search:
+  - listMembers:
+  - setMember:

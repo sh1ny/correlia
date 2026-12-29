@@ -281,8 +281,8 @@ from the real folder. See [ADR 0056](../docs/adr/0056-systemd-install.md).
     and rule), which models cannot declare; the other two use ordinary primary keys. `incident_alerts` references the managed `alerts` table by foreign key (ADR 0039).
   - `team` and `team_member`: step 0027 creates both empty, with a text key and a key of person and team.
     `team_member` references the managed `person` table. The step also adds the nullable
-    `incidents.team_id`, which a new incident takes from its opening rule and nothing changes later. No
-    supported call, rule or setting creates a team yet (ADRs 0055, 0059).
+    `incidents.team_id`, which a new incident takes from its opening rule and nothing changes later. Only
+    an installation admin creates a team, with `teams.create` (ADRs 0055, 0059, 0060).
   - `alerts.team_id` and `alerts_firing_id_idx`: step 0028 adds the exact key of a team and an index
     on the IDs of firing alerts for the alert list (ADR 0057). Step 0029 lets the alert state writer store
     the `team` label of a winning observation there. It requires publisher 7 and processor 3 (ADR 0059).
@@ -403,6 +403,7 @@ Accepted ADRs only.
 | [0057](../docs/adr/0057-team-scoped-reads.md) | Lists, incident details and stored simulation show what the teams of a person allow, chosen in SQL before counts and limits; the teams of crossed incidents win over the key of an alert; hidden links are one flag; teams still cannot be created | Reading by every signed-in person in 0048 and of any stored event in 0034 only (extends 0043, 0050 and 0055) |
 | [0058](../docs/adr/0058-live-list-access.md) | Feed pages, lookahead and held-back signals cover only what a person may read; notices need an admin and note entries the right to act; a stamp of the roles in each list reply resets both lists; Alerts reads its full list every 30 seconds and no longer warns about held-back entries; teams still cannot be created | The global feed and held-back signal in 0017 and feed reading by every signed-in person in 0048 only (extends 0055 and 0057) |
 | [0059](../docs/adr/0059-team-assignment.md) | A new incident keeps the team its opening rule names by exact key, an alert the `team` label of its last winning observation; the key must exist at publication; keys never pass to another team; no backfill, and teams still cannot be created | none (extends 0055 and 0057) |
+| [0060](../docs/adr/0060-team-administration.md) | Installation admins create, rename and search teams and set members by five API calls; keys are permanent; a role edit takes the locks of People; a query in the guide explains a hidden alert | Only the temporary ban on creating teams in 0055, 0057, 0058 and 0059 (extends 0046, 0055 and 0059) |
 
 ### Superseded ADRs
 

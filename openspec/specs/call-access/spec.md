@@ -16,7 +16,7 @@ Only the calls and data views below SHALL be available. Each protected call SHAL
   - Viewer: live Alerts and live Incidents including expanded members, no private note text
   - Incident operator, which SHALL mean operator rights on every incident named in the call according to team-access, and always includes an installation admin: `incidentOperator.acknowledge`, `incidentOperator.unacknowledge`, `incidentOperator.close`, `incidentOperator.merge`, `incidentOperator.split`, `incidentOperator.link`, `incidentOperator.addNote`, `incidentOperator.listNotes`
   - Operator: `icinga2Stream.status`, `mappingPreview.preview`, `ruleSimulator.simulate`
-  - Admin: `deadLetter.list`, `deadLetter.status`, `deadLetter.replay`, `deadLetter.replayBatch`, `people.invite`, `people.changeRole`, `people.remove`
+  - Admin: `deadLetter.list`, `deadLetter.status`, `deadLetter.replay`, `deadLetter.replayBatch`, `people.invite`, `people.changeRole`, `people.remove`, `teams.create`, `teams.rename`, `teams.search`, `teams.listMembers`, `teams.setMember`
 #### Scenario: AC2 Refused calls
 - **WHEN** an anonymous or lower-role caller, including an operator calling any `deadLetter` method, asks for a protected method, opens the stream or follows a direct link to protected data
 - **THEN** no protected result, notification or business effect follows, including for a syntactically valid request with a bad cursor, unknown source or invalid draft
@@ -47,6 +47,21 @@ Only the calls and data views below SHALL be available. Each protected call SHAL
 - **WHEN** an installation viewer with Blue operator rights uses the same session for Blue, unassigned incidents, the three installation tools, the four queue calls and people management
 - **THEN** the eight Blue calls can succeed, but the unassigned actions and notes, tool, queue and management calls remain refused
 - **AND** an installation operator with Blue viewer rights can use installation tools and work unassigned incidents but cannot work Blue or read Blue notes
+
+#### Scenario: AC15 Team administration is installation wide
+- **WHEN** an anonymous person, viewer, installation operator, team operator, admin and demoted admin use each team method with valid and invalid business inputs
+- **THEN** only the current admin reaches validation and obtains results or makes changes, without needing membership
+- **AND** missing sessions give 401 and the other refusals give HTTP 400 with `notAdmin`, without disclosing the key, person or input error
+
+#### Scenario: AC16 All calls and streams
+- **WHEN** each protected method and stream receives requests without a session and from a viewer, operator, admin, outsider and people with conflicting roles, and each public method runs without a session and with a signed-in caller
+- **THEN** each returns only the listed result or refusal and has only the allowed effects, including the empty wake-up and the caller's own sign-out
+- **AND** an unlisted method or a change between streaming and unary grants no access
+
+#### Scenario: AC17 No resource bypass
+- **WHEN** an outsider attempts every scoped read and action on another team's work, then an admitted admin does so without any resource grants
+- **THEN** hidden and missing targets give identical answers and no protected result, count, entry, paging signal or mutation escapes, even through a retry
+- **AND** with normal grants a permitted caller can obtain the same work, and a readable incident still shows all its members
 
 ### Requirement: Changes take effect without another sign-in
 

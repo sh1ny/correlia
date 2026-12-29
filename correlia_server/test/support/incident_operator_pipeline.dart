@@ -21,6 +21,7 @@ import 'test_people.dart';
 final class OperatorPipeline {
   OperatorPipeline._(
     this.client,
+    this.called,
     this.person,
     this.p,
     this.runtime,
@@ -29,6 +30,9 @@ final class OperatorPipeline {
 
   /// The generated client, signed in as [person].
   final Client client;
+
+  /// The calls that [client] made, answered or refused.
+  final Set<String> called;
 
   /// The operator who makes every call.
   final TestPerson person;
@@ -69,14 +73,21 @@ final class OperatorPipeline {
       email,
       role: server.PersonRole.incidentOperator,
     );
-    final client = Client('http://127.0.0.1:${fixture.apiPort}/');
+    final called = <String>{};
+    void record(MethodCallContext call) =>
+        called.add('${call.endpointName}.${call.methodName}');
+    final client = Client(
+      'http://127.0.0.1:${fixture.apiPort}/',
+      onSucceededCall: record,
+      onFailedCall: (call, _, _) => record(call),
+    );
     addTearDown(client.close);
     await client.codeSignIn.requestCode(email);
     await signInWork();
     final signedIn = await client.codeSignIn.signIn(email, mail.codeFor(email));
     client.authKeyProvider = SessionBearer(signedIn.token);
     final person = (token: signedIn.token, id: row.id!);
-    return OperatorPipeline._(client, person, p, runtime, p.now);
+    return OperatorPipeline._(client, called, person, p, runtime, p.now);
   }
 
   /// Returns the backend of an observed lock wait on the fixture database.

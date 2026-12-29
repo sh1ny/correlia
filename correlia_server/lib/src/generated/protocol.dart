@@ -11,6 +11,7 @@
 // ignore_for_file: dead_code, unnecessary_type_check
 
 // ignore_for_file: no_leading_underscores_for_library_prefixes
+import 'package:correlia_server/src/generated/team_info.dart' as _il2xg7t0;
 import 'package:serverpod/protocol.dart' as _isp;
 import 'package:serverpod/serverpod.dart' as _is;
 import 'package:serverpod_auth_core_server/serverpod_auth_core_server.dart'
@@ -89,6 +90,11 @@ import 'simulated_label.dart' as _i3ntsck3;
 import 'simulated_link.dart' as _ieclo1rh;
 import 'simulation_error.dart' as _izi5l5xj;
 import 'stored_enrichment_error.dart' as _iy99nx4o;
+import 'team_exception.dart' as _isvd11ly;
+import 'team_info.dart' as _iwao2i6v;
+import 'team_member_info.dart' as _ig6ud1nu;
+import 'team_member_page.dart' as _ix5lonue;
+import 'team_refusal.dart' as _injyg7a7;
 import 'transport_key.dart' as _ix76ovok;
 export 'action_trace.dart';
 export 'alert.dart';
@@ -162,6 +168,11 @@ export 'simulated_label.dart';
 export 'simulated_link.dart';
 export 'simulation_error.dart';
 export 'stored_enrichment_error.dart';
+export 'team_exception.dart';
+export 'team_info.dart';
+export 'team_member_info.dart';
+export 'team_member_page.dart';
+export 'team_refusal.dart';
 export 'transport_key.dart';
 
 class Protocol extends _is.DatabaseSerializationManager
@@ -249,6 +260,11 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_ieclo1rh.SimulatedLink>,
           _is.getType<_izi5l5xj.SimulationError>,
           _is.getType<_iy99nx4o.StoredEnrichmentError>,
+          _is.getType<_isvd11ly.TeamException>,
+          _is.getType<_iwao2i6v.TeamInfo>,
+          _is.getType<_ig6ud1nu.TeamMemberInfo>,
+          _is.getType<_ix5lonue.TeamMemberPage>,
+          _is.getType<_injyg7a7.TeamRefusal>,
           _is.getType<_ix76ovok.TransportKey>,
           _is.getType<_ikn0wxo5.ActionTrace?>,
           _is.getType<_iqmz6gj4.AlertRow?>,
@@ -322,6 +338,11 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_ieclo1rh.SimulatedLink?>,
           _is.getType<_izi5l5xj.SimulationError?>,
           _is.getType<_iy99nx4o.StoredEnrichmentError?>,
+          _is.getType<_isvd11ly.TeamException?>,
+          _is.getType<_iwao2i6v.TeamInfo?>,
+          _is.getType<_ig6ud1nu.TeamMemberInfo?>,
+          _is.getType<_ix5lonue.TeamMemberPage?>,
+          _is.getType<_injyg7a7.TeamRefusal?>,
           _is.getType<_ix76ovok.TransportKey?>,
           _is.getType<List<_i897ft9c.AlertView>>,
           _is.getType<List<_ig74vgso.ConsoleIncidentChange>>,
@@ -350,8 +371,10 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<List<_iy99nx4o.StoredEnrichmentError>>,
           _is.getType<List<_iy99nx4o.StoredEnrichmentError>?>,
           _is.getType<List<_ikn0wxo5.ActionTrace>>,
+          _is.getType<List<_ig6ud1nu.TeamMemberInfo>>,
           _is.getType<List<String>>,
           _is.getType<List<String>?>,
+          _is.getType<List<_il2xg7t0.TeamInfo>>,
         ],
         modules: const [
           _iais.Protocol.new,
@@ -431,6 +454,11 @@ class Protocol extends _is.DatabaseSerializationManager
           'SimulatedLink',
           'SimulationError',
           'StoredEnrichmentError',
+          'TeamException',
+          'TeamInfo',
+          'TeamMemberInfo',
+          'TeamMemberPage',
+          'TeamRefusal',
           'TransportKey',
         ],
       );
@@ -2107,6 +2135,21 @@ class Protocol extends _is.DatabaseSerializationManager
     if (t == _iy99nx4o.StoredEnrichmentError) {
       return _iy99nx4o.StoredEnrichmentError.fromJson(data) as T;
     }
+    if (t == _isvd11ly.TeamException) {
+      return _isvd11ly.TeamException.fromJson(data) as T;
+    }
+    if (t == _iwao2i6v.TeamInfo) {
+      return _iwao2i6v.TeamInfo.fromJson(data) as T;
+    }
+    if (t == _ig6ud1nu.TeamMemberInfo) {
+      return _ig6ud1nu.TeamMemberInfo.fromJson(data) as T;
+    }
+    if (t == _ix5lonue.TeamMemberPage) {
+      return _ix5lonue.TeamMemberPage.fromJson(data) as T;
+    }
+    if (t == _injyg7a7.TeamRefusal) {
+      return _injyg7a7.TeamRefusal.fromJson(data) as T;
+    }
     if (t == _ix76ovok.TransportKey) {
       return _ix76ovok.TransportKey.fromJson(data) as T;
     }
@@ -2462,6 +2505,24 @@ class Protocol extends _is.DatabaseSerializationManager
               : null)
           as T;
     }
+    if (t == _is.getType<_isvd11ly.TeamException?>()) {
+      return (data != null ? _isvd11ly.TeamException.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_iwao2i6v.TeamInfo?>()) {
+      return (data != null ? _iwao2i6v.TeamInfo.fromJson(data) : null) as T;
+    }
+    if (t == _is.getType<_ig6ud1nu.TeamMemberInfo?>()) {
+      return (data != null ? _ig6ud1nu.TeamMemberInfo.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_ix5lonue.TeamMemberPage?>()) {
+      return (data != null ? _ix5lonue.TeamMemberPage.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_injyg7a7.TeamRefusal?>()) {
+      return (data != null ? _injyg7a7.TeamRefusal.fromJson(data) : null) as T;
+    }
     if (t == _is.getType<_ix76ovok.TransportKey?>()) {
       return (data != null ? _ix76ovok.TransportKey.fromJson(data) : null) as T;
     }
@@ -2632,6 +2693,12 @@ class Protocol extends _is.DatabaseSerializationManager
               .toList()
           as T;
     }
+    if (t == List<_ig6ud1nu.TeamMemberInfo>) {
+      return (data as List)
+              .map((e) => deserialize<_ig6ud1nu.TeamMemberInfo>(e))
+              .toList()
+          as T;
+    }
     if (t == List<String>) {
       return (data as List).map((e) => deserialize<String>(e)).toList() as T;
     }
@@ -2639,6 +2706,12 @@ class Protocol extends _is.DatabaseSerializationManager
       return (data != null
               ? (data as List).map((e) => deserialize<String>(e)).toList()
               : null)
+          as T;
+    }
+    if (t == List<_il2xg7t0.TeamInfo>) {
+      return (data as List)
+              .map((e) => deserialize<_il2xg7t0.TeamInfo>(e))
+              .toList()
           as T;
     }
     final modules = deserializationMetadata.modulesForDeserialization(
@@ -2729,6 +2802,11 @@ class Protocol extends _is.DatabaseSerializationManager
       _ieclo1rh.SimulatedLink => 'SimulatedLink',
       _izi5l5xj.SimulationError => 'SimulationError',
       _iy99nx4o.StoredEnrichmentError => 'StoredEnrichmentError',
+      _isvd11ly.TeamException => 'TeamException',
+      _iwao2i6v.TeamInfo => 'TeamInfo',
+      _ig6ud1nu.TeamMemberInfo => 'TeamMemberInfo',
+      _ix5lonue.TeamMemberPage => 'TeamMemberPage',
+      _injyg7a7.TeamRefusal => 'TeamRefusal',
       _ix76ovok.TransportKey => 'TransportKey',
       _ => null,
     };
@@ -2888,6 +2966,16 @@ class Protocol extends _is.DatabaseSerializationManager
         return 'SimulationError';
       case _iy99nx4o.StoredEnrichmentError():
         return 'StoredEnrichmentError';
+      case _isvd11ly.TeamException():
+        return 'TeamException';
+      case _iwao2i6v.TeamInfo():
+        return 'TeamInfo';
+      case _ig6ud1nu.TeamMemberInfo():
+        return 'TeamMemberInfo';
+      case _ix5lonue.TeamMemberPage():
+        return 'TeamMemberPage';
+      case _injyg7a7.TeamRefusal():
+        return 'TeamRefusal';
       case _ix76ovok.TransportKey():
         return 'TransportKey';
     }
@@ -3131,6 +3219,21 @@ class Protocol extends _is.DatabaseSerializationManager
     }
     if (dataClassName == 'StoredEnrichmentError') {
       return deserialize<_iy99nx4o.StoredEnrichmentError>(data['data']);
+    }
+    if (dataClassName == 'TeamException') {
+      return deserialize<_isvd11ly.TeamException>(data['data']);
+    }
+    if (dataClassName == 'TeamInfo') {
+      return deserialize<_iwao2i6v.TeamInfo>(data['data']);
+    }
+    if (dataClassName == 'TeamMemberInfo') {
+      return deserialize<_ig6ud1nu.TeamMemberInfo>(data['data']);
+    }
+    if (dataClassName == 'TeamMemberPage') {
+      return deserialize<_ix5lonue.TeamMemberPage>(data['data']);
+    }
+    if (dataClassName == 'TeamRefusal') {
+      return deserialize<_injyg7a7.TeamRefusal>(data['data']);
     }
     if (dataClassName == 'TransportKey') {
       return deserialize<_ix76ovok.TransportKey>(data['data']);

@@ -44,7 +44,7 @@ final class NoAccess extends TeamAccess {
 
 /// SQL that gives [person] only [role] in [team], or no role when it is null.
 ///
-/// Creates the team. Only tests can do that in this release.
+/// Creates the team with SQL, which only a test may do.
 String teamGrant(Object person, String team, String? role) => role == null
     ? "DELETE FROM team_member WHERE person_id='$person' AND team_id='$team'"
     : '''

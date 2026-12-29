@@ -64,8 +64,8 @@ the console does this by itself.
 ## What teams change
 
 A new incident belongs to the team that its correlation rule names, and an alert carries the
-[team key of its last winning observation](ingest-pipeline.md#the-team-key-of-an-alert). This
-version has no supported way to create a team. Without teams everyone who is signed in still reads every alert and incident.
+[team key of its last winning observation](ingest-pipeline.md#the-team-key-of-an-alert). An
+installation admin [creates the teams](sign-in.md#manage-teams). Without teams everyone who is signed in reads every alert and incident.
 Correlia's own notices and private notes have stricter rules, which the lists below give.
 
 Correlia applies these rules to the snapshots and feeds of `alertConsole` and

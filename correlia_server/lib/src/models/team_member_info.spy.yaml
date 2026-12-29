@@ -1,0 +1,7 @@
+### A person with a role in one team.
+class: TeamMemberInfo
+fields:
+  personId: String
+  email: String
+  ### `viewer` or `operator`. Not the installation role.
+  role: String

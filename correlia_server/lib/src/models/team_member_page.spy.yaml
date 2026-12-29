@@ -1,0 +1,8 @@
+### One page of the people with a role in a team, by person ID.
+class: TeamMemberPage
+fields:
+  team: TeamInfo
+  ### Installation admins are not listed unless they have a role in the team.
+  members: List<TeamMemberInfo>
+  ### Where the next page starts, or null on the last one.
+  next: String?

@@ -16,47 +16,15 @@ import 'package:correlia_server/src/people/sign_in_runtime.dart';
 import 'package:correlia_server/src/runtime/role_runtime.dart';
 import 'package:test/test.dart';
 
+import '../support/approved_calls.dart';
 import '../support/pod_fixture.dart';
 import '../support/sign_in_fixture.dart';
 import '../support/test_people.dart';
 
-/// Every call the owner approved, written out here so the server's own list
-/// cannot vouch for itself.
-const _listed = {
-  'alertConsole.feed',
-  'alertConsole.snapshot',
-  'alertConsole.wakeUps (stream)',
-  'codeSignIn.requestCode',
-  'codeSignIn.signIn',
-  'deadLetter.list',
-  'deadLetter.replay',
-  'deadLetter.replayBatch',
-  'deadLetter.status',
-  'firstAdmin.claim',
-  'firstAdmin.requestCode',
-  'icinga2Stream.status',
-  'incidentConsole.feed',
-  'incidentConsole.members',
-  'incidentConsole.refresh',
-  'incidentConsole.snapshot',
-  'incidentOperator.acknowledge',
-  'incidentOperator.addNote',
-  'incidentOperator.close',
-  'incidentOperator.link',
-  'incidentOperator.listNotes',
-  'incidentOperator.merge',
-  'incidentOperator.split',
-  'incidentOperator.unacknowledge',
-  'mappingPreview.preview',
-  'me.get',
-  'people.changeRole',
-  'people.invite',
-  'people.remove',
-  'ruleSimulator.simulate',
-  'serverpod_auth_core.status.signOutDevice',
-};
+final _listed = approvedCalls.keys.toSet();
 
-/// What Serverpod and its sign-in module register besides [_listed].
+/// What Serverpod and its sign-in module register besides the
+/// approved calls.
 const _dropped = {
   'serverpod_auth_core.status.isSignedIn',
   'serverpod_auth_core.status.signOutAllDevices',

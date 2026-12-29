@@ -1,0 +1,18 @@
+### The reasons a call about teams can be refused.
+enum: TeamRefusal
+serialized: byName
+values:
+  ### The key is blank, too long or contains a control.
+  - invalidKey
+  ### The name is blank, too long or contains a control.
+  - invalidName
+  ### The start of the name is too long or contains a control.
+  - invalidPrefix
+  ### The position is not one that a page returned.
+  - invalidCursor
+  ### The role is not one a team has.
+  - invalidRole
+  ### A team already has the key.
+  - keyTaken
+  ### No team has the key.
+  - unknownTeam
