@@ -4,13 +4,13 @@
 
 | Requirement | Scenario | Test file | Test name | State |
 |---|---|---|---|---|
-| teams → Set a member's role | TM6 Set and clear | `correlia_server/test/db/teams_test.dart` | `TM6 Set and clear` | green |
-| teams → Set a member's role | TM7 No implicit invitation | `correlia_server/test/db/teams_test.dart` | `TM7 No implicit invitation` | green |
+| teams → Set a member's role | TM6 Set and clear | `correlia_server/test/db/teams_test.dart` | `TM6 Set and clear` | red |
+| teams → Set a member's role | TM7 No implicit invitation | `correlia_server/test/db/teams_test.dart` | `TM7 No implicit invitation` | red |
 | teams → Set a member's role | TM10 No accidental removal | `correlia_server/test/e2e/team_session_test.dart` | `the team example signs in, sends calls and always signs out` | red |
 | teams → Set a member's role | TM11 Login before decoding, admin before business checks | `correlia_server/test/e2e/team_session_test.dart` | `the team example signs in, sends calls and always signs out` | red |
 | teams → Set a member's role | TM12 Explicit removal in the admin example | `correlia_server/test/e2e/team_session_test.dart` | `the team example signs in, sends calls and always signs out` | red |
 
-Draft only. The coordinator runs the review. Wait for the verdict and owner approval before apply. Paths below start in `correlia_server`.
+The design review and the owner's approval are done. Paths below start in `correlia_server`.
 
 ## 1. Make removal explicit
 

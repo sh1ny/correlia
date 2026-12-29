@@ -34,4 +34,4 @@ DECISION_MAKING: important
 - **Rejected:** Keeping null as removal would still turn an absent value into a destructive instruction.
 - **Reversal cost:** Low before release.
 - **Important:** yes, changes what callers send.
-- **Chosen by:** user, 2026-12-29. The form still needs approval.
+- **Chosen by:** user, 2026-12-29. The owner approved the form on 2026-12-29.

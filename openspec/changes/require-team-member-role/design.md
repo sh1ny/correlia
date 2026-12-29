@@ -15,17 +15,17 @@ TIER: FULL
 
 ## Context
 
-See proposal.md. Baseline 641d60ec. Paths below start in `correlia_server`. The coordinator runs the independent design review, at most two rounds. The draft authorizes neither design nor build.
+See proposal.md. Baseline 641d60ec. Paths below start in `correlia_server`. The coordinator runs the independent design review, at most two rounds. The owner approved this plan and its build on 2026-12-29.
 
 ## Decisions
 
 ### D1: Require a string on the existing call
 
-- **Choice:** Recommend `teams/setMember {"key":"blue","email":"sam@example.org","role":"remove"}`. Use `viewer` or `operator` to grant. Only an exact match removes. A stale but valid removal value or wrong existing address can still remove someone.
+- **Choice:** `teams/setMember {"key":"blue","email":"sam@example.org","role":"remove"}`. Use `viewer` or `operator` to grant. Only an exact match removes. A stale but valid removal value or wrong existing address can still remove someone.
 - **Rejected:** `teams/removeMember {"key":"blue","email":"sam@example.org"}` makes intent clearer and keeps deletion out of the role field. But a copied removal path still deletes, even with an extra `role` intended to grant. It needs a sixth authorized method.
 - **Reversal cost:** Low now, high once clients ship.
 - **Important:** yes, caller contract.
-- **Chosen by:** agent recommendation only, pending owner approval of the form and script.
+- **Chosen by:** user, 2026-12-29: "Yes, build it with the role "remove""
 
 Both options require a non-nullable setter. Estimated changed lines, counting both sides:
 
@@ -61,7 +61,7 @@ In `tool/team_session.py:63-97`, retain the path allowlist and JSON object check
 | # | Decision | Choice | Rejected | Reversal cost | Important | Chosen by |
 |---|---|---|---|---|---|---|
 | S1 | Timing | Before 0.2.0 | Null compatibility | Low | yes | user |
-| D1 | Removal | Required string | Sixth call | Low now | yes | agent proposal, owner pending |
+| D1 | Removal | Required string | Sixth call | Low now | yes | user |
 
 ## Assumptions
 
