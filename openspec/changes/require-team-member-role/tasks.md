@@ -21,7 +21,7 @@ The design review and the owner's approval are done. Paths below start in `corre
 
 ## 2. Verify access on the finished change
 
-- [ ] 2.1 Run the affected team visibility case in `test/e2e/team_access_e2e_test.dart` and AC16 in `test/e2e/call_access_e2e_test.dart`. Confirm the same five admin methods, denied edits without effects and immediate loss of visibility after removal. Run strict change validation.
+- [x] 2.1 Run the affected team visibility case in `test/e2e/team_access_e2e_test.dart` and AC16 in `test/e2e/call_access_e2e_test.dart`. Confirm the same five admin methods, denied edits without effects and immediate loss of visibility after removal. Run strict change validation.
 
 ## Size
 
