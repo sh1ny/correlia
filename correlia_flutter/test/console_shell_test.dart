@@ -1985,6 +1985,18 @@ void main() {
     ]);
     for (final id in ['1', '2', '3']) {
       final row = find.byKey(ValueKey('incident-$id'));
+      if (row.evaluate().isEmpty) {
+        await tester.scrollUntilVisible(
+          row,
+          100,
+          scrollable: find
+              .descendant(
+                of: find.byType(IncidentListPage),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+      }
       await tester.ensureVisible(row);
       await tester.pump();
       await tester.tap(row);

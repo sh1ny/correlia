@@ -831,7 +831,7 @@ final class _IncidentListPageState extends State<IncidentListPage> {
                               extent;
                       // A pinned row must leave room to read its details.
                       final pinned =
-                          width >= 700 &&
+                          width >= incidentPhoneWidth &&
                           extent <= constraints.viewportMainAxisExtent / 2;
                       final child =
                           panel != null ||
@@ -968,7 +968,7 @@ final class _IncidentListPageState extends State<IncidentListPage> {
                       )
                     : Text(summary),
               ),
-            if (width >= 700 &&
+            if (width >= incidentPhoneWidth &&
                 (hasRows || _controller.phase == ConsolePhase.loading))
               IncidentHeaders(width: width),
             Expanded(
@@ -1045,7 +1045,7 @@ final class _IncidentListPageState extends State<IncidentListPage> {
           false,
       padding: empty
           ? EdgeInsets.fromLTRB(
-              width < 700 ? 16 : 60,
+              width < 700 ? 16 : 72,
               width < 700 && !afterOpen ? 12 : 0,
               consoleMargin(width),
               width < 700 ? 12 : 24,

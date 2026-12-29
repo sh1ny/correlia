@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui' show PointerDeviceKind, SemanticsRole, Tristate;
 
 import 'package:correlia_client/correlia_client.dart';
+import 'package:correlia_flutter/l10n/app_localizations.dart';
 import 'package:correlia_flutter/src/console_connection.dart';
 import 'package:correlia_flutter/src/console_foundation.dart';
 import 'package:correlia_flutter/src/console_glyph.dart';
@@ -57,6 +58,7 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
       MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
         theme: shippedTheme
             ? consoleTheme(dark ? Brightness.dark : Brightness.light)
             : ThemeData(brightness: dark ? Brightness.dark : Brightness.light),
@@ -523,7 +525,11 @@ void main() {
           final line = tester.renderObject<RenderParagraph>(
             find.descendant(of: shown, matching: find.byType(RichText)),
           );
-          expect(line.didExceedMaxLines, isTrue);
+          // On the phone the count makes room for an address that fits a line.
+          expect(
+            line.didExceedMaxLines,
+            width == 1440 || address.length == 254,
+          );
           final second = find.descendant(
             of: row(id),
             matching: find.text('Person removed'),
@@ -636,10 +642,10 @@ void main() {
       scale: 2,
       shippedTheme: true,
     );
-    // The middle of this row is outside the window.
+    // This row is too tall to stay above its details.
     await tester.tapAt(tester.getTopLeft(row('1')) + const Offset(40, 40));
     await tester.pumpAndSettle();
-    expect(tester.getSize(row('1')).height, greaterThan(900));
+    expect(tester.getSize(row('1')).height, greaterThan(450));
     for (final text in [
       find.text('Person removed'),
       find.textContaining('$address (since removed from Correlia) at '),
@@ -1139,7 +1145,8 @@ void main() {
         await expand(tester, '1');
         final merge = tester.getRect(find.bySemanticsLabel('Incident 2'));
         final split = tester.getRect(find.bySemanticsLabel('Incident 3'));
-        expect(split.top - merge.bottom, closeTo(4, 1));
+        // Each line is a 44 px target.
+        expect(split.center.dy - merge.center.dy, greaterThanOrEqualTo(44));
         await tester.tapAt(Offset(370, merge.center.dy));
         await tester.pumpAndSettle();
         expect(find.bySemanticsLabel('Incident 2 details'), findsOneWidget);
@@ -1221,6 +1228,67 @@ void main() {
     );
   }
 
+  testWidgets('FR6 A manually closed incident still has firing alerts', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    try {
+      final closed = incident('1', status: 'closed', members: 6).copyWith(
+        peakSeverity: 'critical',
+        closedAt: testNow,
+        firingAtClose: 2,
+      );
+      final single = incident('2', status: 'resolved', firing: 0, members: 1);
+      final live = incident('3', firing: 0, members: 6);
+      await show(tester, window([live, closed, single]), shippedTheme: true);
+      final colors = ConsoleColors.of(tester.element(row('1')));
+      Text text(String id, String words) => tester.widget<Text>(
+        find.descendant(of: row(id), matching: find.text(words)),
+      );
+      expect(text('1', '2\u00a0of 6\u00a0firing').style?.color, colors.ink);
+      expect(text('1', 'Warning').style?.color, colors.severity('warning'));
+      expect(text('1', 'Critical').style?.fontWeight, FontWeight.w700);
+      expect(text('2', '1 alert').style?.color, colors.muted);
+      expect(text('3', '0\u00a0of 6\u00a0firing').style?.color, colors.ink);
+      expect(text('3', 'Not acknowledged').style?.fontWeight, FontWeight.w700);
+      final owner = text('1', 'Not acknowledged').style!;
+      expect((owner.color, owner.fontWeight), (colors.muted, null));
+      expect(
+        tester.getSemantics(row('1')).label,
+        startsWith(
+          'Incident 1, Closed by hand. Severity warning, peak critical. '
+          '2 of 6 firing. Rule service-down',
+        ),
+      );
+      expect(
+        tester.getSemantics(row('2')).label,
+        contains('No alert is firing. Peak warning. 0 of 1 firing.'),
+      );
+      await expand(tester, '1');
+      final fact = find.textContaining('2 alerts were still firing.');
+      expect(fact, findsOneWidget);
+
+      await update(
+        tester,
+        window([
+          live,
+          closed.copyWith(version: '2', firing: 0, currentSeverity: null),
+          single,
+        ]),
+      );
+      expect(text('1', '6 alerts').style?.color, colors.muted);
+      expect(text('1', 'None').data, 'None');
+      expect(text('1', 'Critical').style?.fontWeight, FontWeight.w700);
+      expect(
+        tester.getSemantics(row('1')).label,
+        contains('No alert is firing. Peak critical. 0 of 6 firing.'),
+      );
+      expect(fact, findsOneWidget);
+    } finally {
+      semantics.dispose();
+    }
+  });
+
   testWidgets('ui29 compact headers and status fit four lifecycle labels', (
     tester,
   ) async {
@@ -1246,6 +1314,8 @@ void main() {
         status: 'closed',
         firing: 0,
       ).copyWith(mergedInto: '1038'),
+      // Merged into an incident this person may not see.
+      incident('5', rule: 'hidden-rule', status: 'closed', firing: 0),
     ];
     await show(tester, window(rows), width: 390, shippedTheme: true);
     final merged = find.text('Merged into 1038');
@@ -1256,23 +1326,23 @@ void main() {
       tester.getRect(merged).left,
       greaterThan(tester.getRect(none).right),
     );
-    expect(tester.getCenter(merged).dy, tester.getCenter(none).dy);
+    expect(tester.getCenter(merged).dy, closeTo(tester.getCenter(none).dy, 1));
     for (final width in [
-      700.0,
+      760.0,
       820.0,
       1000.0,
       1001.0,
       1100.0,
-      1239.0,
-      1240.0,
+      1101.0,
+      1183.0,
+      1184.0,
       1280.0,
-      1366.0,
-      1439.0,
       1440.0,
     ]) {
       await tester.binding.setSurfaceSize(Size(width, 900));
       await tester.pumpAndSettle();
-      if (width < 1440) {
+      final oneLine = width >= 1184;
+      if (!oneLine) {
         for (final title in [
           'Severity now',
           'Status',
@@ -1313,13 +1383,37 @@ void main() {
         expect(find.text('Opened, changed'), findsNothing);
         expect(tester.getSize(row('2')).height, 40);
       }
-      for (final (id, state, rule) in [
-        ('1', 'Open, split off', 'split-rule'),
-        ('2', 'Open, reopened', 'reopen-rule'),
-        ('3', 'Closed by hand', 'close-rule'),
-        ('4', 'Merged into 1038', 'merge-rule'),
+      for (final (id, status, short, tag, rule) in [
+        ('1', 'Open, split off', 'Open', 'Split off', 'split-rule'),
+        ('2', 'Open, reopened', 'Open', 'Reopened', 'reopen-rule'),
+        ('3', 'Closed by hand', 'Closed', 'By hand', 'close-rule'),
+        ('4', 'Merged into 1038', 'Merged', 'Into 1038', 'merge-rule'),
+        ('5', 'Closed', 'Closed', null, 'hidden-rule'),
       ]) {
+        final state = oneLine ? short : status;
         final label = find.descendant(of: row(id), matching: find.text(state));
+        expect(label, findsOneWidget, reason: '$state at $width px');
+        if (tag != null) {
+          final outlined = find.descendant(
+            of: row(id),
+            matching: find.text(tag),
+          );
+          expect(outlined, oneLine ? findsOneWidget : findsNothing);
+          if (oneLine) {
+            expect(
+              tester.getRect(outlined).left,
+              greaterThan(tester.getRect(find.text(rule)).right),
+            );
+          }
+        } else {
+          expect(
+            find.descendant(
+              of: row(id),
+              matching: find.textContaining(RegExp('Into|By hand')),
+            ),
+            findsNothing,
+          );
+        }
         final ruleBox = find.descendant(of: row(id), matching: find.text(rule));
         expect(
           tester
@@ -1361,10 +1455,21 @@ void main() {
       width: 1001,
       shippedTheme: true,
     );
-    for (final width in [1001.0, 1100.0, 1101.0, 1439.0, 1440.0]) {
+    for (final width in [
+      759.0,
+      760.0,
+      1001.0,
+      1100.0,
+      1101.0,
+      1183.0,
+      1184.0,
+    ]) {
       await tester.binding.setSurfaceSize(Size(width, 900));
       await tester.pumpAndSettle();
-      for (final text in ['10,000 of 10,000 firing', 'Not acknowledged']) {
+      for (final text in [
+        '10,000\u00a0of 10,000\u00a0firing',
+        'Not acknowledged',
+      ]) {
         final richText = find.descendant(
           of: find.text(text),
           matching: find.byType(RichText),
@@ -1460,25 +1565,23 @@ void main() {
     );
   });
 
-  testWidgets('ui29 expanded columns switch independently at 1240', (
+  testWidgets('ui29 expanded columns switch independently at 1184', (
     tester,
   ) async {
     api.details.add(() async => members([member('20')]));
     await show(
       tester,
       window([incident('1')]),
-      width: 1239,
+      width: 1183,
       shippedTheme: true,
     );
     await expand(tester, '1');
     final opened = find.byKey(const ValueKey('incident-1'));
     for (final width in [
       1001.0,
-      1239.0,
-      1240.0,
+      1183.0,
+      1184.0,
       1280.0,
-      1366.0,
-      1439.0,
       1440.0,
     ]) {
       await tester.binding.setSurfaceSize(Size(width, 900));
@@ -1492,13 +1595,98 @@ void main() {
       expect(find.text('Source'), findsOneWidget);
       final ownerStart = tester.getTopLeft(owner);
       final statusStart = tester.getTopLeft(status);
-      if (width < 1240) {
+      if (width < 1184) {
         expect(ownerStart.dy, greaterThan(statusStart.dy));
       } else {
         expect(ownerStart.dy, closeTo(statusStart.dy, 1));
         expect(ownerStart.dx, greaterThan(statusStart.dx));
       }
-      expect(tester.getSize(opened).height, width < 1440 ? 56 : 40);
+      expect(tester.getSize(opened).height, width < 1184 ? 56 : 40);
+    }
+  });
+
+  testWidgets('UI29 phones show only a differing peak', (tester) async {
+    await show(
+      tester,
+      window([
+        incident('1'),
+        incident('2').copyWith(peakSeverity: 'critical'),
+        incident(
+          '3',
+          status: 'resolved',
+          firing: 0,
+        ).copyWith(peakSeverity: 'error'),
+      ]),
+      width: 390,
+      shippedTheme: true,
+    );
+    for (final width in [390.0, 759.0]) {
+      await tester.binding.setSurfaceSize(Size(width, 900));
+      await tester.pumpAndSettle();
+      expect(find.text('Severity now'), findsNothing);
+      Finder within(String id, Finder child) =>
+          find.descendant(of: row(id), matching: child);
+      expect(within('1', find.textContaining('eak')), findsNothing);
+      for (final (id, severity, peak) in [
+        ('2', 'Warning', 'peak critical'),
+        ('3', 'None', 'peak error'),
+      ]) {
+        final now = tester.getRect(within(id, find.text(severity)));
+        final text = within(id, find.text(peak));
+        expect(tester.getRect(text).left, greaterThan(now.right));
+        expect(tester.getRect(text).center.dy, closeTo(now.center.dy, 1));
+        final style = tester.widget<Text>(text).style!;
+        expect(style.color, ConsoleColors.of(tester.element(text)).muted);
+        expect(style.fontWeight, isNull);
+      }
+    }
+  });
+
+  testWidgets('UI29 ended status icon and word are muted', (tester) async {
+    await show(
+      tester,
+      window([
+        incident('1'),
+        incident('2', status: 'resolved', firing: 0),
+        incident('3', status: 'closed').copyWith(firingAtClose: 2),
+      ]),
+      width: 390,
+      shippedTheme: true,
+    );
+    for (final width in [390.0, 820.0, 1184.0]) {
+      await tester.binding.setSurfaceSize(Size(width, 900));
+      await tester.pumpAndSettle();
+      final colors = ConsoleColors.of(tester.element(row('1')));
+      for (final (id, word, symbol, color) in [
+        ('1', 'Open', ConsoleSymbol.open, colors.ink),
+        ('2', 'Resolved', ConsoleSymbol.resolved, colors.muted),
+        (
+          '3',
+          width < 1184 ? 'Closed by hand' : 'Closed',
+          ConsoleSymbol.closed,
+          colors.muted,
+        ),
+      ]) {
+        final text = find.descendant(of: row(id), matching: find.text(word));
+        expect(
+          tester
+              .renderObject<RenderParagraph>(
+                find.descendant(of: text, matching: find.byType(RichText)),
+              )
+              .text
+              .style
+              ?.color,
+          color,
+          reason: '$word at $width px',
+        );
+        final icon = find.descendant(
+          of: row(id),
+          matching: find.byWidgetPredicate(
+            (widget) => widget is ConsoleGlyph && widget.symbol == symbol,
+          ),
+        );
+        expect(tester.widget<ConsoleGlyph>(icon).color, color);
+      }
     }
   });
 
@@ -2826,7 +3014,7 @@ void main() {
           ),
       ],
     );
-    await show(tester, window([first, incident('2')]), width: 708);
+    await show(tester, window([first, incident('2')]), width: 760);
     final grouped = tester.getRect(
       find.descendant(of: row('1'), matching: find.textContaining('host = ')),
     );
@@ -3363,9 +3551,19 @@ void main() {
               startsWith('Incident 1, $status. '),
               reason: sentence,
             );
+            final byHand = status == 'Closed by hand';
             expect(
-              find.descendant(of: folded, matching: find.text(status)),
+              find.descendant(
+                of: folded,
+                matching: find.text(
+                  width == 1440 && byHand ? 'Closed' : status,
+                ),
+              ),
               findsOneWidget,
+            );
+            expect(
+              find.descendant(of: folded, matching: find.text('By hand')),
+              width == 1440 && byHand ? findsOneWidget : findsNothing,
             );
             expect(
               tester

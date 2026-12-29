@@ -102,4 +102,57 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get signOut => 'Sign out';
+
+  @override
+  String get statusOpen => 'Open';
+
+  @override
+  String get statusResolved => 'Resolved';
+
+  @override
+  String get statusClosed => 'Closed';
+
+  @override
+  String get statusMerged => 'Merged';
+
+  @override
+  String get tagReopened => 'Reopened';
+
+  @override
+  String get tagSplitOff => 'Split off';
+
+  @override
+  String get tagByHand => 'By hand';
+
+  @override
+  String tagInto(String incident) {
+    return 'Into $incident';
+  }
+
+  @override
+  String alertCount(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString alerts',
+      one: '$countString alert',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String firingOf(int firing, int members) {
+    final intl.NumberFormat firingNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String firingString = firingNumberFormat.format(firing);
+    final intl.NumberFormat membersNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String membersString = membersNumberFormat.format(members);
+
+    return '$firingString of $membersString firing';
+  }
 }

@@ -171,6 +171,66 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Sign out'**
   String get signOut;
+
+  /// Short incident status; a tag beside the rule can add to it
+  ///
+  /// In en, this message translates to:
+  /// **'Open'**
+  String get statusOpen;
+
+  /// No description provided for @statusResolved.
+  ///
+  /// In en, this message translates to:
+  /// **'Resolved'**
+  String get statusResolved;
+
+  /// No description provided for @statusClosed.
+  ///
+  /// In en, this message translates to:
+  /// **'Closed'**
+  String get statusClosed;
+
+  /// No description provided for @statusMerged.
+  ///
+  /// In en, this message translates to:
+  /// **'Merged'**
+  String get statusMerged;
+
+  /// No description provided for @tagReopened.
+  ///
+  /// In en, this message translates to:
+  /// **'Reopened'**
+  String get tagReopened;
+
+  /// No description provided for @tagSplitOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Split off'**
+  String get tagSplitOff;
+
+  /// Beside a closed incident
+  ///
+  /// In en, this message translates to:
+  /// **'By hand'**
+  String get tagByHand;
+
+  /// Beside a merged incident, naming the incident it went into
+  ///
+  /// In en, this message translates to:
+  /// **'Into {incident}'**
+  String tagInto(String incident);
+
+  /// Alerts of an ended incident when none is firing
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} alert} other{{count} alerts}}'**
+  String alertCount(int count);
+
+  /// Firing alerts of an incident. The no-break spaces keep a long count whole, so it wraps after of
+  ///
+  /// In en, this message translates to:
+  /// **'{firing} of {members} firing'**
+  String firingOf(int firing, int members);
 }
 
 class _AppLocalizationsDelegate
