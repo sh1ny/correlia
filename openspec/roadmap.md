@@ -93,19 +93,28 @@ every request, and a person reads and acts only on incidents of their teams.
    updates and the change feed are scoped by team without one subscription per team. Every team picker,
    filter and view searches teams by name and never lists all of them, so the console looks the same
    with 2 teams or 2,000. Prerequisites: change 1d (`signed-in-console-access`).
-3. `incident-list-in-new-frame` - the new frame: left navigation in three groups (Watch, Set up, Run)
-   with your name and sessions at the bottom. The shipped incident and alert lists move into it. The
-   server filters, sorts and groups the incidents the access check allows and stores saved views per person;
-   the address holds the filters. A malformed time in a filter gets a field error (ID-5). Sources show by
-   name. Ended incidents stay below the open ones. The two lines about hidden groups are hidden while a
-   filter is set. Enter opens an incident and Space expands its row. On a phone the filters fold behind
-   one button. Both themes, accessibility basics and localization setup (English only). Prerequisites:
-   change 2.
-   Proposed order within 3: 3a `incident-list-in-new-frame`, 3b `console-source-names`,
-   3c `incident-query-pages`, 3d `incident-text-search`, 3e `incident-filter-choices`,
-   3f `incident-list-controls`, 3g `incident-name-filters`, 3h `personal-incident-views`,
-   3i `incident-view-controls`. Changes 4 and 5 depend on all of 3.
-4. `incident-page-and-actions` - the incident page: severity now and peak, why the alerts are together,
+3. `incident-list-in-new-frame` - six parts in order (owner, 2026-12-29). Prerequisite: change 2.
+   Changes 4 and 5 depend on all six. Each later part has its own plan and drawings.
+   - A `incident-list-in-new-frame` moves both live lists under Watch, Incidents first, then Alerts.
+     The left navigation becomes a menu on phones. The confirmed email, role and Sign out sit at the
+     bottom. Enter and Space still toggle the row. Keep every fact on narrower screens. Include both
+     themes, accessibility basics and localization setup in English only.
+   - B `console-source-names` shows sources by name on both lists.
+   - C `incident-list-controls` adds server filters for status and severity, sorting and shareable
+     addresses. Apply access in the query. Show the first 500 matches, open before ended, and how
+     many were left out. Hide both lines about hidden groups under any filter. On phones put filters
+     behind one button.
+   - D `incident-search-and-grouping` adds server search, an opening time range with a field error
+     for a malformed time (ID-5), and grouping by team, rule or owner.
+   - E `incident-name-filters` adds server searches for team, owner, rule and source names.
+   - F `personal-incident-views` adds built-ins and saves views per person on the server. Views
+     with search text have no count. Other counts cover only readable incidents.
+
+   Add each entry with its page. Set up starts with Grouping rules in M4 change 5. Run starts with
+   People and access in M4b change 1, which also adds Your sessions under the account. M4b change 3
+   adds Sources under Set up and System and Plugins under Run. M4b change 4 adds Enrichment under Set up.
+4. `incident-page-and-actions` - Enter opens the incident page. Space still expands or collapses the
+   row. The incident page shows severity now and peak, why the alerts are together,
    every alert as a bar on one time axis, related incidents, one ordered history, notes for operators and
    admins, and deliveries. Each of these reads asks the access check. On a phone, "why these alerts are
    together" comes before the history. Actions: acknowledge, take over (COR-8), note, link, merge in a

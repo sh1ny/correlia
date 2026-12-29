@@ -2,12 +2,12 @@
 
 ## Why
 
-The top bar fits two lists, not the setup and operations pages to come. M4 change 3a moves both lists together before adding query controls. This is a draft. The coordinator arranges independent design review. The owner has not approved the split, the differences from the drawings or a build.
+The top bar fits two lists, not the setup and operations pages to come. The owner chose six changes on 2026-12-29. Part A moves both lists before adding query controls. The coordinator arranges the second review. The plan and build still need approval.
 
 ## What Changes
 
-- Show Watch, Set up and Run on the left, or in the phone menu. Keep the two current lists, with their counts, selected page, connection state and reading position. Move the current account and Sign out to the bottom.
-- Fit the incident columns to the drawn widths. Let Enter open the existing details and Space toggle them. Keep all member pages and related links. Show no incident action or link to a missing page.
+- Show Watch on the left or in the phone menu. Open Incidents at `/`. Keep both lists live with their counts, selected page, connection state and reading position. Move the account and Sign out to the bottom.
+- Follow version B with Keep. Retain every incident fact on laptops and phones, including firing counts after manual close. Keep Enter and Space toggling full details. Move the Alerts filter above its status line.
 - Use both system themes, accessible navigation and Flutter's English localization tools. Compare every changed screen with the approved drawings before a walk or PR.
 
 ## Capabilities
@@ -18,13 +18,13 @@ None.
 
 ### Modified Capabilities
 
-- `operator-console`: navigation, keyboard opening, row folding, accessibility and English messages for the new frame.
+- `operator-console`: navigation, row layout, accessibility and English messages for the new frame.
 
 ## Impact
 
 Flutter web, its widget and browser checks, the workspace lockfile, console guide and 0.2.0 notes. No endpoint, session, storage, machine-client, server, schema or release change. Keep the existing authorization boundary for signed-out people, former members, people with different roles and anyone using Back or late replies to recover old rows. A navigation label grants no access.
 
-Estimate 14 tasks in four groups, one existing spec, 1,360 code and 1,960 test lines, 410 generated and 530 planning lines. Allow 267 kB and 109k review tokens. Revisit the split if the change grows by half or exceeds 20 tasks, eight groups, 4,000 hand-written lines, 1 MB or 250k tokens.
+Estimate 14 tasks in four groups, one existing spec, 1,120 code and 1,480 test lines, 410 generated and 590 planning lines. Allow 263 kB and 108k review tokens. Revisit the split if the change grows by half or exceeds 20 tasks, eight groups, 4,000 hand-written lines, 1 MB or 250k tokens.
 
 ## Decision Making
 
@@ -33,11 +33,11 @@ DECISION_MAKING: important
 
 ### S1: Ship both lists in one frame
 
-- **Choice:** M4 change 3 moves both shipped lists, uses three navigation groups and sets up English only. The proposed first merge stops there plus keyboard opening and responsive rows. Later parts own source names, queries, addresses, pickers and views.
-- **Rejected:** Two different shells during migration would give the same person two navigation systems. Combining all nine parts exceeds the review limits.
+- **Choice:** Ship both lists under Watch and set up English only. Later parts pair each visible control with its server support. The roadmap names all six.
+- **Rejected:** Two shells would give the same person two navigation systems. Four of the nine original changes shipped only an API.
 - **Reversal cost:** medium.
 - **Important:** yes, affects the split and what people see.
-- **Chosen by:** pending owner decision on the split. The roadmap fixes the combined scope only.
+- **Chosen by:** user, 2026-12-29, "Six, with the cuts".
 
 ### S2: Respect later pages
 

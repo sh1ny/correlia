@@ -17,7 +17,7 @@ TIER: FULL
 
 ## Context
 
-See proposal.md for scope. The coordinator runs the independent design review, at most twice. No review or approval is claimed here. The task map is a draft for that review, not permission to apply. Before build, record the owner's split, corrected drawings, accepted differences and build decision. Do not waive the review gate.
+See proposal.md for scope. Round one requested changes. The coordinator runs the second and final independent review. The owner's answers of 2026-12-29 settle the split and choices below, not the plan or build. Record approval of the corrected drawing and permission to build before apply.
 
 The parser maps `/` to Alerts. Sign-in success opens Incidents. Public forms have their own route (F/main.dart:87-114,145-189). The horizontal bar chooses one phase, renders both totals and moves the account above the phone tabs (F/main.dart:395-444,505-583). Keep that phase and those data sources, not the bar. The incident headers already name the nine data columns (S/incident_widgets.dart:276-284). The incident minimum heights are 40, 56 and 128, with a 1440 single-line threshold and 1240 for facts (S/incident_widgets.dart:16-26). Enter and Space currently share a branch (S/incident_list_page.dart:534-550). Alerts filters only loaded rows and has a Source column above 1000 available pixels (S/alert_list_page.dart:60-76,197-217).
 
@@ -25,29 +25,29 @@ The existing system themes, tabular figures and bundled Atkinson faces cover mos
 
 ## Decisions
 
-### D1: Keep navigation honest
+### D1: Add each destination with its page
 
-- **Choice:** Proposed for approval: preserve the drawn order, symbols and labels. Until the destinations exist, present Sources, Enrichment, Grouping rules, System, Plugins, People and access and Your sessions as unavailable text with a reason. No warning badges, anchors, hover affordance or keyboard actions there. Keep Sign out working. Put the confirmed email and installation role in the account area. No invented name, team list or duty status. Keep `/` on Alerts. The brand opens Incidents as in the mockup.
-- **Rejected:** Empty links imply a working screen. Hiding every future destination also removes two required groups. Calling administration methods to fill the footer would violate access rules.
+- **Choice:** Show Watch with Incidents and Alerts. The roadmap adds each later heading with its first working entry. Use the confirmed email, installation role and Sign out. The coordinator chose Incidents for `/` to match sign-in and the brand. Map that path explicitly and keep `/alerts` and unknown-path handling separate.
+- **Rejected:** Version A would show seven unavailable destinations. Do not query administration to invent a duty, name or team list.
 - **Reversal cost:** low.
-- **Important:** yes, user-visible departures from the drawing.
-- **Chosen by:** pending owner decision, not a decision from the December mockup.
+- **Important:** yes, affects the landing page and navigation.
+- **Chosen by:** user for missing pages, "Leave them out until they work". The root path is a coordinator default for plan approval.
 
-### D2: Open existing details until change 4
+### D2: Keep the existing row interaction
 
-- **Choice:** Proposed for approval: Enter and number activation open, never toggle. Keep focus on the row and its announced state. Space and row activation toggle, Escape closes. Preserve complete membership, verified explanations and related links. No invented four earliest failures, previous-match inference, unavailable actions or page link. Keep email, machine names, removed-person wording, split and namespace distinctions and all hidden-peer protections. Change 4 can move full details and Enter together.
-- **Rejected:** A second read-only page duplicates change 4. A four-alert preview alone loses evidence people can read now. A disabled primary key would do nothing.
+- **Choice:** Enter, Space and click toggle the row. The number is plain text and the chevron belongs to the row button. Keep Escape, arrow keys, Home, End, selection, child controls, related links and all member pages. Change 4 brings Enter to the incident page.
+- **Rejected:** A temporary open-only key would change twice. A four-alert preview would lose existing evidence.
 - **Reversal cost:** low.
-- **Important:** yes, temporary visible behavior.
-- **Chosen by:** pending owner decision.
+- **Important:** yes, visible behavior.
+- **Chosen by:** user, "Opens and closes the row, as today".
 
-### D3: Fit the actual drawing
+### D3: Keep every fact when the rail takes space
 
-- **Choice:** Follow the approved drawing and any owner corrections. Measure the viewport after text scaling for the shell and incident summary. Use remaining body width for Alerts, member columns and expanded facts. Preserve full facts in expansion and accessible text. Do not let the 216 px column silently turn a 1440 px desktop into a folded list. Seek a corrected drawing for tight intermediate widths before coding.
-- **Rejected:** Applying the old 1440 breakpoint to the body would require a 1656 px window. Squashing labels or reducing text conflicts with UI29.
+- **Choice:** Measure the shell on the effective window. Measure rows, headers, skeletons, member columns and expanded facts on the space left for the list using the existing text scaling once. Apply B with Keep and the count correction below.
+- **Rejected:** Drop hides Peak and Opened on a 1366 px laptop. The December grid also overflows at 1001 to 1093 px. Applying main's 1440 threshold after the rail would require a 1656 px window.
 - **Reversal cost:** medium.
-- **Important:** yes, replaces the old UI29 folds.
-- **Chosen by:** user for binding fidelity in the brief, pending owner approval for intermediate widths and differences.
+- **Important:** yes, replaces UI29's old thresholds.
+- **Chosen by:** user, "Two lines, nothing hidden". The coordinator confirmed the 760 px switch, Alerts filter order and ended-row correction for plan approval.
 
 ### D4: Keep one session and one pair of pages
 
@@ -59,7 +59,7 @@ The existing system themes, tabular figures and bundled Atkinson faces cover mos
 
 ### D5: Generate English messages
 
-- **Choice:** Use [Flutter localization](https://docs.flutter.dev/ui/internationalization). Add SDK `flutter_localizations` and direct `intl` compatible with the SDK to correlia_flutter/pubspec.yaml. Enable `flutter: generate: true`, use `lib/l10n/app_en.arb` and generated `AppLocalizations` from the source directory, with its delegates and supported locales on `MaterialApp.router`. Use English only. Put new and changed frame labels, semantics, counts, unavailable reasons and announcements there, with typed placeholders and ICU plurals. Pass server text as data. Existing unrelated forms and unchanged list prose do not need a rewrite. Run generation before analysis on clean checkouts and check deterministic output. Avoid `l10n.yaml` if defaults suffice.
+- **Choice:** Use [Flutter localization](https://docs.flutter.dev/ui/internationalization). Add SDK `flutter_localizations` and direct `intl` compatible with the SDK to correlia_flutter/pubspec.yaml. Enable `flutter: generate: true`, use `lib/l10n/app_en.arb` and generated `AppLocalizations` from the source directory, with its delegates and supported locales on `MaterialApp.router`. Use English only. Put new and changed frame labels, semantics, counts and announcements there, with typed placeholders and ICU plurals. Pass server text as data. Existing unrelated forms and unchanged list prose do not need a rewrite. Run generation before analysis on clean checkouts and check deterministic output. Avoid `l10n.yaml` if defaults suffice.
 - **Rejected:** Hard-coded new messages do not provide the requested setup. A manual map, third-party translation loader or runtime network service would duplicate Flutter's generator. The pinned Flutter 3.47.9 SDK package uses Flutter, path and intl ^0.20.3. The Dart team's [intl 0.20.3](https://pub.dev/packages/intl) shipped June 25, 2026, uses clock, meta and path and had no [listed advisories](https://pub.dev/api/packages/intl/advisories) at planning. Retain the BSD notices. Use both unmodified. Check generation and fallback on the pinned SDK before relying on them.
 - **Reversal cost:** low.
 - **Important:** no, standard SDK implementation of explicit English-only scope.
@@ -69,35 +69,67 @@ The existing system themes, tabular figures and bundled Atkinson faces cover mos
 
 | # | Decision | Choice | Rejected | Reversal cost | Important | Chosen by |
 |---|---|---|---|---|---|---|
-| S1 | First merge | Both lists and English frame | All query work too | medium | yes | pending owner |
+| S1 | First merge | Both lists and English frame | Nine parts | medium | yes | user |
 | S2 | Scope | Leave later pages and issues out | Build them early | high | yes | user |
-| D1 | Missing destinations | Explain unavailability | Dead links or missing groups | low | yes | pending owner |
-| D2 | Enter | Open full details here | Temporary page | low | yes | pending owner |
-| D3 | Width | Drawn viewport folds | Old thresholds after rail | medium | yes | user for fidelity, corrections pending |
+| D1 | Navigation | Watch only, Incidents first and at root | Grey entries, Alerts at root | low | yes | user for entries, coordinator for root |
+| D2 | Enter | Keep toggle | Temporary open-only key | low | yes | user |
+| D3 | Width | Keep all facts | Drop columns | medium | yes | user for Keep, coordinator for corrections |
 | D4 | Ownership | Existing router and list pair | Parallel navigators | low | no | agent |
 | D5 | English | SDK generator | Runtime loader | low | no | agent |
 
 ## Assumptions
 
-- **A1:** The approved interim drawings will cover the narrower grid and changed controls without dropping existing facts. Not checked because the drawings do not yet exist. Depends on it: D1 to D3, groups 2 to 4. Stop rather than invent a layout.
+- **A1:** Flutter may measure the same fonts differently from Chromium. Groups 2 to 4 must check the actual boundaries, long cells and 200% text before accepting D3. Stop for a corrected reference rather than dropping a fact.
 
 ## Carried constraints
 
 - **C1:** A destination becomes actionable only with its page. Kind: invariant. Destination: spec: specs/operator-console/spec.md → Requirement: Navigate in the signed-in frame
-- **C2:** Until change 4, opening keeps all existing details. Kind: deliberate gap. Destination: spec: specs/operator-console/spec.md → Requirement: Open the shipped incident details without a page
-- **C3:** The summary follows the effective viewport, not the narrowed body. Kind: invariant. Destination: spec: specs/operator-console/spec.md → Requirement: Keep the approved layout accessible at every width
+- **C2:** A closed incident can still have firing members. Kind: invariant. Destination: spec: specs/operator-console/spec.md → Requirement: Navigate in the signed-in frame
+- **C3:** The incident row follows available list width. Kind: invariant. Destination: spec: specs/operator-console/spec.md → Requirement: Keep the approved layout accessible at every width
 
 ## Binding references and evidence
 
-`/mnt/f/Dev/study/correlia-overall-design/final` is the December 17 and 18 design against `7ee53b5c`. The hashes below identify the files, not a commit of the drawings. The roadmap supersedes earlier sequencing and provisional decisions. Layout, placement, spacing, sizes, colors, weights, mono versus sans, icons, marks, controls and wording bind the build. Only font rasterization and individually approved differences are exempt. Exclude the dark mockup tools, not the product header. Do not copy mockup code or implement its fake user, server or theme switches.
+Use `/mnt/f/Dev/study/correlia-incident-frame/` version B with Keep for part A. Follow `notes.md`, `overview.png`, `index.html`, `console.html` and the matching `shots/` files. Exclude version A and Drop. The coordinator's ended-row correction below takes precedence over the first pictures. The December 17 and 18 foundation at `/mnt/f/Dev/study/correlia-overall-design/final` against `7ee53b5c` governs unchanged details. Layout, dimensions, spacing, colors, weights, type, icons, controls and wording bind the build. Only font rasterization and individually approved differences are exempt. Do not copy mockup code or ship mock controls, hash routes or simulated data. `alert-*` shows history. `sessions-*` and `list-filtered-*` also belong to later changes.
 
-Use `console.html#/incidents`, `?moment=changes#/incidents`, `?moment=offline#/incidents`, expanded 1042, `#/alerts`, the open phone navigation and the relevant shots. `alert-*` shows a detail screen, not Alerts. `sessions-*` and `list-filtered-*` identify later work. Use list and list-end-of-open for the row and section comparison. No saved tabs, search or incident filter controls yet. Keep Alerts' actual firing list, loaded-match wording, source IDs, age, last observation and generator links instead of the mock's cleared rows, source and membership selectors, reason, history, newest ordering and Show all. Preserve both threshold lines, omitted counts, last read, busy holds, actual retry state and accessible failure messages. Keep all existing caller and stream checks.
+Use the December palettes and tabular Next and Mono, 15/20 body, 13/18 small, 22/28 title, 16 px symbols, 2 px focus, 24/16 px edge and 32/44 px controls. Above 900 px use a 216 px rail with 8 px padding, 48 px brand, 34 px links and 10 px gaps. Place connection beside the title. Through 900 use a 48 px bar with menu, brand and connection. The menu takes 75%, with 8 px top space and 44 px links. Use a warning triangle for Offline, Error, Delayed and No access, a dot otherwise. Keep real status messages and retry times, the filled Show changes button on its tinted line for Incidents only, and Try now on failure, not on the status line.
 
-`assets/app.css:5-39,123-132,181-190` specifies the palettes, tabular Next 15/20, small 13/18, title 22/28, 16 px symbols, 2 px focus, 24/16 px edge and 32/44 px controls. The 216 px side has 8 px outer padding, 48 px brand, 34 px links with 10 px gaps, selected fill and a bottom account. Above 900 the title has the current connection on its right. Through 900 the 48 px bar has menu, brand and connection and the menu covers 75% with 44 px links. Match the drawn ten-cell order, folded rows and phone order in UI29. Keep main's 1240 and 1000 detail thresholds on available space. Follow hierarchy, tabular alignment, labeled navigation, freshness, keyboard and reduced-motion rules. Do not add a palette, second status footer or side inspector: none is drawn. Filtering and role changes must actually hide ineligible rows, not dim them.
+Name the navigation Main. Mark the current page. Speak counts with their units and wait for each first read separately. Retain the last count offline, never after refusal. Put the full email above Viewer, Operator or Admin and Sign out. Allow breaks before @, + and dots, and scroll the rail on short screens. Preserve the signed-in accessible name. Checking, failed identity check and signing out show only the brand in the rail. Refusal keeps both entries without counts or account and moves focus to the heading. Keep public forms separate. Use heading level one for the page and two for blank states. Keep column labels out of duplicate speech, name row buttons with all facts and announce changed warnings and status under UI31.
 
-Before approval obtain the interim frame for both lists without later controls, unavailable entries, real account, longest email, full expansion and number, narrow grid around 901 and 1001, keyboard focus, 200% text and short height. Include loading, no rules, empty, partial, denied, retry, delayed, stale, held, frozen, sign-out pending and lost reply. For every affected screen and state at 1440 and 390 in both themes, capture comparable data and viewport, drawing left and build right. Add the transition widths and enlarged samples. Label new drawings separately. Keep pictures outside the repository with durable reviewer access. Commit a manifest with dimensions, hashes, links, observations and a disposition per difference before the owner walk or PR. No silent exceptions.
+At normal scale the one-line row starts at 1184 list pixels, a 1400 px window with rail. Use the drawn ten cells in order, chevron, severity now, peak, status, number, rule and values, owner, alerts, opened and last change. Use 22 by 12 severity marks and 96 px for Last change instead of 90. Keep the 84 px status short. Put Reopened, Split off, Into 1023 or By hand beside the rule only when `incidentStatus` gives that fact. A concealed merge stays Closed. Retain New, removed actors, machine names and namespace distinctions. Use main's full status for speech and narrower rows. A 138 px owner cell may ellipsize an email with the full address on hover, in details and on phones. Wrap 9,640 of 10,000 firing after “of” in the 104 px cell. Let height grow with wrapping and labels. Keep scroll estimates and anchors in step with actual heights.
 
-### SHA-256
+Use two lines below 1184 list pixels, compact columns through 1100, number under status and owner under alerts through 1000. Below 760 use the phone row with peak after severity, including None. Main switches below 700. The new switch fits host-down-cascade. This means phone rows in windows through 759 and again at 901 to 975 beside the rail. At 760 to 900 and 976 to 1399 use two lines. Keep two-column facts from 1184 instead of 1240 and full member columns above 1000. Retain the full grouping sentence, lifecycle, related facts, member table, threshold lines, omitted counts and frozen details. No actions, What failed first or Open incident.
+
+Main always gives the current firing count and Not acknowledged (S/incident_widgets.dart:458-479). Manual close retains active members under incident-lifecycle D6. Use current `row.firing`, not `firingAtClose`. Show “2 of 6 firing” whenever two are firing, even after closure. Only an ended row at zero uses “6 alerts” or “1 alert”. Speech always gives the full count. Show Not acknowledged on all unowned rows, muted when ended. This coordinator correction replaces Nobody and the missing firing counts in the first drawing.
+
+Alerts keeps the firing list, selection, loaded-match wording, source IDs, age, last observation and generator links. Move the existing 380 px filter above status after a successful read (S/alert_list_page.dart:108-151). Use full available width on phones. Give Open source 112 px on wide screens and its named symbol in the compact table through 1000 list pixels, a 1216 px window with rail. Follow the phone picture for the labelled link. No history, cleared rows or new selectors.
+
+Compare every applicable B/Keep state in `index.html` in both themes at 1440 and 390, menu on narrow screens only. Include merged and long rows, expanded ended via HTML, 10,000 members, independent first counts, no rules, empty, loading, first and later connection loss, delayed, partial, errors, retries, held and frozen rows, pending members, refusal, account changes, lost sign-out reply and offline menu. Add boundary widths, focus, short height, 254-character email and 200% text. Obtain missing references for removed owners, Also in and namespace labels. Use matching data, drawing left and build right. Keep pictures outside the repository. Commit the linked comparison record with dimensions, hashes and disposition before the owner walk or PR.
+
+### Part A SHA-256
+
+Revision 2 of `/mnt/f/Dev/study/correlia-incident-frame/` includes 45 states and 354 pictures, including comparison variants. Verify the files below from that directory and the picture manifest from `shots/`. The HTML alone does not identify this revision.
+
+Use `incidents-closed` for 1027, Warning with peak Critical and two of six firing. Keep normal ink for firing counts and muted totals at zero on ended rows. Keep main's expanded sentences for resolved, merged and manually closed incidents (S/incident_words.dart:94-139). The expanded history reports the actor, time and verified count at close, even after the current count falls. Never copy the example's fixed Alerts total or infer history from live counts.
+
+```text
+6ec6d286e534e2e474d7b80e877007f785c1031c160ad074cf3f33f6c5a6f0b9  index.html
+bb593277a02fac6b5b9182138dec4c28c3c8effb9d2e32fe507067ac0d6d2ada  console.html
+b58fdfde50fbab4b64f710ef50a8ca71700d8ab8cb56a4469c349fbea1a5f4a3  overview.html
+8ac5cd3098abe59feb47382245871470871c9910886648c3bdd30082cac87b5a  overview.png
+f32460882eaecf7ca5657ba77e5ba9a3792a8dacb097d5f0efcbdaec1e8a0b9b  shots.sha256
+fd3b2644fc30d967a912637e3a3751c870eb0c83e839a87f40943e3fe16b3565  assets/approved.css
+ff54ce5eb0407bdf91431a5a83c8197c37dd543ed0471b2575f889bf1036833f  assets/console.js
+aeb0ae661b04307ccffb064ecfaccdf8bd7db5695f64cf810c3bb2d3fb57ca49  assets/data.js
+05327050630a640eb824c8fcb7de8b2e605600d8863e4f531ca7c348239916c6  assets/fonts/OFL-AtkinsonHyperlegibleMono.txt
+474a034e99845062f661855caaa505880d0e9009deddc2727a92795eab374955  assets/fonts/OFL-AtkinsonHyperlegibleNext.txt
+2706b1ee4f452e744ea91f7e4908cbde9c5d35521bf5ffffc71a382a2de89613  assets/fonts/atkinson-hyperlegible-mono-latin-wght-normal.woff2
+7dae0c6c66af1aec82e096186aeb1f0e6fa36ab8061ed65422f2b7daf4dd93f3  assets/fonts/atkinson-hyperlegible-next-latin-ext-wght-normal.woff2
+18b2a1a39a2fa298b0ba5390aca68462669826c90925656f1c1f6796e0e1bbaf  assets/fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2
+51696c4aa97181dfe600fa5b110d5d72251aa7cdbbec82de9f5c47a537dae7f2  assets/frame.css
+0668b33fc45d8afb926daeabeddff8f27da96da2e077bd1d9c84528a56ee677c  assets/marks.js
+```
+
+### December SHA-256
 
 ```text
 cf34e5e66cc6fb77060033376ddd0953859ade68a7f2eaa4cbf7f04e6639c09d  design.md
@@ -209,7 +241,7 @@ sequenceDiagram
 
 ## Flow & State Gaps (FULL)
 
-Keep the same state keys when the rail appears. A modal overlay cannot retain the previous person after removal. Suppress stale focus callbacks after disposal. Back dismisses an open menu before leaving the underlying page. Selection closes it before pushing one route. Keep sign-out single-flight. Never infer server success from dismissing the menu. At reload restore the confirmed route, not menu state. Preserve the existing shared stamp reset and offline recheck (F/main.dart:335-365, openspec/specs/operator-console/spec.md:538-560). No persisted navigation, alternate access decision or new API.
+Keep the same state keys when the rail appears. A modal overlay cannot retain the previous person after removal. Suppress stale focus callbacks after disposal. Opening the menu adds no history entry. Back changes the page and closes the menu. Escape and the outside button named Close navigation restore button focus. Selection closes the menu before pushing one route. Keep sign-out single-flight. Never infer success from dismissing the menu. Reload restores the route, not menu state. Preserve the shared stamp reset and offline recheck (F/main.dart:335-365, openspec/specs/operator-console/spec.md:538-560). No persisted navigation, alternate access decision or new API.
 
 ## Mechanism Ledger (FULL)
 
@@ -222,7 +254,7 @@ Keep the same state keys when the rail appears. A modal overlay cannot retain th
 
 ## Risks / Trade-offs
 
-- An empty setup area can look broken. Require an approved unavailable state. Never invent product wording.
+- A premature heading implies a working destination. Add it with its first page.
 - The grid can exceed the remaining width. Check every transition and enlarged text, not just snapshots at the ends.
 - A drawer can leave stale semantics after sign-out. Test loss during navigation with controlled late completions.
 - The coordinator's reviewer should ask what can be deleted. Block only a concrete scope violation, harm to a listed reader in today's installation or a regression on main. Report other notes once. No new machinery without an owner decision. Round two checks fixes and affected areas only.
