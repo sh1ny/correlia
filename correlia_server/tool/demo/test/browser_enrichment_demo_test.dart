@@ -35,7 +35,7 @@ void main() {
       final stopped = demo.interrupt();
       process.end(0);
       expect(await stopped, 0);
-      await demo.close();
+      await demo.interrupt();
     });
     expect(process.signals, [ProcessSignal.sigint]);
   });
@@ -77,6 +77,19 @@ void main() {
     await _expectFailure(watch.step('a clean exit', demo.interrupt), [
       'Could not stop JetStream: stuck',
     ]);
+  });
+
+  test('Ignored interrupt ends in one forced stop after two minutes', () async {
+    final process = _FakeDemo();
+    await _skipping(const Duration(minutes: 2), () {
+      final watch = _Watch();
+      final demo = _ViewerDemo(watch, process);
+      return _expectFailure(watch.step('a clean exit', demo.interrupt), [
+        'The demo did not stop',
+        'Waiting for: a clean exit',
+      ]);
+    });
+    expect(process.signals, [ProcessSignal.sigint, ProcessSignal.sigkill]);
   });
 
   test(
@@ -302,6 +315,7 @@ void main() {
             await chromium.rendered('No firing alerts'),
       );
       await chromium.shows('Live', exact: true);
+      watch.pending = 'the screen without "Development only"';
       expect(await chromium.rendered('Development only', exact: true), isFalse);
       expect(chromium.mainNavigations, navigations);
       expect(foreign, isEmpty);
@@ -319,7 +333,7 @@ void main() {
     );
     expect(await demo.finished, 1);
     expect(
-      watch.output,
+      demo.errors,
       contains(
         'Demo failed: build-nats: '
         'deadline expected command completed, got expired',
@@ -372,7 +386,7 @@ Future<_ViewerDemo> _startViewer(
     scenario,
   ], workingDirectory: checkout.path);
   final demo = _ViewerDemo(watch, process);
-  addTearDown(demo.close);
+  addTearDown(demo.interrupt);
   return demo;
 }
 
@@ -524,7 +538,10 @@ final class _Watch {
 final class _ViewerDemo {
   _ViewerDemo(this._watch, this._process) {
     _planExit = _watch.exits('The demo', _process.exitCode);
-    _drained = [_process.stdout, _process.stderr].map(_read).wait;
+    _drained = [
+      _read(_process.stdout),
+      _read(_process.stderr, errors),
+    ].wait;
     _process.stdin.done.ignore();
   }
 
@@ -533,17 +550,21 @@ final class _ViewerDemo {
   late final void Function() _planExit;
   late final Future<void> _drained;
   var _line = Completer<void>();
-  var _interrupted = false;
+  late final _stopped = _stop();
+
+  /// The lines of stderr alone.
+  final errors = <String>[];
 
   /// The exit code, once both pipes are read to their end.
   Future<int> get finished => _drained.then((_) => _process.exitCode);
 
-  Future<void> _read(Stream<List<int>> pipe) => pipe
+  Future<void> _read(Stream<List<int>> pipe, [List<String>? lines]) => pipe
       .handleError((Object error) => _watch.fail('Demo output: $error'))
       .transform(const Utf8Decoder(allowMalformed: true))
       .transform(const LineSplitter())
       .forEach((line) {
         _watch.output.add(line);
+        lines?.add(line);
         if (line.startsWith(RegExp('Demo failed:|Could not stop'))) {
           _watch.fail(line);
         }
@@ -584,21 +605,21 @@ final class _ViewerDemo {
     return verified;
   }
 
-  /// Sends Ctrl-C once.
-  Future<int> interrupt() {
-    _planExit();
-    if (!_interrupted) _process.kill(ProcessSignal.sigint);
-    _interrupted = true;
-    return finished;
-  }
+  /// Sends Ctrl-C once. A demo that is still running two minutes later is killed.
+  Future<int> interrupt() => _stopped;
 
-  Future<void> close() => interrupt().timeout(
-    const Duration(minutes: 2),
-    onTimeout: () {
-      _process.kill(ProcessSignal.sigkill);
-      return _process.exitCode;
-    },
-  );
+  Future<int> _stop() {
+    _planExit();
+    _process.kill(ProcessSignal.sigint);
+    return finished.timeout(
+      const Duration(minutes: 2),
+      onTimeout: () {
+        _watch.fail('The demo did not stop within two minutes of Ctrl-C');
+        _process.kill(ProcessSignal.sigkill);
+        return _process.exitCode;
+      },
+    );
+  }
 }
 
 Future<int> _port() async {
@@ -611,20 +632,13 @@ Future<int> _port() async {
 typedef _Message = Map<String, Object?>;
 
 final class _Chrome {
-  _Chrome._(this._watch, this._process, this._socket) {
+  _Chrome._(this._watch, this._socket) {
     _watch.browser = () => diagnostic;
     _socket.listen(
       _message,
       onError: (Object error) => _watch.fail('Chrome DevTools: $error'),
-      onDone: () => _watch.fail('Chrome closed its DevTools socket'),
-    );
-    _watch.failure.then<void>(
-      (_) {},
-      onError: (Object error) {
-        for (final reply in _pending.values) {
-          if (!reply.isCompleted) reply.completeError(error);
-        }
-      },
+      onDone: () =>
+          _closing ? null : _watch.fail('Chrome closed its DevTools socket'),
     );
   }
 
@@ -649,7 +663,7 @@ final class _Chrome {
       ],
     );
     addTearDown(process.stop);
-    watch.exits('Chrome', process.exited);
+    final planStop = watch.exits('Chrome', process.exited);
     final active = File(p.join(profile, 'DevToolsActivePort'));
     await watch.until(
       'the DevTools port',
@@ -658,8 +672,11 @@ final class _Chrome {
     );
     final port = int.parse((await active.readAsLines()).first);
     final socket = await watch.step('the DevTools page', () => _connect(port));
-    final chrome = _Chrome._(watch, process, socket);
-    addTearDown(chrome.close);
+    final chrome = _Chrome._(watch, socket);
+    addTearDown(() {
+      planStop();
+      return chrome.close();
+    });
     await chrome.send('Network.enable');
     await chrome.send('Page.enable');
     await chrome.send('Accessibility.enable');
@@ -690,7 +707,6 @@ final class _Chrome {
   }
 
   final _Watch _watch;
-  final DemoChild _process;
   final WebSocket _socket;
   final _pending = <int, Completer<_Message>>{};
   final _snapshots = <String>{};
@@ -703,14 +719,21 @@ final class _Chrome {
   int _next = 0;
   List<String> _accessibility = [];
   var _codeOnScreen = false;
+  var _closing = false;
 
-  Future<_Message> send(String method, [_Message params = const {}]) async {
+  /// Sends one command as a step of its own. The step never shows [params],
+  /// which can hold the typed code.
+  Future<_Message> send(String method, [_Message params = const {}]) =>
+      _watch.step('Chrome to answer $method', () => _call(method, params));
+
+  /// Sends one command as a part of the pending observation.
+  Future<_Message> _call(String method, [_Message params = const {}]) async {
     if (_watch.failed) return _watch.failure;
     final id = ++_next;
     final response = _pending[id] = Completer<_Message>();
     _socket.add(jsonEncode({'id': id, 'method': method, 'params': params}));
     try {
-      return await response.future;
+      return await Future.any([_watch.failure, response.future]);
     } finally {
       _pending.remove(id);
     }
@@ -795,7 +818,7 @@ final class _Chrome {
 
   Future<bool> rendered(String text, {bool exact = false}) async {
     // Click Flutter's existing accessibility control if it is still shown.
-    await send('Runtime.evaluate', {
+    await _call('Runtime.evaluate', {
       'expression': '''
         function enable(root) {
           const button = root.querySelector("flt-semantics-placeholder");
@@ -807,7 +830,7 @@ final class _Chrome {
         enable(document);
       ''',
     });
-    final tree = await send('Accessibility.getFullAXTree');
+    final tree = await _call('Accessibility.getFullAXTree');
     final nodes = tree['nodes']! as List<Object?>;
     _accessibility = [
       for (final node in nodes)
@@ -894,7 +917,7 @@ final class _Chrome {
   }
 
   Future<Object?> _evaluate(String expression) async {
-    final reply = await send('Runtime.evaluate', {
+    final reply = await _call('Runtime.evaluate', {
       'expression': expression,
       'returnByValue': true,
     });
@@ -906,8 +929,8 @@ final class _Chrome {
       'upgraded WebSockets: $upgradedSockets; wake-ups: $wakeUpFrames; '
       'accessible names: ${_codeOnScreen ? 'hidden with the code' : _accessibility}';
 
-  Future<void> close() async {
-    await _socket.close();
-    await _process.stop();
+  Future<void> close() {
+    _closing = true;
+    return _socket.close();
   }
 }
