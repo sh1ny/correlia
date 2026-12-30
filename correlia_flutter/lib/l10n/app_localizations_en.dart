@@ -155,4 +155,85 @@ class AppLocalizationsEn extends AppLocalizations {
 
     return '$firingString of $membersString firing';
   }
+
+  @override
+  String get listChoices => 'Filters and order';
+
+  @override
+  String choice(String name, String value) {
+    return '$name: $value';
+  }
+
+  @override
+  String get statusChoice => 'Status';
+
+  @override
+  String get showAll => 'Open and ended';
+
+  @override
+  String get showOpen => 'Open only';
+
+  @override
+  String get showEnded => 'Ended only';
+
+  @override
+  String get statusNote => 'Ended incidents are resolved or closed.';
+
+  @override
+  String get severityChoice => 'Severity';
+
+  @override
+  String get severityAny => 'Any severity';
+
+  @override
+  String get severityCritical => 'Critical only';
+
+  @override
+  String get severityError => 'Error and above';
+
+  @override
+  String get severityWarning => 'Warning and above';
+
+  @override
+  String get severityNote =>
+      'Open incidents count by severity now, ended ones by their peak. Unknown counts as below warning.';
+
+  @override
+  String get orderChoice => 'Order';
+
+  @override
+  String get orderSeverity => 'Most severe first';
+
+  @override
+  String get orderNewest => 'Newest first';
+
+  @override
+  String get orderChanged => 'Last change first';
+
+  @override
+  String get orderNote =>
+      'Orders open incidents. Ended ones follow, last change first.';
+
+  @override
+  String get orderDefault => 'Default';
+
+  @override
+  String get orderOfEnded => 'Ordered by last change';
+
+  @override
+  String get clearFilters => 'Clear filters';
+
+  @override
+  String get keepsOrder => 'Keeps the order';
+
+  @override
+  String filters(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Filters, $count set',
+      zero: 'Filters',
+    );
+    return '$_temp0';
+  }
 }

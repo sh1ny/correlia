@@ -219,10 +219,33 @@ When **Show them** appears, select it to add newly joined alerts to the
 displayed members. A related incident number links to that incident only if
 it is in the current list.
 
-The list shows up to 500 incidents that have reached their rule's threshold.
-Groups below threshold are counted but do not get rows. Counts and visible
-values keep updating while the console holds changes to the row order.
-Select **Show changes** when it appears to apply the new order.
+Above the list you choose which incidents it shows and in which order. A list narrower than
+680 px keeps the three choices behind **Filters**. That width grows with the text size of the browser.
+
+| Choice | Values |
+|---|---|
+| Status | **Open and ended**, **Open only**, **Ended only**. Ended incidents are resolved or closed. |
+| Severity | **Any severity**, **Critical only**, **Error and above**, **Warning and above** |
+| Order | **Most severe first**, **Newest first**, **Last change first** |
+
+- A choice applies at once, and the server searches every incident you may read. **Clear filters** resets
+  status and severity and keeps the order.
+- Severity compares the current severity of an open incident and the peak severity of an ended one, so
+  a resolved incident can match **Critical only** although its row now shows no severity.
+  Unknown counts as below warning.
+- The order applies to open incidents. Ended ones follow them, last change first.
+- The address holds the choices, for example `/incidents?st=open&severity=error&sort=new`. You can
+  bookmark or send it. Everyone who opens it sees only the incidents they may read. If the console does not
+  understand an address, it shows no incidents and offers **Show all incidents**.
+- Incidents and Alerts have separate filters. The numbers in the navigation count everything you may
+  read, with or without filters.
+- An expanded incident that stops matching stays open with a notice until you collapse it.
+  Its details no longer update.
+
+The list shows up to 500 incidents that have reached their rule's threshold. If more match, the
+status line and the last line say how many are missing. Without filters the list also counts the groups
+below their threshold, which have no rows. Counts and visible values keep updating while the console
+holds changes to the row order. Select **Show changes** when it appears to apply the new order.
 
 ![Expanded open incident in Correlia 0.1.0, showing its grouping and two fictional firing alerts](screenshots/incident-open.png)
 

@@ -255,3 +255,35 @@ String hiddenGroups(int count, {required bool open, required bool hasRows}) {
       ? "$label $verb below ${count == 1 ? 'its' : 'their'} rule's threshold and not listed."
       : "$label resolved below ${count == 1 ? 'its' : 'their'} rule's threshold and $verb not listed.";
 }
+
+/// Names the open and ended incidents that the limit leaves out of the list.
+///
+/// A count never ends a line without its word.
+String missingIncidents(int open, int ended) => switch ((open, ended)) {
+  (1, 0) => '1\u00a0open incident is missing.',
+  (_, 0) => '${consoleCount(open)}\u00a0open ones are missing.',
+  (0, 1) => '1\u00a0older resolved or closed incident is missing.',
+  (0, _) =>
+    '${consoleCount(ended)}\u00a0older resolved and closed incidents are missing.',
+  (_, 1) =>
+    '${consoleCount(open)}\u00a0open and 1\u00a0resolved or closed incident are missing.',
+  _ =>
+    '${consoleCount(open)}\u00a0open and ${consoleCount(ended)}\u00a0resolved and closed incidents are missing.',
+};
+
+/// The last line of a list that leaves out [open] and [ended] incidents.
+String omittedIncidents(int open, int ended, {required bool filtered}) {
+  final one = filtered ? ' that matches' : '';
+  final several = filtered ? ' that match' : '';
+  return switch ((open, ended)) {
+    (1, 0) => '1 open incident$one is not shown.',
+    (_, 0) => '${consoleCount(open)} open incidents$several are not shown.',
+    (0, 1) => '1 older resolved or closed incident$one is not shown.',
+    (0, _) =>
+      '${consoleCount(ended)} older resolved and closed incidents$several are not shown.',
+    (_, 1) =>
+      '${consoleCount(open)} open and 1 resolved or closed incident$several are not shown.',
+    _ =>
+      '${consoleCount(open)} open and ${consoleCount(ended)} resolved and closed incidents$several are not shown.',
+  };
+}

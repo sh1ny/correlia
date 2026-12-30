@@ -65,5 +65,40 @@
       "firing": {"type": "int", "format": "decimalPattern"},
       "members": {"type": "int", "format": "decimalPattern"}
     }
+  },
+  "listChoices": "Filters and order",
+  "@listChoices": {"description": "Spoken name of the choices above the list of incidents"},
+  "choice": "{name}: {value}",
+  "@choice": {
+    "description": "Spoken name of a choice with its current value",
+    "placeholders": {"name": {"type": "String"}, "value": {"type": "String"}}
+  },
+  "statusChoice": "Status",
+  "showAll": "Open and ended",
+  "showOpen": "Open only",
+  "showEnded": "Ended only",
+  "statusNote": "Ended incidents are resolved or closed.",
+  "severityChoice": "Severity",
+  "severityAny": "Any severity",
+  "severityCritical": "Critical only",
+  "severityError": "Error and above",
+  "severityWarning": "Warning and above",
+  "severityNote": "Open incidents count by severity now, ended ones by their peak. Unknown counts as below warning.",
+  "orderChoice": "Order",
+  "orderSeverity": "Most severe first",
+  "orderNewest": "Newest first",
+  "orderChanged": "Last change first",
+  "orderNote": "Orders open incidents. Ended ones follow, last change first.",
+  "orderDefault": "Default",
+  "@orderDefault": {"description": "Marks the order that the list has without a choice"},
+  "orderOfEnded": "Ordered by last change",
+  "@orderOfEnded": {"description": "Takes the place of the order when only ended incidents show"},
+  "clearFilters": "Clear filters",
+  "keepsOrder": "Keeps the order",
+  "@keepsOrder": {"description": "Says beside Clear filters what it does not reset"},
+  "filters": "{count, plural, =0{Filters} other{Filters, {count} set}}",
+  "@filters": {
+    "description": "Opens the choices in a narrow window. The count leaves out the order",
+    "placeholders": {"count": {"type": "int"}}
   }
 }

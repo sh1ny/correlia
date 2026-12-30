@@ -364,7 +364,8 @@ void main() {
     );
 
     waiting.value =
-        '230 new incidents, highest warning. 249 others would move.';
+        '230 new incidents, highest warning. 249 others would move. '
+        '21 would leave the list.';
     await tester.pump();
     expect(
       tester.getRect(stamp).top,
@@ -808,6 +809,14 @@ void main() {
     }
     await key(LogicalKeyboardKey.tab);
     expect(onSignOut(), isTrue);
+    const choices = ['Open and ended', 'Any severity', 'Most severe first'];
+    bool chooses(String text) => Focus.of(
+      tester.element(find.text(text)),
+    ).hasPrimaryFocus;
+    for (final text in choices) {
+      await key(LogicalKeyboardKey.tab);
+      expect(chooses(text), isTrue, reason: text);
+    }
     await key(LogicalKeyboardKey.tab);
     expect(
       FocusManager.instance.primaryFocus?.context
@@ -816,6 +825,10 @@ void main() {
           .id,
       '1',
     );
+    for (final text in choices.reversed) {
+      await back();
+      expect(chooses(text), isTrue, reason: text);
+    }
     await back();
     expect(onSignOut(), isTrue);
     await back();
@@ -2073,7 +2086,7 @@ void main() {
     // With the same rights, a row that leaves the 500 keeps its open details.
     rights('1', open: [incident('4'), stays, incident('3')]);
     await check(tester, 'incidents');
-    expect(find.textContaining('no longer among the 500'), findsOneWidget);
+    expect(find.textContaining('no longer in this list'), findsOneWidget);
     expect(find.text('Alert in 2'), findsOneWidget);
     expect(find.text('Show changes'), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.tab);
@@ -2444,11 +2457,8 @@ void main() {
   );
 
   testWidgets('IQ5 Canonical address', (tester) async {
-    incidents.initial = window(
-      [incident('1')],
-      matchedOpen: 1,
-      matchedEnded: 0,
-    );
+    // The square test font needs more room than the real one.
+    tester.view.physicalSize = const Size(1600, 900);
     for (final (path, query, link) in [
       ('/', choices(), '/incidents'),
       ('/incidents', choices(), '/incidents'),
@@ -2474,6 +2484,12 @@ void main() {
         '/incidents?st=ended&sort=new',
       ),
     ]) {
+      final ended = query.status == ConsoleIncidentStatus.ended;
+      incidents.initial = window(
+        [incident('1', status: ended ? 'resolved' : 'open')],
+        matchedOpen: ended ? 0 : 1,
+        matchedEnded: ended ? 1 : 0,
+      );
       final reports = recordHistory(tester, path);
       final before = incidents.queries.length;
       final browser = await reload(tester, path);

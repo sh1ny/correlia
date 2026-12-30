@@ -18,6 +18,7 @@ import 'src/console_foundation.dart';
 import 'src/console_glyph.dart';
 import 'src/console_session.dart';
 import 'src/console_source_ids.dart';
+import 'src/incident_controls.dart';
 import 'src/incident_feed_controller.dart';
 import 'src/incident_list_page.dart';
 import 'src/incident_query.dart';
@@ -233,7 +234,8 @@ final class _ConsoleRouter extends RouterDelegate<_Place> with ChangeNotifier {
             session: session,
             route: _place.route,
             incidents: _incidents,
-            onShowAll: () => _go(context, _Place(_ConsoleRoute.incidents)),
+            onChoose: (query) =>
+                _go(context, _Place.incidents(incidentAddress(query))),
             form: _form(context, SignInForm.signIn),
           ),
         ),
@@ -295,14 +297,14 @@ final class _ListEntry extends StatefulWidget {
     required this.session,
     required this.route,
     required this.incidents,
-    required this.onShowAll,
+    required this.onChoose,
     required this.form,
   });
   final CorreliaApp app;
   final ConsoleSession session;
   final _ConsoleRoute route;
   final _Place incidents;
-  final VoidCallback onShowAll;
+  final ValueChanged<ConsoleIncidentQuery> onChoose;
   final Widget form;
 
   @override
@@ -331,12 +333,12 @@ final class _ListEntryState extends State<_ListEntry> {
           session: widget.session,
           route: widget.route,
           incidents: widget.incidents,
-          onShowAll: widget.onShowAll,
+          onChoose: widget.onChoose,
         ),
         AccessRefused() => _Shell(
           route: widget.route,
           incidents: widget.incidents,
-          onShowAll: widget.onShowAll,
+          onChoose: widget.onChoose,
           session: widget.session,
         ),
         SigningOut() => const _WithoutLists(
@@ -368,13 +370,13 @@ final class _Lists extends StatefulWidget {
     required this.session,
     required this.route,
     required this.incidents,
-    required this.onShowAll,
+    required this.onChoose,
   });
   final CorreliaApp app;
   final ConsoleSession session;
   final _ConsoleRoute route;
   final _Place incidents;
-  final VoidCallback onShowAll;
+  final ValueChanged<ConsoleIncidentQuery> onChoose;
 
   @override
   State<_Lists> createState() => _ListsState();
@@ -466,7 +468,7 @@ final class _ListsState extends State<_Lists> {
   Widget build(BuildContext context) => _Shell(
     route: widget.route,
     incidents: widget.incidents,
-    onShowAll: widget.onShowAll,
+    onChoose: widget.onChoose,
     lists: (alerts: _alerts, incidents: _incidents),
     session: widget.session,
   );
@@ -484,13 +486,13 @@ final class _Shell extends StatefulWidget {
   const _Shell({
     required this.route,
     required this.incidents,
-    required this.onShowAll,
+    required this.onChoose,
     this.lists,
     required this.session,
   });
   final _ConsoleRoute route;
   final _Place incidents;
-  final VoidCallback onShowAll;
+  final ValueChanged<ConsoleIncidentQuery> onChoose;
   final ({AlertFeedController alerts, IncidentFeedController incidents})? lists;
   final ConsoleSession session;
 
@@ -500,6 +502,7 @@ final class _Shell extends StatefulWidget {
 
 final class _ShellState extends State<_Shell> {
   final _scaffold = GlobalKey<ScaffoldState>();
+  final _controls = GlobalKey<IncidentControlsState>();
   final _menuButton = FocusNode();
   final _navigation = FocusNode(canRequestFocus: false, skipTraversal: true);
   final _links = {
@@ -534,6 +537,8 @@ final class _ShellState extends State<_Shell> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) action();
       });
+
+  void _focusControls() => _controls.currentState?.focus();
 
   void _closeMenu() => _scaffold.currentState?.closeDrawer();
 
@@ -852,6 +857,14 @@ final class _ShellState extends State<_Shell> {
             children: [
               if (!rail) _topBar(context, phase),
               _head(context, width, rail ? phase : null),
+              if (widget.incidents.query case final query?
+                  when lists != null && route == _ConsoleRoute.incidents)
+                IncidentControls(
+                  key: _controls,
+                  width: width,
+                  query: query,
+                  onChoose: widget.onChoose,
+                ),
             ],
           ),
           rest: switch (lists) {
@@ -874,7 +887,11 @@ final class _ShellState extends State<_Shell> {
                 ExcludeFocus(
                   excluding: route != _ConsoleRoute.incidents,
                   child: incidents.query != null
-                      ? IncidentListPage(controller: incidents)
+                      ? IncidentListPage(
+                          controller: incidents,
+                          onClear: () => _controls.currentState?.clear(),
+                          onLeave: _focusControls,
+                        )
                       // Only while on screen, so that opening it moves focus.
                       : route == _ConsoleRoute.incidents
                       ? _Unavailable(
@@ -883,7 +900,10 @@ final class _ShellState extends State<_Shell> {
                           body:
                               'Correlia cannot read the filters in this address, so it shows no incidents. Correct the address, or open the whole list.',
                           label: 'Show all incidents',
-                          onPressed: widget.onShowAll,
+                          onPressed: () {
+                            widget.onChoose(defaultIncidentQuery);
+                            _afterFrame(_focusControls);
+                          },
                         )
                       : const SizedBox.shrink(),
                 ),
