@@ -3063,7 +3063,7 @@ void main() {
     }
   }
 
-  testWidgets('compact phone empty list keeps Last update on one line', (
+  testWidgets('compact phone empty list keeps the time below Last update', (
     tester,
   ) async {
     await show(
@@ -3072,22 +3072,7 @@ void main() {
       width: 390,
       shippedTheme: true,
     );
-    final stamp = find.text('Last update ${consoleClock(testNow)}');
-    final paragraph = tester.renderObject<RenderParagraph>(
-      find.descendant(of: stamp, matching: find.byType(RichText)),
-    );
-    expect(
-      paragraph
-          .getBoxesForSelection(
-            TextSelection(
-              baseOffset: 0,
-              extentOffset: paragraph.text.toPlainText().length,
-            ),
-          )
-          .map((box) => box.top)
-          .toSet(),
-      hasLength(1),
-    );
+    expect(find.text('Last update\n${consoleClock(testNow)}'), findsOneWidget);
   });
 
   testWidgets('wide incident severity fits in one word at 200 percent', (

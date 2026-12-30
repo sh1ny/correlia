@@ -859,7 +859,6 @@ final class _IncidentListPageState extends State<IncidentListPage> {
               false,
               width,
               empty: true,
-              afterOpen: _hiddenOpen,
             ),
           );
         }
@@ -1051,7 +1050,6 @@ final class _IncidentListPageState extends State<IncidentListPage> {
                 width: width,
                 live: _controller.phase == ConsolePhase.error,
                 warning: status != null,
-                compactTimestamp: snapshot?.rows.isEmpty ?? false,
                 lastRead: status == null && !_waiting
                     ? _controller.lastRead
                     : null,
@@ -1097,31 +1095,33 @@ final class _IncidentListPageState extends State<IncidentListPage> {
             if (width >= incidentPhoneWidth && (hasRows || waiting))
               IncidentHeaders(width: width),
             Expanded(
-              child: SelectionArea(
-                focusNode: _selectionFocus,
-                onSelectionChanged: (content) {
-                  final before = _selected;
-                  _selected = content?.plainText.isNotEmpty ?? false;
-                  if (before && !_selected) _idleChanged();
+              child: Focus(
+                // Around the selection: on the web that adds a focusable view of its
+                // own, which would otherwise send Shift+Tab back into the rows.
+                focusNode: _listFocus,
+                canRequestFocus: hasRows,
+                skipTraversal: _listFocus.hasFocus,
+                onFocusChange: (focused) {
+                  // Once inside, Tab traverses from the focused row or
+                  // control, not through the list's entry point again.
+                  _listFocus.skipTraversal = focused;
+                  if (focused &&
+                      _listFocus.hasPrimaryFocus &&
+                      _lastFocus != null) {
+                    _focus(_lastFocus!);
+                  }
                 },
-                child: Listener(
-                  onPointerHover: _pointer,
-                  onPointerMove: _pointer,
-                  onPointerDown: _pointer,
-                  child: Focus(
-                    focusNode: _listFocus,
-                    canRequestFocus: hasRows,
-                    skipTraversal: _listFocus.hasFocus,
-                    onFocusChange: (focused) {
-                      // Once inside, Tab traverses from the focused row or
-                      // control, not through the list's entry point again.
-                      _listFocus.skipTraversal = focused;
-                      if (focused &&
-                          _listFocus.hasPrimaryFocus &&
-                          _lastFocus != null) {
-                        _focus(_lastFocus!);
-                      }
-                    },
+                child: SelectionArea(
+                  focusNode: _selectionFocus,
+                  onSelectionChanged: (content) {
+                    final before = _selected;
+                    _selected = content?.plainText.isNotEmpty ?? false;
+                    if (before && !_selected) _idleChanged();
+                  },
+                  child: Listener(
+                    onPointerHover: _pointer,
+                    onPointerMove: _pointer,
+                    onPointerDown: _pointer,
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
@@ -1158,7 +1158,6 @@ final class _IncidentListPageState extends State<IncidentListPage> {
     bool open,
     double width, {
     bool empty = false,
-    bool afterOpen = false,
   }) => SliverToBoxAdapter(
     child: IncidentLine(
       width: width,
@@ -1171,7 +1170,7 @@ final class _IncidentListPageState extends State<IncidentListPage> {
       padding: empty
           ? EdgeInsets.fromLTRB(
               width < 700 ? 16 : 72,
-              width < 700 && !afterOpen ? 12 : 0,
+              0,
               consoleMargin(width),
               width < 700 ? 12 : 24,
             )

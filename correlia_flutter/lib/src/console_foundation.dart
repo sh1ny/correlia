@@ -280,6 +280,7 @@ final class ConsoleAction extends StatelessWidget {
     focusNode: focusNode,
     style: OutlinedButton.styleFrom(
       minimumSize: Size(0, width < 700 ? 44 : 32),
+      padding: EdgeInsets.symmetric(horizontal: width < 700 ? 15 : 13),
     ),
     child: Text(label),
   );
@@ -481,11 +482,10 @@ final class ConsoleStatusLine extends StatelessWidget {
     this.lastRead,
     this.tone = ConsoleTone.plain,
     this.warning = false,
-    this.compactTimestamp = false,
   });
   final double width;
   final Widget child;
-  final bool live, warning, compactTimestamp;
+  final bool live, warning;
   final DateTime? lastRead;
   final ConsoleTone tone;
 
@@ -501,9 +501,12 @@ final class ConsoleStatusLine extends StatelessWidget {
     };
     final timestamp = lastRead;
     final phone = width < 700;
-    final stampStyle = Theme.of(
-      context,
-    ).textTheme.bodyMedium!.copyWith(color: colors.muted);
+    final stampStyle =
+        Theme.of(
+          context,
+        ).textTheme.bodyMedium!.copyWith(
+          color: tone == ConsoleTone.warning ? ink : colors.muted,
+        );
     final message = Semantics(liveRegion: live, child: child);
     return Container(
       decoration: BoxDecoration(
@@ -539,7 +542,7 @@ final class ConsoleStatusLine extends StatelessWidget {
                   );
             final fits = natural + stampWidth + gap + 1 <= constraints.maxWidth;
             final stackTimestamp = time != null && scale > 1 && !fits;
-            final oneLine = !phone || scale > 1 || compactTimestamp && fits;
+            final oneLine = !phone || scale > 1;
             // Keep the message mounted when a live update moves Last update.
             return Flex(
               direction: stackTimestamp ? Axis.vertical : Axis.horizontal,

@@ -125,7 +125,7 @@ final class IncidentLine extends StatelessWidget {
           : remark == null
           ? heading(total)
           : Wrap(
-              spacing: width < 700 ? 8 : 12,
+              spacing: width < 700 ? 7 : 12,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 heading(total),

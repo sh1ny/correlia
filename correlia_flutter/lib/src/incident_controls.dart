@@ -374,7 +374,10 @@ final class _ChoiceMenu<T extends Object> extends StatelessWidget {
         padding: const WidgetStatePropertyAll(EdgeInsets.all(5)),
         backgroundColor: WidgetStatePropertyAll(colors.surface),
         surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
-        elevation: const WidgetStatePropertyAll(12),
+        elevation: const WidgetStatePropertyAll(20),
+        shadowColor: WidgetStatePropertyAll(
+          colors.dark ? Colors.black : const Color(0x99082228),
+        ),
         side: WidgetStatePropertyAll(BorderSide(color: colors.line)),
         shape: WidgetStatePropertyAll(
           RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
@@ -431,7 +434,7 @@ final class _ChoiceMenu<T extends Object> extends StatelessWidget {
             onPressed: _toggle,
             style: _choiceStyle(
               colors,
-              active: value != standard && !controller.isOpen,
+              active: value != standard,
               open: controller.isOpen,
               height: height,
               padding: EdgeInsets.only(left: 14 * scale, right: 11 * scale),
@@ -493,7 +496,7 @@ final class _ChoiceMenu<T extends Object> extends StatelessWidget {
           child: Row(
             children: [
               selected
-                  ? const ConsoleGlyph(ConsoleSymbol.cleared)
+                  ? ConsoleGlyph(ConsoleSymbol.cleared, color: colors.ink)
                   : SizedBox(width: 16 * scale),
               SizedBox(width: 8 * scale),
               Expanded(child: Text(text)),
@@ -635,6 +638,7 @@ final class _Disclosure extends StatelessWidget {
         style: _choiceStyle(
           colors,
           active: active,
+          open: open,
           height: height,
           padding:
               (stacked
