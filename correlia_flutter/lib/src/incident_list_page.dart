@@ -1111,34 +1111,43 @@ final class _IncidentListPageState extends State<IncidentListPage> {
                     _focus(_lastFocus!);
                   }
                 },
-                child: SelectionArea(
-                  focusNode: _selectionFocus,
-                  onSelectionChanged: (content) {
-                    final before = _selected;
-                    _selected = content?.plainText.isNotEmpty ?? false;
-                    if (before && !_selected) _idleChanged();
-                  },
-                  child: Listener(
-                    onPointerHover: _pointer,
-                    onPointerMove: _pointer,
-                    onPointerDown: _pointer,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        CustomScrollView(controller: _scroll, slivers: slivers),
-                        if (_spoken case final speech?)
-                          Positioned(
-                            left: 0,
-                            top: 0,
-                            child: Semantics(
-                              key: ValueKey(_lastSpeech),
-                              container: true,
-                              liveRegion: true,
-                              label: speech,
-                              child: const SizedBox(width: 1, height: 1),
-                            ),
+                // Keeps the parts of the selection in one place while the list
+                // stops and starts taking focus; Flutter loses them otherwise.
+                child: Semantics(
+                  container: true,
+                  explicitChildNodes: true,
+                  child: SelectionArea(
+                    focusNode: _selectionFocus,
+                    onSelectionChanged: (content) {
+                      final before = _selected;
+                      _selected = content?.plainText.isNotEmpty ?? false;
+                      if (before && !_selected) _idleChanged();
+                    },
+                    child: Listener(
+                      onPointerHover: _pointer,
+                      onPointerMove: _pointer,
+                      onPointerDown: _pointer,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          CustomScrollView(
+                            controller: _scroll,
+                            slivers: slivers,
                           ),
-                      ],
+                          if (_spoken case final speech?)
+                            Positioned(
+                              left: 0,
+                              top: 0,
+                              child: Semantics(
+                                key: ValueKey(_lastSpeech),
+                                container: true,
+                                liveRegion: true,
+                                label: speech,
+                                child: const SizedBox(width: 1, height: 1),
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
