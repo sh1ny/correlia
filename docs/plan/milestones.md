@@ -20,7 +20,7 @@ commands) or **[user]** (the owner checks).
    ([below](#1x-integration-wave-and-plugin-sdks)). The number M8 is retired, not reused: M9 and M10 keep
    their names, so references to them in ADRs and archived changes stay right.
 2. Pre-ship review is capped at 4 rounds per change; after round 4 the owner decides whether to continue,
-   ship or rework (`review.preship_max_rounds` in `openspec/specwright.yaml`).
+   ship or rework (`review.max_preship_rounds` in `openspec/specwright.yaml`).
 3. A minimal container image and a compose file move from M10 to the end of M3 (decision D32).
 4. M3 gets a read-only incident list in the console, so the M3 replay check is done in the UI (D34).
 
