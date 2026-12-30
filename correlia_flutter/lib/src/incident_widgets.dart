@@ -584,7 +584,7 @@ final class IncidentRow extends StatelessWidget {
       row.ruleId,
       maxLines: enlarged ? null : (phone ? 2 : 1),
       overflow: overflow,
-      style: ended ? null : const TextStyle(fontWeight: FontWeight.w600),
+      style: ended ? null : const TextStyle(fontWeight: FontWeight.w700),
     );
     const tagStyle = TextStyle(fontSize: 13, height: 18 / 13);
     final outlined = !oneLine || tag == null
@@ -1918,7 +1918,10 @@ final class _MemberCells extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 3,
         children: [
-          Wrap(spacing: 14, children: [cells[0], cells[1]]),
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 21),
+            child: Wrap(spacing: 14, children: [cells[0], cells[1]]),
+          ),
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [cells[2], cells[3]],

@@ -1166,6 +1166,27 @@ void main() {
     },
   );
 
+  testWidgets('ui9 only open rows show the rule in bold', (tester) async {
+    for (final width in [390.0, 1100.0, 1440.0]) {
+      await show(
+        tester,
+        window([incident('1'), incident('2', status: 'resolved', firing: 0)]),
+        width: width,
+      );
+      for (final (id, weight) in [('1', FontWeight.w700), ('2', null)]) {
+        final rule = find.descendant(
+          of: row(id),
+          matching: find.text('service-down'),
+        );
+        expect(
+          tester.widget<Text>(rule).style?.fontWeight,
+          weight,
+          reason: 'incident $id at $width px',
+        );
+      }
+    }
+  });
+
   for (final width in [390.0, 1440.0]) {
     testWidgets(
       'ui9 ended rows keep outlined peak bars next to None at $width px',
@@ -1198,9 +1219,6 @@ void main() {
           '1',
           find.text(width < 700 ? 'peak error' : 'Error'),
         );
-        final rule = tester.widget<Text>(
-          within('1', find.text('service-down')),
-        );
         final bars = within(
           '1',
           find.byWidgetPredicate(
@@ -1231,7 +1249,6 @@ void main() {
         if (width >= 700) {
           expect(tester.widget<Text>(peak).style?.fontWeight, FontWeight.w700);
         }
-        expect(rule.style?.fontWeight, isNot(FontWeight.w600));
         expect(within('2', find.text('Warning')), findsOneWidget);
         expect(within('3', find.text('None')), findsOneWidget);
       },
@@ -1652,6 +1669,21 @@ void main() {
     }
   });
 
+  testWidgets('a phone alert keeps the drawn space above its text', (
+    tester,
+  ) async {
+    api.details.add(() async => members([member('10', summary: 'plain')]));
+    await show(
+      tester,
+      window([incident('1')]),
+      width: 390,
+      shippedTheme: true,
+    );
+    await expand(tester, '1');
+    final state = tester.getCenter(find.text('Firing'));
+    expect(tester.getTopLeft(find.text('plain')).dy - state.dy, 14);
+  });
+
   testWidgets('UI29 ended status icon and word are muted', (tester) async {
     await show(
       tester,
@@ -1740,7 +1772,7 @@ void main() {
         final colors = ConsoleColors.of(tester.element(severity));
         final ink = muted ? colors.muted : colors.severity('warning');
         expect(word.style?.color, ink);
-        expect(word.style?.fontWeight, muted ? isNull : FontWeight.w600);
+        expect(word.style?.fontWeight, FontWeight.w600);
         final bars = find.descendant(
           of: readingRow,
           matching: find.byWidgetPredicate(

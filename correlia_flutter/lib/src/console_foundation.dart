@@ -716,9 +716,7 @@ final class ConsoleSeverity extends StatelessWidget {
                   : TextOverflow.ellipsis,
               style: TextStyle(
                 color: filled ? Colors.white : ink,
-                fontWeight: !muted && (emphasize || filled)
-                    ? FontWeight.w600
-                    : null,
+                fontWeight: emphasize || filled ? FontWeight.w600 : null,
               ),
             ),
           ),
