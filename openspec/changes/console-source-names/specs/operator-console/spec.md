@@ -23,7 +23,7 @@ The console SHALL show a named source by name alone in wide tables in short mode
 - **AND** selecting the UUID alone copies it unchanged. The source link still opens the generator. Related numbers keep their labels and targets. Two names differing only in character 64 remain distinguishable even at 200% on a phone
 
 #### Scenario: SN10 Match and update names without reviving an alert
-- **WHEN** the reader filters loaded Alerts by a mixed-case name fragment, full UUID or ending and the next accepted projection changes only a name at equal version
+- **WHEN** the reader filters loaded Alerts by a mixed-case name fragment, full UUID or ending and the next accepted snapshot changes only a name at equal version
 - **THEN** the hint stays `Filter by summary, source or severity`. The UUID or `4e5c91d7` finds `icinga-fra` even when the ID is hidden. After a rename to `icinga-west`, `icinga-FRA` gives `No alerts match` if no other field matches. Summary and severity still match. No server query runs for a filter edit
 - **AND** removing the name restores the grey ID. A rename adds no tint or announcement and keeps the first visible surviving row at its offset even if names wrap differently
 - **AND** an older version, an equal tombstone or a reply from a refused generation cannot revive an alert or restore a name. A changed access stamp clears names with the rows, including hidden tabs, panels, semantics and held changes
@@ -42,7 +42,7 @@ The console SHALL explain the grouping scope of an expanded incident using its e
 
 #### Scenario: UI38 the explanation names the opening scope and limits ordinary admission
 - **WHEN** the reader expands an incident with a source ID, configured namespace name, or null opening namespace
-- **THEN** for several alerts the first explanation ends `…, and come from source icinga-fra.` and for one `…, and by its source icinga-fra.` Apply SN11 in full mode. Substitute the displayed ID for an unnamed source. Shared scopes keep `, and come from sources in namespace <name>.` or `, and by the namespace of its source, <name>.`
+- **THEN** for several alerts the first explanation ends `…, and come from source icinga-fra.` and for one `…, and by its source icinga-fra.` Apply SN11 in full mode and at 1,000 list px or below. Substitute the displayed ID for an unnamed source. Shared scopes keep `, and come from sources in namespace <name>.` or `, and by the namespace of its source, <name>.`
 - **AND** a null namespace adds no source or namespace phrase
 - **AND** when `splitFrom` is set, the first sentence instead reads “This incident keeps the grouping of incident <number>: rule <rule>, <values>” followed for a non-null scope by `, source icinga-fra`, the corresponding full or unnamed form, or `, namespace <name>`. The number is plain text. Status, member count and incoming merges do not change this sentence. A masked origin keeps the neutral wording of TR21
 - **AND** for an incident that was not split off and has several members, a loaded incoming merge adds “, except those merged in,” after “put these alerts together”; it does so even if the merged incident never reached its threshold
@@ -63,4 +63,4 @@ The console SHALL explain the grouping scope of an expanded incident using its e
 - **AND** the opening sentence uses UI38, ending `…, source icinga-fra.` for a split or linked elsewhere neutral explanation. Show full and narrow views end each form with `… source icinga-fra (ID 3f8c1d52-7a4e-4b09-9c61-2de84e5c91d7).` A 64-character name wraps without clipping
 - **AND** read the sentence once, ending `source icinga-fra.` when short or `source icinga-fra, ID 3f8c1d52-7a4e-4b09-9c61-2de84e5c91d7.` when full. A merged member keeps its own source, not the opening source
 - **AND** no source appears on an otherwise unlabelled folded row. Names do not replace a shared namespace or any source, change the admission sentence or disclose a hidden origin
-- **AND** an accepted same-version window or member refresh updates its labels in place without reordering, tint, announcement or loss of the reading anchor. Offline, frozen and held rows keep their last read names until replaced
+- **AND** an accepted same-version window or member refresh updates its labels in place without reordering, tint, announcement or loss of the reading anchor. Offline and frozen rows, and rows waiting behind Show changes, keep their last read names. Rows on screen update in place.

@@ -15,7 +15,7 @@ TIER: FULL
 
 ## Context
 
-Baseline `24797274`. S means `correlia_server/lib/src`, F means `correlia_flutter/lib/src`. See proposal.md for scope. This is the proposal for owner approval, not a record of approval. The coordinator runs the Opus 5.6 review after the drawings. No reviewer verdict or build authority is implied by tasks.md.
+Baseline `24797274`. S means `correlia_server/lib/src`, F means `correlia_flutter/lib/src`. See proposal.md for scope. This is the proposal for owner approval, not a record of approval. Opus 5.6 reviewed `97265bcf` and returned APPROVE_WITH_CHANGES without blockers. The coordinator checks the revisions. The owner has not approved the plan or build.
 
 `S/ingest/source_config.dart:3-8,154-218,398-432,496-506` handles three input formats. `S/ingest/bootstrap.dart:259-282,498-520` sorts sources after validation and hashes canonical public JSON. `S/ingest/config_repository.dart:241-287,321-328,363-386` checks revisions and writes snapshots. A removed source leaves a disabled admission row. Reading that table cannot distinguish it from a configured disabled source.
 
@@ -31,7 +31,7 @@ Baseline `24797274`. S means `correlia_server/lib/src`, F means `correlia_flutte
 - **Important:** yes, configuration and presentation.
 - **Chosen by:** user, planning brief and item 757, 2026-12-30. The owner refused names that look like IDs.
 
-Keep the bounded `BootstrapError` path and code at `S/ingest/bootstrap.dart:25-50`. For invalid input explain `sources[0].name: Use 1 to 64 letters A to Z, digits or hyphens.` For the second duplicate explain `sources[1].name: Another source already uses that name. Uppercase and lowercase count as the same.` For an ID shape use `sources[0].name: Choose a different name. This looks like a source ID.` Keep all three messages fixed. No raw value, secret or file dump. Test original indexes with reversed UUID order.
+Keep the bounded `BootstrapError` path and code at `S/ingest/bootstrap.dart:25-50`. For invalid input explain `sources[0].name: Use 1 to 64 letters A to Z, digits or hyphens.` For the second duplicate explain `sources[1].name: Another source already uses that name. Uppercase and lowercase count as the same.` For an ID shape use `sources[0].name: Choose a different name. This looks like a source ID.` Keep all three messages fixed. No raw value, secret or file dump. Test original indexes with reversed UUID order. Update the comment on `BootstrapError.code`: it can hold a fixed explanation as well as a short code.
 
 A file edit alone does nothing. Publish at startup using an unseen higher revision and the normal expectation rules, including a fresh `expected_active_snapshot` if supplied. Use the same input on restarting roles. Identical active bytes are a no-op. To undo a rename, publish the old spelling at another higher revision. Do not edit historical pins. See `docs/ingest-pipeline.md:780-796`.
 
@@ -55,27 +55,27 @@ This is a database change, not a Serverpod model migration. No table, index, dat
 
 ### D4: Keep one bounded lookup inside each read
 
-- **Choice:** For Alerts, wrap the existing scoped, ordered, limited result and the current feed row query respectively. Left join by text UUID to a single materialized relation of `id` and `name` extracted from the singleton active snapshot's `publicJson` sources array. Use the same fixed relation in member detail SQL after `page`, including refresh. Keep the final order explicit. A left miss gives null, never fewer rows. Do not include an extra lookahead row in the response. For Incidents add an active-only expression to the existing config SELECT, returning just ID/name pairs matching the bound set of selected UUID namespaces, not source objects. Bind IDs as text, never cast a free namespace to uuid. Attach the resulting pairs while projecting the existing union. Avoid parsing historical source lists.
+- **Choice:** Define one SQL fragment, a materialized relation of `id` and `name` from the active snapshot's `publicJson` sources that have a name. Left join it by text in the Alerts snapshot, the current feed row query, the shared member detail SQL and the incident row query, there on `group_namespace`. Join after the access check and the limit, and keep the final order explicit. A miss gives null, never fewer rows. Never cast a namespace to uuid.
 - **Rejected:** Loading the entire configuration into Dart exposes unrelated fields to the presentation code. A second query would also require another budget setup in `S/console/incident_read_budget.dart:104-128`. A correlated scan per row repeats JSON parsing.
 - **Reversal cost:** low.
 - **Important:** no, internal query shape.
 - **Chosen by:** agent.
 
-Use the existing PostgreSQL JSON operators and `jsonb_array_elements` on the active source array, with missing arrays producing no rows. Keep aliases distinct from team SQL. Project only the matching text value, not the relation, to each result. Do not change the correlation comparison or compare whole snapshots to decide whether a rule changed. The `id` uniqueness check at `S/ingest/bootstrap.dart:517` prevents a join multiplying rows.
+Use the existing PostgreSQL JSON operators and `jsonb_array_elements` on the active source array, with missing arrays producing no rows. Keep aliases distinct from team SQL. Project only the matching text value, not the relation, to each result. Do not change the correlation comparison or compare whole snapshots to decide whether a rule changed. The `id` uniqueness check at `S/ingest/bootstrap.dart:517` prevents a join multiplying rows. Keep the Alerts severity, firing time and ID order. The current feed row query has no order today. Order its selected IDs explicitly without changing activity order. Keep the existing member page and refresh orders. Incidents already rebuild the window and updates in selected ID order. Leave the separate configuration read for rule comparison unchanged.
 
-### D5: Retain the existing client read order
+### D5: Keep the version rules
 
-- **Choice:** On an accepted feed reply, if a currently displayed firing alert has the same version and same UUID, replace only its changed name, including null. Otherwise keep existing version and tombstone rules. Keep using full snapshot replacement, incident row replacement and member replacement by alert ID. Use the existing reading-position machinery when name wrapping changes heights.
-- **Rejected:** Changing an entity version, emitting activity, sharing a mutable name map or scheduling a reload would change event semantics or let a stale panel overwrite newer data.
+- **Choice:** Change nothing in the version and tombstone rules. An Alerts snapshot replaces every row, so a rename shows at the next snapshot, within 30 seconds while connected, or with a newer version of the alert. Incident rows and members are already replaced at an equal version. Use the existing reading-position code when a name changes a row's height.
+- **Rejected:** An equal-version patch would shorten the wait only when the feed happens to return the same alert. It would complicate the guard against stale data.
 - **Reversal cost:** low.
-- **Important:** no, implements the requested next-projection behavior.
-- **Chosen by:** agent.
+- **Important:** no, the coordinator accepted the existing snapshot interval.
+- **Chosen by:** agent, following the coordinator’s decision, not an owner decision.
 
-`F/alert_feed_controller.dart:119-128,262-285,326-343` replaces snapshots every third ten-second safety tick or every tick if partial. The current `<=` guard discards equal versions on feed replies. `F/incident_feed_controller.dart:127,290-302,389-446,730-780` reads current windows and schedules refreshes for accepted, unfrozen panels every ten seconds. `F/incident_list_page.dart:202-231,256-262` replaces the row even when tint is unnecessary. Do not tint a rename as new activity. An empty alert feed cannot update an absent row. Pages can disagree until each has been read again. Offline and frozen rows retain their existing age indications. No wall-clock delivery promise.
+`F/alert_feed_controller.dart:119-128,262-285,326-343` replaces snapshots every third ten-second safety tick or every tick if partial. The current `<=` guard discards equal versions on feed replies. `F/incident_feed_controller.dart:127,290-302,389-446,730-780` reads current windows and schedules refreshes for accepted, unfrozen panels every ten seconds. `F/incident_list_page.dart:202-231,256-262` replaces the row even when tint is unnecessary. Do not tint a rename as new activity. An empty alert feed cannot update an absent row. Pages can disagree until each has been read again. Offline and frozen rows retain their existing age indications. The 30 seconds describes the snapshot schedule, not a deadline for a stalled request.
 
 ### D6: Use the name alone in wide tables
 
-- **Choice:** Use Revision 2 below. Keep the existing widths and the shared Show full control.
+- **Choice:** Use Revision 2 below. Keep the existing widths and the shared Show full control. After Show full, use 14 px for both name and ID in member cells and 15 px in Alerts. Reuse `sourceIdSegments` to allow a break after every hyphen, even before a digit, in source cells, folded labels and the opening sentence. Do not insert characters into copied or spoken text.
 - **Rejected:** Printing a UUID beside every short name adds lines to the default view. A separate copy action would duplicate selection.
 - **Reversal cost:** low.
 - **Important:** yes, affects both lists.
@@ -90,7 +90,7 @@ Use the existing PostgreSQL JSON operators and `jsonb_array_elements` on the act
 | D2 | Publication | Raise minimum to 8 | Application-only check | medium | yes | user, item 757 |
 | D3 | API | Nullable row fields under existing rights | Lookup endpoint | medium | yes | user, item 757 |
 | D4 | SQL | Join in existing reads | Extra statements | low | no | agent |
-| D5 | Refresh | Accept equal-version name only | Invalidate all rows | low | no | agent |
+| D5 | Refresh | Keep the version rules | Patch the name at an equal version | low | no | agent, per coordinator |
 | D6 | Display | Name alone in wide short mode | Always show both | low | yes | user for wide tables, coordinator and designer as noted above |
 
 ## Privacy and identity
@@ -109,7 +109,7 @@ At normal scale the 216 px rail appears above 900 window px. Use available list 
 - At 700 to 1,000 list px the name and `ID` followed by the whole ID sit under the summary on one line if they fit. Below 700, put the name on its own line, then `ID` and the whole ID. No toggle or source tooltip where the whole ID is already visible.
 - Use normal text for names, grey for ID text and grey for both on departed alerts. Names wrap after hyphens first, then within a piece if necessary. Never shorten them. IDs break only after hyphens. Keep Alerts at 170 px and members at 120 px, or 160 px in full mode or while known IDs collide. Keep tracking every accepted UUID across tabs. With equal endings only unnamed sources need full IDs in short mode. A removed source looks unnamed. A missing alert alone says `Unknown`.
 - A folded source name follows the short-label 80 px rule. It never includes the ID, even on a phone, after Show full or in a collision. Hover gives both. `namespace fra-shared` stays on its own line. Keep `any source`, split exclusions and rows needing no label. In the opening sentence add the parenthesized ID after Show full or at 1,000 list px and below. In `open` the sentence names `icinga-fra` and says `except those merged in`. The two members from 1047 say `am-prod`. Keep Also in, Moved to, Related, admission text and generator links unchanged.
-- Keep `Filter by summary, source or severity`. Match the name separately from the existing combined text. A rename changes no tint or announcement. Keep the first visible surviving row at its offset when the height changes. Offline, frozen and held rows retain the last names read. Clear names with the rows on access loss.
+- Keep `Filter by summary, source or severity`. Match the name separately from the existing combined text. A rename changes no tint or announcement. Keep the first visible surviving row at its offset when the height changes. Offline and frozen rows, and rows waiting behind Show changes, keep their last read names. Rows on screen update in place. Clear names with the rows on access loss.
 
 Use the existing controls in `F/console_source_ids.dart:8-66,136-191`, `F/alert_list_page.dart:62-77,298-312,401-471` and `F/incident_widgets.dart:550-565,609-636,1011-1065,1927-2013,2169-2196`. Use English messages and Flutter text, selection, tooltip and semantics widgets.
 
@@ -157,6 +157,8 @@ Revision 2 governs source presentation. Its sample data cannot all occur togethe
 - `open-kinds` and `open-kinds-full` give the expired member no severity. CF17 and UI19 retain its stored severity. They also link 1044 and 1049 although only 1041 and 1042 are listed. UI20 requires a loaded target for a link. Use loaded targets for the linked examples and a real omission for plain 1052. Keep UI5 totals and warnings on partial lists.
 - The `open` examples put Critical 1041 at 13:31 before Critical 1042 at 13:58. The initial window sorts equal severity newest first. Match the positions with consistent opening times, not a change to ordering. `open-more` samples departed members among the first 50 despite 58 of 64 firing. A fresh page under CF14 and UI16 starts with 50 firing members. Keep departures in place only after a live update under UI17.
 - `open-frozen` includes the frozen incident in the two-row Open count. UI8 excludes it. Show the real current total and the frozen warning.
+- `open-split` links 1044 although only 1041 and 1042 are listed. UI12 requires a loaded target. Load 1044 for the comparison.
+- `labels`, `labels-hover` and `labels-collision` list Critical 1041, 1042 and 1060 from oldest to newest. The product sorts them newest first. `labels-kinds` lists 1068 before 1064 and 1065 at the same opening time, where the product sorts by number. Match the positions with consistent opening times.
 
 ### Revision 2 SHA-256
 
@@ -255,7 +257,7 @@ sequenceDiagram
   Publisher->>DB: commit rename
   DB-->>Reader: prior rows and spelling
   Reader-->>Console: accept only current generation and stamp
-  Console->>Reader: next projection
+  Console->>Reader: next accepted snapshot
   Reader-->>Console: same version with new name
 ```
 
@@ -297,7 +299,7 @@ flowchart LR
 | Alert read | 500 snapshot, activity clamp 1,000, UI asks 200 | Existing partial or next cursor | Existing request policy | More pages, never a lookup per row |
 | Incident read | 500 plus distinct changed IDs, first 50 members then up to 200 per page or refresh | Existing windows and paging | Existing two-second budget | Same limits and busy response |
 
-Added SQL statements per snapshot, live pull, page and refresh: zero. Alerts adds one active pointer and snapshot lookup per row-bearing statement, not per alert. An empty feed skips the row statement. Members add the same lookup per detail statement. Incidents reuse the config read, with one active array expansion. This adds parsing and up to 64 name bytes per returned object plus JSON keys and punctuation, not zero work. `S/feed/activity_page.dart:37-53`, `S/console/incident_read_budget.dart:7-41` and `docs/console-feed.md:245-251` set the bounds. No speed benchmark for this design. If implementation adds a query, justify it first and measure only that change locally on synthetic rows, never by CI elapsed time.
+Added SQL statements per snapshot, live pull, page and refresh: zero. Each Alerts, incident or member row statement adds one active pointer and snapshot lookup and expands up to 64 sources once. This includes incident rows even though a separate query already reads rules. No lookup per row. An empty Alerts feed skips the row statement. This adds parsing and up to 64 name bytes per returned object plus JSON keys and punctuation, not zero work. `S/feed/activity_page.dart:37-53`, `S/console/incident_read_budget.dart:7-41` and `docs/console-feed.md:245-251` set the bounds. No speed benchmark for this design. If implementation adds a query, justify it first and measure only that change locally on synthetic rows, never by CI elapsed time.
 
 ## Flow & State Gaps (FULL)
 
@@ -320,15 +322,16 @@ The owner answered item 757 on 2026-12-30:
 - "Correlia: may everyone who sees a source ID today also see its name?" "Yes, everyone who sees the ID"
 - "Correlia: after the upgrade, block older versions from publishing a configuration?" "Yes, block them"
 
-The coordinator accepts these five costs and will name them to the owner at approval. No extra controls or workarounds:
+The coordinator accepts these six costs and will name them to the owner at approval. No extra controls or workarounds:
 
 1. An ID search can find a name alone. Hover or Show full explains the match.
 2. The tooltip is not keyboard reachable. Keyboard users need Show full. The drawing did not verify touch long press.
 3. A folded name never shows an ID. Phone readers open the incident to find it.
 4. Short-mode speech omits the named ID. Show full reads it in the source cell and sentence, not the Alerts row label.
 5. A short named row gains 20 px after Show full. At 1440 × 900, whole Alerts rows fall from 13 to 10 and members from 8 to 5. At 1366 × 768 they fall from 11 to 8 and 3 to 2. Short mode keeps its counts. Phone rows also gain 20 px, with four alerts still visible at 390 × 844.
+6. A rename can take up to 30 seconds to appear in Alerts. A newer alert version can show it sooner. A stalled or disconnected console waits for a successful read.
 
-Review blocks only on a brief or spec violation, harm by a named actor in today's installation, or a regression on main. Give steps and the violated rule. List other notes once. Stop for the owner before adding machinery. Ask what can be deleted. Round two checks fixes and affected paths only. Send remaining blockers together to the owner.
+The coordinator checks the revisions against the round-one report. No further review has been requested.
 
 ## ADRs
 
