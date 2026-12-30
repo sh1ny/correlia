@@ -1,0 +1,46 @@
+# Read source names on both live lists
+
+## Why
+
+A reader looking for the monitor called `icinga-fra` has to know its UUID. A shared namespace cannot identify which monitor sent an alert. M4 change 3B adds the configured name wherever the lists already identify that source.
+
+## What Changes
+
+- Accept an optional `sources[].name` without changing the bytes of a configuration that omits it. Keep the UUID as identity.
+- Return the current name beside an authorized ID, including on an unchanged row. Never copy a name to alert history or create activity for a rename.
+- Keep the existing ID display, selection, collision handling and speech. Match names too in the loaded Alerts filter. Do not turn a namespace or a related incident number into a source.
+- **BREAKING** for old publishers: raise the database minimum from 7 to 8. Upgrade offline even without names. Existing wire fields remain intact.
+
+## Capabilities
+
+### New Capabilities
+
+None.
+
+### Modified Capabilities
+
+- `source-ingress`: validate and publish optional names.
+- `correlation-rules`: update the existing publisher contract, which currently accepts version 7.
+- `change-feed`: add nullable labels to the existing projections under the existing access rules.
+- `operator-console`: amend the prohibition on names and the scope wording. Preserve the ID controls.
+
+## Impact
+
+The change affects bootstrap, the SQL publisher check, three Serverpod model pairs, both live readers, member reads, Flutter web, operator guides and `changes/0.2.0.md`. It adds no call or access right. Protect against misconfiguration, stale writers, unauthenticated callers, outsiders, former members and late replies after access loss. A trusted installer can reveal information through a name. Document who can see it before showing how to set it.
+
+Estimate including deletions: 15 tasks in five groups, four existing specs, 900 code and 1,500 test lines, 240 generated and 620 planning lines including review and evidence. Allow 270 kB and 110k review tokens. Stop at half again the original estimate or over 20 tasks, eight groups, three new specs, 4,000 hand-written lines, 1 MB or 250k tokens.
+
+## Decision Making
+
+DECISION_MAKING: important
+- **Source:** `openspec/specwright.yaml`.
+
+### S1: Keep names in part B
+
+- **Choice:** Plan both lists together. Leave filters beyond existing local matching, sorting, server search and saved views to C through F. Leave source management to M4b.3. Exclude issues 154, 190, 191, 194 and 197, route titles, the version bump and release.
+- **Rejected:** A separate directory would expose more than a reader's rows and add an extra request.
+- **Reversal cost:** medium.
+- **Important:** yes, sets scope.
+- **Chosen by:** user, planning brief and the six-part order in `openspec/roadmap.md:96-109`. Approval of the split is not approval of this plan or build.
+
+The coordinator commissions the missing drawings and runs the independent design review after them, at most two rounds. The owner must see the drawings and approve B before implementation. The task list is a draft for that review, not a passed gate. Judge the full incident-finding walk at milestone close because the query controls do not exist yet.
