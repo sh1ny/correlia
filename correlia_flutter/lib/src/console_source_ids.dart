@@ -42,9 +42,15 @@ final class ConsoleSourceIds extends ChangeNotifier {
   String? shortened(String id, {bool ignoreMode = false}) =>
       (ignoreMode || !_full) && !isWhole(id) ? _ending(id) : null;
 
+  /// Whether a wide table leaves out the full ID of this source.
+  ///
+  /// A name is unique, so a source with one stays short beside a colliding ID.
+  bool isShort(String id, String? name) =>
+      name == null ? shortened(id) != null : !_full;
+
   /// Describes the source at the end of the accessible Alerts row label.
-  String alertRowLabel(String id) =>
-      isWhole(id) ? 'source $id' : 'source ending ${_ending(id)}';
+  String alertRowLabel(String id, String? name) =>
+      'source ${name ?? (isWhole(id) ? id : 'ending ${_ending(id)}')}';
 
   void _toggle() {
     _full = !_full;
@@ -65,6 +71,20 @@ Iterable<String> sourceIdSegments(String id) sync* {
     yield i == parts.length - 1 ? parts[i] : '${parts[i]}-';
   }
 }
+
+/// A source name that can break after every hyphen, even before a digit.
+///
+/// The empty box is a break opportunity that adds nothing to copied text.
+List<InlineSpan> sourceNameSpans(String name) => [
+  for (final (i, part) in sourceIdSegments(name).indexed) ...[
+    if (i > 0 && part.startsWith(RegExp('[0-9]')))
+      const WidgetSpan(child: SizedBox.shrink()),
+    TextSpan(text: part),
+  ],
+];
+
+/// Names a source and its full ID in a tooltip or a spoken label.
+String sourceNameAndId(String name, String id) => '$name, ID $id';
 
 String _ending(String id) => id.length <= 8 ? id : id.substring(id.length - 8);
 
@@ -137,20 +157,34 @@ final class _SourceSelectionState extends State<ConsoleTextSelection> {
   }
 }
 
-/// Selectable source text, with break opportunities only after hyphens.
+/// A source as its name, its ID or both, as the width and mode ask.
+///
+/// A full ID is selectable on its own and breaks only after hyphens.
 final class ConsoleSourceLabel extends StatelessWidget {
   const ConsoleSourceLabel({
     super.key,
     required this.id,
+    required this.name,
     required this.ids,
-    required this.wide,
-    this.style,
+    required this.width,
+    required this.style,
+    this.quiet = false,
   });
 
   final String? id;
+
+  /// The configured name of the source, if it has one.
+  final String? name;
   final ConsoleSourceIds ids;
-  final bool wide;
-  final TextStyle? style;
+
+  /// The width of the list, which decides between a column and a line of text.
+  final double width;
+
+  /// The muted style of the ID.
+  final TextStyle style;
+
+  /// Whether the name is muted too, as in a departed alert.
+  final bool quiet;
 
   @override
   Widget build(BuildContext context) {
@@ -162,30 +196,98 @@ final class ConsoleSourceLabel extends StatelessWidget {
         child: Text('Unknown', style: style),
       );
     }
-    if ((wide ? ids.shortened(id) : null) case final ending?) {
+    final wide = width > 1000;
+    final nameStyle = quiet
+        ? style
+        : style.copyWith(color: ConsoleColors.of(context).ink);
+    Widget nameAlone(String name) =>
+        Text.rich(TextSpan(children: sourceNameSpans(name)), style: nameStyle);
+    if (wide && ids.isShort(id, name)) {
+      final ending = ids.shortened(id) ?? id;
       return Tooltip(
-        message: id,
+        message: switch (name) {
+          final String name => sourceNameAndId(name, id),
+          null => id,
+        },
         excludeFromSemantics: true,
         child: Semantics(
-          label: 'Source ending $ending',
+          label: 'Source ${name ?? 'ending $ending'}',
           excludeSemantics: true,
-          child: Text(ending, softWrap: false, style: style),
+          child: switch (name) {
+            final String name => nameAlone(name),
+            null => Text(ending, softWrap: false, style: style),
+          },
         ),
       );
     }
+    // A single selection container keeps adjacent columns out of the copy when
+    // the ID wraps onto two lines.
+    Widget fullId({Widget? before}) => ConsoleTextSelection(
+      child: Wrap(
+        children: [
+          ?before,
+          for (final part in sourceIdSegments(id))
+            Text(part, softWrap: false, style: style),
+        ],
+      ),
+    );
+    // Copying the ID leaves out the word in front of it.
+    Widget wordAndId() => fullId(
+      before: SelectionContainer.disabled(
+        child: Text('ID\u00a0', style: style),
+      ),
+    );
     return Semantics(
-      label: 'Source $id',
+      label: 'Source ${name == null ? id : sourceNameAndId(name!, id)}',
       excludeSemantics: true,
-      // A single selection container keeps adjacent columns out of the copy
-      // when the ID wraps onto two lines.
-      child: ConsoleTextSelection(
-        child: Wrap(
+      child: switch (name) {
+        null => fullId(),
+        final String name when wide => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            for (final part in sourceIdSegments(id))
-              Text(part, softWrap: false, style: style),
+            ConsoleTextSelection(
+              child: Text.rich(
+                TextSpan(
+                  children: [
+                    ...sourceNameSpans(name),
+                    // A space does not start a new line, unlike a padded word.
+                    TextSpan(
+                      text: ' ',
+                      style: TextStyle(
+                        letterSpacing:
+                            _nameGap -
+                            consoleTextWidth(
+                              context,
+                              ' ',
+                              DefaultTextStyle.of(context).style.merge(style),
+                            ),
+                      ),
+                    ),
+                    TextSpan(text: 'ID', style: style),
+                  ],
+                ),
+                style: nameStyle,
+              ),
+            ),
+            fullId(),
           ],
         ),
-      ),
+        final String name when width < 700 => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [nameAlone(name), wordAndId()],
+        ),
+        final String name => Wrap(
+          spacing: _nameGap,
+          children: [
+            nameAlone(name),
+            // An ID that needs two lines goes below the name, not beside it.
+            IntrinsicWidth(child: wordAndId()),
+          ],
+        ),
+      },
     );
   }
 }
+
+/// The space between a name and the word `ID`.
+const _nameGap = 8.0;

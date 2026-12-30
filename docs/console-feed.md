@@ -157,16 +157,43 @@ Upgrade all API processes together and reload open consoles. A console from an o
 ignores the stamp and keeps rows that the person may no longer read. A new console shows an error when an older server
 leaves out the stamp, and tries again.
 
-## Source IDs
+## Source names and IDs
 
-When a list is wider than 1,000 px, it shows the last eight characters of source IDs by
-default. The navigation takes 216 px of the window, so that is a window wider than 1,216 px. A short ending is not a unique identifier outside this page. If
-two IDs this page has received have the same ending, both appear in full.
+A source with a `name` in the active configuration shows that name. "Name a source" in
+`docs/ingest-pipeline.md` explains how to set it. A source without a name, or one that is
+no longer in the configuration, shows its ID as described below.
+
+- When a list is wider than 1,000 px, the Source column shows the name alone. Point at it to
+  see the name and the whole ID. **Show full** adds the ID under the name.
+- In a narrower list the whole ID always follows the name, and there is no **Show full**.
+- A folded incident label shows only the name, also on a phone and after **Show full**. Open
+  the incident to see the ID.
+- With a keyboard, use **Show full** to reach the ID. The tooltip only opens with a pointer.
+- You can select and copy the ID without the name.
+
+A new, changed or removed name appears in the console without a reload. In Alerts it can take
+up to 30 seconds, until the next full replacement of the list. It appears sooner if the alert itself changes.
+The two lists can show different names until both have been read again. A disconnected
+console keeps the last names it read, and so do rows that wait behind **Show changes** and
+an incident that is no longer listed. A rename is not marked as a change.
+
+The Alerts filter searches the name as well as the summary, severity and full ID. Upper and
+lower case do not matter for a name. A search for an ID can therefore find a row that shows only a name.
+
+`sourceName` on alerts and incident members and `namespaceSourceName` on incidents carry the
+names. Both are missing when there is no name. They come from the configuration that is
+active at the read, also for old rows. Everyone who may read the row gets them.
+Links, feed entries and notices contain no names.
+
+When a list is wider than 1,000 px, it shows the last eight characters of the IDs of unnamed
+sources by default. The navigation takes 216 px of the window, so that is a window wider than 1,216 px. A short ending is not a unique identifier outside this page. If
+two IDs this page has received have the same ending, an unnamed source with that ending
+appears with its whole ID. A named source keeps its name alone.
 Select **Show full** to see and copy complete IDs in either list; use them
 in configuration and support requests. In a narrower list the alert rows
 and expanded explanations always show complete IDs. Folded incident
-labels stay short unless the ending collides. The Alerts filter still
-searches the full ID. The console does not show a source name or kind.
+labels of unnamed sources stay short unless the ending collides. The
+console does not show the kind of a source.
 
 ## Incidents
 
@@ -261,7 +288,9 @@ Both lists use `alertConsole.wakeUps()`.
   across namespaces. A source-shaped ID identifies the default per-source
   scope; a configured name can cover several sources. Early format-1
   configurations could use a source-shaped string as a namespace name.
-  The Source column shows the member's actual source ID. When the rule and
+  If the namespace is the ID of a named source, the label and the
+  explanation show that name, also for such an early namespace. The Source
+  column shows the member's own source. When the rule and
   shared-value text match on displayed rows with different scopes, the
   console labels each one except incidents split off by hand. A split can
   neither show nor cause a label. Its expansion names the incident whose

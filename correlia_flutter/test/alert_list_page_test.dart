@@ -1,6 +1,7 @@
 import 'package:correlia_client/correlia_client.dart';
 import 'package:correlia_flutter/src/alert_feed_controller.dart';
 import 'package:correlia_flutter/src/alert_list_page.dart';
+import 'package:correlia_flutter/src/console_reading_position.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:url_launcher/link.dart';
@@ -238,5 +239,168 @@ void main() {
     expect(find.text('Disk full'), findsNothing);
     expect(find.text('CPU high'), findsOneWidget);
     expect(api.cursors.last, 'v1.1.0');
+  });
+  group('SN10 Snapshot rename refilters Alerts', () {
+    AlertSnapshot named(String? name, {int version = 1}) => AlertSnapshot(
+      accessStamp: 'a',
+      alerts: [
+        alertView(
+          1,
+          version: version,
+          summary: 'Host db-07 is unreachable',
+        ).copyWith(
+          sourceInstance: '3f8c1d52-7a4e-4b09-9c61-2de84e5c91d7',
+          sourceName: name,
+        ),
+        alertView(2, summary: 'Backup of host-fra2 failed'),
+      ],
+      omittedCount: 0,
+      cursor: 'v1.1.0',
+    );
+    final renamed = find.text('Host db-07 is unreachable');
+    final other = find.text('Backup of host-fra2 failed');
+
+    Future<void> wide(WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await show(tester);
+    }
+
+    Future<void> filter(WidgetTester tester, String text) async {
+      await tester.enterText(find.byType(TextField), text);
+      await tester.pump();
+    }
+
+    Future<void> tick(WidgetTester tester) async {
+      timers.fireSafety();
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('the third quiet tick shows a rename at the same version', (
+      tester,
+    ) async {
+      api.initial = named('icinga-fra');
+      await wide(tester);
+      expect(
+        find.widgetWithText(TextField, 'Filter by summary, source or severity'),
+        findsOneWidget,
+      );
+      for (final text in [
+        'icinga-FRA',
+        '3F8C1D52-7a4e-4b09-9c61-2de84e5c91d7',
+        '4e5c91d7',
+        'unreachable',
+      ]) {
+        await filter(tester, text);
+        expect(renamed, findsOneWidget, reason: text);
+        expect(other, findsNothing, reason: text);
+        expect(find.text('icinga-fra'), findsOneWidget, reason: text);
+      }
+      await filter(tester, 'fra');
+      expect(renamed, findsOneWidget);
+      expect(other, findsOneWidget);
+      await filter(tester, 'icinga-FRA');
+      final reads = api.cursors.length;
+
+      api.initial = named('icinga-west');
+      await tick(tester);
+      await tick(tester);
+      expect(renamed, findsOneWidget);
+      expect((api.snapshots, api.cursors.length), (1, reads + 2));
+      await tick(tester);
+      expect((api.snapshots, api.cursors.length), (2, reads + 2));
+      expect(find.text('No alerts match'), findsOneWidget);
+      await filter(tester, 'ICINGA-west');
+      expect(renamed, findsOneWidget);
+      expect(find.text('icinga-west'), findsOneWidget);
+      await filter(tester, 'warning');
+      expect(renamed, findsOneWidget);
+      expect(other, findsOneWidget);
+      await filter(tester, '');
+      expect(
+        find.text('2 firing alerts shown, most severe first'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a newer version renames at once and a removal shows the ID', (
+      tester,
+    ) async {
+      api.initial = named('icinga-fra');
+      await wide(tester);
+      api.pages.add(page([named('icinga-west', version: 2).alerts.first]));
+      await controller.pull();
+      await tester.pump();
+      expect(find.text('icinga-west'), findsOneWidget);
+      api.pages.add(page([named('icinga-old').alerts.first]));
+      await controller.pull();
+      await tester.pump();
+      expect(find.text('icinga-west'), findsOneWidget);
+      api.initial = named(null, version: 2);
+      for (var i = 0; i < 3; i++) {
+        await tick(tester);
+      }
+      expect(find.text('icinga-west'), findsNothing);
+      expect(find.text('4e5c91d7'), findsOneWidget);
+    });
+
+    testWidgets('names of other heights keep the first surviving row still', (
+      tester,
+    ) async {
+      final long = List.filled(40, 'W').join();
+      AlertSnapshot rows(
+        String Function(int id) name, {
+        Set<int> gone = const {},
+      }) => AlertSnapshot(
+        accessStamp: 'a',
+        alerts: [
+          for (var id = 1; id <= 60; id++)
+            if (!gone.contains(id))
+              alertView(id, summary: 'Alert $id').copyWith(
+                sourceName: name(id),
+              ),
+        ],
+        omittedCount: 0,
+        cursor: 'v1.1.0',
+      );
+      double top(int id) => tester
+          .getTopLeft(
+            find.ancestor(
+              of: find.text('Alert $id'),
+              matching: find.byType(ConsoleReadingRow),
+            ),
+          )
+          .dy;
+      api.initial = rows((_) => 'icinga-fra');
+      await wide(tester);
+      await tester.drag(find.byType(ListView), const Offset(0, -815));
+      await tester.pumpAndSettle();
+      final list = tester.getTopLeft(find.byType(ListView)).dy;
+      final first = [
+        for (var id = 1; id <= 60; id++)
+          if (find.text('Alert $id').evaluate().isNotEmpty &&
+              top(id) + 40 > list)
+            id,
+      ].first;
+      final (reading, next) = (top(first), top(first + 1));
+
+      api.initial = rows((_) => long);
+      for (var i = 0; i < 3; i++) {
+        await tick(tester);
+      }
+      expect(top(first), closeTo(reading, 1));
+      expect(top(first + 1), greaterThan(next + 40));
+
+      final grown = top(first + 1);
+      // The row being read goes, as does one above the list's edge.
+      api.initial = rows(
+        (id) => id == first - 1 ? 'icinga-fra' : long,
+        gone: {2, first},
+      );
+      for (var i = 0; i < 3; i++) {
+        await tick(tester);
+      }
+      expect(top(first + 1), closeTo(grown, 1));
+    });
   });
 }

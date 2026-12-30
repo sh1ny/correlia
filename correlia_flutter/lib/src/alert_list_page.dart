@@ -29,6 +29,7 @@ final class _AlertListPageState extends State<AlertListPage> {
   void initState() {
     super.initState();
     widget.controller.sourceIds.addListener(_sourceChanged);
+    widget.controller.addListener(_rowsChanged);
   }
 
   @override
@@ -36,7 +37,9 @@ final class _AlertListPageState extends State<AlertListPage> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller == widget.controller) return;
     oldWidget.controller.sourceIds.removeListener(_sourceChanged);
+    oldWidget.controller.removeListener(_rowsChanged);
     widget.controller.sourceIds.addListener(_sourceChanged);
+    widget.controller.addListener(_rowsChanged);
   }
 
   void _sourceChanged() {
@@ -44,9 +47,28 @@ final class _AlertListPageState extends State<AlertListPage> {
     setState(() {});
   }
 
+  /// Holds the first visible row that stays, as a new name can change heights.
+  void _rowsChanged() {
+    final staying = {for (final alert in _filtered) ValueKey(alert.id)};
+    _reading.preserve(_scroll, stays: staying.contains);
+  }
+
+  List<AlertView> get _filtered => _filter.isEmpty
+      ? widget.controller.alerts
+      : widget.controller.alerts
+            .where(
+              (a) =>
+                  '${a.summary} ${a.sourceInstance} ${a.severity}'
+                      .toLowerCase()
+                      .contains(_filter) ||
+                  (a.sourceName?.toLowerCase().contains(_filter) ?? false),
+            )
+            .toList();
+
   @override
   void dispose() {
     widget.controller.sourceIds.removeListener(_sourceChanged);
+    widget.controller.removeListener(_rowsChanged);
     _scroll.dispose();
     _filterFocus.dispose();
     _sourceFocus.dispose();
@@ -65,15 +87,7 @@ final class _AlertListPageState extends State<AlertListPage> {
         final padding = EdgeInsets.symmetric(horizontal: consoleMargin(width));
         final colors = ConsoleColors.of(context);
         final alerts = controller.alerts;
-        final filtered = _filter.isEmpty
-            ? alerts
-            : alerts
-                  .where(
-                    (a) => '${a.summary} ${a.sourceInstance} ${a.severity}'
-                        .toLowerCase()
-                        .contains(_filter),
-                  )
-                  .toList();
+        final filtered = _filtered;
         if ((!wide || filtered.isEmpty) && _sourceFocus.hasFocus) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted) _filterFocus.requestFocus();
@@ -401,8 +415,9 @@ final class _AlertRow extends StatelessWidget {
     final wide = width > 1000;
     final id = ConsoleSourceLabel(
       id: alert.sourceInstance,
+      name: alert.sourceName,
       ids: sources,
-      wide: wide,
+      width: width,
       style: width < 700
           ? TextStyle(color: colors.muted, fontSize: 14, height: 20 / 14)
           : TextStyle(color: colors.muted),
@@ -468,7 +483,7 @@ final class _AlertRow extends StatelessWidget {
       container: true,
       explicitChildNodes: true,
       label:
-          '${alert.severity}: ${alert.summary}; ${sources.alertRowLabel(alert.sourceInstance)}',
+          '${alert.severity}: ${alert.summary}; ${sources.alertRowLabel(alert.sourceInstance, alert.sourceName)}',
       child: Container(
         constraints: const BoxConstraints(minHeight: 40),
         padding: EdgeInsets.symmetric(

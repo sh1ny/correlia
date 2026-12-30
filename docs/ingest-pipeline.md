@@ -485,6 +485,35 @@ To go back, stop everything and restore the backup with the older version. You l
 everything received after the backup. Do not start an older version on the upgraded
 database and do not restore single tables.
 
+### Upgrade for source names
+
+Upgrade offline from any earlier version, also when step 0029 is already installed:
+
+1. Pause the senders and let the workers finish the pending work where possible.
+2. Stop every Correlia process of every role (`api`, `worker`, `all`) and its supervisor,
+   on every machine.
+3. Back up PostgreSQL together with the configuration and secret files, the encryption key
+   and the programs that belong to it.
+4. Upgrade every process. Start one with the unchanged configuration file and wait until it
+   is ready and step 0030 is recorded. Then start the others, reload open consoles, look at
+   an incident you know and resume the senders.
+5. Add names only after that. See [Name a source](#name-a-source).
+
+Step 0030 replaces one database function. It adds no table, column or index and changes no
+stored rows. It requires configuration publisher 8, also on an installation without names. The
+raw processor stays at version 3. PostgreSQL refuses a publication by an older version with
+`outdated configuration publisher`. That check does not stop an older process from reading
+or from starting with a file that is already active. Never run both versions at the same time.
+
+If a start fails, correct the reported problem and start the new version again. To go back,
+stop everything and restore the whole backup from step 3. You lose everything received after
+it. Changing the configuration file does not make the database fit an older version.
+
+Programs that read the console calls get three new optional fields: `sourceName` on alerts
+and incident members, and `namespaceSourceName` on incidents. The IDs are still there. A
+program that refuses unknown fields must accept these before you upgrade. A missing field
+means that the source has no name.
+
 ### The team key of an alert
 
 Correlia stores the `team` label of an alert in `alerts.team_id`, taken from the event after
@@ -765,6 +794,44 @@ with nothing stored. A source UUID keeps the kind it was first published with, s
 with the kind it was admitted under. Publishing the same UUID with another kind fails with code `kind_changed` at
 `sources[i].kind`, also when the source was removed or disabled in between; the prior snapshot stays active. To
 change a source's kind, give it a new UUID.
+
+#### Name a source
+
+A source can have an optional `name`, which the console shows instead of the ID:
+
+```json
+{"id": "11111111-1111-4111-8111-111111111111", "name": "icinga-fra", "kind": "icinga2"}
+```
+
+This example leaves out the other source fields. A name has 1 to 64 letters A to Z, digits
+or hyphens. Correlia keeps your spelling, but two sources cannot have names that differ only
+in upper and lower case. A disabled source keeps its name and still counts.
+
+Everyone who can see an alert or incident of the source can read its name, also on old rows
+and in other teams that use the same source. Choose a neutral name. Do not put a customer, a
+credential or private network details in it. Removing a name does not recall what people
+have already seen or copied.
+
+The name is only a label. Routes, credentials, alert identity and grouping still use the ID,
+and a rename changes no stored event. Matcher, correlation and enrichment rules cannot use the name.
+
+Correlia does not start with a name it refuses, and the active configuration stays as it is.
+The message gives the position of the source in the file, counted from 0:
+
+| Message | What to do |
+|---|---|
+| `sources[0].name: Use 1 to 64 letters A to Z, digits or hyphens.` | Remove spaces, dots, underscores and other characters. Leave the field out if you want no name. An empty text or `null` is refused. |
+| `sources[1].name: Another source already uses that name. Uppercase and lowercase count as the same.` | Give one of the two sources another name. |
+| `sources[0].name: Choose a different name. This looks like a source ID.` | Do not use exactly eight characters from 0 to 9 and A to F, or the form of a whole ID. |
+
+To add, change or remove a name, edit the file, raise `revision` and restart every process
+with that file. If the file sets `expected_active_snapshot`, put the current snapshot ID in it.
+Editing the file alone changes nothing. To undo a rename, publish the old
+name at another higher revision.
+
+An early format-1 configuration could use text shaped like a source ID as a namespace. If
+that text equals the ID of a source that now has a name, the console shows this name for
+the incidents of the namespace.
 
 V1 accepts `token_ref` instead of `kind`, `credentials`, and `rate_limit`; it maps to one Alertmanager bearer
 credential and keeps any existing namespace. For an M1 upgrade supply the key file and original import

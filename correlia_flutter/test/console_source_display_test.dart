@@ -3,9 +3,11 @@ import 'dart:ui' show PointerDeviceKind;
 
 import 'package:correlia_client/correlia_client.dart';
 import 'package:correlia_flutter/main.dart';
+import 'package:correlia_flutter/src/console_foundation.dart';
 import 'package:correlia_flutter/src/console_reading_position.dart';
 import 'package:correlia_flutter/src/console_source_ids.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -17,6 +19,7 @@ import 'sign_in_fakes.dart';
 const _sourceA = '3f8c1d52-7a4e-4b09-9c61-2de84e5c91d7';
 const _sourceB = '2a089cd2-ca14-4209-bee1-7f11c9e70d02';
 const _collision = 'b3309a10-ffa7-4622-98af-cc124e5c91d7';
+const _name = 'icinga-fra';
 const _digits = '11111111-2222-3333-4444-555555555555';
 
 Finder _full(String id) => find.bySemanticsLabel('Source $id');
@@ -458,4 +461,354 @@ void main() {
       },
     );
   });
+
+  Future<void> loadFont(WidgetTester tester) => tester.runAsync(
+    (FontLoader('Atkinson Hyperlegible Next')..addFont(
+          rootBundle.load('assets/fonts/AtkinsonHyperlegibleNext.ttf'),
+        ))
+        .load,
+  );
+
+  /// Selects everything around [part] and returns what Ctrl+C copies.
+  Future<String?> copyAll(WidgetTester tester, Finder part) async {
+    final binding =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    String? clipboard;
+    binding.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        clipboard =
+            (call.arguments as Map<Object?, Object?>)['text'] as String?;
+      }
+      return null;
+    });
+    addTearDown(
+      () => binding.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    final start = tester.getTopLeft(part) + const Offset(1, 8);
+    final mouse = await tester.startGesture(
+      start,
+      kind: PointerDeviceKind.mouse,
+    );
+    await mouse.moveTo(start + const Offset(20, 0));
+    await tester.pump();
+    await mouse.up();
+    await tester.pump();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pump();
+    return clipboard;
+  }
+
+  /// The painted style of the text that starts with the first piece of [name].
+  TextStyle painted(WidgetTester tester, String name) {
+    final text = sourceIdSegments(name).first;
+    TextStyle? style;
+    for (final paragraph in tester.renderObjectList<RenderParagraph>(
+      find.byType(RichText),
+    )) {
+      paragraph.text.visitChildren((span) {
+        if (span is TextSpan && (span.text?.startsWith(text) ?? false)) {
+          style = paragraph.text.style!.merge(span.style);
+        }
+        return style == null;
+      });
+    }
+    return style ?? (throw TestFailure('No text starts with $text'));
+  }
+
+  ConsoleColors colorsOf(WidgetTester tester) =>
+      ConsoleColors.of(tester.element(find.byType(ConsoleSourceLabel).first));
+
+  void nameSources() {
+    alerts.initial = alerts.initial.copyWith(
+      alerts: [
+        alerts.initial.alerts.first.copyWith(sourceName: _name),
+        alerts.initial.alerts.last,
+      ],
+    );
+  }
+
+  group('SN9 Named source selection and speech', () {
+    const spoken = 'Source $_name, ID $_sourceA';
+    const rowLabel = 'critical: Disk array alarm; source $_name';
+
+    testWidgets('a wide table shows the name alone until Show full', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        nameSources();
+        await loadFont(tester);
+        await boot(tester, 1440);
+        final colors = colorsOf(tester);
+        final cell = find.byType(ConsoleSourceLabel).first;
+        void short() {
+          expect(find.text(_name), findsOneWidget);
+          expect(find.bySemanticsLabel('Source $_name'), findsOneWidget);
+          expect(find.byTooltip('$_name, ID $_sourceA'), findsOneWidget);
+          expect(find.bySemanticsLabel(RegExp(_sourceA)), findsNothing);
+          expect(find.text('4e5c91d7'), findsNothing);
+          expect(find.bySemanticsLabel(rowLabel), findsOneWidget);
+          expect(painted(tester, _name).color, colors.ink);
+          expect(tester.getSize(cell).height, lessThan(25));
+        }
+
+        short();
+        await tester.tap(find.bySemanticsLabel('Show full source IDs'));
+        await tester.pumpAndSettle();
+        expect(find.bySemanticsLabel(spoken), findsOneWidget);
+        expect(find.bySemanticsLabel(rowLabel), findsOneWidget);
+        expect(find.byTooltip('$_name, ID $_sourceA'), findsNothing);
+        expect(find.text('$_name ID'), findsOneWidget);
+        final first = find.text('3f8c1d52-');
+        expect(
+          tester.getTopLeft(first).dy,
+          greaterThan(tester.getTopLeft(find.text('$_name ID')).dy + 15),
+        );
+        expect(tester.getTopLeft(first).dx, tester.getTopLeft(cell).dx);
+        for (final (text, color) in [
+          (_name, colors.ink),
+          ('ID', colors.muted),
+          ('3f8c1d52-', colors.muted),
+        ]) {
+          expect(painted(tester, text).color, color, reason: text);
+          expect(painted(tester, text).fontSize, 15, reason: text);
+        }
+        expect(tester.getSize(cell).height, closeTo(3 * 20, 6));
+        expect(await copyAll(tester, first), _sourceA);
+        await tester.tap(find.bySemanticsLabel('Show short source IDs'));
+        await tester.pumpAndSettle();
+        short();
+      } finally {
+        semantics.dispose();
+      }
+    });
+
+    testWidgets('narrow lists always show the ID with the name', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        nameSources();
+        await loadFont(tester);
+        await boot(tester, 1216);
+        final first = find.text('3f8c1d52-');
+        for (final (width, below) in [
+          (1216.0, false),
+          (900.0, false),
+          // A list too narrow for both on one line.
+          (760.0, true),
+          (699.0, true),
+          (390.0, true),
+          (320.0, true),
+        ]) {
+          await size(tester, width);
+          final at = 'window $width';
+          final name = tester.getRect(find.text(_name));
+          expect(find.bySemanticsLabel(spoken), findsOneWidget, reason: at);
+          expect(find.bySemanticsLabel(rowLabel), findsOneWidget, reason: at);
+          expect(find.byTooltip('$_name, ID $_sourceA'), findsNothing);
+          expect(find.text('Show full'), findsNothing);
+          final id = tester.getRect(first);
+          final word = tester.getRect(find.text('ID\u00a0').first);
+          expect(word.center.dy, closeTo(id.center.dy, 1), reason: at);
+          expect(id.left, closeTo(word.right, 1), reason: at);
+          if (below) {
+            expect(word.top, greaterThan(name.center.dy), reason: at);
+            expect(word.left, name.left, reason: at);
+          } else {
+            expect(word.center.dy, closeTo(name.center.dy, 1), reason: at);
+            expect(word.left, closeTo(name.right + 8, 1), reason: at);
+          }
+          expect(
+            tester.getRect(find.text('2de84e5c91d7')).center.dy,
+            closeTo(id.center.dy + (width == 320 || width == 760 ? 20 : 0), 1),
+            reason: at,
+          );
+          expect(tester.takeException(), isNull, reason: at);
+        }
+        expect(await copyAll(tester, first), _sourceA);
+      } finally {
+        semantics.dispose();
+      }
+    });
+
+    testWidgets('members keep their size, links and quiet departed text', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        incidents.initial = window([
+          incident('1', members: 3),
+          incident('2'),
+        ]);
+        incidents.details.add(
+          () async => members([
+            member('1', summary: 'Storage member').copyWith(
+              source: _sourceA,
+              sourceName: _name,
+              alsoIn: ['2'],
+            ),
+            member(
+              '2',
+              summary: 'Moved member',
+              active: false,
+              departure: 'merge',
+              destination: '2',
+            ).copyWith(source: _sourceB, sourceName: 'am-prod'),
+            member('3', summary: null),
+          ]),
+        );
+        await boot(tester, 1440);
+        await tab(tester, 'incidents');
+        await open(tester);
+        final colors = colorsOf(tester);
+        for (final full in [false, true]) {
+          if (full) {
+            await tester.tap(find.bySemanticsLabel('Show full source IDs'));
+            await tester.pumpAndSettle();
+          }
+          for (final (name, id, color) in [
+            (_name, _sourceA, colors.ink),
+            ('am-prod', _sourceB, colors.muted),
+          ]) {
+            expect(
+              find.bySemanticsLabel('Source $name${full ? ', ID $id' : ''}'),
+              findsOneWidget,
+            );
+            final style = painted(tester, name);
+            expect((style.color, style.fontSize), (color, full ? 14 : 15));
+          }
+          expect(find.bySemanticsLabel('Source unknown'), findsOneWidget);
+          expect(find.bySemanticsLabel('Also in incident 2'), findsOneWidget);
+          expect(find.bySemanticsLabel('Moved to incident 2'), findsOneWidget);
+          expect(
+            tester.getSize(find.byType(ConsoleSourceLabel).first).width,
+            lessThanOrEqualTo(full ? 160 : 120),
+          );
+        }
+        await size(tester, 1216);
+        expect(painted(tester, _name).fontSize, 14);
+        expect(painted(tester, _name).color, colors.ink);
+        expect(painted(tester, 'am-prod').color, colors.muted);
+      } finally {
+        semantics.dispose();
+      }
+    });
+
+    testWidgets('long names wrap at hyphens, then inside, in every layout', (
+      tester,
+    ) async {
+      final stem = List.filled(63, 'W').join();
+      const rack = 'icinga-frankfurt-rack-monitoring-2';
+      final platform = tester.platformDispatcher;
+      addTearDown(platform.clearAllTestValues);
+      final names = ['${stem}A', '${stem}B', rack, 'site-1-2-3-4-5-6-7-8-9'];
+      final rows = [
+        for (final (i, name) in names.indexed)
+          member('$i', summary: 'Member $i').copyWith(
+            source: '$i$i$i$i$i$i$i$i-1111-4111-8111-11111111111$i',
+            sourceName: name,
+          ),
+      ];
+      incidents.details.add(() async => members(rows));
+      await loadFont(tester);
+      await boot(tester, 1440);
+      await tab(tester, 'incidents');
+      await open(tester);
+      void whole(String at) {
+        expect(tester.takeException(), isNull, reason: at);
+        for (final label in find.byType(ConsoleSourceLabel).evaluate()) {
+          final box = tester.getRect(find.byWidget(label.widget));
+          for (final text in tester.renderObjectList<RenderParagraph>(
+            find.descendant(
+              of: find.byWidget(label.widget),
+              matching: find.byType(RichText),
+            ),
+          )) {
+            expect(text.didExceedMaxLines, isFalse, reason: at);
+            final rect = text.localToGlobal(Offset.zero) & text.size;
+            expect(rect.right, lessThanOrEqualTo(box.right + .1), reason: at);
+            expect(rect.bottom, lessThanOrEqualTo(box.bottom + .1), reason: at);
+          }
+        }
+      }
+
+      whole('wide');
+      final cell = find.byWidgetPredicate(
+        (w) => w is ConsoleSourceLabel && w.name == rack,
+      );
+      // Two lines of 20 px: no break inside a piece, and one before the digit.
+      expect(tester.getSize(cell).height, lessThan(45));
+      await tester.tap(find.bySemanticsLabel('Show full source IDs'));
+      await tester.pumpAndSettle();
+      whole('wide, full');
+      platform.platformBrightnessTestValue = Brightness.dark;
+      platform.textScaleFactorTestValue = 2;
+      for (final width in [1440.0, 390.0, 320.0]) {
+        await size(tester, width);
+        final view = find.byType(CustomScrollView).last;
+        await tester.drag(view, const Offset(0, 9000));
+        await tester.pumpAndSettle();
+        for (final name in names) {
+          await tester.scrollUntilVisible(
+            find.byWidgetPredicate(
+              (w) => w is ConsoleSourceLabel && w.name == name,
+            ),
+            100,
+            scrollable: find.byType(Scrollable).last,
+          );
+          await tester.pumpAndSettle();
+          whole('$name at $width and 200%');
+        }
+      }
+    });
+  });
+
+  testWidgets(
+    'ui36 a collision spells out only the unnamed source until it has a name',
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        nameSources();
+        incidents.details.add(
+          () async => members([
+            member('1').copyWith(source: _collision),
+            member('2').copyWith(source: _sourceA, sourceName: _name),
+          ]),
+        );
+        await boot(tester, 1440);
+        await tab(tester, 'incidents');
+        await open(tester);
+        expect(_full(_collision), findsOneWidget);
+        expect(tester.getSize(_full(_collision)).width, 160);
+        expect(find.bySemanticsLabel('Source $_name'), findsOneWidget);
+        await tab(tester, 'alerts');
+        expect(find.text(_name), findsOneWidget);
+        expect(find.bySemanticsLabel(RegExp(_sourceA)), findsNothing);
+        alerts.initial = alerts.initial.copyWith(
+          alerts: [
+            alerts.initial.alerts.first.copyWith(sourceName: null),
+            alerts.initial.alerts.last,
+          ],
+        );
+        for (var i = 0; i < 3; i++) {
+          // Both lists share the fake timers, so tick each of them.
+          for (final timer in timers.timers.toList()) {
+            if (timer.isActive &&
+                timer.duration == const Duration(seconds: 10)) {
+              timer.fire();
+            }
+          }
+          await tester.pumpAndSettle();
+        }
+        expect(_full(_sourceA), findsOneWidget);
+        expect(find.text(_name), findsNothing);
+      } finally {
+        semantics.dispose();
+      }
+    },
+  );
 }

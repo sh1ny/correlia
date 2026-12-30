@@ -113,6 +113,8 @@ final class _IncidentListPageState extends State<IncidentListPage> {
 
   void _changed() {
     if (!mounted) return;
+    // A new name can change the height of a row or a member.
+    _reading.preserve(_scroll);
     setState(_acceptView);
   }
 

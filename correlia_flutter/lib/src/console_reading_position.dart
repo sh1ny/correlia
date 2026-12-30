@@ -5,15 +5,18 @@ import 'package:flutter/widgets.dart';
 final class ConsoleReadingPosition {
   final _rows = <_ReadingRow>{};
   _ReadingRow? _anchor;
+  double _offset = 0;
 
   /// Whether this row must remain mounted until the viewport is corrected.
   bool retains(GlobalKey key) => _anchor?.key == key;
 
   /// Captures the rendered rows before layout, including on an inactive tab.
-  void preserve(ScrollController controller) {
-    if (_anchor != null || !controller.hasClients || controller.offset <= 0) {
-      return;
-    }
+  ///
+  /// Rows whose key [stays] refuses are about to go and cannot hold the place.
+  void preserve(ScrollController controller, {bool Function(Key?)? stays}) {
+    if (!controller.hasClients || controller.offset <= 0) return;
+    final held = _anchor;
+    if (held != null && (stays == null || stays(held.key))) return;
     final scroll = controller.position;
     _ReadingRow? anchor;
     var offset = double.infinity;
@@ -26,6 +29,7 @@ final class ConsoleReadingPosition {
       }
     }
     for (final row in _rows) {
+      if (stays != null && !stays(row.key)) continue;
       if (row.bounds case final bounds?
           when bounds.bottom > covered &&
               bounds.top < bounds.viewport &&
@@ -36,12 +40,19 @@ final class ConsoleReadingPosition {
     }
     if (anchor == null) return;
     _anchor = anchor;
-    final selected = anchor;
+    _offset = offset;
+    if (held != null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      final selected = _anchor!;
       _anchor = null;
       if (!controller.hasClients || controller.position != scroll) return;
-      if (selected.bounds case final bounds?) {
-        final correction = bounds.top - offset;
+      // A list builds a row again when its index changes.
+      final key = selected.key;
+      final row = selected.attached || key == null
+          ? selected
+          : _rows.where((row) => row.key == key).firstOrNull;
+      if (row?.bounds case final bounds?) {
+        final correction = bounds.top - _offset;
         if (correction.abs() > 0.01) {
           scroll.jumpTo(
             (scroll.pixels + correction).clamp(0, scroll.maxScrollExtent),

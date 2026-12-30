@@ -340,7 +340,12 @@ void main() {
     );
     expect(find.text('Frozen member'), findsOneWidget);
     expect(find.text('Open 1'), findsOneWidget);
-    await tester.tap(find.text('Collapse incident'));
+    final collapse = find.widgetWithText(OutlinedButton, 'Collapse incident');
+    expect(
+      tester.getTopLeft(collapse).dy,
+      tester.getBottomLeft(find.byKey(const ValueKey('10'))).dy + 12,
+    );
+    await tester.tap(collapse);
     await tester.pumpAndSettle();
     expect(row('1'), findsNothing);
   });
@@ -1681,7 +1686,7 @@ void main() {
     );
     await expand(tester, '1');
     final state = tester.getCenter(find.text('Firing'));
-    expect(tester.getTopLeft(find.text('plain')).dy - state.dy, 14);
+    expect(tester.getTopLeft(find.text('plain')).dy - state.dy, 13);
   });
 
   testWidgets('UI29 ended status icon and word are muted', (tester) async {
@@ -2276,7 +2281,7 @@ void main() {
             tester
                 .widgetList<Text>(find.text(consoleClock(testNow)))
                 .every(
-                  (joined) => joined.style?.color != colors.muted,
+                  (joined) => joined.style?.color == colors.muted,
                 ),
             isTrue,
           );
@@ -3764,4 +3769,56 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets(
+    'SN10 panels rename in place and frozen panels keep their names',
+    (
+      tester,
+    ) async {
+      ConsoleIncidentMember named(String? name, {bool active = true}) => member(
+        '10',
+        active: active,
+        departure: active ? null : 'cleared',
+      ).copyWith(sourceName: name);
+      api.details.add(() async => members([named('icinga-fra')]));
+      await show(tester, window([incident('1'), incident('2')]));
+      await expand(tester, '1');
+      expect(find.text('icinga-fra'), findsOneWidget);
+      final reads = api.feeds.length;
+      api.refreshResult = ConsoleIncidentMemberRefresh(
+        rows: [named('icinga-west')],
+      );
+      timers.fireSafety();
+      await tester.pumpAndSettle();
+      expect(find.text('icinga-west'), findsOneWidget);
+      expect((api.snapshots, api.feeds.length), (1, reads + 1));
+      expect(api.requests, hasLength(1));
+      expect(
+        find.byWidgetPredicate(
+          (w) =>
+              w is Semantics &&
+              (w.properties.label?.contains('icinga') ?? false) &&
+              w.properties.liveRegion == true,
+        ),
+        findsNothing,
+      );
+      api.refreshResult = ConsoleIncidentMemberRefresh(rows: [named(null)]);
+      timers.fireSafety();
+      await tester.pumpAndSettle();
+      expect(find.text(testSource.substring(28)), findsOneWidget);
+      api.refreshResult = ConsoleIncidentMemberRefresh(
+        rows: [named('icinga-west', active: false)],
+      );
+      timers.fireSafety();
+      await tester.pumpAndSettle();
+      api.refreshResult = ConsoleIncidentMemberRefresh(
+        rows: [named('icinga-new', active: false)],
+      );
+      await update(tester, window([incident('2')]));
+      timers.fireSafety();
+      await tester.pumpAndSettle();
+      expect(find.text('icinga-west'), findsOneWidget);
+      expect(find.text('icinga-new'), findsNothing);
+    },
+  );
 }
