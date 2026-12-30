@@ -1,18 +1,22 @@
 @Timeout(Duration(minutes: 5))
 library;
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:correlia_server/src/correlation/correlation_document.dart';
 import 'package:correlia_server/src/ingest/bootstrap.dart';
 import 'package:correlia_server/src/ingest/config_repository.dart';
 import 'package:correlia_server/src/pipeline/pipeline.dart';
+import 'package:correlia_server/src/schema/schema_steps.dart';
 import 'package:serverpod/serverpod.dart';
 import 'package:test/test.dart';
 
 import '../integration/test_tools/serverpod_test_tools.dart';
 import '../support/icinga2_pipeline.dart' show clearPipelineTables;
+import '../support/postgres_lock_witness.dart';
 import '../support/secret_fixture.dart';
+import '../support/storage_budget.dart';
 import '../unit/correlation/fixture.dart';
 import '../unit/ingest/alertmanager_decoder_test.dart' as payload;
 import 'ingest_config_test.dart' as fixtures;
@@ -54,7 +58,97 @@ Matcher _bootstrapError(String field, String code) => isA<BootstrapError>()
     .having((error) => error.field, 'field', field)
     .having((error) => error.code, 'code', code);
 
+final _outdated = throwsA(
+  isA<DatabaseQueryException>()
+      .having((e) => e.code, 'SQLSTATE', '55000')
+      .having((e) => e.message, 'message', 'outdated configuration publisher'),
+);
+
+/// Writes revision [revision] as an old or current publisher whose
+/// expectation of the active snapshot is right.
+Future<void> _publishAs(
+  Session session,
+  String? version,
+  Object? correlation, {
+  int revision = 2,
+  Future<void> Function(Transaction)? beforeCommit,
+}) => session.db.transaction((tx) async {
+  await session.db.unsafeQuery(
+    'SELECT pg_advisory_xact_lock(1129271884)',
+    transaction: tx,
+  );
+  if (version != null) {
+    await session.db.unsafeSimpleExecute(
+      "SET LOCAL correlia.publisher_version = '$version'",
+      transaction: tx,
+    );
+  }
+  final json = jsonEncode({
+    ..._config(revision, correlation: correlation),
+  });
+  await session.db.unsafeExecute(
+    '''INSERT INTO ingest_config_snapshot ("snapshotId",revision,"publicJson")
+        VALUES ('publisher-$version-$revision',$revision,@json)''',
+    parameters: QueryParameters.named({'json': json}),
+    transaction: tx,
+  );
+  await session.db.unsafeExecute(
+    '''INSERT INTO ingest_active_config (singleton,"snapshotId")
+        VALUES (1,'publisher-$version-$revision')
+        ON CONFLICT (singleton) DO UPDATE SET "snapshotId"=excluded."snapshotId"''',
+    transaction: tx,
+  );
+  await beforeCommit?.call(tx);
+});
+
+/// Checks that publisher [version] can write neither a snapshot nor a secret
+/// commitment, and that nothing it tried stays.
+Future<void> _refusesPublisher(
+  Session session,
+  String? version, {
+  required int revision,
+}) async {
+  Future<List<Object?>> stored() async => [
+    for (final table in [
+      'ingest_active_config',
+      'team',
+      'ingest_config_snapshot',
+      'ingest_secret_commitment',
+      'raw_inbox',
+    ])
+      for (final row in await session.db.unsafeQuery(
+        'SELECT to_jsonb(t)::text FROM $table t ORDER BY 1',
+      ))
+        row[0],
+  ];
+  final before = await stored();
+  await expectLater(
+    _publishAs(session, version, _rules(), revision: revision),
+    _outdated,
+  );
+  // The secret inventory has a trigger of its own.
+  await expectLater(
+    session.db.transaction((tx) async {
+      if (version != null) {
+        await session.db.unsafeSimpleExecute(
+          "SET LOCAL correlia.publisher_version = '$version'",
+          transaction: tx,
+        );
+      }
+      await session.db.unsafeExecute(
+        '''INSERT INTO ingest_secret_commitment (reference,digest)
+            VALUES ('old','${'0' * 64}')''',
+        transaction: tx,
+      );
+    }),
+    _outdated,
+  );
+  expect(await stored(), before, reason: 'version $version');
+}
+
 void main() {
+  final cluster = LockWitnessCluster();
+  tearDownAll(cluster.close);
   withServerpod(
     'correlation rule publication',
     (builder, _) {
@@ -572,40 +666,6 @@ void main() {
         );
       });
 
-      /// Writes revision [revision] as an old or current publisher whose
-      /// expectation of the active snapshot is right.
-      Future<void> publishAs(
-        String? version,
-        Object? correlation, {
-        int revision = 2,
-      }) => session.db.transaction((tx) async {
-        await session.db.unsafeQuery(
-          'SELECT pg_advisory_xact_lock(1129271884)',
-          transaction: tx,
-        );
-        if (version != null) {
-          await session.db.unsafeSimpleExecute(
-            "SET LOCAL correlia.publisher_version = '$version'",
-            transaction: tx,
-          );
-        }
-        final json = jsonEncode({
-          ..._config(revision, correlation: correlation),
-        });
-        await session.db.unsafeExecute(
-          '''INSERT INTO ingest_config_snapshot ("snapshotId",revision,"publicJson")
-                  VALUES ('publisher-$version',$revision,@json)''',
-          parameters: QueryParameters.named({'json': json}),
-          transaction: tx,
-        );
-        await session.db.unsafeExecute(
-          '''INSERT INTO ingest_active_config (singleton,"snapshotId")
-                  VALUES (1,'publisher-$version')
-                  ON CONFLICT (singleton) DO UPDATE SET "snapshotId"=excluded."snapshotId"''',
-          transaction: tx,
-        );
-      });
-
       Future<int> activeReopenSeconds() async {
         final active = await repository.activeSnapshot();
         final snapshot = await repository.snapshot(
@@ -630,7 +690,7 @@ void main() {
         // The older file omits the field; a version-4 publisher would read the
         // rule with the default window.
         await expectLater(
-          publishAs('4', _rules()),
+          _publishAs(session, '4', _rules()),
           throwsA(
             isA<DatabaseQueryException>()
                 .having((e) => e.code, 'SQLSTATE', '55000')
@@ -713,7 +773,7 @@ void main() {
             _config(1, correlation: _rules(), expected: (id: null)),
           );
           await expectLater(
-            publishAs('5', _rules()),
+            _publishAs(session, '5', _rules()),
             throwsA(
               isA<DatabaseQueryException>().having(
                 (e) => e.message,
@@ -730,66 +790,28 @@ void main() {
       );
 
       test('AS5 An old publisher cannot erase assignment', () async {
-        final outdated = throwsA(
-          isA<DatabaseQueryException>()
-              .having((e) => e.code, 'SQLSTATE', '55000')
-              .having(
-                (e) => e.message,
-                'message',
-                'outdated configuration publisher',
-              ),
-        );
-        Future<List<Object?>> stored() async => [
-          (await repository.activeSnapshot())?['snapshotId'],
-          for (final table in [
-            'team',
-            'ingest_config_snapshot',
-            'ingest_secret_commitment',
-          ])
-            await pipeline.count(session, table),
-        ];
-        Future<void> refuses(int revision) async {
-          final before = await stored();
-          for (final version in [null, '6']) {
-            await expectLater(
-              publishAs(version, _rules(), revision: revision),
-              outdated,
-            );
-            // The secret inventory has a trigger of its own.
-            await expectLater(
-              session.db.transaction((tx) async {
-                if (version != null) {
-                  await session.db.unsafeSimpleExecute(
-                    "SET LOCAL correlia.publisher_version = '$version'",
-                    transaction: tx,
-                  );
-                }
-                await session.db.unsafeExecute(
-                  '''INSERT INTO ingest_secret_commitment (reference,digest)
-                      VALUES ('old','${'0' * 64}')''',
-                  transaction: tx,
-                );
-              }),
-              outdated,
-            );
-            expect(await stored(), before, reason: 'version $version');
-          }
+        for (final version in [null, '6', '7']) {
+          await _refusesPublisher(session, version, revision: 1);
         }
-
-        await refuses(1);
-        await publishAs(
-          '7',
+        await _publishAs(
+          session,
+          '8',
           correlationSection([
             {...correlationRule('r', _labels), 'team': 'payments'},
           ]),
           revision: 1,
         );
-        expect((await stored()).first, 'publisher-7');
-        await refuses(2);
+        expect(
+          (await repository.activeSnapshot())?['snapshotId'],
+          'publisher-8-1',
+        );
+        for (final version in [null, '6', '7']) {
+          await _refusesPublisher(session, version, revision: 2);
+        }
       });
 
       test('The current publisher changes the configuration', () async {
-        expect(configurationPublisherVersion, 7);
+        expect(configurationPublisherVersion, 8);
         final first = await publish(
           _config(1, correlation: _rules(), expected: (id: null)),
         );
@@ -866,6 +888,104 @@ void main() {
       );
     },
     rollbackDatabase: RollbackDatabase.disabled,
+    testGroupTagsOverride: ['db'],
+  );
+  withServerpod(
+    'source name publisher cutover',
+    (builder, _) {
+      test('SN4 Publisher 8 cutover', () async {
+        final session = builder.build();
+        addTearDown(session.close);
+        await applySchemaSteps(session, [
+          for (final step in schemaSteps)
+            if (step.version < 30) step,
+        ]);
+        await installStorageFixture(session, pipeline.now);
+        await _publishAs(session, '7', _rules(), revision: 1);
+        await pipeline.seed(session, [
+          payload.alert(),
+        ], observed: pipeline.now);
+        await session.db.processFixtureRow(
+          "UPDATE raw_inbox SET config_snapshot_id='publisher-7-1'",
+        );
+
+        final witness = await PostgresLockWitness.start(session);
+        addTearDown(witness.close);
+        final release = ContentionGate();
+        final holding = Completer<LockActor>();
+        final author = builder.build();
+        final publisher = release.run(
+          () => _publishAs(
+            author,
+            '7',
+            _rules(),
+            beforeCommit: (tx) async {
+              holding.complete(await pooledLockActor(author, tx));
+              await release.future;
+            },
+          ),
+        );
+        final blocker = await Future.any([
+          holding.future,
+          publisher.then<LockActor>(
+            (_) => throw StateError('Publisher did not hold its transaction'),
+          ),
+        ]);
+        final installer = builder.build();
+        final entered = Completer<LockActor>();
+        final cutover = release.run(
+          () => applySchemaSteps(
+            installer,
+            schemaSteps,
+            stepTimeoutInSecondsForTest: const Duration(minutes: 5).inSeconds,
+            beforeStepForTest: (tx, step) async {
+              expect(step.version, 30);
+              entered.complete(
+                await pooledLockActor(
+                  installer,
+                  tx,
+                  waiter: SqlTimeouts.schemaStep,
+                ),
+              );
+            },
+          ),
+        );
+        try {
+          final waiter = await Future.any([
+            entered.future,
+            cutover.then<LockActor>(
+              (_) => throw StateError('Step 30 did not start'),
+            ),
+          ]);
+          await witness.blockedBy(
+            waiter,
+            blocker,
+            cutover,
+            statement: 'pg_advisory_xact_lock(1129271884)',
+            advisory: true,
+          );
+        } finally {
+          await release.join();
+        }
+        // The publication that was first is kept, with the older pin.
+        await publisher;
+        await cutover;
+        expect(
+          (await session.db.unsafeQuery(
+            '''SELECT a."snapshotId",r.config_snapshot_id
+                FROM ingest_active_config a CROSS JOIN raw_inbox r''',
+          )).single.toList(),
+          ['publisher-7-2', 'publisher-7-1'],
+        );
+        for (final version in [null, '7']) {
+          await _refusesPublisher(session, version, revision: 3);
+        }
+        await _publishAs(session, '8', _rules(), revision: 3);
+      });
+    },
+    rollbackDatabase: RollbackDatabase.disabled,
+    ephemeralDatabase: false,
+    configOverride: cluster.override,
     testGroupTagsOverride: ['db'],
   );
 }
