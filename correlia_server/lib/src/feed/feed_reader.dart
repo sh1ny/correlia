@@ -4,6 +4,7 @@ import '../generated/protocol.dart';
 import '../people/team_access.dart';
 import 'activity_page.dart';
 import 'feed_cursor.dart';
+import 'source_names.dart';
 
 /// Reads a consistent alert snapshot and the durable activity feed.
 final class FeedReader {
@@ -28,6 +29,7 @@ final class FeedReader {
     severity: row['severity'] as String,
     summary: row['summary'] as String,
     sourceInstance: row['sourceInstance'] as String,
+    sourceName: row['source_name'] as String?,
     firingSince: row['firingSince'] as DateTime?,
     lastObservedAt: row['lastObservedAt'] as DateTime,
     generatorUrl: row['generatorUrl'] as String?,
@@ -57,16 +59,20 @@ final class FeedReader {
       "JOIN alerts f ON f.id=ia.alert_id AND f.status='firing'",
     );
     final rows = await query('''
+WITH $sourceNames, listed AS MATERIALIZED (
 SELECT a.id, a.version, a.status, a.severity, a.summary, a."sourceInstance",
-  a."firingSince", a."lastObservedAt", a."generatorUrl", count(*) OVER() AS total
+  a."firingSince", a."lastObservedAt", a."generatorUrl", count(*) OVER() AS total,
+  CASE a.severity WHEN 'critical' THEN 0 WHEN 'error' THEN 1
+    WHEN 'warning' THEN 2 WHEN 'unknown' THEN 3 WHEN 'info' THEN 4 ELSE 3 END AS rank
 FROM alerts a CROSS JOIN ${ReadScope.caller}
 LEFT JOIN ($assigned) t ON t.alert_id=a.id
 ${ReadScope.registered('a.team_id')}
 WHERE a.status = 'firing' AND ${scope.readsAlert}
-ORDER BY CASE a.severity WHEN 'critical' THEN 0 WHEN 'error' THEN 1
-  WHEN 'warning' THEN 2 WHEN 'unknown' THEN 3 WHEN 'info' THEN 4 ELSE 3 END,
-  a."firingSince" DESC NULLS LAST, a.id
-LIMIT 500
+ORDER BY rank, a."firingSince" DESC NULLS LAST, a.id
+LIMIT 500)
+SELECT l.*, n.name AS source_name
+FROM listed l LEFT JOIN source_names n ON n.id=l."sourceInstance"
+ORDER BY l.rank, l."firingSince" DESC NULLS LAST, l.id
 ''', scope.parameters);
     final total = rows.isEmpty ? 0 : rows.first.toColumnMap()['total'] as int;
     return AlertSnapshot(
@@ -146,8 +152,11 @@ WHERE CASE a.entity_kind
           ? <AlertView>[]
           : (await query(
               '''
-SELECT id, version, status, severity, summary, "sourceInstance", "firingSince",
-       "lastObservedAt", "generatorUrl" FROM alerts WHERE id = ANY(@ids)
+WITH $sourceNames
+SELECT a.id, a.version, a.status, a.severity, a.summary, a."sourceInstance",
+  a."firingSince", a."lastObservedAt", a."generatorUrl", n.name AS source_name
+FROM alerts a LEFT JOIN source_names n ON n.id=a."sourceInstance"
+WHERE a.id = ANY(@ids) ORDER BY a.id
 ''',
               {'ids': ids.toList()},
             )).map((row) => _view(row.toColumnMap())).toList();

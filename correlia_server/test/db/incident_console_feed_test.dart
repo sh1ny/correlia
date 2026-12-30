@@ -20,6 +20,7 @@ import 'package:test/test.dart';
 import '../integration/test_tools/serverpod_test_tools.dart';
 import '../support/incident_fixture.dart';
 import '../support/incident_pipeline.dart';
+import '../support/source_names.dart';
 import '../support/team_fixture.dart';
 
 void main() {
@@ -530,6 +531,207 @@ SELECT @time::timestamptz+(id/2)*interval '1 second','incident',id,1,'opened','p
         await activity(hub, 99, 'linked');
         await activity(hub, 99, 'linked', related: 999999);
         expect((await readable(cursor, by: admin)).entries, isEmpty);
+      });
+
+      test('SN6 Active names for authorized opening IDs', () async {
+        h.publish([
+          incidentRule('r', count: 1),
+          incidentRule('small', keys: ['small'], count: 2),
+          incidentRule(
+            'wide',
+            keys: ['wide'],
+            count: 1,
+            acrossNamespaces: true,
+          ),
+        ]);
+        const label = 'grp';
+        for (final (t, (key, namespace)) in [
+          (label, namedSource(0)),
+          (label, namedSource(1)),
+          (label, 'fra-shared'),
+          // Early configurations allowed any text as a namespace.
+          (label, namedSource(0).toUpperCase()),
+          (label, 'icinga-fra'),
+          ('wide', namedSource(0)),
+          ('small', namedSource(3)),
+          (label, namedSource(2)),
+        ].indexed) {
+          await h.fire(
+            'x$t',
+            t: t,
+            labels: {key: 'g$t'},
+            namespace: namespace,
+          );
+        }
+        final [named, unnamed, shared, upper, text, wide, _, hidden] = await h
+            .incidentIds();
+        await session.db.unsafeExecute(teamIncident(hidden, 'red'));
+        // The member's own source has another name.
+        await session.db.unsafeExecute(
+          'UPDATE alerts SET "sourceInstance"=\'${namedSource(4)}\'',
+        );
+        await publishSourceNames(session, {namedSource(0): 'icinga-old'});
+        await publishSourceNames(session, {
+          namedSource(0): 'icinga-fra',
+          namedSource(1): null,
+          namedSource(2): 'payroll-fra',
+          namedSource(3): 'below-limit',
+          namedSource(4): 'am-prod',
+        });
+        final expected = {
+          '$named': 'icinga-fra',
+          for (final id in [unnamed, shared, upper, text, wide]) '$id': null,
+        };
+        Map<String, String?> names(Iterable<ConsoleIncidentView> rows) => {
+          for (final row in rows) row.id: row.namespaceSourceName,
+        };
+        void silent(SerializableModel answer) {
+          for (final name in [
+            'payroll-fra',
+            'below-limit',
+            'am-prod',
+            'icinga-old',
+          ]) {
+            expect('$answer', isNot(contains(name)));
+          }
+        }
+
+        final initial = await snapshot();
+        expect(names(initial.rows), expected);
+        silent(initial);
+        final live = await readable('v1.0.0');
+        expect(names(live.window.rows), expected);
+        expect(names(live.updates), expected);
+        silent(live);
+        // More urgent incidents push every one of these off the window.
+        await insertIncidents([(null, 'open', true, 'critical', 500)]);
+        final pushed = await readable('v1.0.0', limit: 100);
+        expect(names(pushed.window.rows).values, everyElement(isNull));
+        expect(pushed.window.rows, hasLength(500));
+        expect({
+          for (final row in pushed.updates)
+            if (expected.containsKey(row.id)) row.id: row.namespaceSourceName,
+        }, expected);
+        silent(pushed);
+        final admin = await addReader(session, role: .admin);
+        final full = await readable('v1.0.0', by: admin);
+        expect(names(full.updates)['$hidden'], 'payroll-fra');
+      });
+
+      test('SN8 One configuration per read', () async {
+        h.publish([incidentRule('r', count: 1)]);
+        await h.fire('x', t: 1, namespace: namedSource(0));
+        final id = (await h.incidentIds()).single;
+        final alert = await h.alertId('x');
+        await session.db.unsafeExecute(
+          'UPDATE alerts SET "sourceInstance"=\'${namedSource(0)}\'',
+        );
+        final other = builder.build();
+        addTearDown(other.close);
+        Future<(ConsoleIncidentView, ConsoleIncidentMember)> rows(
+          IncidentReadSql sql,
+        ) async {
+          final reader = teamReader(viewer);
+          final list = await IncidentConsoleReader(sql, reader).snapshot();
+          final members = await IncidentMemberReader(
+            sql,
+            reader,
+          ).refresh(id, [alert], includeRelated: false);
+          return (list.rows.single, members.rows.single);
+        }
+
+        await publishSourceNames(session, {namedSource(0): 'icinga-fra'});
+        final (view, member) = await reader.run(session, (sql) async {
+          final (before, joined) = await rows(sql);
+          await publishSourceNames(other, {namedSource(0): 'icinga-west'});
+          final (after, same) = await rows(sql);
+          expect(after.toJson(), before.toJson());
+          expect(same.toJson(), joined.toJson());
+          return (before, joined);
+        });
+        expect(
+          (view.namespaceSourceName, member.sourceName),
+          ('icinga-fra', 'icinga-fra'),
+        );
+
+        final alerts = FeedReader(session);
+        await settle(viewer);
+        final first = await alerts.snapshot(teamReader(viewer));
+        for (final (sources, enabled, name) in [
+          ({namedSource(0): 'icinga-west'}, true, 'icinga-west'),
+          ({namedSource(0): 'icinga-west'}, false, 'icinga-west'),
+          ({namedSource(0): null}, true, null),
+          ({namedSource(0): 'icinga-ber'}, true, 'icinga-ber'),
+          ({namedSource(1): 'icinga-ber'}, true, null),
+        ]) {
+          await publishSourceNames(session, sources, enabled: enabled);
+          final (now, joined) = await reader.run(session, rows);
+          final current = (await alerts.snapshot(
+            teamReader(viewer),
+          )).alerts.single;
+          expect(
+            [now.namespaceSourceName, joined.sourceName, current.sourceName],
+            [name, name, name],
+          );
+          expect(
+            [now.version, now.namespace, joined.source, current.version],
+            [
+              view.version,
+              namedSource(0),
+              namedSource(0),
+              first.alerts.single.version,
+            ],
+          );
+          // A new spelling is no activity, so nothing is sent again.
+          FeedPage quiet;
+          do {
+            quiet = await alertFeed(viewer, cursor: first.cursor);
+          } while (quiet.heldBack);
+          expect([...quiet.entries, ...quiet.alerts], isEmpty);
+        }
+
+        // An answer from before the field, and one that has more than a
+        // reader knows. The ID survives both.
+        await publishSourceNames(session, {namedSource(0): 'icinga-fra'});
+        final current = (await alerts.snapshot(
+          teamReader(viewer),
+        )).alerts.single;
+        final (now, joined) = await reader.run(session, rows);
+        for (final (json, name, source, read)
+            in <
+              (
+                Map<String, dynamic>,
+                String,
+                String,
+                SerializableModel Function(Map<String, dynamic>),
+              )
+            >[
+              (
+                current.toJson(),
+                'sourceName',
+                'sourceInstance',
+                AlertView.fromJson,
+              ),
+              (
+                joined.toJson(),
+                'sourceName',
+                'source',
+                ConsoleIncidentMember.fromJson,
+              ),
+              (
+                now.toJson(),
+                'namespaceSourceName',
+                'namespace',
+                ConsoleIncidentView.fromJson,
+              ),
+            ]) {
+          final sent = jsonDecode(jsonEncode(json)) as Map<String, dynamic>;
+          final old = {...sent}..remove(name);
+          expect(sent[name], 'icinga-fra');
+          expect(read(old).toJson(), {...json}..remove(name));
+          expect(old[source], namedSource(0));
+          expect(read({...sent, 'laterField': 'x'}).toJson(), json);
+        }
       });
 
       test('TR8 Active caller required', () async {

@@ -6,6 +6,7 @@ fields:
   severity: String
   summary: String
   sourceInstance: String
+  sourceName: String?
   firingSince: DateTime?
   lastObservedAt: DateTime
   generatorUrl: String?
