@@ -456,5 +456,35 @@ void main() {
         }
       },
     );
+
+    testWidgets('a list at the top stays there when a rename adds matches', (
+      tester,
+    ) async {
+      AlertSnapshot rows(String earlier) => AlertSnapshot(
+        accessStamp: 'a',
+        alerts: [
+          for (var id = 1; id <= 60; id++)
+            alertView(id, summary: 'Alert $id').copyWith(
+              sourceName: id > 30 ? 'icinga-fra' : earlier,
+            ),
+        ],
+        omittedCount: 0,
+        cursor: 'v1.1.0',
+      );
+      api.initial = rows('am-prod');
+      await wide(tester);
+      await filter(tester, 'icinga');
+      expect(find.text('Alert 1'), findsNothing);
+      final list = tester.getTopLeft(find.byType(ListView));
+      api.initial = rows('icinga-west');
+      for (var i = 0; i < 3; i++) {
+        await tick(tester);
+      }
+      final first = find.ancestor(
+        of: find.text('Alert 1'),
+        matching: find.byType(ConsoleReadingRow),
+      );
+      expect(tester.getTopLeft(first), list);
+    });
   });
 }

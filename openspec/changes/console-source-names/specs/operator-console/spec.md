@@ -25,7 +25,7 @@ The console SHALL show a named source by name alone in wide tables in short mode
 #### Scenario: SN10 Match and update names without reviving an alert
 - **WHEN** the reader filters loaded Alerts by a mixed-case name fragment, full UUID or ending and the next accepted snapshot changes only a name at equal version
 - **THEN** the hint stays `Filter by summary, source or severity`. The UUID or `4e5c91d7` finds `icinga-fra` even when the ID is hidden. After a rename to `icinga-west`, `icinga-FRA` gives `No alerts match` if no other field matches. Summary and severity still match. No server query runs for a filter edit
-- **AND** removing the name restores the grey ID. A rename adds no tint or announcement and keeps the first visible surviving row at its offset even if names wrap differently
+- **AND** removing the name restores the grey ID. A rename adds no tint or announcement. Once the list is scrolled, it keeps the first visible surviving row at its offset even if names wrap differently. A list at the top stays at the top
 - **AND** an older version, an equal tombstone or a reply from a refused generation cannot revive an alert or restore a name. A changed access stamp clears names with the rows, including hidden tabs, panels, semantics and held changes
 
 ### Requirement: Distinguish incidents that have the same rule and shared values
