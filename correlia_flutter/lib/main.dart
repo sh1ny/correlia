@@ -517,8 +517,11 @@ final class _ShellState extends State<_Shell> {
   @override
   void didUpdateWidget(_Shell oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.route == widget.route) return;
+    final sameRoute = oldWidget.route == widget.route;
+    if (sameRoute && oldWidget.incidents == widget.incidents) return;
     _afterFrame(() {
+      _controls.currentState?.closeMenus();
+      if (sameRoute) return;
       _closeMenu();
       // Browser history changes the page without touching the focused link.
       if (_rail! && _navigation.hasFocus) _restoreFocus();

@@ -76,6 +76,13 @@ final class IncidentControlsState extends State<IncidentControls> {
     super.dispose();
   }
 
+  /// Closes an open menu, as browser history changes the list below it.
+  void closeMenus() {
+    for (final menu in [_status, _severity, _order]) {
+      menu.controller.close();
+    }
+  }
+
   /// Moves focus to the first choice, or to Filters while it is closed.
   void focus() =>
       (_folded && !_open ? _filters : _status.trigger).requestFocus();

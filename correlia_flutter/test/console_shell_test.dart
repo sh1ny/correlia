@@ -2657,16 +2657,27 @@ void main() {
     expect(find.text('Alert on node'), findsOneWidget);
     expect(incidents.snapshots, 1);
     const later = '/incidents?st=ended';
+    Future<void> openStatus() async {
+      await tester.tap(find.bySemanticsLabel(RegExp('^Status: ')));
+      await tester.pumpAndSettle();
+      expect(find.byType(MenuItemButton), findsNWidgets(3));
+    }
+
     for (final (path, query) in [
       (later, choices(status: .ended)),
       (shared, choices(status: .open, severity: .error)),
       (later, choices(status: .ended)),
     ]) {
+      await openStatus();
       await browseTo(tester, browser, path);
+      expect(find.byType(MenuItemButton), findsNothing);
       expect(incidents.queries.last, query);
       expect(find.text('Alert on node'), findsNothing);
       expect(reports.last, (path, true));
     }
+    await openStatus();
+    await browseTo(tester, browser, '/alerts');
+    expect(find.byType(MenuItemButton), findsNothing);
     expect(incidents.snapshots, 4);
     browser = await reload(tester, later);
     expect(incidents.queries.last, choices(status: .ended));
