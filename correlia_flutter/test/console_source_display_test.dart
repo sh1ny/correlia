@@ -762,6 +762,18 @@ void main() {
           );
           await tester.pumpAndSettle();
           whole('$name at $width and 200%');
+          final shown = tester
+              .renderObjectList<RenderParagraph>(
+                find.descendant(
+                  of: find.byWidgetPredicate(
+                    (w) => w is ConsoleSourceLabel && w.name == name,
+                  ),
+                  matching: find.byType(RichText),
+                ),
+              )
+              .map((p) => p.text.toPlainText(includePlaceholders: false))
+              .join();
+          expect(shown, contains(name), reason: '$width');
         }
       }
     });

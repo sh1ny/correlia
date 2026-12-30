@@ -6,17 +6,20 @@ final class ConsoleReadingPosition {
   final _rows = <_ReadingRow>{};
   _ReadingRow? _anchor;
   double _offset = 0;
+  Map<Key, int>? _order;
 
   /// Whether this row must remain mounted until the viewport is corrected.
   bool retains(GlobalKey key) => _anchor?.key == key;
 
   /// Captures the rendered rows before layout, including on an inactive tab.
   ///
-  /// Rows whose key [stays] refuses are about to go and cannot hold the place.
-  void preserve(ScrollController controller, {bool Function(Key?)? stays}) {
+  /// A lazy list passes the coming [order] of its rows. A row without a place
+  /// in it is about to go and cannot hold the position.
+  void preserve(ScrollController controller, {Map<Key, int>? order}) {
     if (!controller.hasClients || controller.offset <= 0) return;
     final held = _anchor;
-    if (held != null && (stays == null || stays(held.key))) return;
+    _order = order ?? _order;
+    if (held != null && (order == null || order.containsKey(held.key))) return;
     final scroll = controller.position;
     _ReadingRow? anchor;
     var offset = double.infinity;
@@ -29,7 +32,7 @@ final class ConsoleReadingPosition {
       }
     }
     for (final row in _rows) {
-      if (stays != null && !stays(row.key)) continue;
+      if (order != null && !order.containsKey(row.key)) continue;
       if (row.bounds case final bounds?
           when bounds.bottom > covered &&
               bounds.top < bounds.viewport &&
@@ -42,24 +45,62 @@ final class ConsoleReadingPosition {
     _anchor = anchor;
     _offset = offset;
     if (held != null) return;
+    _restoreAfterFrame(controller, scroll);
+  }
+
+  void _restoreAfterFrame(
+    ScrollController controller,
+    ScrollPosition scroll, [
+    int attempts = 10,
+  ]) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final selected = _anchor!;
-      _anchor = null;
-      if (!controller.hasClients || controller.position != scroll) return;
+      if (!controller.hasClients || controller.position != scroll) {
+        _anchor = null;
+        return;
+      }
       // A list builds a row again when its index changes.
       final key = selected.key;
       final row = selected.attached || key == null
           ? selected
           : _rows.where((row) => row.key == key).firstOrNull;
-      if (row?.bounds case final bounds?) {
-        final correction = bounds.top - _offset;
-        if (correction.abs() > 0.01) {
-          scroll.jumpTo(
-            (scroll.pixels + correction).clamp(0, scroll.maxScrollExtent),
-          );
-        }
+      final bounds = row?.bounds;
+      final top = bounds?.top ?? _estimatedTop(key);
+      final before = scroll.pixels;
+      if (top != null && (top - _offset).abs() > 0.01) {
+        scroll.jumpTo(
+          (before + top - _offset).clamp(0, scroll.maxScrollExtent),
+        );
+      }
+      // A row far from its old index is built only once the list is near it.
+      if (bounds == null && scroll.pixels != before && attempts > 1) {
+        _restoreAfterFrame(controller, scroll, attempts - 1);
+      } else {
+        _anchor = null;
       }
     });
+  }
+
+  /// Where the row with this [key] should be, judged by the rows built now.
+  double? _estimatedTop(Key? key) {
+    final target = _order?[key];
+    if (target == null) return null;
+    ({int distance, double top})? nearest;
+    var height = 0.0;
+    var count = 0;
+    for (final row in _rows) {
+      final index = _order?[row.key];
+      final bounds = row.bounds;
+      if (index == null || bounds == null) continue;
+      height += bounds.bottom - bounds.top;
+      count++;
+      final distance = target - index;
+      if (nearest == null || distance.abs() < nearest.distance.abs()) {
+        nearest = (distance: distance, top: bounds.top);
+      }
+    }
+    if (nearest == null) return null;
+    return nearest.top + nearest.distance * height / count;
   }
 }
 

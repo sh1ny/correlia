@@ -402,5 +402,59 @@ void main() {
       }
       expect(top(first + 1), closeTo(grown, 1));
     });
+
+    testWidgets(
+      'a rename that changes a hundred matches keeps the reading row',
+      (
+        tester,
+      ) async {
+        final long = List.filled(40, 'W').join();
+        AlertSnapshot rows(String earlier) => AlertSnapshot(
+          accessStamp: 'a',
+          alerts: [
+            for (var id = 1; id <= 200; id++)
+              alertView(id, summary: 'Alert $id').copyWith(
+                sourceName: id > 100
+                    ? 'icinga-fra'
+                    : id.isEven
+                    ? earlier
+                    : '$earlier-$long',
+              ),
+          ],
+          omittedCount: 0,
+          cursor: 'v1.1.0',
+        );
+        double top(int id) => tester
+            .getTopLeft(
+              find.ancestor(
+                of: find.text('Alert $id'),
+                matching: find.byType(ConsoleReadingRow),
+              ),
+            )
+            .dy;
+        api.initial = rows('am-prod');
+        await wide(tester);
+        await filter(tester, 'icinga');
+        await tester.drag(find.byType(ListView), const Offset(0, -1215));
+        await tester.pumpAndSettle();
+        final list = tester.getTopLeft(find.byType(ListView)).dy;
+        final first = [
+          for (var id = 101; id <= 200; id++)
+            if (find.text('Alert $id').evaluate().isNotEmpty &&
+                top(id) + 40 > list)
+              id,
+        ].first;
+        final reading = top(first);
+
+        for (final earlier in ['icinga-west', 'am-prod']) {
+          api.initial = rows(earlier);
+          for (var i = 0; i < 3; i++) {
+            await tick(tester);
+          }
+          expect(find.text('Alert $first'), findsOneWidget, reason: earlier);
+          expect(top(first), closeTo(reading, 1), reason: earlier);
+        }
+      },
+    );
   });
 }

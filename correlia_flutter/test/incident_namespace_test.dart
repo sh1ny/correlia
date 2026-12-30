@@ -780,70 +780,92 @@ void main() {
   });
 
   group('ui39_namespace_ids_share_the_source_collision_rules', () {
-    testWidgets(
-      'copying the wrapped explanation adds no characters or line breaks',
-      (tester) async {
-        final semantics = tester.ensureSemantics();
-        final binding =
-            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-        String? clipboard;
-        binding.setMockMethodCallHandler(SystemChannels.platform, (call) async {
-          if (call.method == 'Clipboard.setData') {
-            clipboard =
-                (call.arguments as Map<Object?, Object?>)['text'] as String?;
+    for (final name in [null, 'icinga-2']) {
+      testWidgets(
+        'copying the wrapped explanation adds no characters or line breaks'
+        '${name == null ? '' : ' to a named source'}',
+        (tester) async {
+          final semantics = tester.ensureSemantics();
+          final binding =
+              TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+          String? clipboard;
+          binding.setMockMethodCallHandler(SystemChannels.platform, (
+            call,
+          ) async {
+            if (call.method == 'Clipboard.setData') {
+              clipboard =
+                  (call.arguments as Map<Object?, Object?>)['text'] as String?;
+            }
+            return null;
+          });
+          try {
+            const id = '11111111-2222-3333-4444-555555555555';
+            await loadConsoleFont(tester);
+            await start(tester, [
+              _looksLike('1', id).copyWith(namespaceSourceName: name),
+            ], width: 320);
+            await open(tester, '1');
+            String sentence(String source) =>
+                'Rule service-down put these alerts together because they share labels.host = host-1 and labels.site = fra2, and come from source $source.';
+            final explanation = find.bySemanticsLabel(
+              sentence(name == null ? id : '$name, ID $id'),
+            );
+            expect(explanation, findsOneWidget);
+            final segments = [
+              for (final text in [
+                name == null ? '11111111-' : '(ID 11111111-',
+                '2222-',
+                '3333-',
+                '4444-',
+                name == null ? '555555555555.' : '555555555555).',
+              ])
+                find.text(text),
+            ];
+            expect(
+              segments.map((f) => tester.getTopLeft(f).dy).toSet().length,
+              greaterThan(1),
+            );
+            final first = tester.renderObject<RenderParagraph>(
+              find.descendant(
+                of: segments.first,
+                matching: find.byType(RichText),
+              ),
+            );
+            final mouse = await tester.startGesture(
+              first.localToGlobal(
+                first.getOffsetForCaret(
+                      TextPosition(offset: name == null ? 0 : 4),
+                      Rect.zero,
+                    ) +
+                    const Offset(0, 8),
+              ),
+              kind: PointerDeviceKind.mouse,
+            );
+            await mouse.moveBy(const Offset(20, 0));
+            await tester.pump();
+            await mouse.moveTo(
+              tester.getTopRight(segments.last) -
+                  Offset(name == null ? 4 : 9, -8),
+            );
+            await tester.pump();
+            await mouse.up();
+            await tester.pump();
+            await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+            await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+            await tester.pump();
+            expect(clipboard, id);
+            await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+            await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+            await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+            await tester.pump();
+            expect(clipboard, sentence(name == null ? id : '$name (ID $id)'));
+          } finally {
+            binding.setMockMethodCallHandler(SystemChannels.platform, null);
+            semantics.dispose();
           }
-          return null;
-        });
-        try {
-          const id = '11111111-2222-3333-4444-555555555555';
-          await loadConsoleFont(tester);
-          await start(tester, [_looksLike('1', id)], width: 320);
-          await open(tester, '1');
-          const sentence =
-              'Rule service-down put these alerts together because they share labels.host = host-1 and labels.site = fra2, and come from source $id.';
-          final explanation = find.bySemanticsLabel(sentence);
-          expect(explanation, findsOneWidget);
-          final segments = [
-            for (final text in [
-              '11111111-',
-              '2222-',
-              '3333-',
-              '4444-',
-              '555555555555.',
-            ])
-              find.text(text),
-          ];
-          expect(
-            segments.map((f) => tester.getTopLeft(f).dy).toSet().length,
-            greaterThan(1),
-          );
-          final mouse = await tester.startGesture(
-            tester.getTopLeft(segments.first) + const Offset(0, 8),
-            kind: PointerDeviceKind.mouse,
-          );
-          await mouse.moveBy(const Offset(20, 0));
-          await tester.pump();
-          await mouse.moveTo(
-            tester.getTopRight(segments.last) - const Offset(4, -8),
-          );
-          await tester.pump();
-          await mouse.up();
-          await tester.pump();
-          await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-          await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
-          await tester.pump();
-          expect(clipboard, id);
-          await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
-          await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
-          await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
-          await tester.pump();
-          expect(clipboard, sentence);
-        } finally {
-          binding.setMockMethodCallHandler(SystemChannels.platform, null);
-          semantics.dispose();
-        }
-      },
-    );
+        },
+      );
+    }
     testWidgets(
       'only prose follows the toggle; a loaded namespace collision reaches Alerts',
       (tester) async {

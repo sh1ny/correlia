@@ -49,8 +49,13 @@ final class _AlertListPageState extends State<AlertListPage> {
 
   /// Holds the first visible row that stays, as a new name can change heights.
   void _rowsChanged() {
-    final staying = {for (final alert in _filtered) ValueKey(alert.id)};
-    _reading.preserve(_scroll, stays: staying.contains);
+    _reading.preserve(
+      _scroll,
+      order: {
+        for (final (index, alert) in _filtered.indexed)
+          ValueKey(alert.id): index,
+      },
+    );
   }
 
   List<AlertView> get _filtered => _filter.isEmpty

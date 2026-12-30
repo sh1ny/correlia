@@ -26,6 +26,8 @@ Chromium 161.0.8219.4. A viewer kept one page open through every publication. Ea
 | Admin signed out | Neither list showed a name or an ID |
 | Name `secret_like_text` published | The server did not start. The log named `sources[0].name` and the rule, not the value |
 
+The generated client of `main` at `24797274` also read one alert, one member and one incident that carry a name. It kept the source ID in all three and ignored the name. This was one manual run, not a test in the repository.
+
 The first drag after opening an incident while "Show full" is already on selects nothing. The second drag works. An image built from `main` at `24797274` does the same with an ID, so this change does not cause it.
 
 ## Sign-in flow

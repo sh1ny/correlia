@@ -9,7 +9,7 @@ I compared the build with Revision 2 of the drawing on 2026-12-30. The pictures 
 | Drawing, `/mnt/f/Dev/study/correlia-source-names/shots.sha256` | `dc93abc088a948b61cf67cc5737455043c2a6c3bf6f46e64a5e32d45d627b6be` |
 | Pairs, `/mnt/f/Dev/study/correlia-source-names-build/pictures.sha256` | `b4a902aad8f2e9b54dee7c396380a93e1d2d51faaf1b14b3e4daf5da8b73dee8` |
 | Overview, `/mnt/f/Dev/study/correlia-source-names-build/overview.png` | `0fda81207b296927e465c809c8b425d0a67e8c64dfc12f2ce213eb227832ace2` |
-| List of differences, `/mnt/f/Dev/study/correlia-source-names-build/differences.md` | `d3512fc934fcd975bf36c5b6fb946dddbe6f2c1c7b702f939e2edcfa32a832c1` |
+| List of differences, `/mnt/f/Dev/study/correlia-source-names-build/differences.md` | `ce5596fc027322be81611beca9fe51731be85029535e7ef1a1c643734fcac409` |
 
 All 35 drawing files listed in `design.md` and all 264 pictures of the drawing match their hashes. No drawing changed.
 
