@@ -8,8 +8,8 @@
 | incident-list-query → Match crossed incidents before limiting | IQ2 A match beyond the default window | `correlia_server/test/db/incident_console_feed_test.dart` | `IQ2 A match beyond the default window` | green |
 | incident-list-query → Order open matches and fill with ended matches | IQ3 Three orders with ties | `correlia_server/test/db/incident_console_feed_test.dart` | `IQ3 Three orders with ties` | green |
 | incident-list-query → Order open matches and fill with ended matches | IQ4 Ended fill and null times | `correlia_server/test/db/incident_console_feed_test.dart` | `IQ4 Ended fill and null times` | green |
-| incident-list-query → Share the incident criteria without widening them | IQ5 Canonical address | `correlia_flutter/test/console_shell_test.dart` | `IQ5 Canonical address` | red |
-| incident-list-query → Share the incident criteria without widening them | IQ6 No partial parse | `correlia_flutter/test/console_shell_test.dart` | `IQ6 No partial parse` | red |
+| incident-list-query → Share the incident criteria without widening them | IQ5 Canonical address | `correlia_flutter/test/console_shell_test.dart` | `IQ5 Canonical address` | green |
+| incident-list-query → Share the incident criteria without widening them | IQ6 No partial parse | `correlia_flutter/test/console_shell_test.dart` | `IQ6 No partial parse` | green |
 | change-feed → Capture the incident window and counts together | CF4 both sides of the 500 boundary | `correlia_server/test/db/incident_console_feed_test.dart` | `cf4_both_sides_of_the_500_boundary` | green |
 | change-feed → Capture the incident window and counts together | CF5 ordering does not recalculate incident severity | `correlia_server/test/db/incident_console_feed_test.dart` | `cf5_ordering_does_not_recalculate_incident_severity` | green |
 | change-feed → Capture the incident window and counts together | CF6 hidden groups are not omitted rows | `correlia_server/test/db/incident_console_feed_test.dart` | `cf6_hidden_groups_are_not_omitted_rows` | green |
@@ -30,14 +30,14 @@
 | operator-console → Request and enter a code | CS4 Invited reader | `correlia_flutter/test/sign_in_page_test.dart` | `spaced code opens Incidents as the confirmed person` | green |
 | operator-console → Request and enter a code | CS5 No mail | `correlia_flutter/test/sign_in_page_test.dart` | `every acknowledgement permits the same address again` | green |
 | operator-console → Request and enter a code | CS6 Invalid or refused entry | `correlia_flutter/test/sign_in_page_test.dart` | `distinguish field errors from the one code refusal` | green |
-| operator-console → Sign out this browser once | CS13 Confirmed sign-out | `correlia_flutter/test/console_shell_test.dart` | `sign-out discards both list states even on Back` | red |
+| operator-console → Sign out this browser once | CS13 Confirmed sign-out | `correlia_flutter/test/console_shell_test.dart` | `sign-out discards both list states even on Back` | green |
 | operator-console → Sign out this browser once | CS14 Lost sign-out reply | `correlia_flutter/test/console_shell_test.dart` | `clear locally and warn once without replay` | green |
 | operator-console → Sign out this browser once | CS17 Already signed out | `correlia_flutter/test/console_session_test.dart` | `already ended is not an uncertain sign-out` | green |
 | operator-console → Operate the incident controls at every width | IQ11 Choices and clear | `correlia_flutter/test/incident_console_test.dart` | `IQ11 Choices and clear` | red |
 | operator-console → Operate the incident controls at every width | IQ12 No match or too many | `correlia_flutter/test/incident_console_test.dart` | `IQ12 No match or too many` | red |
 | operator-console → Operate the incident controls at every width | IQ13 Fold and use a menu | `correlia_flutter/test/incident_console_test.dart` | `IQ13 Fold and use a menu` | red |
-| operator-console → Restore the address without reusing another answer | IQ14 Shared address and history | `correlia_flutter/test/console_shell_test.dart` | `IQ14 Shared address and history` | red |
-| operator-console → Restore the address without reusing another answer | IQ15 Late answer and loss of access | `correlia_flutter/test/incident_feed_controller_test.dart`, `correlia_flutter/test/console_shell_test.dart` | `IQ15 Late answer and loss of access` | red |
+| operator-console → Restore the address without reusing another answer | IQ14 Shared address and history | `correlia_flutter/test/console_shell_test.dart` | `IQ14 Shared address and history` | green |
+| operator-console → Restore the address without reusing another answer | IQ15 Late answer and loss of access | `correlia_flutter/test/incident_feed_controller_test.dart`, `correlia_flutter/test/console_shell_test.dart` | `IQ15 Late answer and loss of access` | green |
 | operator-console → Hold changes within the same query | IQ16 A row leaves and another arrives | `correlia_flutter/test/incident_console_test.dart` | `IQ16 A row leaves and another arrives` | red |
 | operator-console → Hold changes within the same query | IQ17 Offline with a filter | `correlia_flutter/test/incident_feed_controller_test.dart` | `IQ17 Offline with a filter` | green |
 
@@ -68,8 +68,8 @@ Planning check for specwright#395: counted each MODIFIED description separately,
 
 ## 4. Restore criteria from links and history
 
-- [ ] 4.1 Drive IQ5, IQ6, IQ14, CS13 and shell IQ15 through addresses, not unbuilt controls. Assert provider `replace: true` and unchanged URI on opening and Back for `/`, a reordered link, explicit defaults and a decodable error. For `%FF` expect no route report and no exception from the route provider. Assert the bad-link header follows Alerts through recovery. Cover accepted tokens, encoded duplicates, bad escapes, direct and signed-out entry, stale forms, hidden tab replacement, reload, Forward, refusal, expiry, sign-out and exact read counts.
-- [ ] 4.2 Implement C2 in the parser, delegate, links and form callbacks. Verify the hidden return link survives rights changes on Alerts but clears on sign-out, expiry or a different confirmed person. Check the first valid read after a bad link uses the incident phase. Gate invalid reads and reset only changed views. Pass IQ5, IQ6, address-driven IQ14 and IQ15, UI1, UI2, CS4 to CS6, CS13, CS14 and CS17. Document routes and shared link exposure in `correlia_flutter/README.md` and `docs/sign-in.md`.
+- [x] 4.1 Drive IQ5, IQ6, IQ14, CS13 and shell IQ15 through addresses, not unbuilt controls. Assert provider `replace: true` and unchanged URI on opening and Back for `/`, a reordered link, explicit defaults and a decodable error. For `%FF` expect no route report and no exception from the route provider. Assert the bad-link header follows Alerts through recovery. Cover accepted tokens, encoded duplicates, bad escapes, direct and signed-out entry, stale forms, hidden tab replacement, reload, Forward, refusal, expiry, sign-out and exact read counts.
+- [x] 4.2 Implement C2 in the parser, delegate, links and form callbacks. Verify the hidden return link survives rights changes on Alerts but clears on sign-out, expiry or a different confirmed person. Check the first valid read after a bad link uses the incident phase. Gate invalid reads and reset only changed views. Pass IQ5, IQ6, address-driven IQ14 and IQ15, UI1, UI2, CS4 to CS6, CS13, CS14 and CS17. Document routes and shared link exposure in `correlia_flutter/README.md` and `docs/sign-in.md`.
 
 After committing group 4, count cumulative hand-written additions and deletions as in the design. Expect 2,255. Above 2,450 report before starting group 5.
 

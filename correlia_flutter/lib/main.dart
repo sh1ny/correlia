@@ -20,6 +20,7 @@ import 'src/console_session.dart';
 import 'src/console_source_ids.dart';
 import 'src/incident_feed_controller.dart';
 import 'src/incident_list_page.dart';
+import 'src/incident_query.dart';
 import 'src/sign_in_pages.dart';
 
 Future<void> main() async {
@@ -100,60 +101,139 @@ enum _ConsoleRoute {
   final String title;
 }
 
-final class _ConsoleParser extends RouteInformationParser<_ConsoleRoute> {
-  const _ConsoleParser();
+/// A page of the console and the address that asked for it.
+@immutable
+final class _Place {
+  _Place(this.route) : address = Uri(path: route.path);
+
+  /// Opens the list of incidents that [address] asks for.
+  const _Place.incidents(this.address) : route = _ConsoleRoute.incidents;
+  final _ConsoleRoute route;
+
+  /// The address as the browser gave it, so that Back leaves in one step.
+  final Uri address;
+
+  /// Which incidents to show, or null when the address does not say.
+  ConsoleIncidentQuery? get query => readIncidentQuery(address);
+
+  /// Whether the router can compare and report [address].
+  bool get decodes {
+    try {
+      address.queryParametersAll;
+      return true;
+    } on FormatException {
+      return false;
+    }
+  }
+
   @override
-  Future<_ConsoleRoute> parseRouteInformation(
-    RouteInformation routeInformation,
-  ) => SynchronousFuture(switch (routeInformation.uri.path) {
-    '' || '/' => _ConsoleRoute.incidents,
-    final path => _ConsoleRoute.values.firstWhere(
-      (route) => route.path == path,
-      orElse: () => _ConsoleRoute.alerts,
-    ),
-  });
+  bool operator ==(Object other) =>
+      other is _Place && other.route == route && other.address == address;
   @override
-  RouteInformation restoreRouteInformation(_ConsoleRoute configuration) =>
-      RouteInformation(uri: Uri(path: configuration.path));
+  int get hashCode => Object.hash(route, address);
 }
 
-final class _ConsoleRouter extends RouterDelegate<_ConsoleRoute>
-    with ChangeNotifier {
-  _ConsoleRouter(this.session, this.app);
+final class _ConsoleParser extends RouteInformationParser<_Place> {
+  const _ConsoleParser();
+  @override
+  Future<_Place> parseRouteInformation(RouteInformation routeInformation) =>
+      SynchronousFuture(switch (routeInformation.uri) {
+        final uri && Uri(path: '' || '/' || '/incidents') => _Place.incidents(
+          uri,
+        ),
+        Uri(:final path) => _Place(
+          _ConsoleRoute.values.firstWhere(
+            (route) => route.path == path,
+            orElse: () => _ConsoleRoute.alerts,
+          ),
+        ),
+      });
+
+  // Without a report the browser keeps an address that nobody can decode.
+  @override
+  RouteInformation? restoreRouteInformation(_Place configuration) =>
+      configuration.decodes
+      ? RouteInformation(uri: configuration.address)
+      : null;
+}
+
+final class _ConsoleRouter extends RouterDelegate<_Place> with ChangeNotifier {
+  _ConsoleRouter(this.session, this.app) {
+    session.addListener(_personChanged);
+  }
   final ConsoleSession session;
   final CorreliaApp app;
-  var _route = _ConsoleRoute.incidents;
+  var _place = _Place(_ConsoleRoute.incidents);
+
+  /// What the Incidents link opens, also while the reader is on Alerts.
+  late var _incidents = _place;
+  UuidValue? _person;
 
   @override
-  _ConsoleRoute get currentConfiguration => _route;
+  _Place get currentConfiguration => _place;
 
   @override
-  Future<void> setNewRoutePath(_ConsoleRoute configuration) {
-    _route = configuration;
+  Future<void> setNewRoutePath(_Place configuration) {
+    _open(configuration);
     return SynchronousFuture<void>(null);
   }
 
   @override
   Future<bool> popRoute() => SynchronousFuture(false);
 
-  void _go(BuildContext context, _ConsoleRoute route) {
-    if (route == _route) return;
+  void _open(_Place place) {
+    _place = place;
+    if (place.route == _ConsoleRoute.incidents) {
+      _incidents = place;
+    } else if (!_incidents.decodes) {
+      _incidents = _Place(_ConsoleRoute.incidents);
+    }
+  }
+
+  void _go(BuildContext context, _Place place) {
+    if (place == _place) return;
     Router.navigate(context, () {
-      _route = route;
+      _open(place);
       notifyListeners();
     });
+  }
+
+  /// Opens the incidents that the address already names, or else all of them.
+  void _enter(BuildContext context) {
+    if (_place.route == _ConsoleRoute.incidents) return;
+    _go(context, _Place(_ConsoleRoute.incidents));
+  }
+
+  /// Drops the hidden choices of a reader who left. The visible address stays.
+  void _personChanged() {
+    final left = switch (session.identity) {
+      SignedIn(:final person) => _person != (_person = person.id),
+      SignedOut() || SigningOut() || SignOutUnconfirmed() => true,
+      _ => false,
+    };
+    if (!left || _place.route == _ConsoleRoute.incidents) return;
+    _incidents = _Place(_ConsoleRoute.incidents);
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    session.removeListener(_personChanged);
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) => Navigator(
     pages: [
-      switch (_route) {
+      switch (_place.route) {
         _ConsoleRoute.alerts || _ConsoleRoute.incidents => _InstantPage(
           key: const ValueKey('console-shell'),
           child: _ListEntry(
             app: app,
             session: session,
-            route: _route,
+            route: _place.route,
+            incidents: _incidents,
+            onShowAll: () => _go(context, _Place(_ConsoleRoute.incidents)),
             form: _form(context, SignInForm.signIn),
           ),
         ),
@@ -171,23 +251,23 @@ final class _ConsoleRouter extends RouterDelegate<_ConsoleRoute>
   );
 
   Widget _form(BuildContext context, SignInForm form) {
-    final route = _route;
+    final place = _place;
     return _FormPage(
-      // Moving between the two list addresses leaves the form as well.
-      key: ValueKey(route),
+      // Another list address leaves the form as well.
+      key: ValueKey(place),
       session: session,
       page: SignInPage(
         form: form,
         session: session,
         onEntered: () {
-          // Back changes the route a frame before this page goes away.
-          if (_route == route) _go(context, _ConsoleRoute.incidents);
+          // Back changes the place a frame before this page goes away.
+          if (_place == place) _enter(context);
         },
         onCheck: () {
-          _go(context, _ConsoleRoute.incidents);
+          _enter(context);
           unawaited(session.check());
         },
-        onSignIn: () => _go(context, _ConsoleRoute.signIn),
+        onSignIn: () => _go(context, _Place(_ConsoleRoute.signIn)),
       ),
     );
   }
@@ -214,11 +294,15 @@ final class _ListEntry extends StatefulWidget {
     required this.app,
     required this.session,
     required this.route,
+    required this.incidents,
+    required this.onShowAll,
     required this.form,
   });
   final CorreliaApp app;
   final ConsoleSession session;
   final _ConsoleRoute route;
+  final _Place incidents;
+  final VoidCallback onShowAll;
   final Widget form;
 
   @override
@@ -246,9 +330,13 @@ final class _ListEntryState extends State<_ListEntry> {
           app: widget.app,
           session: widget.session,
           route: widget.route,
+          incidents: widget.incidents,
+          onShowAll: widget.onShowAll,
         ),
         AccessRefused() => _Shell(
           route: widget.route,
+          incidents: widget.incidents,
+          onShowAll: widget.onShowAll,
           session: widget.session,
         ),
         SigningOut() => const _WithoutLists(
@@ -279,10 +367,14 @@ final class _Lists extends StatefulWidget {
     required this.app,
     required this.session,
     required this.route,
+    required this.incidents,
+    required this.onShowAll,
   });
   final CorreliaApp app;
   final ConsoleSession session;
   final _ConsoleRoute route;
+  final _Place incidents;
+  final VoidCallback onShowAll;
 
   @override
   State<_Lists> createState() => _ListsState();
@@ -322,11 +414,20 @@ final class _ListsState extends State<_Lists> {
       accepts: _accepts,
       sourceIds: _sourceIds,
     );
+    _incidents.show(widget.incidents.query);
     // Both controllers listen first, so they stop before the page changes.
     _access.addListener(_stopped);
     widget.session.addListener(_replaced);
     unawaited(_alerts.start());
     unawaited(_incidents.start());
+  }
+
+  @override
+  void didUpdateWidget(_Lists oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.incidents != widget.incidents) {
+      _incidents.show(widget.incidents.query);
+    }
   }
 
   /// Runs one check for both lists, however many streams broke.
@@ -364,6 +465,8 @@ final class _ListsState extends State<_Lists> {
   @override
   Widget build(BuildContext context) => _Shell(
     route: widget.route,
+    incidents: widget.incidents,
+    onShowAll: widget.onShowAll,
     lists: (alerts: _alerts, incidents: _incidents),
     session: widget.session,
   );
@@ -378,8 +481,16 @@ double _railWidth(BuildContext context) =>
 
 /// The frame around both lists, or around the refusal without [lists].
 final class _Shell extends StatefulWidget {
-  const _Shell({required this.route, this.lists, required this.session});
+  const _Shell({
+    required this.route,
+    required this.incidents,
+    required this.onShowAll,
+    this.lists,
+    required this.session,
+  });
   final _ConsoleRoute route;
+  final _Place incidents;
+  final VoidCallback onShowAll;
   final ({AlertFeedController alerts, IncidentFeedController incidents})? lists;
   final ConsoleSession session;
 
@@ -571,7 +682,7 @@ final class _ShellState extends State<_Shell> {
                       touch: touch,
                       symbol: ConsoleSymbol.incidents,
                       title: messages.incidentsTitle,
-                      count: widget.lists?.incidents.window?.openTotal,
+                      count: widget.lists?.incidents.openTotal,
                       shown: messages.incidentsOpen,
                       spoken: messages.incidentsLink,
                     ),
@@ -671,7 +782,13 @@ final class _ShellState extends State<_Shell> {
     final colors = ConsoleColors.of(context);
     return MergeSemantics(
       child: Link(
-        uri: Uri(path: route.path),
+        uri: switch (route) {
+          _ConsoleRoute.incidents => switch (widget.incidents) {
+            _Place(:final query?) => incidentAddress(query),
+            final broken => broken.address,
+          },
+          _ => Uri(path: route.path),
+        },
         builder: (context, follow) => Semantics(
           link: true,
           selected: selected,
@@ -720,7 +837,9 @@ final class _ShellState extends State<_Shell> {
     final lists = widget.lists;
     final phase = switch (lists) {
       null => ConsolePhase.denied,
-      (:final alerts, incidents: _) when route == _ConsoleRoute.alerts =>
+      // A link that does not work reads nothing, so only Alerts can tell.
+      (:final alerts, :final incidents)
+          when route == _ConsoleRoute.alerts || incidents.query == null =>
         alerts.phase,
       (alerts: _, :final incidents) => incidents.phase,
     };
@@ -736,9 +855,13 @@ final class _ShellState extends State<_Shell> {
             ],
           ),
           rest: switch (lists) {
-            null => _AccessDenied(
+            null => _Unavailable(
               width: width,
-              onRetry: () => unawaited(widget.session.check()),
+              title: 'This console does not have access',
+              body:
+                  'Correlia answers this console only on the computer that runs the server, and only in development or test mode. Open it there, using the address from your setup instructions. Signing in does not change this.',
+              label: 'Try again',
+              onPressed: () => unawaited(widget.session.check()),
             ),
             (:final alerts, :final incidents) => IndexedStack(
               index: route.index,
@@ -750,7 +873,19 @@ final class _ShellState extends State<_Shell> {
                 ),
                 ExcludeFocus(
                   excluding: route != _ConsoleRoute.incidents,
-                  child: IncidentListPage(controller: incidents),
+                  child: incidents.query != null
+                      ? IncidentListPage(controller: incidents)
+                      // Only while on screen, so that opening it moves focus.
+                      : route == _ConsoleRoute.incidents
+                      ? _Unavailable(
+                          width: width,
+                          title: 'This link does not work',
+                          body:
+                              'Correlia cannot read the filters in this address, so it shows no incidents. Correct the address, or open the whole list.',
+                          label: 'Show all incidents',
+                          onPressed: widget.onShowAll,
+                        )
+                      : const SizedBox.shrink(),
                 ),
               ],
             ),
@@ -1088,16 +1223,24 @@ final class _WithoutLists extends StatelessWidget {
   }
 }
 
-final class _AccessDenied extends StatefulWidget {
-  const _AccessDenied({required this.width, required this.onRetry});
+/// Says why there is no list, and starts with the focus on that heading.
+final class _Unavailable extends StatefulWidget {
+  const _Unavailable({
+    required this.width,
+    required this.title,
+    required this.body,
+    required this.label,
+    required this.onPressed,
+  });
   final double width;
-  final VoidCallback onRetry;
+  final String title, body, label;
+  final VoidCallback onPressed;
 
   @override
-  State<_AccessDenied> createState() => _AccessDeniedState();
+  State<_Unavailable> createState() => _UnavailableState();
 }
 
-final class _AccessDeniedState extends State<_AccessDenied> {
+final class _UnavailableState extends State<_Unavailable> {
   final _headingFocus = FocusNode();
 
   @override
@@ -1122,13 +1265,12 @@ final class _AccessDeniedState extends State<_AccessDenied> {
       child: ConsoleBlank(
         width: widget.width,
         headingFocus: _headingFocus,
-        title: 'This console does not have access',
-        body:
-            'Correlia answers this console only on the computer that runs the server, and only in development or test mode. Open it there, using the address from your setup instructions. Signing in does not change this.',
+        title: widget.title,
+        body: widget.body,
         action: ConsoleAction(
           width: widget.width,
-          label: 'Try again',
-          onPressed: widget.onRetry,
+          label: widget.label,
+          onPressed: widget.onPressed,
         ),
       ),
     ),

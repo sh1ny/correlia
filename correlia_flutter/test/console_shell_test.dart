@@ -908,7 +908,7 @@ void main() {
     for (final path in ['/', '/incidents']) {
       await tester.pumpWidget(const SizedBox());
       final browser = await start(tester, path: path);
-      expectList(tester, browser!, '/incidents');
+      expectList(tester, browser!, path);
       expect(find.byKey(const ValueKey('incident-1')), findsOneWidget);
       expect(find.text('CPU high'), findsNothing);
     }
@@ -1677,7 +1677,7 @@ void main() {
       ('/incidents', 'Sign in'),
     ]) {
       final browser = await reload(tester, path);
-      expect(browser.value.uri.path, path == '/' ? '/incidents' : path);
+      expect(browser.value.uri.path, path);
       expect(find.byKey(const ValueKey('sign-in-card')), findsOneWidget);
       expect(find.text(heading), findsWidgets);
       expect(find.byKey(const ValueKey('tab-alerts')), findsNothing);
@@ -2407,15 +2407,416 @@ void main() {
     }
   });
 
+  ConsoleIncidentQuery choices({
+    ConsoleIncidentStatus status = .all,
+    ConsoleIncidentSeverity severity = .any,
+    ConsoleIncidentSort sort = .severity,
+  }) => ConsoleIncidentQuery(status: status, severity: severity, sort: sort);
+
+  /// Records what the console asks the browser to do with its history.
+  List<(String, bool)> recordHistory(WidgetTester tester, String path) {
+    final reports = <(String, bool)>[];
+    tester.platformDispatcher.defaultRouteNameTestValue = path;
+    addTearDown(tester.platformDispatcher.clearDefaultRouteNameTestValue);
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.navigation, (call) async {
+      if (call.method == 'routeInformationUpdated') {
+        final arguments = call.arguments as Map<Object?, Object?>;
+        reports.add((
+          arguments['uri']! as String,
+          arguments['replace']! as bool,
+        ));
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.navigation, null),
+    );
+    return reports;
+  }
+
+  const badLink = 'This link does not work';
+
+  /// The number behind [list] in the navigation, if it shows one.
+  Finder navigationCount(String list) => find.descendant(
+    of: find.byKey(ValueKey('tab-$list')),
+    matching: find.textContaining(RegExp(r'\d')),
+  );
+
+  testWidgets('IQ5 Canonical address', (tester) async {
+    incidents.initial = window(
+      [incident('1')],
+      matchedOpen: 1,
+      matchedEnded: 0,
+    );
+    for (final (path, query, link) in [
+      ('/', choices(), '/incidents'),
+      ('/incidents', choices(), '/incidents'),
+      ('/incidents?sort=sev&st=all', choices(), '/incidents'),
+      (
+        '/?sort=new&severity=error&st=open',
+        choices(status: .open, severity: .error, sort: .newest),
+        '/incidents?st=open&severity=error&sort=new',
+      ),
+      (
+        '/incidents?sort=chg&severity=warning',
+        choices(severity: .warning, sort: .changed),
+        '/incidents?severity=warning&sort=chg',
+      ),
+      (
+        '/incidents?severity=critical#here',
+        choices(severity: .critical),
+        '/incidents?severity=critical',
+      ),
+      (
+        '/incidents?%73t=ended&sort=new',
+        choices(status: .ended, sort: .newest),
+        '/incidents?st=ended&sort=new',
+      ),
+    ]) {
+      final reports = recordHistory(tester, path);
+      final before = incidents.queries.length;
+      final browser = await reload(tester, path);
+      expect(incidents.queries.skip(before), [query], reason: path);
+      expect(find.byKey(const ValueKey('incident-1')), findsOneWidget);
+      // One Back leaves, because the console adds no entry of its own.
+      final received = '${Uri.parse(path)}';
+      expect(reports.toSet(), {(received, true)});
+
+      await browseTo(tester, browser, '/alerts');
+      await browseTo(tester, browser, path);
+      expect(browser.value.uri, Uri.parse(path));
+      expect(reports.last, (received, true));
+
+      await tab(tester, 'alerts');
+      reports.clear();
+      await tab(tester, 'incidents');
+      expect(browser.value.uri, Uri.parse(link), reason: path);
+      expect(reports.where((report) => !report.$2), [(link, false)]);
+      expect(incidents.queries.skip(before), [query], reason: 'same choices');
+    }
+  });
+
+  testWidgets('IQ6 No partial parse', (tester) async {
+    for (final terms in [
+      'st',
+      'st=',
+      '=open',
+      'st=Open',
+      'st=open&st=open',
+      'st=open&%73t=ended',
+      'severity=any',
+      'sort=',
+      'st=%ZZ',
+      'st=%FF',
+      'st=open&team=storage',
+      'q=text',
+    ]) {
+      final path = '/incidents?$terms';
+      final decodes = terms != 'st=%FF';
+      final reports = recordHistory(tester, path);
+      final before = incidents.snapshots;
+      final browser = await reload(tester, path);
+      void expectBadLink() {
+        expect(textFocused(tester, badLink), isTrue, reason: path);
+        expect(find.byType(IncidentListPage), findsNothing);
+        expect(navigationCount('incidents'), findsNothing);
+        expect(navigationCount('alerts'), findsOneWidget);
+        expect(find.textContaining('storage'), findsNothing);
+        if (terms.contains('=')) {
+          expect(find.textContaining(terms), findsNothing);
+        }
+        expect(tester.takeException(), isNull);
+      }
+
+      expectBadLink();
+      expect(find.text('Live'), findsOneWidget);
+      incidents.streams.last.add(FeedWakeUp());
+      for (final timer in timers.timers.where((t) => t.isActive).toList()) {
+        timer.fire();
+      }
+      await settle(tester);
+      expect(incidents.snapshots, before);
+      expect(incidents.feeds, isEmpty);
+      expect(
+        reports.toSet(),
+        decodes ? {('${Uri.parse(path)}', true)} : isEmpty,
+      );
+
+      await tab(tester, 'alerts');
+      expect(find.text('Disk full'), findsOneWidget);
+      await browseTo(tester, browser, path);
+      expectBadLink();
+      await tab(tester, 'alerts');
+      await tab(tester, 'incidents');
+      expect(
+        browser.value.uri,
+        Uri.parse(decodes ? path : '/incidents'),
+        reason: path,
+      );
+      if (decodes) {
+        expectBadLink();
+        reports.clear();
+        await press(tester, 'Show all incidents');
+        expect(reports, [('/incidents', false)]);
+      }
+      expectList(tester, browser, '/incidents');
+      expect(find.byKey(const ValueKey('incident-1')), findsOneWidget);
+      expect(navigationCount('incidents'), findsOneWidget);
+      // Without a link to restore, each visit to Alerts reads the default list.
+      expect(incidents.snapshots, before + (decodes ? 1 : 2));
+      expect(incidents.queries.last, choices());
+    }
+  });
+
+  testWidgets('IQ6 a bad link follows the connection of Alerts', (
+    tester,
+  ) async {
+    await reload(tester, '/incidents?st=');
+    alerts.streams.single.addError(TimeoutException('transport gone'));
+    incidents.streams.single.addError(TimeoutException('transport gone'));
+    await settle(tester);
+    expect(find.text('Offline'), findsOneWidget);
+    await retryAfter(tester, 1);
+    expect(find.text('Live'), findsOneWidget);
+    incidents.streams.last.add(FeedWakeUp());
+    await settle(tester);
+
+    final first = Completer<ConsoleIncidentSnapshot>();
+    incidents.nextSnapshot = () => first.future;
+    await press(tester, 'Show all incidents');
+    expect(find.text('Catching up'), findsOneWidget);
+    expect(find.text('Live'), findsNothing);
+    first.complete(incidents.initial);
+    await settle(tester);
+    expect(find.text('Live'), findsOneWidget);
+  });
+
+  testWidgets('IQ6 the phone menu leaves focus on a bad link', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await reload(tester, '/incidents?st=');
+    expect(textFocused(tester, badLink), isTrue);
+    await tab(tester, 'alerts');
+    await tab(tester, 'incidents');
+    expect(textFocused(tester, badLink), isTrue);
+    await openMenu(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(hasFocus(tester, 'menu-button'), isTrue);
+  });
+
+  /// Enters the code for the person that the server then knows.
+  Future<void> enterAs(WidgetTester tester, CurrentPerson who) async {
+    await typeInto(tester, signInAddress, who.email);
+    await press(tester, 'Send me a code');
+    await typeInto(tester, 'Code', '123456');
+    session.who = who;
+    await press(tester, 'Sign in');
+  }
+
+  testWidgets('IQ14 Shared address and history', (tester) async {
+    incidents.initial = window(
+      [incident('1')],
+      matchedOpen: 1,
+      matchedEnded: 0,
+    );
+    session.who = null;
+    const shared = '/incidents?severity=error&st=open';
+    var reports = recordHistory(tester, shared);
+    var browser = await reload(tester, shared);
+    expect(find.byKey(const ValueKey('sign-in-card')), findsOneWidget);
+    expectNoListWork();
+    await enterAs(tester, ada);
+    expect(browser.value.uri, Uri.parse(shared));
+    expect(reports.toSet(), {(shared, true)});
+    expect(incidents.queries, [choices(status: .open, severity: .error)]);
+
+    // An open incident survives a visit to Alerts, but not another choice.
+    incidents.details.add(() async => members([member('10')]));
+    await tester.tap(find.byKey(const ValueKey('incident-1')));
+    await tester.pumpAndSettle();
+    await tab(tester, 'alerts');
+    await browseTo(tester, browser, shared);
+    expect(find.text('Alert on node'), findsOneWidget);
+    expect(incidents.snapshots, 1);
+    const later = '/incidents?st=ended';
+    for (final (path, query) in [
+      (later, choices(status: .ended)),
+      (shared, choices(status: .open, severity: .error)),
+      (later, choices(status: .ended)),
+    ]) {
+      await browseTo(tester, browser, path);
+      expect(incidents.queries.last, query);
+      expect(find.text('Alert on node'), findsNothing);
+      expect(reports.last, (path, true));
+    }
+    expect(incidents.snapshots, 4);
+    browser = await reload(tester, later);
+    expect(incidents.queries.last, choices(status: .ended));
+
+    // Other rights on Alerts replace both lists but not the way back.
+    await tab(tester, 'alerts');
+    incidents.initial = incidents.initial.copyWith(accessStamp: 'b');
+    alerts.initial = alerts.initial.copyWith(accessStamp: 'b');
+    await check(tester, 'alerts');
+    expect(incidents.queries.last, choices(status: .ended));
+    await tab(tester, 'incidents');
+    expect(browser.value.uri, Uri.parse(later));
+
+    // Another person and a signed-out reader do not inherit it.
+    for (final leave in ['another person', 'sign-out', 'expiry']) {
+      session.who = ada;
+      browser = await reload(tester, later);
+      await tab(tester, 'alerts');
+      switch (leave) {
+        case 'another person':
+          session.who = person('grace@example.org')
+            ..id = UuidValue.fromString('5cb8d1a0-9d2f-4c80-9d0c-4d1e6a3f7b12');
+          alerts.streams.last.addError(TimeoutException('transport gone'));
+          await settle(tester);
+          await retryAfter(tester, 1);
+          expect(account('grace@example.org', 'viewer'), findsOneWidget);
+        case 'sign-out':
+          await tester.tap(signOut);
+        case _:
+          alerts.failure = noSession;
+          await check(tester, 'alerts');
+          alerts.failure = null;
+          session.who = null;
+      }
+      await settle(tester);
+      expect(browser.value.uri.path, '/alerts', reason: leave);
+      if (leave != 'another person') {
+        await browseTo(tester, browser, '/sign-in');
+        await enterAs(tester, ada);
+        await tab(tester, 'alerts');
+      }
+      await tab(tester, 'incidents');
+      expect(browser.value.uri, Uri.parse('/incidents'), reason: leave);
+      expect(incidents.queries.last, choices(), reason: leave);
+    }
+
+    // A bad link stays bad after signing in.
+    session.who = null;
+    browser = await reload(tester, '/incidents?st=');
+    final reads = incidents.snapshots;
+    await enterAs(tester, ada);
+    expect(browser.value.uri, Uri.parse('/incidents?st='));
+    expect(find.text(badLink), findsOneWidget);
+    expect(incidents.snapshots, reads);
+
+    // A code that arrives late does not move the reader.
+    session.who = null;
+    browser = await reload(tester, '/sign-in');
+    await typeInto(tester, signInAddress, 'ada@example.org');
+    await press(tester, 'Send me a code');
+    await typeInto(tester, 'Code', '123456');
+    final answer = session.hold('signIn');
+    await press(tester, 'Sign in');
+    await browseTo(tester, browser, later);
+    session.who = ada;
+    answer.complete();
+    await tester.pumpAndSettle();
+    expect(browser.value.uri, Uri.parse(later));
+    expect(incidents.queries.last, choices(status: .ended));
+  });
+
+  testWidgets('IQ15 Late answer and loss of access', (tester) async {
+    incidents.initial = window(
+      [incident('1'), incident('2')],
+      open: 4,
+      matchedOpen: 2,
+      matchedEnded: 0,
+    );
+    final browser = await reload(tester, '/incidents');
+    incidents.details.add(() async => members([member('10')]));
+    await tester.tap(find.byKey(const ValueKey('incident-1')));
+    await tester.pumpAndSettle();
+
+    Future<Completer<ConsoleIncidentSnapshot>> choose(String path) async {
+      final answer = Completer<ConsoleIncidentSnapshot>();
+      incidents.nextSnapshot = () => answer.future;
+      await browseTo(tester, browser, path);
+      expect(find.text('Alert on node'), findsNothing);
+      expect(find.byKey(const ValueKey('incident-1')), findsNothing);
+      expect(find.text('Loading incidents'), findsOneWidget);
+      expect(find.textContaining('Last update'), findsNothing);
+      return answer;
+    }
+
+    const open = '/incidents?st=open';
+    final late = await choose('/incidents?st=ended');
+    expect(find.text('Live'), findsOneWidget);
+    expect(find.text('4 open'), findsOneWidget);
+    final latest = await choose(open);
+    late.complete(incidents.initial.copyWith(openTotal: 9));
+    await settle(tester);
+    expect(find.text('Loading incidents'), findsOneWidget);
+    expect(find.text('4 open'), findsOneWidget);
+    latest.complete(incidents.initial.copyWith(openTotal: 5));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('incident-1')), findsOneWidget);
+    expect(find.text('5 open'), findsOneWidget);
+
+    // Other rights replace everything, but the address stays.
+    final changed = await choose('/incidents?st=open&sort=new');
+    alerts.initial = alerts.initial.copyWith(accessStamp: 'b');
+    changed.complete(incidents.initial.copyWith(accessStamp: 'b'));
+    incidents.nextSnapshot = null;
+    final fresh = Completer<ConsoleIncidentSnapshot>();
+    incidents.nextSnapshot = () => fresh.future;
+    await settle(tester);
+    expect(find.text('Connecting'), findsOneWidget);
+    expect(navigationCount('incidents'), findsNothing);
+    expect(browser.value.uri, Uri.parse('/incidents?st=open&sort=new'));
+    expect(incidents.queries.last, choices(status: .open, sort: .newest));
+    fresh.complete(incidents.initial.copyWith(accessStamp: 'b'));
+    await settle(tester);
+    expect(find.text('Live'), findsOneWidget);
+
+    // So does a refusal, and then an expired session.
+    await choose(open).then(
+      (answer) => answer.completeError(
+        ConsoleAccessDeniedException(message: 'Console access denied'),
+      ),
+    );
+    await settle(tester);
+    expect(find.text('This console does not have access'), findsOneWidget);
+    expect(navigationCount('incidents'), findsNothing);
+    incidents
+      ..nextSnapshot = null
+      ..initial = incidents.initial.copyWith(accessStamp: 'b');
+    await press(tester, 'Try again');
+    expect(incidents.queries.last, choices(status: .open));
+    expect(browser.value.uri, Uri.parse(open));
+    await choose(
+      '/incidents',
+    ).then((answer) => answer.completeError(noSession));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('sign-in-card')), findsOneWidget);
+    expect(find.byKey(const ValueKey('person')), findsNothing);
+    final reads = incidents.snapshots;
+    await browseTo(tester, browser, open);
+    expect(find.byKey(const ValueKey('sign-in-card')), findsOneWidget);
+    expect(incidents.snapshots, reads);
+  });
+
   testWidgets('sign-out discards both list states even on Back', (
     tester,
   ) async {
     session.who = ada;
+    const filtered = '/incidents?st=open';
+    incidents.initial = window(
+      [incident('1')],
+      matchedOpen: 1,
+      matchedEnded: 0,
+    );
     final browser = await reload(tester, '/alerts');
     await tester.enterText(find.byType(TextField), 'CPU');
     await tester.pumpAndSettle();
     expect(find.text('Disk full'), findsNothing);
-    await tab(tester, 'incidents');
+    await browseTo(tester, browser, filtered);
     incidents.details.add(() async => members([member('10')]));
     await tester.tap(find.byKey(const ValueKey('incident-1')));
     await tester.pumpAndSettle();
@@ -2436,8 +2837,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text(signedOut), findsOneWidget);
-    expect(browser.value.uri.path, '/incidents');
-    for (final path in ['/incidents', '/alerts']) {
+    expect(browser.value.uri, Uri.parse(filtered));
+    for (final path in [filtered, '/alerts']) {
       await browseTo(tester, browser, path);
       expect(find.byKey(const ValueKey('sign-in-card')), findsOneWidget);
       expect(find.text('Alert on node'), findsNothing);
@@ -2447,8 +2848,21 @@ void main() {
     expect(find.byKey(const ValueKey('sign-in-card')), findsOneWidget);
     expect(find.byKey(const ValueKey('person')), findsNothing);
     expect(find.text(signedOut), findsNothing);
-    expect((alerts.snapshots, incidents.snapshots), (1, 1));
+    expect((alerts.snapshots, incidents.snapshots), (1, 2));
     expect(session.count('signOutDevice'), 1);
+
+    // Whoever signs in at the address gets its choices, and only their rows.
+    final next = await reload(tester, filtered);
+    incidents.initial = window(
+      [incident('3')],
+      matchedOpen: 1,
+      matchedEnded: 0,
+    );
+    await enterAs(tester, person('grace@example.org'));
+    expect(next.value.uri, Uri.parse(filtered));
+    expect(incidents.queries.last, choices(status: .open));
+    expect(find.byKey(const ValueKey('incident-3')), findsOneWidget);
+    expect(find.byKey(const ValueKey('incident-1')), findsNothing);
 
     // The same person comes back to fresh lists.
     session.who = ada;
