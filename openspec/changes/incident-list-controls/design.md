@@ -15,7 +15,7 @@ TIER: FULL
 
 ## Context
 
-Baseline `8985601d`. S means `correlia_server/lib/src`, F means `correlia_flutter/lib`, I means `S/console/incident_console_reader.dart`, L means `F/src/incident_list_page.dart`, C means `F/src/incident_feed_controller.dart`. Scope is in proposal.md. The coordinator runs the separate Opus 5.6 review after the drawings, at most two rounds. No review or owner approval has taken place. Tasks describe the proposed build, not permission to start it.
+Baseline `8985601d`. S means `correlia_server/lib/src`, F means `correlia_flutter/lib`, I means `S/console/incident_console_reader.dart`, L means `F/src/incident_list_page.dart`, C means `F/src/incident_feed_controller.dart`. Scope is in proposal.md. The owner approved the drawing and D5 to D9 on 2026-12-30, not the plan or build. The coordinator runs the independent Opus 5.6 review, at most two rounds.
 
 - `S/endpoints/incident_console_endpoint.dart:14-44` admits before the budget. I:37-90 opens one list scope and pages eligible activity separately. I:165-204 already has counts, open IDs and optional ended fill. I:205-280 projects the union with changed IDs and reads configurations. These are several statements in one view, not one statement per call.
 - `F/main.dart:103-117,139-155,174-190,664-685` parses paths only, pushes navigation, links bare paths and returns to Incidents on sign-in. `F/main.dart:231-266,302-344,574` keeps forms on list routes, starts both lists and uses the incident window for the badge.
@@ -38,7 +38,7 @@ Baseline `8985601d`. S means `correlia_server/lib/src`, F means `correlia_flutte
 - **Rejected:** Local preferences cannot reproduce a shared link. Ignoring bad terms widens it.
 - **Reversal cost:** medium.
 - **Important:** yes, visible behavior and durable links.
-- **Chosen by:** user, planning brief and item 757 for row behavior. The owner questions below remain open.
+- **Chosen by:** user, planning brief and item 757 for row behavior.
 
 ### D3: Reuse the count scan and existing order expressions
 
@@ -56,6 +56,54 @@ Baseline `8985601d`. S means `correlia_server/lib/src`, F means `correlia_flutte
 - **Important:** no, internal implementation.
 - **Chosen by:** agent.
 
+### D5: Placement
+
+- **Choice:** "put the controls on their own line above the list, as drawn?" "Own line, as drawn"
+- **Rejected:** Beside the title saves height but leaves less room for the choices.
+- **Reversal cost:** low.
+- **Important:** yes, visible layout.
+- **Chosen by:** user, 2026-12-30.
+
+### D6: Control fold
+
+- **Choice:** "show the controls directly in windows about 900 px wide?" "Show them directly"
+- **Rejected:** Folding with the rows would require an extra tap at 901 px.
+- **Reversal cost:** low.
+- **Important:** yes, visible layout.
+- **Chosen by:** user, 2026-12-30.
+
+### D7: Session transitions
+
+- **Choice:** "keep the filtered link in the address bar through sign-in and sign-out?" "Keep it through both"
+- **Rejected:** Resetting to defaults loses the destination without erasing history.
+- **Reversal cost:** medium.
+- **Important:** yes, visible behavior and privacy.
+- **Chosen by:** user, 2026-12-30.
+
+### D8: Commit a choice
+
+- **Choice:** "apply each choice at once, close open incidents and go back to the top?" "Yes, at once"
+- **Rejected:** Keeping old results while loading would mislabel them. No Apply step.
+- **Reversal cost:** low.
+- **Important:** yes, visible behavior.
+- **Chosen by:** user, 2026-12-30.
+
+### D9: Clear restrictions only
+
+- **Choice:** "should Clear filters keep the order you picked?" "Keep the order"
+- **Rejected:** A full reset would discard the preferred order.
+- **Reversal cost:** low.
+- **Important:** yes, visible behavior.
+- **Chosen by:** user, 2026-12-30.
+
+### D10: Keep the last authorized open count
+
+- **Choice:** Keep the navigation count across valid edits, including offline edits, within one rights epoch.
+- **Rejected:** Hiding it on every edit causes flicker. Retaining the entire old window risks showing stale matches.
+- **Reversal cost:** low.
+- **Important:** yes, visible behavior.
+- **Chosen by:** agent, explicit coordinator instruction on 2026-12-30, not an owner decision.
+
 ### Decision summary
 
 | # | Decision | Choice | Rejected | Reversal cost | Important | Chosen by |
@@ -66,25 +114,22 @@ Baseline `8985601d`. S means `correlia_server/lib/src`, F means `correlia_flutte
 | D2 | Links | Strict criteria | Local preference | medium | yes | user, brief |
 | D3 | SQL | Extend existing statements | Union or second read | low | no | agent |
 | D4 | Client | Reuse queue and SDK | Restart both lists | low | no | agent |
+| D5 | Placement | Own line | Beside title | low | yes | user |
+| D6 | Fold | Direct at 680 list px | Follow rows | low | yes | user |
+| D7 | Session | Keep address | Reset | medium | yes | user |
+| D8 | Choice | Apply immediately at top | Keep old results | low | yes | user |
+| D9 | Clear | Keep order | Clear everything | low | yes | user |
+| D10 | Badge | Keep across valid edits | Hide on edit | low | yes | agent, coordinator instruction |
 
 ## Assumptions
 
-None. The recommendations below need approval, not an assumption that the owner chose them.
+None. The fit check below is a stop condition, not permission to change the fold.
 
 ## Carried constraints
 
 - **C1:** A list query never narrows ledger eligibility. Kind: invariant. Destination: spec: specs/change-feed/spec.md → Requirement: Capture the incident window and counts together
 - **C2:** Never drop an unsupported criterion. Kind: invariant. Destination: spec: specs/incident-list-query/spec.md → Requirement: Share the incident criteria without widening them
 - **C3:** Access precedes rank and omissions. Kind: invariant. Destination: spec: specs/team-access/spec.md → Requirement: Scope matches and rank before taking a window
-
-## Recommendations for the owner before approval
-
-These are proposals, not decisions attributed to the owner. Change the draft and map before build if an answer differs.
-
-1. Keep the link through sign-in, expiry and sign-out. The next reader sees only their own matches. Clearing the address on sign-out instead hides the choices on that screen but cannot erase browser history.
-2. Apply each selection immediately. An explicit change, including sort, closes incident details and starts at the top. Keeping panels across different queries would put old results under new choices. Ordinary updates still preserve the reader's place.
-3. Clear filters keeps the open sort. Reset it through Most severe first. For Ended only keep a supplied sort in the link but explain the fixed order instead of offering a menu that does nothing. Resetting everything costs the reader their preferred order.
-4. Approve the C drawing and individual exceptions after comparison with A and B. Do not infer the layout from December. Approval of this plan and permission to build are separate from approval of the split.
 
 ## Wire contract and query cost
 
@@ -136,9 +181,11 @@ The identical default runs show tail noise. Latest adds an indexed activity prob
 
 Use a route record with the existing page enum and incident URI. Compare normalized criteria by their three values, not generated object identity. Use Dart [Uri.queryParametersAll](https://api.dart.dev/dart-core/Uri/queryParametersAll.html), not the single-value map. Check raw separators and missing keys before decoding because empty terms can disappear. Reject bad escapes, decoding failures, whitespace, wrong case, empty keys, trailing separators and decoded duplicate names. A bare path or empty query means defaults. Do not interpret fragments as criteria. Preserve an invalid URI for correction, never echo it in copy or logs. Other page paths retain their existing handling.
 
-Use [Router.navigate and Router.neglect](https://api.flutter.dev/flutter/widgets/Router/neglect.html) for deliberate pushes and replacements respectively. `setNewRoutePath` consumes history without pushing. The Incidents link and brand use the current incident address even from Alerts. Keep it in the mounted shell while on `/alerts`, not storage. A cold `/alerts` starts background defaults. An explicit bare incident link restores defaults. During invalid input keep Alerts and identity checks alive but suppress incident reads, including wake and safety pulls, until a valid destination. Preserve the bad link on return from Alerts. The error offers Clear to `/incidents`. No external return URL. Bind form completions to the entire route, including the query, so an abandoned form cannot navigate. Preserve the existing direct `/sign-in`, first-admin and Alerts sign-in destinations.
+Use [Router.navigate and Router.neglect](https://api.flutter.dev/flutter/widgets/Router/neglect.html) for deliberate pushes and replacements respectively. `setNewRoutePath` consumes history without pushing. The Incidents link and brand use the current incident address even from Alerts. Keep it in the mounted shell while on `/alerts`, not storage. A cold `/alerts` starts background defaults. An explicit bare incident link restores defaults. During invalid input keep Alerts and identity checks alive but suppress incident reads, including wake and safety pulls, until a valid destination. Preserve the bad link on return from Alerts. Show all incidents opens `/incidents`. No external return URL. Bind form completions to the entire route, including the query, so an abandoned form cannot navigate. Preserve the existing direct `/sign-in`, first-admin and Alerts sign-in destinations.
 
-A query change clears the incident cursor, window, last success, panels, queued member work, reading position, selection, pending changes, tints and speech. Do not clear the shared source collision set on an edit (`F/src/console_source_ids.dart:5-35`). Keep the controls mounted and focus on the active trigger. Reset only the list body. No incident badge until its answer. If offline, show no invented time. For a first failure show Try now. For a failed refresh retain only the last answer to the same query with its time. Existing busy retry and delayed states still apply.
+Each changed choice immediately closes incident panels and returns the list to the top. Clear its cursor, window, last success, queued work, selection, pending changes, tints and speech. Keep the controls mounted and focused. Preserve Alerts and the shared source collision set (`F/src/console_source_ids.dart:5-35`). If offline, show no invented time. For a first failure show Try now. For a failed refresh retain only the last answer to the same query with its time. Existing busy retry and delayed states still apply.
+
+For D10 use the accepted window's `openTotal`, never `matchedOpen`. Keep only one nullable count in the incident controller when the window clears on an edit. No additional read or shared cache. Update it only after the current revision, stamp and response checks, never from an obsolete success or failure. Zero is a real answer. Before the first answer and on an invalid address it is absent. On invalidation forget the old count rather than restoring it on Clear. Remove it synchronously with the lists on replacement, refusal, expiry or sign-out. `F/main.dart:245,340-351,574` keys the pair by session epoch and replaces it on either stamp mismatch. C:806-834 clears both through shared access. This keeps FR2's last known count without an exception to LV11, LV12 or FR4. A change of rights discovered during loading wins before any paint or announcement.
 
 Keep one running drain and one coalesced latest request. Invalidate old list and member completions before any stamp, error, namespace or speech side effect. Capture a query revision in addition to the connection epoch where necessary: changing the connection epoch during a pending reconnect check at C:275-285 would strand recovery. Keep the same stream and safety schedule. Wait for in-flight work to finish before the next drain request. Across replacement of the list pair an old request can still finish after a new successful snapshot. Test that order with barriers. Check a current stamp before interpreting the result, including missing counts. A changed stamp outranks frozen rows and busy reading. Follow LV10 to LV13. Discard both controllers on session replacement and never carry private state between people.
 
@@ -146,48 +193,57 @@ For the same query use the current window as the only membership authority. Calc
 
 Keep UI6 to UI8. A collapsed departure waits in its old place without a live target. Do not open it as current. A frozen expansion retains the last readable details, not a new update from outside the window. Explain that it is no longer in these results and give the last read time, not an inferred reason. Re-entry refreshes it. Collapse restores nearby focus or, if nothing survives, the controls. Removal of the final match must still allow Show changes where needed. Current totals can reach zero before the screen clears. Keep the address unchanged for all such events.
 
-## Drawing brief, not a new layout
+## Binding drawing and build checks
 
-Use the built baseline `8985601d`. The binding references are `/mnt/f/Dev/study/correlia-incident-frame/console.html` Revision 2 B with Keep at `9e9c1cd1` and `/mnt/f/Dev/study/correlia-source-names/console.html` Revision 2 at `8985601d`, pinned by the archived A and B design manifests. Apply the accepted exceptions in the corresponding `-build/differences.md` files dated 2026-12-30. December `correlia-overall-design/final/console.html` shows later controls and cannot bind C. Before approval record the C file, revision, commit or content hashes and exceptions here. Its placement, dimensions, spacing, colors, type, icons, marks, wording and states then bind the build. Do not copy drawing code. No new visible difference is preapproved.
+Use `/mnt/f/Dev/study/correlia-list-controls/`, Revision 2. `index.html` lists the states, `console.html` is the working drawing and `notes.md` explains them. Use the approved own-line version only. The drawing governs placement, spacing, dimensions, type, colors, icons, wording and visible states. Use `choice-failed` for a failed read without loss of access. Keep numbers together with their nouns, including at enlarged text. Use today's sign-in, failure, refusal, sign-out and Alerts screens where the drawing lists no picture. Recovery returns to the current filtered view. Do not ship mock controls, simulated data or drawing code. For unchanged states compare main `8985601d`, including the accepted A and B exceptions in `/mnt/f/Dev/study/correlia-incident-frame-build/differences.md` and `/mnt/f/Dev/study/correlia-source-names-build/differences.md`. No other visible difference is preapproved.
 
-`F/main.dart:373,458-478`, `F/src/console_foundation.dart:252-256` and `F/src/incident_widgets.dart:18-38` govern effective widths. All sizes below are window pixels at normal scale. Direct means status, severity and open sort without opening Filters. Folded means Filters opens and closes those choices. Every row keeps severity and differing peak, status, number, rule and values, owner, alert count and both times. Keep source names, ID access and normal expansion.
+First measure the widest valid combination of labels, icons, padding, Clear filters and order at 680 effective list px in Flutter's actual fonts. Check the available width after margins. If it wraps, shortens or clips, stop and ask the owner. Never move the fold. Use `ConsoleTopAndRest.top` after the title on Incidents, not L's fixed column (`F/main.dart:729-757`, `F/src/console_foundation.dart:444-469`). The outer page can scroll when enlarged controls would crowd out the list. Keep the controls visible during ordinary row scrolling. Use one control group with shared menus in both layouts.
 
-| Window | Navigation | List | Controls and rows | At 200% text, effective list |
-|---:|---|---:|---|---:|
-| 1440 | rail | 1224 | Direct, one line, two fact columns | 720 |
-| 1400 | rail | 1184 | Direct, one line, two fact columns | 700 |
-| 1217 | rail | 1001 | Direct, two lines, full member columns | 608.5 |
-| 901 | rail | 685 | Folded, phone rows and members, 16 px edge | 450.5 |
-| 760 | menu | 760 | Direct, two lines | 380 |
-| 390 | menu | 390 | Folded, phone rows | 195 |
-| 320 | menu | 320 | Folded, phone rows | 160 |
+Use `consoleLayoutWidth` (`F/src/console_foundation.dart:252-256`) independently for window navigation and available list width. Rows still fold at 1184 and 760 (`F/src/incident_widgets.dart:18-38`). At 200% text all these windows have menu navigation and phone rows. Controls remain direct at 1440 and 1400 only.
 
-At doubled text every listed window has menu navigation and folded controls. Use real text scaling, not zoom. Keep all actions reachable on short screens, wrap long labels and counts, preserve 44 px phone targets, 2 px keyboard focus, 4.5:1 text and 3:1 control and focus contrast. Use the existing two palettes and reduced motion. Do not let menus or tall controls trap the list outside the viewport. Test Tab and reverse Tab, menu arrows, Enter, Space, Escape, outside dismissal, pointer selection, Home and End and the row arrows. Give the disclosure its state, each choice its name and selection, and counts their units. Announce results through the existing polite channel at most once in ten seconds. Focus a bad-address heading once. Return focus to a surviving trigger after clear, resize or dismissal. Close menus on history, route or rights changes.
+| Window | Navigation | List | Normal controls and rows | 200% list | 200% controls |
+|---:|---|---:|---|---:|---|
+| 1440 | rail | 1224 | Direct, one line | 720 | Direct |
+| 1400 | rail | 1184 | Direct, one line | 700 | Direct |
+| 1217 | rail | 1001 | Direct, two lines | 608.5 | Filters |
+| 901 | rail | 685 | Direct, phone rows | 450.5 | Filters |
+| 760 | menu | 760 | Direct, two lines | 380 | Filters |
+| 390 | menu | 390 | Filters, phone rows | 195 | Filters |
+| 320 | menu | 320 | Filters, phone rows | 160 | Filters |
 
-### Missing states for the designer
+Check both sides of 679/680, 699/700 and 759/760 list px, and 900/901, 975/976, 1216/1217 and 1399/1400 window px. Compare every changed screen in both themes with matching data, drawing left and build right. Include 1440 and 390 where applicable, the widths above and real 200% text, not mockup zoom. Check short windows, UI29 to UI31, contrast, alignment, keyboard focus, touch targets, accessible names and reduced motion. Verify the menu closes on a fold and focus follows its control or the closed disclosure. Keep Filters open after a choice. On Clear focus Status or the closed Filters button. Announce the accepted result once through the existing polite channel, never on re-selection.
 
-Draw every state in light and dark. Use 1440 and 390 for every applicable state and supply the same states at the other widths above and 200% via the drawing. Include both sides of 759/760, 900/901, 975/976, 1216/1217 and 1399/1400. Use the fixture below. These are content requirements, not placement directions.
+### Cases that need more than a picture
 
-- Default and active controls alone, focused, hovered, selected and dismissed. Open each menu with the current option marked. Status has Open and ended, Open only, Ended only. Severity has Any severity, Critical only, Error and above, Warning and above. Explain current for open and peak for ended. Open order has Most severe first, Newest first, Last change first. Include ended-only fixed order and return to all.
-- Phone Filters closed and open for zero, one and two restrictions and sort alone. Give the count and nondefault order when closed. Show clearing each choice, Clear filters keeping order, and default order restored. Include the phone navigation count while filtered. No search, dates, group menu, views or empty control.
-- First load, loading after an edit, only Alerts loaded, initial transport loss, initial read error, failed refresh, stale offline, reconnecting, catching up, delayed and recovered. Show last success only where there is one. Include offline edit with no old results, bad link, sign-in over a link, changed rights with both counts gone, refusal and sign-out. Use existing unchanged screens for comparison where appropriate.
-- All, open only, ended only, one empty included section, no matches with clear, ordinary empty with and without rules, both threshold lines and neither. Show 500 exactly, one omission in each category separately, both omitted, and no open slot left for ended. Include singular, plural and wrapped counts.
-- Expanded matching row, loaded and unlisted references, collapsed exit, expanded departure, zero current matches behind a frozen panel, replacement at 500, re-entry and collapse. Show pending arrivals and a move, Show changes applied with New before the time, focus after removal and the idle result. Include the status and omission line while waiting.
+- L:751-780 currently prints unconditional empty sections. Use UI4 for an included empty section, IQ12 for an empty list and IQ6 for a bad link. `no-match-all` uses Critical only across both statuses. Also test two restrictions with no ended match. For `ended-critical` retain `sort=new` in history but display fixed ended order. Show the peak explanation on the ended heading whenever severity restricts matches.
+- L:886-923 attaches the omission line to ended rows and always mentions open incidents. Attach it once to the last included section, even when that section has no loaded rows. Count missing categories once for both the status and the final line. Keep connection, waiting, limit and ordinary summary in that priority order (L:929-979). The final omission line remains when the notice changes.
+- L:267-304 combines removals and moves. Keep the removal count separately, exclude frozen expansions and retain the existing order comparison. Include departures in the waiting condition, message, speech and resets (L:136,316,406,639-658). In `held-leave`, show one departure and zero moves. If a current readable update supplies the departed row's changed severity, show it in place without making it a target. Do not fetch it separately or infer a new value when absent.
+- L:206-211 and `F/src/incident_widgets.dart:1281` need the same reason-neutral frozen message, with the last read time. `frozen-none` keeps the expansion under a zero heading until collapse. Only then show the empty result if still empty. A held or frozen row can make the painted count higher than the heading. A waiting arrival can make it lower.
 
-### One possible read for the drawings
+### Revision 2 SHA-256
 
-Use local time 14:40, last successful read 14:39:50, viewer `alex@example.test`, one rule `host-down` grouping by host with threshold two distinct active alerts. Use `icinga-fra`, ID `3f8c1d52-7a4e-4b09-9c61-2de84e5c91d7`. Each member is a separate alert. All rows crossed. Unowned means Not acknowledged. No implicit links.
+The last entry binds all 337 captures by relative path. Check these files from the drawing folder, then run `sha256sum -c shots.sha256`.
 
-| No. | Host | Status | Current / peak | Firing / total | Opened | Changed |
-|---|---|---|---|---:|---|---|
-| 1042 | db-02 | Open | critical / critical | 2 / 2 | 14:10 | 14:26 |
-| 1044 | db-04 | Open | error / error | 2 / 2 | 14:20 | 14:35 |
-| 1045 | db-05 | Open | warning / critical | 1 / 2 | 14:25 | 14:31 |
-| 1046 | db-06 | Open | info / info | 2 / 2 | 14:30 | 14:32 |
-| 1043 | db-03 | Closed | warning / error | 1 / 2 | 14:15 | 14:38 |
-| 1041 | db-01 | Resolved | none / critical | 0 / 2 | 14:05 | 14:28 |
-
-Use two other uncrossed open hosts with one firing each and one uncrossed resolved host. With no other firing alerts the badges are 4 and 10. Only 1042 and 1044 have a reciprocal manual link at 14:26. On 1042 show `Disk full` critical and `CPU high` warning, both firing by 14:12. Acknowledge 1044 at 14:35 by `marta@example.test`. Close 1043 at 14:38 by `lee@example.test` with one firing. No invented links to unloaded numbers. The table gives default order. Newest open is 1046, 1045, 1044, 1042. Latest is 1044, 1046, 1045, 1042. Error and above yields 1042, 1044 then 1043, 1041. Critical only leaves 1042 and 1041, with 1044 plain text. Open only plus error and newest gives 1044, 1042. For zero use a later read after both drop to warning and select open error. For a held change instead let 1045 rise to critical, 1044 rise to critical and expanded 1042 resolve at 14:41. Open error now has 1045 and 1044 in severity order, navigation three, 1042 frozen. For a separate reorder keep 1042 open and raise only 1044. For overflow use separate populations as in IQ12 and UI5, not these six rows with inflated totals. Use distinct hosts and a consistent firing count or an independently pending Alerts badge.
+```text
+ba87e0006b4b2446d25c5f7d5a4876d28bebd4ae37f06f058a062d10c872e79d  assets/approved.css
+ba3f7d0009a6912f4cd1c6b1ef6265c7f67527839d9884784146567404553e12  assets/console.js
+e84b53da7d8135677ef37d17ad0be6b8eb0ba9408ad201e675c5c311f7514b58  assets/controls.css
+f9ce2db4db37e1a3360192bf185fedf5f613ea33748b256af75e2e8ccebc275e  assets/data.js
+21140620d25a749b4df391404be5d91e4962afada88d9160dd5f3ce6d598a678  assets/frame.css
+0668b33fc45d8afb926daeabeddff8f27da96da2e077bd1d9c84528a56ee677c  assets/marks.js
+44952c7a39b95234b0deddbf8db8b45a5cbfe2875c50fb33f47df53cf5db4dcc  assets/names.css
+05327050630a640eb824c8fcb7de8b2e605600d8863e4f531ca7c348239916c6  assets/fonts/OFL-AtkinsonHyperlegibleMono.txt
+474a034e99845062f661855caaa505880d0e9009deddc2727a92795eab374955  assets/fonts/OFL-AtkinsonHyperlegibleNext.txt
+2706b1ee4f452e744ea91f7e4908cbde9c5d35521bf5ffffc71a382a2de89613  assets/fonts/atkinson-hyperlegible-mono-latin-wght-normal.woff2
+7dae0c6c66af1aec82e096186aeb1f0e6fa36ab8061ed65422f2b7daf4dd93f3  assets/fonts/atkinson-hyperlegible-next-latin-ext-wght-normal.woff2
+18b2a1a39a2fa298b0ba5390aca68462669826c90925656f1c1f6796e0e1bbaf  assets/fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2
+e5bbd30c1f27de8f1cb2c0f937124031dc905d533dcedcecb4af5ba967a90b70  console.html
+164b950f89429719971a3e94d1d907025b0a18d9d010f0882dfbf813ef7f0cdd  index.html
+e209aa28ac132279f2244334ff8884b8e528c223e600e6e4eb236226f5e2bc39  overview.html
+f56230b07ad140205e5946bb13233f97f0f86f3acc622f11e7824e41d44b3839  notes.md
+b0ac4f32faf84ff330e66442847cb9844736252ba536f171c9c9afd4b79a60b6  overview.png
+3b1cc1c003f63ede99f441120a920103eee3d70fc7205d14ea533634f94695d8  shots.sha256
+```
 
 ## Diagrams (FULL)
 
@@ -208,7 +264,7 @@ stateDiagram-v2
   [*] --> Checking
   Checking --> Invalid: confirmed with bad link
   Checking --> Loading: confirmed with valid link
-  Invalid --> Loading: clear
+  Invalid --> Loading: Show all incidents
   Loading --> Live: accepted
   Live --> Loading: edit or changed rights
   Live --> Stale: disconnected
@@ -253,6 +309,7 @@ flowchart TD
 | Open menu and focus | Controls | Until dismissal, fold or replacement | Widget |
 | Rights and list epoch | Session and its keyed list pair | Replace both on new stamp or identity | Server grants |
 | Query revision, cursor, snapshot, panels and retry | Incident controller | Reset view on edit, stop on disposal | Accepted reply for this generation |
+| Last readable open count | Incident controller | Survives valid edits only in the same access epoch, subject to D10 | Last accepted openTotal |
 | Placed rows, anchor and speech | Incident page | Reconcile on apply, discard on edit or access loss | Current window for facts, placed rows for position |
 | Counts, eligible page and IDs | Reader | One transaction, discard on failure | PostgreSQL snapshot |
 
@@ -290,7 +347,7 @@ All are existing dependencies or platform features. No library fork, new license
 
 ## Risks / Trade-offs
 
-Controls cost vertical space. At 901 px opening Filters takes a step that 760 px does not. A matching ended incident can say None now. The badge can exceed the open section, threshold context disappears, and frozen rows can outnumber current matches. Explicit edits lose the incident reading position. A shared URL discloses choices to anyone seeing history, a copied link or request logs. It carries no data, identity or grant. A recipient can see different rows. Sharing is not a snapshot. Older consoles cannot enforce these link semantics.
+Controls cost vertical space. Warning and above excludes Unknown. Ended matches can say None now. The badge can exceed the open section and remain stale during loading. A waiting or limit notice replaces the filtered comparison. Threshold context disappears and retained rows can outnumber current matches. Edits lose the incident reading position. History, copied links and request logs can disclose choices even after sign-out. They carry no incident data, identity or grant. Recipients can see different results. Older consoles cannot enforce these link semantics.
 
 ## Upgrade and documentation
 
@@ -304,13 +361,13 @@ Defend against unadmitted callers, viewers without a team, revoked grants, stale
 |---|---:|---:|---|
 | Contract and matching | 235 | 390 | Extend the existing ID statements, not another reader. |
 | Access and compatibility | 45 | 285 | Reuse team fixtures and endpoint cases. |
-| Controller | 210 | 320 | C has 854 lines. Reuse FakeIncidentApi and the 548-line controller suite. |
+| Controller | 230 | 355 | Add one retained count and test its lifetime in the existing controller and shell fixtures. |
 | Router | 235 | 350 | Extend the parser, delegate, links and form in 1,136 lines of main.dart. |
-| Controls and results | 685 | 650 | L has 1,076 lines and incident_widgets has 2,265. Reuse the 3,900-line widget suite. |
+| Controls and results | 750 | 720 | Add 65 lines for departure accounting, shared omission text, focus and peak explanation. Add 70 test lines by extending UI4, UI5, UI8 and fold tables. |
 | Integration | 0 | 80 | Extend existing browser flow. Keep images outside Git. |
-| Total | 1,410 | 2,075 | 3,485 hand-written lines including deletions. |
+| Total | 1,495 | 2,180 | 3,675 hand-written lines including deletions. |
 
-17 tasks in six groups. Four specs, one new. Allow 940 generated lines for three enum pairs, one model pair, two snapshot edits, dispatch and clients. The current snapshot pair has 340 lines. Allow 820 planning and documentation lines including review and evidence. At about 70 bytes per changed line including diff context, 367 kB and about 145k review tokens at three bytes per token plus 22k instructions and context. Recount before build and after review. Above 3,700 hand lines propose moving sort to D. Stop for any limit or half-again growth. No new tests that duplicate the same combinations at every layer.
+18 tasks in six groups. Four specs, one new. Allow 940 generated lines for three enum pairs, one model pair, two snapshot edits, dispatch and clients. The current snapshot pair has 340 lines. Allow 920 planning and documentation lines including hashes, review and evidence. At about 70 bytes per changed line including diff context, 387 kB and about 151k review tokens at three bytes per token plus 22k instructions and context. Recount before build and after review. Above 3,700 hand lines propose moving sort to D. Stop for any limit or half-again growth. No new tests that duplicate the same combinations at every layer.
 
 ## ADRs
 

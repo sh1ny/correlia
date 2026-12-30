@@ -6,7 +6,7 @@ A reader looking for the latest open error can miss it entirely if 500 other inc
 
 ## What Changes
 
-- Select status, minimum severity and the order of open incidents. Share the address or revisit a choice through history. On phones use Filters.
+- Select status, minimum severity and the order of open incidents on a line above the list. Below 680 effective list pixels use Filters. Share the address or revisit a choice through history.
 - Ask the server for the first 500 matches and exact totals. Keep the navigation count independent of filters. Hide both below-threshold lines while filtering.
 - Keep live updates and expansions. Explain a departure without assuming that 500 other rows displaced it. Never show an unfiltered answer under a filtered address.
 

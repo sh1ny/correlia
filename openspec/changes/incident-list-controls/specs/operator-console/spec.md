@@ -24,13 +24,15 @@ Incidents SHALL display the bounded crossed list in the selected sections with f
 - **AND** the empty result distinguishes “No incidents yet” from “No correlation rules are configured”, shows the last update, and has no list tab stop
 
 #### Scenario: UI4 complete list and no open incident
-- **WHEN** a live list has open and ended rows, then the last open incident ends
-- **THEN** the section totals and “Last update” are current, the Incidents tab counts open crossed incidents, and the empty Open section reads “No incident is open.” with the first ended row reachable by Tab
+- **WHEN** a live list has open and ended rows, then the last open incident ends or a severity choice leaves just one section with matches
+- **THEN** section totals and Last update are current. Without filters the empty Open section says "No incident is open." With filters an included empty section says "No open incident matches the filters." or "No resolved or closed incident matches the filters." Tab reaches the first available row
+- **AND** an excluded section has no heading or empty message. An included section with matches beyond the window is not empty
 
 #### Scenario: UI5 the 500 limit distinguishes omitted open and ended incidents
-- **WHEN** more than 500 crossed incidents exist, first with at most 500 open and then with more than 500 open
-- **THEN** the partial status and final line state how many are shown and omitted; the first case states all matching open incidents are included, and the second warns how many open and ended incidents are missing; End selects the last loaded row
-- **AND** the status and final line count omissions against matches, not all incidents. Name only missing categories in the final line, including singular forms for one open or one resolved or closed match.
+- **WHEN** the current query has exactly 500 matches, then more, with open only, ended only or both sections
+- **THEN** exactly 500 has no limit notice. Above 500 the limit notice gives shown and total matches and names every omitted category with its exact count. Ended only never discusses open incidents. When open is included but only ended rows are missing it confirms all matching open rows fit
+- **AND** the final line follows the last included section, even for Open only. It names only missing categories, using singular for one. End selects the last loaded row
+- **AND** with or without filters, yellow means at least one open omission. For one alone say "1 open incident is missing." For one open and twelve ended say "1 open and 12 resolved and closed incidents are missing." Prefix the latter with "500 of 513 matching incidents shown." under a filter or "500 of 513 incidents shown." otherwise. Without filters a lone ended omission ends the list with "1 older resolved or closed incident is not shown."
 
 ### Requirement: Show hidden groups without changing list navigation
 
@@ -57,21 +59,24 @@ Without a status or severity restriction the console SHALL show separate, nonint
 
 ### Requirement: Operate the incident controls at every width
 
-The console SHALL offer status, severity and open order only, with the current choices and a way to restore defaults. Below 760 effective list pixels use one Filters disclosure. Keep controls operable with keyboard, touch and speech, in both themes and at 200 percent text. Count open readable crossed incidents in navigation, independently of the choices. Count all matching incidents in each included section, even beyond the window.
+The console SHALL put status, severity and open order on their own line above the list. Show them directly from 680 effective list pixels and behind Filters below that. Keep keyboard, touch and speech access in both themes through 200 percent text. Navigation counts all readable crossed open incidents. Included sections count all matches, even beyond the window.
 
 #### Scenario: IQ11 Choices and clear
 - **WHEN** a reader chooses Open only, Error and above and Newest first with four readable open incidents, two of which match, then clears both restrictions
-- **THEN** navigation says four open, the list says two open, no ended section or threshold lines appear and the order is newest opening first. Clearing restores four and both applicable threshold lines without changing sort. Selecting the default order restores the bare address
-- **AND** ended only shows no open section, never offers an ineffective sort action and explains the fixed latest-change order. Returning to all restores the open order
+- **THEN** navigation says four open and the summary says "Filtered: 2 of 4 open". No ended section or threshold lines appear. Clear filters restores four and both applicable threshold lines without changing order. Selecting the default order restores the bare address
+- **AND** the Severity menu explains current versus peak and says "Unknown counts as below warning." A severity restriction adds "matched by peak severity" to the ended heading, including when a critical match now says None
+- **AND** `st=ended&severity=critical&sort=new` has no open section or order button. It explains the fixed latest-change order and keeps newest for when open incidents return
 
 #### Scenario: IQ12 No match or too many
-- **WHEN** a filter leaves no match, then 501 open and 12 ended matches, then 499 open and two ended
-- **THEN** the empty result offers to clear filters without saying no rules exist. The next shows 500 of 513 with one open and 12 ended left out. The last shows 500 of 501 with only one ended left out. Neither held nor frozen rows change the arithmetic
+- **WHEN** Critical only leaves neither status with a match, or Ended only and Critical only leave no ended match
+- **THEN** "No incident matches the filters" appears with both unfiltered readable totals and Clear filters. The heading is announced without moving focus from the choice
+- **AND** with 501 open and 12 ended matches the warning replaces the filtered summary and gives 500 of 513, one open and 12 ended missing. The final line says "1 open and 12 resolved and closed incidents that match are not shown." With 499 open and two ended it says "1 older resolved or closed incident that matches is not shown." With 501 open only it says "1 open incident that matches is not shown."
 
 #### Scenario: IQ13 Fold and use a menu
 - **WHEN** a reader at 1440, 1400, 1217, 901, 760, 390 and 320 px operates each choice in light and dark with normal and doubled text
-- **THEN** the lists retain their row folds and all facts. No text clips or needs horizontal scrolling. The closed phone button gives the number of active restrictions and exposes nondefault order. Opening it reveals the same choices. Resizing across a fold leaves one reachable set without losing criteria
-- **AND** Tab reaches labeled controls and then the list. Enter or Space opens a menu, arrows traverse choices, selection commits once and Escape dismisses without a change. Speech gives label, value, selection and expanded state. Focus returns to the trigger. Row keys still act on rows only
+- **THEN** 679 effective list pixels shows Filters and 680 shows direct controls. At 901 normal window pixels the 685-pixel list has direct controls and phone rows. Rows alone change at 760 list pixels. At doubled text only 1440 and 1400 among these windows show direct controls. No text clips or needs sideways scrolling
+- **AND** the disclosure names choices and counts restrictions, not order. It stays open after a choice. Crossing the fold closes a menu and focuses its matching button or the closed disclosure. Clear returns focus to Status or the closed Filters button
+- **AND** Tab reaches Filters and order before the list. Enter, Space or Down opens at the selection. Arrows, Home and End move. Enter or Space commits once. Escape returns focus and Tab moves on. Escape also closes Filters. Speech gives the menu note, value, selection and expanded state. Row keys stay local
 
 ### Requirement: Restore the address without reusing another answer
 
@@ -84,7 +89,8 @@ The console SHALL keep the incident choices in browser history. A changed query 
 
 #### Scenario: IQ15 Late answer and loss of access
 - **WHEN** an edit replaces an expanded list, a newer snapshot succeeds and an older reply, error, panel refresh or retry arrives
-- **THEN** only the latest choices have rows, totals, focus, announcements and a usable cursor. The old work changes neither list. While waiting the controls show the requested choices and no previous matches
+- **THEN** the choice immediately closes incident details, returns to the top and keeps focus on the control. While loading, show the new choices without old rows, match totals or last update. Only the latest accepted answer supplies them and announces the result once
+- **AND** keep the last accepted navigation count, even zero, while a valid edit loads or if the read fails without losing access. Never show it before the first answer, on an invalid link or after losing rights. Late work cannot change either list, badge, cursor, announcement or focus
 - **AND** a current stamp change clears both lists and all retained details before reloading under the same address. Current policy refusal clears both and retains the address for Try again. Sign-out or expiry removes identity and data, leaving the form at the current address. History cannot restore data without confirmation
 
 ### Requirement: Hold changes within the same query
@@ -93,8 +99,9 @@ While the query stays the same, the console SHALL apply its normal busy, anchor 
 
 #### Scenario: IQ16 A row leaves and another arrives
 - **WHEN** a busy reader has an open-only expansion that resolves, a collapsed row stops matching, another starts matching and a severity change reverses two retained rows
-- **THEN** current values and totals update without reordering. Show changes or idle applies the latest arrivals, removals and order with the surviving anchor. The expansion stays frozen outside the totals and link targets even on explicit apply. Collapse removes it and restores nearby focus. A return before collapse refreshes it in place. The address never changes
+- **THEN** current totals update without reordering and may be lower than the number of rows under a heading. The waiting notice replaces the normal summary or limit notice. Count arrivals, departures and moves separately. A lone collapsed exit says "1 incident would leave the list." Show changes or idle applies the latest order with the surviving anchor
+- **AND** a frozen expansion counts as neither a match nor a pending departure. With or without filters its visible notice and speech say it is no longer in this list, not that 500 displaced it. Keep the last read time. Even at zero matches it stays under the zero heading until collapse or re-entry, never as a link target. Collapse restores nearby focus or the controls. Re-entry refreshes it. The address never changes
 
 #### Scenario: IQ17 Offline with a filter
 - **WHEN** transport fails and recovers, once with unchanged choices and once after an offline edit
-- **THEN** unchanged choices retain stale rows with last success until access is checked and a fresh snapshot refreshes open panels. An edit changes the address and clears old answers immediately. Recovery requests only the latest criteria. Neither case replays missed incident pages or resets Alerts without cause
+- **THEN** unchanged choices retain stale rows with last success until access is checked and a fresh snapshot refreshes open panels. An edit changes the address and clears the previous result immediately except for the last authorized open count. Recovery requests only the latest criteria. Neither case replays missed incident pages or resets Alerts without cause

@@ -41,4 +41,4 @@ At `/incidents` and its `/` alias the console SHALL accept only `st=all|open|end
 
 #### Scenario: IQ6 No partial parse
 - **WHEN** a link includes `st`, `st=`, `st=Open`, `st=open&st=open`, `st=open&%73t=ended`, `severity=any`, `sort=`, `sort=chg&&st=open`, `st=%ZZ`, `st=open&team=storage` or `q=text`
-- **THEN** no incident read starts for it. No previous results, incident badge or reflected input appear. The address remains available to correct, with a focused error and a deliberate way to open the default list
+- **THEN** no incident read starts for it. No controls, previous results, incident badge or reflected input appear. The address remains available to correct. Focus "This link does not work" and offer "Show all incidents" to open the default list
