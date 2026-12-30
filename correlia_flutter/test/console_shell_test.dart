@@ -746,11 +746,24 @@ void main() {
     expect(find.text('Fired on hidden Alerts'), findsOneWidget);
     expect(browserTitle(tester), 'Alerts · Correlia');
     expect(routes!.value.uri.path, '/alerts');
+    Focus.of(
+      tester.element(
+        find
+            .descendant(
+              of: find.byKey(const ValueKey('tab-alerts')),
+              matching: find.byType(Text),
+            )
+            .first,
+      ),
+    ).requestFocus();
+    await tester.pump();
+    expect(hasFocus(tester, 'tab-alerts'), isTrue);
     await routes.didPushRouteInformation(
       RouteInformation(uri: Uri.parse('/incidents')),
     );
     await tester.pumpAndSettle();
     expect(browserTitle(tester), 'Incidents · Correlia');
+    expect(hasFocus(tester, 'tab-incidents'), isTrue);
     expect(readingOffset(), position);
     expect(incidents.requests, hasLength(1));
     expect((alerts.snapshots, incidents.snapshots), (1, 1));
@@ -838,6 +851,27 @@ void main() {
       await key(LogicalKeyboardKey.tab);
     }
     expect(visited, isNotEmpty);
+  });
+
+  testWidgets('UI29 the empty Alerts list can be read in a short window', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(640, 320));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    alerts.initial = alerts.initial.copyWith(alerts: []);
+    await start(tester, path: '/alerts');
+    Future<void> expectReadable(String message) async {
+      final text = find.text(message);
+      await tester.ensureVisible(text);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(text).height, greaterThanOrEqualTo(15));
+      expect(text.hitTestable(), findsOneWidget);
+    }
+
+    await expectReadable('No firing alerts');
+    await tester.enterText(find.byType(TextField), 'unmatched');
+    await tester.pumpAndSettle();
+    await expectReadable('No alerts match');
   });
 
   testWidgets('UI3 a lost first connection keeps the alert placeholders', (

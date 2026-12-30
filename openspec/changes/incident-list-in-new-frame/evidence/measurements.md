@@ -64,7 +64,7 @@ The focus ring uses the action colour on the list and the light ink on the navig
 
 The run covered 168 views: 21 window widths from 320 to 1440 px, four states, and text at 100% and 200%. It checked 2,215 controls. No page scrolled sideways, and no control reached outside the window.
 
-In lists below 700 px every target is at least 44 px high. Two readings below that are not targets of their own: rows cut by the lower window edge, and the text part of the filter, whose box is 44 px high. From 700 px the desktop sizes apply, as on `main`.
+In lists below 700 px every target is at least 44 px high. The sample had no "Moved to" and no "Also in" links. The first pre-ship review found that these two were only as high as their text. Since that fix they are 44 px high too, and widget tests tap both edges of each. Two readings below that are not targets of their own: rows cut by the lower window edge, and the text part of the filter, whose box is 44 px high. From 700 px the desktop sizes apply, as on `main`.
 
 Widget tests check the 2 px ring and the shared baselines of the one-line rows.
 

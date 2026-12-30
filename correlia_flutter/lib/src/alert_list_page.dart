@@ -236,18 +236,20 @@ final class _AlertListPageState extends State<AlertListPage> {
                       : loading
                       ? _AlertSkeletons(width: width)
                       : filtered.isEmpty
-                      ? Container(
-                          alignment: Alignment.topCenter,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 24,
-                            vertical: 60,
-                          ),
-                          child: Text(
-                            controller.lastRead == null
-                                ? controller.phase.label
-                                : _filter.isEmpty
-                                ? 'No firing alerts'
-                                : 'No alerts match',
+                      ? SingleChildScrollView(
+                          child: Container(
+                            alignment: Alignment.topCenter,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 24,
+                              vertical: 60,
+                            ),
+                            child: Text(
+                              controller.lastRead == null
+                                  ? controller.phase.label
+                                  : _filter.isEmpty
+                                  ? 'No firing alerts'
+                                  : 'No alerts match',
+                            ),
                           ),
                         )
                       : ListView.builder(

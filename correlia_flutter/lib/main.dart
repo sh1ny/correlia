@@ -403,7 +403,12 @@ final class _ShellState extends State<_Shell> {
   @override
   void didUpdateWidget(_Shell oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.route != widget.route) _afterFrame(_closeMenu);
+    if (oldWidget.route == widget.route) return;
+    _afterFrame(() {
+      _closeMenu();
+      // Browser history changes the page without touching the focused link.
+      if (_rail! && _navigation.hasFocus) _restoreFocus();
+    });
   }
 
   @override

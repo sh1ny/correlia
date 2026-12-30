@@ -43,4 +43,21 @@ In each browser the flow checked:
 
 Tab goes through Correlia, Incidents, Alerts, Sign out and then the list. The rows are one Tab stop, and the arrow keys move between them. Enter opens and closes a row. In an open row Tab reaches the related link, "Show full" and the source links. The Alerts list has two Tab stops without a visible ring. `main` has the same two.
 
-I read the tree and the focus order from Chrome. No real screen reader was used.
+I read the tree and the focus order from Chrome.
+
+## Screen reader walk
+
+On 2026-12-30 I walked through the preview page with Orca 46.1, a real screen reader for Linux, in Chromium 161.0.8219.4. Both ran in an unprivileged container with a virtual display. Real key presses drove the page, and I read what Orca said from its log. The page has made-up data and needs no credentials. The build held the fixes of the first pre-ship review. NVDA, JAWS and VoiceOver were not tested.
+
+At 1440 px Orca said:
+
+- On arrival, the live summary: "25 open incidents, highest critical", then the groups below their threshold.
+- Tab: "navigation Main", "Correlia", "Incidents, 25 open incidents", "Alerts, 80 firing alerts", "Sign out push button", then "leaving navigation".
+- The first row: "Incident 1041, Open. Severity critical. 6 of 9 firing. Rule service-latency", its values, its owner, its times and "collapsed push button". The down arrow read the next row.
+- Enter on a row: "expanded", and "collapsed" after a second Enter.
+- Tab into an open row: "region Incident 1042 details", "incident 1038 link", then "Alerts in incident 1042. table with 15 rows 6 columns" and the button "Show full source IDs".
+- Jumping by heading: "Watch heading level 2" in the navigation, "Incidents heading level 1", "Open 25 heading level 2".
+- Enter on "Alerts" opened the list. Orca did not announce the new page by itself. Tab then reached "Sign out" and the entry "Filter by summary, source or severity".
+- The browser's Back moved the focus to "Incidents, 25 open incidents", and Orca read it.
+
+In a 500 px window Orca said "Open navigation collapsed push button". Enter opened the menu and moved to "Incidents, 25 open incidents". Tab stayed inside the menu. Escape closed it and went back to "Open navigation".

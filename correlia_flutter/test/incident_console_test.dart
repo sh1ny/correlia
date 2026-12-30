@@ -2385,6 +2385,47 @@ void main() {
     );
   }
 
+  for (final (label, index, opened) in [
+    ('Moved to incident 2', 0, '2'),
+    ('Also in incident 3', 0, '3'),
+    ('Also in incident 2', 0, '2'),
+    ('Also in incident 3', 1, '3'),
+  ]) {
+    for (final dy in [-21.0, 21.0]) {
+      testWidgets('UI29 phone link $index $label is 44 px high at $dy', (
+        tester,
+      ) async {
+        api.details.add(
+          () async => members([
+            member(
+              '10',
+              active: false,
+              departure: 'split',
+              destination: '2',
+            ).copyWith(leftAt: testNow, alsoIn: ['3']),
+            member('11').copyWith(alsoIn: ['2', '3']),
+          ]),
+        );
+        await show(
+          tester,
+          window([incident('1'), incident('2'), incident('3')]),
+          width: 390,
+          shippedTheme: true,
+        );
+        await tester.binding.setSurfaceSize(const Size(390, 1600));
+        await tester.pumpAndSettle();
+        await expand(tester, '1');
+        final link = find.bySemanticsLabel(label).at(index);
+        await tester.tapAt(tester.getCenter(link) + Offset(0, dy));
+        await tester.pumpAndSettle();
+        expect(
+          find.bySemanticsLabel('Incident $opened details'),
+          findsOneWidget,
+        );
+      });
+    }
+  }
+
   testWidgets('a moved alert links to its destination only once', (
     tester,
   ) async {

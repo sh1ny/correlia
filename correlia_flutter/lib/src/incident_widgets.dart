@@ -1783,7 +1783,6 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
       after: after,
       onLink: widget.onLink,
       touch: widget.width < 700,
-      minHeight: 44,
     );
   }
 }
@@ -1796,7 +1795,6 @@ Widget _incidentLinkLine({
   required String after,
   required ValueChanged<String> onLink,
   required bool touch,
-  double minHeight = 0,
   TextStyle? style,
 }) {
   final line = Text.rich(
@@ -1827,7 +1825,7 @@ Widget _incidentLinkLine({
     behavior: HitTestBehavior.opaque,
     onTap: () => onLink(id),
     child: ConstrainedBox(
-      constraints: BoxConstraints(minHeight: minHeight),
+      constraints: const BoxConstraints(minHeight: 44),
       child: Align(
         alignment: Alignment.centerLeft,
         heightFactor: 1,
@@ -1852,8 +1850,12 @@ final class _IncidentLink extends StatelessWidget {
     required this.onLink,
     this.order,
     this.fontSize,
+    this.touch = false,
   });
   final String id, label, caption;
+
+  /// Whether the link needs its own 44 pixel target.
+  final bool touch;
   final double? order;
 
   /// The size of the sentence, when it differs from the surrounding text.
@@ -1868,11 +1870,20 @@ final class _IncidentLink extends StatelessWidget {
     child: InkWell(
       onTap: () => onLink(id),
       child: ExcludeSemantics(
-        child: Text(
-          caption,
-          style: consoleLinkText(
-            TextStyle(fontSize: fontSize),
-            ConsoleColors.of(context).link,
+        child: ConstrainedBox(
+          constraints: touch
+              ? const BoxConstraints(minWidth: 44, minHeight: 44)
+              : const BoxConstraints(),
+          child: Align(
+            widthFactor: 1,
+            heightFactor: 1,
+            child: Text(
+              caption,
+              style: consoleLinkText(
+                TextStyle(fontSize: fontSize),
+                ConsoleColors.of(context).link,
+              ),
+            ),
           ),
         ),
       ),
@@ -2202,6 +2213,7 @@ final class _MemberRow extends StatelessWidget {
                               label: 'Also in incident ${other[i]}',
                               caption: other[i],
                               onLink: onLink,
+                              touch: onPhone,
                             ),
                           )
                         else
