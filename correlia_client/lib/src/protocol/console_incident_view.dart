@@ -23,6 +23,7 @@ abstract class ConsoleIncidentView
     required this.ruleId,
     this.ruleState,
     this.namespace,
+    this.namespaceSourceName,
     required this.parts,
     this.currentSeverity,
     this.peakSeverity,
@@ -61,6 +62,7 @@ abstract class ConsoleIncidentView
     required String ruleId,
     String? ruleState,
     String? namespace,
+    String? namespaceSourceName,
     required List<_il98gud7.ConsoleIncidentPart> parts,
     String? currentSeverity,
     String? peakSeverity,
@@ -98,6 +100,7 @@ abstract class ConsoleIncidentView
       ruleId: jsonSerialization['ruleId'] as String,
       ruleState: jsonSerialization['ruleState'] as String?,
       namespace: jsonSerialization['namespace'] as String?,
+      namespaceSourceName: jsonSerialization['namespaceSourceName'] as String?,
       parts: _iowdjkrj.Protocol()
           .deserialize<List<_il98gud7.ConsoleIncidentPart>>(
             jsonSerialization['parts'],
@@ -181,6 +184,8 @@ abstract class ConsoleIncidentView
 
   String? namespace;
 
+  String? namespaceSourceName;
+
   List<_il98gud7.ConsoleIncidentPart> parts;
 
   String? currentSeverity;
@@ -245,6 +250,7 @@ abstract class ConsoleIncidentView
     String? ruleId,
     String? ruleState,
     String? namespace,
+    String? namespaceSourceName,
     List<_il98gud7.ConsoleIncidentPart>? parts,
     String? currentSeverity,
     String? peakSeverity,
@@ -283,6 +289,8 @@ abstract class ConsoleIncidentView
       'ruleId': ruleId,
       if (ruleState != null) 'ruleState': ruleState,
       if (namespace != null) 'namespace': namespace,
+      if (namespaceSourceName != null)
+        'namespaceSourceName': namespaceSourceName,
       'parts': parts.toJson(valueToJson: (v) => v.toJson()),
       if (currentSeverity != null) 'currentSeverity': currentSeverity,
       if (peakSeverity != null) 'peakSeverity': peakSeverity,
@@ -324,6 +332,8 @@ abstract class ConsoleIncidentView
       'ruleId': ruleId,
       if (ruleState != null) 'ruleState': ruleState,
       if (namespace != null) 'namespace': namespace,
+      if (namespaceSourceName != null)
+        'namespaceSourceName': namespaceSourceName,
       'parts': parts.toJson(valueToJson: (v) => v.toJsonForProtocol()),
       if (currentSeverity != null) 'currentSeverity': currentSeverity,
       if (peakSeverity != null) 'peakSeverity': peakSeverity,
@@ -371,6 +381,7 @@ class _ConsoleIncidentViewImpl extends ConsoleIncidentView {
     required String ruleId,
     String? ruleState,
     String? namespace,
+    String? namespaceSourceName,
     required List<_il98gud7.ConsoleIncidentPart> parts,
     String? currentSeverity,
     String? peakSeverity,
@@ -405,6 +416,7 @@ class _ConsoleIncidentViewImpl extends ConsoleIncidentView {
          ruleId: ruleId,
          ruleState: ruleState,
          namespace: namespace,
+         namespaceSourceName: namespaceSourceName,
          parts: parts,
          currentSeverity: currentSeverity,
          peakSeverity: peakSeverity,
@@ -445,6 +457,7 @@ class _ConsoleIncidentViewImpl extends ConsoleIncidentView {
     String? ruleId,
     Object? ruleState = _Undefined,
     Object? namespace = _Undefined,
+    Object? namespaceSourceName = _Undefined,
     List<_il98gud7.ConsoleIncidentPart>? parts,
     Object? currentSeverity = _Undefined,
     Object? peakSeverity = _Undefined,
@@ -480,6 +493,9 @@ class _ConsoleIncidentViewImpl extends ConsoleIncidentView {
       ruleId: ruleId ?? this.ruleId,
       ruleState: ruleState is String? ? ruleState : this.ruleState,
       namespace: namespace is String? ? namespace : this.namespace,
+      namespaceSourceName: namespaceSourceName is String?
+          ? namespaceSourceName
+          : this.namespaceSourceName,
       parts: parts ?? this.parts.map((e0) => e0.copyWith()).toList(),
       currentSeverity: currentSeverity is String?
           ? currentSeverity

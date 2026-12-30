@@ -10,6 +10,7 @@ import 'package:correlia_flutter/src/console_reading_position.dart';
 import 'package:correlia_flutter/src/incident_feed_controller.dart';
 import 'package:correlia_flutter/src/incident_list_page.dart';
 import 'package:correlia_flutter/src/incident_widgets.dart';
+import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/semantics.dart'
@@ -222,6 +223,81 @@ void main() {
     expect(focusedIncident(), '41');
   });
 
+  for (final moveFirst in [false, true]) {
+    testWidgets(
+      'an update leaves a moving list alone (move first: $moveFirst)',
+      (
+        tester,
+      ) async {
+        await show(
+          tester,
+          window([for (var n = 1; n <= 200; n++) incident('$n')]),
+        );
+        final list = find.byType(CustomScrollView);
+        final scroll = tester.widget<CustomScrollView>(list).controller!;
+        Future<void> refresh(bool send) async {
+          if (send) await controller.pull();
+        }
+
+        // The update and the pointer move share one frame, in either order.
+        Future<double> drag({required bool send}) async {
+          scroll.jumpTo(800);
+          await tester.pumpAndSettle();
+          final hand = await tester.startGesture(tester.getCenter(list));
+          for (var i = 0; i < 10; i++) {
+            if (!moveFirst) await refresh(send && i == 5);
+            await hand.moveBy(const Offset(0, -20));
+            if (moveFirst) await refresh(send && i == 5);
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+          await hand.up();
+          await tester.pumpAndSettle();
+          return scroll.offset;
+        }
+
+        Future<double> fling({required bool send}) async {
+          scroll.jumpTo(800);
+          await tester.pumpAndSettle();
+          await tester.fling(list, const Offset(0, -200), 2000);
+          for (var i = 0; i < 6; i++) {
+            await tester.pump(const Duration(milliseconds: 16));
+            await refresh(send && i >= 3);
+          }
+          await tester.pumpAndSettle();
+          return scroll.offset;
+        }
+
+        // The wheel moves the list at once and leaves no gesture running.
+        Future<double> wheel(double by, {required bool send}) async {
+          scroll.jumpTo(800);
+          await tester.pumpAndSettle();
+          if (!moveFirst) await refresh(send);
+          await tester.sendEventToBinding(
+            PointerScrollEvent(
+              position: tester.getCenter(list),
+              scrollDelta: Offset(0, by),
+            ),
+          );
+          if (moveFirst) await refresh(send);
+          await tester.pumpAndSettle();
+          return scroll.offset;
+        }
+
+        for (final (name, move) in [
+          ('drag', drag),
+          ('fling', fling),
+          ('short wheel', ({required bool send}) => wheel(30, send: send)),
+          ('wheel', ({required bool send}) => wheel(120, send: send)),
+        ]) {
+          final alone = await move(send: false);
+          expect(alone, greaterThan(820), reason: name);
+          final updated = await move(send: true);
+          expect(updated, closeTo(alone, 1), reason: name);
+        }
+      },
+    );
+  }
+
   for (final nextBatchFirst in [false, true]) {
     testWidgets('ui7 New waits for both gates (batch first: $nextBatchFirst)', (
       tester,
@@ -340,7 +416,12 @@ void main() {
     );
     expect(find.text('Frozen member'), findsOneWidget);
     expect(find.text('Open 1'), findsOneWidget);
-    await tester.tap(find.text('Collapse incident'));
+    final collapse = find.widgetWithText(OutlinedButton, 'Collapse incident');
+    expect(
+      tester.getTopLeft(collapse).dy,
+      tester.getBottomLeft(find.byKey(const ValueKey('10'))).dy + 12,
+    );
+    await tester.tap(collapse);
     await tester.pumpAndSettle();
     expect(row('1'), findsNothing);
   });
@@ -1681,7 +1762,7 @@ void main() {
     );
     await expand(tester, '1');
     final state = tester.getCenter(find.text('Firing'));
-    expect(tester.getTopLeft(find.text('plain')).dy - state.dy, 14);
+    expect(tester.getTopLeft(find.text('plain')).dy - state.dy, 13);
   });
 
   testWidgets('UI29 ended status icon and word are muted', (tester) async {
@@ -2276,7 +2357,7 @@ void main() {
             tester
                 .widgetList<Text>(find.text(consoleClock(testNow)))
                 .every(
-                  (joined) => joined.style?.color != colors.muted,
+                  (joined) => joined.style?.color == colors.muted,
                 ),
             isTrue,
           );
@@ -3764,4 +3845,56 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets(
+    'SN10 panels rename in place and frozen panels keep their names',
+    (
+      tester,
+    ) async {
+      ConsoleIncidentMember named(String? name, {bool active = true}) => member(
+        '10',
+        active: active,
+        departure: active ? null : 'cleared',
+      ).copyWith(sourceName: name);
+      api.details.add(() async => members([named('icinga-fra')]));
+      await show(tester, window([incident('1'), incident('2')]));
+      await expand(tester, '1');
+      expect(find.text('icinga-fra'), findsOneWidget);
+      final reads = api.feeds.length;
+      api.refreshResult = ConsoleIncidentMemberRefresh(
+        rows: [named('icinga-west')],
+      );
+      timers.fireSafety();
+      await tester.pumpAndSettle();
+      expect(find.text('icinga-west'), findsOneWidget);
+      expect((api.snapshots, api.feeds.length), (1, reads + 1));
+      expect(api.requests, hasLength(1));
+      expect(
+        find.byWidgetPredicate(
+          (w) =>
+              w is Semantics &&
+              (w.properties.label?.contains('icinga') ?? false) &&
+              w.properties.liveRegion == true,
+        ),
+        findsNothing,
+      );
+      api.refreshResult = ConsoleIncidentMemberRefresh(rows: [named(null)]);
+      timers.fireSafety();
+      await tester.pumpAndSettle();
+      expect(find.text(testSource.substring(28)), findsOneWidget);
+      api.refreshResult = ConsoleIncidentMemberRefresh(
+        rows: [named('icinga-west', active: false)],
+      );
+      timers.fireSafety();
+      await tester.pumpAndSettle();
+      api.refreshResult = ConsoleIncidentMemberRefresh(
+        rows: [named('icinga-new', active: false)],
+      );
+      await update(tester, window([incident('2')]));
+      timers.fireSafety();
+      await tester.pumpAndSettle();
+      expect(find.text('icinga-west'), findsOneWidget);
+      expect(find.text('icinga-new'), findsNothing);
+    },
+  );
 }

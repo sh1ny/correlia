@@ -1,3 +1,4 @@
+import '../feed/source_names.dart';
 import '../generated/protocol.dart';
 import '../people/team_access.dart';
 import 'incident_console_reader.dart';
@@ -256,7 +257,7 @@ final class IncidentMemberReader {
     final scope = await _incidents.scope;
     final result = await _sql.query(
       '''
-      WITH page AS MATERIALIZED (
+      WITH $sourceNames, page AS MATERIALIZED (
         SELECT m.*,$_rank AS display_rank FROM incident_alerts m
         WHERE m.incident_id=@id AND $_cohort AND NOT (m.alert_id=ANY(@exclude::bigint[]))
           AND (@anchor::bigint IS NULL OR ($_order)>(@departed::boolean,@rank::int,@sec::bigint,@nanos::int,@anchor::bigint))
@@ -315,7 +316,7 @@ final class IncidentMemberReader {
         ? const <_Row>[]
         : (await _sql.query(
             '''
-      WITH page AS MATERIALIZED (
+      WITH $sourceNames, page AS MATERIALIZED (
         SELECT m.*,$_rank AS display_rank FROM incident_alerts m
         WHERE m.incident_id=@id AND m.alert_id=ANY(@alerts::bigint[])
       ) ${_details(scope)} ORDER BY m.alert_id
@@ -377,8 +378,9 @@ String _details(ReadScope scope) {
   $moved AND m.left_after_close AS left_after_close,
   CASE WHEN $moved THEN m.departure_kind END AS departure_kind,
   CASE WHEN $moved THEN m.departure_incident_id END AS departure_incident_id,
-  a.summary,a."sourceInstance" AS source_instance,a."generatorUrl" AS generator_url
+  a.summary,a."sourceInstance" AS source_instance,names.name AS source_name,a."generatorUrl" AS generator_url
   FROM page m LEFT JOIN alerts a ON a.id=m.alert_id
+  LEFT JOIN source_names names ON names.id=a."sourceInstance"
   LEFT JOIN incidents d ON d.id=m.departure_incident_id CROSS JOIN ${ReadScope.caller}''';
 }
 
@@ -421,6 +423,7 @@ ConsoleIncidentMember projectIncidentMember(
     severity: row['severity'] as String,
     summary: row['summary'] as String?,
     source: row['source_instance'] as String?,
+    sourceName: row['source_name'] as String?,
     sourceUrl: _sourceUrl(row['generator_url'] as String?),
     firstJoined: first,
     lastJoined: last,

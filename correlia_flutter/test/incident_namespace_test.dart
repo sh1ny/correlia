@@ -21,6 +21,7 @@ const _collision = 'a126b882-1bf0-43a8-9194-17fa38c6ab27';
 const _other = '8d19b421-a5e4-4717-9fad-488d64a0e35d';
 const _ending = '38c6ab27';
 const _named = 'core-monitoring';
+const _name = 'icinga-fra';
 
 ConsoleIncidentView _looksLike(
   String id,
@@ -779,70 +780,92 @@ void main() {
   });
 
   group('ui39_namespace_ids_share_the_source_collision_rules', () {
-    testWidgets(
-      'copying the wrapped explanation adds no characters or line breaks',
-      (tester) async {
-        final semantics = tester.ensureSemantics();
-        final binding =
-            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-        String? clipboard;
-        binding.setMockMethodCallHandler(SystemChannels.platform, (call) async {
-          if (call.method == 'Clipboard.setData') {
-            clipboard =
-                (call.arguments as Map<Object?, Object?>)['text'] as String?;
+    for (final name in [null, 'icinga-2']) {
+      testWidgets(
+        'copying the wrapped explanation adds no characters or line breaks'
+        '${name == null ? '' : ' to a named source'}',
+        (tester) async {
+          final semantics = tester.ensureSemantics();
+          final binding =
+              TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+          String? clipboard;
+          binding.setMockMethodCallHandler(SystemChannels.platform, (
+            call,
+          ) async {
+            if (call.method == 'Clipboard.setData') {
+              clipboard =
+                  (call.arguments as Map<Object?, Object?>)['text'] as String?;
+            }
+            return null;
+          });
+          try {
+            const id = '11111111-2222-3333-4444-555555555555';
+            await loadConsoleFont(tester);
+            await start(tester, [
+              _looksLike('1', id).copyWith(namespaceSourceName: name),
+            ], width: 320);
+            await open(tester, '1');
+            String sentence(String source) =>
+                'Rule service-down put these alerts together because they share labels.host = host-1 and labels.site = fra2, and come from source $source.';
+            final explanation = find.bySemanticsLabel(
+              sentence(name == null ? id : '$name, ID $id'),
+            );
+            expect(explanation, findsOneWidget);
+            final segments = [
+              for (final text in [
+                name == null ? '11111111-' : '(ID 11111111-',
+                '2222-',
+                '3333-',
+                '4444-',
+                name == null ? '555555555555.' : '555555555555).',
+              ])
+                find.text(text),
+            ];
+            expect(
+              segments.map((f) => tester.getTopLeft(f).dy).toSet().length,
+              greaterThan(1),
+            );
+            final first = tester.renderObject<RenderParagraph>(
+              find.descendant(
+                of: segments.first,
+                matching: find.byType(RichText),
+              ),
+            );
+            final mouse = await tester.startGesture(
+              first.localToGlobal(
+                first.getOffsetForCaret(
+                      TextPosition(offset: name == null ? 0 : 4),
+                      Rect.zero,
+                    ) +
+                    const Offset(0, 8),
+              ),
+              kind: PointerDeviceKind.mouse,
+            );
+            await mouse.moveBy(const Offset(20, 0));
+            await tester.pump();
+            await mouse.moveTo(
+              tester.getTopRight(segments.last) -
+                  Offset(name == null ? 4 : 9, -8),
+            );
+            await tester.pump();
+            await mouse.up();
+            await tester.pump();
+            await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+            await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+            await tester.pump();
+            expect(clipboard, id);
+            await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+            await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+            await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+            await tester.pump();
+            expect(clipboard, sentence(name == null ? id : '$name (ID $id)'));
+          } finally {
+            binding.setMockMethodCallHandler(SystemChannels.platform, null);
+            semantics.dispose();
           }
-          return null;
-        });
-        try {
-          const id = '11111111-2222-3333-4444-555555555555';
-          await loadConsoleFont(tester);
-          await start(tester, [_looksLike('1', id)], width: 320);
-          await open(tester, '1');
-          const sentence =
-              'Rule service-down put these alerts together because they share labels.host = host-1 and labels.site = fra2, and come from source $id.';
-          final explanation = find.bySemanticsLabel(sentence);
-          expect(explanation, findsOneWidget);
-          final segments = [
-            for (final text in [
-              '11111111-',
-              '2222-',
-              '3333-',
-              '4444-',
-              '555555555555.',
-            ])
-              find.text(text),
-          ];
-          expect(
-            segments.map((f) => tester.getTopLeft(f).dy).toSet().length,
-            greaterThan(1),
-          );
-          final mouse = await tester.startGesture(
-            tester.getTopLeft(segments.first) + const Offset(0, 8),
-            kind: PointerDeviceKind.mouse,
-          );
-          await mouse.moveBy(const Offset(20, 0));
-          await tester.pump();
-          await mouse.moveTo(
-            tester.getTopRight(segments.last) - const Offset(4, -8),
-          );
-          await tester.pump();
-          await mouse.up();
-          await tester.pump();
-          await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-          await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
-          await tester.pump();
-          expect(clipboard, id);
-          await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
-          await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
-          await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
-          await tester.pump();
-          expect(clipboard, sentence);
-        } finally {
-          binding.setMockMethodCallHandler(SystemChannels.platform, null);
-          semantics.dispose();
-        }
-      },
-    );
+        },
+      );
+    }
     testWidgets(
       'only prose follows the toggle; a loaded namespace collision reaches Alerts',
       (tester) async {
@@ -965,5 +988,301 @@ void main() {
         }
       },
     );
+  });
+
+  group('SN11 Named opening scope and refreshed members', () {
+    const both = '$_name, ID $_source';
+    ConsoleIncidentView scoped(String id, {String? name = _name}) =>
+        _looksLike(id, _source).copyWith(namespaceSourceName: name);
+
+    testWidgets('folded labels show the name alone at every width', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        final split = scoped('4').copyWith(splitFrom: '9');
+        await loadConsoleFont(tester);
+        await start(tester, [
+          scoped('1'),
+          _looksLike('2', _collision),
+          _looksLike('3', _named),
+          split,
+          incident('5', rule: 'other').copyWith(
+            namespace: _source,
+            namespaceSourceName: _name,
+          ),
+        ]);
+        for (final width in [1440.0, 1217.0, 1216.0, 760.0, 390.0]) {
+          await size(tester, width);
+          final at = 'window $width';
+          expect(label(tester, '1'), contains('= fra2, source $_name. '));
+          expect(label(tester, '2'), contains('source $_collision.'));
+          expect(label(tester, '3'), contains('namespace $_named.'));
+          for (final id in ['4', '5']) {
+            expect(label(tester, id), isNot(contains(_name)), reason: at);
+          }
+          final text = inRow('1', find.text('source $_name'));
+          expect(text, findsOneWidget, reason: at);
+          expect(inRow('1', find.byTooltip(both)), findsOneWidget, reason: at);
+          final values = inRow('1', find.textContaining('site = fra2'));
+          final inline =
+              tester.getCenter(text).dy - tester.getCenter(values).dy;
+          expect(inline.abs() < 2, width > 1000 + 216, reason: at);
+        }
+        await size(tester, 1440);
+        await open(tester, '1');
+        await tester.tap(find.bySemanticsLabel('Show full source IDs'));
+        await tester.pumpAndSettle();
+        expect(inRow('1', find.text('source $_name')), findsOneWidget);
+        expect(label(tester, '1'), isNot(contains(_source)));
+      } finally {
+        semantics.dispose();
+      }
+    });
+
+    for (final (form, row, ending) in [
+      ('several alerts', scoped('1'), ', and come from source '),
+      (
+        'one alert',
+        scoped('1').copyWith(members: 1, firing: 1),
+        ', and by its source ',
+      ),
+      ('a split', scoped('1').copyWith(splitFrom: '3'), ' = fra2, source '),
+      (
+        'a hidden origin',
+        scoped('1').copyWith(admissionEnd: 'split'),
+        ' = fra2, source ',
+      ),
+    ]) {
+      testWidgets('the sentence for $form follows Show full', (tester) async {
+        final semantics = tester.ensureSemantics();
+        try {
+          incidents.details.add(
+            () async => members([
+              member('1').copyWith(source: _other, sourceName: 'am-prod'),
+            ]),
+          );
+          await start(tester, [row]);
+          await open(tester, '1');
+          Finder said(String end) => find.bySemanticsLabel(
+            RegExp('${RegExp.escape('$ending$end')}\$'),
+          );
+          final shown = find.byWidgetPredicate(
+            (w) =>
+                w is Text &&
+                (w.textSpan?.toPlainText(includePlaceholders: false) ?? '')
+                    .contains(ending),
+          );
+          expect(said('$_name.'), findsOneWidget);
+          expect(find.bySemanticsLabel('Source am-prod'), findsOneWidget);
+          await tester.tap(find.bySemanticsLabel('Show full source IDs'));
+          await tester.pumpAndSettle();
+          expect(said('$both.'), findsOneWidget);
+          expect(
+            tester
+                .widget<Text>(shown)
+                .textSpan!
+                .toPlainText(includePlaceholders: false),
+            endsWith('$ending$_name '),
+          );
+          expect(find.text('(ID 27e8a60d-'), findsOneWidget);
+          expect(find.text('0f9d38c6ab27).'), findsOneWidget);
+          await tester.tap(find.bySemanticsLabel('Show short source IDs'));
+          await tester.pumpAndSettle();
+          expect(said('$_name.'), findsOneWidget);
+          for (final width in [1216.0, 390.0]) {
+            await size(tester, width);
+            expect(said('$both.'), findsOneWidget);
+          }
+          if (form == 'several alerts' || form == 'one alert') {
+            expect(
+              find.text(
+                'Open. New matching alerts from this source still join it.',
+              ),
+              findsOneWidget,
+            );
+          }
+        } finally {
+          semantics.dispose();
+        }
+      });
+    }
+
+    testWidgets('a merge keeps the opening name and a long name wraps', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        final long = '${List.filled(63, 'W').join()}A';
+        incidents.details.add(
+          () async => members(
+            [member('1')],
+            related: [
+              ConsoleIncidentRelation(
+                incidentId: '2',
+                kind: 'merge',
+                outgoing: false,
+                crossed: true,
+                occurredAt: testNow,
+                openedAt: testNow,
+              ),
+            ],
+          ),
+        );
+        await loadConsoleFont(tester);
+        await start(tester, [scoped('1', name: long)]);
+        await open(tester, '1');
+        final sentence = find.bySemanticsLabel(
+          RegExp('except those merged in, .* come from source $long\\.\$'),
+        );
+        expect(sentence, findsOneWidget);
+        for (final width in [1440.0, 390.0, 320.0]) {
+          await size(tester, width);
+          expect(tester.takeException(), isNull);
+          final box = tester.getRect(find.byType(IncidentListPage));
+          for (final text in tester.renderObjectList<RenderParagraph>(
+            find.byType(RichText),
+          )) {
+            if (!text.text.toPlainText().contains('WW')) continue;
+            final rect = text.localToGlobal(Offset.zero) & text.size;
+            expect(rect.right, lessThanOrEqualTo(box.right));
+          }
+        }
+      } finally {
+        semantics.dispose();
+      }
+    });
+
+    testWidgets('names change in place without tint, speech or movement', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        final long = '${List.filled(63, 'W').join()}A';
+        ConsoleIncidentMember at(int i, String name) =>
+            member('$i', summary: 'Member $i').copyWith(sourceName: name);
+        incidents.details.add(
+          () async => members([for (var i = 1; i <= 50; i++) at(i, _name)]),
+        );
+        final twin = _looksLike('3', null);
+        final open_ = incident('2', members: 50, firing: 50);
+        await loadConsoleFont(tester);
+        await start(tester, [scoped('1'), twin, open_]);
+        await open(tester, '2');
+        await tester.drag(
+          find.byType(CustomScrollView).last,
+          const Offset(0, -630),
+        );
+        await tester.pumpAndSettle();
+        Finder memberRow(int i) => find.ancestor(
+          of: find.text('Member $i'),
+          matching: find.byType(ConsoleReadingRow),
+        );
+        final bottom = tester.getBottomLeft(row('2')).dy;
+        final reading = [for (var i = 1; i <= 50; i++) i].firstWhere(
+          (i) =>
+              memberRow(i).evaluate().isNotEmpty &&
+              tester.getBottomLeft(memberRow(i)).dy > bottom,
+        );
+        final place = tester.getTopLeft(memberRow(reading)).dy;
+
+        // The members alone change first, then the window at equal versions.
+        incidents.refreshResult = ConsoleIncidentMemberRefresh(
+          rows: [for (var i = 1; i <= 50; i++) at(i, long)],
+        );
+        for (final timer in timers.timers.toList()) {
+          if (timer.isActive && timer.duration == const Duration(seconds: 10)) {
+            timer.fire();
+          }
+        }
+        await tester.pumpAndSettle();
+        expect(find.text(long), findsWidgets);
+        expect(
+          tester.getTopLeft(memberRow(reading)).dy,
+          closeTo(place, 1),
+        );
+        incidents.initial = window([
+          scoped('1', name: long),
+          twin,
+          open_,
+          scoped('4', name: 'icinga-old'),
+        ]);
+        await tester
+            .widget<IncidentListPage>(find.byType(IncidentListPage))
+            .controller
+            .pull();
+        await tester.pumpAndSettle();
+        expect(
+          tester.getTopLeft(memberRow(reading)).dy,
+          closeTo(place, 1),
+        );
+        // A waiting row shows the name it was last read with.
+        expect(find.text('Show changes'), findsOneWidget);
+        await update(tester, [
+          scoped('1', name: 'icinga-west'),
+          twin,
+          open_,
+          scoped('4', name: 'icinga-west'),
+        ]);
+        await tester.drag(
+          find.byType(CustomScrollView).last,
+          const Offset(0, 1500),
+        );
+        await tester.pumpAndSettle();
+        expect(inRow('1', find.text('source icinga-west')), findsOneWidget);
+        final colors = ConsoleColors.of(tester.element(row('1')));
+        final fill = tester
+            .widgetList<Container>(inRow('1', find.byType(Container)))
+            .map((c) => c.decoration)
+            .whereType<BoxDecoration>()
+            .firstWhere((d) => d.color != null);
+        expect(fill.color, colors.surface);
+        expect(
+          find.byWidgetPredicate(
+            (w) =>
+                w is Semantics &&
+                w.properties.liveRegion == true &&
+                (w.properties.label?.contains('icinga') ?? false),
+          ),
+          findsNothing,
+        );
+      } finally {
+        semantics.dispose();
+      }
+    });
+
+    testWidgets('names leave with the rows on refusal, also on a hidden tab', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        final late = Completer<ConsoleIncidentMembers>();
+        incidents.details.add(() => late.future);
+        await start(tester, [scoped('1'), _looksLike('2', null)]);
+        await open(tester, '1');
+        await tab(tester, 'alerts');
+        alerts.failure = ConsoleAccessDeniedException(
+          message: 'Console access denied',
+        );
+        alerts.streams.single.add(FeedWakeUp());
+        await tester.pumpAndSettle();
+        Finder named() => find.textContaining(_name, skipOffstage: false);
+        expect(named(), findsNothing);
+        alerts.failure = null;
+        incidents.initial = window([]);
+        await tester.tap(find.text('Try again'));
+        await tester.pumpAndSettle();
+        late.complete(
+          members([member('1').copyWith(sourceName: _name)]),
+        );
+        await tester.pumpAndSettle();
+        expect(named(), findsNothing);
+        await tab(tester, 'incidents');
+        expect(named(), findsNothing);
+        expect(find.bySemanticsLabel(RegExp(_name)), findsNothing);
+      } finally {
+        semantics.dispose();
+      }
+    });
   });
 }

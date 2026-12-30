@@ -5,6 +5,7 @@ fields:
   severity: String
   summary: String?
   source: String?
+  sourceName: String?
   sourceUrl: String?
   firstJoined: DateTime
   lastJoined: DateTime

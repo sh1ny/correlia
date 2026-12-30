@@ -58,6 +58,9 @@ final class IncidentLine extends StatelessWidget {
     final total = count;
     final label = Text(text, style: TextStyle(color: colors.muted));
     return Container(
+      constraints: total == null && padding == null
+          ? const BoxConstraints(minHeight: 40)
+          : null,
       padding:
           padding ??
           EdgeInsets.fromLTRB(
@@ -442,17 +445,14 @@ final class _IncidentCells extends StatelessWidget {
                 Align(alignment: Alignment.centerLeft, child: small(time)),
             ]
           : [
-              ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 21),
-                child: _Ends([
-                  Wrap(
-                    spacing: 8,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: facts,
-                  ),
-                  status,
-                ]),
-              ),
+              _Ends([
+                Wrap(
+                  spacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: facts,
+                ),
+                status,
+              ]),
               cells[5],
               _Ends([cells[6], cells[7]]),
               const SizedBox.shrink(),
@@ -551,9 +551,14 @@ final class IncidentRow extends StatelessWidget {
     final id = namespace != null && isSourceNamespace(namespace)
         ? namespace
         : null;
-    final short = id == null ? null : sources.shortened(id, ignoreMode: true);
+    // The folded row never shows the ID of a named source.
+    final name = id == null ? null : row.namespaceSourceName;
+    final short = id == null
+        ? null
+        : name ?? sources.shortened(id, ignoreMode: true);
     final scope = switch ((distinguishNamespace, id, short, namespace)) {
       (false, _, _, _) => null,
+      (true, _, final shown?, _) when name != null => 'source $shown',
       (true, _, final suffix?, _) => 'source ending $suffix',
       (true, final source?, null, _) => 'source $source',
       (true, null, null, final name?) => 'namespace $name',
@@ -614,9 +619,11 @@ final class IncidentRow extends StatelessWidget {
         ? null
         : short != null
         ? Tooltip(
-            message: id!,
+            message: name == null ? id! : sourceNameAndId(name, id!),
             excludeFromSemantics: true,
-            child: Text('source $short'),
+            child: Text.rich(
+              TextSpan(text: 'source ', children: sourceNameSpans(short)),
+            ),
           )
         : id != null
         ? Wrap(
@@ -1012,7 +1019,9 @@ final class _OpeningGrouping extends StatelessWidget {
     final id = namespace != null && isSourceNamespace(namespace)
         ? namespace
         : null;
-    final ending = id != null && width > 1000 ? sources.shortened(id) : null;
+    final name = id == null ? null : row.namespaceSourceName;
+    final short = id != null && width > 1000 && sources.isShort(id, name);
+    final ending = short ? sources.shortened(id) : null;
     final suffix = switch ((namespace, stated, id, one)) {
       (null, _, _, _) => '',
       (_, true, null, _) => ', namespace ',
@@ -1029,6 +1038,12 @@ final class _OpeningGrouping extends StatelessWidget {
       alignment: PlaceholderAlignment.baseline,
       baseline: TextBaseline.alphabetic,
     );
+    final spoken = switch ((name, id)) {
+      (final name?, final id?) => short ? name : sourceNameAndId(name, id),
+      _ when short => 'ending $ending',
+      _ => namespace ?? '',
+    };
+    final (opening, closing) = name == null ? ('', '.') : ('(ID ', ').');
     final explanation = Text.rich(
       TextSpan(
         children: [
@@ -1038,30 +1053,34 @@ final class _OpeningGrouping extends StatelessWidget {
             style: const TextStyle(fontWeight: FontWeight.w700),
           ),
           TextSpan(text: '$introduction$values$suffix'),
-          if (ending != null)
+          if (name != null) ...sourceNameSpans(name),
+          if (name != null && short)
+            const TextSpan(text: '.')
+          else if (short)
             inline(
               Tooltip(
-                message: id!,
+                message: id,
                 excludeFromSemantics: true,
                 child: MediaQuery.withNoTextScaling(child: Text('$ending.')),
               ),
             )
-          else if (id != null)
-            for (final part in sourceIdSegments(id))
+          else if (id != null) ...[
+            if (name != null) const TextSpan(text: ' '),
+            for (final (i, part) in sourceIdSegments(id).indexed)
               inline(
                 MediaQuery.withNoTextScaling(
                   child: Text(
-                    part.endsWith('-') ? part : '$part.',
+                    '${i == 0 ? opening : ''}$part'
+                    '${part.endsWith('-') ? '' : closing}',
                     softWrap: false,
                   ),
                 ),
-              )
-          else
+              ),
+          ] else
             TextSpan(text: '${namespace ?? ''}.'),
         ],
       ),
-      semanticsLabel:
-          '$prefix${row.ruleId}$introduction$values$suffix${ending == null ? namespace ?? '' : 'ending $ending'}.',
+      semanticsLabel: '$prefix${row.ruleId}$introduction$values$suffix$spoken.',
     );
     return id == null ? explanation : ConsoleTextSelection(child: explanation);
   }
@@ -1211,6 +1230,8 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
     final refreshFailure = _showRefreshFailure;
     final failed = panel.failed && frozen == null && !panel.refreshFailed;
     final initialFailure = failed && rows.isEmpty;
+    final canCollapse =
+        frozen != null || rows.isNotEmpty && (panel.failed || row.members > 50);
     final separatePageWarning = failed && (initialFailure || width < 700);
     String pageFailureText() => initialFailure
         ? 'The alerts in this incident did not load.'
@@ -1244,7 +1265,13 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
       0,
     );
     final zeroWidth = TextPainter.computeWidth(
-      text: TextSpan(text: '0', style: Theme.of(context).textTheme.bodyMedium),
+      // The drawn measure counts proportional zeros, not tabular ones.
+      text: TextSpan(
+        text: '0',
+        style: Theme.of(
+          context,
+        ).textTheme.bodyMedium!.copyWith(fontFeatures: const []),
+      ),
       textDirection: Directionality.of(context),
       textScaler: MediaQuery.textScalerOf(context),
     );
@@ -1521,7 +1548,8 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
                   EdgeInsets.only(
                     top: initialFailure && width < 700
                         ? 8
-                        : !initialFailure && (failed || panel.hasMore)
+                        : canCollapse ||
+                              !initialFailure && (failed || panel.hasMore)
                         ? 12
                         : 0,
                     bottom: 24,
@@ -1571,9 +1599,7 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
                                   : () => _page(widget.controller.loadMore),
                             ),
                           ),
-                        if (frozen != null ||
-                            (rows.isNotEmpty &&
-                                (panel.failed || row.members > 50)))
+                        if (canCollapse)
                           ConsoleAction(
                             width: width,
                             label: 'Collapse incident',
@@ -1929,10 +1955,7 @@ final class _MemberCells extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 3,
         children: [
-          ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 21),
-            child: Wrap(spacing: 14, children: [cells[0], cells[1]]),
-          ),
+          Wrap(spacing: 14, children: [cells[0], cells[1]]),
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [cells[2], cells[3]],
@@ -1952,10 +1975,12 @@ final class _MemberCells extends StatelessWidget {
             )
           else
             identity,
-          cells[4],
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [cells[4], cells[5]],
+          ),
           // An empty cell would still add its spacing.
-          for (final index in const [5, 6])
-            if (_cells[index] is! SizedBox) cells[index],
+          if (_cells[6] is! SizedBox) cells[6],
         ],
       );
     }
@@ -2169,18 +2194,27 @@ final class _MemberRow extends StatelessWidget {
               ),
               ConsoleSourceLabel(
                 id: member.source,
+                name: member.sourceName,
                 ids: controller.sourceIds,
-                wide: width > 1000,
+                width: width,
+                quiet: !member.active,
                 style:
                     width > 1000 &&
-                        controller.sourceIds.shortened(member.source ?? '') !=
-                            null
+                        (member.source == null ||
+                            controller.sourceIds.isShort(
+                              member.source!,
+                              member.sourceName,
+                            ))
                     ? TextStyle(color: colors.muted)
                     : small,
               ),
               Text(
                 onPhone ? 'Joined $joined' : joined,
-                style: onPhone ? small : null,
+                style: onPhone
+                    ? small
+                    : member.active
+                    ? null
+                    : TextStyle(color: colors.muted),
               ),
               departure,
               if (other.isEmpty)

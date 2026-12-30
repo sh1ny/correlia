@@ -5,6 +5,7 @@ import 'package:serverpod/serverpod.dart';
 import '../correlation/correlation_document.dart';
 import '../feed/activity_page.dart';
 import '../feed/feed_cursor.dart';
+import '../feed/source_names.dart';
 import '../generated/protocol.dart';
 import '../people/team_access.dart';
 import 'incident_read_budget.dart';
@@ -206,7 +207,9 @@ WHERE a.entity_kind='incident' AND i.tenant=@tenant
         ? const <DatabaseResultRow>[]
         : await _sql.query(
             '''
+      WITH $sourceNames
       SELECT i.id,i.version,i.status,i.rule_id,i.snapshot_id,i.group_namespace,i.display_parts::text,
+        names.name AS namespace_source_name,
         i.current_severity,i.peak_severity,i.acknowledged_at,i.active_members,
         i.opened_seconds,i.opened_nanos,i.resolved_seconds,i.resolved_nanos,i.closed_at,
         i.reopened_seconds,i.reopened_nanos,i.prior_resolved_seconds,i.prior_resolved_nanos,
@@ -240,6 +243,7 @@ WHERE a.entity_kind='incident' AND i.tenant=@tenant
       LEFT JOIN person splitter ON 'person:'||splitter.id::text=split.actor_ref AND i.status='open'
       LEFT JOIN incidents origin ON origin.id=i.split_from_id
       LEFT JOIN incidents target ON target.id=i.merged_into_id
+      LEFT JOIN source_names names ON names.id=i.group_namespace
       CROSS JOIN $readable
         i.tenant=@tenant AND i.id=ANY(@ids::bigint[]) AND i.crossed_version IS NOT NULL
     ''',
@@ -334,6 +338,7 @@ ConsoleIncidentView _project(_Row row, String ruleId, String? ruleState) =>
       ruleId: ruleId,
       ruleState: ruleState,
       namespace: row['group_namespace'] as String?,
+      namespaceSourceName: row['namespace_source_name'] as String?,
       parts: [
         for (final part
             in (jsonDecode(row['display_parts'] as String) as List<Object?>)

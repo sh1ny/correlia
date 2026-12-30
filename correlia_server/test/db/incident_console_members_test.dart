@@ -15,6 +15,7 @@ import 'package:test/test.dart';
 
 import '../integration/test_tools/serverpod_test_tools.dart';
 import '../support/incident_fixture.dart';
+import '../support/source_names.dart';
 import '../support/team_fixture.dart';
 
 Matcher _fails(String code) => throwsA(
@@ -284,6 +285,94 @@ FROM generate_series(1,$count) g RETURNING id) SELECT min(id) AS id FROM added''
           (row.id, row.members, row.firing, row.firingAtClose),
           ('$id', 251, 249, 249),
         );
+      });
+
+      test('SN7 Parent scope controls member names', () async {
+        h.publish([
+          incidentRule('r', count: 1),
+          incidentRule('red', keys: ['red'], count: 1),
+        ]);
+        await h.applyAll([
+          for (var i = 0; i < 52; i++)
+            await h.firing(
+              'a$i',
+              t: i,
+              labels: {'grp': 'g', if (i == 5) 'red': 'red'},
+            ),
+        ]);
+        await h.fire('foreign', t: 60, labels: {'red': 'red'});
+        final {'r': id, 'red': red} = await byRule();
+        await assign(red, 'red');
+        await h.clear('a1', t: 61);
+        // Odd alerts come from another source of the same shared namespace.
+        await session.db.unsafeSimpleExecute('''
+UPDATE alerts SET "sourceInstance"=CASE WHEN substr(summary,2)::int%2=1
+  THEN '${namedSource(1)}' ELSE '${namedSource(0)}' END WHERE summary LIKE 'a%';
+UPDATE alerts SET "sourceInstance"='${namedSource(2)}' WHERE summary='foreign';
+''');
+        final lost = await h.alertId('a3');
+        await session.db.transaction(
+          (tx) => session.db.unsafeSimpleExecute(
+            'SET LOCAL session_replication_role=replica; '
+            'DELETE FROM alerts WHERE id=$lost',
+            transaction: tx,
+          ),
+        );
+        await publishSourceNames(session, {
+          namedSource(0): 'icinga-fra',
+          namedSource(1): 'am-prod',
+          namedSource(2): 'payroll-fra',
+        });
+        void named(Iterable<ConsoleIncidentMember> rows) {
+          for (final row in rows) {
+            final expected = row.alertId == '$lost'
+                ? (null, null)
+                : int.parse(row.summary!.substring(1)).isOdd
+                ? (namedSource(1), 'am-prod')
+                : (namedSource(0), 'icinga-fra');
+            expect((row.source, row.sourceName), expected);
+          }
+        }
+
+        final first = await page(id);
+        final second = await page(id, cursor: first.nextCursor);
+        final all = [...first.rows, ...second.rows];
+        expect(all, hasLength(52));
+        expect(all.last.active, isFalse);
+        named(all);
+
+        await h.fire('late', t: 70, labels: {'grp': 'g'});
+        await session.db.unsafeExecute(
+          "UPDATE alerts SET summary='b52',"
+          '"sourceInstance"=\'${namedSource(0)}\' WHERE summary=\'late\'',
+        );
+        final arrivals = await page(id, after: first.throughPlacement);
+        expect(arrivals.rows.single.summary, 'b52');
+        named(arrivals.rows);
+
+        final foreign = await h.alertId('foreign');
+        final again = await refresh(
+          id,
+          alerts: [
+            for (final name in ['a1', 'a3', 'a5']) await h.alertId(name),
+            foreign,
+          ],
+        );
+        expect(again.rows.map((row) => row.alertId), [
+          for (final name in ['a1', 'a3', 'a5']) '${await h.alertId(name)}',
+        ]);
+        named(again.rows);
+        for (final answer in [first, second, arrivals, again]) {
+          expect('$answer', isNot(contains('payroll-fra')));
+        }
+        final hidden = (await page(red, by: admin)).rows;
+        expect(hidden.map((row) => row.sourceName), contains('payroll-fra'));
+        for (final alerts in [
+          <int>[],
+          [foreign],
+        ]) {
+          await expectLater(refresh(red, alerts: alerts), _fails('not_found'));
+        }
       });
 
       test('TR16 Hidden and visible links', () async {

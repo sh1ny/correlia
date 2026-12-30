@@ -476,6 +476,105 @@ void main() {
           2,
         );
       });
+      test('SN3 Rename and remove without rewriting pins', () async {
+        final session = builder.build();
+        final repository = IngestConfigRepository(
+          session,
+          secretStore: testSecretStore,
+        );
+        Future<IngestBootstrap> publish(
+          int revision, {
+          String? name,
+          IngestBootstrap? after,
+          bool withSource = true,
+        }) {
+          final config = cutoverV2(revision);
+          final [source] = config['sources']! as List<Map<String, Object?>>;
+          return repository.publishConfig(
+            {
+              ...config,
+              'sources': [
+                if (withSource) {...source, 'name': ?name},
+              ],
+              'expected_active_snapshot': ?after?.snapshotId,
+            },
+            {'source-token': token(1), 'key-v1': token(2)},
+            runMode: 'test',
+          );
+        }
+
+        final first = await publish(1, name: 'icinga-fra');
+        await pipeline_fixture.seed(session, [payload.alert()]);
+        final pipeline = PipelineRepository(
+          session,
+          clock: () => pipeline_fixture.now,
+        );
+        await pipeline.pinOne();
+        expect(await pipeline.processOne(), isTrue);
+        // Everything stored for the source, including the pin of its work and
+        // the first snapshot.
+        Future<List<Object?>> stored() async => [
+          for (final table in [
+            'raw_inbox',
+            'events',
+            'outbox',
+            'alerts',
+            'incidents',
+            'activity',
+          ])
+            [
+              for (final row in await session.db.unsafeQuery(
+                'SELECT to_jsonb(t)::text FROM $table t ORDER BY 1',
+              ))
+                row[0],
+            ],
+          await repository.snapshot(first.snapshotId),
+        ];
+        Future<void> active(IngestBootstrap config) async => expect(
+          (await repository.activeSnapshot())!['snapshotId'],
+          config.snapshotId,
+        );
+        final before = await stored();
+        expect(before[2], isNotEmpty);
+        expect(before[3], isNotEmpty);
+
+        await expectLater(
+          publish(1, name: 'icinga-west'),
+          throwsA(isA<SnapshotActivationError>()),
+        );
+        await expectLater(
+          publish(2, name: 'icinga-west', after: input(9)),
+          throwsA(
+            isA<BootstrapError>().having(
+              (e) => e.code,
+              'code',
+              'snapshot_mismatch',
+            ),
+          ),
+        );
+        await expectLater(
+          publish(2, name: 'deadbeef', after: first),
+          throwsA(isA<BootstrapError>()),
+        );
+        await active(first);
+
+        final renamed = await publish(2, name: 'icinga-west', after: first);
+        await active(renamed);
+        await publish(2, name: 'icinga-west');
+        await active(renamed);
+        final unnamed = await publish(3, after: renamed);
+        await active(unnamed);
+        final removed = await publish(4, after: unnamed, withSource: false);
+        await active(removed);
+        expect(
+          {
+            for (final config in [first, renamed, unnamed, removed])
+              config.snapshotId,
+          },
+          hasLength(4),
+        );
+        expect(await stored(), before);
+      });
       test('empty_registry_and_missing_secret', () async {
         final repository = IngestConfigRepository(
           builder.build(),

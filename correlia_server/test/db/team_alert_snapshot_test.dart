@@ -9,6 +9,7 @@ import 'package:test/test.dart';
 import '../integration/test_tools/serverpod_test_tools.dart';
 import '../support/counting_session.dart';
 import '../support/incident_fixture.dart';
+import '../support/source_names.dart';
 import '../support/team_fixture.dart';
 
 void main() {
@@ -333,6 +334,94 @@ FROM (VALUES ('blue',501),('red',502)) t(team,total), generate_series(1,total) n
         }
       });
 
+      test('SN5 Names follow returned alerts', () async {
+        await member('red');
+        final ids = <String, int>{};
+        for (final (index, alert) in [
+          'named',
+          'resolved',
+          'unnamed',
+          'hidden',
+          'later',
+        ].indexed) {
+          final id = ids[alert] = await h.alertId(alert);
+          await session.db.unsafeExecute(
+            'UPDATE alerts SET "sourceInstance"=\'${namedSource(index)}\','
+            "status='${alert == 'resolved' ? 'resolved' : 'firing'}' "
+            'WHERE id=$id',
+          );
+        }
+        await label('hidden', 'red');
+        // Rewrites the first row, so that it no longer comes first on disk.
+        await session.db.unsafeExecute(
+          'UPDATE alerts SET version=2 WHERE id=${ids['named']}',
+        );
+        await session.db.unsafeSimpleExecute('''
+DELETE FROM activity;
+INSERT INTO activity(occurred_at,entity_kind,entity_id,entity_version,change_kind,actor_kind)
+SELECT now(),'alert',id,n,'changed','pipeline'
+FROM (VALUES (1,${ids['unnamed']}),(2,${ids['named']}),(3,${ids['hidden']}),
+  (4,999999),(5,${ids['named']}),(6,${ids['resolved']}),(7,${ids['later']})) v(n,id)
+ORDER BY n;
+''');
+        Future<(AlertSnapshot, FeedPage)> read(String person) async {
+          final reader = teamReader(people[person]!);
+          while (true) {
+            final page = await FeedReader(session).feed(reader, 'v1.0.0', 4);
+            if (!page.heldBack) return (await snapshot(person), page);
+          }
+        }
+
+        Map<String, Object?> plain(SerializableModel model) {
+          final json = model.toJson() as Map<String, Object?>;
+          for (final row
+              in (json['alerts']! as List).cast<Map<String, Object?>>()) {
+            row.remove('sourceName');
+          }
+          return json;
+        }
+
+        // Without any active configuration there are no names.
+        final (unnamed, unnamedPage) = await read('outsider');
+        expect(unnamed.alerts.map((a) => a.sourceName), everyElement(isNull));
+        await publishSourceNames(session, {
+          namedSource(0): 'icinga-fra',
+          namedSource(1): 'old-west',
+          namedSource(2): null,
+          namedSource(3): 'payroll-fra',
+          namedSource(4): 'am-prod',
+        });
+        final (named, page) = await read('outsider');
+        expect(
+          {for (final a in named.alerts) a.summary: a.sourceName},
+          {'named': 'icinga-fra', 'unnamed': null, 'later': 'am-prod'},
+        );
+        expect(
+          [for (final a in page.alerts) (a.summary, a.status, a.sourceName)],
+          [
+            ('named', 'firing', 'icinga-fra'),
+            ('resolved', 'resolved', 'old-west'),
+            ('unnamed', 'firing', null),
+          ],
+        );
+        expect(page.entries.map((e) => e.entityVersion), [1, 2, 5, 6]);
+        expect(page.more, isTrue);
+        expect('$page', isNot(contains('am-prod')));
+        for (final answer in ['$named', '$page']) {
+          expect(answer, isNot(contains('payroll-fra')));
+        }
+        expect(plain(page), plain(unnamedPage));
+        expect(
+          plain(named)..remove('cursor'),
+          plain(unnamed)..remove('cursor'),
+        );
+        final (full, _) = await read('red');
+        expect(
+          full.alerts.singleWhere((a) => a.summary == 'hidden').sourceName,
+          'payroll-fra',
+        );
+      });
+
       test('More teams need no more statements', () async {
         await h.alertId('alert');
         Future<int> statements() async {
@@ -343,6 +432,10 @@ FROM (VALUES ('blue',501),('red',502)) t(team,total), generate_series(1,total) n
         }
 
         final none = await statements();
+        await publishSourceNames(session, {
+          for (var n = 0; n < 10; n++) namedSource(n): 'source-$n',
+        });
+        expect(await statements(), none);
         await session.db.unsafeSimpleExecute('''
 INSERT INTO team SELECT 'team'||n,'Team' FROM generate_series(1,1000) n;
 INSERT INTO team_member SELECT '${people['outsider']!.id}','team'||n,'viewer'

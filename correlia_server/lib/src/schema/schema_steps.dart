@@ -142,6 +142,7 @@ List<SchemaStep> get schemaSteps => [
     File('schema/0028_team_reads.sql').readAsStringSync(),
   ),
   SchemaStep(29, File('schema/0029_team_assignment.sql').readAsStringSync()),
+  SchemaStep(30, File('schema/0030_source_names.sql').readAsStringSync()),
 ];
 
 /// Installs the publisher-version trigger and backfill boundaries in one

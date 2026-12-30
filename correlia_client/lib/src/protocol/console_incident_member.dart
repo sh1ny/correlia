@@ -21,6 +21,7 @@ abstract class ConsoleIncidentMember
     required this.severity,
     this.summary,
     this.source,
+    this.sourceName,
     this.sourceUrl,
     required this.firstJoined,
     required this.lastJoined,
@@ -37,6 +38,7 @@ abstract class ConsoleIncidentMember
     required String severity,
     String? summary,
     String? source,
+    String? sourceName,
     String? sourceUrl,
     required DateTime firstJoined,
     required DateTime lastJoined,
@@ -56,6 +58,7 @@ abstract class ConsoleIncidentMember
       severity: jsonSerialization['severity'] as String,
       summary: jsonSerialization['summary'] as String?,
       source: jsonSerialization['source'] as String?,
+      sourceName: jsonSerialization['sourceName'] as String?,
       sourceUrl: jsonSerialization['sourceUrl'] as String?,
       firstJoined: _isc.DateTimeJsonExtension.fromJson(
         jsonSerialization['firstJoined'],
@@ -85,6 +88,8 @@ abstract class ConsoleIncidentMember
 
   String? source;
 
+  String? sourceName;
+
   String? sourceUrl;
 
   DateTime firstJoined;
@@ -110,6 +115,7 @@ abstract class ConsoleIncidentMember
     String? severity,
     String? summary,
     String? source,
+    String? sourceName,
     String? sourceUrl,
     DateTime? firstJoined,
     DateTime? lastJoined,
@@ -128,6 +134,7 @@ abstract class ConsoleIncidentMember
       'severity': severity,
       if (summary != null) 'summary': summary,
       if (source != null) 'source': source,
+      if (sourceName != null) 'sourceName': sourceName,
       if (sourceUrl != null) 'sourceUrl': sourceUrl,
       'firstJoined': firstJoined.toJson(),
       'lastJoined': lastJoined.toJson(),
@@ -149,6 +156,7 @@ abstract class ConsoleIncidentMember
       'severity': severity,
       if (summary != null) 'summary': summary,
       if (source != null) 'source': source,
+      if (sourceName != null) 'sourceName': sourceName,
       if (sourceUrl != null) 'sourceUrl': sourceUrl,
       'firstJoined': firstJoined.toJson(),
       'lastJoined': lastJoined.toJson(),
@@ -176,6 +184,7 @@ class _ConsoleIncidentMemberImpl extends ConsoleIncidentMember {
     required String severity,
     String? summary,
     String? source,
+    String? sourceName,
     String? sourceUrl,
     required DateTime firstJoined,
     required DateTime lastJoined,
@@ -190,6 +199,7 @@ class _ConsoleIncidentMemberImpl extends ConsoleIncidentMember {
          severity: severity,
          summary: summary,
          source: source,
+         sourceName: sourceName,
          sourceUrl: sourceUrl,
          firstJoined: firstJoined,
          lastJoined: lastJoined,
@@ -210,6 +220,7 @@ class _ConsoleIncidentMemberImpl extends ConsoleIncidentMember {
     String? severity,
     Object? summary = _Undefined,
     Object? source = _Undefined,
+    Object? sourceName = _Undefined,
     Object? sourceUrl = _Undefined,
     DateTime? firstJoined,
     DateTime? lastJoined,
@@ -225,6 +236,7 @@ class _ConsoleIncidentMemberImpl extends ConsoleIncidentMember {
       severity: severity ?? this.severity,
       summary: summary is String? ? summary : this.summary,
       source: source is String? ? source : this.source,
+      sourceName: sourceName is String? ? sourceName : this.sourceName,
       sourceUrl: sourceUrl is String? ? sourceUrl : this.sourceUrl,
       firstJoined: firstJoined ?? this.firstJoined,
       lastJoined: lastJoined ?? this.lastJoined,

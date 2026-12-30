@@ -154,6 +154,7 @@ final class IcingaStreamOptions {
 final class IngestSource {
   IngestSource({
     required this.id,
+    this.name,
     required this.kind,
     required this.declaredAt,
     required this.namespace,
@@ -170,6 +171,9 @@ final class IngestSource {
        excludedIdentityLabels = Set.unmodifiable(excludedIdentityLabels),
        outputIds = List.unmodifiable(outputIds);
   final String id;
+
+  /// The label people read in the console, never an identity.
+  final String? name;
   final SourceKind kind;
 
   /// The index of this source in the file's `sources` list, for field errors.
@@ -196,6 +200,7 @@ final class IngestSource {
   /// The deterministic public representation; old routing keys retain their shape.
   Map<String, Object?> toJson() => {
     'id': id,
+    'name': ?name,
     'kind': kind.name,
     'namespace': namespace,
     'enabled': enabled,
@@ -395,6 +400,24 @@ IcingaStreamOptions _streamOptions(Map<String, Object?> row, String field) {
   );
 }
 
+final _sourceNamePattern = RegExp(r'^[A-Za-z0-9-]{1,64}$');
+final _shortIdPattern = RegExp(r'^[a-fA-F0-9]{8}$');
+
+/// Checks a source name, which must not look like a whole or shortened ID.
+String _sourceName(Object? value, String field) {
+  if (value is! String || !_sourceNamePattern.hasMatch(value)) {
+    _bad('config', field, 'Use 1 to 64 letters A to Z, digits or hyphens.');
+  }
+  if (_uuidPattern.hasMatch(value) || _shortIdPattern.hasMatch(value)) {
+    _bad(
+      'config',
+      field,
+      'Choose a different name. This looks like a source ID.',
+    );
+  }
+  return value;
+}
+
 IngestSource _parseSource(
   Map<String, Object?> row,
   int index,
@@ -408,6 +431,7 @@ IngestSource _parseSource(
 ) {
   _sourceFields(row, {
     'id',
+    'name',
     'namespace',
     'enabled',
     'path_token_enabled',
@@ -428,6 +452,9 @@ IngestSource _parseSource(
     },
   }, field);
   final id = _uuid(row['id'], '$field.id');
+  final name = row.containsKey('name')
+      ? _sourceName(row['name'], '$field.name')
+      : null;
   final kind =
       SourceKind.named(version == 1 ? 'alertmanager' : row['kind']) ??
       _bad('config', '$field.kind', 'kind');
@@ -563,6 +590,7 @@ IngestSource _parseSource(
   }
   return IngestSource(
     id: id,
+    name: name,
     kind: kind,
     declaredAt: index,
     namespace: namespace,

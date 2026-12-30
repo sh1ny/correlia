@@ -21,6 +21,7 @@ abstract class AlertView
     required this.severity,
     required this.summary,
     required this.sourceInstance,
+    this.sourceName,
     this.firingSince,
     required this.lastObservedAt,
     this.generatorUrl,
@@ -33,6 +34,7 @@ abstract class AlertView
     required String severity,
     required String summary,
     required String sourceInstance,
+    String? sourceName,
     DateTime? firingSince,
     required DateTime lastObservedAt,
     String? generatorUrl,
@@ -46,6 +48,7 @@ abstract class AlertView
       severity: jsonSerialization['severity'] as String,
       summary: jsonSerialization['summary'] as String,
       sourceInstance: jsonSerialization['sourceInstance'] as String,
+      sourceName: jsonSerialization['sourceName'] as String?,
       firingSince: jsonSerialization['firingSince'] == null
           ? null
           : _is.DateTimeJsonExtension.fromJson(
@@ -70,6 +73,8 @@ abstract class AlertView
 
   String sourceInstance;
 
+  String? sourceName;
+
   DateTime? firingSince;
 
   DateTime lastObservedAt;
@@ -86,6 +91,7 @@ abstract class AlertView
     String? severity,
     String? summary,
     String? sourceInstance,
+    String? sourceName,
     DateTime? firingSince = const _is.$UndefinedDateTime(),
     DateTime? lastObservedAt,
     String? generatorUrl,
@@ -100,6 +106,7 @@ abstract class AlertView
       'severity': severity,
       'summary': summary,
       'sourceInstance': sourceInstance,
+      if (sourceName != null) 'sourceName': sourceName,
       if (firingSince != null) 'firingSince': firingSince?.toJson(),
       'lastObservedAt': lastObservedAt.toJson(),
       if (generatorUrl != null) 'generatorUrl': generatorUrl,
@@ -116,6 +123,7 @@ abstract class AlertView
       'severity': severity,
       'summary': summary,
       'sourceInstance': sourceInstance,
+      if (sourceName != null) 'sourceName': sourceName,
       if (firingSince != null) 'firingSince': firingSince?.toJson(),
       'lastObservedAt': lastObservedAt.toJson(),
       if (generatorUrl != null) 'generatorUrl': generatorUrl,
@@ -138,6 +146,7 @@ class _AlertViewImpl extends AlertView {
     required String severity,
     required String summary,
     required String sourceInstance,
+    String? sourceName,
     DateTime? firingSince,
     required DateTime lastObservedAt,
     String? generatorUrl,
@@ -148,6 +157,7 @@ class _AlertViewImpl extends AlertView {
          severity: severity,
          summary: summary,
          sourceInstance: sourceInstance,
+         sourceName: sourceName,
          firingSince: firingSince,
          lastObservedAt: lastObservedAt,
          generatorUrl: generatorUrl,
@@ -164,6 +174,7 @@ class _AlertViewImpl extends AlertView {
     String? severity,
     String? summary,
     String? sourceInstance,
+    Object? sourceName = _Undefined,
     DateTime? firingSince = const _is.$UndefinedDateTime(),
     DateTime? lastObservedAt,
     Object? generatorUrl = _Undefined,
@@ -175,6 +186,7 @@ class _AlertViewImpl extends AlertView {
       severity: severity ?? this.severity,
       summary: summary ?? this.summary,
       sourceInstance: sourceInstance ?? this.sourceInstance,
+      sourceName: sourceName is String? ? sourceName : this.sourceName,
       firingSince: firingSince is _is.UndefinedSentinel
           ? this.firingSince
           : firingSince,

@@ -38,7 +38,7 @@ final class BootstrapError implements Exception {
   /// The bounded configuration path, never a supplied value.
   final String field;
 
-  /// The allowlisted failure code.
+  /// The allowlisted failure code, or a fixed explanation for the operator.
   final String code;
 
   /// The validated UUID of a missing matcher output.
@@ -497,6 +497,7 @@ final class IngestBootstrap {
       }
       final sources = <IngestSource>[];
       final sourceIds = <String>{};
+      final sourceNames = <String>{};
       for (final (index, value) in _list(
         root['sources'],
         64,
@@ -515,6 +516,15 @@ final class IngestBootstrap {
           now,
         );
         if (!sourceIds.add(source.id)) _bad('config', '$field.id', 'duplicate');
+        if (source.name case final name?
+            when !sourceNames.add(name.toLowerCase())) {
+          _bad(
+            'config',
+            '$field.name',
+            'Another source already uses that name. '
+                'Uppercase and lowercase count as the same.',
+          );
+        }
         sources.add(source);
       }
       sources.sort((a, b) => a.id.compareTo(b.id));
