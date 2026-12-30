@@ -839,6 +839,29 @@ void main() {
     }
   });
 
+  test('IQ17 a choice waits for the check after an outage', () async {
+    final check = Completer<void>();
+    controller = IncidentFeedController(
+      api: api..initial = matches([incident('1')]),
+      clock: () => now,
+      timerFactory: timers.create,
+      recheck: () => check.future,
+    );
+    await controller.start();
+    await api.streams.last.close();
+    fire(const Duration(seconds: 1));
+    controller.show(critical);
+    fire(const Duration(seconds: 10));
+    await flush();
+    expect(controller.phase, ConsolePhase.reconnecting);
+    expect((api.snapshots, api.feeds.length, shown()), (1, 0, null));
+
+    check.complete();
+    await flush();
+    expect((controller.phase, shown()), (ConsolePhase.live, '1'));
+    expect((api.snapshots, api.queries.last), (2, critical));
+  });
+
   test('IQ8 Mixed versions and invalid input', () async {
     // An older server ignores the query and has no match counts.
     final old = window([incident('1')]);

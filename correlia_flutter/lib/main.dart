@@ -500,6 +500,25 @@ final class _Shell extends StatefulWidget {
   State<_Shell> createState() => _ShellState();
 }
 
+/// Leaves out the view that Flutter puts behind selectable text in a browser.
+///
+/// The view can take the focus, but nothing on the screen would show it.
+final class _PageOrder extends ReadingOrderTraversalPolicy {
+  @override
+  Iterable<FocusNode> sortDescendants(
+    Iterable<FocusNode> descendants,
+    FocusNode currentNode,
+  ) => super.sortDescendants(
+    descendants.where(
+      (node) =>
+          node == currentNode ||
+          node.context?.findAncestorWidgetOfExactType<PlatformViewLink>() ==
+              null,
+    ),
+    currentNode,
+  );
+}
+
 final class _ShellState extends State<_Shell> {
   final _scaffold = GlobalKey<ScaffoldState>();
   final _controls = GlobalKey<IncidentControlsState>();
@@ -509,6 +528,7 @@ final class _ShellState extends State<_Shell> {
     _ConsoleRoute.incidents: FocusNode(),
     _ConsoleRoute.alerts: FocusNode(),
   };
+  final _pageOrder = _PageOrder();
   var _menuOpen = false;
 
   /// Whether the last layout had room for the fixed navigation.
@@ -608,6 +628,7 @@ final class _ShellState extends State<_Shell> {
                   Expanded(
                     key: const ValueKey('page'),
                     child: FocusTraversalGroup(
+                      policy: _pageOrder,
                       child: _page(context, rail: rail),
                     ),
                   ),

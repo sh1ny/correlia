@@ -1,15 +1,15 @@
 # Visual review
 
-I compared the built console with the approved drawing, Revision 2, on 2026-12-30 and 31. The pictures show commit `15803b82`, taken in headless Chromium 161. A preview page supplied the incidents, people and alerts of the drawing. No server or real data was involved. The pictures stay outside the repository.
+I compared the built console with the approved drawing, Revision 2, on 2026-12-30 and 31. The pictures show commit `15803b82`, taken in headless Chromium 161. The first pre-ship round changed only the Tab order and one wait after an outage. I took eight pictures again after it, and all are identical. A preview page supplied the incidents, people and alerts of the drawing. No server or real data was involved. The pictures stay outside the repository.
 
 ## Files
 
 | Path | SHA-256 |
 |---|---|
 | Drawing, `/mnt/f/Dev/study/correlia-list-controls/shots.sha256` | `3b1cc1c003f63ede99f441120a920103eee3d70fc7205d14ea533634f94695d8` |
-| Pairs, `/mnt/f/Dev/study/correlia-list-controls-build/pictures.sha256` | `fa3c9ae917f49c7fe7f5702cb3fd90e0560d67bdd079406928e44cd5056431dd` |
-| Overview, `/mnt/f/Dev/study/correlia-list-controls-build/overview.png` | `42d78135484f4d78167fbe0ce5a64ee85c75144482a71ebcca31e57fc3691426` |
-| List of differences, `/mnt/f/Dev/study/correlia-list-controls-build/differences.md` | `1bdf2499aa5a1fdf4d05aa2f6a1996875d94eb6285c5c138ccbb81cabd4d67f6` |
+| Pairs, `/mnt/f/Dev/study/correlia-list-controls-build/pictures.sha256` | `af057b7e9f11de414aacabf71d4db5638aa9ff2af8ccd9f6c400a3c4cf978cf8` |
+| Overview, `/mnt/f/Dev/study/correlia-list-controls-build/overview.png` | `628a86a82b81f0e9a5b146ca9e9f279e81e13b9645b30eb2fbba152741f7b4ba` |
+| List of differences, `/mnt/f/Dev/study/correlia-list-controls-build/differences.md` | `5018b2255fb06eca582c1d03c3f549f99a015537f40b914111d80fcef49abfe0` |
 
 All 337 pictures of the drawing match their hashes, and so do the files that `design.md` lists. No drawing changed.
 
@@ -23,16 +23,16 @@ All 337 pictures of the drawing match their hashes, and so do the files that `de
 - Colour and line break of "Last update".
 - Space inside the phone buttons, and around an empty list on a phone.
 - The note about peak severity beside "Resolved and closed".
+- Shift+Tab from the list had one more stop, without a focus ring. No picture shows this.
 
 ## Differences left
 
-`differences.md`, beside the pictures, describes each one. The owner has not decided on these six yet:
+`differences.md`, beside the pictures, describes each one. The owner has not decided on these five yet:
 
 1. While loading, grey bars under the number columns sit on the right. On a phone one short bar is missing.
 2. A link to an incident outside the list says "(not in this list)".
 3. With 1,000 or more open incidents, the count in the navigation takes a second line.
 4. Rows below an open incident, and the Critical label in two-line rows, sit 1 px higher.
 5. With 200% text at 1440 px, "Last update" stands below a long limit notice.
-6. Shift+Tab from the list has one more stop without a focus ring.
 
 The owner accepted four differences with the plan: Connecting after changed rights or a broken link, the notice for waiting changes of more than one kind, missing ended incidents named without a filter, and direct controls at 200% text from 1360 px.

@@ -508,12 +508,16 @@ async function keepsChoices(person) {
   await focused('Severity: Error and above');
   assert.equal(await steps(), before + 1, 'one choice is one history step');
   await person.sees('Filtered: 1 of 1 open, 0 of 0 resolved or closed');
-  // From the first row, Shift and Tab lead back to the choices.
-  await choice('Order: Most severe first').focus();
-  await press('Tab');
-  await focused(/^Incident \d+, Open/);
-  for (let back = 0; back < 2; back++) await press('Shift+Tab');
-  await focused('Order: Most severe first');
+  // Each key press moves to the next stop that a person can see, in both directions.
+  const stops = ['Severity: Error and above', 'Clear filters', 'Order: Most severe first', /^Incident \d+, Open/];
+  for (const stop of stops.slice(1)) {
+    await press('Tab');
+    await focused(stop);
+  }
+  for (const stop of stops.slice(0, -1).reverse()) {
+    await press('Shift+Tab');
+    await focused(stop);
+  }
 
   await choice('Order: Most severe first').click();
   await page.getByRole('menuitemradio', { name: 'Newest first', exact: true }).click();
@@ -704,7 +708,9 @@ async function prove(engine) {
 
     codes.push((await signIn(install, person)).code);
     await person.shows(reader, 'operator');
+    await person.reload(() => person.visit('/incidents?severity=critical'));
     await person.sees('AfterReconnect', false);
+    await person.button('Severity: Critical only').waitFor();
     assert.equal((await admin.call('people/remove', { email: reader })).status, 200);
     await person.sees('You are signed out.');
     reads = person.listTraffic();
@@ -712,7 +718,7 @@ async function prove(engine) {
     await admin.sees('AfterRemoval', false);
     await person.isSignedOut(reads);
     assert.equal(await person.page.getByText('AfterReconnect').count(), 0, 'the rows are gone');
-    assert.equal(await person.page.getByText('Critical only').count(), 0, 'the choices are gone');
+    assert.equal(await person.button('Severity: Critical only').count(), 0, 'the choices are gone');
     assert.equal(await person.person(), 401);
     assert.equal((await admin.call('people/invite', { email: reader, role: 'viewer' })).status, 200);
     codes.push((await signIn(install, person)).code);

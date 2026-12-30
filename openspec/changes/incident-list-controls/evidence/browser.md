@@ -1,6 +1,6 @@
 # Browser checks
 
-Run on 2026-12-31 with Playwright 1.66.1, headless, against a production image built from commit `15803b82`. Each run used its own random project, made-up people and made-up secrets.
+Run on 2026-12-31 with Playwright 1.66.1, headless, against a production image built from this branch after the first pre-ship round. Each run used its own random project, made-up people and made-up secrets.
 
 ## Sign-in flow
 
@@ -21,7 +21,7 @@ The flow kept its earlier steps, among them a changed role after a reload, the r
 - A reload keeps the choices.
 - After the server restart, the list reconnects with the same choices.
 - Back to `/incidents?st=%FF` shows "This link does not work", and Show all incidents leads back to the list.
-- Shift+Tab leads from the first row back to the controls.
+- Tab goes from Severity through Clear filters and the order to the first row. Shift+Tab visits the same stops backwards, with none in between.
 - After the removal of the person, the choices are gone. After sign-out, the sign-in form is there as before. The address keeps the choices, as planned, and widget tests check that the next person sees only their own rows there.
 
 On `st=%FF` the browser console showed 8 errors, 4 for each visit. In the debug build I read all 8: each is Flutter's `FormatException: Invalid UTF-8 byte`, as IQ6 allows. No other error appeared.
@@ -30,7 +30,7 @@ On `st=%FF` the browser console showed 8 errors, 4 for each visit. In the debug 
 
 The page for a broken link works for wrong names, values and duplicates, also when the address is opened directly. It cannot appear when someone opens or reloads an address with bytes that are not UTF-8, such as `/incidents?st=%FF`. The web server inside Serverpod answers "Bad Request" (400) before Correlia's code runs. `/alerts?x=%FF` does the same, and so does `main`. `%ZZ` and a lone `%` load normally. This change does not alter the server's behaviour.
 
-## Two defects found here and fixed
+## Defects found here and fixed
 
 - After a choice changed or a row opened, screen readers found no size or position for the menu items. `4f2de5bf` fixes it. I checked six ways to get there in the preview, all with full-size items.
 - Back with an open menu left the menu open. `15803b82` fixes it, with a widget test that failed before.
@@ -52,6 +52,8 @@ Read from Chrome on the preview page.
 
 ## Keyboard
 
-Enter opens a menu, the arrow keys move in it, Enter chooses, and Escape closes it and returns to its button. Widget tests check this, and the focus after Clear filters and after the fold. Going backwards from the list, Shift+Tab takes one more press before it reaches the controls. That stop has no focus ring.
+Enter opens a menu, the arrow keys move in it, Enter chooses, and Escape closes it and returns to its button. Widget tests check this, and the focus after Clear filters and after the fold. Tab and Shift+Tab visit the same visible stops, on a computer and on a phone, also with an open incident.
+
+In a browser, Flutter puts a view behind selectable text for the browser's own menu, and that view could take the focus without showing it. On `main` Shift+Tab goes back and forth between this view and the row, so nobody can leave the incident list backwards by keyboard. The page now leaves the view out. The Alerts page shares this order and also loses one stop without a focus ring. One other is left there, as on `main`. The arrow keys and Page Up and Page Down scroll both lists as before.
 
 No screen reader was run for this change.

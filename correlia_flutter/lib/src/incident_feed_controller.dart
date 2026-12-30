@@ -108,19 +108,15 @@ final class _DetailJob {
 /// Follows one current incident list and serializes its member reads.
 final class IncidentFeedController extends ChangeNotifier {
   /// Uses the console's clock and shared access state if supplied.
-  ///
-  /// Without a [query] it reads the default list.
   IncidentFeedController({
     required this._api,
-    ConsoleIncidentQuery? query,
     DateTime Function()? clock,
     TimerFactory? timerFactory,
     ValueNotifier<ConsoleStop?>? access,
     this._recheck,
     this._accepts,
     ConsoleSourceIds? sourceIds,
-  }) : _query = query ?? defaultIncidentQuery,
-       clock = clock ?? DateTime.now,
+  }) : clock = clock ?? DateTime.now,
        sourceIds = sourceIds ?? ConsoleSourceIds(),
        _ownsSourceIds = sourceIds == null,
        _timer = timerFactory ?? Timer.new,
@@ -164,11 +160,14 @@ final class IncidentFeedController extends ChangeNotifier {
   bool _busy = false;
   bool _wantSnapshot = true;
   bool _afterList = false;
+
+  /// Whether the person is still being checked after an outage.
+  bool _checking = false;
   int _epoch = 0;
 
   /// Goes up with each choice, so an answer to an earlier one is dropped.
   int _edit = 0;
-  ConsoleIncidentQuery? _query;
+  ConsoleIncidentQuery? _query = defaultIncidentQuery;
   int? _openTotal;
   int _streamEpoch = 0;
   int _failures = 0;
@@ -263,7 +262,7 @@ final class IncidentFeedController extends ChangeNotifier {
   }
 
   bool get _enabled => !_disposed && _access.value == null;
-  bool get _offline => _phase == ConsolePhase.offline;
+  bool get _offline => _phase == ConsolePhase.offline || _checking;
 
   /// Coalesces a requested list read into the one incident request queue.
   Future<void> pull() {
@@ -319,6 +318,7 @@ final class IncidentFeedController extends ChangeNotifier {
     _epoch++;
     _wantSnapshot = true;
     _busy = false;
+    _checking = false;
     _cancelStream();
     _delay?.cancel();
     _wake?.cancel();
@@ -332,6 +332,7 @@ final class IncidentFeedController extends ChangeNotifier {
       notifyListeners();
       if (_recheck case final recheck?) {
         final generation = _epoch;
+        _checking = true;
         try {
           await recheck();
         } catch (error) {
@@ -339,6 +340,7 @@ final class IncidentFeedController extends ChangeNotifier {
           return;
         }
         if (!_valid(generation)) return;
+        _checking = false;
       }
       _connect();
       if (!_offline) unawaited(pull());
