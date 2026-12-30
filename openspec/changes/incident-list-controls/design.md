@@ -15,7 +15,7 @@ TIER: FULL
 
 ## Context
 
-Baseline `8985601d`. S means `correlia_server/lib/src`, F means `correlia_flutter/lib`, I means `S/console/incident_console_reader.dart`, L means `F/src/incident_list_page.dart`, C means `F/src/incident_feed_controller.dart`. Scope is in proposal.md. The owner approved the drawing and D5 to D9 on 2026-12-30, not the plan or build. The coordinator runs the independent Opus 5.6 review, at most two rounds.
+Baseline `8985601d`. S means `correlia_server/lib/src`, F means `correlia_flutter/lib`, I means `S/console/incident_console_reader.dart`, L means `F/src/incident_list_page.dart`, C means `F/src/incident_feed_controller.dart`. Scope is in proposal.md. The owner approved the drawing and D5 to D9 on 2026-12-30, not the plan or build. The coordinator ran both independent Opus 5.6 rounds. See `review.md` for the findings and corrections.
 
 - `S/endpoints/incident_console_endpoint.dart:14-44` admits before the budget. I:37-90 opens one list scope and pages eligible activity separately. I:165-204 already has counts, open IDs and optional ended fill. I:205-280 projects the union with changed IDs and reads configurations. These are several statements in one view, not one statement per call.
 - `F/main.dart:103-117,139-155,174-190,664-685` parses paths only, pushes navigation, links bare paths and returns to Incidents on sign-in. `F/main.dart:231-266,302-344,574` keeps forms on list routes, starts both lists and uses the incident window for the badge.
@@ -196,7 +196,7 @@ The router delegate, not the keyed shell, remembers the Incidents and brand dest
 
 Each changed choice immediately closes incident panels and returns the list to the top. Clear its cursor, window, last success, queued work, selection, pending changes, tints and speech. Keep the controls mounted and focused. Preserve Alerts and the shared source collision set (`F/src/console_source_ids.dart:5-35`). If offline, show no invented time. For a first failure show Try now. For a failed refresh retain only the last answer to the same query with its time. Existing busy retry and delayed states still apply.
 
-The header describes the connection, not the query (`F/main.dart:721-726`, C:165,267-272,377-378,446,481). On an invalid link follow Alerts, including recovery, because no incident read can finish. On an edit retain Live, Offline, Reconnecting or Catching up. Clear the previous query's Error or Delayed to Live until the new read settles. A failed choice then shows Error. Connecting applies only while awaiting the first answer from a new pair. Denial still overrides both lists.
+The header describes the connection, not the query (`F/main.dart:721-726`, C:165,267-272,377-378,446,481). On an invalid link follow Alerts, including recovery, because no incident read can finish. On an edit retain Live, Offline, Reconnecting or Catching up. Clear the previous query's Error or Delayed to Live until the new read settles. A failed choice then shows Error. Connecting applies only while awaiting the first answer from a new pair. Denial still overrides both lists. The first valid choice after a bad link uses the incident list's own state, so it can say Connecting or Catching up until that read settles.
 
 For D10 use the accepted window's `openTotal`, never `matchedOpen`. Keep only one nullable count in the incident controller when the window clears on an edit. No additional read or shared cache. Update it only after the current revision, stamp and response checks, never from an obsolete success or failure. Zero is a real answer. Before the first answer and on an invalid address it is absent. On invalidation forget the old count rather than restoring it on Clear. Remove it synchronously with the lists on replacement, refusal, expiry or sign-out. `F/main.dart:245,340-351,574` keys the pair by session epoch and replaces it on either stamp mismatch. C:806-834 clears both through shared access. This keeps FR2's last known count without an exception to LV11, LV12 or FR4. A change of rights discovered during loading wins before any paint or announcement.
 
@@ -237,7 +237,9 @@ Check both sides of 679/680, 699/700 and 759/760 list px, and 900/901, 975/976, 
 
 The coordinator chose Connecting for `rights-changed` rather than the drawing's Live. A fresh pair has neither answer yet (UI3). All other phase examples agree: `loading` stays Live, `bad-link` follows live Alerts, `choice-failed` shows Error, `offline-edit` stays Offline and `catching-up` stays Catching up.
 
-The drawing has no mixed notice. Keep L:639-658's new and moved sentences, then append the count leaving as in IQ16. Omit empty parts. Use the same message for speech. For a held collapsed exit consume the accepted page's readable update only for the already placed row (C:394-405, L:202-212). Keep it out of `_current` and never refresh a frozen expansion from that update. Clear this transient input on the next answer or invalidation.
+After leaving a bad link the header can briefly change from Live on Alerts to Connecting or Catching up on Incidents. The drawing does not show that transition.
+
+The drawing has no mixed notice: "1 new incident, highest critical. 1 other would move. 1 would leave the list." Keep L:639-658's new and moved sentences, then append the count leaving as in IQ16. Omit empty parts. Use the same message for speech. For a held collapsed exit consume the accepted page's readable update only for the already placed row (C:394-405, L:202-212). Keep it out of `_current` and never refresh a frozen expansion from that update. Clear this transient input on the next answer or invalidation.
 
 ### Revision 2 SHA-256
 
@@ -324,7 +326,7 @@ flowchart TD
 
 | State | Owner | Lifetime and invalidation | Authority |
 |---|---|---|---|
-| Address and last incident link | Router delegate | Current history entry and in-memory return link. Drop the hidden link on sign-out, not the visible address. | Browser on history, router on edit |
+| Address and last incident link | Router delegate | Current history entry and in-memory return link. Drop the hidden link on sign-out, on expiry and when the confirmed person changes, not on a rights change. Keep the visible address. | Browser on history, router on edit |
 | Open menu and focus | Controls | Until dismissal, fold or replacement | Widget |
 | Rights and list epoch | Session and its keyed list pair | Replace both on new stamp or identity | Server grants |
 | Query revision, cursor, snapshot, panels and retry | Incident controller | Reset view on edit, stop on disposal | Accepted reply for this generation |
@@ -362,11 +364,13 @@ A concurrent write belongs wholly before or after a read. No partial commit to r
 | Controls | [MenuAnchor](https://api.flutter.dev/flutter/material/MenuAnchor-class.html), MenuItemButton, existing buttons, Semantics, LayoutBuilder and English ARB. A text dropdown would permit free input. No custom popup, picker package or second localization system. |
 | Stale answers | Existing queue plus query revision. No cancellation service, parallel drain, cache or new retry loop. |
 
-Flutter 3.47.9 `widgets/app.dart:1265-1324` supplies button activation. `material/menu_anchor.dart:72-79,1305` supplies arrow traversal, Escape dismissal, Tab traversal and close on activation. Use [childFocusNode](https://api.flutter.dev/flutter/material/MenuAnchor/childFocusNode.html) for the trigger and item focus nodes for selection. [MenuItemButton.shortcut](https://api.flutter.dev/flutter/material/MenuItemButton/shortcut.html) displays a hint only. Share one local shortcut and focus implementation: Down opens from the trigger, opening focuses the selected item after mount, Home and End reach the endpoints, Tab and Shift-Tab close then traverse from the trigger. Restore focus after dismissal or resize. Do not intercept list keys or replace Flutter's activation and arrow handling.
+Flutter 3.47.9 `widgets/app.dart:1265-1324` supplies button activation. `material/menu_anchor.dart:72-79,1305` supplies arrow traversal, Escape dismissal, Tab traversal and close on activation. Use [childFocusNode](https://api.flutter.dev/flutter/material/MenuAnchor/childFocusNode.html) for the trigger and item focus nodes for selection. [MenuItemButton.shortcut](https://api.flutter.dev/flutter/material/MenuItemButton/shortcut.html) displays a hint only. Share one local shortcut and focus implementation: Down opens from the trigger, opening focuses the selected item after mount, Home and End reach the endpoints, Tab and Shift-Tab close then traverse from the trigger. Put the menu's shortcuts inside `menuChildren`, because Flutter's own Tab binding wins over one placed around the anchor. Restore focus after dismissal or resize. Do not intercept list keys or replace Flutter's activation and arrow handling.
 
 All are existing dependencies or platform features. No library fork, new license, configuration, privilege or process. Reconsider only if the approved drawing or measured reads expose a specific gap.
 
 ## Risks / Trade-offs
+
+After a choice, Live can remain above loading rows for more than 30 seconds if the server stays busy because Delayed requires a loaded list (C:304-318).
 
 Controls cost vertical space. Warning and above excludes Unknown. Ended matches can say None now. The badge can exceed the open section and remain stale during loading. A waiting or limit notice replaces the filtered comparison. Threshold context disappears and retained rows can outnumber current matches. Edits lose the incident reading position. History, copied links and request logs can disclose choices even after sign-out. They carry no incident data, identity or grant. Recipients can see different results. Older consoles cannot enforce these link semantics.
 
@@ -390,7 +394,7 @@ Count additions plus deletions, including hand-written messages and browser test
 | Integration | 0 | 115 | Extend the existing headless journey. Keep captures outside Git. |
 | Total | 1,735 | 2,475 | 4,210 hand-written lines. |
 
-18 tasks, six groups, four specs including one new. Allow 940 generated lines for models, dispatch, clients, tests and localization, and 1,000 planning and documentation lines including evidence. At 70 bytes per changed line including context, about 431 kB and 166k review tokens at three bytes per token plus 22k context. Keep order here under D11. The builder stops and reports above 4,600 hand-written lines. Other limits still apply.
+18 tasks, six groups, four specs including one new. Allow 940 generated lines for models, dispatch, clients, tests and localization, and 1,000 planning and documentation lines including evidence. At 70 bytes per changed line including context, about 431 kB and 166k review tokens at three bytes per token plus 22k context. Keep order here under D11. The builder counts cumulative hand-written additions and deletions after group 4 (2,255 expected) and reports above 2,450 before starting group 5. At any point above 4,600 hand-written lines, stop and report. Other limits still apply.
 
 ## ADRs
 
