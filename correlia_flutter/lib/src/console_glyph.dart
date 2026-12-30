@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 
 /// The small pictograms used by the console shell and lists.
 enum ConsoleSymbol {
+  menu,
+  incidents,
+  alerts,
   chevron,
   open,
   person,
@@ -70,11 +73,36 @@ final class _GlyphPainter extends CustomPainter {
     }
 
     switch (symbol) {
+      case ConsoleSymbol.menu:
+        for (final y in const [4.5, 8.0, 11.5]) {
+          canvas.drawLine(Offset(2.5, y), Offset(13.5, y), pen);
+        }
+      case ConsoleSymbol.incidents:
+        for (final (y, end) in const [(4.0, 13.5), (8.0, 13.5), (12.0, 8.5)]) {
+          canvas.drawLine(Offset(2.5, y), Offset(end, y), pen);
+        }
+        canvas.drawCircle(const Offset(12.5, 12), 1.2, pen);
+      case ConsoleSymbol.alerts:
+        canvas.drawPath(
+          Path()
+            ..moveTo(4, 11)
+            ..lineTo(4, 7.5)
+            ..arcToPoint(
+              const Offset(12, 7.5),
+              radius: const Radius.circular(4),
+            )
+            ..lineTo(12, 11)
+            ..lineTo(13.2, 12.5)
+            ..lineTo(2.8, 12.5)
+            ..close(),
+          pen,
+        );
+        canvas.drawLine(const Offset(7, 14.3), const Offset(9, 14.3), pen);
       case ConsoleSymbol.chevron:
         trace(const [Offset(6, 3.5), Offset(10.5, 8), Offset(6, 12.5)]);
       case ConsoleSymbol.open:
       case ConsoleSymbol.connecting:
-        if (symbol == ConsoleSymbol.connecting) pen.strokeWidth = 2.4;
+        if (symbol == ConsoleSymbol.connecting) pen.strokeWidth = 4;
         canvas.drawCircle(const Offset(8, 8), 6, pen);
       case ConsoleSymbol.live:
         pen.style = PaintingStyle.fill;

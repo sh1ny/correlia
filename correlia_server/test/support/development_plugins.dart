@@ -36,7 +36,8 @@ void main() {
     throw StateError('Expected a disposable development checkout');
   }
   setUp(() {
-    for (final dir in [data, build.parent]) {
+    // `flutter pub get` leaves its own files in the parent of the plugins.
+    for (final dir in [data, build]) {
       expect(dir.existsSync(), isFalse);
     }
   });

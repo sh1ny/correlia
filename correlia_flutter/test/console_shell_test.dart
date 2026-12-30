@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:ui' show Tristate;
 
 import 'package:correlia_client/correlia_client.dart';
 import 'package:correlia_flutter/main.dart';
 import 'package:correlia_flutter/src/alert_list_page.dart';
 import 'package:correlia_flutter/src/console_foundation.dart';
 import 'package:correlia_flutter/src/console_glyph.dart';
+import 'package:correlia_flutter/src/console_source_ids.dart';
 import 'package:correlia_flutter/src/incident_list_page.dart';
 import 'package:correlia_flutter/src/incident_widgets.dart';
 import 'package:flutter/material.dart';
@@ -24,6 +26,12 @@ void main() {
   late FakeSessionApi session;
 
   setUp(() {
+    // The fixed navigation needs more than the 800 px of a default test window.
+    final view =
+        TestWidgetsFlutterBinding.instance.platformDispatcher.views.single
+          ..physicalSize = const Size(1280, 900)
+          ..devicePixelRatio = 1;
+    addTearDown(view.reset);
     session = FakeSessionApi(who: person('ada@example.org'));
     alerts = FakeConsoleApi()
       ..initial = AlertSnapshot(
@@ -68,9 +76,27 @@ void main() {
     return provider;
   }
 
+  String browserTitle(WidgetTester tester) =>
+      tester.widgetList<Title>(find.byType(Title)).last.title;
+
+  bool hasFocus(WidgetTester tester, String key) {
+    final active = FocusManager.instance.primaryFocus?.context;
+    return active != null &&
+        find
+            .descendant(
+              of: find.byKey(ValueKey(key)),
+              matching: find.byElementPredicate((element) => element == active),
+            )
+            .evaluate()
+            .isNotEmpty;
+  }
+
   Future<void> tab(WidgetTester tester, String name) async {
+    if (menuButton.evaluate().isNotEmpty) await openMenu(tester);
     await tester.tap(find.byKey(ValueKey('tab-$name')));
-    await tester.pump();
+    await followed(tester);
+    await settle(tester);
+    if (menuButton.evaluate().isNotEmpty) await tester.pumpAndSettle();
   }
 
   Future<void> useLargeText(
@@ -128,6 +154,75 @@ void main() {
   Finder paragraphIn(Finder parent) =>
       find.descendant(of: parent, matching: find.byType(RichText));
 
+  testWidgets('FR8 Counts and labels', (tester) async {
+    final semantics = tester.ensureSemantics();
+    try {
+      for (final (open, firing, incidentsName, alertsName) in [
+        (0, 0, 'Incidents, 0 open incidents', 'Alerts, 0 firing alerts'),
+        (1, 1, 'Incidents, 1 open incident', 'Alerts, 1 firing alert'),
+        (
+          1204,
+          3171,
+          'Incidents, 1,204 open incidents',
+          'Alerts, 3,171 firing alerts',
+        ),
+      ]) {
+        incidents.initial = window([
+          if (open > 0) incident('1'),
+        ], open: open);
+        alerts.initial = alerts.initial.copyWith(
+          alerts: [if (firing > 0) alertView(1)],
+          omittedCount: firing > 0 ? firing - 1 : 0,
+        );
+        await tester.pumpWidget(const SizedBox());
+        await start(tester, path: '/incidents');
+        for (final (name, count, spoken) in [
+          ('incidents', '${consoleCount(open)} open', incidentsName),
+          ('alerts', '${consoleCount(firing)} firing', alertsName),
+        ]) {
+          final link = find.byKey(ValueKey('tab-$name'));
+          expect(
+            find.descendant(
+              of: link,
+              matching: find.text(count),
+            ),
+            findsOneWidget,
+          );
+          expect(tester.getSemantics(link).getSemanticsData().label, spoken);
+        }
+      }
+    } finally {
+      semantics.dispose();
+    }
+  });
+
+  testWidgets('FR9 Another browser language', (tester) async {
+    tester.platformDispatcher
+      ..localesTestValue = const [Locale('de', 'DE')]
+      ..localeTestValue = const Locale('de', 'DE');
+    addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+    addTearDown(tester.platformDispatcher.clearLocaleTestValue);
+    session.who = person('ada+night@example.org');
+    for (final path in ['/incidents', '/alerts']) {
+      await tester.pumpWidget(const SizedBox());
+      await start(tester, path: path);
+      final link = find.byKey(const ValueKey('tab-incidents'));
+      expect(Localizations.localeOf(tester.element(link)).languageCode, 'en');
+      expect(
+        find.bySemanticsLabel('Incidents, 1 open incident'),
+        findsOneWidget,
+      );
+      expect(find.bySemanticsLabel('Alerts, 2 firing alerts'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel('Signed in as ada+night@example.org, viewer'),
+        findsOneWidget,
+      );
+      expect(find.text('Sign out'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
+    expect(session.calls.toSet(), {'restore', 'currentPerson'});
+  });
+
   for (final (width, scale) in [
     (320.0, 1.5),
     (320.0, 2.0),
@@ -141,18 +236,22 @@ void main() {
       alerts.initial = alerts.initial.copyWith(omittedCount: 3169);
       incidents.initial = window([incident('1')], open: 12);
       await start(tester, path: '/incidents');
-      for (final (name, text) in [
-        ('incidents', 'Incidents  12 open'),
-        ('alerts', 'Alerts  3,171'),
+      await openMenu(tester);
+      for (final (name, title, count) in [
+        ('incidents', 'Incidents', '12 open'),
+        ('alerts', 'Alerts', '3,171 firing'),
       ]) {
         final button = find.byKey(ValueKey('tab-$name'));
-        final paragraph = paragraphIn(button);
-        expect(tester.widget<RichText>(paragraph).text.toPlainText(), text);
-        expectVisibleText(tester, paragraph);
-        expect(
-          tester.getSize(button).height,
-          greaterThanOrEqualTo(tester.getSize(paragraph).height),
-        );
+        for (final text in [title, count]) {
+          final paragraph = paragraphIn(
+            find.descendant(of: button, matching: find.text(text)),
+          );
+          expectVisibleText(tester, paragraph);
+          expect(
+            tester.getRect(button).expandToInclude(tester.getRect(paragraph)),
+            tester.getRect(button),
+          );
+        }
       }
       expect(tester.takeException(), isNull);
     });
@@ -350,47 +449,46 @@ void main() {
   });
 
   for (final scale in [1.0, 2.0]) {
-    testWidgets('Show changes reflows with its message at 320 px and $scale×', (
-      tester,
-    ) async {
-      await useLargeText(tester, scale: scale);
-      final first = incident('1');
-      incidents.initial = window([first]);
-      incidents.details.add(() async => members([member('10')]));
-      await start(tester, path: '/incidents');
-      await tester.tap(find.byKey(const ValueKey('incident-1')));
-      await tester.pumpAndSettle();
-      incidents.pages.add(
-        () async => changes(window([incident('3'), first])),
-      );
-      incidents.streams.single.add(FeedWakeUp());
-      await tester.pump();
-      timers.timers
-          .singleWhere(
-            (t) =>
-                t.isActive && t.duration == const Duration(milliseconds: 500),
-          )
-          .fire();
-      await tester.pumpAndSettle();
-      final action = find.widgetWithText(TextButton, 'Show changes');
-      final summary = find.textContaining('new incident');
-      expectVisibleText(tester, paragraphIn(action));
-      expectVisibleText(tester, paragraphIn(summary));
-      final message = tester.getRect(summary);
-      final button = tester.getRect(action);
-      if (scale > 1) {
+    testWidgets(
+      'Show changes fills the line below its message at 320 px and $scale×',
+      (
+        tester,
+      ) async {
+        await useLargeText(tester, scale: scale);
+        final first = incident('1');
+        incidents.initial = window([first]);
+        incidents.details.add(() async => members([member('10')]));
+        await start(tester, path: '/incidents');
+        await tester.tap(find.byKey(const ValueKey('incident-1')));
+        await tester.pumpAndSettle();
+        incidents.pages.add(
+          () async => changes(window([incident('3'), first])),
+        );
+        incidents.streams.single.add(FeedWakeUp());
+        await tester.pump();
+        timers.timers
+            .singleWhere(
+              (t) =>
+                  t.isActive && t.duration == const Duration(milliseconds: 500),
+            )
+            .fire();
+        await tester.pumpAndSettle();
+        final action = find.widgetWithText(TextButton, 'Show changes');
+        final summary = find.textContaining('new incident');
+        expectVisibleText(tester, paragraphIn(action));
+        expectVisibleText(tester, paragraphIn(summary));
+        final message = tester.getRect(summary);
+        final button = tester.getRect(action);
         expect(button.top, greaterThanOrEqualTo(message.bottom));
         expect(button.left, message.left);
-        expect(button.right, greaterThanOrEqualTo(message.right));
-      } else {
-        expect(message.right, lessThan(button.left));
-        expect(button.center.dy, inInclusiveRange(message.top, message.bottom));
-      }
-      await tester.tap(action);
-      await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('incident-3')), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
+        expect(button.right, 320 - 16);
+        expect(find.textContaining('Last update'), findsNothing);
+        await tester.tap(action);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('incident-3')), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
 
   testWidgets('enlarged Delayed and No access words fit on a 320 px console', (
@@ -573,13 +671,13 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(find.text('Incidents'), findsOneWidget);
-      expect(find.text('Alerts  2'), findsOneWidget);
+      expect(find.textContaining(' open'), findsNothing);
+      expect(find.text('2 firing'), findsOneWidget);
 
       pending.complete(window([incident('1')]));
       await tester.pumpAndSettle();
       expect(find.text('Live'), findsOneWidget);
-      expect(find.text('Incidents  1 open'), findsOneWidget);
+      expect(find.text('1 open'), findsOneWidget);
     },
   );
 
@@ -615,8 +713,8 @@ void main() {
     });
   }
 
-  testWidgets('ui1_switch_tabs_and_return_to_the_same_place', (tester) async {
-    await tester.binding.setSurfaceSize(const Size(820, 900));
+  testWidgets('UI1 navigation preserves both live lists', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1040, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     incidents.initial = window([incident('1', members: 50)]);
     final routes = await start(tester, path: '/alerts');
@@ -646,10 +744,26 @@ void main() {
     await tester.pumpAndSettle();
     await tab(tester, 'alerts');
     expect(find.text('Fired on hidden Alerts'), findsOneWidget);
-    await routes!.didPushRouteInformation(
+    expect(browserTitle(tester), 'Alerts · Correlia');
+    expect(routes!.value.uri.path, '/alerts');
+    Focus.of(
+      tester.element(
+        find
+            .descendant(
+              of: find.byKey(const ValueKey('tab-alerts')),
+              matching: find.byType(Text),
+            )
+            .first,
+      ),
+    ).requestFocus();
+    await tester.pump();
+    expect(hasFocus(tester, 'tab-alerts'), isTrue);
+    await routes.didPushRouteInformation(
       RouteInformation(uri: Uri.parse('/incidents')),
     );
     await tester.pumpAndSettle();
+    expect(browserTitle(tester), 'Incidents · Correlia');
+    expect(hasFocus(tester, 'tab-incidents'), isTrue);
     expect(readingOffset(), position);
     expect(incidents.requests, hasLength(1));
     expect((alerts.snapshots, incidents.snapshots), (1, 1));
@@ -671,10 +785,15 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    bool onSignOut() =>
-        FocusManager.instance.primaryFocus?.context
-            ?.findAncestorWidgetOfExactType<OutlinedButton>() !=
-        null;
+    bool onSignOut() => find
+        .ancestor(
+          of: find.byElementPredicate(
+            (element) => element == FocusManager.instance.primaryFocus?.context,
+          ),
+          matching: signOut,
+        )
+        .evaluate()
+        .isNotEmpty;
 
     Future<void> back() async {
       await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
@@ -682,10 +801,11 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
     }
 
-    await key(LogicalKeyboardKey.tab);
-    expect(hasPrimaryFocus(alertsTab), isTrue);
-    await key(LogicalKeyboardKey.tab);
-    expect(hasPrimaryFocus(incidentsTab), isTrue);
+    const brand = ValueKey('brand');
+    for (final link in [brand, incidentsTab, alertsTab]) {
+      await key(LogicalKeyboardKey.tab);
+      expect(hasPrimaryFocus(link), isTrue, reason: '$link');
+    }
     await key(LogicalKeyboardKey.tab);
     expect(onSignOut(), isTrue);
     await key(LogicalKeyboardKey.tab);
@@ -699,15 +819,11 @@ void main() {
     await back();
     expect(onSignOut(), isTrue);
     await back();
-    expect(hasPrimaryFocus(incidentsTab), isTrue);
-    await key(LogicalKeyboardKey.tab);
-    expect(onSignOut(), isTrue);
-    await key(LogicalKeyboardKey.tab);
-    await key(LogicalKeyboardKey.tab);
     expect(hasPrimaryFocus(alertsTab), isTrue);
     await key(LogicalKeyboardKey.enter);
-    await key(LogicalKeyboardKey.tab);
-    expect(hasPrimaryFocus(incidentsTab), isTrue);
+    await followed(tester);
+    await tester.pumpAndSettle();
+    expect(hasPrimaryFocus(alertsTab), isTrue);
     await key(LogicalKeyboardKey.tab);
     expect(onSignOut(), isTrue);
     await key(LogicalKeyboardKey.tab);
@@ -719,10 +835,6 @@ void main() {
       isTrue,
     );
     await back();
-    expect(onSignOut(), isTrue);
-    await back();
-    expect(hasPrimaryFocus(incidentsTab), isTrue);
-    await key(LogicalKeyboardKey.tab);
     expect(onSignOut(), isTrue);
     await key(LogicalKeyboardKey.tab);
     bool inAlerts() =>
@@ -741,17 +853,588 @@ void main() {
     expect(visited, isNotEmpty);
   });
 
+  testWidgets('UI29 the empty Alerts list can be read in a short window', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(640, 320));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    alerts.initial = alerts.initial.copyWith(alerts: []);
+    await start(tester, path: '/alerts');
+    Future<void> expectReadable(String message) async {
+      final text = find.text(message);
+      await tester.ensureVisible(text);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(text).height, greaterThanOrEqualTo(15));
+      expect(text.hitTestable(), findsOneWidget);
+    }
+
+    await expectReadable('No firing alerts');
+    await tester.enterText(find.byType(TextField), 'unmatched');
+    await tester.pumpAndSettle();
+    await expectReadable('No alerts match');
+  });
+
+  testWidgets('UI3 a lost first connection keeps the alert placeholders', (
+    tester,
+  ) async {
+    alerts.failure = TimeoutException('transport gone');
+    await start(tester, path: '/alerts');
+    expect(find.textContaining('Connection lost.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('alert-skeletons')), findsOneWidget);
+  });
+
+  // On the web a selection area adds a browser element that takes focus.
+  testWidgets('ui30 selectable text is not a stop for Tab', (tester) async {
+    final inside = FocusNode();
+    addTearDown(inside.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ConsoleTextSelection(
+          child: Focus(
+            focusNode: inside,
+            child: const Text('mira@example.org'),
+          ),
+        ),
+      ),
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    expect(inside.hasFocus, isFalse);
+  });
+
   testWidgets('ui2_direct_navigation_and_the_existing_alert_list', (
     tester,
   ) async {
-    await start(tester, path: '/incidents');
-    expect(find.byKey(const ValueKey('incident-1')), findsOneWidget);
-    expect(find.text('CPU high'), findsNothing);
-    await tab(tester, 'alerts');
-    await tester.enterText(find.byType(TextField), 'cpu');
+    for (final path in ['/', '/incidents']) {
+      await tester.pumpWidget(const SizedBox());
+      final browser = await start(tester, path: path);
+      expectList(tester, browser!, '/incidents');
+      expect(find.byKey(const ValueKey('incident-1')), findsOneWidget);
+      expect(find.text('CPU high'), findsNothing);
+    }
+    await tester.pumpWidget(const SizedBox());
+    final unknown = await start(tester, path: '/no-such-page');
+    expectList(tester, unknown!, '/alerts');
+    await tester.pumpWidget(const SizedBox());
+    final browser = await start(tester, path: '/alerts');
+    expectList(tester, browser!, '/alerts');
+    final filter = find.byType(TextField);
+    final status = find.text('2 firing alerts shown, most severe first');
+    expect(
+      tester.getRect(filter).bottom,
+      lessThan(tester.getRect(status).top),
+    );
+    await tester.enterText(filter, 'cpu');
     await tester.pump();
     expect(find.text('CPU high'), findsOneWidget);
     expect(find.text('Disk full'), findsNothing);
+    expect(
+      find.text('1 of 2 loaded alerts matches the filter.'),
+      findsOneWidget,
+    );
+
+    alerts.initial = alerts.initial.copyWith(omittedCount: 498);
+    await tester.pumpWidget(const SizedBox());
+    await start(tester, path: '/alerts');
+    await tester.enterText(filter, 'cpu');
+    await tester.pump();
+    expect(
+      find.text(
+        '1 of 2 loaded alerts matches the filter. 500 firing alerts in total.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('500 firing'), findsOneWidget);
+  });
+
+  for (final (width, headers) in [(1280.0, true), (390.0, false)]) {
+    testWidgets(
+      'UI2 loading shows the header and skeletons without a filter at $width px',
+      (tester) async {
+        await tester.binding.setSurfaceSize(Size(width, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final first = alerts.pendingSnapshot = Completer<AlertSnapshot>();
+        await start(tester, path: '/alerts');
+        final skeletons = find.byKey(const ValueKey('alert-skeletons'));
+        expect(find.text('Loading alerts'), findsOneWidget);
+        expect(skeletons, findsOneWidget);
+        expect(find.byType(TextField), findsNothing);
+        expect(
+          find.text('Last observed'),
+          headers ? findsOneWidget : findsNothing,
+        );
+
+        first.complete(alerts.initial);
+        await tester.pumpAndSettle();
+        expect(skeletons, findsNothing);
+        expect(find.byType(TextField), findsOneWidget);
+        expect(find.text('Disk full'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets('FR1 A reader switches lists', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final semantics = tester.ensureSemantics();
+    try {
+      session.who = person(
+        'ada@example.org',
+        role: PersonRole.incidentOperator,
+      );
+      incidents.initial = window([]);
+      final browser = (await start(tester, path: '/alerts'))!;
+      alerts.streams.single.addError(TimeoutException('transport gone'));
+      await tester.pumpAndSettle();
+      final main = find.byKey(const ValueKey('navigation'));
+      Finder inMain(Finder finder) =>
+          find.descendant(of: main, matching: finder);
+      SemanticsNode heading(String text) => tester.getSemantics(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is Semantics &&
+              (widget.properties.headingLevel ?? 0) > 0 &&
+              (widget.child is Text && (widget.child! as Text).data == text),
+        ),
+      );
+      void expectSelected(String current) {
+        for (final name in ['incidents', 'alerts']) {
+          final link = tester.getSemantics(find.byKey(ValueKey('tab-$name')));
+          expect(link.flagsCollection.isLink, isTrue);
+          expect(
+            link.flagsCollection.isSelected,
+            name == current ? Tristate.isTrue : Tristate.isFalse,
+            reason: name,
+          );
+        }
+        final title = current == 'alerts' ? 'Alerts' : 'Incidents';
+        expect(heading(title).headingLevel, 1);
+        expectList(tester, browser, '/$current');
+      }
+
+      expect(
+        tester.getSemantics(main).role,
+        SemanticsRole.navigation,
+      );
+      expect(tester.getSemantics(main).label, 'Main');
+      expect(tester.getSize(main).width, 216);
+      expect(menuButton, findsNothing);
+      expect(inMain(find.text('Watch')), findsOneWidget);
+      expect(heading('Watch').headingLevel, 2);
+      expect(inMain(find.byType(TextButton)), findsNWidgets(4));
+      expect(
+        tester.getRect(find.byKey(const ValueKey('tab-incidents'))).bottom,
+        lessThanOrEqualTo(
+          tester.getRect(find.byKey(const ValueKey('tab-alerts'))).top,
+        ),
+      );
+      expectSelected('alerts');
+      expect(find.text('Offline'), findsOneWidget);
+      expect(find.text('Live'), findsNothing);
+
+      await tab(tester, 'incidents');
+      expectSelected('incidents');
+      expect(find.text('Live'), findsOneWidget);
+      expect(find.text('Offline'), findsNothing);
+      expect(heading('No incidents yet').headingLevel, 2);
+
+      await tab(tester, 'alerts');
+      await tester.tap(find.byKey(const ValueKey('brand')));
+      await followed(tester);
+      await settle(tester);
+      expectSelected('incidents');
+
+      final shown = find.byKey(const ValueKey('person'));
+      expect(inMain(shown), findsOneWidget);
+      expect(account('ada@example.org', 'operator'), findsOneWidget);
+      expect(
+        tester.getSemantics(shown).label,
+        'Signed in as ada@example.org, operator',
+      );
+      expect(
+        tester.getRect(shown).top,
+        greaterThan(700),
+        reason: 'the account stands at the bottom',
+      );
+      expect(
+        tester.getRect(signOut).top,
+        greaterThanOrEqualTo(tester.getRect(shown).bottom),
+      );
+    } finally {
+      semantics.dispose();
+    }
+  });
+
+  for (final first in ['alerts', 'incidents']) {
+    for (final fails in [false, true]) {
+      testWidgets(
+        'FR2 Lists load independently: $first first, the other ${fails ? 'fails' : 'waits'}',
+        (tester) async {
+          final firing = Completer<AlertSnapshot>();
+          final open = Completer<ConsoleIncidentSnapshot>();
+          if (first == 'incidents') {
+            if (fails) {
+              alerts.failure = ServerpodClientInternalServerError();
+            } else {
+              alerts.pendingSnapshot = firing;
+            }
+          } else {
+            incidents.nextSnapshot = () => fails
+                ? Future.error(ServerpodClientInternalServerError())
+                : open.future;
+          }
+          await start(tester, path: '/$first');
+          final counts = {
+            'alerts': find.text('2 firing'),
+            'incidents': find.text('1 open'),
+          };
+          for (final MapEntry(key: name, value: count) in counts.entries) {
+            expect(count, name == first ? findsOneWidget : findsNothing);
+          }
+          expect(
+            find.textContaining(RegExp(r'^0 (open|firing)$')),
+            findsNothing,
+          );
+
+          alerts.failure = null;
+          if (!fails && first == 'incidents') firing.complete(alerts.initial);
+          alerts.pendingSnapshot = null;
+          if (!fails && first == 'alerts') open.complete(incidents.initial);
+          incidents.nextSnapshot = null;
+          if (fails) {
+            for (final timer in [
+              ...timers.timers.where(
+                (t) => t.isActive && t.duration == const Duration(seconds: 10),
+              ),
+            ]) {
+              timer.fire();
+            }
+          }
+          await tester.pumpAndSettle();
+          for (final count in counts.values) {
+            expect(count, findsOneWidget);
+          }
+
+          alerts.streams.last.addError(TimeoutException('transport gone'));
+          incidents.streams.last.addError(TimeoutException('transport gone'));
+          await tester.pumpAndSettle();
+          expect(find.text('Offline'), findsOneWidget);
+          for (final count in counts.values) {
+            expect(count, findsOneWidget);
+          }
+        },
+      );
+    }
+  }
+
+  /// Opens the console at [path] in a phone window.
+  Future<PlatformRouteInformationProvider> onPhone(
+    WidgetTester tester,
+    String path, {
+    Size size = const Size(390, 844),
+  }) async {
+    await tester.binding.setSurfaceSize(size);
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    return (await start(tester, path: path))!;
+  }
+
+  final navigation = find.byKey(const ValueKey('navigation'));
+  final closeMenu = find.byKey(const ValueKey('close-navigation'));
+
+  testWidgets('FR3 Open and dismiss the phone menu', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final reported = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.navigation,
+      (call) async {
+        // Only an update that replaces nothing adds a browser history entry.
+        if (call.arguments case {
+          'uri': final uri,
+          'replace': false,
+        } when call.method == 'routeInformationUpdated') {
+          reported.add('$uri');
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.navigation,
+        null,
+      ),
+    );
+    try {
+      final browser = await onPhone(tester, '/incidents');
+      reported.clear();
+      Tristate expanded() =>
+          tester.getSemantics(menuButton).flagsCollection.isExpanded;
+      expect(
+        tester.getSemantics(menuButton).getSemanticsData().label,
+        'Open navigation',
+      );
+      expect(expanded(), Tristate.isFalse);
+      expect(navigation, findsNothing);
+      expect(signOut, findsNothing);
+
+      for (final dismiss in ['Escape', 'Close navigation']) {
+        await openMenu(tester);
+        expect(
+          tester
+              .widget<Semantics>(
+                find
+                    .ancestor(of: menuButton, matching: find.byType(Semantics))
+                    .first,
+              )
+              .properties
+              .expanded,
+          isTrue,
+        );
+        expect(tester.getSize(navigation).width, 390 * .75);
+        expect(hasFocus(tester, 'tab-incidents'), isTrue);
+        // Focus goes round the menu and never reaches what it covers.
+        for (final key in [
+          'tab-alerts',
+          'sign-out',
+          'brand',
+          'tab-incidents',
+        ]) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.pump();
+          expect(hasFocus(tester, key), isTrue, reason: key);
+        }
+        expect(find.semantics.byLabel('Open navigation'), findsNothing);
+        final close = tester.getSemantics(closeMenu);
+        expect(close.label, 'Close navigation');
+        expect(close.flagsCollection.isButton, isTrue);
+
+        if (dismiss == 'Escape') {
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        } else {
+          await tester.tap(closeMenu);
+        }
+        await tester.pumpAndSettle();
+        expect(navigation, findsNothing);
+        expect(hasFocus(tester, 'menu-button'), isTrue, reason: dismiss);
+        expect(expanded(), Tristate.isFalse);
+        expectList(tester, browser, '/incidents');
+        expect(reported, isEmpty, reason: dismiss);
+      }
+
+      await tab(tester, 'alerts');
+      expect(reported, ['/alerts']);
+      expect(navigation, findsNothing);
+      expect(hasFocus(tester, 'menu-button'), isTrue);
+      expectList(tester, browser, '/alerts');
+
+      await openMenu(tester);
+      expect(hasFocus(tester, 'tab-alerts'), isTrue);
+      await browseTo(tester, browser, '/incidents');
+      await tester.pumpAndSettle();
+      expect(navigation, findsNothing);
+      expectList(tester, browser, '/incidents');
+      await browseTo(tester, browser, '/alerts');
+      await tester.pumpAndSettle();
+      expect(navigation, findsNothing);
+      expectList(tester, browser, '/alerts');
+      expect(reported, ['/alerts'], reason: 'no entry of its own');
+
+      // Choosing the list on screen only closes the menu.
+      await tab(tester, 'alerts');
+      expect(reported, ['/alerts']);
+      expect(navigation, findsNothing);
+      expect((alerts.snapshots, incidents.snapshots), (1, 1));
+    } finally {
+      semantics.dispose();
+    }
+  });
+
+  for (final loss in [
+    'sign-out',
+    'lost sign-out',
+    'session',
+    'refusal',
+    'role',
+  ]) {
+    testWidgets('FR4 The reader loses access in the menu: $loss', (
+      tester,
+    ) async {
+      session
+        ..who = person('ada@example.org', role: PersonRole.admin)
+        ..stored = accepted();
+      final browser = await onPhone(tester, '/incidents');
+      final late = alerts.pending = Completer<FeedPage>();
+      alerts.streams.single.add(FeedWakeUp());
+      await tester.pump();
+      await openMenu(tester);
+      final focus = FocusManager.instance.primaryFocus!;
+      expect(find.text('2 firing'), findsOneWidget);
+
+      switch (loss) {
+        case 'sign-out' || 'lost sign-out':
+          if (loss == 'lost sign-out') {
+            session.failures['signOutDevice'] = lostReply;
+          }
+          final reply = session.hold('signOutDevice');
+          await tester.tap(signOut);
+          await settle(tester);
+          expect(find.text('Signing out'), findsOneWidget);
+          expect(menuButton, findsNothing);
+          expect(find.text('Correlia'), findsOneWidget);
+          expect(find.byKey(const ValueKey('person')), findsNothing);
+          reply.complete();
+        case 'session':
+          incidents.streams.single.addError(noSession);
+        case 'refusal':
+          incidents.streams.single.addError(
+            ConsoleAccessDeniedException(message: 'Console access denied'),
+          );
+        case 'role':
+          session.who = person('ada@example.org');
+          alerts.initial = AlertSnapshot(
+            accessStamp: 'b',
+            alerts: [alertView(1)],
+            omittedCount: 0,
+            cursor: 'v1.b.0',
+          );
+          incidents
+            ..initial = window([], stamp: 'b')
+            ..pages.add(() async => changes(window([], stamp: 'b')));
+          alerts.pending = null;
+          timers.timers
+              .lastWhere(
+                (t) => t.isActive && t.duration == const Duration(seconds: 10),
+              )
+              .fire();
+      }
+      await tester.pumpAndSettle();
+      late.complete(page([alertView(9, summary: 'Late alert')]));
+      alerts.pending = null;
+      await tester.pumpAndSettle();
+
+      expect(focus.context?.mounted, isNot(true));
+      expect(navigation, findsNothing);
+      expect(find.byKey(const ValueKey('incident-1')), findsNothing);
+      switch (loss) {
+        case 'role':
+          expectList(tester, browser, '/incidents');
+          expect((alerts.snapshots, incidents.snapshots), (2, 2));
+          await openMenu(tester);
+          expect(find.text('1 firing'), findsOneWidget);
+          expect(find.text('0 open'), findsOneWidget);
+          expect(account('ada@example.org', 'viewer'), findsOneWidget);
+        case 'refusal':
+          expect(
+            textFocused(tester, 'This console does not have access'),
+            isTrue,
+          );
+          await openMenu(tester);
+          expect(find.byKey(const ValueKey('tab-incidents')), findsOneWidget);
+          expect(find.textContaining(RegExp(r'\d')), findsNothing);
+          expect(find.byKey(const ValueKey('person')), findsNothing);
+          expect(signOut, findsNothing);
+        case _:
+          expect(find.byKey(const ValueKey('sign-in-card')), findsOneWidget);
+          expect(find.textContaining('ada@example.org'), findsNothing);
+          expect(
+            find.textContaining('did not confirm the sign-out'),
+            loss == 'lost sign-out' ? findsOneWidget : findsNothing,
+          );
+          expect(session.count('signOutDevice'), loss == 'session' ? 0 : 1);
+          expect(timers.timers.where((t) => t.isActive), isEmpty);
+      }
+      expect(find.textContaining('Late alert'), findsNothing);
+    });
+  }
+
+  testWidgets('FR5 The window changes size', (tester) async {
+    const email =
+        'maximiliana.featherstonehaugh-cholmondeley+night@operations.example.org';
+    session.who = person(email);
+    incidents.initial = window([incident('1', members: 50)]);
+    const phoneSize = Size(900, 420);
+    final browser = await onPhone(tester, '/incidents', size: phoneSize);
+    incidents.details.add(
+      () async => members([
+        for (var index = 1; index <= 50; index++)
+          member('$index', summary: 'Disk array alarm $index'),
+      ]),
+    );
+    await tester.tap(find.byKey(const ValueKey('incident-1')));
+    await tester.pumpAndSettle();
+    final list = find.byType(CustomScrollView).last;
+    await tester.drag(list, const Offset(0, -1500));
+    await tester.pumpAndSettle();
+    final reading = tester
+        .state<ScrollableState>(
+          find.descendant(of: list, matching: find.byType(Scrollable)).first,
+        )
+        .position;
+    expect(reading.pixels, greaterThan(0));
+
+    Future<void> expectAccount() async {
+      expect(navigation, findsOneWidget);
+      await tester.ensureVisible(signOut);
+      await tester.pumpAndSettle();
+      final screen = tester.getRect(find.byType(Scaffold));
+      for (final part in [account(email, 'viewer'), signOut]) {
+        final box = tester.getRect(part);
+        expect(screen.expandToInclude(box), screen, reason: '$part');
+      }
+      expect(tester.takeException(), isNull);
+    }
+
+    Future<void> resize(double width) async {
+      await tester.binding.setSurfaceSize(Size(width, 420));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(reading.pixels, greaterThan(0), reason: 'reading at $width');
+      expect(find.textContaining('Disk array alarm'), findsWidgets);
+      expect((alerts.snapshots, incidents.snapshots), (1, 1));
+      expect(incidents.requests, hasLength(1));
+      expectList(tester, browser, '/incidents');
+    }
+
+    await openMenu(tester);
+    await expectAccount();
+    await resize(901);
+    expect(menuButton, findsNothing);
+    expect(closeMenu, findsNothing);
+    await expectAccount();
+    expect(hasFocus(tester, 'tab-incidents'), isTrue);
+    expect(tester.getSize(navigation).width, 216);
+    await resize(900);
+    expect(navigation, findsNothing);
+    expect(menuButton, findsOneWidget);
+    expect(hasFocus(tester, 'menu-button'), isTrue);
+
+    // Enlarged text needs the menu in a wider window, and a wider column.
+    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await resize(1350);
+    expect(menuButton, findsOneWidget);
+    await resize(1440);
+    expect(menuButton, findsNothing);
+    expect(tester.getSize(navigation).width, 216 * 1.5);
+    await expectAccount();
+  });
+
+  testWidgets('the menu stays usable while both lists are offline', (
+    tester,
+  ) async {
+    final browser = await onPhone(tester, '/incidents');
+    alerts.streams.single.addError(TimeoutException('transport gone'));
+    incidents.streams.single.addError(TimeoutException('transport gone'));
+    await tester.pumpAndSettle();
+    await openMenu(tester);
+    expect(find.text('1 open'), findsOneWidget);
+    expect(find.text('2 firing'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('tab-alerts')));
+    await followed(tester);
+    await tester.pumpAndSettle();
+    expectList(tester, browser, '/alerts');
+    expect(find.text('Offline'), findsOneWidget);
+    expect(find.text('Disk full'), findsOneWidget);
   });
 
   testWidgets('ui29_console_and_table_text_use_the_shipped_legible_font', (
@@ -786,7 +1469,7 @@ void main() {
   });
 
   for (final (place, routeName) in [
-    ('tab', 'incidents'),
+    ('navigation link', 'incidents'),
     ('incident row', 'incidents'),
     ('incident link', 'incidents'),
     ('Show full', 'incidents'),
@@ -839,7 +1522,7 @@ void main() {
         }
       }
       final target = switch (place) {
-        'tab' => find.byKey(const ValueKey('tab-incidents')),
+        'navigation link' => find.byKey(const ValueKey('tab-incidents')),
         'incident row' => row,
         'incident link' => find.ancestor(
           of: find.text('incident 2'),
@@ -922,7 +1605,6 @@ void main() {
   const unknownPerson =
       'Correlia could not check who is signed in. Reload the page to check again.';
   final ada = person('ada@example.org', role: PersonRole.admin);
-  final signOut = find.widgetWithText(OutlinedButton, 'Sign out');
 
   Future<PlatformRouteInformationProvider> reload(
     WidgetTester tester,
@@ -945,7 +1627,7 @@ void main() {
       ]) {
         session.who = person('ada@example.org', role: role);
         await reload(tester, path);
-        expect(find.text('ada@example.org · $word'), findsOneWidget);
+        expect(account('ada@example.org', word), findsOneWidget);
         expect(signOut, findsOneWidget);
       }
       alerts.pages.add(page([alertView(7, summary: 'Fired after $path')]));
@@ -953,7 +1635,7 @@ void main() {
       await tester.pumpAndSettle();
       await tab(tester, 'alerts');
       expect(find.text('Fired after $path'), findsOneWidget);
-      expect(find.text('ada@example.org · admin'), findsOneWidget);
+      expect(account('ada@example.org', 'admin'), findsOneWidget);
 
       incidents.pages.add(
         () async => changes(window([incident('1', rule: 'after$path')])),
@@ -972,7 +1654,7 @@ void main() {
         find.textContaining('after$path', findRichText: true),
         findsWidgets,
       );
-      expect(find.text('ada@example.org · admin'), findsOneWidget);
+      expect(account('ada@example.org', 'admin'), findsOneWidget);
     }
     expect(session.count('requestCode') + session.count('signIn'), 0);
   });
@@ -995,7 +1677,7 @@ void main() {
       ('/incidents', 'Sign in'),
     ]) {
       final browser = await reload(tester, path);
-      expect(browser.value.uri.path, path == '/' ? '/alerts' : path);
+      expect(browser.value.uri.path, path == '/' ? '/incidents' : path);
       expect(find.byKey(const ValueKey('sign-in-card')), findsOneWidget);
       expect(find.text(heading), findsWidgets);
       expect(find.byKey(const ValueKey('tab-alerts')), findsNothing);
@@ -1020,7 +1702,7 @@ void main() {
     session.who = ada;
     await typeInto(tester, 'Code', '123456');
     await press(tester, 'Sign in');
-    expectList(browser, '/incidents');
+    expectList(tester, browser, '/incidents');
     expect((alerts.snapshots, incidents.snapshots), (1, 1));
   });
 
@@ -1034,7 +1716,7 @@ void main() {
     expectNoListWork();
     answer.complete();
     await tester.pumpAndSettle();
-    expect(find.text('ada@example.org · admin'), findsOneWidget);
+    expect(account('ada@example.org', 'admin'), findsOneWidget);
     expect(find.text('Disk full'), findsOneWidget);
     expect((alerts.snapshots, incidents.snapshots), (1, 1));
   });
@@ -1068,7 +1750,7 @@ void main() {
       expect(find.text('No access'), findsOneWidget);
       session.failures.clear();
       await press(tester, 'Try again');
-      expectList(browser, '/incidents');
+      expectList(tester, browser, '/incidents');
       expect(find.byKey(const ValueKey('incident-1')), findsOneWidget);
     });
   }
@@ -1118,7 +1800,7 @@ void main() {
       }
       expect(find.text('Offline'), findsOneWidget);
       expect(find.text('Alert on node'), findsOneWidget);
-      expect(find.text('ada@example.org · admin'), findsOneWidget);
+      expect(account('ada@example.org', 'admin'), findsOneWidget);
       expect(find.text('This console does not have access'), findsNothing);
       expect(find.textContaining('server_starting'), findsNothing);
 
@@ -1156,7 +1838,7 @@ void main() {
     alerts.streams.last.addError(lostReply);
     await tester.pumpAndSettle();
     await retryAfter(tester, 1);
-    expect(find.text('grace@example.org · viewer'), findsOneWidget);
+    expect(account('grace@example.org', 'viewer'), findsOneWidget);
     expect(find.text('Disk full'), findsOneWidget, reason: 'no old filter');
     expect(alerts.streams, hasLength(3), reason: 'only the new list opened');
   });
@@ -1306,8 +1988,8 @@ void main() {
         );
         expect(snapshots(), (before.$1 + 1, before.$2 + 1), reason: reason);
         expect(session.count('currentPerson'), people + 1);
-        expectList(browser, path);
-        expect(find.text('ada@example.org · operator'), findsOneWidget);
+        expectList(tester, browser, path);
+        expect(account('ada@example.org', 'operator'), findsOneWidget);
         expect(live, findsOneWidget);
         for (final (name, row) in [
           ('alerts', find.text('Older team alert')),
@@ -1367,7 +2049,22 @@ void main() {
       () async => throw ServerpodClientInternalServerError(),
     ]);
     for (final id in ['1', '2', '3']) {
-      await tester.tap(find.byKey(ValueKey('incident-$id')));
+      final row = find.byKey(ValueKey('incident-$id'));
+      if (row.evaluate().isEmpty) {
+        await tester.scrollUntilVisible(
+          row,
+          100,
+          scrollable: find
+              .descendant(
+                of: find.byType(IncidentListPage),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+      }
+      await tester.ensureVisible(row);
+      await tester.pump();
+      await tester.tap(row);
       await tester.pumpAndSettle();
     }
     await tester.tap(find.byKey(const ValueKey('incident-3')));
@@ -1414,10 +2111,10 @@ void main() {
         expect(shown, isNot(contains(word)), reason: when);
       }
       expect(find.byKey(const ValueKey('sign-in-card')), findsNothing);
-      expect(find.text('ada@example.org · viewer'), findsOneWidget);
+      expect(account('ada@example.org', 'viewer'), findsOneWidget);
     }
 
-    expectList(browser, '/incidents');
+    expectList(tester, browser, '/incidents');
     expect(focus.context?.mounted, isNot(true), reason: 'focused row');
     expect(old.where((t) => t.isActive), isEmpty);
     expect(speech.isActive, isFalse, reason: 'queued speech');
@@ -1427,9 +2124,13 @@ void main() {
       expect(find.text('Disk full'), findsNothing);
       expect(find.textContaining('host-'), findsNothing);
       expect(find.text('Connecting'), findsOneWidget);
-      final badge = find.byKey(ValueKey('tab-$name'));
-      final label = tester.widget<RichText>(paragraphIn(badge));
-      expect(label.text.toPlainText(), isNot(matches(RegExp(r'\d'))));
+      expect(
+        find.descendant(
+          of: find.byKey(ValueKey('tab-$name')),
+          matching: find.textContaining(RegExp(r'\d')),
+        ),
+        findsNothing,
+      );
     }
 
     firing.complete(alerts.initial);
@@ -1534,7 +2235,7 @@ void main() {
             reason: reason,
           );
           expect(live, findsOneWidget, reason: reason);
-          expect(find.text('ada@example.org · admin'), findsOneWidget);
+          expect(account('ada@example.org', 'admin'), findsOneWidget);
           expect(find.byKey(const ValueKey('incident-1')), findsOneWidget);
           expect(find.text('Late'), findsNothing, reason: reason);
         }
@@ -1571,12 +2272,12 @@ void main() {
       expect(snapshots(), (before.$1 + 1, before.$2 + 1));
       expect(live, findsOneWidget);
       expect(find.byKey(const ValueKey('incident-1')), findsOneWidget);
-      expect(find.text('ada@example.org · admin'), findsOneWidget);
+      expect(account('ada@example.org', 'admin'), findsOneWidget);
       session.failures.clear();
       if (outcome == 'obsolete') {
         rights('3');
         await check(tester, 'alerts');
-        expect(find.text('ada@example.org · viewer'), findsOneWidget);
+        expect(account('ada@example.org', 'viewer'), findsOneWidget);
       }
       answer.complete();
       await tester.pumpAndSettle();
@@ -1586,15 +2287,15 @@ void main() {
         expect(timers.timers.where((t) => t.isActive), isEmpty);
         continue;
       }
-      expectList(browser, '/incidents');
+      expectList(tester, browser, '/incidents');
       expect(find.text(unknownPerson), findsNothing);
       expect(live, findsOneWidget);
       expect(
-        find.text(switch (outcome) {
-          'lost' => 'ada@example.org · admin',
-          'another person' => 'grace@example.org · viewer',
-          _ => 'ada@example.org · viewer',
-        }),
+        switch (outcome) {
+          'lost' => account('ada@example.org', 'admin'),
+          'another person' => account('grace@example.org', 'viewer'),
+          _ => account('ada@example.org', 'viewer'),
+        },
         findsOneWidget,
       );
       final replaced = outcome == 'lost' ? 1 : 2;
@@ -1694,7 +2395,7 @@ void main() {
             await tester.pumpAndSettle();
             expect(live, findsOneWidget, reason: reason);
             expect(row, findsNothing, reason: reason);
-            expect(find.text('ada@example.org · viewer'), findsOneWidget);
+            expect(account('ada@example.org', 'viewer'), findsOneWidget);
             alerts.pendingSnapshot = null;
             incidents.nextSnapshot = null;
           case 'ended session':
@@ -1788,14 +2489,14 @@ void main() {
         await press(tester, 'Send me a code');
         await typeInto(tester, 'Code', '123456');
         await press(tester, 'Sign in');
-        expect(find.text('grace@example.org · viewer'), findsOneWidget);
+        expect(account('grace@example.org', 'viewer'), findsOneWidget);
         expect(find.text(signOutUnconfirmed), findsNothing);
         expect(session.count('signOutDevice'), 1);
 
         // Only the cookie decides who a reload shows.
         session.who = ada;
         await reload(tester, '/alerts');
-        expect(find.text('ada@example.org · admin'), findsOneWidget);
+        expect(account('ada@example.org', 'admin'), findsOneWidget);
         expect(session.count('signOutDevice'), 1);
       },
     );
@@ -1812,31 +2513,26 @@ void main() {
     session.who = person(longest);
     await reload(tester, '/incidents');
     expect(tester.takeException(), isNull);
-    for (final control in [
-      signOut,
-      find.byKey(const ValueKey('tab-alerts')),
-      find.byKey(const ValueKey('tab-incidents')),
-    ]) {
-      final box = tester.getRect(control);
-      expect((Offset.zero & screen).expandToInclude(box), Offset.zero & screen);
-    }
     expect(
       tester.getSize(find.byType(IncidentListPage)).height,
       greaterThan(100),
     );
-    // The rest of the line, with the role, is within reach.
-    final line = find.byKey(const ValueKey('person'));
-    final before = tester.getRect(line).bottom;
-    await tester.drag(
-      find.ancestor(of: line, matching: find.byType(SingleChildScrollView)),
-      const Offset(0, -2000),
-    );
+    await openMenu(tester);
+    for (final link in ['brand', 'tab-incidents', 'tab-alerts']) {
+      final box = tester.getRect(find.byKey(ValueKey(link)));
+      expect((Offset.zero & screen).expandToInclude(box), Offset.zero & screen);
+    }
+    // The menu scrolls to the rest of the address, the role and Sign out.
+    await tester.ensureVisible(signOut);
     await tester.pumpAndSettle();
-    expect(tester.getRect(line).bottom, lessThan(before));
+    final box = tester.getRect(signOut);
+    expect((Offset.zero & screen).expandToInclude(box), Offset.zero & screen);
     expect(
-      tester.getRect(line).bottom,
-      lessThan(tester.getRect(find.byKey(const ValueKey('tab-alerts'))).top),
+      tester.getRect(find.byKey(const ValueKey('person'))).bottom,
+      lessThanOrEqualTo(box.top),
     );
+    expect(account(longest, 'viewer'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('an unconfirmed sign-out leaves the form usable on a phone', (
@@ -1849,6 +2545,9 @@ void main() {
       ..failures['signOutDevice'] = lostReply;
     await reload(tester, '/alerts');
     expect(tester.takeException(), isNull, reason: 'signed in');
+    await openMenu(tester);
+    await tester.ensureVisible(signOut);
+    await tester.pumpAndSettle();
     await tester.tap(signOut);
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull, reason: 'not confirmed');
@@ -1910,11 +2609,12 @@ void main() {
             expectReachable(find.text('Correlia'));
             expectReachable(find.text('Live'));
             expect(find.text('Development only'), findsNothing);
+            if (width <= 900) await openMenu(tester);
             expectReachable(find.byKey(const ValueKey('person')));
             expectReachable(signOut);
             expect(
               tester.getSize(signOut).height,
-              greaterThanOrEqualTo(width < 700 ? 44 : 32),
+              greaterThanOrEqualTo(width <= 900 ? 44 : 24),
             );
           }
           session.failures['signOutDevice'] = lostReply;

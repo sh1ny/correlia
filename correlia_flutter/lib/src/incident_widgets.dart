@@ -2,9 +2,11 @@ import 'dart:async';
 
 import 'package:correlia_client/correlia_client.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderWrap, WrapParentData;
 import 'package:flutter/semantics.dart' show OrdinalSortKey, SemanticsRole;
 import 'package:url_launcher/link.dart';
 
+import '../l10n/app_localizations.dart';
 import 'console_connection.dart';
 import 'console_foundation.dart';
 import 'console_glyph.dart';
@@ -13,16 +15,25 @@ import 'console_source_ids.dart';
 import 'incident_feed_controller.dart';
 import 'incident_words.dart';
 
-const _singleLineIncidentWidth = 1440.0;
-const _twoColumnFactsWidth = 1240.0;
+/// The list width from which a row takes one line and the facts two columns.
+const _oneLineWidth = 1184.0;
+
+/// The list width below which an incident takes the phone row.
+const incidentPhoneWidth = 760.0;
+
+/// The least height of a phone row.
+const _phoneHeight = 128.0;
+
+/// The list width below which enlarged phone rows stop placing facts in pairs.
+const _tightWidth = 300.0;
 
 /// The minimum row extent in the selected responsive layout.
 double incidentRowHeight(BuildContext context, double width) =>
-    (width >= _singleLineIncidentWidth
+    (width >= _oneLineWidth
         ? 40
-        : width >= 700
+        : width >= incidentPhoneWidth
         ? 56
-        : 128) *
+        : _phoneHeight) *
     (MediaQuery.textScalerOf(context).scale(15) / 15);
 
 /// A noninteractive section title, placeholder or hidden-group count.
@@ -51,9 +62,13 @@ final class IncidentLine extends StatelessWidget {
           padding ??
           EdgeInsets.fromLTRB(
             consoleMargin(width),
-            total == null ? 10 : 16,
+            total != null
+                ? 18
+                : width < 700
+                ? 8
+                : 10,
             consoleMargin(width),
-            total == null ? 10 : (width < 700 ? 8 : 6),
+            total != null || width < 700 ? 8 : 9,
           ),
       decoration: padding == null
           ? BoxDecoration(
@@ -96,6 +111,7 @@ final class IncidentLine extends StatelessWidget {
                 style: TextStyle(
                   color: colors.ink,
                   fontWeight: FontWeight.w700,
+                  height: 24 / 15,
                 ),
               ),
             ),
@@ -110,42 +126,53 @@ final class IncidentSkeleton extends StatelessWidget {
   final int index;
 
   @override
-  Widget build(BuildContext context) => _SkeletonRow(
-    height: incidentRowHeight(context, width),
-    padding: EdgeInsets.symmetric(horizontal: consoleMargin(width)),
-    child: _IncidentCells(
-      width: width,
-      cells: [
-        const SizedBox.shrink(),
-        const _SkeletonBar(78),
-        const _SkeletonBar(52),
-        const _SkeletonBar(70),
-        const _SkeletonBar(34),
-        LayoutBuilder(
-          builder: (context, constraints) => Flex(
-            direction: width < _singleLineIncidentWidth
-                ? Axis.vertical
-                : Axis.horizontal,
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 8,
-            children: [
-              _SkeletonBar(
-                const [.46, .38, .52, .30][index % 4] * constraints.maxWidth,
-              ),
-              _SkeletonBar(
-                const [.24, .32, .20, .36][index % 4] * constraints.maxWidth,
-              ),
-            ],
-          ),
-        ),
-        const _SkeletonBar(96),
-        const _SkeletonBar(80, right: true),
-        const _SkeletonBar(58, right: true),
-        const _SkeletonBar(58, right: true),
-      ],
-    ),
-  );
+  Widget build(BuildContext context) {
+    final phone = width < incidentPhoneWidth;
+    final heading = _SkeletonBar(
+      const [.62, .48, .55, .40][index % 4],
+      fraction: true,
+    );
+    return _SkeletonRow(
+      height:
+          incidentRowHeight(context, width) * (phone ? 127 / _phoneHeight : 1),
+      // The phone bars stand slightly above the middle, as in a real row.
+      padding: EdgeInsets.symmetric(
+        horizontal: consoleMargin(width),
+      ).copyWith(bottom: phone ? 13 : 0),
+      child: phone
+          ? Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 12,
+              children: [
+                const Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [_SkeletonBar(72), _SkeletonBar(56)],
+                ),
+                heading,
+                const Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [_SkeletonBar(110), _SkeletonBar(80)],
+                ),
+              ],
+            )
+          : _IncidentCells(
+              width: width,
+              cells: [
+                const SizedBox.shrink(),
+                const _SkeletonBar(72),
+                const _SkeletonBar(44),
+                const _SkeletonBar(56),
+                const _SkeletonBar(34),
+                heading,
+                const _SkeletonBar(110),
+                const _SkeletonBar(80, right: true),
+                const _SkeletonBar(40, right: true),
+                const _SkeletonBar(40, right: true),
+              ],
+            ),
+    );
+  }
 }
 
 final class _MemberSkeleton extends StatelessWidget {
@@ -156,7 +183,7 @@ final class _MemberSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => _SkeletonRow(
-    height: width < 700 ? 54 : 34,
+    height: width < 700 ? 54 : 36,
     child: width < 700
         ? Column(
             mainAxisSize: MainAxisSize.min,
@@ -224,9 +251,7 @@ final class _SkeletonBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = ConsoleColors.of(context).dark
-        ? const Color(0xff22373c)
-        : const Color(0xffdce6e7);
+    final color = ConsoleColors.of(context).line;
     return LayoutBuilder(
       builder: (context, constraints) {
         final size = fraction && constraints.hasBoundedWidth
@@ -240,7 +265,7 @@ final class _SkeletonBar extends StatelessWidget {
           widthFactor: 1,
           child: Container(
             width: size,
-            height: 12,
+            height: 10,
             decoration: BoxDecoration(
               color: color,
               borderRadius: BorderRadius.circular(3),
@@ -268,6 +293,9 @@ final class IncidentHeaders extends StatelessWidget {
       ),
       child: DefaultTextStyle(
         style: Theme.of(context).textTheme.bodySmall!,
+        maxLines: 1,
+        softWrap: false,
+        overflow: TextOverflow.ellipsis,
         child: _IncidentCells(
           width: width,
           headings: true,
@@ -280,7 +308,10 @@ final class IncidentHeaders extends StatelessWidget {
             const Text('Rule and what the alerts share'),
             const Text('Acknowledged by'),
             const Text('Alerts'),
-            const Text('Opened'),
+            Text(
+              width >= _oneLineWidth ? 'Opened' : 'Opened, changed',
+              textAlign: TextAlign.right,
+            ),
             const Text('Last change'),
           ],
         ),
@@ -300,122 +331,176 @@ final class _IncidentCells extends StatelessWidget {
   final bool headings;
   @override
   Widget build(BuildContext context) {
+    final scale = (MediaQuery.textScalerOf(context).scale(15) / 15).clamp(1, 2);
     Widget stack(int first, int second, {bool trailing = false}) => Column(
       mainAxisSize: MainAxisSize.min,
       spacing: 2,
       crossAxisAlignment: trailing
           ? CrossAxisAlignment.end
           : CrossAxisAlignment.start,
-      children: [cells[first], cells[second]],
+      children: [
+        for (final index in [first, second])
+          ConstrainedBox(
+            constraints: BoxConstraints(minHeight: 22.5 * scale),
+            child: Align(
+              alignment: trailing
+                  ? Alignment.centerRight
+                  : Alignment.centerLeft,
+              widthFactor: 1,
+              heightFactor: 1,
+              child: cells[index],
+            ),
+          ),
+      ],
     );
     Widget right(Widget child) =>
         Align(alignment: Alignment.centerRight, child: child);
-    Widget inline(int first, int second) => Wrap(
-      spacing: 8,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [cells[first], cells[second]],
-    );
-    if (width < 700) {
-      final enlarged = MediaQuery.textScalerOf(context).scale(15) > 15;
-      Widget sides(Widget first, Widget second) => Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(flex: 6, child: first),
-          const SizedBox(width: 8),
-          Expanded(
-            flex: 5,
-            child: Align(alignment: Alignment.centerRight, child: second),
-          ),
-        ],
-      );
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 3,
-        children: [
-          SizedBox(
-            width: double.infinity,
-            child: Wrap(
-              spacing: 12,
-              runSpacing: 4,
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                inline(1, 2),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: 6,
-                  children: [
-                    Flexible(child: cells[3]),
-                    cells[0],
-                  ],
-                ),
-              ],
-            ),
-          ),
-          cells[5],
-          if (enlarged) ...[cells[6], cells[7]] else sides(cells[6], cells[7]),
-          DefaultTextStyle.merge(
-            style: const TextStyle(fontSize: 14, height: 20 / 14),
-            child: SizedBox(
-              width: double.infinity,
-              child: Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                spacing: 8,
-                runSpacing: 3,
-                children: [cells[8], cells[9]],
-              ),
-            ),
-          ),
-        ],
-      );
-    }
+    if (width < incidentPhoneWidth) return _phone();
     final narrow = width <= 1000;
     final compact = width <= 1100;
-    final singleLine = width >= _singleLineIncidentWidth;
-    final scale = (MediaQuery.textScalerOf(context).scale(15) / 15).clamp(1, 2);
+    final oneLine = width >= _oneLineWidth;
     SizedBox column(double base, Widget child) =>
         SizedBox(width: base * scale, child: child);
     return Row(
+      spacing: 10,
+      children: oneLine
+          ? [
+              column(16, cells[0]),
+              column(108, cells[1]),
+              column(62, cells[2]),
+              column(84, cells[3]),
+              column(40, cells[4]),
+              Expanded(child: cells[5]),
+              column(138, cells[6]),
+              column(104, right(cells[7])),
+              column(96, right(cells[8])),
+              column(96, right(cells[9])),
+            ]
+          : [
+              column(16, cells[0]),
+              column(compact ? 108 : 114, headings ? cells[1] : stack(1, 2)),
+              column(152, narrow && !headings ? stack(3, 4) : cells[3]),
+              if (!narrow) column(48, cells[4]),
+              Expanded(child: cells[5]),
+              if (!narrow) column(compact ? 122 : 142, cells[6]),
+              column(
+                narrow ? 140 : (compact ? 108 : 126),
+                right(
+                  narrow && !headings ? stack(7, 6, trailing: true) : cells[7],
+                ),
+              ),
+              column(
+                105,
+                right(headings ? cells[8] : stack(8, 9, trailing: true)),
+              ),
+            ],
+    );
+  }
+
+  Widget _phone() {
+    final tight = width <= _tightWidth;
+    final status = Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 8,
       children: [
-        column(32, Align(alignment: Alignment.centerLeft, child: cells[0])),
-        column(
-          singleLine ? 124 : (compact ? 118 : 124),
-          !singleLine && !headings ? stack(1, 2) : cells[1],
-        ),
-        if (singleLine) column(76, cells[2]),
-        column(
-          singleLine ? 154 : 160,
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: narrow && !headings ? stack(3, 4) : cells[3],
-          ),
-        ),
-        if (!narrow) column(singleLine ? 52 : 64, cells[4]),
-        Expanded(child: cells[5]),
-        if (!headings || !narrow) const SizedBox(width: 8),
-        if (!narrow) column(singleLine ? 152 : (compact ? 116 : 142), cells[6]),
-        column(
-          singleLine
-              ? 164
-              : (narrow ? (headings ? 38 : 146) : (compact ? 110 : 126)),
-          narrow && !headings
-              ? right(stack(7, 6, trailing: true))
-              : right(cells[7]),
-        ),
-        column(
-          113,
-          !singleLine
-              ? (headings
-                    ? const Text(
-                        'Opened, changed',
-                        textAlign: TextAlign.right,
-                      )
-                    : right(stack(8, 9, trailing: true)))
-              : right(cells[8]),
-        ),
-        if (singleLine) column(105, right(cells[9])),
+        Flexible(child: cells[3]),
+        if (!tight) cells[0],
       ],
+    );
+    final facts = [cells[1], cells[2]];
+    Widget small(Widget child) => DefaultTextStyle.merge(
+      style: const TextStyle(fontSize: 14, height: 20 / 14),
+      child: child,
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 3,
+      children: tight
+          ? [
+              Wrap(
+                spacing: 8,
+                runSpacing: 3,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [...facts, status],
+              ),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 8,
+                children: [
+                  Expanded(child: cells[5]),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: cells[0],
+                  ),
+                ],
+              ),
+              cells[6],
+              Align(alignment: Alignment.centerLeft, child: cells[7]),
+              const SizedBox.shrink(),
+              for (final time in [cells[8], cells[9]])
+                Align(alignment: Alignment.centerLeft, child: small(time)),
+            ]
+          : [
+              ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 21),
+                child: _Ends([
+                  Wrap(
+                    spacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: facts,
+                  ),
+                  status,
+                ]),
+              ),
+              cells[5],
+              _Ends([cells[6], cells[7]]),
+              const SizedBox.shrink(),
+              small(_Ends([cells[8], cells[9]])),
+            ],
+    );
+  }
+}
+
+/// Two facts at the ends of one line. The second keeps the right edge when it
+/// needs a line of its own.
+final class _Ends extends Wrap {
+  const _Ends(List<Widget> children)
+    : super(
+        spacing: 8,
+        runSpacing: 3,
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: children,
+      );
+
+  @override
+  RenderWrap createRenderObject(BuildContext context) => _RenderEnds(
+    spacing: spacing,
+    runSpacing: runSpacing,
+    alignment: alignment,
+    crossAxisAlignment: crossAxisAlignment,
+    textDirection: Directionality.of(context),
+  );
+}
+
+final class _RenderEnds extends RenderWrap {
+  _RenderEnds({
+    super.spacing,
+    super.runSpacing,
+    super.alignment,
+    super.crossAxisAlignment,
+    super.textDirection,
+  });
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    final last = lastChild!;
+    final position = last.parentData! as WrapParentData;
+    position.offset = Offset(
+      size.width - last.size.width,
+      position.offset.dy,
     );
   }
 }
@@ -454,7 +539,12 @@ final class IncidentRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = ConsoleColors.of(context);
+    final messages = AppLocalizations.of(context);
+    final phone = width < incidentPhoneWidth;
+    final oneLine = width >= _oneLineWidth;
+    final ended = row.status != 'open';
     final lifecycle = incidentStatus(row);
+    final (shortStatus, tag) = _shortStatus(messages);
     final owner = row.owner;
     final acknowledged = owner ?? 'Not acknowledged';
     final namespace = row.namespace;
@@ -470,40 +560,55 @@ final class IncidentRow extends StatelessWidget {
       _ => 'any source',
     };
     final scopeSuffix = scope == null ? '' : ', $scope';
-    final count =
-        '${consoleCount(row.firing)} of ${consoleCount(row.members)} firing';
+    final firing = messages.firingOf(row.firing, row.members);
+    final spokenCount = firing.replaceAll('\u00a0', ' ');
+    // Alerts can still fire after a close by hand.
+    final settled = ended && row.firing == 0;
     final severity = row.currentSeverity == null
         ? 'No alert is firing.${row.peakSeverity == null ? '' : ' Peak ${row.peakSeverity}.'}'
         : 'Severity ${row.currentSeverity}${row.currentSeverity == row.peakSeverity ? '' : ', peak ${row.peakSeverity}'}.';
     final a11y =
-        'Incident ${row.id}, $lifecycle. $severity $count. Rule ${row.ruleId}${values.isEmpty ? '' : ', $values'}$scopeSuffix. ${owner == null ? acknowledged : 'Acknowledged by ${actorName(owner, removed: row.ownerRemoved)}'}. Opened ${consoleShortTime(row.openedAt, now)}${row.lastChange == null ? '' : ', last change ${consoleShortTime(row.lastChange!, now)}'}.';
+        'Incident ${row.id}, $lifecycle. $severity $spokenCount. Rule ${row.ruleId}${values.isEmpty ? '' : ', $values'}$scopeSuffix. ${owner == null ? acknowledged : 'Acknowledged by ${actorName(owner, removed: row.ownerRemoved)}'}. Opened ${consoleShortTime(row.openedAt, now)}${row.lastChange == null ? '' : ', last change ${consoleShortTime(row.lastChange!, now)}'}.';
     final arrow = ExcludeSemantics(
       child: AnimatedRotation(
         turns: open ? 0.25 : 0,
         duration: MediaQuery.disableAnimationsOf(context)
             ? Duration.zero
             : const Duration(milliseconds: 160),
-        child: ConsoleGlyph(ConsoleSymbol.chevron, color: colors.muted),
+        child: ConsoleGlyph(ConsoleSymbol.chevron, color: colors.ink),
       ),
     );
     final enlarged = MediaQuery.textScalerOf(context).scale(15) > 15;
     final overflow = enlarged ? TextOverflow.visible : TextOverflow.ellipsis;
     final rule = Text(
       row.ruleId,
-      maxLines: enlarged ? null : (width < 700 ? 2 : 1),
+      maxLines: enlarged ? null : (phone ? 2 : 1),
       overflow: overflow,
-      style: row.status == 'open'
-          ? const TextStyle(fontWeight: FontWeight.w600)
-          : null,
+      style: ended ? null : const TextStyle(fontWeight: FontWeight.w700),
     );
+    const tagStyle = TextStyle(fontSize: 13, height: 18 / 13);
+    final outlined = !oneLine || tag == null
+        ? null
+        : Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+            decoration: BoxDecoration(
+              border: Border.all(color: colors.lineStrong),
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: Text(tag, style: tagStyle.copyWith(color: colors.ink)),
+          );
     final peak = row.peakSeverity;
     final peakDiffers = peak != row.currentSeverity;
-    final detail = Text(
-      values,
-      maxLines: enlarged ? null : (width <= 1000 ? 2 : 1),
-      overflow: overflow,
-      textWidthBasis: TextWidthBasis.longestLine,
-      style: TextStyle(color: colors.muted),
+    final detail = Tooltip(
+      message: values,
+      excludeFromSemantics: true,
+      child: Text(
+        values,
+        maxLines: enlarged ? null : (phone ? 2 : 1),
+        overflow: overflow,
+        textWidthBasis: TextWidthBasis.longestLine,
+        style: TextStyle(color: colors.muted),
+      ),
     );
     final label = !distinguishNamespace
         ? null
@@ -531,26 +636,25 @@ final class IncidentRow extends StatelessWidget {
         : null;
     final heading = LayoutBuilder(
       builder: (context, constraints) {
-        final splitHeading = width < _singleLineIncidentWidth;
-        final ruleLimit = constraints.maxWidth * .62;
+        final splitHeading = !oneLine;
+        final style = DefaultTextStyle.of(context).style;
+        double measure(String text, [TextStyle? override]) => text.isEmpty
+            ? 0
+            : consoleTextWidth(
+                context,
+                text,
+                style.merge(override),
+              );
+        final line = outlined == null
+            ? constraints.maxWidth
+            : constraints.maxWidth - measure(tag!, tagStyle) - 16 - 8;
+        final ruleLimit = line * .62;
         final comma = values.isEmpty ? '' : ', ';
         Widget? inline;
         if (inlineText != null) {
-          final style = DefaultTextStyle.of(context).style;
-          final direction = Directionality.of(context);
-          final scale = MediaQuery.textScalerOf(context);
-          double measure(String text, [TextStyle? override]) => text.isEmpty
-              ? 0
-              : TextPainter.computeWidth(
-                  text: TextSpan(text: text, style: style.merge(override)),
-                  textDirection: direction,
-                  textScaler: scale,
-                );
           final valuesWidth = splitHeading
-              ? constraints.maxWidth
-              : constraints.maxWidth -
-                    measure(row.ruleId, rule.style).clamp(0, ruleLimit) -
-                    12;
+              ? line
+              : line - measure(row.ruleId, rule.style).clamp(0, ruleLimit) - 8;
           if (valuesWidth >=
               measure(values).clamp(0, 80) +
                   measure(comma) +
@@ -570,16 +674,13 @@ final class IncidentRow extends StatelessWidget {
                     child: rule,
                   ),
                   if (values.isNotEmpty || inline != null) ...[
-                    const SizedBox(width: 12),
-                    if (values.isNotEmpty)
-                      Flexible(
-                        child: Tooltip(
-                          message: values,
-                          excludeFromSemantics: true,
-                          child: detail,
-                        ),
-                      ),
+                    const SizedBox(width: 8),
+                    if (values.isNotEmpty) Flexible(child: detail),
                     ?inline,
+                  ],
+                  if (outlined != null) ...[
+                    const SizedBox(width: 8),
+                    outlined,
                   ],
                 ],
               );
@@ -634,9 +735,7 @@ final class IncidentRow extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: open || tinted ? colors.held : colors.surface,
                   border: Border(
-                    bottom: BorderSide(
-                      color: open ? colors.lineStrong : colors.line,
-                    ),
+                    bottom: BorderSide(color: colors.line),
                   ),
                 ),
                 foregroundDecoration: focus.hasFocus && keyboardFocus
@@ -647,7 +746,7 @@ final class IncidentRow extends StatelessWidget {
                 alignment: Alignment.centerLeft,
                 padding: EdgeInsets.symmetric(
                   horizontal: consoleMargin(width),
-                  vertical: width < 700 ? 11 : 4,
+                  vertical: phone ? 11 : 4,
                 ),
                 child: _IncidentCells(
                   width: width,
@@ -660,10 +759,11 @@ final class IncidentRow extends StatelessWidget {
                         severity: row.currentSeverity,
                         chip: true,
                         emphasize: row.currentSeverity != null,
-                        peakSeverity: peak,
+                        // Outlined bars stand for the peak only beside None.
+                        peakSeverity: row.currentSeverity == null ? peak : null,
                       ),
                     ),
-                    if (width >= 700 && width < _singleLineIncidentWidth)
+                    if (!phone && !oneLine)
                       Text.rich(
                         TextSpan(
                           text: 'Peak ',
@@ -681,18 +781,18 @@ final class IncidentRow extends StatelessWidget {
                         ),
                         style: TextStyle(color: colors.muted),
                       )
+                    else if (phone && !peakDiffers)
+                      const SizedBox.shrink()
                     else
                       Text(
-                        width < 700
-                            ? (peakDiffers ? 'peak ${peak ?? 'none'}' : '')
-                            : _severityWord(peak),
+                        phone ? 'peak ${peak ?? 'none'}' : _severityWord(peak),
                         maxLines: enlarged ? null : 1,
                         overflow: overflow,
                         style: TextStyle(
-                          color: width >= 700 && peakDiffers
+                          color: !phone && peakDiffers
                               ? colors.ink
                               : colors.muted,
-                          fontWeight: width >= 700 && peakDiffers
+                          fontWeight: !phone && peakDiffers
                               ? FontWeight.w700
                               : null,
                         ),
@@ -700,16 +800,24 @@ final class IncidentRow extends StatelessWidget {
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        ConsoleGlyph(_statusIcon(row), color: colors.ink),
-                        const SizedBox(width: 7),
+                        ConsoleGlyph(
+                          _statusIcon(row),
+                          color: ended ? colors.muted : colors.ink,
+                        ),
+                        const SizedBox(width: 6),
                         Flexible(
-                          child: Text(lifecycle),
+                          child: Text(
+                            oneLine ? shortStatus : lifecycle,
+                            style: ended
+                                ? TextStyle(color: colors.muted)
+                                : null,
+                          ),
                         ),
                       ],
                     ),
                     Text(
                       width <= 1000 ? 'No. ${row.id}' : row.id,
-                      style: width <= 1000 && width >= 700
+                      style: width <= 1000 && !phone
                           ? TextStyle(color: colors.muted)
                           : null,
                     ),
@@ -718,7 +826,7 @@ final class IncidentRow extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        if (owner != null && (width < 700 || width > 1000)) ...[
+                        if (owner != null && (phone || width > 1000)) ...[
                           Padding(
                             padding: const EdgeInsets.only(top: 2),
                             child: ConsoleGlyph(
@@ -726,12 +834,12 @@ final class IncidentRow extends StatelessWidget {
                               color: colors.ink,
                             ),
                           ),
-                          const SizedBox(width: 7),
+                          const SizedBox(width: 6),
                         ],
                         Flexible(
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: width >= 700 && width <= 1000
+                            crossAxisAlignment: !phone && width <= 1000
                                 ? CrossAxisAlignment.end
                                 : CrossAxisAlignment.start,
                             children: [
@@ -742,16 +850,15 @@ final class IncidentRow extends StatelessWidget {
                                 textAlign:
                                     owner != null &&
                                         enlarged &&
-                                        width >= 700 &&
+                                        !phone &&
                                         width <= 1000
                                     ? TextAlign.end
                                     : null,
                                 style: TextStyle(
-                                  color: owner == null && row.status != 'open'
+                                  color: owner == null && ended
                                       ? colors.muted
                                       : colors.ink,
-                                  fontWeight:
-                                      owner == null && row.status == 'open'
+                                  fontWeight: owner == null && !ended
                                       ? FontWeight.w700
                                       : null,
                                 ),
@@ -771,24 +878,27 @@ final class IncidentRow extends StatelessWidget {
                       ],
                     ),
                     Text(
-                      count,
+                      settled ? messages.alertCount(row.members) : firing,
                       textAlign: TextAlign.right,
+                      style: TextStyle(
+                        color: settled ? colors.muted : colors.ink,
+                      ),
                     ),
                     ConsoleTime(
                       value: row.openedAt,
                       now: now,
                       focusable: false,
-                      prefix: width < 700 ? '${row.id}, opened ' : '',
-                      wrap: width < 700,
+                      prefix: phone ? '${row.id}, opened ' : '',
+                      wrap: phone,
                     ),
                     if (!fresh)
                       ConsoleTime(
                         value: row.lastChange,
                         now: now,
                         focusable: false,
-                        prefix: width < 700 ? 'Changed ' : '',
-                        mutedPrefix: width < 700,
-                        wrap: width < 700,
+                        prefix: phone ? 'Changed ' : '',
+                        mutedPrefix: phone,
+                        wrap: phone,
                       )
                     else
                       Wrap(
@@ -807,9 +917,9 @@ final class IncidentRow extends StatelessWidget {
                             value: row.lastChange,
                             now: now,
                             focusable: false,
-                            prefix: width < 700 ? 'Changed ' : '',
-                            mutedPrefix: width < 700,
-                            wrap: width < 700,
+                            prefix: phone ? 'Changed ' : '',
+                            mutedPrefix: phone,
+                            wrap: phone,
                           ),
                         ],
                       ),
@@ -822,6 +932,32 @@ final class IncidentRow extends StatelessWidget {
       ),
     );
   }
+
+  /// The status word of the one-line row, and the rest of the status as a tag.
+  (String, String?) _shortStatus(AppLocalizations messages) => switch (row) {
+    ConsoleIncidentView(mergedInto: final id?) => (
+      messages.statusMerged,
+      messages.tagInto(id),
+    ),
+    ConsoleIncidentView(status: 'closed', firingAtClose: null) => (
+      messages.statusClosed,
+      null,
+    ),
+    ConsoleIncidentView(status: 'closed') => (
+      messages.statusClosed,
+      messages.tagByHand,
+    ),
+    ConsoleIncidentView(status: 'resolved') => (messages.statusResolved, null),
+    ConsoleIncidentView(splitFrom: final String _) => (
+      messages.statusOpen,
+      messages.tagSplitOff,
+    ),
+    ConsoleIncidentView(wasReopened: true) => (
+      messages.statusOpen,
+      messages.tagReopened,
+    ),
+    _ => (messages.statusOpen, null),
+  };
 
   static String _severityWord(String? severity) => severity == null
       ? 'None'
@@ -1102,11 +1238,7 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
           ),
         );
     final margin = EdgeInsets.fromLTRB(
-      width < 700
-          ? 16
-          : width < 1240
-          ? 58
-          : 60,
+      width < 700 ? 16 : 56,
       0,
       consoleMargin(width),
       0,
@@ -1133,7 +1265,7 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
         ),
       ),
       const SizedBox(height: 12),
-      if (width >= _twoColumnFactsWidth)
+      if (width >= _oneLineWidth)
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1176,7 +1308,7 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     ...bodyFacts,
-                    SizedBox(height: width < 700 ? 16 : 10),
+                    const SizedBox(height: 10),
                     ConstrainedBox(
                       constraints: const BoxConstraints(minHeight: 36),
                       child: Align(
@@ -1392,7 +1524,7 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
                         : !initialFailure && (failed || panel.hasMore)
                         ? 12
                         : 0,
-                    bottom: width < 700 ? 18 : 20,
+                    bottom: 24,
                   ),
                 ),
                 child: Column(
@@ -1560,7 +1692,7 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
   Widget _fact(String label, Widget value, {double labelWidth = 132}) =>
       widget.width < 700
       ? Padding(
-          padding: const EdgeInsets.only(bottom: 10),
+          padding: const EdgeInsets.symmetric(vertical: 4),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1573,9 +1705,10 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
           ),
         )
       : Padding(
-          padding: const EdgeInsets.only(bottom: 6),
+          padding: const EdgeInsets.symmetric(vertical: 3),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 12,
             children: [
               SizedBox(
                 width:
@@ -1691,7 +1824,14 @@ Widget _incidentLinkLine({
     excludeFromSemantics: true,
     behavior: HitTestBehavior.opaque,
     onTap: () => onLink(id),
-    child: Align(alignment: Alignment.topLeft, heightFactor: 1, child: line),
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 44),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        heightFactor: 1,
+        child: line,
+      ),
+    ),
   );
 }
 
@@ -1710,8 +1850,12 @@ final class _IncidentLink extends StatelessWidget {
     required this.onLink,
     this.order,
     this.fontSize,
+    this.touch = false,
   });
   final String id, label, caption;
+
+  /// Whether the link needs its own 44 pixel target.
+  final bool touch;
   final double? order;
 
   /// The size of the sentence, when it differs from the surrounding text.
@@ -1726,12 +1870,20 @@ final class _IncidentLink extends StatelessWidget {
     child: InkWell(
       onTap: () => onLink(id),
       child: ExcludeSemantics(
-        child: Text(
-          caption,
-          style: TextStyle(
-            color: ConsoleColors.of(context).link,
-            fontSize: fontSize,
-            decoration: TextDecoration.underline,
+        child: ConstrainedBox(
+          constraints: touch
+              ? const BoxConstraints(minWidth: 44, minHeight: 44)
+              : const BoxConstraints(),
+          child: Align(
+            widthFactor: 1,
+            heightFactor: 1,
+            child: Text(
+              caption,
+              style: consoleLinkText(
+                TextStyle(fontSize: fontSize),
+                ConsoleColors.of(context).link,
+              ),
+            ),
           ),
         ),
       ),
@@ -1775,13 +1927,22 @@ final class _MemberCells extends StatelessWidget {
     if (width < 700) {
       final identity = Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        children: [cells[2], cells[3]],
+        spacing: 3,
+        children: [
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 21),
+            child: Wrap(spacing: 14, children: [cells[0], cells[1]]),
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [cells[2], cells[3]],
+          ),
+        ],
       );
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 3,
         children: [
-          Wrap(spacing: 14, children: [cells[0], cells[1]]),
           if (sourceLink case final link?)
             Row(
               children: [
@@ -1792,8 +1953,9 @@ final class _MemberCells extends StatelessWidget {
           else
             identity,
           cells[4],
-          cells[5],
-          cells[6],
+          // An empty cell would still add its spacing.
+          for (final index in const [5, 6])
+            if (_cells[index] is! SizedBox) cells[index],
         ],
       );
     }
@@ -1826,30 +1988,28 @@ final class _MemberCells extends StatelessWidget {
               ],
             ),
           ),
-          column(20, sourceLink),
+          column(24, sourceLink),
         ],
       );
     }
-    final full = width >= _twoColumnFactsWidth;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
-      spacing: full ? 16 : 12,
+      spacing: 12,
       children: [
-        column(full ? 92 : 84, cells[0]),
-        column(full ? 112 : 106, cells[1]),
+        column(84, cells[0]),
+        column(106, cells[1]),
         Expanded(
-          child: full || heading
+          child: heading
               ? cells[2]
               : Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [cells[2], cells[6]],
                 ),
         ),
-        column(sources.needsFullColumn ? 160 : (full ? 136 : 120), cells[3]),
-        column(full ? 168 : 92, cells[4]),
-        column(full ? 108 : 92, cells[5]),
-        if (full) column(120, cells[6]),
-        column(20, sourceLink),
+        column(sources.needsFullColumn ? 160 : 120, cells[3]),
+        column(92, cells[4]),
+        column(92, cells[5]),
+        column(24, sourceLink),
       ],
     );
   }
@@ -1892,10 +2052,14 @@ final class _MemberRow extends StatelessWidget {
     final opens =
         destination != null && controller.currentRow(destination) != null;
     final onPhone = width < 700;
-    final departureStyle = TextStyle(
+    final small = TextStyle(
       color: colors.muted,
-      fontSize: width <= 1000 ? 14 : null,
+      fontSize: 14,
+      height: 20 / 14,
     );
+    final departureStyle = width <= 1000
+        ? small
+        : TextStyle(color: colors.muted);
     final movedPrefix = onPhone ? 'Moved to ' : 'To ';
     final departure = member.active || left == null && destination == null
         ? const SizedBox.shrink()
@@ -1952,7 +2116,7 @@ final class _MemberRow extends StatelessWidget {
         padding: margin,
         child: Container(
           padding: EdgeInsets.symmetric(vertical: onPhone ? 10 : 5),
-          constraints: const BoxConstraints(minHeight: 34),
+          constraints: const BoxConstraints(minHeight: 36),
           decoration: BoxDecoration(
             border: Border(bottom: BorderSide(color: colors.line)),
           ),
@@ -1967,7 +2131,9 @@ final class _MemberRow extends StatelessWidget {
                   if (state != 'Left')
                     ExcludeSemantics(
                       child: Padding(
-                        padding: const EdgeInsets.only(right: 5),
+                        padding: state == 'Firing'
+                            ? const EdgeInsets.fromLTRB(4, 0, 10, 0)
+                            : const EdgeInsets.only(right: 6),
                         child: ConsoleGlyph(
                           state == 'Firing'
                               ? ConsoleSymbol.live
@@ -1991,6 +2157,7 @@ final class _MemberRow extends StatelessWidget {
               ),
               ConsoleSeverity(
                 severity: member.severity,
+                chip: true,
                 emphasize: true,
                 muted: !member.active,
               ),
@@ -2004,21 +2171,16 @@ final class _MemberRow extends StatelessWidget {
                 id: member.source,
                 ids: controller.sourceIds,
                 wide: width > 1000,
-                style: TextStyle(
-                  color: colors.muted,
-                  fontSize:
-                      width > 1000 &&
-                          controller.sourceIds.shortened(member.source ?? '') !=
-                              null
-                      ? 15
-                      : 14,
-                ),
+                style:
+                    width > 1000 &&
+                        controller.sourceIds.shortened(member.source ?? '') !=
+                            null
+                    ? TextStyle(color: colors.muted)
+                    : small,
               ),
               Text(
                 onPhone ? 'Joined $joined' : joined,
-                style: onPhone
-                    ? TextStyle(color: colors.muted, fontSize: 14)
-                    : null,
+                style: onPhone ? small : null,
               ),
               departure,
               if (other.isEmpty)
@@ -2051,6 +2213,7 @@ final class _MemberRow extends StatelessWidget {
                               label: 'Also in incident ${other[i]}',
                               caption: other[i],
                               onLink: onLink,
+                              touch: onPhone,
                             ),
                           )
                         else

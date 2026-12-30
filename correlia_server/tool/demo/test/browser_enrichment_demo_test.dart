@@ -210,7 +210,7 @@ void main() {
       );
 
       final chromium = await _Chrome.open(watch, run);
-      final web = Uri.http('localhost:${initial.web.port}', '/');
+      final web = Uri.http('localhost:${initial.web.port}', '/alerts');
       await chromium.send('Page.navigate', {'url': '$web'});
       await chromium.signIn(codes);
       await watch.until(
@@ -355,7 +355,9 @@ void main() {
     await chromium.send('Page.navigate', {'url': console});
     final codes = File(code);
     await chromium.signIn(codes);
-    await chromium.click('[role=button]', 'Alerts');
+    // A headless window is narrow, so the links are in the menu.
+    await chromium.click('[role=button]', 'Open navigation');
+    await chromium.click('a[href="/alerts"]', 'Alerts');
     for (final row in [
       'Demo checkout latency',
       'Demo Ruler capacity',
@@ -652,6 +654,7 @@ final class _Chrome {
       executable,
       [
         '--headless=new',
+        '--window-size=800,600',
         '--force-renderer-accessibility',
         '--remote-debugging-port=0',
         '--disable-background-networking',
@@ -853,8 +856,10 @@ final class _Chrome {
     _codeOnScreen = true;
     await fill('Code', codes.readAsStringSync().trim());
     await click('[role=button]', 'Sign in');
+    await click('[role=button]', 'Open navigation');
     await shows('Signed in as $demoViewer');
     _codeOnScreen = false;
+    await click('[role=button]', 'Close navigation');
   }
 
   /// Types [text] into the field with [label].

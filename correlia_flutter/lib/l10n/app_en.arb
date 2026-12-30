@@ -1,0 +1,69 @@
+{
+  "@@locale": "en",
+  "navigation": "Main",
+  "@navigation": {"description": "Spoken name of the console navigation"},
+  "openNavigation": "Open navigation",
+  "closeNavigation": "Close navigation",
+  "watch": "Watch",
+  "@watch": {"description": "Heading above the live lists in the navigation"},
+  "incidentsTitle": "Incidents",
+  "alertsTitle": "Alerts",
+  "incidentsOpen": "{count} open",
+  "@incidentsOpen": {
+    "description": "Open incidents after the Incidents link",
+    "placeholders": {"count": {"type": "int", "format": "decimalPattern"}}
+  },
+  "alertsFiring": "{count} firing",
+  "@alertsFiring": {
+    "description": "Firing alerts after the Alerts link",
+    "placeholders": {"count": {"type": "int", "format": "decimalPattern"}}
+  },
+  "incidentsLink": "{count, plural, one{Incidents, {count} open incident} other{Incidents, {count} open incidents}}",
+  "@incidentsLink": {
+    "description": "Spoken name of the Incidents link",
+    "placeholders": {"count": {"type": "int", "format": "decimalPattern"}}
+  },
+  "alertsLink": "{count, plural, one{Alerts, {count} firing alert} other{Alerts, {count} firing alerts}}",
+  "@alertsLink": {
+    "description": "Spoken name of the Alerts link",
+    "placeholders": {"count": {"type": "int", "format": "decimalPattern"}}
+  },
+  "signedInAs": "Signed in as {email}, {role, select, viewer{viewer} incidentOperator{operator} other{admin}}",
+  "@signedInAs": {
+    "description": "Spoken name of the account",
+    "placeholders": {"email": {"type": "String"}, "role": {"type": "String"}}
+  },
+  "roleName": "{role, select, viewer{Viewer} incidentOperator{Operator} other{Admin}}",
+  "@roleName": {
+    "description": "Installation role below the address",
+    "placeholders": {"role": {"type": "String"}}
+  },
+  "signOut": "Sign out",
+  "statusOpen": "Open",
+  "@statusOpen": {"description": "Short incident status; a tag beside the rule can add to it"},
+  "statusResolved": "Resolved",
+  "statusClosed": "Closed",
+  "statusMerged": "Merged",
+  "tagReopened": "Reopened",
+  "tagSplitOff": "Split off",
+  "tagByHand": "By hand",
+  "@tagByHand": {"description": "Beside a closed incident"},
+  "tagInto": "Into {incident}",
+  "@tagInto": {
+    "description": "Beside a merged incident, naming the incident it went into",
+    "placeholders": {"incident": {"type": "String"}}
+  },
+  "alertCount": "{count, plural, one{{count} alert} other{{count} alerts}}",
+  "@alertCount": {
+    "description": "Alerts of an ended incident when none is firing",
+    "placeholders": {"count": {"type": "int", "format": "decimalPattern"}}
+  },
+  "firingOf": "{firing}\u00a0of {members}\u00a0firing",
+  "@firingOf": {
+    "description": "Firing alerts of an incident. The no-break spaces keep a long count whole, so it wraps after of",
+    "placeholders": {
+      "firing": {"type": "int", "format": "decimalPattern"},
+      "members": {"type": "int", "format": "decimalPattern"}
+    }
+  }
+}

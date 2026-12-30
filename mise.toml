@@ -24,8 +24,8 @@ description = "Create the local passwords file when missing (never overwrites it
 run = "dart run tool/bin/tool.dart setup"
 
 [tasks.analyze]
-description = "dart analyze --fatal-infos over the workspace, flutter analyze for the console"
-run = "dart analyze --fatal-infos && flutter analyze --no-pub --fatal-infos correlia_flutter"
+description = "Generate the console messages, then dart analyze --fatal-infos over the workspace, flutter analyze for the console"
+run = "(cd correlia_flutter && flutter gen-l10n) && dart analyze --fatal-infos && flutter analyze --no-pub --fatal-infos correlia_flutter"
 
 [tasks.format]
 description = "Format all Dart code in the workspace"
@@ -143,6 +143,7 @@ description = "Pre-push gate: OpenSpec, doctor, analysis, format, generated code
 run = [
   "openspec validate --all --strict",
   "dart run tool/bin/tool.dart doctor",
+  "cd correlia_flutter && flutter gen-l10n && git diff --exit-code -- lib/l10n",
   "dart analyze --fatal-infos",
   "flutter analyze --no-pub --fatal-infos correlia_flutter",
   "dart format --output=none --set-exit-if-changed .",

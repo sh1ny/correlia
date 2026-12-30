@@ -346,7 +346,7 @@ openssl x509 -in server.pem -pubkey -noout | openssl pkey -pubin -outform der |
         ? await press('Sign in', 'codeSignIn/signIn')
         : await press('Create the admin', 'firstAdmin/claim');
     await call('sees', ['Signed in as $installer, admin']);
-    // The status is wider until then, and "Sign out" moves when it changes.
+    // Both lists have opened their live connection.
     await call('sees', ['Live']);
     return body;
   }

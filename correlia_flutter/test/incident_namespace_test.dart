@@ -3,15 +3,18 @@ import 'dart:ui' show PointerDeviceKind;
 
 import 'package:correlia_client/correlia_client.dart';
 import 'package:correlia_flutter/main.dart';
+import 'package:correlia_flutter/src/console_foundation.dart';
 import 'package:correlia_flutter/src/console_reading_position.dart';
 import 'package:correlia_flutter/src/incident_list_page.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'console_fakes.dart';
 import 'incident_console_fakes.dart';
 import 'session_fakes.dart';
+import 'sign_in_fakes.dart';
 
 const _source = '27e8a60d-b41f-4c73-9e52-0f9d38c6ab27';
 const _collision = 'a126b882-1bf0-43a8-9194-17fa38c6ab27';
@@ -119,7 +122,10 @@ void main() {
   }
 
   Future<void> tab(WidgetTester tester, String name) async {
+    if (menuButton.evaluate().isNotEmpty) await openMenu(tester);
     await tester.tap(find.byKey(ValueKey('tab-$name')));
+    await followed(tester);
+    await settle(tester);
     await tester.pumpAndSettle();
   }
 
@@ -181,7 +187,7 @@ void main() {
       final wide = inRow('1', find.textContaining('site = fra2'));
       final short = inRow('1', find.byTooltip(_source));
       expect(tester.getCenter(short).dy, closeTo(tester.getCenter(wide).dy, 1));
-      await size(tester, 1000);
+      await size(tester, 1216);
       expect(
         tester.getTopLeft(short).dy,
         greaterThan(tester.getTopLeft(wide).dy),
@@ -200,6 +206,153 @@ void main() {
       semantics.dispose();
     }
   });
+
+  testWidgets('UI29 rows follow the list width in both themes', (tester) async {
+    await loadConsoleFont(tester);
+    final platform = tester.platformDispatcher;
+    addTearDown(platform.clearAllTestValues);
+    final rows = [
+      incident('1043', firing: 9640, members: 10000).copyWith(
+        peakSeverity: 'critical',
+        owner: 'network-operations-east@example.test',
+        openedAt: testNow.subtract(const Duration(days: 3)),
+      ),
+      incident('1049').copyWith(splitFrom: '1044', wasReopened: true),
+      incident('1038', status: 'closed', firing: 0).copyWith(
+        mergedInto: '1023',
+        peakSeverity: 'critical',
+      ),
+    ];
+    await start(tester, rows);
+    final counted = <double>{};
+    for (final (width, list) in [
+      (320.0, 320.0),
+      (390.0, 390.0),
+      (699.0, 699.0),
+      (700.0, 700.0),
+      (701.0, 701.0),
+      (759.0, 759.0),
+      (760.0, 760.0),
+      (900.0, 900.0),
+      (901.0, 685.0),
+      (975.0, 759.0),
+      (976.0, 760.0),
+      (1000.0, 784.0),
+      (1001.0, 785.0),
+      (1050.0, 834.0),
+      (1093.0, 877.0),
+      (1216.0, 1000.0),
+      (1217.0, 1001.0),
+      (1316.0, 1100.0),
+      (1317.0, 1101.0),
+      (1366.0, 1150.0),
+      (1399.0, 1183.0),
+      (1400.0, 1184.0),
+      (1440.0, 1224.0),
+    ]) {
+      for (final (dark, scale) in [
+        (false, 1.0),
+        (true, 1.0),
+        (false, 1.5),
+        (true, 2.0),
+      ]) {
+        platform.platformBrightnessTestValue = dark
+            ? Brightness.dark
+            : Brightness.light;
+        platform.textScaleFactorTestValue = scale;
+        await size(tester, width);
+        final at = 'window $width at $scale×';
+        expect(tester.takeException(), isNull, reason: at);
+        // Enlarged text can move the navigation behind its menu.
+        final actual = tester.getSize(find.byType(IncidentListPage)).width;
+        if (scale == 1) expect(actual, list);
+        final effective = actual / scale;
+        final (phone, oneLine) = (effective < 760, effective >= 1184);
+        expect(
+          find.text('Severity now'),
+          phone ? findsNothing : findsOneWidget,
+          reason: at,
+        );
+        expect(
+          find.text('Last change'),
+          oneLine ? findsOneWidget : findsNothing,
+          reason: at,
+        );
+        for (final id in ['1043', '1049', '1038']) {
+          if (row(id).evaluate().isEmpty) continue;
+          final box = tester.getRect(row(id));
+          expect(
+            box.height,
+            greaterThanOrEqualTo(
+              (oneLine
+                      ? 40
+                      : phone
+                      ? 128
+                      : 56) *
+                  scale,
+            ),
+            reason: '$id, $at',
+          );
+          for (final element in inRow(
+            id,
+            find.byType(RichText),
+          ).evaluate().toList()) {
+            final text = element.renderObject! as RenderParagraph;
+            final words = text.text.toPlainText();
+            if (scale > 1 || !words.contains(RegExp('host|@|service'))) {
+              expect(text.didExceedMaxLines, isFalse, reason: '$words, $at');
+            }
+            final bounds = text.localToGlobal(Offset.zero) & text.size;
+            expect(bounds.left, greaterThanOrEqualTo(box.left), reason: at);
+            expect(
+              bounds.right,
+              lessThanOrEqualTo(box.right),
+              reason: '$words, $at',
+            );
+            if (words.contains('firing')) {
+              counted.add(list);
+              expect(words, contains(RegExp('of [0-9,]+\u00a0firing')));
+            }
+          }
+        }
+      }
+    }
+    expect(counted, contains(1184));
+  });
+
+  testWidgets(
+    'UI29 expanded members and edges follow list width at 901 and 915',
+    (tester) async {
+      await loadConsoleFont(tester);
+      incidents.details.add(() async => members([member('1')]));
+      await start(tester, [incident('1')], width: 901);
+      await open(tester, '1');
+      for (final (width, narrow) in [
+        (901.0, true),
+        (915.0, true),
+        (916.0, false),
+      ]) {
+        await size(tester, width);
+        final list = tester.getRect(find.byType(IncidentListPage));
+        final severity = tester.getRect(
+          inRow('1', find.byType(ConsoleSeverity)),
+        );
+        expect(severity.left - list.left, narrow ? 16 : 24);
+        expect(find.text('State'), narrow ? findsNothing : findsOneWidget);
+        expect(
+          find.textContaining('Joined '),
+          narrow ? findsOneWidget : findsNothing,
+        );
+        final opening = tester.getRect(
+          find.textContaining(
+            'put these alerts together',
+            findRichText: true,
+          ),
+        );
+        expect(opening.left - list.left, narrow ? 16 : 56);
+      }
+    },
+  );
 
   testWidgets('ui37 keeps the member being read below a pinned heading', (
     tester,
@@ -261,26 +414,23 @@ void main() {
       final short = first.copyWith(id: '4', parts: shortValues);
       final shortAny = any.copyWith(id: '5', parts: shortValues);
       await loadConsoleFont(tester);
-      await start(tester, [first, any, named, short, shortAny], width: 1001);
+      await start(tester, [first, any, named, short, shortAny], width: 1217);
       final narrowName = label(tester, '1');
-      for (final (width, sourceInline, anyInline) in [
-        (1001.0, true, true),
-        (1100.0, true, true),
-        (1239.0, true, true),
-        (1240.0, true, true),
-        (1280.0, true, true),
-        (1300.0, true, true),
-        (1366.0, true, true),
-        (1439.0, true, true),
-        (1440.0, false, false),
-        (1510.0, false, true),
+      for (final (width, sourceInline, anyInline, shortInline) in [
+        (1217.0, true, true, true),
+        (1316.0, true, true, true),
+        (1399.0, true, true, true),
+        (1400.0, false, false, false),
+        (1440.0, false, false, false),
+        (1560.0, false, true, true),
+        (1720.0, true, true, true),
       ]) {
         await size(tester, width);
         for (final (id, text, inline) in [
           ('1', 'source $_ending', sourceInline),
           ('2', 'any source', anyInline),
           ('3', 'namespace $_named', false),
-          ('4', 'source $_ending', width != 1440),
+          ('4', 'source $_ending', shortInline),
         ]) {
           final scope = inRow(id, find.text(text));
           final values = inRow(
@@ -302,9 +452,19 @@ void main() {
             expect(placement.left, closeTo(tester.getRect(ruleStart).left, 1));
           }
           if (inline && id != '4') {
-            expect(valueBox.width, greaterThanOrEqualTo(80));
+            // A shortened text ends at a whole letter inside its space.
+            final cell = tester.getRect(
+              find
+                  .ancestor(of: values, matching: find.byType(LayoutBuilder))
+                  .first,
+            );
+            final used = placement.right - valueBox.right;
+            expect(
+              cell.right - valueBox.left - used,
+              greaterThanOrEqualTo(80),
+            );
           }
-          if (id == '4' && width == 1510) {
+          if (id == '4' && width == 1560) {
             expect(valueBox.width, lessThan(80));
             expect(inRow(id, find.byTooltip('a = b')), findsOneWidget);
           }
@@ -707,7 +867,7 @@ void main() {
           expect(label(tester, '1'), contains('source ending $_ending.'));
           await tester.tap(find.bySemanticsLabel('Show short source IDs'));
           await tester.pumpAndSettle();
-          await size(tester, 1000);
+          await size(tester, 1216);
           expect(prose(_source), findsOneWidget);
           expect(label(tester, '1'), contains('source ending $_ending.'));
           await size(tester, 1440);
@@ -735,7 +895,7 @@ void main() {
       final semantics = tester.ensureSemantics();
       try {
         final first = _looksLike('1', _source);
-        await start(tester, [first], path: '/');
+        await start(tester, [first], path: '/alerts');
         expect(
           find.bySemanticsLabel(
             'warning: Primary source alert; source ending $_ending',

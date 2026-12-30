@@ -4,6 +4,7 @@ import 'dart:ui' show PointerDeviceKind;
 import 'package:correlia_client/correlia_client.dart';
 import 'package:correlia_flutter/main.dart';
 import 'package:correlia_flutter/src/console_reading_position.dart';
+import 'package:correlia_flutter/src/console_source_ids.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'console_fakes.dart';
 import 'incident_console_fakes.dart';
 import 'session_fakes.dart';
+import 'sign_in_fakes.dart';
 
 const _sourceA = '3f8c1d52-7a4e-4b09-9c61-2de84e5c91d7';
 const _sourceB = '2a089cd2-ca14-4209-bee1-7f11c9e70d02';
@@ -58,6 +60,8 @@ void main() {
   Future<void> boot(WidgetTester tester, double width) async {
     await size(tester, width);
     addTearDown(() => tester.binding.setSurfaceSize(null));
+    tester.platformDispatcher.defaultRouteNameTestValue = '/alerts';
+    addTearDown(tester.platformDispatcher.clearDefaultRouteNameTestValue);
     await tester.pumpWidget(
       CorreliaApp(
         alertsApi: alerts,
@@ -71,7 +75,10 @@ void main() {
   }
 
   Future<void> tab(WidgetTester tester, String name) async {
+    if (menuButton.evaluate().isNotEmpty) await openMenu(tester);
     await tester.tap(find.byKey(ValueKey('tab-$name')));
+    await followed(tester);
+    await settle(tester);
     await tester.pumpAndSettle();
   }
 
@@ -139,14 +146,14 @@ void main() {
               member('2', summary: null),
             ]),
           );
-          await boot(tester, 1000);
+          await boot(tester, 1216);
           expect(find.text('Source'), findsNothing);
           expect(find.text('Show full'), findsNothing);
           expect(
             tester.getTopLeft(_full(_sourceA)).dy,
             greaterThan(tester.getTopLeft(find.text('Disk array alarm')).dy),
           );
-          await size(tester, 1001);
+          await size(tester, 1217);
           expect(find.text('Source'), findsOneWidget);
           expect(find.text('4e5c91d7'), findsOneWidget);
           await size(tester, 390);
@@ -236,7 +243,7 @@ void main() {
           incidents.details.add(
             () async => members([member('1').copyWith(source: _collision)]),
           );
-          await boot(tester, 1001);
+          await boot(tester, 1217);
           expect(find.text('4e5c91d7'), findsOneWidget);
           await tab(tester, 'incidents');
           await open(tester);
@@ -288,6 +295,25 @@ void main() {
       expect(_full(_sourceA), findsNothing);
     });
 
+    testWidgets('the compact alert table keeps a source ID on one line', (
+      tester,
+    ) async {
+      await tester.runAsync(
+        (FontLoader('Atkinson Hyperlegible Next')..addFont(
+              rootBundle.load('assets/fonts/AtkinsonHyperlegibleNext.ttf'),
+            ))
+            .load,
+      );
+      await boot(tester, 760);
+      expect(
+        {
+          for (final part in sourceIdSegments(_sourceA))
+            tester.getTopLeft(find.text(part).first).dy,
+        },
+        hasLength(1),
+      );
+    });
+
     testWidgets(
       'copying a wrapped all-digit ID adds no invisible characters or line breaks',
       (tester) async {
@@ -313,7 +339,7 @@ void main() {
           incidents.details.add(
             () async => members([member('1').copyWith(source: _digits)]),
           );
-          await boot(tester, 1001);
+          await boot(tester, 1217);
           await tab(tester, 'incidents');
           await open(tester);
           await tester.tap(find.bySemanticsLabel('Show full source IDs'));
@@ -384,7 +410,7 @@ void main() {
             ]),
           ),
         );
-        await boot(tester, 1001);
+        await boot(tester, 1217);
         await tab(tester, 'incidents');
         await open(tester);
         await tester.drag(

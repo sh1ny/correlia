@@ -517,7 +517,7 @@ async function prove(engine) {
     await person.shows(reader, 'operator');
     console.log('  the reader signed in, and a reload showed the changed role');
 
-    await person.page.getByRole('button', { name: /^Alerts/ }).click();
+    await person.page.getByRole('link', { name: /^Alerts/ }).click();
     await install.sendAlert('BeforeDisconnect');
     await person.sees('BeforeDisconnect', false);
     const lost = person.sockets.length;
@@ -540,7 +540,7 @@ async function prove(engine) {
     await person.delivers(2, lost);
     await person.sees('AfterReconnect', false);
     await person.shows(reader, 'operator');
-    await person.page.getByRole('button', { name: /^Incidents/ }).click();
+    await person.page.getByRole('link', { name: /^Incidents/ }).click();
     await person.sees('AfterReconnect', false);
     console.log('  after a server restart both lists reconnected in cookie mode and showed a new alert');
 

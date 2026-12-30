@@ -29,10 +29,13 @@ dependencies:
   cupertino_icons: ^1.0.5
   flutter:
     sdk: flutter
+  flutter_localizations:
+    sdk: flutter
   flutter_web_plugins:
     sdk: flutter
   correlia_client:
     path: ../correlia_client
+  intl: ^0.20.3
   serverpod_auth_core_flutter: 4.1.0
   serverpod_flutter: 4.1.0
   url_launcher: ^6.3.3
@@ -53,6 +56,8 @@ dependency_overrides:
 
 # The following section is specific to Flutter.
 flutter:
+  # Generates the messages in lib/l10n from app_en.arb. The output is committed.
+  generate: true
 
   # The following line ensures that the Material Icons font is
   # included with your application, so that you can use the icons in

@@ -3,10 +3,13 @@ import 'dart:async';
 import 'package:correlia_client/correlia_client.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart' show SemanticsBinding, SemanticsHandle;
+import 'package:flutter/semantics.dart'
+    show SemanticsBinding, SemanticsHandle, SemanticsRole;
 import 'package:flutter_web_plugins/url_strategy.dart';
+import 'package:url_launcher/link.dart';
 
 import 'client.dart';
+import 'l10n/app_localizations.dart';
 import 'src/alert_feed_controller.dart';
 import 'src/alert_list_page.dart';
 import 'src/console_api.dart';
@@ -75,6 +78,8 @@ class _CorreliaAppState extends State<CorreliaApp> {
   @override
   Widget build(BuildContext context) => MaterialApp.router(
     title: 'Correlia',
+    localizationsDelegates: AppLocalizations.localizationsDelegates,
+    supportedLocales: AppLocalizations.supportedLocales,
     theme: consoleTheme(Brightness.light),
     darkTheme: consoleTheme(Brightness.dark),
     themeAnimationDuration: Duration.zero,
@@ -93,9 +98,6 @@ enum _ConsoleRoute {
   const _ConsoleRoute(this.path, this.title);
   final String path;
   final String title;
-
-  /// Whether this address belongs to a list, which needs a confirmed person.
-  bool get isList => this == alerts || this == incidents;
 }
 
 final class _ConsoleParser extends RouteInformationParser<_ConsoleRoute> {
@@ -103,12 +105,13 @@ final class _ConsoleParser extends RouteInformationParser<_ConsoleRoute> {
   @override
   Future<_ConsoleRoute> parseRouteInformation(
     RouteInformation routeInformation,
-  ) => SynchronousFuture(
-    _ConsoleRoute.values.firstWhere(
-      (route) => route.path == routeInformation.uri.path,
+  ) => SynchronousFuture(switch (routeInformation.uri.path) {
+    '' || '/' => _ConsoleRoute.incidents,
+    final path => _ConsoleRoute.values.firstWhere(
+      (route) => route.path == path,
       orElse: () => _ConsoleRoute.alerts,
     ),
-  );
+  });
   @override
   RouteInformation restoreRouteInformation(_ConsoleRoute configuration) =>
       RouteInformation(uri: Uri(path: configuration.path));
@@ -119,7 +122,7 @@ final class _ConsoleRouter extends RouterDelegate<_ConsoleRoute>
   _ConsoleRouter(this.session, this.app);
   final ConsoleSession session;
   final CorreliaApp app;
-  var _route = _ConsoleRoute.alerts;
+  var _route = _ConsoleRoute.incidents;
 
   @override
   _ConsoleRoute get currentConfiguration => _route;
@@ -152,7 +155,6 @@ final class _ConsoleRouter extends RouterDelegate<_ConsoleRoute>
             session: session,
             route: _route,
             form: _form(context, SignInForm.signIn),
-            onTab: (route) => _go(context, route),
           ),
         ),
         _ConsoleRoute.signIn => _InstantPage(
@@ -213,13 +215,11 @@ final class _ListEntry extends StatefulWidget {
     required this.session,
     required this.route,
     required this.form,
-    required this.onTab,
   });
   final CorreliaApp app;
   final ConsoleSession session;
   final _ConsoleRoute route;
   final Widget form;
-  final ValueChanged<_ConsoleRoute> onTab;
 
   @override
   State<_ListEntry> createState() => _ListEntryState();
@@ -246,12 +246,10 @@ final class _ListEntryState extends State<_ListEntry> {
           app: widget.app,
           session: widget.session,
           route: widget.route,
-          onTab: widget.onTab,
         ),
         AccessRefused() => _Shell(
           route: widget.route,
           session: widget.session,
-          onTab: widget.onTab,
         ),
         SigningOut() => const _WithoutLists(
           title: 'Signing out',
@@ -281,12 +279,10 @@ final class _Lists extends StatefulWidget {
     required this.app,
     required this.session,
     required this.route,
-    required this.onTab,
   });
   final CorreliaApp app;
   final ConsoleSession session;
   final _ConsoleRoute route;
-  final ValueChanged<_ConsoleRoute> onTab;
 
   @override
   State<_Lists> createState() => _ListsState();
@@ -370,294 +366,612 @@ final class _ListsState extends State<_Lists> {
     route: widget.route,
     lists: (alerts: _alerts, incidents: _incidents),
     session: widget.session,
-    onTab: widget.onTab,
   );
 }
 
-/// The console bar above both lists, or above the refusal without [lists].
-final class _Shell extends StatelessWidget {
-  const _Shell({
-    required this.route,
-    this.lists,
-    required this.session,
-    required this.onTab,
-  });
+/// The widest window, at normal text size, that keeps navigation in a menu.
+const _menuWidth = 900.0;
+
+/// The fixed navigation, which grows with the reader's text size.
+double _railWidth(BuildContext context) =>
+    216 * (MediaQuery.textScalerOf(context).scale(15) / 15).clamp(1, 2);
+
+/// The frame around both lists, or around the refusal without [lists].
+final class _Shell extends StatefulWidget {
+  const _Shell({required this.route, this.lists, required this.session});
   final _ConsoleRoute route;
   final ({AlertFeedController alerts, IncidentFeedController incidents})? lists;
   final ConsoleSession session;
-  final ValueChanged<_ConsoleRoute> onTab;
+
+  @override
+  State<_Shell> createState() => _ShellState();
+}
+
+final class _ShellState extends State<_Shell> {
+  final _scaffold = GlobalKey<ScaffoldState>();
+  final _menuButton = FocusNode();
+  final _navigation = FocusNode(canRequestFocus: false, skipTraversal: true);
+  final _links = {
+    _ConsoleRoute.incidents: FocusNode(),
+    _ConsoleRoute.alerts: FocusNode(),
+  };
+  var _menuOpen = false;
+
+  /// Whether the last layout had room for the fixed navigation.
+  bool? _rail;
+
+  @override
+  void didUpdateWidget(_Shell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.route == widget.route) return;
+    _afterFrame(() {
+      _closeMenu();
+      // Browser history changes the page without touching the focused link.
+      if (_rail! && _navigation.hasFocus) _restoreFocus();
+    });
+  }
+
+  @override
+  void dispose() {
+    for (final node in [_menuButton, _navigation, ..._links.values]) {
+      node.dispose();
+    }
+    super.dispose();
+  }
+
+  void _afterFrame(VoidCallback action) =>
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) action();
+      });
+
+  void _closeMenu() => _scaffold.currentState?.closeDrawer();
+
+  void _menuChanged(bool open) {
+    setState(() => _menuOpen = open);
+    if (!open) _restoreFocus();
+  }
+
+  /// Puts focus on the navigation that this window shows.
+  void _restoreFocus() =>
+      (_rail! ? _links[widget.route]! : _menuButton).requestFocus();
+
+  /// Remembers where navigation stands and follows it when that changes.
+  void _place({required bool rail}) {
+    if (_rail != null && _rail != rail) {
+      final focused = _navigation.hasFocus || _menuButton.hasFocus;
+      _afterFrame(() {
+        _closeMenu();
+        if (focused) _restoreFocus();
+      });
+    }
+    _rail = rail;
+  }
 
   @override
   Widget build(BuildContext context) {
     final colors = ConsoleColors.of(context);
     return Title(
-      title: '${route.title} · Correlia',
+      title: '${widget.route.title} · Correlia',
       color: colors.shell,
-      child: Scaffold(
-        body: LayoutBuilder(
-          builder: (context, constraints) {
-            final width = consoleLayoutWidth(context, constraints.maxWidth);
-            final gutter = consoleMargin(width);
-            final phone = width < 700;
-            return ListenableBuilder(
-              listenable: Listenable.merge([
-                lists?.alerts,
-                lists?.incidents,
-                session,
-              ]),
-              builder: (context, _) {
-                final phase = switch (lists) {
-                  null => ConsolePhase.denied,
-                  (:final alerts, incidents: _)
-                      when route == _ConsoleRoute.alerts =>
-                    alerts.phase,
-                  (alerts: _, :final incidents) => incidents.phase,
-                };
-                final tabs = [
-                  _tab(
-                    context,
-                    colors,
-                    _ConsoleRoute.alerts,
-                    switch (lists?.alerts) {
-                      final alerts? when alerts.lastRead != null =>
-                        alerts.alerts.length + alerts.omittedCount,
-                      _ => null,
-                    },
-                    phone,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final window = consoleLayoutWidth(context, constraints.maxWidth);
+          final rail = window > _menuWidth;
+          _place(rail: rail);
+          return ListenableBuilder(
+            listenable: Listenable.merge([
+              widget.lists?.alerts,
+              widget.lists?.incidents,
+              widget.session,
+            ]),
+            builder: (context, _) => Scaffold(
+              key: _scaffold,
+              backgroundColor: colors.surface,
+              onDrawerChanged: _menuChanged,
+              drawerEnableOpenDragGesture: false,
+              drawerScrimColor: rail ? Colors.transparent : colors.shade,
+              // An empty menu stays, so that the scaffold can close it.
+              drawer: rail
+                  ? const SizedBox.shrink()
+                  : _menu(context, constraints.maxWidth, whole: window <= 300),
+              body: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (rail)
+                    SizedBox(
+                      key: const ValueKey('rail'),
+                      width: _railWidth(context),
+                      // Tab leaves the navigation before it enters the page.
+                      child: FocusTraversalGroup(
+                        child: _main(context, touch: false),
+                      ),
+                    ),
+                  Expanded(
+                    key: const ValueKey('page'),
+                    child: FocusTraversalGroup(
+                      child: _page(context, rail: rail),
+                    ),
                   ),
-                  _tab(
-                    context,
-                    colors,
-                    _ConsoleRoute.incidents,
-                    lists?.incidents.window?.openTotal,
-                    phone,
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  /// The navigation above a page that dismisses it.
+  Widget _menu(BuildContext context, double width, {required bool whole}) =>
+      BlockSemantics(
+        child: SizedBox(
+          width: width,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                width: whole ? width : width * .75,
+                child: _main(context, touch: true),
+              ),
+              if (!whole)
+                Expanded(
+                  child: Semantics(
+                    key: const ValueKey('close-navigation'),
+                    button: true,
+                    label: AppLocalizations.of(context).closeNavigation,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: _closeMenu,
+                    ),
                   ),
-                ];
-                final caption = Text(
-                  'Correlia',
-                  style: _captionStyle(colors),
-                );
-                final phaseStyle = TextStyle(
-                  color: colors.shellInk,
-                  fontSize: 15,
-                );
-                final state = Row(
-                  mainAxisSize: MainAxisSize.min,
+                ),
+            ],
+          ),
+        ),
+      );
+
+  Widget _main(BuildContext context, {required bool touch}) {
+    final colors = ConsoleColors.of(context);
+    final messages = AppLocalizations.of(context);
+    final alerts = widget.lists?.alerts;
+    return Semantics(
+      key: const ValueKey('navigation'),
+      container: true,
+      explicitChildNodes: true,
+      role: SemanticsRole.navigation,
+      label: messages.navigation,
+      child: Focus(
+        focusNode: _navigation,
+        child: Material(
+          color: colors.shell,
+          child: CustomScrollView(
+            primary: false,
+            slivers: [
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(8, touch ? 8 : 0, 8, 0),
+                sliver: SliverList.list(
                   children: [
-                    if (phase.warns || phase == ConsolePhase.delayed)
-                      ConsoleWarning(color: colors.shellInk)
-                    else
-                      ExcludeSemantics(
-                        child: ConsoleGlyph(
-                          phase == ConsolePhase.live
-                              ? ConsoleSymbol.live
-                              : ConsoleSymbol.connecting,
-                          color: colors.shellInk,
+                    _link(
+                      _ConsoleRoute.incidents,
+                      key: const ValueKey('brand'),
+                      child: _brand(colors),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 14, 12, 4),
+                      child: Semantics(
+                        headingLevel: 2,
+                        child: Text(
+                          messages.watch,
+                          style: _smallStyle(colors.shellMuted),
                         ),
                       ),
-                    const SizedBox(width: 7),
-                    Text(phase.label, style: phaseStyle, softWrap: false),
+                    ),
+                    _entry(
+                      _ConsoleRoute.incidents,
+                      touch: touch,
+                      symbol: ConsoleSymbol.incidents,
+                      title: messages.incidentsTitle,
+                      count: widget.lists?.incidents.window?.openTotal,
+                      shown: messages.incidentsOpen,
+                      spoken: messages.incidentsLink,
+                    ),
+                    _entry(
+                      _ConsoleRoute.alerts,
+                      touch: touch,
+                      symbol: ConsoleSymbol.alerts,
+                      title: messages.alertsTitle,
+                      count: alerts?.lastRead == null
+                          ? null
+                          : alerts!.alerts.length + alerts.omittedCount,
+                      shown: messages.alertsFiring,
+                      spoken: messages.alertsLink,
+                    ),
                   ],
-                );
-                final person = switch (session.identity) {
-                  SignedIn(:final person) => _Person(
-                    person,
-                    width: width,
-                    onSignOut: () => unawaited(session.signOut()),
-                  ),
-                  _ => null,
-                };
-                final baseStyle = Theme.of(context).textTheme.bodyMedium!;
-                final phaseIcon = MediaQuery.textScalerOf(context).scale(
-                  phase.warns || phase == ConsolePhase.delayed ? 16 : 8,
-                );
-                final separate =
-                    phone &&
-                    consoleTextWidth(
-                              context,
-                              'Correlia',
-                              baseStyle.merge(caption.style),
-                            ) +
-                            consoleTextWidth(
-                              context,
-                              phase.label,
-                              baseStyle.merge(phaseStyle),
-                            ) +
-                            phaseIcon +
-                            21 >
-                        constraints.maxWidth - 2 * gutter;
-                return ConsoleTopAndRest(
-                  top: ColoredBox(
-                    color: colors.shell,
-                    child: Column(
-                      children: [
-                        Padding(
-                          padding: EdgeInsets.symmetric(horizontal: gutter),
-                          child: ConstrainedBox(
-                            constraints: BoxConstraints(
-                              minHeight: phone ? 44 : 48,
-                            ),
-                            child: separate
-                                ? Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      vertical: 8,
-                                    ),
-                                    child: Align(
-                                      alignment: Alignment.centerLeft,
-                                      child: Column(
-                                        mainAxisSize: MainAxisSize.min,
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        spacing: 6,
-                                        children: [caption, state],
-                                      ),
-                                    ),
-                                  )
-                                : Row(
-                                    children: [
-                                      Padding(
-                                        padding: EdgeInsets.only(
-                                          right: phone ? 14 : 32,
-                                        ),
-                                        child: caption,
-                                      ),
-                                      if (!phone) ...tabs,
-                                      Expanded(
-                                        child: Align(
-                                          alignment: Alignment.centerRight,
-                                          child: Wrap(
-                                            spacing: phone ? 14 : 20,
-                                            runSpacing: 4,
-                                            alignment: WrapAlignment.end,
-                                            crossAxisAlignment:
-                                                WrapCrossAlignment.center,
-                                            children: [
-                                              if (!phone) ?person,
-                                              state,
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                          ),
-                        ),
-                        if (phone && person != null)
-                          Padding(
-                            padding: EdgeInsets.fromLTRB(
-                              gutter,
-                              0,
-                              gutter,
-                              8,
-                            ),
-                            child: person,
-                          ),
-                        if (phone)
-                          IntrinsicHeight(
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                for (final tab in tabs) Expanded(child: tab),
-                              ],
-                            ),
-                          ),
-                      ],
+                ),
+              ),
+              if (widget.session.identity case SignedIn(
+                :final person,
+              ) when widget.lists != null)
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: Align(
+                    alignment: Alignment.bottomCenter,
+                    child: _Account(
+                      person,
+                      touch: touch,
+                      onSignOut: () => unawaited(widget.session.signOut()),
                     ),
                   ),
-                  rest: switch (lists) {
-                    null => _AccessDenied(
-                      width: width,
-                      onRetry: () => unawaited(session.check()),
-                    ),
-                    (:final alerts, :final incidents) => IndexedStack(
-                      index: route.index,
-                      sizing: StackFit.expand,
-                      children: [
-                        ExcludeFocus(
-                          excluding: route != _ConsoleRoute.alerts,
-                          child: AlertListPage(controller: alerts),
-                        ),
-                        ExcludeFocus(
-                          excluding: route != _ConsoleRoute.incidents,
-                          child: IncidentListPage(
-                            controller: incidents,
-                          ),
-                        ),
-                      ],
-                    ),
-                  },
-                );
-              },
-            );
-          },
+                ),
+            ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _tab(
-    BuildContext context,
-    ConsoleColors colors,
-    _ConsoleRoute value,
-    int? count,
-    bool phone,
-  ) => Semantics(
-    selected: value == route,
-    child: ConstrainedBox(
-      constraints: BoxConstraints(minHeight: phone ? 46 : 48),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: value == route ? colors.shellActive : null,
-        ),
-        position: DecorationPosition.background,
-        child: DecoratedBox(
-          position: DecorationPosition.foreground,
-          decoration: BoxDecoration(
-            border: Border(
-              bottom: BorderSide(
-                width: 3,
-                color: value == route ? colors.shellInk : Colors.transparent,
-              ),
-            ),
-          ),
-          child: TextButton(
-            key: ValueKey('tab-${value.name}'),
-            onPressed: () => onTab(value),
-            style: TextButton.styleFrom(
-              foregroundColor: value == route
-                  ? colors.shellInk
-                  : colors.shellMuted,
-              minimumSize: Size.zero,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              visualDensity: VisualDensity.standard,
-              textStyle: Theme.of(context).textTheme.bodyMedium,
-              padding: EdgeInsets.symmetric(horizontal: phone ? 8 : 16),
-              shape: const RoundedRectangleBorder(),
-            ),
-            child: Text.rich(
-              TextSpan(
+  Widget _entry(
+    _ConsoleRoute route, {
+    required bool touch,
+    required ConsoleSymbol symbol,
+    required String title,
+    required int? count,
+    required String Function(int) shown,
+    required String Function(int) spoken,
+  }) {
+    final colors = ConsoleColors.of(context);
+    final current = route == widget.route;
+    return _link(
+      route,
+      key: ValueKey('tab-${route.name}'),
+      node: _links[route],
+      selected: current,
+      autofocus: touch && current,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minHeight: touch ? 44 : 34),
+        child: Row(
+          spacing: 10,
+          children: [
+            ConsoleGlyph(symbol, color: colors.shellInk),
+            Expanded(
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                spacing: 10,
                 children: [
-                  TextSpan(
-                    text: value.title,
-                    style: TextStyle(
-                      fontWeight: value == route ? FontWeight.w600 : null,
-                    ),
+                  Text(
+                    title,
+                    semanticsLabel: count == null ? null : spoken(count),
+                    style: TextStyle(fontWeight: current ? .w700 : null),
                   ),
                   if (count != null)
-                    TextSpan(
-                      text:
-                          '  ${consoleCount(count)}${value == _ConsoleRoute.incidents ? ' open' : ''}',
-                      style: const TextStyle(fontWeight: FontWeight.w400),
+                    ExcludeSemantics(
+                      child: Text(
+                        shown(count),
+                        style: TextStyle(color: colors.shellMuted),
+                      ),
                     ),
                 ],
               ),
-              textAlign: TextAlign.center,
             ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// A link to a list; the one on screen only closes the menu.
+  Widget _link(
+    _ConsoleRoute route, {
+    required Key key,
+    required Widget child,
+    FocusNode? node,
+    bool? selected,
+    bool autofocus = false,
+  }) {
+    final colors = ConsoleColors.of(context);
+    return MergeSemantics(
+      child: Link(
+        uri: Uri(path: route.path),
+        builder: (context, follow) => Semantics(
+          link: true,
+          selected: selected,
+          child: TextButton(
+            key: key,
+            focusNode: node,
+            autofocus: autofocus,
+            isSemanticButton: false,
+            onPressed: () {
+              _closeMenu();
+              if (route != widget.route) unawaited(follow!());
+            },
+            style:
+                TextButton.styleFrom(
+                  foregroundColor: colors.shellInk,
+                  backgroundColor: selected ?? false
+                      ? colors.shellActive
+                      : null,
+                  overlayColor: Colors.transparent,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  minimumSize: Size.zero,
+                  alignment: Alignment.centerLeft,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  visualDensity: VisualDensity.standard,
+                  textStyle: Theme.of(context).textTheme.bodyMedium,
+                ).copyWith(
+                  side: consoleFocusRing(colors.shellInk),
+                  backgroundColor: selected == null
+                      ? null
+                      : WidgetStateProperty.resolveWith(
+                          (states) =>
+                              selected || states.contains(WidgetState.hovered)
+                              ? colors.shellActive
+                              : Colors.transparent,
+                        ),
+                ),
+            child: child,
           ),
         ),
       ),
-    ),
+    );
+  }
+
+  Widget _page(BuildContext context, {required bool rail}) {
+    final route = widget.route;
+    final lists = widget.lists;
+    final phase = switch (lists) {
+      null => ConsolePhase.denied,
+      (:final alerts, incidents: _) when route == _ConsoleRoute.alerts =>
+        alerts.phase,
+      (alerts: _, :final incidents) => incidents.phase,
+    };
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = consoleLayoutWidth(context, constraints.maxWidth);
+        return ConsoleTopAndRest(
+          top: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (!rail) _topBar(context, phase),
+              _head(context, width, rail ? phase : null),
+            ],
+          ),
+          rest: switch (lists) {
+            null => _AccessDenied(
+              width: width,
+              onRetry: () => unawaited(widget.session.check()),
+            ),
+            (:final alerts, :final incidents) => IndexedStack(
+              index: route.index,
+              sizing: StackFit.expand,
+              children: [
+                ExcludeFocus(
+                  excluding: route != _ConsoleRoute.alerts,
+                  child: AlertListPage(controller: alerts),
+                ),
+                ExcludeFocus(
+                  excluding: route != _ConsoleRoute.incidents,
+                  child: IncidentListPage(controller: incidents),
+                ),
+              ],
+            ),
+          },
+        );
+      },
+    );
+  }
+
+  Widget _topBar(BuildContext context, ConsolePhase phase) {
+    final colors = ConsoleColors.of(context);
+    return ColoredBox(
+      color: colors.shell,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 8,
+              children: [
+                MergeSemantics(
+                  child: Semantics(
+                    expanded: _menuOpen,
+                    child: IconButton(
+                      key: const ValueKey('menu-button'),
+                      focusNode: _menuButton,
+                      onPressed: () => _scaffold.currentState!.openDrawer(),
+                      style: IconButton.styleFrom(
+                        minimumSize: const Size.square(44),
+                        padding: EdgeInsets.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        visualDensity: VisualDensity.standard,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                      ).copyWith(side: consoleFocusRing(colors.shellInk)),
+                      icon: Semantics(
+                        label: AppLocalizations.of(context).openNavigation,
+                        child: ConsoleGlyph(
+                          ConsoleSymbol.menu,
+                          color: colors.shellInk,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                _brand(colors),
+              ],
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
+              child: _Connection(phase, color: colors.shellInk),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _head(BuildContext context, double width, ConsolePhase? phase) {
+    final colors = ConsoleColors.of(context);
+    final edge = consoleMargin(width);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(edge, 14, edge, 10),
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 16,
+        runSpacing: 8,
+        children: [
+          Semantics(
+            headingLevel: 1,
+            child: Text(
+              widget.route.title,
+              key: const ValueKey('page-title'),
+              style: consoleTitleText(
+                Theme.of(context).textTheme.bodyMedium!,
+              ),
+            ),
+          ),
+          if (phase != null) _Connection(phase, color: colors.ink),
+        ],
+      ),
+    );
+  }
+}
+
+/// The connection state of the list on screen.
+final class _Connection extends StatelessWidget {
+  const _Connection(this.phase, {required this.color});
+  final ConsolePhase phase;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    spacing: 7,
+    children: [
+      if (phase.warns || phase == ConsolePhase.delayed)
+        ConsoleWarning(color: color)
+      else
+        ExcludeSemantics(
+          child: ConsoleGlyph(
+            phase == ConsolePhase.live
+                ? ConsoleSymbol.live
+                : ConsoleSymbol.connecting,
+            color: color,
+          ),
+        ),
+      Text(phase.label, style: TextStyle(color: color), softWrap: false),
+    ],
   );
+}
+
+Widget _brand(ConsoleColors colors) => ConstrainedBox(
+  constraints: const BoxConstraints(minHeight: 48),
+  child: Align(
+    alignment: Alignment.centerLeft,
+    widthFactor: 1,
+    heightFactor: 1,
+    child: Text(
+      'Correlia',
+      style: TextStyle(
+        color: colors.shellInk,
+        fontSize: 18,
+        fontWeight: FontWeight.w700,
+      ),
+    ),
+  ),
+);
+
+TextStyle _smallStyle(Color color) =>
+    TextStyle(color: color, fontSize: 13, height: 18 / 13);
+
+/// Who the server says uses this browser, with the way to end the session.
+final class _Account extends StatelessWidget {
+  const _Account(this.person, {required this.touch, required this.onSignOut});
+  final CurrentPerson person;
+  final bool touch;
+  final VoidCallback onSignOut;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = ConsoleColors.of(context);
+    final messages = AppLocalizations.of(context);
+    final role = person.role.name;
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+      padding: EdgeInsets.fromLTRB(12, 10, 12, touch ? 4 : 12),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: colors.shellLine)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Semantics(
+            key: const ValueKey('person'),
+            container: true,
+            label: messages.signedInAs(person.email, role),
+            excludeSemantics: true,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // One selection keeps the address whole when it is copied.
+                ConsoleTextSelection(
+                  child: Wrap(
+                    children: [
+                      for (final part in person.email.split(
+                        RegExp(r'(?=[@+.])'),
+                      ))
+                        Text(
+                          part,
+                          style: TextStyle(
+                            color: colors.shellInk,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                Text(
+                  messages.roleName(role),
+                  style: _smallStyle(colors.shellMuted),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: EdgeInsets.only(top: touch ? 0 : 2),
+            child: TextButton(
+              key: const ValueKey('sign-out'),
+              onPressed: onSignOut,
+              style: TextButton.styleFrom(
+                foregroundColor: colors.shellInk,
+                overlayColor: Colors.transparent,
+                padding: EdgeInsets.zero,
+                minimumSize: Size(0, touch ? 44 : 24),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                visualDensity: VisualDensity.standard,
+                textStyle: Theme.of(context).textTheme.bodyMedium!.merge(
+                  _smallStyle(colors.shellInk),
+                ),
+              ).copyWith(side: consoleFocusRing(colors.shellInk)),
+              child: Text(
+                messages.signOut,
+                style: consoleLinkText(
+                  _smallStyle(colors.shellInk),
+                  colors.shellInk,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// How the last sign-out ended, above the form that follows it.
@@ -727,92 +1041,50 @@ final class _WithoutLists extends StatelessWidget {
       title: '$title · Correlia',
       color: colors.shell,
       child: Scaffold(
+        backgroundColor: colors.surface,
         body: LayoutBuilder(
           builder: (context, constraints) {
             final width = consoleLayoutWidth(context, constraints.maxWidth);
-            return Column(
+            final rail = width > _menuWidth;
+            final brand = ColoredBox(
+              color: colors.shell,
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: rail ? 20 : 16),
+                child: Align(
+                  alignment: Alignment.topLeft,
+                  heightFactor: rail ? null : 1,
+                  child: _brand(colors),
+                ),
+              ),
+            );
+            return Flex(
+              direction: rail ? Axis.horizontal : Axis.vertical,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Container(
-                  color: colors.shell,
-                  constraints: BoxConstraints(minHeight: width < 700 ? 44 : 48),
-                  padding: EdgeInsets.symmetric(
-                    horizontal: consoleMargin(width),
+                if (rail)
+                  SizedBox(width: _railWidth(context), child: brand)
+                else
+                  brand,
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, constraints) => Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _notice(
+                          text,
+                          consoleLayoutWidth(context, constraints.maxWidth),
+                          warning: warning,
+                        ),
+                      ],
+                    ),
                   ),
-                  alignment: AlignmentDirectional.centerStart,
-                  child: Text('Correlia', style: _captionStyle(colors)),
                 ),
-                _notice(text, width, warning: warning),
               ],
             );
           },
         ),
       ),
     );
-  }
-}
-
-TextStyle _captionStyle(ConsoleColors colors) => TextStyle(
-  color: colors.shellInk,
-  fontSize: 17,
-  fontWeight: FontWeight.w700,
-  letterSpacing: -.17,
-);
-
-/// Who the server says uses this browser, with the way to end the session.
-final class _Person extends StatelessWidget {
-  const _Person(this.person, {required this.width, required this.onSignOut});
-  final CurrentPerson person;
-  final double width;
-  final VoidCallback onSignOut;
-
-  @override
-  Widget build(BuildContext context) {
-    final role = switch (person.role) {
-      PersonRole.viewer => 'viewer',
-      PersonRole.incidentOperator => 'operator',
-      PersonRole.admin => 'admin',
-    };
-    final colors = ConsoleColors.of(context);
-    final phone = width < 700;
-    final name = Text(
-      '${person.email} · $role',
-      key: const ValueKey('person'),
-      semanticsLabel: 'Signed in as ${person.email}, $role',
-      style: TextStyle(color: colors.shellInk, fontSize: phone ? 14 : 15),
-    );
-    // A very long address scrolls, so that the lists keep most of the page.
-    final line = ConstrainedBox(
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.sizeOf(context).height / 4,
-      ),
-      child: SingleChildScrollView(child: name),
-    );
-    final signOut = OutlinedButton(
-      onPressed: onSignOut,
-      style: OutlinedButton.styleFrom(
-        minimumSize: Size(0, phone ? 44 : 32),
-        foregroundColor: colors.shellInk,
-        backgroundColor: colors.shell,
-        side: BorderSide(color: colors.shellMuted),
-      ),
-      child: const Text('Sign out'),
-    );
-    return phone
-        ? Row(
-            spacing: 12,
-            children: [
-              Expanded(child: line),
-              signOut,
-            ],
-          )
-        : Wrap(
-            spacing: 12,
-            runSpacing: 4,
-            alignment: WrapAlignment.end,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [line, signOut],
-          );
   }
 }
 

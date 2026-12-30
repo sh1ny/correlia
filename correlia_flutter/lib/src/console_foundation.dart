@@ -32,6 +32,8 @@ final class ConsoleColors {
   Color get shellInk => _color(0xfff1f8f8, 0xffedf6f6);
   Color get shellMuted => _color(0xffb4cdd0, 0xffa6c2c6);
   Color get shellActive => _color(0xff1d525c, 0xff174650);
+  Color get shellLine => _color(0xff2a5a63, 0xff1f4d57);
+  Color get shade => _color(0x6b081c20, 0x99000000);
   Color get criticalFill => _color(0xffb0121b, 0xffc9252b);
   Color get warnGround => _color(0xfffff1cf, 0xff3b2f10);
   Color get warnInk => _color(0xff4e3800, 0xfff6dd9b);
@@ -86,7 +88,7 @@ ThemeData consoleTheme(Brightness brightness) {
         fontSize: 13,
         fontWeight: FontWeight.w400,
         letterSpacing: 0,
-        height: 16 / 13,
+        height: 18 / 13,
         fontFeatures: const [FontFeature.tabularFigures()],
       ),
     ),
@@ -109,7 +111,7 @@ ThemeData consoleTheme(Brightness brightness) {
         textStyle: consoleActionText(text.bodyMedium!),
         visualDensity: VisualDensity.standard,
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        padding: const EdgeInsets.symmetric(horizontal: 14),
+        padding: const EdgeInsets.symmetric(horizontal: 13),
         animationDuration: Duration.zero,
       ),
     ),
@@ -123,6 +125,32 @@ TextStyle consoleActionText(TextStyle base) => base.copyWith(
   fontWeight: FontWeight.w600,
   letterSpacing: 0,
 );
+
+/// The underlined style of a link or a button that reads like one.
+TextStyle consoleLinkText(TextStyle base, Color color) => base.copyWith(
+  color: color,
+  decoration: TextDecoration.underline,
+  decorationColor: color,
+);
+
+/// The heading style of a page and of a message that takes its place.
+TextStyle consoleTitleText(TextStyle base) => base.copyWith(
+  fontSize: 22,
+  height: 28 / 22,
+  letterSpacing: 0,
+  fontWeight: FontWeight.w700,
+);
+
+/// The 2 px ring of a console control while the keyboard moves focus.
+WidgetStateProperty<BorderSide?> consoleFocusRing(Color color) =>
+    WidgetStateProperty.resolveWith(
+      (states) =>
+          states.contains(WidgetState.focused) &&
+              FocusManager.instance.highlightMode ==
+                  FocusHighlightMode.traditional
+          ? BorderSide(color: color, width: 2)
+          : null,
+    );
 
 /// Measures an unwrapped console label using the active font and text size.
 double consoleTextWidth(BuildContext context, String text, TextStyle style) =>
@@ -142,12 +170,16 @@ final class ConsoleMessageAction extends StatelessWidget {
     this.style,
     this.warning = false,
     this.actionFirst = false,
+    this.stacked = false,
   });
 
   final String text, label;
   final Widget action;
   final TextStyle? style;
   final bool warning, actionFirst;
+
+  /// Whether the action always takes a full line below the message.
+  final bool stacked;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -163,10 +195,10 @@ final class ConsoleMessageAction extends StatelessWidget {
             label,
             consoleActionText(Theme.of(context).textTheme.bodyMedium!),
           ) +
-          28;
+          26;
       final enlarged = scale.scale(15) > 15;
       final availableForText = constraints.maxWidth - buttonWidth - 12;
-      final below = availableForText < (enlarged ? textWidth : 132);
+      final below = stacked || availableForText < (enlarged ? textWidth : 132);
       final message = warning
           ? Semantics(
               liveRegion: true,
@@ -189,8 +221,10 @@ final class ConsoleMessageAction extends StatelessWidget {
       // Relayout without remounting a focused action when the message grows.
       final button = SizedBox(
         key: const ValueKey('action'),
-        width: below && enlarged ? double.infinity : null,
-        child: action,
+        width: stacked || below && enlarged ? double.infinity : null,
+        child: stacked
+            ? Padding(padding: const EdgeInsets.only(bottom: 4), child: action)
+            : action,
       );
       final copy = Flexible(
         key: const ValueKey('message'),
@@ -203,7 +237,11 @@ final class ConsoleMessageAction extends StatelessWidget {
         crossAxisAlignment: below
             ? CrossAxisAlignment.start
             : CrossAxisAlignment.center,
-        spacing: below ? 8 : 12,
+        spacing: stacked
+            ? 4
+            : below
+            ? 8
+            : 12,
         children: !below && actionFirst ? [button, copy] : [copy, button],
       );
     },
@@ -268,33 +306,29 @@ final class ConsoleBlank extends StatelessWidget {
     final colors = ConsoleColors.of(context);
     final phone = width < 700;
     final bodyStyle = Theme.of(context).textTheme.bodyMedium!;
-    final zeroWidth = TextPainter.computeWidth(
-      text: TextSpan(text: '0', style: bodyStyle),
-      textDirection: Directionality.of(context),
-      textScaler: MediaQuery.textScalerOf(context),
+    final paragraph = bodyStyle.copyWith(
+      color: colors.muted,
+      fontSize: 16,
+      height: 1.5,
     );
     final heading = Semantics(
-      headingLevel: 1,
+      headingLevel: 2,
       liveRegion: headingFocus != null,
       child: Text(
         title,
-        style: bodyStyle.copyWith(
-          color: colors.ink,
-          fontSize: 22,
-          height: 28 / 22,
-          letterSpacing: -.22,
-          fontWeight: FontWeight.w700,
-        ),
+        style: consoleTitleText(bodyStyle),
       ),
     );
     return Align(
       alignment: Alignment.topLeft,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: zeroWidth * 60),
-        child: Padding(
-          padding: phone
-              ? const EdgeInsets.fromLTRB(16, 48, 16, 24)
-              : const EdgeInsets.fromLTRB(60, 72, 24, 24),
+      child: Padding(
+        padding: phone
+            ? const EdgeInsets.fromLTRB(16, 48, 16, 24)
+            : const EdgeInsets.fromLTRB(72, 60, 24, 24),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: consoleTextWidth(context, '0', paragraph) * 60,
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -306,14 +340,10 @@ final class ConsoleBlank extends StatelessWidget {
               const SizedBox(height: 8),
               Text(
                 body,
-                style: bodyStyle.copyWith(
-                  color: colors.muted,
-                  fontSize: 16,
-                  height: 1.5,
-                ),
+                style: paragraph,
               ),
               if (action case final button?) ...[
-                const SizedBox(height: 16),
+                const SizedBox(height: 20),
                 button,
               ],
             ],
@@ -471,11 +501,9 @@ final class ConsoleStatusLine extends StatelessWidget {
     };
     final timestamp = lastRead;
     final phone = width < 700;
-    final stampStyle = Theme.of(context).textTheme.bodyMedium!.copyWith(
-      color: colors.muted,
-      fontSize: phone ? 14 : 15,
-      height: phone ? 18 / 14 : null,
-    );
+    final stampStyle = Theme.of(
+      context,
+    ).textTheme.bodyMedium!.copyWith(color: colors.muted);
     final message = Semantics(liveRegion: live, child: child);
     return Container(
       decoration: BoxDecoration(
@@ -485,9 +513,8 @@ final class ConsoleStatusLine extends StatelessWidget {
       constraints: BoxConstraints(minHeight: (width < 700 ? 60 : 44) * scale),
       padding: EdgeInsets.symmetric(
         horizontal: consoleMargin(width),
-        vertical: 4,
+        vertical: phone ? 8 : 6,
       ),
-      alignment: Alignment.centerLeft,
       child: DefaultTextStyle.merge(
         style: TextStyle(color: ink),
         child: LayoutBuilder(
@@ -526,7 +553,7 @@ final class ConsoleStatusLine extends StatelessWidget {
               children: [
                 if (warning && !stackTimestamp) ...[
                   ConsoleWarning(color: ink),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 12),
                 ],
                 Flexible(
                   key: const ValueKey('status-message'),
@@ -543,7 +570,12 @@ final class ConsoleStatusLine extends StatelessWidget {
                           ? null
                           : oneLine
                           ? stampWidth + 1
-                          : (width / 3).clamp(0, 132),
+                          : consoleTextWidth(
+                                  context,
+                                  'Last update',
+                                  stampStyle,
+                                ).ceilToDouble() +
+                                1,
                       child: Text(
                         oneLine ? stamp : 'Last update\n$time',
                         textAlign: stackTimestamp
@@ -640,42 +672,24 @@ final class ConsoleSeverity extends StatelessWidget {
     final currentBars = _barCount(value);
     final peakBars = _barCount(peakSeverity);
     final scale = MediaQuery.textScalerOf(context).scale(15) / 15;
-    final bars = Size(22 * scale, 14 * scale);
+    final bars = Size(22 * scale, 12 * scale);
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (value == 'unknown')
+        if (value == 'unknown' || currentBars > 0 || peakBars > 0)
           ExcludeSemantics(
             child: Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: SizedBox(
-                width: bars.width,
-                child: Text(
-                  '?',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: ink,
-                    fontSize: 19,
-                    height: 1,
-                    fontWeight: FontWeight.w400,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        if (value != 'unknown' && (currentBars > 0 || peakBars > 0))
-          ExcludeSemantics(
-            child: Padding(
-              padding: EdgeInsets.only(right: filled ? 4 : 8),
+              padding: const EdgeInsets.only(right: 6),
               child: CustomPaint(
                 size: bars,
-                painter: _SeverityBars(
-                  currentBars,
-                  peakBars,
-                  ink,
-                  colors.ink,
-                  colors.muted,
-                ),
+                painter: value == 'unknown'
+                    ? _UnknownSeverity(ink)
+                    : _SeverityBars(
+                        currentBars,
+                        peakBars,
+                        ink,
+                        colors.ink,
+                      ),
               ),
             ),
           ),
@@ -702,9 +716,7 @@ final class ConsoleSeverity extends StatelessWidget {
                   : TextOverflow.ellipsis,
               style: TextStyle(
                 color: filled ? Colors.white : ink,
-                fontWeight: !muted && (emphasize || filled)
-                    ? FontWeight.w700
-                    : null,
+                fontWeight: emphasize || filled ? FontWeight.w600 : null,
               ),
             ),
           ),
@@ -722,44 +734,76 @@ int _barCount(String? severity) => switch (severity) {
   _ => 1,
 };
 
+/// A question mark in a box, for a severity without a rank.
+final class _UnknownSeverity extends CustomPainter {
+  const _UnknownSeverity(this.color);
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 22, size.height / 12);
+    final pen = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.4
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    canvas.drawRRect(
+      RRect.fromLTRBR(5, .7, 16, 11.3, const Radius.circular(2)),
+      pen,
+    );
+    canvas.drawPath(
+      Path()
+        ..moveTo(9, 4.4)
+        ..cubicTo(9.2, 2.8, 12.2, 2.9, 12, 4.5)
+        ..cubicTo(11.9, 5.4, 10.5, 5.5, 10.5, 6.6)
+        ..moveTo(10.5, 8.7)
+        ..lineTo(10.5, 8.8),
+      pen,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_UnknownSeverity oldDelegate) =>
+      oldDelegate.color != color;
+}
+
 final class _SeverityBars extends CustomPainter {
   const _SeverityBars(
     this.current,
     this.peak,
     this.color,
     this.outline,
-    this.dash,
   );
   final int current, peak;
-  final Color color, outline, dash;
+  final Color color, outline;
 
   @override
   void paint(Canvas canvas, Size size) {
     canvas.save();
-    canvas.scale(size.width / 22, size.height / 14);
-    final paint = Paint()..isAntiAlias = false;
+    canvas.scale(size.width / 22, size.height / 12);
+    final paint = Paint();
     for (var step = 0; step < 4; step++) {
-      final x = step * 6.0;
-      final height = 5.0 + step * 3;
+      final x = step * 5.8;
+      final height = const [4.0, 6.5, 9.0, 12.0][step];
       if (step < current) {
         paint
           ..style = PaintingStyle.fill
           ..color = color;
-        canvas.drawRect(Rect.fromLTWH(x, 14 - height, 4, height), paint);
+        canvas.drawRect(Rect.fromLTWH(x, 12 - height, 4, height), paint);
       } else if (step < peak) {
         paint
           ..style = PaintingStyle.stroke
           ..color = outline;
-        // Put both edges of the one-pixel stroke on integer coordinates.
         canvas.drawRect(
-          Rect.fromLTWH(x + .5, 14.5 - height, 3, height - 1),
+          Rect.fromLTWH(x + .5, 12.5 - height, 3, height - 1),
           paint,
         );
       } else {
         paint
           ..style = PaintingStyle.fill
-          ..color = dash;
-        canvas.drawRect(Rect.fromLTWH(x, 13, 4, 1), paint);
+          ..color = color;
+        canvas.drawRect(Rect.fromLTWH(x, 11, 4, 1), paint);
       }
     }
     canvas.restore();
@@ -769,7 +813,6 @@ final class _SeverityBars extends CustomPainter {
   bool shouldRepaint(_SeverityBars oldDelegate) =>
       oldDelegate.color != color ||
       oldDelegate.outline != outline ||
-      oldDelegate.dash != dash ||
       oldDelegate.current != current ||
       oldDelegate.peak != peak;
 }
