@@ -913,6 +913,9 @@ void main() {
       expect(find.text('CPU high'), findsNothing);
     }
     await tester.pumpWidget(const SizedBox());
+    final unknown = await start(tester, path: '/no-such-page');
+    expectList(tester, unknown!, '/alerts');
+    await tester.pumpWidget(const SizedBox());
     final browser = await start(tester, path: '/alerts');
     expectList(tester, browser!, '/alerts');
     final filter = find.byType(TextField);
