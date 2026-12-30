@@ -4,17 +4,17 @@
 
 | Requirement | Scenario | Test file | Test name | State |
 |---|---|---|---|---|
-| incident-list-query → Match crossed incidents before limiting | IQ1 Every threshold and status | `correlia_server/test/db/incident_console_feed_test.dart` | `IQ1 Every threshold and status` | red |
-| incident-list-query → Match crossed incidents before limiting | IQ2 A match beyond the default window | `correlia_server/test/db/incident_console_feed_test.dart` | `IQ2 A match beyond the default window` | red |
-| incident-list-query → Order open matches and fill with ended matches | IQ3 Three orders with ties | `correlia_server/test/db/incident_console_feed_test.dart` | `IQ3 Three orders with ties` | red |
-| incident-list-query → Order open matches and fill with ended matches | IQ4 Ended fill and null times | `correlia_server/test/db/incident_console_feed_test.dart` | `IQ4 Ended fill and null times` | red |
+| incident-list-query → Match crossed incidents before limiting | IQ1 Every threshold and status | `correlia_server/test/db/incident_console_feed_test.dart` | `IQ1 Every threshold and status` | green |
+| incident-list-query → Match crossed incidents before limiting | IQ2 A match beyond the default window | `correlia_server/test/db/incident_console_feed_test.dart` | `IQ2 A match beyond the default window` | green |
+| incident-list-query → Order open matches and fill with ended matches | IQ3 Three orders with ties | `correlia_server/test/db/incident_console_feed_test.dart` | `IQ3 Three orders with ties` | green |
+| incident-list-query → Order open matches and fill with ended matches | IQ4 Ended fill and null times | `correlia_server/test/db/incident_console_feed_test.dart` | `IQ4 Ended fill and null times` | green |
 | incident-list-query → Share the incident criteria without widening them | IQ5 Canonical address | `correlia_flutter/test/console_shell_test.dart` | `IQ5 Canonical address` | red |
 | incident-list-query → Share the incident criteria without widening them | IQ6 No partial parse | `correlia_flutter/test/console_shell_test.dart` | `IQ6 No partial parse` | red |
 | change-feed → Capture the incident window and counts together | CF4 both sides of the 500 boundary | `correlia_server/test/db/incident_console_feed_test.dart` | `cf4_both_sides_of_the_500_boundary` | green |
 | change-feed → Capture the incident window and counts together | CF5 ordering does not recalculate incident severity | `correlia_server/test/db/incident_console_feed_test.dart` | `cf5_ordering_does_not_recalculate_incident_severity` | green |
 | change-feed → Capture the incident window and counts together | CF6 hidden groups are not omitted rows | `correlia_server/test/db/incident_console_feed_test.dart` | `cf6_hidden_groups_are_not_omitted_rows` | green |
 | change-feed → Capture the incident window and counts together | CF7 publications without incident activity | `correlia_server/test/db/incident_console_feed_test.dart` | `cf7_publications_without_incident_activity` | green |
-| change-feed → Capture the incident window and counts together | IQ7 The window changes but the ledger does not | `correlia_server/test/db/incident_console_feed_test.dart` | `IQ7 The window changes but the ledger does not` | red |
+| change-feed → Capture the incident window and counts together | IQ7 The window changes but the ledger does not | `correlia_server/test/db/incident_console_feed_test.dart` | `IQ7 The window changes but the ledger does not` | green |
 | change-feed → Capture the incident window and counts together | IQ8 Mixed versions and invalid input | `correlia_server/test/e2e/call_access_e2e_test.dart`, `correlia_flutter/test/console_shell_test.dart` | `IQ8 Mixed versions and invalid input` | red |
 | team-access → Scope matches and rank before taking a window | IQ9 Hidden competitors | `correlia_server/test/db/incident_console_feed_test.dart` | `IQ9 Hidden competitors` | red |
 | team-access → Scope matches and rank before taking a window | IQ10 No second route to data | `correlia_server/test/e2e/call_access_e2e_test.dart` | `IQ10 No second route to data` | red |
@@ -49,11 +49,11 @@ Planning check for specwright#395: counted each MODIFIED description separately,
 
 ## 1. Match, rank and count in the incident read
 
-- [ ] 1.1 Before any implementation measure the longest valid combination at 680 effective list px in Flutter's own fonts, including margins, buttons and gaps. If it does not fit, stop and ask the owner. Never change the fold. Record the result with 6.2.
+- [x] 1.1 Before any implementation measure the longest valid combination at 680 effective list px in Flutter's own fonts, including margins, buttons and gaps. If it does not fit, stop and ask the owner. Never change the fold. Record the result with 6.2.
 
-- [ ] 1.2 Add IQ1 through IQ4 and IQ7 red to the existing database suite. Use one table of status and severity combinations, independent expected orders, numeric ties, null times, notes, 499/500/501 boundaries and concurrent handover barriers. Check exact rows, six counts and unchanged activity, not just sizes.
-- [ ] 1.3 Add the by-name query model, optional named arguments and nullable result counts. Run `mise run generate`, check both generated clients, endpoint dispatch and test helpers, and confirm no table or migration. Verify old calls still compile.
-- [ ] 1.4 Implement D1 and D3 in the existing endpoint and reader. Pass IQ1 to IQ4, IQ7, CF4 to CF7, existing feed handover, projection and budget cases. Document C1 and the typed query, defaults and counts in `docs/console-feed.md`. Check against the exercised wire examples.
+- [x] 1.2 Add IQ1 through IQ4 and IQ7 red to the existing database suite. Use one table of status and severity combinations, independent expected orders, numeric ties, null times, notes, 499/500/501 boundaries and concurrent handover barriers. Check exact rows, six counts and unchanged activity, not just sizes.
+- [x] 1.3 Add the by-name query model, optional named arguments and nullable result counts. Run `mise run generate`, check both generated clients, endpoint dispatch and test helpers, and confirm no table or migration. Verify old calls still compile.
+- [x] 1.4 Implement D1 and D3 in the existing endpoint and reader. Pass IQ1 to IQ4, IQ7, CF4 to CF7, existing feed handover, projection and budget cases. Document C1 and the typed query, defaults and counts in `docs/console-feed.md`. Check against the exercised wire examples.
 
 ## 2. Verify scope and wire compatibility
 

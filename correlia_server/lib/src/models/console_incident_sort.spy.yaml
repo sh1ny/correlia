@@ -1,0 +1,12 @@
+### The orders of the open incidents in a list.
+###
+### Ended incidents follow them, always with the latest change first.
+enum: ConsoleIncidentSort
+serialized: byName
+values:
+  ### The most severe first, then the newest.
+  - severity
+  ### The newest first.
+  - newest
+  ### The latest visible change first.
+  - changed

@@ -16,21 +16,29 @@ class IncidentConsoleEndpoint extends Endpoint {
   bool get requireLogin => true;
 
   /// Returns the incidents the person may read, exact counts and a cursor.
-  Future<ConsoleIncidentSnapshot> snapshot(Session session) async {
+  ///
+  /// With a [query] the window holds only its matches, in its order.
+  Future<ConsoleIncidentSnapshot> snapshot(
+    Session session, {
+    ConsoleIncidentQuery? query,
+  }) async {
     await People.admit(session);
     final reader = OperatorRuntime.readerOf(session);
     return _budget.run(
       session,
-      (sql) => IncidentConsoleReader(sql, reader).snapshot(),
+      (sql) => IncidentConsoleReader(sql, reader).snapshot(query),
     );
   }
 
   /// Returns the next activity page with the current incident list and counts.
+  ///
+  /// A [query] changes the window only, never the activity or its updates.
   Future<ConsoleIncidentFeed> feed(
     Session session,
     String cursor,
-    int limit,
-  ) async {
+    int limit, {
+    ConsoleIncidentQuery? query,
+  }) async {
     await People.admit(session);
     final FeedCursor position;
     try {
@@ -42,7 +50,7 @@ class IncidentConsoleEndpoint extends Endpoint {
     final reader = OperatorRuntime.readerOf(session);
     return _budget.run(
       session,
-      (sql) => IncidentConsoleReader(sql, reader).feed(position, limit),
+      (sql) => IncidentConsoleReader(sql, reader).feed(position, limit, query),
     );
   }
 

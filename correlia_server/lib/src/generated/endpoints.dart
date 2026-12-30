@@ -10,6 +10,8 @@
 // ignore_for_file: invalid_use_of_internal_member
 
 // ignore_for_file: no_leading_underscores_for_library_prefixes
+import 'package:correlia_server/src/generated/console_incident_query.dart'
+    as _i55zdtj5;
 import 'package:correlia_server/src/generated/person_role.dart' as _iqfgl2vy;
 import 'package:correlia_server/src/generated/queue/queue_failure_filter.dart'
     as _irxla14l;
@@ -422,7 +424,13 @@ class Endpoints extends _is.EndpointDispatch {
       methodConnectors: {
         'snapshot': _is.MethodConnector(
           name: 'snapshot',
-          params: {},
+          params: {
+            'query': _is.ParameterDescription(
+              name: 'query',
+              type: _is.getType<_i55zdtj5.ConsoleIncidentQuery?>(),
+              nullable: true,
+            ),
+          },
           call:
               (
                 _is.Session session,
@@ -430,7 +438,10 @@ class Endpoints extends _is.EndpointDispatch {
               ) async =>
                   (endpoints['incidentConsole']
                           as _idk0w6dc.IncidentConsoleEndpoint)
-                      .snapshot(session),
+                      .snapshot(
+                        session,
+                        query: params['query'],
+                      ),
         ),
         'feed': _is.MethodConnector(
           name: 'feed',
@@ -445,6 +456,11 @@ class Endpoints extends _is.EndpointDispatch {
               type: _is.getType<int>(),
               nullable: false,
             ),
+            'query': _is.ParameterDescription(
+              name: 'query',
+              type: _is.getType<_i55zdtj5.ConsoleIncidentQuery?>(),
+              nullable: true,
+            ),
           },
           call:
               (
@@ -457,6 +473,7 @@ class Endpoints extends _is.EndpointDispatch {
                         session,
                         params['cursor'],
                         params['limit'],
+                        query: params['query'],
                       ),
         ),
         'members': _is.MethodConnector(

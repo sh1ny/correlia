@@ -18,6 +18,8 @@ import 'package:correlia_client/src/protocol/console_incident_member_refresh.dar
     as _iizfhr57;
 import 'package:correlia_client/src/protocol/console_incident_members.dart'
     as _in11s3mw;
+import 'package:correlia_client/src/protocol/console_incident_query.dart'
+    as _i4wzpmwz;
 import 'package:correlia_client/src/protocol/console_incident_snapshot.dart'
     as _idamnoci;
 import 'package:correlia_client/src/protocol/current_person.dart' as _iayg33a8;
@@ -260,23 +262,30 @@ class EndpointIncidentConsole extends _isc.EndpointRef {
   String get name => 'incidentConsole';
 
   /// Returns the incidents the person may read, exact counts and a cursor.
-  _ida.Future<_idamnoci.ConsoleIncidentSnapshot> snapshot() =>
-      caller.callServerEndpoint<_idamnoci.ConsoleIncidentSnapshot>(
-        'incidentConsole',
-        'snapshot',
-        {},
-      );
+  ///
+  /// With a [query] the window holds only its matches, in its order.
+  _ida.Future<_idamnoci.ConsoleIncidentSnapshot> snapshot({
+    _i4wzpmwz.ConsoleIncidentQuery? query,
+  }) => caller.callServerEndpoint<_idamnoci.ConsoleIncidentSnapshot>(
+    'incidentConsole',
+    'snapshot',
+    {'query': query},
+  );
 
   /// Returns the next activity page with the current incident list and counts.
+  ///
+  /// A [query] changes the window only, never the activity or its updates.
   _ida.Future<_is3mhv3q.ConsoleIncidentFeed> feed(
     String cursor,
-    int limit,
-  ) => caller.callServerEndpoint<_is3mhv3q.ConsoleIncidentFeed>(
+    int limit, {
+    _i4wzpmwz.ConsoleIncidentQuery? query,
+  }) => caller.callServerEndpoint<_is3mhv3q.ConsoleIncidentFeed>(
     'incidentConsole',
     'feed',
     {
       'cursor': cursor,
       'limit': limit,
+      'query': query,
     },
   );
 

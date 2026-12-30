@@ -20,6 +20,8 @@ abstract class ConsoleIncidentSnapshot
     required this.rows,
     required this.openTotal,
     required this.endedTotal,
+    this.matchedOpen,
+    this.matchedEnded,
     required this.hiddenOpen,
     required this.hiddenResolved,
     required this.hasRules,
@@ -31,6 +33,8 @@ abstract class ConsoleIncidentSnapshot
     required List<_iot3u54s.ConsoleIncidentView> rows,
     required int openTotal,
     required int endedTotal,
+    int? matchedOpen,
+    int? matchedEnded,
     required int hiddenOpen,
     required int hiddenResolved,
     required bool hasRules,
@@ -48,6 +52,8 @@ abstract class ConsoleIncidentSnapshot
           ),
       openTotal: jsonSerialization['openTotal'] as int,
       endedTotal: jsonSerialization['endedTotal'] as int,
+      matchedOpen: jsonSerialization['matchedOpen'] as int?,
+      matchedEnded: jsonSerialization['matchedEnded'] as int?,
       hiddenOpen: jsonSerialization['hiddenOpen'] as int,
       hiddenResolved: jsonSerialization['hiddenResolved'] as int,
       hasRules: _is.BoolJsonExtension.fromJson(jsonSerialization['hasRules']),
@@ -61,6 +67,12 @@ abstract class ConsoleIncidentSnapshot
   int openTotal;
 
   int endedTotal;
+
+  /// The open incidents that match the query. Null from an older server.
+  int? matchedOpen;
+
+  /// The ended incidents that match the query. Null from an older server.
+  int? matchedEnded;
 
   int hiddenOpen;
 
@@ -79,6 +91,8 @@ abstract class ConsoleIncidentSnapshot
     List<_iot3u54s.ConsoleIncidentView>? rows,
     int? openTotal,
     int? endedTotal,
+    int? matchedOpen,
+    int? matchedEnded,
     int? hiddenOpen,
     int? hiddenResolved,
     bool? hasRules,
@@ -92,6 +106,8 @@ abstract class ConsoleIncidentSnapshot
       'rows': rows.toJson(valueToJson: (v) => v.toJson()),
       'openTotal': openTotal,
       'endedTotal': endedTotal,
+      if (matchedOpen != null) 'matchedOpen': matchedOpen,
+      if (matchedEnded != null) 'matchedEnded': matchedEnded,
       'hiddenOpen': hiddenOpen,
       'hiddenResolved': hiddenResolved,
       'hasRules': hasRules,
@@ -107,6 +123,8 @@ abstract class ConsoleIncidentSnapshot
       'rows': rows.toJson(valueToJson: (v) => v.toJsonForProtocol()),
       'openTotal': openTotal,
       'endedTotal': endedTotal,
+      if (matchedOpen != null) 'matchedOpen': matchedOpen,
+      if (matchedEnded != null) 'matchedEnded': matchedEnded,
       'hiddenOpen': hiddenOpen,
       'hiddenResolved': hiddenResolved,
       'hasRules': hasRules,
@@ -121,11 +139,15 @@ abstract class ConsoleIncidentSnapshot
   }
 }
 
+class _Undefined {}
+
 class _ConsoleIncidentSnapshotImpl extends ConsoleIncidentSnapshot {
   _ConsoleIncidentSnapshotImpl({
     required List<_iot3u54s.ConsoleIncidentView> rows,
     required int openTotal,
     required int endedTotal,
+    int? matchedOpen,
+    int? matchedEnded,
     required int hiddenOpen,
     required int hiddenResolved,
     required bool hasRules,
@@ -135,6 +157,8 @@ class _ConsoleIncidentSnapshotImpl extends ConsoleIncidentSnapshot {
          rows: rows,
          openTotal: openTotal,
          endedTotal: endedTotal,
+         matchedOpen: matchedOpen,
+         matchedEnded: matchedEnded,
          hiddenOpen: hiddenOpen,
          hiddenResolved: hiddenResolved,
          hasRules: hasRules,
@@ -150,6 +174,8 @@ class _ConsoleIncidentSnapshotImpl extends ConsoleIncidentSnapshot {
     List<_iot3u54s.ConsoleIncidentView>? rows,
     int? openTotal,
     int? endedTotal,
+    Object? matchedOpen = _Undefined,
+    Object? matchedEnded = _Undefined,
     int? hiddenOpen,
     int? hiddenResolved,
     bool? hasRules,
@@ -160,6 +186,8 @@ class _ConsoleIncidentSnapshotImpl extends ConsoleIncidentSnapshot {
       rows: rows ?? this.rows.map((e0) => e0.copyWith()).toList(),
       openTotal: openTotal ?? this.openTotal,
       endedTotal: endedTotal ?? this.endedTotal,
+      matchedOpen: matchedOpen is int? ? matchedOpen : this.matchedOpen,
+      matchedEnded: matchedEnded is int? ? matchedEnded : this.matchedEnded,
       hiddenOpen: hiddenOpen ?? this.hiddenOpen,
       hiddenResolved: hiddenResolved ?? this.hiddenResolved,
       hasRules: hasRules ?? this.hasRules,

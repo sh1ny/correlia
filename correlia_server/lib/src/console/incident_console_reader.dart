@@ -32,6 +32,9 @@ const _latestVisible = '''SELECT occurred_at FROM activity
   WHERE entity_kind='incident' AND entity_id=i.id AND correlia_console_visible(change_kind)
   ORDER BY entity_version DESC,id DESC LIMIT 1''';
 
+const _joinLatest = 'LEFT JOIN LATERAL ($_latestVisible) v ON true';
+const _latestFirst = 'v.occurred_at DESC NULLS LAST';
+
 /// Reads the bounded incident list and durable changes from one view.
 ///
 /// Incidents that the person may not read count nowhere and are never named.
@@ -56,13 +59,23 @@ final class IncidentConsoleReader {
   );
 
   /// Returns an exact current window and the handover cursor.
-  Future<ConsoleIncidentSnapshot> snapshot() async {
+  ///
+  /// The window holds only what matches [query], or everything without one.
+  Future<ConsoleIncidentSnapshot> snapshot([
+    ConsoleIncidentQuery? query,
+  ]) async {
     final xmin = await _watermark();
-    return (await _view(FeedCursor(xmin, BigInt.zero), const [])).$1;
+    return (await _view(FeedCursor(xmin, BigInt.zero), const [], query)).$1;
   }
 
   /// Pages readable activity and includes the exact current window.
-  Future<ConsoleIncidentFeed> feed(FeedCursor position, int limit) async {
+  ///
+  /// Only the window follows [query]. The activity is the same for every query.
+  Future<ConsoleIncidentFeed> feed(
+    FeedCursor position,
+    int limit, [
+    ConsoleIncidentQuery? query,
+  ]) async {
     final xmin = await _watermark();
     if (position.txid > xmin ||
         (position.txid == xmin && position.id != BigInt.zero)) {
@@ -87,7 +100,7 @@ WHERE a.entity_kind='incident' AND i.tenant=@tenant
       parameters: {'tenant': _tenant, ...scope.parameters},
     );
     final changed = {for (final row in page.rows) row['entity_id'] as int};
-    final (window, current) = await _view(page.next, changed);
+    final (window, current) = await _view(page.next, changed, query);
     return ConsoleIncidentFeed(
       window: window,
       entries: [
@@ -166,37 +179,70 @@ WHERE a.entity_kind='incident' AND i.tenant=@tenant
   Future<(ConsoleIncidentSnapshot, Map<int, ConsoleIncidentView>)> _view(
     FeedCursor cursor,
     Iterable<int> changed,
+    ConsoleIncidentQuery? query,
   ) async {
     final scope = await _list;
     final readable = '${ReadScope.caller} WHERE ${scope.reads('i')} AND';
+    final status = query?.status ?? .all;
+    final levels = switch (query?.severity ?? .any) {
+      .any => null,
+      .critical => const ['critical'],
+      .error => const ['critical', 'error'],
+      .warning => const ['critical', 'error', 'warning'],
+    };
+    const crossedOpen = "i.crossed_version IS NOT NULL AND i.status='open'";
+    const crossedEnded = "i.crossed_version IS NOT NULL AND i.status<>'open'";
+    // An open incident matches by its current severity, an ended one by its peak.
+    String matching(String crossed, String severity) => levels == null
+        ? crossed
+        : '$crossed AND i.$severity=ANY(@levels::text[])';
+    final openMatch = matching(crossedOpen, 'current_severity');
+    final endedMatch = matching(crossedEnded, 'peak_severity');
+    final parameters = {
+      'tenant': _tenant,
+      'levels': ?levels,
+      ...scope.parameters,
+    };
     final counts = (await _sql.query(
       '''
-      SELECT count(*) FILTER(WHERE crossed_version IS NOT NULL AND status='open'),
-        count(*) FILTER(WHERE crossed_version IS NOT NULL AND status<>'open'),
-        count(*) FILTER(WHERE crossed_version IS NULL AND status='open'),
-        count(*) FILTER(WHERE crossed_version IS NULL AND status='resolved')
-      FROM incidents i CROSS JOIN $readable tenant=@tenant
+      SELECT count(*) FILTER(WHERE $crossedOpen),
+        count(*) FILTER(WHERE $crossedEnded),
+        count(*) FILTER(WHERE i.crossed_version IS NULL AND i.status='open'),
+        count(*) FILTER(WHERE i.crossed_version IS NULL AND i.status='resolved')
+        ${levels == null ? '' : ''',
+        count(*) FILTER(WHERE $openMatch),
+        count(*) FILTER(WHERE $endedMatch)'''}
+      FROM incidents i CROSS JOIN $readable i.tenant=@tenant
     ''',
-      {'tenant': _tenant, ...scope.parameters},
+      parameters,
     )).single;
-    final open = await _sql.query(
-      '''
-      SELECT i.id FROM incidents i CROSS JOIN $readable
-        tenant=@tenant AND status='open' AND crossed_version IS NOT NULL
-      ORDER BY $_severityOrder,opened_seconds DESC,opened_nanos DESC,i.id LIMIT $_windowLimit
-    ''',
-      {'tenant': _tenant, ...scope.parameters},
-    );
-    final take = _windowLimit - open.length;
-    final ordered = [for (final row in open) row[0] as int];
-    if (take != 0 && (counts[1] as int) != 0) {
+    final matched = levels == null ? 0 : 4;
+    final matchedOpen = status == .ended ? 0 : counts[matched] as int;
+    final matchedEnded = status == .open ? 0 : counts[matched + 1] as int;
+    final ordered = <int>[];
+    if (matchedOpen != 0) {
+      const newest = 'i.opened_seconds DESC,i.opened_nanos DESC';
+      final (join, order) = switch (query?.sort ?? .severity) {
+        .severity => ('', '$_severityOrder,$newest'),
+        .newest => ('', newest),
+        .changed => (_joinLatest, _latestFirst),
+      };
+      final open = await _sql.query('''
+        SELECT i.id FROM incidents i $join CROSS JOIN $readable
+          i.tenant=@tenant AND $openMatch
+        ORDER BY $order,i.id LIMIT $_windowLimit
+      ''', parameters);
+      ordered.addAll(open.map((r) => r[0] as int));
+    }
+    final take = _windowLimit - ordered.length;
+    if (take != 0 && matchedEnded != 0) {
       final ended = await _sql.query(
         '''
-        SELECT i.id FROM incidents i LEFT JOIN LATERAL ($_latestVisible) v ON true
-        CROSS JOIN $readable i.tenant=@tenant AND i.status<>'open' AND i.crossed_version IS NOT NULL
-        ORDER BY v.occurred_at DESC NULLS LAST,i.id LIMIT @take
+        SELECT i.id FROM incidents i $_joinLatest
+        CROSS JOIN $readable i.tenant=@tenant AND $endedMatch
+        ORDER BY $_latestFirst,i.id LIMIT @take
       ''',
-        {'tenant': _tenant, 'take': take, ...scope.parameters},
+        {...parameters, 'take': take},
       );
       ordered.addAll(ended.map((r) => r[0] as int));
     }
@@ -231,7 +277,7 @@ WHERE a.entity_kind='incident' AND i.tenant=@tenant
             WHERE (newer.tenant,newer.rule_id,newer.group_digest)=(i.tenant,i.rule_id,i.group_digest)
               AND ((newer.split_from_id IS NULL AND newer.id>i.id)
                    OR (newer.status='open' AND newer.admission_open)))) AS can_reopen
-      FROM incidents i LEFT JOIN LATERAL ($_latestVisible) v ON true
+      FROM incidents i $_joinLatest
       CROSS JOIN LATERAL (SELECT count(*) AS total,
         count(*) FILTER(WHERE m.active OR m.left_after_close) AS at_close
         FROM incident_alerts m WHERE m.incident_id=i.id) members
@@ -294,6 +340,8 @@ WHERE a.entity_kind='incident' AND i.tenant=@tenant
         rows: [for (final id in ordered) current[id]!],
         openTotal: counts[0] as int,
         endedTotal: counts[1] as int,
+        matchedOpen: matchedOpen,
+        matchedEnded: matchedEnded,
         hiddenOpen: counts[2] as int,
         hiddenResolved: counts[3] as int,
         hasRules: active.isNotEmpty,

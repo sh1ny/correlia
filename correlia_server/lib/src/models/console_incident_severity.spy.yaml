@@ -1,0 +1,15 @@
+### The lowest severity that an incident list shows.
+###
+### It applies to the current severity while an incident is open, and to the
+### peak severity after that.
+enum: ConsoleIncidentSeverity
+serialized: byName
+values:
+  ### Every severity, and none.
+  - any
+  ### Critical only.
+  - critical
+  ### Error and critical.
+  - error
+  ### Warning, error and critical.
+  - warning

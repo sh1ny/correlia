@@ -30,8 +30,12 @@ import 'console_incident_member.dart' as _irvacncc;
 import 'console_incident_member_refresh.dart' as _igb3pssa;
 import 'console_incident_members.dart' as _isejapzu;
 import 'console_incident_part.dart' as _il98gud7;
+import 'console_incident_query.dart' as _iaf71syl;
 import 'console_incident_relation.dart' as _im3jblgo;
+import 'console_incident_severity.dart' as _iscc2moz;
 import 'console_incident_snapshot.dart' as _i5x8vg67;
+import 'console_incident_sort.dart' as _i332b0px;
+import 'console_incident_status.dart' as _iejdwitu;
 import 'console_incident_view.dart' as _iot3u54s;
 import 'correlation_group_part_preview.dart' as _i56gwpgu;
 import 'correlation_preview.dart' as _i0wpsa5t;
@@ -108,8 +112,12 @@ export 'console_incident_member.dart';
 export 'console_incident_member_refresh.dart';
 export 'console_incident_members.dart';
 export 'console_incident_part.dart';
+export 'console_incident_query.dart';
 export 'console_incident_relation.dart';
+export 'console_incident_severity.dart';
 export 'console_incident_snapshot.dart';
+export 'console_incident_sort.dart';
+export 'console_incident_status.dart';
 export 'console_incident_view.dart';
 export 'correlation_group_part_preview.dart';
 export 'correlation_preview.dart';
@@ -200,8 +208,12 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_igb3pssa.ConsoleIncidentMemberRefresh>,
           _is.getType<_isejapzu.ConsoleIncidentMembers>,
           _is.getType<_il98gud7.ConsoleIncidentPart>,
+          _is.getType<_iaf71syl.ConsoleIncidentQuery>,
           _is.getType<_im3jblgo.ConsoleIncidentRelation>,
+          _is.getType<_iscc2moz.ConsoleIncidentSeverity>,
           _is.getType<_i5x8vg67.ConsoleIncidentSnapshot>,
+          _is.getType<_i332b0px.ConsoleIncidentSort>,
+          _is.getType<_iejdwitu.ConsoleIncidentStatus>,
           _is.getType<_iot3u54s.ConsoleIncidentView>,
           _is.getType<_i56gwpgu.CorrelationGroupPartPreview>,
           _is.getType<_i0wpsa5t.CorrelationPreview>,
@@ -278,8 +290,12 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_igb3pssa.ConsoleIncidentMemberRefresh?>,
           _is.getType<_isejapzu.ConsoleIncidentMembers?>,
           _is.getType<_il98gud7.ConsoleIncidentPart?>,
+          _is.getType<_iaf71syl.ConsoleIncidentQuery?>,
           _is.getType<_im3jblgo.ConsoleIncidentRelation?>,
+          _is.getType<_iscc2moz.ConsoleIncidentSeverity?>,
           _is.getType<_i5x8vg67.ConsoleIncidentSnapshot?>,
+          _is.getType<_i332b0px.ConsoleIncidentSort?>,
+          _is.getType<_iejdwitu.ConsoleIncidentStatus?>,
           _is.getType<_iot3u54s.ConsoleIncidentView?>,
           _is.getType<_i56gwpgu.CorrelationGroupPartPreview?>,
           _is.getType<_i0wpsa5t.CorrelationPreview?>,
@@ -394,8 +410,12 @@ class Protocol extends _is.DatabaseSerializationManager
           'ConsoleIncidentMemberRefresh',
           'ConsoleIncidentMembers',
           'ConsoleIncidentPart',
+          'ConsoleIncidentQuery',
           'ConsoleIncidentRelation',
+          'ConsoleIncidentSeverity',
           'ConsoleIncidentSnapshot',
+          'ConsoleIncidentSort',
+          'ConsoleIncidentStatus',
           'ConsoleIncidentView',
           'CorrelationGroupPartPreview',
           'CorrelationPreview',
@@ -1955,11 +1975,23 @@ class Protocol extends _is.DatabaseSerializationManager
     if (t == _il98gud7.ConsoleIncidentPart) {
       return _il98gud7.ConsoleIncidentPart.fromJson(data) as T;
     }
+    if (t == _iaf71syl.ConsoleIncidentQuery) {
+      return _iaf71syl.ConsoleIncidentQuery.fromJson(data) as T;
+    }
     if (t == _im3jblgo.ConsoleIncidentRelation) {
       return _im3jblgo.ConsoleIncidentRelation.fromJson(data) as T;
     }
+    if (t == _iscc2moz.ConsoleIncidentSeverity) {
+      return _iscc2moz.ConsoleIncidentSeverity.fromJson(data) as T;
+    }
     if (t == _i5x8vg67.ConsoleIncidentSnapshot) {
       return _i5x8vg67.ConsoleIncidentSnapshot.fromJson(data) as T;
+    }
+    if (t == _i332b0px.ConsoleIncidentSort) {
+      return _i332b0px.ConsoleIncidentSort.fromJson(data) as T;
+    }
+    if (t == _iejdwitu.ConsoleIncidentStatus) {
+      return _iejdwitu.ConsoleIncidentStatus.fromJson(data) as T;
     }
     if (t == _iot3u54s.ConsoleIncidentView) {
       return _iot3u54s.ConsoleIncidentView.fromJson(data) as T;
@@ -2212,15 +2244,39 @@ class Protocol extends _is.DatabaseSerializationManager
               : null)
           as T;
     }
+    if (t == _is.getType<_iaf71syl.ConsoleIncidentQuery?>()) {
+      return (data != null
+              ? _iaf71syl.ConsoleIncidentQuery.fromJson(data)
+              : null)
+          as T;
+    }
     if (t == _is.getType<_im3jblgo.ConsoleIncidentRelation?>()) {
       return (data != null
               ? _im3jblgo.ConsoleIncidentRelation.fromJson(data)
               : null)
           as T;
     }
+    if (t == _is.getType<_iscc2moz.ConsoleIncidentSeverity?>()) {
+      return (data != null
+              ? _iscc2moz.ConsoleIncidentSeverity.fromJson(data)
+              : null)
+          as T;
+    }
     if (t == _is.getType<_i5x8vg67.ConsoleIncidentSnapshot?>()) {
       return (data != null
               ? _i5x8vg67.ConsoleIncidentSnapshot.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _is.getType<_i332b0px.ConsoleIncidentSort?>()) {
+      return (data != null
+              ? _i332b0px.ConsoleIncidentSort.fromJson(data)
+              : null)
+          as T;
+    }
+    if (t == _is.getType<_iejdwitu.ConsoleIncidentStatus?>()) {
+      return (data != null
+              ? _iejdwitu.ConsoleIncidentStatus.fromJson(data)
               : null)
           as T;
     }
@@ -2741,8 +2797,12 @@ class Protocol extends _is.DatabaseSerializationManager
       _igb3pssa.ConsoleIncidentMemberRefresh => 'ConsoleIncidentMemberRefresh',
       _isejapzu.ConsoleIncidentMembers => 'ConsoleIncidentMembers',
       _il98gud7.ConsoleIncidentPart => 'ConsoleIncidentPart',
+      _iaf71syl.ConsoleIncidentQuery => 'ConsoleIncidentQuery',
       _im3jblgo.ConsoleIncidentRelation => 'ConsoleIncidentRelation',
+      _iscc2moz.ConsoleIncidentSeverity => 'ConsoleIncidentSeverity',
       _i5x8vg67.ConsoleIncidentSnapshot => 'ConsoleIncidentSnapshot',
+      _i332b0px.ConsoleIncidentSort => 'ConsoleIncidentSort',
+      _iejdwitu.ConsoleIncidentStatus => 'ConsoleIncidentStatus',
       _iot3u54s.ConsoleIncidentView => 'ConsoleIncidentView',
       _i56gwpgu.CorrelationGroupPartPreview => 'CorrelationGroupPartPreview',
       _i0wpsa5t.CorrelationPreview => 'CorrelationPreview',
@@ -2846,10 +2906,18 @@ class Protocol extends _is.DatabaseSerializationManager
         return 'ConsoleIncidentMembers';
       case _il98gud7.ConsoleIncidentPart():
         return 'ConsoleIncidentPart';
+      case _iaf71syl.ConsoleIncidentQuery():
+        return 'ConsoleIncidentQuery';
       case _im3jblgo.ConsoleIncidentRelation():
         return 'ConsoleIncidentRelation';
+      case _iscc2moz.ConsoleIncidentSeverity():
+        return 'ConsoleIncidentSeverity';
       case _i5x8vg67.ConsoleIncidentSnapshot():
         return 'ConsoleIncidentSnapshot';
+      case _i332b0px.ConsoleIncidentSort():
+        return 'ConsoleIncidentSort';
+      case _iejdwitu.ConsoleIncidentStatus():
+        return 'ConsoleIncidentStatus';
       case _iot3u54s.ConsoleIncidentView():
         return 'ConsoleIncidentView';
       case _i56gwpgu.CorrelationGroupPartPreview():
@@ -3040,11 +3108,23 @@ class Protocol extends _is.DatabaseSerializationManager
     if (dataClassName == 'ConsoleIncidentPart') {
       return deserialize<_il98gud7.ConsoleIncidentPart>(data['data']);
     }
+    if (dataClassName == 'ConsoleIncidentQuery') {
+      return deserialize<_iaf71syl.ConsoleIncidentQuery>(data['data']);
+    }
     if (dataClassName == 'ConsoleIncidentRelation') {
       return deserialize<_im3jblgo.ConsoleIncidentRelation>(data['data']);
     }
+    if (dataClassName == 'ConsoleIncidentSeverity') {
+      return deserialize<_iscc2moz.ConsoleIncidentSeverity>(data['data']);
+    }
     if (dataClassName == 'ConsoleIncidentSnapshot') {
       return deserialize<_i5x8vg67.ConsoleIncidentSnapshot>(data['data']);
+    }
+    if (dataClassName == 'ConsoleIncidentSort') {
+      return deserialize<_i332b0px.ConsoleIncidentSort>(data['data']);
+    }
+    if (dataClassName == 'ConsoleIncidentStatus') {
+      return deserialize<_iejdwitu.ConsoleIncidentStatus>(data['data']);
     }
     if (dataClassName == 'ConsoleIncidentView') {
       return deserialize<_iot3u54s.ConsoleIncidentView>(data['data']);

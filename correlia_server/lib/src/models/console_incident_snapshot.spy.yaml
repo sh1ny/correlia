@@ -3,6 +3,10 @@ fields:
   rows: List<ConsoleIncidentView>
   openTotal: int
   endedTotal: int
+  ### The open incidents that match the query. Null from an older server.
+  matchedOpen: int?
+  ### The ended incidents that match the query. Null from an older server.
+  matchedEnded: int?
   hiddenOpen: int
   hiddenResolved: int
   hasRules: bool
