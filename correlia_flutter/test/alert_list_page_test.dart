@@ -2,6 +2,7 @@ import 'package:correlia_client/correlia_client.dart';
 import 'package:correlia_flutter/src/alert_feed_controller.dart';
 import 'package:correlia_flutter/src/alert_list_page.dart';
 import 'package:correlia_flutter/src/console_reading_position.dart';
+import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:url_launcher/link.dart';
@@ -485,6 +486,138 @@ void main() {
         matching: find.byType(ConsoleReadingRow),
       );
       expect(tester.getTopLeft(first), list);
+    });
+
+    for (final moveFirst in [false, true]) {
+      testWidgets(
+        'an update leaves a moving list alone (move first: $moveFirst)',
+        (
+          tester,
+        ) async {
+          api.initial = AlertSnapshot(
+            accessStamp: 'a',
+            alerts: [
+              for (var id = 1; id <= 200; id++)
+                alertView(id, summary: 'Alert $id'),
+            ],
+            omittedCount: 0,
+            cursor: 'v1.1.0',
+          );
+          await wide(tester);
+          final list = find.byType(ListView);
+          final scroll = tester.widget<ListView>(list).controller!;
+          Future<void> refresh(bool send) async {
+            if (send) await controller.pull();
+          }
+
+          // The update and the pointer move share one frame, in either order.
+          Future<double> drag({required bool send}) async {
+            scroll.jumpTo(800);
+            await tester.pumpAndSettle();
+            final hand = await tester.startGesture(tester.getCenter(list));
+            for (var i = 0; i < 10; i++) {
+              if (!moveFirst) await refresh(send && i == 5);
+              await hand.moveBy(const Offset(0, -20));
+              if (moveFirst) await refresh(send && i == 5);
+              await tester.pump(const Duration(milliseconds: 16));
+            }
+            await hand.up();
+            await tester.pumpAndSettle();
+            return scroll.offset;
+          }
+
+          Future<double> fling({required bool send}) async {
+            scroll.jumpTo(800);
+            await tester.pumpAndSettle();
+            await tester.fling(list, const Offset(0, -200), 2000);
+            for (var i = 0; i < 6; i++) {
+              await tester.pump(const Duration(milliseconds: 16));
+              await refresh(send && i >= 3);
+            }
+            await tester.pumpAndSettle();
+            return scroll.offset;
+          }
+
+          // The wheel moves the list at once and leaves no gesture running.
+          Future<double> wheel(double by, {required bool send}) async {
+            scroll.jumpTo(800);
+            await tester.pumpAndSettle();
+            if (!moveFirst) await refresh(send);
+            await tester.sendEventToBinding(
+              PointerScrollEvent(
+                position: tester.getCenter(list),
+                scrollDelta: Offset(0, by),
+              ),
+            );
+            if (moveFirst) await refresh(send);
+            await tester.pumpAndSettle();
+            return scroll.offset;
+          }
+
+          for (final (name, move) in [
+            ('drag', drag),
+            ('fling', fling),
+            ('short wheel', ({required bool send}) => wheel(30, send: send)),
+            ('wheel', ({required bool send}) => wheel(120, send: send)),
+          ]) {
+            final alone = await move(send: false);
+            expect(alone, greaterThan(820), reason: name);
+            final updated = await move(send: true);
+            expect(updated, closeTo(alone, 1), reason: name);
+          }
+        },
+      );
+    }
+
+    testWidgets('a rename counts the wheel movement of its own frame', (
+      tester,
+    ) async {
+      final long = List.filled(40, 'W').join();
+      AlertSnapshot rows(String name) => AlertSnapshot(
+        accessStamp: 'a',
+        alerts: [
+          for (var id = 1; id <= 60; id++)
+            alertView(id, summary: 'Alert $id').copyWith(sourceName: name),
+        ],
+        omittedCount: 0,
+        cursor: 'v1.1.0',
+      );
+      api.initial = rows('icinga-fra');
+      await wide(tester);
+      final list = find.byType(ListView);
+      tester.widget<ListView>(list).controller!.jumpTo(800);
+      await tester.pumpAndSettle();
+      final edge = tester.getTopLeft(list).dy;
+      double top(int id) => tester
+          .getTopLeft(
+            find.ancestor(
+              of: find.text('Alert $id'),
+              matching: find.byType(ConsoleReadingRow),
+            ),
+          )
+          .dy;
+      final first = [
+        for (var id = 1; id <= 60; id++)
+          if (find.text('Alert $id').evaluate().isNotEmpty &&
+              top(id) + 40 > edge)
+            id,
+      ].first;
+      final reading = top(first);
+      api.initial = rows(long);
+      await tick(tester);
+      await tick(tester);
+      timers.fireSafety();
+      await tester.idle();
+      expect(top(first), reading);
+      await tester.sendEventToBinding(
+        PointerScrollEvent(
+          position: tester.getCenter(list),
+          scrollDelta: const Offset(0, 10),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(long), findsWidgets);
+      expect(top(first), closeTo(reading - 10, 1));
     });
   });
 }

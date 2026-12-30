@@ -10,6 +10,7 @@ import 'package:correlia_flutter/src/console_reading_position.dart';
 import 'package:correlia_flutter/src/incident_feed_controller.dart';
 import 'package:correlia_flutter/src/incident_list_page.dart';
 import 'package:correlia_flutter/src/incident_widgets.dart';
+import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/semantics.dart'
@@ -221,6 +222,81 @@ void main() {
     expect(controller.panel('12'), isNotNull);
     expect(focusedIncident(), '41');
   });
+
+  for (final moveFirst in [false, true]) {
+    testWidgets(
+      'an update leaves a moving list alone (move first: $moveFirst)',
+      (
+        tester,
+      ) async {
+        await show(
+          tester,
+          window([for (var n = 1; n <= 200; n++) incident('$n')]),
+        );
+        final list = find.byType(CustomScrollView);
+        final scroll = tester.widget<CustomScrollView>(list).controller!;
+        Future<void> refresh(bool send) async {
+          if (send) await controller.pull();
+        }
+
+        // The update and the pointer move share one frame, in either order.
+        Future<double> drag({required bool send}) async {
+          scroll.jumpTo(800);
+          await tester.pumpAndSettle();
+          final hand = await tester.startGesture(tester.getCenter(list));
+          for (var i = 0; i < 10; i++) {
+            if (!moveFirst) await refresh(send && i == 5);
+            await hand.moveBy(const Offset(0, -20));
+            if (moveFirst) await refresh(send && i == 5);
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+          await hand.up();
+          await tester.pumpAndSettle();
+          return scroll.offset;
+        }
+
+        Future<double> fling({required bool send}) async {
+          scroll.jumpTo(800);
+          await tester.pumpAndSettle();
+          await tester.fling(list, const Offset(0, -200), 2000);
+          for (var i = 0; i < 6; i++) {
+            await tester.pump(const Duration(milliseconds: 16));
+            await refresh(send && i >= 3);
+          }
+          await tester.pumpAndSettle();
+          return scroll.offset;
+        }
+
+        // The wheel moves the list at once and leaves no gesture running.
+        Future<double> wheel(double by, {required bool send}) async {
+          scroll.jumpTo(800);
+          await tester.pumpAndSettle();
+          if (!moveFirst) await refresh(send);
+          await tester.sendEventToBinding(
+            PointerScrollEvent(
+              position: tester.getCenter(list),
+              scrollDelta: Offset(0, by),
+            ),
+          );
+          if (moveFirst) await refresh(send);
+          await tester.pumpAndSettle();
+          return scroll.offset;
+        }
+
+        for (final (name, move) in [
+          ('drag', drag),
+          ('fling', fling),
+          ('short wheel', ({required bool send}) => wheel(30, send: send)),
+          ('wheel', ({required bool send}) => wheel(120, send: send)),
+        ]) {
+          final alone = await move(send: false);
+          expect(alone, greaterThan(820), reason: name);
+          final updated = await move(send: true);
+          expect(updated, closeTo(alone, 1), reason: name);
+        }
+      },
+    );
+  }
 
   for (final nextBatchFirst in [false, true]) {
     testWidgets('ui7 New waits for both gates (batch first: $nextBatchFirst)', (

@@ -6,6 +6,9 @@ final class ConsoleReadingPosition {
   final _rows = <_ReadingRow>{};
   _ReadingRow? _anchor;
   double _offset = 0;
+
+  /// The scroll position that [_offset] was measured at.
+  double _pixels = 0;
   Map<Key, int>? _order;
 
   /// Whether this row must remain mounted until the viewport is corrected.
@@ -44,27 +47,43 @@ final class ConsoleReadingPosition {
     if (anchor == null) return;
     _anchor = anchor;
     _offset = offset;
+    _pixels = anchor.laidOutPixels ?? scroll.pixels;
     if (held != null) return;
     _restoreAfterFrame(controller, scroll);
   }
 
+  /// Undoes what the next layout moves, but never what the reader scrolls.
   void _restoreAfterFrame(
     ScrollController controller,
     ScrollPosition scroll, [
     int attempts = 10,
   ]) {
+    // Scrolling notifies listeners. A correction during layout does not.
+    var scrolled = scroll.pixels;
+    void record() => scrolled = scroll.pixels;
+    scroll.addListener(record);
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      scroll.removeListener(record);
       final selected = _anchor!;
-      if (!controller.hasClients || controller.position != scroll) {
+      // Jumping would end a drag or a fling, so a moving list is left alone.
+      if (!controller.hasClients ||
+          controller.position != scroll ||
+          scroll.isScrollingNotifier.value) {
         _anchor = null;
         return;
       }
+      _offset -= scrolled - _pixels;
       // A list builds a row again when its index changes.
       final key = selected.key;
       final row = selected.attached || key == null
           ? selected
           : _rows.where((row) => row.key == key).firstOrNull;
       final bounds = row?.bounds;
+      // A pinned row that was scrolled past reports a place at the edge.
+      if (bounds != null && _offset + bounds.bottom - bounds.top <= 0) {
+        _anchor = null;
+        return;
+      }
       final top = bounds?.top ?? _estimatedTop(key);
       final before = scroll.pixels;
       if (top != null && (top - _offset).abs() > 0.01) {
@@ -72,6 +91,7 @@ final class ConsoleReadingPosition {
           (before + top - _offset).clamp(0, scroll.maxScrollExtent),
         );
       }
+      _pixels = scroll.pixels;
       // A row far from its old index is built only once the list is near it.
       if (bounds == null && scroll.pixels != before && attempts > 1) {
         _restoreAfterFrame(controller, scroll, attempts - 1);
@@ -162,6 +182,12 @@ final class _ReadingRow extends RenderProxyBox {
         ? (top: top, bottom: top + size.height, viewport: viewport.size.height)
         : null;
   }
+
+  /// The scroll position of the last layout, which [bounds] belong to.
+  double? get laidOutPixels => switch (RenderAbstractViewport.maybeOf(this)) {
+    RenderViewport(:final firstChild?) => firstChild.constraints.scrollOffset,
+    _ => null,
+  };
 
   @override
   void attach(PipelineOwner owner) {
