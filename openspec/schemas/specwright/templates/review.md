@@ -2,7 +2,7 @@
 
 ## Metadata
 
-- **Round:** <!-- 1, 2, ... after 2 consecutive REVISE rounds, escalate to the user -->
+- **Round:** <!-- 1, 2, ... FULL change design records its owner checkpoint separately -->
 - **Prior round:** <!-- none | one-line summary -->
 - **Reviewer:** <!-- cross-model CLI (which) | fresh-context subagent (which harness) | user (USER_OVERRIDE) | n/a for SKIPPED_LIGHT | none (DEFERRED by the user) | none (WAIVED by the user) -->
 - **Reviewed:** <!-- artifacts and source files read -->
@@ -22,7 +22,7 @@
 
 ## Verdict
 
-<!-- Exactly one of: APPROVE | APPROVE_WITH_CHANGES | REVISE | SKIPPED_LIGHT | USER_OVERRIDE | DEFERRED | WAIVED. Any open Critical forbids APPROVE. USER_OVERRIDE only on the user's explicit decision after 2 consecutive REVISE rounds were escalated: quote it and list the open findings. DEFERRED only when the user declared a FULL-tier change a parking change that is never applied: add the Deferred to line. WAIVED only on the user's explicit decision to apply with no design review: add the User decision line (their quoted words) and `No design review ran.`; the pre-ship review still runs. A deferral or waiver is never USER_OVERRIDE, and the agent never offers either. Both use CHANGES_APPLIED: n/a. -->
+<!-- Exactly one of: APPROVE | APPROVE_WITH_CHANGES | REVISE | SKIPPED_LIGHT | USER_OVERRIDE | DEFERRED | WAIVED. Any open Critical forbids APPROVE. Keep historical change-design USER_OVERRIDE verdicts as recorded; a change-design owner checkpoint never creates one. For roadmap baseline only, USER_OVERRIDE needs the user's explicit decision after the configured `review.max_revise_rounds` consecutive REVISE verdicts (default 2): quote it and list the open findings. DEFERRED requires an owner-declared FULL-tier parking change that is never applied: add the Deferred to line. WAIVED requires the user to explicitly choose apply without design review: quote the User decision and add `No design review ran.`; the pre-ship review still runs. Never offer either status or record it as USER_OVERRIDE. Both use CHANGES_APPLIED: n/a. -->
 VERDICT: <VALUE>
 
 ## Required Changes

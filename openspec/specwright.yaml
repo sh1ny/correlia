@@ -67,10 +67,13 @@ review:
   # asking. When the review of the last allowed round's head still has an
   # unwaived P0/P1, the agent stops and the owner decides: continue, ship
   # (waive) or rework. Owner, 2026-11-22: capped at 4 rounds per change.
-  # Specwright (checked at 0.39.1) has no such key: its skill hard-codes 2.
-  # This repo's patched specwright-review skill reads it (AGENTS.md,
-  # Specwright notes).
+  max_preship_rounds: 4
+  # Retain the old key for the patched 0.39.1 skill. 0.46.0 reads max_preship_rounds.
   preship_max_rounds: 4
+  # Ask the owner after two unresolved FULL design rounds, not the default three.
+  design_max_rounds: 2
+  # Positive consecutive REVISE limit for roadmap baseline reviews.
+  max_revise_rounds: 2
 
 # Commits during apply (specwright-commit):
 #   task  - one commit per task (the default)
@@ -204,6 +207,11 @@ release:
   # true = a change's last task bumps the version files, and publish tags the
   # merged main commit with an annotated tag after the change is on main.
   enabled: false
+  # per-change = bump in each change; batch = prepare and publish separately.
+  mode: per-change
+  # numeric = MAJOR.MINOR.PATCH; semver = SemVer 2.0.0; calver = YYYY.MM.PATCH.
+  # For semver, capture prerelease and build suffixes in version_files too.
+  version_scheme: numeric
   # true = finish and watch publish without asking (never after a local merge).
   # false = they ask first.
   auto: false

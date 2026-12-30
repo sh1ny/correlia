@@ -9,7 +9,7 @@ backlog is in `docs/plan/integrations.md`, the named acceptance scenarios in
 `docs/plan/acceptance-scenarios.md`, and the owner's open decisions in `docs/plan/open-decisions.md`.
 
 **Pre-ship review cap** (owner, 2026-11-22): every change gets at most 4 pre-ship review rounds. After
-round 4, the owner decides whether to continue, ship or rework. The cap is `review.preship_max_rounds` in
+round 4, the owner decides whether to continue, ship or rework. The cap is `review.max_preship_rounds` in
 `openspec/specwright.yaml`.
 
 **The push to 1.0** (owner, 2026-12-18): until the new year, Correlia goes as close to a production-ready
