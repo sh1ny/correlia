@@ -15,7 +15,7 @@
 | change-feed → Capture the incident window and counts together | CF6 hidden groups are not omitted rows | `correlia_server/test/db/incident_console_feed_test.dart` | `cf6_hidden_groups_are_not_omitted_rows` | green |
 | change-feed → Capture the incident window and counts together | CF7 publications without incident activity | `correlia_server/test/db/incident_console_feed_test.dart` | `cf7_publications_without_incident_activity` | green |
 | change-feed → Capture the incident window and counts together | IQ7 The window changes but the ledger does not | `correlia_server/test/db/incident_console_feed_test.dart` | `IQ7 The window changes but the ledger does not` | green |
-| change-feed → Capture the incident window and counts together | IQ8 Mixed versions and invalid input | `correlia_server/test/e2e/call_access_e2e_test.dart`, `correlia_flutter/test/console_shell_test.dart` | `IQ8 Mixed versions and invalid input` | red |
+| change-feed → Capture the incident window and counts together | IQ8 Mixed versions and invalid input | `correlia_server/test/e2e/call_access_e2e_test.dart`, `correlia_flutter/test/incident_feed_controller_test.dart` | `IQ8 Mixed versions and invalid input` | green |
 | team-access → Scope matches and rank before taking a window | IQ9 Hidden competitors | `correlia_server/test/db/incident_console_feed_test.dart` | `IQ9 Hidden competitors` | green |
 | team-access → Scope matches and rank before taking a window | IQ10 No second route to data | `correlia_server/test/e2e/call_access_e2e_test.dart` | `IQ10 No second route to data` | green |
 | operator-console → Navigate between live read-only console lists | UI1 switch tabs and return to the same place | `correlia_flutter/test/console_shell_test.dart` | `UI1 navigation preserves both live lists` | green |
@@ -39,7 +39,7 @@
 | operator-console → Restore the address without reusing another answer | IQ14 Shared address and history | `correlia_flutter/test/console_shell_test.dart` | `IQ14 Shared address and history` | red |
 | operator-console → Restore the address without reusing another answer | IQ15 Late answer and loss of access | `correlia_flutter/test/incident_feed_controller_test.dart`, `correlia_flutter/test/console_shell_test.dart` | `IQ15 Late answer and loss of access` | red |
 | operator-console → Hold changes within the same query | IQ16 A row leaves and another arrives | `correlia_flutter/test/incident_console_test.dart` | `IQ16 A row leaves and another arrives` | red |
-| operator-console → Hold changes within the same query | IQ17 Offline with a filter | `correlia_flutter/test/incident_feed_controller_test.dart` | `IQ17 Offline with a filter` | red |
+| operator-console → Hold changes within the same query | IQ17 Offline with a filter | `correlia_flutter/test/incident_feed_controller_test.dart` | `IQ17 Offline with a filter` | green |
 
 The owner approved the drawing, D5 to D9 and the size in D11. Stop and report above 4,600 hand-written lines. Do not apply until the review gate clears and the owner approves the plan and build. Green identifies existing regression coverage, not a run in planning. For two files use the same scenario name for the two sides. Mark green only after both pass.
 
@@ -62,9 +62,9 @@ Planning check for specwright#395: counted each MODIFIED description separately,
 
 ## 3. Replace only the incident query
 
-- [ ] 3.1 Add controller cases for IQ15 and IQ17 red. Delay snapshot, feed, page, refresh, reconnect and retry with completers. Drive A, B, A, coalescing, a changed stamp and offline edits with the existing fake clock. Test an earlier pair's answer after a new successful query, including obsolete refusal and namespace updates. Assert IQ15's phase on edit before releasing each pending read, including recovery, Error and Delayed.
-- [ ] 3.2 Extend IncidentConsoleApi, its adapter and FakeIncidentApi. Pass the same query to each list call. Reset only incident work on edit, preserving shared IDs, Alerts and D10's last authorized count. Verify IQ15 and IQ17 including zero, offline edit, invalidation and late answers, one drain, unchanged stream and timer counts and recovery during a change.
-- [ ] 3.3 Add and pass the client half of IQ8 using one old snapshot and one old feed fixture across defaults and nondefaults, including an ignored sort. Reject nondefault results without both counts before applying updates. Re-run existing access replacement and busy cases. Confirm both halves of IQ8 pass.
+- [x] 3.1 Add controller cases for IQ15 and IQ17 red. Delay snapshot, feed, page, refresh, reconnect and retry with completers. Drive A, B, A, coalescing, a changed stamp and offline edits with the existing fake clock. Test an earlier pair's answer after a new successful query, including obsolete refusal and namespace updates. Assert IQ15's phase on edit before releasing each pending read, including recovery, Error and Delayed.
+- [x] 3.2 Extend IncidentConsoleApi, its adapter and FakeIncidentApi. Pass the same query to each list call. Reset only incident work on edit, preserving shared IDs, Alerts and D10's last authorized count. Verify IQ15 and IQ17 including zero, offline edit, invalidation and late answers, one drain, unchanged stream and timer counts and recovery during a change.
+- [x] 3.3 Add and pass the client half of IQ8 using one old snapshot and one old feed fixture across defaults and nondefaults, including an ignored sort. Reject nondefault results without both counts before applying updates. Re-run existing access replacement and busy cases. Confirm both halves of IQ8 pass.
 
 ## 4. Restore criteria from links and history
 

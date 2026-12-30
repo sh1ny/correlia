@@ -8,6 +8,7 @@ import 'alert_feed_controller.dart' show TimerFactory;
 import 'console_api.dart';
 import 'console_connection.dart';
 import 'console_source_ids.dart';
+import 'incident_query.dart';
 
 /// The member history already loaded for an expanded incident.
 final class IncidentPanel {
@@ -107,15 +108,19 @@ final class _DetailJob {
 /// Follows one current incident list and serializes its member reads.
 final class IncidentFeedController extends ChangeNotifier {
   /// Uses the console's clock and shared access state if supplied.
+  ///
+  /// Without a [query] it reads the default list.
   IncidentFeedController({
     required this._api,
+    ConsoleIncidentQuery? query,
     DateTime Function()? clock,
     TimerFactory? timerFactory,
     ValueNotifier<ConsoleStop?>? access,
     this._recheck,
     this._accepts,
     ConsoleSourceIds? sourceIds,
-  }) : clock = clock ?? DateTime.now,
+  }) : _query = query ?? defaultIncidentQuery,
+       clock = clock ?? DateTime.now,
        sourceIds = sourceIds ?? ConsoleSourceIds(),
        _ownsSourceIds = sourceIds == null,
        _timer = timerFactory ?? Timer.new,
@@ -160,16 +165,30 @@ final class IncidentFeedController extends ChangeNotifier {
   bool _wantSnapshot = true;
   bool _afterList = false;
   int _epoch = 0;
+
+  /// Goes up with each choice, so an answer to an earlier one is dropped.
+  int _edit = 0;
+  ConsoleIncidentQuery? _query;
+  int? _openTotal;
   int _streamEpoch = 0;
   int _failures = 0;
   ConsolePhase _phase = ConsolePhase.loading;
   ConsoleIncidentSnapshot? _window;
   Map<String, ConsoleIncidentView> _current = const {};
+  Map<String, ConsoleIncidentView> _updates = const {};
   DateTime? _lastRead;
   Duration? _retryDelay;
 
   /// The last complete window, with all four totals from the same read.
   ConsoleIncidentSnapshot? get window => _window;
+
+  /// What the list shows, or null while the address asks for nothing valid.
+  ConsoleIncidentQuery? get query => _query;
+
+  /// How many incidents are open, whatever the list shows.
+  ///
+  /// It stays from the last accepted answer while a new choice loads.
+  int? get openTotal => _openTotal;
 
   /// The current connection state.
   ConsolePhase get phase => _phase;
@@ -193,6 +212,46 @@ final class IncidentFeedController extends ChangeNotifier {
   /// The current canonical window row for [id].
   ConsoleIncidentView? currentRow(String id) => _current[id];
 
+  /// The values that the last answer gave for [id], also outside its window.
+  ///
+  /// They only update a row that is still on screen.
+  ConsoleIncidentView? updatedRow(String id) => _updates[id];
+
+  /// Starts the list again with [query], or stops reading it when null.
+  ///
+  /// The wake-ups, the timers and the known source IDs stay.
+  void show(ConsoleIncidentQuery? query) {
+    if (_disposed || query == _query) return;
+    _query = query;
+    _edit++;
+    if (query == null) _openTotal = null;
+    if (!_enabled) return;
+    _forget();
+    if (_phase == ConsolePhase.error || _phase == ConsolePhase.delayed) {
+      _phase = ConsolePhase.live;
+      _retryDelay = null;
+    }
+    notifyListeners();
+    if (_started) unawaited(pull());
+  }
+
+  /// Drops the answer, its panels and everything still waiting to be read.
+  void _forget() {
+    for (final job in _details) {
+      job.finished.complete();
+    }
+    _details.clear();
+    _refresh.clear();
+    _panels.clear();
+    _collapsedStale.clear();
+    _current = const {};
+    _updates = const {};
+    _window = null;
+    _lastRead = null;
+    _due = false;
+    _wantSnapshot = true;
+  }
+
   /// Starts both the wake-up subscription and the first snapshot once.
   Future<void> start() {
     if (_started || _disposed) return _running ?? Future.value();
@@ -208,7 +267,7 @@ final class IncidentFeedController extends ChangeNotifier {
 
   /// Coalesces a requested list read into the one incident request queue.
   Future<void> pull() {
-    if (!_enabled || _offline) return Future.value();
+    if (!_enabled || _offline || _query == null) return Future.value();
     _due = true;
     return _pump();
   }
@@ -361,6 +420,10 @@ final class IncidentFeedController extends ChangeNotifier {
 
   bool _accepted(String stamp) => _accepts?.call(stamp) ?? true;
   bool _valid(int generation) => _enabled && generation == _epoch;
+
+  /// The connection and the choice that a read belongs to.
+  (int, int) get _read => (_epoch, _edit);
+  bool _answers((int, int) read) => _enabled && read == _read;
   bool _hasPanel(IncidentPanel panel) =>
       _enabled && identical(_panels[panel.id], panel) && panel.frozenAt == null;
 
@@ -380,21 +443,24 @@ final class IncidentFeedController extends ChangeNotifier {
   }
 
   Future<void> _readList() async {
-    final generation = _epoch;
+    final read = _read;
+    final query = _query!;
     final snapshot = _wantSnapshot || _window == null;
     try {
       final ConsoleIncidentSnapshot result;
       final List<ConsoleIncidentChange> entries;
+      var updates = const <String, ConsoleIncidentView>{};
       if (snapshot) {
-        result = await _api.snapshot();
+        result = await _api.snapshot(query);
         entries = const [];
-        if (!_valid(generation) || !_accepted(result.accessStamp)) return;
+        if (!_usable(read, query, result)) return;
         _wantSnapshot = false;
       } else {
-        final page = await _api.feed(_window!.cursor, 200);
+        final page = await _api.feed(_window!.cursor, 200, query);
         result = page.window;
-        if (!_valid(generation) || !_accepted(result.accessStamp)) return;
+        if (!_usable(read, query, result)) return;
         entries = page.entries;
+        updates = {for (final row in page.updates) row.id: row};
         _rememberNamespaces(page.updates);
         _wantSnapshot = page.more;
         _due |= page.more;
@@ -402,6 +468,8 @@ final class IncidentFeedController extends ChangeNotifier {
       final previous = _current;
       _rememberNamespaces(result.rows);
       _current = {for (final row in result.rows) row.id: row};
+      _updates = updates;
+      _openTotal = result.openTotal;
       _collapsedStale.removeWhere((id, _) => !_current.containsKey(id));
       _window = result;
       for (final panel in _panels.values) {
@@ -449,13 +517,13 @@ final class IncidentFeedController extends ChangeNotifier {
       _armDelay();
       notifyListeners();
     } on InvalidCursorException {
-      if (_valid(generation)) {
+      if (_answers(read)) {
         _wantSnapshot = true;
         _due = !snapshot;
         if (snapshot) _serverError();
       }
     } catch (error) {
-      if (!_valid(generation)) return;
+      if (!_answers(read)) return;
       if (_stopFor(error)) {
         return;
       } else if (error is IncidentConsoleException &&
@@ -474,6 +542,23 @@ final class IncidentFeedController extends ChangeNotifier {
         _serverError();
       }
     }
+  }
+
+  /// Whether [result] may become the list. A changed access stamp comes first.
+  bool _usable(
+    (int, int) read,
+    ConsoleIncidentQuery query,
+    ConsoleIncidentSnapshot result,
+  ) {
+    if (!_answers(read) || !_accepted(result.accessStamp)) return false;
+    if (query == defaultIncidentQuery ||
+        (result.matchedOpen != null && result.matchedEnded != null)) {
+      return true;
+    }
+    // A server without the query answered with its own list.
+    _wantSnapshot = true;
+    _serverError();
+    return false;
   }
 
   void _serverError() {
@@ -565,11 +650,9 @@ final class IncidentFeedController extends ChangeNotifier {
 
   Future<void> _readDetail(_DetailJob job) async {
     final panel = job.panel;
-    final generation = _epoch;
+    final read = _read;
     bool active() =>
-        _valid(generation) &&
-        _hasPanel(panel) &&
-        job.revision == panel._revision;
+        _answers(read) && _hasPanel(panel) && job.revision == panel._revision;
     var requeued = false;
     try {
       if (!active()) return;
@@ -609,7 +692,7 @@ final class IncidentFeedController extends ChangeNotifier {
       if (active()) panel._failed = null;
     } catch (error) {
       // A lost session concerns both lists, even if this panel was collapsed.
-      if (!_valid(generation) || _stopFor(error) || !active()) return;
+      if (!_answers(read) || _stopFor(error) || !active()) return;
       if (error is IncidentConsoleException &&
           error.code == 'console_read_busy') {
         _details.addFirst(job);
@@ -747,7 +830,7 @@ final class IncidentFeedController extends ChangeNotifier {
 
   Future<void> _refreshPanel(IncidentPanel panel) async {
     if (!_hasPanel(panel)) return;
-    final generation = _epoch;
+    final read = _read;
     final revision = panel._revision;
     final offset = panel._refreshOffset;
     final ids = panel._shown.keys.skip(offset).take(200).toList();
@@ -757,9 +840,7 @@ final class IncidentFeedController extends ChangeNotifier {
         ids,
         includeRelated: offset == 0,
       );
-      if (!_valid(generation) ||
-          !_hasPanel(panel) ||
-          revision != panel._revision) {
+      if (!_answers(read) || !_hasPanel(panel) || revision != panel._revision) {
         return;
       }
       _mergeRefresh(
@@ -782,7 +863,7 @@ final class IncidentFeedController extends ChangeNotifier {
       }
       notifyListeners();
     } catch (error) {
-      if (!_valid(generation) ||
+      if (!_answers(read) ||
           _stopFor(error) ||
           !_hasPanel(panel) ||
           revision != panel._revision) {
@@ -813,22 +894,12 @@ final class IncidentFeedController extends ChangeNotifier {
     _delay?.cancel();
     _wake?.cancel();
     _wake = null;
-    _due = false;
     _busy = false;
     _failures = 0;
-    for (final job in _details) {
-      job.finished.complete();
-    }
-    _details.clear();
-    _refresh.clear();
-    _panels.clear();
-    _collapsedStale.clear();
+    _forget();
+    _openTotal = null;
     sourceIds.clearSeen();
-    _current = const {};
-    _window = null;
-    _lastRead = null;
     _retryDelay = null;
-    _wantSnapshot = true;
     _phase = ConsolePhase.denied;
     notifyListeners();
   }

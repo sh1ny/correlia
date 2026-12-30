@@ -4,6 +4,7 @@ import 'package:correlia_client/correlia_client.dart';
 import 'package:correlia_flutter/src/console_connection.dart';
 import 'package:correlia_flutter/src/console_foundation.dart';
 import 'package:correlia_flutter/src/incident_feed_controller.dart';
+import 'package:correlia_flutter/src/incident_query.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -544,5 +545,339 @@ void main() {
       controller.open('1'),
       () => latePage.complete(members([], related: [], elsewhere: true)),
     );
+  });
+
+  final open = defaultIncidentQuery.copyWith(status: .open);
+  final critical = defaultIncidentQuery.copyWith(severity: .critical);
+  ConsoleIncidentSnapshot matches(
+    List<ConsoleIncidentView> rows, {
+    int open = 4,
+    String stamp = 'a',
+  }) => window(
+    rows,
+    open: open,
+    matchedOpen: rows.length,
+    matchedEnded: 0,
+    stamp: stamp,
+  );
+  String? shown() => controller.window?.rows.map((r) => r.id).join(' ');
+
+  test('IQ15 Late answer and loss of access', () async {
+    api.initial = window([incident('1', members: 900)], open: 4);
+    await controller.start();
+    expect(controller.openTotal, 4);
+
+    // An old answer names a source with the same ending as this one.
+    const other = 'eeeeeeee-1111-4111-8111-111111111111';
+    controller.sourceIds.remember(other);
+
+    // Every kind of read is overtaken once, by A, then B, then A again.
+    final late = <(String, void Function(Object?))>[];
+    Future<T> Function() hold<T extends Object>(String kind, T answer) {
+      final reply = Completer<T>();
+      late.add((
+        kind,
+        (error) =>
+            error == null ? reply.complete(answer) : reply.completeError(error),
+      ));
+      return () => reply.future;
+    }
+
+    final old = window([
+      incident('99')..namespace = 'ffffffff-1111-4111-8111-111111111111',
+    ], open: 77);
+    final reads = <String, Future<void> Function()>{
+      'snapshot': () async {
+        api.nextSnapshot = hold('snapshot', old);
+        controller.show(critical);
+        await flush();
+      },
+      'feed': () async {
+        api.pages.add(
+          hold('feed', changes(old, more: true, updates: old.rows)),
+        );
+        unawaited(controller.pull());
+        await flush();
+      },
+      'first members': () async {
+        api.details.add(hold('first members', members([member('9')])));
+        unawaited(controller.open('1'));
+        await flush();
+      },
+      'more members': () async {
+        api.details
+          ..add(() async => members([member('10')], next: 'more'))
+          ..add(hold('more members', members([member('9')])));
+        await controller.open('1');
+        unawaited(controller.loadMore('1'));
+        await flush();
+      },
+      'refresh': () async {
+        api.details.add(() async => members([member('10')]));
+        await controller.open('1');
+        api
+          ..pages.add(
+            () async => changes(window([incident('1', version: 2)], open: 4)),
+          )
+          ..pendingRefreshes.add(
+            hold('refresh', ConsoleIncidentMemberRefresh(rows: [member('9')])),
+          );
+        unawaited(controller.pull());
+        await flush();
+      },
+    };
+    for (final MapEntry(key: kind, value: begin) in reads.entries) {
+      for (final error in [
+        null,
+        noSession,
+        ServerpodClientForbidden(),
+        IncidentConsoleException(code: 'console_read_busy'),
+        const ServerpodClientNetworkException('gone'),
+        InvalidCursorException(message: 'old'),
+      ]) {
+        final reason = '$kind $error';
+        api
+          ..nextSnapshot = null
+          ..initial = window([incident('1', members: 900)], open: 4);
+        controller.show(defaultIncidentQuery);
+        await controller.pull();
+        expect(shown(), '1', reason: reason);
+        late.clear();
+        await begin();
+        expect(late.single.$1, kind, reason: reason);
+        final reading = controller.query;
+        final snapshots = api.snapshots;
+
+        controller
+          ..show(open)
+          ..show(reading == critical ? defaultIncidentQuery : critical)
+          ..show(open);
+        void cleared() => expect(
+          (
+            shown(),
+            controller.lastRead,
+            controller.hasOpenPanels,
+            controller.openTotal,
+            controller.phase,
+          ),
+          (null, null, false, 4, ConsolePhase.live),
+          reason: reason,
+        );
+        cleared();
+        // The one running read finishes before the next one starts.
+        expect(api.snapshots, snapshots, reason: reason);
+        final answer = Completer<ConsoleIncidentSnapshot>();
+        api.nextSnapshot = () => answer.future;
+        late.single.$2(error);
+        await flush();
+        cleared();
+        expect(api.snapshots, snapshots + 1, reason: reason);
+        expect(api.queries.last, open);
+        expect(controller.sourceIds.isWhole(other), isFalse);
+        answer.complete(matches([incident('2')], open: 0));
+        await flush();
+        expect((shown(), controller.openTotal), ('2', 0), reason: reason);
+        expect(controller.phase, ConsolePhase.live);
+      }
+    }
+    expect(api.streams, hasLength(1));
+    expect(
+      timers.timers.where(
+        (t) => t.isActive && t.duration == const Duration(seconds: 10),
+      ),
+      hasLength(1),
+    );
+
+    // Zero is a known count. A failed choice keeps it, a bad address does not.
+    api.nextSnapshot = () async => throw ServerpodClientInternalServerError();
+    controller.show(critical);
+    await flush();
+    expect(
+      (controller.phase, controller.window, controller.openTotal),
+      (ConsolePhase.error, null, 0),
+    );
+    final snapshots = api.snapshots;
+    controller.show(null);
+    expect((controller.query, controller.openTotal), (null, null));
+    api.streams.single.add(FeedWakeUp());
+    await flush();
+    fire(const Duration(milliseconds: 500));
+    fire(const Duration(seconds: 10));
+    await controller.pull();
+    expect(api.snapshots, snapshots);
+    controller.show(critical);
+    expect(controller.openTotal, isNull);
+  });
+
+  test('IQ15 the phase while a new choice loads', () async {
+    controller.dispose();
+    for (final (phase, prepare, after)
+        in <
+          (
+            ConsolePhase,
+            Future<void> Function(),
+            ConsolePhase,
+          )
+        >[
+          (.loading, () async {}, .loading),
+          (.live, () async {}, .live),
+          (
+            .delayed,
+            () async => fire(const Duration(seconds: 30)),
+            .live,
+          ),
+          (
+            .error,
+            () async {
+              api.pages.add(
+                () async => throw ServerpodClientInternalServerError(),
+              );
+              await controller.pull();
+            },
+            .live,
+          ),
+          (
+            .offline,
+            () async {
+              await api.streams.last.close();
+            },
+            .offline,
+          ),
+          (
+            .reconnecting,
+            () async {
+              await api.streams.last.close();
+              fire(const Duration(seconds: 1));
+            },
+            .reconnecting,
+          ),
+          (
+            .catchingUp,
+            () async {
+              await api.streams.last.close();
+              fire(const Duration(seconds: 1));
+              api.streams.last.add(FeedWakeUp());
+              await flush();
+            },
+            .catchingUp,
+          ),
+        ]) {
+      timers = FakeTimers();
+      api = FakeIncidentApi()..initial = window([incident('1')]);
+      controller = IncidentFeedController(
+        api: api,
+        clock: () => now,
+        timerFactory: timers.create,
+      );
+      final first = Completer<ConsoleIncidentSnapshot>();
+      if (phase == .loading) api.nextSnapshot = () => first.future;
+      final started = controller.start();
+      if (phase == .loading) {
+        await flush();
+      } else {
+        await started;
+      }
+      final answer = Completer<ConsoleIncidentSnapshot>();
+      if (phase != .loading) api.nextSnapshot = () => answer.future;
+      await prepare();
+      expect(controller.phase, phase);
+      controller.show(open);
+      expect(controller.phase, after, reason: '$phase');
+      expect(controller.window, isNull);
+      if (phase != .offline) {
+        api.nextSnapshot = () async => matches([incident('2')]);
+        if (!first.isCompleted) first.complete(window([]));
+        answer.complete(matches([incident('2')]));
+        await flush();
+        expect((controller.phase, shown()), (ConsolePhase.live, '2'));
+      }
+      if (phase != .catchingUp) {
+        controller.dispose();
+        await api.close();
+      }
+    }
+  });
+
+  test('IQ17 Offline with a filter', () async {
+    for (final edited in [false, true]) {
+      api
+        ..initial = matches([incident('1')])
+        ..nextSnapshot = null;
+      controller.show(open);
+      await (edited ? controller.pull() : controller.start());
+      api.details.add(() async => members([member('10')]));
+      await controller.open('1');
+      final read = controller.lastRead;
+      await api.streams.last.close();
+      final (snapshots, feeds) = (api.snapshots, api.feeds.length);
+      now = now.add(const Duration(minutes: 1));
+      if (edited) {
+        controller
+          ..show(defaultIncidentQuery)
+          ..show(critical);
+      }
+      expect(controller.phase, ConsolePhase.offline);
+      expect(
+        (shown(), controller.lastRead, controller.hasOpenPanels),
+        edited ? (null, null, false) : ('1', read, true),
+      );
+      expect(controller.openTotal, 4);
+      expect(api.snapshots, snapshots);
+
+      final refreshes = api.refreshes.length;
+      api.initial = matches([incident('1', version: 2)], open: 6);
+      fire(const Duration(seconds: 1));
+      await flush();
+      expect(
+        (controller.phase, controller.openTotal, controller.lastRead),
+        (ConsolePhase.live, 6, now),
+      );
+      expect(api.queries.last, edited ? critical : open);
+      // One snapshot covers the outage. The missed pages are not replayed.
+      expect((api.snapshots, api.feeds.length), (snapshots + 1, feeds));
+      expect(api.refreshes.length, refreshes + (edited ? 0 : 1));
+    }
+  });
+
+  test('IQ8 Mixed versions and invalid input', () async {
+    // An older server ignores the query and has no match counts.
+    final old = window([incident('1')]);
+    api.initial = old;
+    await controller.start();
+    api.pages.add(() async => changes(old));
+    await controller.pull();
+    expect((controller.phase, shown()), (ConsolePhase.live, '1'));
+
+    for (final query in [
+      open,
+      critical,
+      defaultIncidentQuery.copyWith(sort: .newest),
+    ]) {
+      api.nextSnapshot = null;
+      controller.show(query);
+      await controller.pull();
+      expect(
+        (controller.phase, shown(), controller.openTotal),
+        (ConsolePhase.error, null, 1),
+      );
+      api.nextSnapshot = () async => matches([incident('2')]);
+      await controller.pull();
+      expect((controller.phase, shown()), (ConsolePhase.live, '2'));
+
+      // The next page comes from the older server.
+      const source = 'aaaaaaaa-1111-4111-8111-222222222222';
+      final other = incident('3')..namespace = source;
+      api.pages.add(() async => changes(old, updates: [other], more: true));
+      now = now.add(const Duration(seconds: 1));
+      final read = controller.lastRead;
+      await controller.pull();
+      expect(
+        (controller.phase, shown(), controller.openTotal, controller.lastRead),
+        (ConsolePhase.error, '2', 4, read),
+      );
+      expect(controller.updatedRow('3'), isNull);
+      controller.show(defaultIncidentQuery);
+      await controller.pull();
+    }
   });
 }
