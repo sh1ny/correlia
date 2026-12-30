@@ -32,13 +32,14 @@ Open matches SHALL precede ended matches. Order open by critical, error, warning
 
 ### Requirement: Share the incident criteria without widening them
 
-At `/incidents` and its `/` alias the console SHALL accept only `st=all|open|ended`, `severity=critical|error|warning` and `sort=sev|new|chg`. Omission means all, any severity and severity order respectively. Emit `/incidents` with nondefaults in that key order. Accept each name at most once after URL decoding. Reject the entire query for malformed syntax, an empty term or value, an unknown name or an unknown value. Never silently drop a criterion.
+At `/incidents` and `/` the console SHALL accept only `st=all|open|ended`, `severity=critical|error|warning` and `sort=sev|new|chg`. Defaults are all, any severity and severity order. Keep the received URI on entry and history. Only a choice or valid list link emits `/incidents` with nondefaults in that key order. Reject the whole query on decoding failure, empty or unknown name or value, or repeated decoded name. Never drop a criterion.
 
 #### Scenario: IQ5 Canonical address
 - **WHEN** the reader opens `/?sort=new&severity=error&st=open`, `/incidents?sort=sev&st=all`, or a bare list path
-- **THEN** the first represents `/incidents?st=open&severity=error&sort=new` and the others represent `/incidents`, without a new history step for normalization
+- **THEN** the first means open incidents, error and worse, newest first. The others mean defaults. The address stays as received. Back leaves in one step and Forward restores it. Following the first list link writes `/incidents?st=open&severity=error&sort=new`. Changing a choice also writes canonical form
 - **AND** `sort=chg` means latest visible change and `st=ended&sort=new` retains the open order for a later return to all
 
 #### Scenario: IQ6 No partial parse
-- **WHEN** a link includes `st`, `st=`, `st=Open`, `st=open&st=open`, `st=open&%73t=ended`, `severity=any`, `sort=`, `sort=chg&&st=open`, `st=%ZZ`, `st=open&team=storage` or `q=text`
-- **THEN** no incident read starts for it. No controls, previous results, incident badge or reflected input appear. The address remains available to correct. Focus "This link does not work" and offer "Show all incidents" to open the default list
+- **WHEN** a link includes `st`, `st=`, `=open`, `st=Open`, `st=open&st=open`, `st=open&%73t=ended`, `severity=any`, `sort=`, `st=%ZZ`, `st=%FF`, `st=open&team=storage` or `q=text`
+- **THEN** no incident read starts for it. No controls, previous results, incident badge or reflected input appear. The header follows the Alerts connection. Focus "This link does not work" and offer "Show all incidents" to open the default list
+- **AND** keep the received address available for correction. After Alerts, the Incidents link restores a decodable bad link but opens `/incidents` for undecodable bytes like `%FF`. Back still reaches the error without throwing or trapping the reader

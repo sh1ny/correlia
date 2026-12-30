@@ -55,6 +55,40 @@ Without a status or severity restriction the console SHALL show separate, nonint
 - **WHEN** a hidden group resolves or reopens while the reader is busy, including a transfer from one to zero on either side
 - **THEN** both new counts appear in one update, no listed count changes, a retained zero line loses its number without moving the reader, and “Show changes” only appears if another structural change requires it
 
+### Requirement: Request and enter a code
+
+The console SHALL take an email address and then a six-digit code at `/sign-in`. It SHALL give the same response for every ordinary acknowledgement without revealing invitation status or promising delivery. On either page, "Use another address" SHALL return to the previous step with the address filled in and the old code cleared. Sending again requires a new user action. On confirmation as the requested person, open the received incident address if present, otherwise `/incidents`.
+
+#### Scenario: CS4 Invited reader
+- **WHEN** an invited reader submits their address and enters the matching code, including a paste with a space between groups of digits
+- **THEN** the code step names the address and ten-minute lifetime, and the console opens Incidents showing the server's email and role
+
+#### Scenario: CS5 No mail
+- **WHEN** the address is unknown, the server is busy, the limit is reached, delivery fails or the request sends mail, and the server gives its normal reply
+- **THEN** the same code step appears for the supplied address in every case, with no delivery claim, countdown or membership hint
+- **AND** going back sends nothing, and submitting the unchanged address requests another code
+
+#### Scenario: CS6 Invalid or refused entry
+- **WHEN** someone submits an incomplete address, a code other than six digits, or a six-digit code the server refuses on either page
+- **THEN** local errors name the field without submitting it, and every refused code gets the same actionable message without guessing the cause or signing anyone in
+
+### Requirement: Sign out this browser once
+
+On either list, signing out SHALL clear the person's console state and request an end to this browser's session once. Only a confirmed sign-out or confirmation that this session has already ended SHALL count as signed out. The console SHALL NOT remember an attempt for retry. A later reload uses the actual cookie, not an earlier sign-out intention.
+
+#### Scenario: CS13 Confirmed sign-out
+- **WHEN** a reader signs out after filtering Alerts and expanding an incident, then revisits both lists by history or reload
+- **THEN** the old session no longer returns a person, both list links show sign-in, and no identity, selection, Alerts filter or expansion returns. Only incident choices in the visited address survive for the next confirmed person, who sees only their own results
+
+#### Scenario: CS14 Lost sign-out reply
+- **WHEN** the connection fails during sign-out and then returns
+- **THEN** personal state clears, the reader sees that server sign-out was not confirmed and the session may still be active, and no automatic sign-out follows reconnect, reload or another sign-in
+- **AND** reloading can restore the old person only if the server still accepts the cookie
+
+#### Scenario: CS17 Already signed out
+- **WHEN** the server confirms the session is no longer valid during sign-out
+- **THEN** the browser shows sign-in with the signed-out notice, no warning about a possibly active session and no personal state
+
 ## ADDED Requirements
 
 ### Requirement: Operate the incident controls at every width
@@ -85,12 +119,13 @@ The console SHALL keep the incident choices in browser history. A changed query 
 #### Scenario: IQ14 Shared address and history
 - **WHEN** someone opens a filtered link signed out, confirms their identity, changes a choice, visits Alerts, returns, uses Back and Forward and reloads
 - **THEN** the form precedes any list calls. Confirmation opens the linked choices for that person. Each real choice adds one history step, not a menu visit, re-selection or live update. History restores criteria, including errors, with menus closed. Returning from Alerts to unchanged choices preserves reading position and panels
-- **AND** a bad link stays bad after sign-in until corrected or explicitly reset. Direct sign-in without an incident destination still opens the default list
+- **AND** a bad link stays bad after sign-in. Direct sign-in without an incident destination still opens the default list. Replacing the list pair while on Alerts does not lose the delegate's return link. IQ6 governs undecodable links
 
 #### Scenario: IQ15 Late answer and loss of access
 - **WHEN** an edit replaces an expanded list, a newer snapshot succeeds and an older reply, error, panel refresh or retry arrives
 - **THEN** the choice immediately closes incident details, returns to the top and keeps focus on the control. While loading, show the new choices without old rows, match totals or last update. Only the latest accepted answer supplies them and announces the result once
 - **AND** keep the last accepted navigation count, even zero, while a valid edit loads or if the read fails without losing access. Never show it before the first answer, on an invalid link or after losing rights. Late work cannot change either list, badge, cursor, announcement or focus
+- **AND** loading after an edit preserves Live, Offline, Reconnecting or Catching up. Error and Delayed return to Live pending the new result. A failed choice shows Error. Connecting is for the first answer of a fresh pair, including after rights change
 - **AND** a current stamp change clears both lists and all retained details before reloading under the same address. Current policy refusal clears both and retains the address for Try again. Sign-out or expiry removes identity and data, leaving the form at the current address. History cannot restore data without confirmation
 
 ### Requirement: Hold changes within the same query
@@ -100,6 +135,7 @@ While the query stays the same, the console SHALL apply its normal busy, anchor 
 #### Scenario: IQ16 A row leaves and another arrives
 - **WHEN** a busy reader has an open-only expansion that resolves, a collapsed row stops matching, another starts matching and a severity change reverses two retained rows
 - **THEN** current totals update without reordering and may be lower than the number of rows under a heading. The waiting notice replaces the normal summary or limit notice. Count arrivals, departures and moves separately. A lone collapsed exit says "1 incident would leave the list." Show changes or idle applies the latest order with the surviving anchor
+- **AND** when a readable feed update changes a departing collapsed row from error to warning, show warning in place without restoring membership or a link target. With all three kinds pending, say "1 new incident, highest critical. 1 other would move. 1 would leave the list."
 - **AND** a frozen expansion counts as neither a match nor a pending departure. With or without filters its visible notice and speech say it is no longer in this list, not that 500 displaced it. Keep the last read time. Even at zero matches it stays under the zero heading until collapse or re-entry, never as a link target. Collapse restores nearby focus or the controls. Re-entry refreshes it. The address never changes
 
 #### Scenario: IQ17 Offline with a filter

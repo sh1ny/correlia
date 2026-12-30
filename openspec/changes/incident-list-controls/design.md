@@ -104,6 +104,14 @@ Baseline `8985601d`. S means `correlia_server/lib/src`, F means `correlia_flutte
 - **Important:** yes, visible behavior.
 - **Chosen by:** agent, explicit coordinator instruction on 2026-12-30, not an owner decision.
 
+### D11: Keep order in part C
+
+- **Choice:** "Correlia filters: keep the order menu in this pull request, at about 4,200 lines?" "Keep it here"
+- **Rejected:** Moving order to D would split the approved controls and Clear behavior.
+- **Reversal cost:** medium.
+- **Important:** yes, scope and size. This approves the size, not the plan or build.
+- **Chosen by:** user. Stop and report above 4,600 hand-written lines.
+
 ### Decision summary
 
 | # | Decision | Choice | Rejected | Reversal cost | Important | Chosen by |
@@ -120,6 +128,7 @@ Baseline `8985601d`. S means `correlia_server/lib/src`, F means `correlia_flutte
 | D8 | Choice | Apply immediately at top | Keep old results | low | yes | user |
 | D9 | Clear | Keep order | Clear everything | low | yes | user |
 | D10 | Badge | Keep across valid edits | Hide on edit | low | yes | agent, coordinator instruction |
+| D11 | Size | Keep order here | Move it to D | medium | yes | user |
 
 ## Assumptions
 
@@ -179,11 +188,15 @@ The identical default runs show tail noise. Latest adds an indexed activity prob
 
 ## Client behavior
 
-Use a route record with the existing page enum and incident URI. Compare normalized criteria by their three values, not generated object identity. Use Dart [Uri.queryParametersAll](https://api.dart.dev/dart-core/Uri/queryParametersAll.html), not the single-value map. Check raw separators and missing keys before decoding because empty terms can disappear. Reject bad escapes, decoding failures, whitespace, wrong case, empty keys, trailing separators and decoded duplicate names. A bare path or empty query means defaults. Do not interpret fragments as criteria. Preserve an invalid URI for correction, never echo it in copy or logs. Other page paths retain their existing handling.
+Keep the page enum, received URI and parsed choice or error in the route record. Compare choices by their three values. Read [Uri.queryParametersAll](https://api.dart.dev/dart-core/Uri/queryParametersAll.html) inside a `FormatException` guard. Require known decoded names, each with exactly one recognized value. Reject the entire query otherwise. Dart's `_splitQueryStringAll` skips gaps but retains empty names, missing values and duplicate values. No raw separator pass. `st=%ZZ` can appear as `st=%25ZZ` and still fails. A bare path or empty query means defaults. Fragments are not choices. Never echo bad input in copy or logs.
 
-Use [Router.navigate and Router.neglect](https://api.flutter.dev/flutter/widgets/Router/neglect.html) for deliberate pushes and replacements respectively. `setNewRoutePath` consumes history without pushing. The Incidents link and brand use the current incident address even from Alerts. Keep it in the mounted shell while on `/alerts`, not storage. A cold `/alerts` starts background defaults. An explicit bare incident link restores defaults. During invalid input keep Alerts and identity checks alive but suppress incident reads, including wake and safety pulls, until a valid destination. Preserve the bad link on return from Alerts. Show all incidents opens `/incidents`. No external return URL. Bind form completions to the entire route, including the query, so an abandoned form cannot navigate. Preserve the existing direct `/sign-in`, first-admin and Alerts sign-in destinations.
+On entry and Back or Forward return the received URI unchanged from `restoreRouteInformation`, even for decodable errors. Flutter 3.47.9 `widgets/router.dart:1519-1541` compares path, fragment and unordered decoded query maps. Changing `/` to `/incidents` or stripping defaults can push a new entry and trap Back. Reordering alone need not. If decoding fails (`st=%FF`), return null so Flutter never compares those bytes and the browser keeps its address. Use [Router.navigate](https://api.flutter.dev/flutter/widgets/Router/navigate.html) only for deliberate navigation. Emit canonical form only on an actual choice or valid list link. Do not rewrite on sign-in or a live update.
+
+The router delegate, not the keyed shell, remembers the Incidents and brand destination on Alerts across rights changes. Preserve decodable errors. Never remember undecodable input for links: the link then opens `/incidents`, though Back still reaches the error. A cold `/alerts` starts background defaults. During invalid input keep Alerts and identity checks alive but suppress all incident reads including wakes and safety pulls. Show all incidents explicitly opens `/incidents`. Bind form completions to the entire route. No external return URL. Preserve direct `/sign-in`, first-admin and Alerts sign-in destinations.
 
 Each changed choice immediately closes incident panels and returns the list to the top. Clear its cursor, window, last success, queued work, selection, pending changes, tints and speech. Keep the controls mounted and focused. Preserve Alerts and the shared source collision set (`F/src/console_source_ids.dart:5-35`). If offline, show no invented time. For a first failure show Try now. For a failed refresh retain only the last answer to the same query with its time. Existing busy retry and delayed states still apply.
+
+The header describes the connection, not the query (`F/main.dart:721-726`, C:165,267-272,377-378,446,481). On an invalid link follow Alerts, including recovery, because no incident read can finish. On an edit retain Live, Offline, Reconnecting or Catching up. Clear the previous query's Error or Delayed to Live until the new read settles. A failed choice then shows Error. Connecting applies only while awaiting the first answer from a new pair. Denial still overrides both lists.
 
 For D10 use the accepted window's `openTotal`, never `matchedOpen`. Keep only one nullable count in the incident controller when the window clears on an edit. No additional read or shared cache. Update it only after the current revision, stamp and response checks, never from an obsolete success or failure. Zero is a real answer. Before the first answer and on an invalid address it is absent. On invalidation forget the old count rather than restoring it on Clear. Remove it synchronously with the lists on replacement, refusal, expiry or sign-out. `F/main.dart:245,340-351,574` keys the pair by session epoch and replaces it on either stamp mismatch. C:806-834 clears both through shared access. This keeps FR2's last known count without an exception to LV11, LV12 or FR4. A change of rights discovered during loading wins before any paint or announcement.
 
@@ -219,6 +232,12 @@ Check both sides of 679/680, 699/700 and 759/760 list px, and 900/901, 975/976, 
 - L:886-923 attaches the omission line to ended rows and always mentions open incidents. Attach it once to the last included section, even when that section has no loaded rows. Count missing categories once for both the status and the final line. Keep connection, waiting, limit and ordinary summary in that priority order (L:929-979). The final omission line remains when the notice changes.
 - L:267-304 combines removals and moves. Keep the removal count separately, exclude frozen expansions and retain the existing order comparison. Include departures in the waiting condition, message, speech and resets (L:136,316,406,639-658). In `held-leave`, show one departure and zero moves. If a current readable update supplies the departed row's changed severity, show it in place without making it a target. Do not fetch it separately or infer a new value when absent.
 - L:206-211 and `F/src/incident_widgets.dart:1281` need the same reason-neutral frozen message, with the last read time. `frozen-none` keeps the expansion under a zero heading until collapse. Only then show the empty result if still empty. A held or frozen row can make the painted count higher than the heading. A waiting arrival can make it lower.
+
+### Differences awaiting owner acceptance
+
+The coordinator chose Connecting for `rights-changed` rather than the drawing's Live. A fresh pair has neither answer yet (UI3). All other phase examples agree: `loading` stays Live, `bad-link` follows live Alerts, `choice-failed` shows Error, `offline-edit` stays Offline and `catching-up` stays Catching up.
+
+The drawing has no mixed notice. Keep L:639-658's new and moved sentences, then append the count leaving as in IQ16. Omit empty parts. Use the same message for speech. For a held collapsed exit consume the accepted page's readable update only for the already placed row (C:394-405, L:202-212). Keep it out of `_current` and never refresh a frozen expansion from that update. Clear this transient input on the next answer or invalidation.
 
 ### Revision 2 SHA-256
 
@@ -305,7 +324,7 @@ flowchart TD
 
 | State | Owner | Lifetime and invalidation | Authority |
 |---|---|---|---|
-| Address and last incident link | Router delegate | Current history entry and mounted shell. Replace on navigation, drop hidden memory on sign-out. | Browser on history, router on edit |
+| Address and last incident link | Router delegate | Current history entry and in-memory return link. Drop the hidden link on sign-out, not the visible address. | Browser on history, router on edit |
 | Open menu and focus | Controls | Until dismissal, fold or replacement | Widget |
 | Rights and list epoch | Session and its keyed list pair | Replace both on new stamp or identity | Server grants |
 | Query revision, cursor, snapshot, panels and retry | Incident controller | Reset view on edit, stop on disposal | Accepted reply for this generation |
@@ -343,6 +362,8 @@ A concurrent write belongs wholly before or after a read. No partial commit to r
 | Controls | [MenuAnchor](https://api.flutter.dev/flutter/material/MenuAnchor-class.html), MenuItemButton, existing buttons, Semantics, LayoutBuilder and English ARB. A text dropdown would permit free input. No custom popup, picker package or second localization system. |
 | Stale answers | Existing queue plus query revision. No cancellation service, parallel drain, cache or new retry loop. |
 
+Flutter 3.47.9 `widgets/app.dart:1265-1324` supplies button activation. `material/menu_anchor.dart:72-79,1305` supplies arrow traversal, Escape dismissal, Tab traversal and close on activation. Use [childFocusNode](https://api.flutter.dev/flutter/material/MenuAnchor/childFocusNode.html) for the trigger and item focus nodes for selection. [MenuItemButton.shortcut](https://api.flutter.dev/flutter/material/MenuItemButton/shortcut.html) displays a hint only. Share one local shortcut and focus implementation: Down opens from the trigger, opening focuses the selected item after mount, Home and End reach the endpoints, Tab and Shift-Tab close then traverse from the trigger. Restore focus after dismissal or resize. Do not intercept list keys or replace Flutter's activation and arrow handling.
+
 All are existing dependencies or platform features. No library fork, new license, configuration, privilege or process. Reconsider only if the approved drawing or measured reads expose a specific gap.
 
 ## Risks / Trade-offs
@@ -351,23 +372,25 @@ Controls cost vertical space. Warning and above excludes Unknown. Ended matches 
 
 ## Upgrade and documentation
 
-At build update `docs/console-feed.md:198-271`, `docs/sign-in.md:116-149` and `changes/0.2.0.md`. Document IQ1 to IQ8, examples, omissions, current versus peak, waiting, signing in, history exposure and the two counts. Older clients omit the argument and ignore extra fields. Strict decoders must allow them. New defaults can read old fields if accepted and the existing stamp is present. For any requested nondefault, rejection or missing match fields means no usable answer. Never silently retry without criteria. Test both directions with wire fixtures. Rebuild generated clients and web. Preserve the existing stop, backup, all-role upgrade, one ready instance first, reload, verify and matching restore instructions. No mixed deployment, new migration, publisher change, VERSION edit or release.
+At build update `docs/console-feed.md:198-271`, `docs/sign-in.md:116-149`, the routes in `correlia_flutter/README.md` and `changes/0.2.0.md`. Document IQ1 to IQ8, examples, omissions, current versus peak, waiting, signing in, history exposure and the two counts. Older clients omit the argument and ignore extra fields. Strict decoders must allow them. New defaults can read old fields if accepted and the existing stamp is present. For any requested nondefault, rejection or missing match fields means no usable answer. Never silently retry without criteria. Test both directions with wire fixtures. Rebuild generated clients and web. Preserve the existing stop, backup, all-role upgrade, one ready instance first, reload, verify and matching restore instructions. No mixed deployment, new migration, publisher change, VERSION edit or release.
 
 ## Review scope and estimate
 
 Defend against unadmitted callers, viewers without a team, revoked grants, stale responses and malformed shared links in today's installation. A blocker must demonstrate a requirement failure, harm from those callers or a regression on main. Ask what can be deleted. List other findings once. Stop for owner input before adding storage, jobs, locks, retries, caches or flags. Round two checks fixes and affected behavior only. See proposal.md for exclusions.
 
-| Group | Code churn | Test churn | Basis on main |
-|---|---:|---:|---|
-| Contract and matching | 235 | 390 | Extend the existing ID statements, not another reader. |
-| Access and compatibility | 45 | 285 | Reuse team fixtures and endpoint cases. |
-| Controller | 230 | 355 | Add one retained count and test its lifetime in the existing controller and shell fixtures. |
-| Router | 235 | 350 | Extend the parser, delegate, links and form in 1,136 lines of main.dart. |
-| Controls and results | 750 | 720 | Add 65 lines for departure accounting, shared omission text, focus and peak explanation. Add 70 test lines by extending UI4, UI5, UI8 and fold tables. |
-| Integration | 0 | 80 | Extend existing browser flow. Keep images outside Git. |
-| Total | 1,495 | 2,180 | 3,675 hand-written lines including deletions. |
+Count additions plus deletions, including hand-written messages and browser tests. Exclude generated protocol, localization output and Markdown from hand work. Against first-parent merges, A (`9e9c1cd1`) cost 2,219 code and 1,624 tests versus 2,600 estimated. B (`8985601d`) cost 512 and 2,303 versus 2,490. A changed 952 lines in main.dart alone. B's namespace suite changed 445. Allow for replacing assertions and existing layout code, not just adding new widgets. No across-the-board multiplier.
 
-18 tasks in six groups. Four specs, one new. Allow 940 generated lines for three enum pairs, one model pair, two snapshot edits, dispatch and clients. The current snapshot pair has 340 lines. Allow 920 planning and documentation lines including hashes, review and evidence. At about 70 bytes per changed line including diff context, 387 kB and about 151k review tokens at three bytes per token plus 22k instructions and context. Recount before build and after review. Above 3,700 hand lines propose moving sort to D. Stop for any limit or half-again growth. No new tests that duplicate the same combinations at every layer.
+| Group | Code | Tests | Basis |
+|---|---:|---:|---|
+| Contract and matching | 250 | 435 | 70 models and call changes, 180 SQL and projection edits. One match table plus ties, limits and handover. |
+| Access and compatibility | 0 | 225 | Group 1 already scopes the read. Extend existing grants and raw request tables. |
+| Controller | 275 | 395 | 65 API and adapters, 155 revision, drain and phase changes, 55 badge and held update delivery. Include obsolete replies and two old fixtures. |
+| Router | 265 | 410 | 105 parsing and reporting, 160 navigation, gate and sign-in changes. Include provider messages, invalid bytes and session transitions. |
+| Controls and results | 945 | 895 | 325 shared controls and layout, 115 keyboard and focus, 180 messages and semantics, 190 counts and empty states, 135 departures and frozen rows. Allow 360 layout and keyboard, 300 results and 235 live and shell test lines. |
+| Integration | 0 | 115 | Extend the existing headless journey. Keep captures outside Git. |
+| Total | 1,735 | 2,475 | 4,210 hand-written lines. |
+
+18 tasks, six groups, four specs including one new. Allow 940 generated lines for models, dispatch, clients, tests and localization, and 1,000 planning and documentation lines including evidence. At 70 bytes per changed line including context, about 431 kB and 166k review tokens at three bytes per token plus 22k context. Keep order here under D11. The builder stops and reports above 4,600 hand-written lines. Other limits still apply.
 
 ## ADRs
 

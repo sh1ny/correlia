@@ -20,7 +20,7 @@ A reader looking for the latest open error can miss it entirely if 500 other inc
 
 - `change-feed`: accept one optional query on each incident list call and return match totals separately from the four existing totals.
 - `team-access`: restrict every match, rank and omission to the caller's readable set.
-- `operator-console`: operate the controls, follow history and read current, held, empty and invalid results.
+- `operator-console`: operate the controls, follow history, keep the incident address through sign-in and sign-out, and read current, held, empty and invalid results.
 
 ## Impact
 
