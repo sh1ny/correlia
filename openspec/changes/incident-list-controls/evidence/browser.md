@@ -22,7 +22,7 @@ The flow kept its earlier steps, among them a changed role after a reload, the r
 - After the server restart, the list reconnects with the same choices.
 - Back to `/incidents?st=%FF` shows "This link does not work", and Show all incidents leads back to the list.
 - Shift+Tab leads from the first row back to the controls.
-- After the removal of the person, the choices are gone. After sign-out, the sign-in form is there as before. Widget tests check that sign-out drops the choices.
+- After the removal of the person, the choices are gone. After sign-out, the sign-in form is there as before. The address keeps the choices, as planned, and widget tests check that the next person sees only their own rows there.
 
 On `st=%FF` the browser console showed 8 errors, 4 for each visit. In the debug build I read all 8: each is Flutter's `FormatException: Invalid UTF-8 byte`, as IQ6 allows. No other error appeared.
 
