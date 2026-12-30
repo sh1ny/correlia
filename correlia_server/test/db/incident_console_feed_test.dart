@@ -18,6 +18,7 @@ import 'package:serverpod/serverpod.dart';
 import 'package:test/test.dart';
 
 import '../integration/test_tools/serverpod_test_tools.dart';
+import '../support/counting_session.dart';
 import '../support/incident_fixture.dart';
 import '../support/incident_pipeline.dart';
 import '../support/source_names.dart';
@@ -454,6 +455,89 @@ FROM given WHERE changed IS NOT NULL''',
             expect(counts(full), (id, 3, 0, 0, id, 3));
           }
         }
+      });
+
+      test('IQ9 Hidden competitors', () async {
+        final outsider = await addReader(session);
+        final admin = await addReader(session, role: .admin);
+        await grant(viewer, 'blue', 'viewer');
+        await put([
+          {'id': 1, 'severity': 'warning', 'opened': 5, 'changed': 5},
+          {'id': 2, 'severity': 'error', 'opened': 4, 'changed': 6},
+          {'id': 3, 'status': 'closed', 'peak': 'error', 'changed': 5},
+        ]);
+        final queries = [
+          for (final sort in ConsoleIncidentSort.values)
+            for (final severity in <ConsoleIncidentSeverity>[.any, .error])
+              query(.all, severity, sort),
+        ];
+        Future<List<Object>> seen(PersonRow by) async => [
+          for (final query in queries)
+            await snapshot(by: by, query: query).then(
+              (s) => '${[...ids(s)]} ${counts(s)}',
+            ),
+        ];
+        final alone = await seen(outsider);
+        expect(await seen(viewer), alone);
+
+        // Every hidden incident would come first, and they fill the window.
+        await put([
+          for (final (team, first) in [('blue', 100), ('red', 1000)])
+            for (var n = first; n < first + 300; n++)
+              {
+                'id': n,
+                'team': team,
+                'severity': 'critical',
+                'opened': 90,
+                'changed': 90,
+              },
+          for (final (index, team) in ['blue', 'red'].indexed)
+            {
+              'id': 2000 + index,
+              'team': team,
+              'status': 'resolved',
+              'peak': 'critical',
+              'changed': 95,
+            },
+        ]);
+        expect(await seen(outsider), alone);
+        for (final query in queries) {
+          final own = await snapshot(query: query);
+          final more = query.severity == .any ? 2 : 1;
+          expect(counts(own), (302, 2, 0, 0, 300 + more, 2));
+          expect(ids(own).take(300), [for (var n = 100; n < 400; n++) '$n']);
+          expect(ids(own).skip(300 + more), ['2000', '3']);
+          final all = await snapshot(by: admin, query: query);
+          expect(counts(all), (602, 3, 0, 0, 600 + more, 3));
+          expect(ids(all), [
+            for (var n = 100; n < 400; n++) '$n',
+            for (var n = 1000; n < 1200; n++) '$n',
+          ]);
+        }
+
+        // Many teams need no more statements, and a lost role counts at once.
+        Future<int> statements() async {
+          final counted = CountingSession(session);
+          await reader.run(
+            counted,
+            (sql) => IncidentConsoleReader(
+              sql,
+              teamReader(viewer),
+            ).snapshot(queries.last),
+          );
+          await counted.close();
+          return counted.statements;
+        }
+
+        final one = await statements();
+        await session.db.unsafeSimpleExecute('''
+INSERT INTO team SELECT 'team'||n,'Team' FROM generate_series(1,1000) n;
+INSERT INTO team_member SELECT '${viewer.id}','team'||n,'viewer'
+FROM generate_series(1,50) n;
+''');
+        expect(await statements(), one);
+        await grant(viewer, 'blue', null);
+        expect(await seen(viewer), alone);
       });
 
       test('IQ7 The window changes but the ledger does not', () async {

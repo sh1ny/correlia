@@ -16,8 +16,8 @@
 | change-feed → Capture the incident window and counts together | CF7 publications without incident activity | `correlia_server/test/db/incident_console_feed_test.dart` | `cf7_publications_without_incident_activity` | green |
 | change-feed → Capture the incident window and counts together | IQ7 The window changes but the ledger does not | `correlia_server/test/db/incident_console_feed_test.dart` | `IQ7 The window changes but the ledger does not` | green |
 | change-feed → Capture the incident window and counts together | IQ8 Mixed versions and invalid input | `correlia_server/test/e2e/call_access_e2e_test.dart`, `correlia_flutter/test/console_shell_test.dart` | `IQ8 Mixed versions and invalid input` | red |
-| team-access → Scope matches and rank before taking a window | IQ9 Hidden competitors | `correlia_server/test/db/incident_console_feed_test.dart` | `IQ9 Hidden competitors` | red |
-| team-access → Scope matches and rank before taking a window | IQ10 No second route to data | `correlia_server/test/e2e/call_access_e2e_test.dart` | `IQ10 No second route to data` | red |
+| team-access → Scope matches and rank before taking a window | IQ9 Hidden competitors | `correlia_server/test/db/incident_console_feed_test.dart` | `IQ9 Hidden competitors` | green |
+| team-access → Scope matches and rank before taking a window | IQ10 No second route to data | `correlia_server/test/e2e/call_access_e2e_test.dart` | `IQ10 No second route to data` | green |
 | operator-console → Navigate between live read-only console lists | UI1 switch tabs and return to the same place | `correlia_flutter/test/console_shell_test.dart` | `UI1 navigation preserves both live lists` | green |
 | operator-console → Navigate between live read-only console lists | UI2 direct navigation and the existing alert list | `correlia_flutter/test/console_shell_test.dart` | `ui2_direct_navigation_and_the_existing_alert_list` | green |
 | operator-console → Show the honest incident window and full counts | UI3 first snapshot is pending or empty | `correlia_flutter/test/incident_console_test.dart` | `ui3_first_snapshot_is_pending_or_empty` | green |
@@ -57,8 +57,8 @@ Planning check for specwright#395: counted each MODIFIED description separately,
 
 ## 2. Verify scope and wire compatibility
 
-- [ ] 2.1 Cover IQ9 with the grants fixture and pass the query through the existing IQ10 access table, not a second matrix. Group 1 already enforces C3. Cover viewer, operator, admin, outsider, no session, revoked membership, deny-all, hidden peers and empty results. Exercise IQ8's old calls, forged data and malformed enums against the generated server. Require red only for a demonstrated gap. Keep the access inventory unchanged.
-- [ ] 2.2 Verify C3 and existing failure codes in both calls. Pass IQ9, IQ10 and the server half of IQ8 plus TR5, TR8 to TR10 and LV6 to LV7. Verify the same access query count across team sizes and no returned hidden ID, name or error detail. Document strict decoders and the server-first rollout in `changes/0.2.0.md`.
+- [x] 2.1 Cover IQ9 with the grants fixture and pass the query through the existing IQ10 access table, not a second matrix. Group 1 already enforces C3. Cover viewer, operator, admin, outsider, no session, revoked membership, deny-all, hidden peers and empty results. Exercise IQ8's old calls, forged data and malformed enums against the generated server. Require red only for a demonstrated gap. Keep the access inventory unchanged.
+- [x] 2.2 Verify C3 and existing failure codes in both calls. Pass IQ9, IQ10 and the server half of IQ8 plus TR5, TR8 to TR10 and LV6 to LV7. Verify the same access query count across team sizes and no returned hidden ID, name or error detail. Document strict decoders and the server-first rollout in `changes/0.2.0.md`.
 
 ## 3. Replace only the incident query
 
