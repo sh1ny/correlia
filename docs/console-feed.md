@@ -413,6 +413,8 @@ incidents of error and above, newest first:
 - A time needs seconds and `Z` or an offset such as `+01:00`. It can have up to nine decimal places
   and Correlia compares all of them. Only the opening time counts. A later threshold, reopening or end
   does not.
+- Searches and all other incident reads share the two reads that each API process admits at once.
+  With a very long alert history, other lists refresh less often while several people search.
 - `summaryMatches` tells why an incident is in the answer if only the summary of an alert has the text.
   It maps the incident number to `true` if such an alert is in the incident now, and to `false` if all of them have
   left. Incidents that match by another value are not in it. The server always sends the map, also when it is empty. Updates
