@@ -84,7 +84,7 @@ Owner decisions on 2026-12-31, verbatim:
 
 ## Assumptions
 
-- **A2:** Five active text searches alongside 25 ordinary lists meet the pass rule below. Verify with the disposable probe before plan approval. Only a search failure confirmed on a quiet computer needs the owner's decision. Task 5.2 repeats the measurement on the built calls.
+- **A2:** Five active text searches alongside 25 ordinary lists meet the pass rule below. The disposable probe passed before plan approval (measurements below). Only a search failure confirmed on a quiet computer needs the owner's decision. Task 5.2 repeats the measurement on the built calls.
 
 ## Carried constraints
 
@@ -286,7 +286,182 @@ Run each case for one minute with 30 consoles, 25 of which keep the ordinary lis
 
 Report attempts, busy share (refusals divided by attempts), time to first success and longest time without a successful answer by kind. Measure per console from start, between successes and through the end, including never-answered lanes. Stop scheduling at one minute. Do not lose the trailing gap by waiting for a late success. The coordinator fixed five searches beside 25 ordinary lists and the three-quarters threshold before the run. First look at the control. If in all its runs no ordinary list goes 30 seconds without an answer and each of the five other lists gets its first answer within ten seconds, the search case must meet the same two conditions. If the control misses a condition, main already misses it without a search. Report that to the coordinator as a separate finding and do not count it against the search. The search case then passes when the 25 ordinary lists together get at least three quarters of the answers they get in the control, comparing the middle one of three runs, and no search ends in `console_read_failed`. Apply this to each history size and scope. The other counts are comparisons. No CI timing gate.
 
-The 25,000-incident measurements await coordinator clearance and a passing gaming check. Run one low-priority job at a time with an isolated disposable database on embedded test PostgreSQL only. A disposable copy of the HTTP harness passed a small functional check on PostgreSQL 16.13 with 700 incidents and 8,504 placements. It ran all three terms through authenticated snapshot and quiet feed for both scopes, including a 544-match answer with 500 rows. This earlier, broader probe is functional evidence only. Remove all superseded query and projection work before timing the three optional fields. Do not use this run for timings. Remove the disposable copy and test database, leaving the shared cluster running. Repeat a failed run once on a quiet computer. If the five-search case still fails the pass rule, stop for the owner to choose between "a list with text ignores wake-ups" and "accept a documented limit". Neither is selected here. Do not add a timer, queue, cache or index.
+The coordinator cleared the disposable run on 2026-12-31. Check for gaming before each history. Run one low-priority job at a time with an isolated disposable database on embedded test PostgreSQL only. A disposable copy of the HTTP harness passed a small functional check on PostgreSQL 16.13 with 700 incidents and 8,504 placements. It ran all three terms through authenticated snapshot and quiet feed for both scopes, including a 544-match answer with 500 rows. This earlier, broader probe is functional evidence only. Remove all superseded query and projection work before timing the three optional fields. Do not use this run for timings. Drop each disposable database and leave the shared cluster running. Keep the copy and results until the coordinator releases them. Repeat a failed run once on a quiet computer. If the five-search case still fails the pass rule, stop for the owner to choose between "a list with text ignores wake-ups" and "accept a documented limit". Neither is selected here. Do not add a timer, queue, cache or index.
+
+### Disposable probe, 2026-12-31
+
+**A2 passed in all four cases.** In every control and every five-search run at the usual level, none of the 25 ordinary lists waited 30 seconds for an answer. Each of the other five lists got its first answer within ten seconds. No search returned `console_read_failed` in these 24 minutes. No deciding run needed a repeat. The three-quarters rule never applied: even the long admin control passed both conditions. Its search case retained only 74.2% of ordinary answers. That loss still matters to readers.
+
+Gap is the longest wait among the 25. First is the slowest first answer among the other five. Both are in milliseconds across all three runs. Answers are the middle total of the 25 ordinary lists per minute. C means control and S means five searches.
+
+| History and scope | C gap | C first | C answers | S gap | S first | S answers | S/C | C / S |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Short viewer | 28011 | 4224 | 495 | 29692 | 7589 | 425 | 85.9% | Pass / pass |
+| Short admin | 17598 | 9344 | 476 | 18127 | 8722 | 429 | 90.1% | Pass / pass |
+| Long viewer | 22798 | 7472 | 441 | 22524 | 6219 | 352 | 79.8% | Pass / pass |
+| Long admin | 20416 | 5033 | 450 | 22401 | 5534 | 334 | 74.2% | Pass / pass |
+
+**Ordinary lists without search (issue 190).** In the 12 controls the server refused 23,036 of 29,747 incident attempts as busy (77.4%), counting all 30 lists. The worst gap was 28.011 seconds. With the fixed random spread this probe saw contention but did not reproduce a 30-second gap without search. It does not rule one out. The control used the ordinary path in the disposable copy, not a separate checkout of main.
+
+**Failures outside the pass rule.** With long history and admin access, one of ten timed quiet feeds with `db` and both bounds failed. The repeat succeeded ten times. With 120,000 firing alerts, five search requests failed in the comparison minute and three failed on repeat. The slowest first search answer took 28.126 then 15.688 seconds. Ordinary gaps reached 44.603 then 32.926 seconds. These are failed requests, not counts of distinct people. The extra ten-search comparison also had a search gap of 34.129 seconds. Do not infer a heavy-load guarantee from A2. Task 5.2 still has to measure the built calls. The probe grants no plan or build approval.
+
+#### Conditions
+
+The probe used the changed calls in a disposable copy based on 2690527e. Both histories had 25,000 incidents. Short means 120,000 alerts and 100,196 placements. Long means 1,019,804 alerts and 1,000,000 placements. Embedded PostgreSQL 16.13 used C.utf8 and returned köln for lower('KÖLN'). Each minute had 60 committed changes. The two subscriptions per console delivered 42,821 signals in the short runs and 55,978 in the long runs. The repeat used a fresh long fixture and delivered 3,187 signals. Test teardown dropped each database and left the shared test cluster running.
+
+One low-priority job ran at a time. Windows at 11:26:38 and 12:00:54 (+02:00) reported 28% then 6% CPU and 30.58 then 29.59 GiB free. UnrealEditor-Cmd used about one core at both samples. No competing heavy WSL job was apparent. Before the isolated repeat the Windows process sample showed 2,058 of 2,404 units idle, down to 42 units for UnrealEditor-Cmd after a spike to 630. The CPU readings around the repeat were 42% and 32%, with 35.14 GiB free at the launch check and 32.92 at the end. These are samples, not continuous monitoring. No gaming or memory check stopped a run.
+
+#### One-minute runs
+
+Each row reports one kind of list in one minute. Rounds 1 to 3 used seeds 4831, 4932 and 5033, control before search. Extra used 5134 and Heavy used 5235. Other means the additional ordinary lists, separate from the comparison cohort. First and gap are the worst per-list values in milliseconds, including the final wait to cutoff. Every list got at least one answer. A request still in flight at cutoff need not count as an answer. Failed counts `console_read_failed`, not busy replies.
+
+| History | Scope | Round | Searches | Lists | Wakes | Attempts | Busy | Answers | First | Gap | Failed |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Short | Viewer | 1 | 0 | ordinary × 25 | 1491 | 1908 | 1447 (75.8%) | 461 | 17959 | 28011 | 0 |
+| Short | Viewer | 1 | 0 | alerts × 30 | 1789 | 1969 | 0 (0.0%) | 1969 | 186 | 1150 | 0 |
+| Short | Viewer | 1 | 0 | other × 5 | 298 | 377 | 292 (77.5%) | 85 | 3153 | 14330 | 0 |
+| Short | Viewer | 1 | 5 | ordinary × 25 | 1491 | 2069 | 1617 (78.2%) | 452 | 8028 | 21675 | 0 |
+| Short | Viewer | 1 | 5 | alerts × 30 | 1788 | 1968 | 0 (0.0%) | 1968 | 66 | 1135 | 0 |
+| Short | Viewer | 1 | 5 | search × 5 | 297 | 405 | 305 (75.3%) | 100 | 700 | 14706 | 0 |
+| Short | Viewer | 2 | 0 | ordinary × 25 | 1492 | 2025 | 1530 (75.6%) | 495 | 4351 | 16922 | 0 |
+| Short | Viewer | 2 | 0 | alerts × 30 | 1790 | 1970 | 0 (0.0%) | 1970 | 30 | 1120 | 0 |
+| Short | Viewer | 2 | 0 | other × 5 | 298 | 413 | 313 (75.8%) | 100 | 564 | 16238 | 0 |
+| Short | Viewer | 2 | 5 | ordinary × 25 | 1492 | 2019 | 1621 (80.3%) | 398 | 6548 | 29692 | 0 |
+| Short | Viewer | 2 | 5 | alerts × 30 | 1790 | 1970 | 0 (0.0%) | 1970 | 28 | 1505 | 0 |
+| Short | Viewer | 2 | 5 | search × 5 | 298 | 412 | 322 (78.2%) | 90 | 677 | 14146 | 0 |
+| Short | Viewer | 3 | 0 | ordinary × 25 | 1478 | 2046 | 1543 (75.4%) | 501 | 13216 | 18946 | 0 |
+| Short | Viewer | 3 | 0 | alerts × 30 | 1773 | 1953 | 0 (0.0%) | 1953 | 40 | 1273 | 0 |
+| Short | Viewer | 3 | 0 | other × 5 | 295 | 409 | 322 (78.7%) | 87 | 4224 | 19177 | 0 |
+| Short | Viewer | 3 | 5 | ordinary × 25 | 1478 | 2076 | 1651 (79.5%) | 425 | 9182 | 17913 | 0 |
+| Short | Viewer | 3 | 5 | alerts × 30 | 1773 | 1953 | 0 (0.0%) | 1953 | 83 | 1390 | 0 |
+| Short | Viewer | 3 | 5 | search × 5 | 295 | 423 | 329 (77.8%) | 94 | 7589 | 12333 | 0 |
+| Short | Admin | 1 | 0 | ordinary × 25 | 1498 | 2074 | 1575 (75.9%) | 499 | 8000 | 15324 | 0 |
+| Short | Admin | 1 | 0 | alerts × 30 | 1791 | 1971 | 0 (0.0%) | 1971 | 674 | 1383 | 0 |
+| Short | Admin | 1 | 0 | other × 5 | 300 | 403 | 305 (75.7%) | 98 | 9344 | 15243 | 0 |
+| Short | Admin | 1 | 5 | ordinary × 25 | 1491 | 2089 | 1643 (78.7%) | 446 | 5851 | 17591 | 0 |
+| Short | Admin | 1 | 5 | alerts × 30 | 1787 | 1967 | 0 (0.0%) | 1967 | 38 | 1325 | 0 |
+| Short | Admin | 1 | 5 | search × 5 | 296 | 406 | 315 (77.6%) | 91 | 3988 | 17133 | 0 |
+| Short | Admin | 2 | 0 | ordinary × 25 | 1492 | 1990 | 1528 (76.8%) | 462 | 12606 | 16438 | 0 |
+| Short | Admin | 2 | 0 | alerts × 30 | 1790 | 1970 | 0 (0.0%) | 1970 | 57 | 1136 | 0 |
+| Short | Admin | 2 | 0 | other × 5 | 298 | 423 | 306 (72.3%) | 117 | 2143 | 10547 | 0 |
+| Short | Admin | 2 | 5 | ordinary × 25 | 1492 | 2050 | 1621 (79.1%) | 429 | 10058 | 17106 | 0 |
+| Short | Admin | 2 | 5 | alerts × 30 | 1790 | 1970 | 0 (0.0%) | 1970 | 56 | 1141 | 0 |
+| Short | Admin | 2 | 5 | search × 5 | 298 | 422 | 338 (80.1%) | 82 | 8722 | 12232 | 0 |
+| Short | Admin | 3 | 0 | ordinary × 25 | 1478 | 2016 | 1540 (76.4%) | 476 | 17598 | 17598 | 0 |
+| Short | Admin | 3 | 0 | alerts × 30 | 1773 | 1953 | 0 (0.0%) | 1953 | 73 | 1138 | 0 |
+| Short | Admin | 3 | 0 | other × 5 | 295 | 411 | 317 (77.1%) | 94 | 7443 | 13319 | 0 |
+| Short | Admin | 3 | 5 | ordinary × 25 | 1478 | 2074 | 1650 (79.6%) | 424 | 12786 | 18127 | 0 |
+| Short | Admin | 3 | 5 | alerts × 30 | 1773 | 1953 | 0 (0.0%) | 1953 | 70 | 1117 | 0 |
+| Short | Admin | 3 | 5 | search × 5 | 295 | 412 | 324 (78.6%) | 88 | 7538 | 11304 | 0 |
+| Long | Viewer | 1 | 0 | ordinary × 25 | 1491 | 2037 | 1605 (78.8%) | 432 | 8865 | 14300 | 0 |
+| Long | Viewer | 1 | 0 | alerts × 30 | 1789 | 1969 | 0 (0.0%) | 1969 | 311 | 1191 | 0 |
+| Long | Viewer | 1 | 0 | other × 5 | 298 | 406 | 316 (77.8%) | 90 | 4855 | 12690 | 0 |
+| Long | Viewer | 1 | 5 | ordinary × 25 | 1491 | 2129 | 1775 (83.4%) | 352 | 13533 | 22524 | 0 |
+| Long | Viewer | 1 | 5 | alerts × 30 | 1788 | 1968 | 0 (0.0%) | 1968 | 336 | 1191 | 0 |
+| Long | Viewer | 1 | 5 | search × 5 | 297 | 418 | 338 (80.9%) | 80 | 2493 | 16627 | 0 |
+| Long | Viewer | 2 | 0 | ordinary × 25 | 1493 | 2138 | 1692 (79.1%) | 446 | 4748 | 21187 | 0 |
+| Long | Viewer | 2 | 0 | alerts × 30 | 1791 | 1971 | 0 (0.0%) | 1971 | 57 | 1220 | 0 |
+| Long | Viewer | 2 | 0 | other × 5 | 298 | 438 | 350 (79.9%) | 88 | 5421 | 17168 | 0 |
+| Long | Viewer | 2 | 5 | ordinary × 25 | 1492 | 2124 | 1781 (83.9%) | 343 | 14148 | 17351 | 0 |
+| Long | Viewer | 2 | 5 | alerts × 30 | 1790 | 1970 | 0 (0.0%) | 1970 | 198 | 1175 | 0 |
+| Long | Viewer | 2 | 5 | search × 5 | 298 | 440 | 354 (80.5%) | 84 | 6219 | 14348 | 0 |
+| Long | Viewer | 3 | 0 | ordinary × 25 | 1478 | 2112 | 1671 (79.1%) | 441 | 14813 | 22798 | 0 |
+| Long | Viewer | 3 | 0 | alerts × 30 | 1773 | 1953 | 0 (0.0%) | 1953 | 95 | 1175 | 0 |
+| Long | Viewer | 3 | 0 | other × 5 | 295 | 427 | 339 (79.4%) | 88 | 7472 | 13981 | 0 |
+| Long | Viewer | 3 | 5 | ordinary × 25 | 1478 | 2147 | 1722 (80.2%) | 425 | 6905 | 17090 | 0 |
+| Long | Viewer | 3 | 5 | alerts × 30 | 1773 | 1953 | 0 (0.0%) | 1953 | 50 | 1103 | 0 |
+| Long | Viewer | 3 | 5 | search × 5 | 295 | 426 | 337 (79.1%) | 89 | 6130 | 15788 | 0 |
+| Long | Admin | 1 | 0 | ordinary × 25 | 1491 | 2133 | 1628 (76.3%) | 502 | 8346 | 14243 | 0 |
+| Long | Admin | 1 | 0 | alerts × 30 | 1787 | 1967 | 0 (0.0%) | 1967 | 40 | 1094 | 0 |
+| Long | Admin | 1 | 0 | other × 5 | 296 | 426 | 325 (76.3%) | 100 | 3607 | 11591 | 0 |
+| Long | Admin | 1 | 5 | ordinary × 25 | 1491 | 2153 | 1767 (82.1%) | 386 | 5195 | 21979 | 0 |
+| Long | Admin | 1 | 5 | alerts × 30 | 1787 | 1967 | 0 (0.0%) | 1967 | 47 | 1290 | 0 |
+| Long | Admin | 1 | 5 | search × 5 | 296 | 428 | 353 (82.5%) | 75 | 5534 | 26498 | 0 |
+| Long | Admin | 2 | 0 | ordinary × 25 | 1492 | 2127 | 1677 (78.8%) | 450 | 10117 | 18132 | 0 |
+| Long | Admin | 2 | 0 | alerts × 30 | 1790 | 1970 | 0 (0.0%) | 1970 | 66 | 1271 | 0 |
+| Long | Admin | 2 | 0 | other × 5 | 298 | 431 | 333 (77.3%) | 98 | 596 | 11771 | 0 |
+| Long | Admin | 2 | 5 | ordinary × 25 | 1492 | 2106 | 1783 (84.7%) | 322 | 14610 | 18321 | 0 |
+| Long | Admin | 2 | 5 | alerts × 30 | 1790 | 1970 | 0 (0.0%) | 1970 | 163 | 1222 | 0 |
+| Long | Admin | 2 | 5 | search × 5 | 298 | 425 | 353 (83.1%) | 71 | 2115 | 24659 | 0 |
+| Long | Admin | 3 | 0 | ordinary × 25 | 1479 | 2143 | 1729 (80.7%) | 414 | 11167 | 20416 | 0 |
+| Long | Admin | 3 | 0 | alerts × 30 | 1774 | 1954 | 0 (0.0%) | 1954 | 135 | 1180 | 0 |
+| Long | Admin | 3 | 0 | other × 5 | 295 | 434 | 353 (81.3%) | 81 | 5033 | 12134 | 0 |
+| Long | Admin | 3 | 5 | ordinary × 25 | 1478 | 2163 | 1829 (84.6%) | 334 | 17956 | 22401 | 0 |
+| Long | Admin | 3 | 5 | alerts × 30 | 1773 | 1953 | 0 (0.0%) | 1953 | 165 | 1233 | 0 |
+| Long | Admin | 3 | 5 | search × 5 | 295 | 434 | 363 (83.6%) | 71 | 3888 | 12301 | 0 |
+| Long | Admin | Extra | 0 | ordinary × 25 | 1497 | 2138 | 1697 (79.4%) | 441 | 7233 | 20948 | 0 |
+| Long | Admin | Extra | 0 | alerts × 30 | 1796 | 1976 | 0 (0.0%) | 1976 | 69 | 1186 | 0 |
+| Long | Admin | Extra | 0 | other × 5 | 299 | 425 | 337 (79.3%) | 88 | 4098 | 16500 | 0 |
+| Long | Admin | Extra | 1 | ordinary × 25 | 1497 | 2128 | 1717 (80.7%) | 411 | 10614 | 19731 | 0 |
+| Long | Admin | Extra | 1 | alerts × 30 | 1796 | 1976 | 0 (0.0%) | 1976 | 83 | 1140 | 0 |
+| Long | Admin | Extra | 1 | other × 4 | 239 | 344 | 280 (81.4%) | 64 | 143 | 19674 | 0 |
+| Long | Admin | Extra | 1 | search × 1 | 60 | 92 | 73 (79.3%) | 19 | 4443 | 10135 | 0 |
+| Long | Admin | Extra | 10 | search × 10 | 598 | 848 | 730 (86.1%) | 117 | 12968 | 34129 | 0 |
+| Long | Admin | Extra | 10 | alerts × 30 | 1797 | 1977 | 0 (0.0%) | 1977 | 96 | 1195 | 0 |
+| Long | Admin | Extra | 10 | ordinary × 20 | 1199 | 1716 | 1498 (87.3%) | 217 | 15730 | 26680 | 0 |
+| Long | Admin | Heavy | 5 | ordinary × 25 | 1002 | 1033 | 871 (84.3%) | 162 | 36370 | 44603 | 0 |
+| Long | Admin | Heavy | 5 | alerts × 30 | 1188 | 1159 | 0 (0.0%) | 1159 | 6474 | 7424 | 0 |
+| Long | Admin | Heavy | 5 | search × 5 | 200 | 209 | 174 (83.3%) | 30 | 28126 | 31368 | 5 |
+| Repeat | Admin | Heavy | 5 | ordinary × 25 | 1329 | 1333 | 1097 (82.3%) | 236 | 25495 | 32926 | 0 |
+| Repeat | Admin | Heavy | 5 | alerts × 30 | 1593 | 1539 | 0 (0.0%) | 1539 | 4821 | 4821 | 0 |
+| Repeat | Admin | Heavy | 5 | search × 5 | 265 | 266 | 204 (76.7%) | 59 | 15688 | 21625 | 3 |
+
+#### Single calls and selection work
+
+Each cell for snapshot or quiet feed gives successes out of ten / p50 / p95 / max in ms / last response model bytes (UTF-8 JSON, not transport overhead). Each call had one warm-up. No busy replies. The missing long bounded feed answer was `console_read_failed`. Both bounds select the newer half of the fixture. Repeat shows the independent rerun, not a replacement sample.
+
+| History | Scope | Text | Bounds | Matches | Rows | Snapshot | Feed |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Short | viewer | None | No | 1349 | 500 | 10 / 39.7 / 52.95 / 56.17 / 265094 | 10 / 40.71 / 47.29 / 50.76 / 265199 |
+| Short | viewer | None | Yes | 697 | 500 | 10 / 36.06 / 39.39 / 39.74 / 265312 | 10 / 37.44 / 40.29 / 40.97 / 265417 |
+| Short | viewer | disk full | No | 481 | 481 | 10 / 87.69 / 88.72 / 88.84 / 260534 | 10 / 89.38 / 90.41 / 90.7 / 260639 |
+| Short | viewer | disk full | Yes | 249 | 249 | 10 / 84.54 / 86.26 / 86.81 / 135145 | 10 / 86.5 / 87.4 / 87.95 / 135250 |
+| Short | viewer | rare-9973 | No | 0 | 0 | 10 / 65.7 / 73.04 / 73.21 / 261 | 10 / 64.42 / 72.93 / 74.23 / 366 |
+| Short | viewer | rare-9973 | Yes | 0 | 0 | 10 / 62.22 / 63.23 / 63.51 / 261 | 10 / 64.06 / 65.49 / 66.24 / 366 |
+| Short | viewer | db | No | 953 | 500 | 10 / 94.46 / 96.69 / 96.79 / 271148 | 10 / 97.55 / 103.87 / 104.41 / 271253 |
+| Short | viewer | db | Yes | 480 | 480 | 10 / 93.92 / 97.71 / 97.97 / 260128 | 10 / 93.01 / 95.53 / 96.85 / 260233 |
+| Short | admin | None | No | 22728 | 500 | 10 / 33.18 / 35.44 / 35.64 / 266144 | 10 / 36.5 / 39.62 / 40.73 / 266249 |
+| Short | admin | None | Yes | 11364 | 500 | 10 / 34.62 / 38.92 / 39.75 / 266144 | 10 / 35 / 38.68 / 39.92 / 266249 |
+| Short | admin | disk full | No | 8262 | 500 | 10 / 137.52 / 144.1 / 145.54 / 272497 | 10 / 136.53 / 141.25 / 142.42 / 272602 |
+| Short | admin | disk full | Yes | 4139 | 500 | 10 / 110.65 / 114.54 / 116.25 / 272497 | 10 / 112.3 / 116.5 / 118.01 / 272602 |
+| Short | admin | rare-9973 | No | 10 | 10 | 10 / 116.49 / 120.27 / 121.16 / 5715 | 10 / 114.92 / 116.11 / 116.2 / 5820 |
+| Short | admin | rare-9973 | Yes | 4 | 4 | 10 / 95.82 / 98.15 / 98.55 / 2447 | 10 / 99.23 / 173.35 / 177.68 / 2552 |
+| Short | admin | db | No | 15837 | 500 | 10 / 155.45 / 169.98 / 171.48 / 272156 | 10 / 155.17 / 167.02 / 168.43 / 272261 |
+| Short | admin | db | Yes | 7727 | 500 | 10 / 126.04 / 130.41 / 131.02 / 272155 | 10 / 126.11 / 127.74 / 128.01 / 272260 |
+| Long | viewer | None | No | 1349 | 500 | 10 / 61.9 / 84.17 / 92.37 / 265595 | 10 / 67 / 73.55 / 77.06 / 265700 |
+| Long | viewer | None | Yes | 697 | 500 | 10 / 58.87 / 66.03 / 68.38 / 265813 | 10 / 57.78 / 60.33 / 61.34 / 265918 |
+| Long | viewer | disk full | No | 1349 | 500 | 10 / 290.88 / 330.24 / 341.91 / 272229 | 10 / 306.43 / 384.36 / 395.51 / 272334 |
+| Long | viewer | disk full | Yes | 697 | 500 | 10 / 296.99 / 502.06 / 507.21 / 272214 | 10 / 291.74 / 299.12 / 300.66 / 272319 |
+| Long | viewer | rare-9973 | No | 6 | 6 | 10 / 257.95 / 282.19 / 291.13 / 3460 | 10 / 242.96 / 253.39 / 254.36 / 3565 |
+| Long | viewer | rare-9973 | Yes | 3 | 3 | 10 / 236.89 / 254.9 / 257.92 / 1855 | 10 / 232.36 / 236.4 / 236.66 / 1960 |
+| Long | viewer | db | No | 1349 | 500 | 10 / 419.91 / 433.19 / 440.51 / 272021 | 10 / 381.2 / 413.97 / 423.36 / 272126 |
+| Long | viewer | db | Yes | 697 | 500 | 10 / 342.88 / 380.83 / 392.87 / 272006 | 10 / 346.6 / 379.86 / 383.11 / 272111 |
+| Long | admin | None | No | 22728 | 500 | 10 / 53.65 / 57.2 / 59.12 / 266645 | 10 / 54.89 / 62.72 / 65.12 / 266750 |
+| Long | admin | None | Yes | 11364 | 500 | 10 / 51.14 / 52.77 / 52.92 / 266645 | 10 / 54.58 / 60.9 / 63.82 / 266750 |
+| Long | admin | disk full | No | 22728 | 500 | 10 / 360.93 / 397.74 / 412.09 / 272833 | 10 / 366.75 / 388.38 / 393.94 / 272938 |
+| Long | admin | disk full | Yes | 11364 | 500 | 10 / 345.44 / 366.38 / 373.6 / 272833 | 10 / 345.33 / 363.84 / 364.41 / 272938 |
+| Long | admin | rare-9973 | No | 87 | 87 | 10 / 285.22 / 311.9 / 323.9 / 47466 | 10 / 296.76 / 326.17 / 331.97 / 47571 |
+| Long | admin | rare-9973 | Yes | 45 | 45 | 10 / 245.52 / 277.73 / 283.25 / 24696 | 10 / 242.55 / 247.09 / 247.43 / 24801 |
+| Long | admin | db | No | 22728 | 500 | 10 / 446.9 / 479.37 / 492.7 / 272623 | 10 / 453.26 / 468.92 / 471.41 / 272728 |
+| Long | admin | db | Yes | 11364 | 500 | 10 / 426.48 / 439.89 / 445.31 / 272623 | 9 / 447.3 / 492.08 / 496.69 / 272728 |
+| Repeat | admin | db | Yes | 11364 | 500 | 10 / 305.73 / 416.45 / 485.52 / 272624 | 10 / 310.03 / 361.64 / 387.16 / 272729 |
+
+The viewer's executed `db` plan admitted 1,349 candidates, or 697 with bounds. PostgreSQL still scanned all placements and alerts before joining the summary hits to those candidates. It used sequential scans for short history and parallel sequential scans for long history. Fewer visible incidents did not isolate the cost of hidden history. The unbounded viewer snapshot median rose from 94.46 to 419.91 ms. Admin rose from 155.45 to 446.90 ms. These are HTTP measurements through decoding, not SQL timings.
+
+#### Concurrent admin feeds for disk full
+
+Spread means starts across ten seconds. Times are milliseconds for successes. No failures other than busy refusals.
+
+| History | Attempts | Start | Answers | Busy | p50 | p95 | Max |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Short | 25 | Spread | 25 | 0 | 137.47 | 169.96 | 191.03 |
+| Short | 25 | Together | 2 | 23 | 289.8 | 295.88 | 296.56 |
+| Short | 100 | Spread | 100 | 0 | 160.12 | 177.67 | 198.18 |
+| Short | 100 | Together | 2 | 98 | 368.45 | 371.67 | 372.03 |
+| Long | 25 | Spread | 25 | 0 | 349.07 | 380.91 | 396.68 |
+| Long | 25 | Together | 2 | 23 | 464.58 | 473.06 | 474 |
+| Long | 100 | Spread | 49 | 51 | 389.15 | 432.24 | 469.93 |
+| Long | 100 | Together | 2 | 98 | 556.05 | 574.95 | 577.05 |
 
 ## Flow & State Gaps (FULL)
 
