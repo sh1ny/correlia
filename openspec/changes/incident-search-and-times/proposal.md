@@ -37,11 +37,11 @@ DECISION_MAKING: important
 - **Rejected:** Local filtering misses readable matches. A server-only change leaves people unable to use them.
 - **Reversal cost:** medium.
 - **Important:** yes, visible scope and public contract.
-- **Chosen by:** user, owner split decision on 2026-12-31. The drawing and typed input are approved. The plan and build are not.
+- **Chosen by:** user, owner split decision on 2026-12-31. On 2026-12-31 the owner chose "Approve plan and build" on item 757.
 
 ### S2: Stop at these working choices
 
-- **Choice:** Leave out name filters, saved views and counts, Alerts history, incident page, issues 154, 190, 191, 194, 197, 200 and 201, and release work. No reserved arguments, empty destinations or future controls.
+- **Choice:** Leave out name filters, saved views and counts, Alerts history, incident page, issues 154, 191, 194, 197, 200 and 201, and release work. Issue 190 shipped separately in PR #204. Keep its schedule. No reserved arguments, empty destinations or future controls.
 - **Rejected:** A partly working menu or link can promise a restriction the server never applies.
 - **Reversal cost:** low.
 - **Important:** yes, visible scope.
