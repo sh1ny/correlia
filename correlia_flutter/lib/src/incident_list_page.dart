@@ -65,6 +65,10 @@ final class _Placed {
   DateTime? tintUntil;
   int freshBatch;
   bool frozen = false;
+
+  /// Whether the search found only a current alert, or else a past one. Null
+  /// when it found something in the row.
+  bool? inCurrentAlert;
 }
 
 final class _IncidentListPageState extends State<IncidentListPage> {
@@ -159,7 +163,8 @@ final class _IncidentListPageState extends State<IncidentListPage> {
           (_hiddenResolved && _hidden(_snapshot!, open: false) == 0));
 
   ConsoleIncidentQuery get _query => _controller.query ?? defaultIncidentQuery;
-  bool get _filtered => _query.status != .all || _query.severity != .any;
+  bool get _filtered =>
+      _query != defaultIncidentQuery.copyWith(sort: _query.sort);
 
   bool _keyboardInput(KeyEvent event) {
     if (event is KeyDownEvent && !_keyboardFocus) {
@@ -244,6 +249,7 @@ final class _IncidentListPageState extends State<IncidentListPage> {
           continue;
         }
         placed.frozen = false;
+        placed.inCurrentAlert = latest.summaryMatches?[placed.row.id];
         if (identical(placed.row, row)) continue;
         if (panel != null &&
             panel.renderedRows.isNotEmpty &&
@@ -406,7 +412,9 @@ final class _IncidentListPageState extends State<IncidentListPage> {
           : old.open == (row.status == 'open')
           ? old
           : _move(old, row);
-      item.row = row;
+      item
+        ..row = row
+        ..inCurrentAlert = latest.summaryMatches?[row.id];
       if (!initial && old == null) {
         item.freshUntil = _controller.clock().add(const Duration(seconds: 60));
         item.freshBatch = _batch;
@@ -901,6 +909,7 @@ final class _IncidentListPageState extends State<IncidentListPage> {
               width: width,
               row: placed.row,
               values: placed.sharedValues,
+              inCurrentAlert: placed.inCurrentAlert,
               distinguishNamespace:
                   !placed.row.wasSplitOff &&
                   _distinguish.contains((

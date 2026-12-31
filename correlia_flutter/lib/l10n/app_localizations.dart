@@ -603,6 +603,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Correct the opening time'**
   String get correctTime;
+
+  /// No description provided for @foundInCurrent.
+  ///
+  /// In en, this message translates to:
+  /// **'Found in a current alert'**
+  String get foundInCurrent;
+
+  /// No description provided for @foundInPast.
+  ///
+  /// In en, this message translates to:
+  /// **'Found in a past alert'**
+  String get foundInPast;
 }
 
 class _AppLocalizationsDelegate

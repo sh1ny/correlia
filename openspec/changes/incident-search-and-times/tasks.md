@@ -17,8 +17,8 @@
 | operator-console → Submit a search or range without sending drafts | SG13 Local time and correction | `correlia_flutter/test/console_shell_test.dart` | `SG13 Local time and correction` | green |
 | operator-console → Submit a search or range without sending drafts | SG14 A broken time link | `correlia_flutter/test/console_shell_test.dart` | `SG14 A broken time link` | green |
 | operator-console → Explain search results at every width | SG15 Operate the controls | `correlia_flutter/test/incident_console_test.dart` | `SG15 Operate the controls` | green |
-| operator-console → Explain search results at every width | SG16 Reasons and changing matches | `correlia_flutter/test/incident_console_test.dart` | `SG16 Reasons and changing matches` | red |
-| operator-console → Explain search results at every width | SG18 Busy, offline and lost access | `correlia_flutter/test/console_shell_test.dart`, `correlia_flutter/test/incident_feed_controller_test.dart` | `SG18 Busy, offline and lost access` | red |
+| operator-console → Explain search results at every width | SG16 Reasons and changing matches | `correlia_flutter/test/incident_console_test.dart` | `SG16 Reasons and changing matches` | green |
+| operator-console → Explain search results at every width | SG18 Busy, offline and lost access | `correlia_flutter/test/console_shell_test.dart`, `correlia_flutter/test/incident_feed_controller_test.dart` | `SG18 Busy, offline and lost access` | green |
 | incident-list-query → Share the incident criteria without widening them | IQ5 Canonical address | `correlia_flutter/test/console_shell_test.dart` | `IQ5 Canonical address` | green |
 | incident-list-query → Share the incident criteria without widening them | IQ6 No partial parse | `correlia_flutter/test/console_shell_test.dart` | `IQ6 No partial parse` | green |
 | incident-list-query → Share the incident criteria without widening them | SG1 A link keeps its meaning | `correlia_flutter/test/console_shell_test.dart` | `SG1 A link keeps its meaning` | green |
@@ -58,9 +58,9 @@ Manual description counts for specwright#395, excluding headings and scenarios: 
 
 ## 4. Explain results in place
 
-- [ ] 4.1 Add SG16 to the list suite with reasons beyond the first member page, empty and partial answers, disappearance while selected, frozen zero, re-entry and collapse. Check focus, anchor, announcements, totals, live targets and a draft beside an actionable Show changes.
-- [ ] 4.2 Render and speak the reason from the accepted window. Extend the restriction check through headings, empty states, threshold lines and speech. Pass SG16/18, UI3 to UI8, UI21 to UI24, IQ12/16/17 and LV11/12. Retain the existing placement algorithm.
-- [ ] 4.3 Document database locale differences, limits, exposure, server-first upgrade, reload and rollback in docs/console-feed.md and changes/0.2.0.md. Verify examples against exercised responses and run scoped analysis, formatting and strict validation. Do not change VERSION or 0.1.0.
+- [x] 4.1 Add SG16 to the list suite with reasons beyond the first member page, empty and partial answers, disappearance while selected, frozen zero, re-entry and collapse. Check focus, anchor, announcements, totals, live targets and a draft beside an actionable Show changes.
+- [x] 4.2 Render and speak the reason from the accepted window. Extend the restriction check through headings, empty states, threshold lines and speech. Pass SG16/18, UI3 to UI8, UI21 to UI24, IQ12/16/17 and LV11/12. Retain the existing placement algorithm.
+- [x] 4.3 Document database locale differences, limits, exposure, server-first upgrade, reload and rollback in docs/console-feed.md and changes/0.2.0.md. Verify examples against exercised responses and run scoped analysis, formatting and strict validation. Do not change VERSION or 0.1.0.
 
 ## 5. Verify the complete change before a walk or PR
 

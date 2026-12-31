@@ -162,5 +162,7 @@
   "applyTimes": "Apply",
   "removeTimes": "Remove times",
   "correctTime": "Correct the opening time",
-  "@correctTime": {"description": "Takes the place of the choices behind Filters when a link has a wrong time"}
+  "@correctTime": {"description": "Takes the place of the choices behind Filters when a link has a wrong time"},
+  "foundInCurrent": "Found in a current alert",
+  "foundInPast": "Found in a past alert"
 }

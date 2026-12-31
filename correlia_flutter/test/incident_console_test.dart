@@ -4741,6 +4741,163 @@ void main() {
     semantics.dispose();
   });
 
+  testWidgets('SG16 Reasons and changing matches', (tester) async {
+    final semantics = tester.ensureSemantics();
+    const current = 'Found in a current alert';
+    const past = 'Found in a past alert';
+    ConsoleIncidentSnapshot found(
+      List<String> ids,
+      Map<String, bool> reasons, {
+      int more = 0,
+    }) => window(
+      [for (final id in ids) incident(id, members: 70)],
+      open: 9,
+      ended: 2,
+      matchedOpen: ids.length + more,
+      matchedEnded: 0,
+      reasons: reasons,
+      hiddenOpen: 3,
+    );
+    Future<void> next(ConsoleIncidentSnapshot snapshot) async {
+      api.initial = snapshot;
+      api.streams.last.add(FeedWakeUp());
+      await tester.pump();
+      timers.fireLatest();
+      await tester.pumpAndSettle();
+    }
+
+    Finder says(String text) => find.descendant(
+      of: find.byType(ConsoleStatusLine),
+      matching: find.textContaining(text, findRichText: true),
+    );
+    void expectReason(String id, String? reason) {
+      final label = tester.getSemantics(row(id)).label;
+      for (final text in [current, past]) {
+        expect(
+          find.descendant(of: row(id), matching: find.text(text)),
+          text == reason ? findsOneWidget : findsNothing,
+        );
+        expect(label.endsWith('. $text.'), text == reason, reason: id);
+      }
+    }
+
+    // The reason shows without the alert, which is not in the first page.
+    api.initial = found(['1', '2', '3'], {'1': true, '2': false});
+    api.details.add(
+      () async => members([member('10')], total: 70, next: '10'),
+    );
+    await open(tester, '/incidents?q=disk');
+    expectReason('1', current);
+    expectReason('2', past);
+    expectReason('3', null);
+    final rule = find.descendant(
+      of: row('1'),
+      matching: find.text('service-down'),
+    );
+    expect(
+      tester.getTopLeft(find.text(current)),
+      within(
+        distance: 1,
+        from: tester.getBottomLeft(rule),
+      ),
+    );
+    expect(says('Filtered: 3 of 9 open'), findsOneWidget);
+    expect(find.textContaining("rule's threshold"), findsNothing);
+    await expand(tester, '1');
+    expectReason('1', current);
+    expect(find.text('Alert on node'), findsOneWidget);
+
+    // Another reason at the same version shows at once and moves nothing.
+    final place = tester.getTopLeft(row('1'));
+    await next(found(['1', '2', '3'], {'1': false, '3': true}));
+    expectReason('1', past);
+    expectReason('2', null);
+    expectReason('3', current);
+    expect(find.text('Show changes'), findsNothing);
+    expect(tester.getTopLeft(row('1')), place);
+
+    // A frozen expansion and a row that waits to leave keep their reason.
+    await next(found(['4'], {'4': true}));
+    expectReason('1', past);
+    expectReason('3', current);
+    expect(row('4'), findsNothing);
+    expect(says('1 new incident'), findsOneWidget);
+
+    // What is typed stands beside Show changes, which still works.
+    await tester.enterText(
+      find.descendant(
+        of: field('Search incidents'),
+        matching: find.byType(TextField),
+      ),
+      'disks',
+    );
+    await tester.pumpAndSettle();
+    expect(says('Search is not applied yet.'), findsOneWidget);
+    expect(says('1 new incident'), findsOneWidget);
+    await tester.tap(find.text('Show changes'));
+    await tester.pumpAndSettle();
+    expect(row('3'), findsNothing);
+    expectReason('4', current);
+    expectReason('1', past);
+    expect(find.text('disks'), findsOneWidget);
+    expect(says('Search is not applied yet.'), findsOneWidget);
+
+    // It comes back with the reason of now, and then leaves for good.
+    await next(found(['1'], {}));
+    expectReason('1', null);
+    await next(found([], {}));
+    await tester.tap(find.text('Show changes'));
+    await tester.pumpAndSettle();
+    expect(find.text('Open 0'), findsOneWidget);
+    expect(find.textContaining('no longer in this list'), findsOneWidget);
+    await tester.tap(row('1'));
+    await tester.pumpAndSettle();
+    expect(find.text('No incident matches the filters'), findsOneWidget);
+    expect(
+      find.text(
+        'Without them the list has 9 open and 2 resolved or closed incidents.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining("rule's threshold"), findsNothing);
+    semantics.dispose();
+  });
+
+  testWidgets('SG16 text and times restrict every total', (tester) async {
+    final semantics = tester.ensureSemantics();
+    for (final terms in [
+      'q=disk',
+      'from=2026-11-12T13:05:00Z',
+      'until=2026-11-12T13:05:00Z',
+    ]) {
+      api.initial = window(
+        [incident('1'), incident('2', status: 'resolved', firing: 0)],
+        open: 600,
+        ended: 700,
+        matchedOpen: 3,
+        matchedEnded: 3,
+        reasons: {},
+        hiddenOpen: 3,
+        hiddenResolved: 1,
+      );
+      await open(tester, '/incidents?$terms');
+      expect(
+        status(
+          '2 of 6 matching incidents shown. '
+          '2 open and 2 resolved and closed incidents are missing.',
+        ),
+        findsOneWidget,
+        reason: terms,
+      );
+      expect(announced('3 open incidents, highest warning.'), findsOneWidget);
+      expect(find.textContaining('that match are not shown.'), findsOneWidget);
+      expect(find.textContaining("rule's threshold"), findsNothing);
+      // Only a chosen severity goes by the peak of an ended incident.
+      expect(find.textContaining('matched by peak'), findsNothing);
+    }
+    semantics.dispose();
+  });
+
   testWidgets('IQ16 collapsing the last row returns to the choices', (
     tester,
   ) async {

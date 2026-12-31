@@ -2871,6 +2871,36 @@ void main() {
     await retryAfter(tester, 1);
     expect(incidents.queries.skip(reads).toSet(), {choices(q: 'offline')});
     expect(find.byKey(const ValueKey('incident-1')), findsOneWidget);
+
+    // A busy server is not an error. The search goes on after the wait.
+    incidents.nextSnapshot = () async =>
+        throw IncidentConsoleException(code: 'console_read_busy');
+    await enter(tester, 'Search incidents', 'busy');
+    await press(tester, 'Search');
+    await tester.pumpAndSettle();
+    expect(find.text('Loading incidents'), findsOneWidget);
+    expect(find.text('Error'), findsNothing);
+    incidents
+      ..nextSnapshot = null
+      ..initial = incidents.initial.copyWith(summaryMatches: {'1': true});
+    timers.fireLatest();
+    await tester.pumpAndSettle();
+    expect(incidents.queries.last, choices(q: 'busy'));
+    expect(find.text('Found in a current alert'), findsOneWidget);
+
+    // Signing out keeps the address and nothing that the search found.
+    final late = Completer<ConsoleIncidentSnapshot>();
+    incidents.nextSnapshot = () => late.future;
+    await enter(tester, 'Search incidents', 'late');
+    await press(tester, 'Search');
+    await tester.tap(signOut);
+    await tester.pumpAndSettle();
+    late.complete(incidents.initial);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('sign-in-card')), findsOneWidget);
+    expect(find.byKey(const ValueKey('incident-1')), findsNothing);
+    expect(find.textContaining('Found in'), findsNothing);
+    expect(browser.value.uri, Uri.parse('/incidents?q=late'));
   });
 
   testWidgets('SG12 Draft, submit and clear', (tester) async {

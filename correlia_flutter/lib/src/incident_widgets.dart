@@ -537,10 +537,14 @@ final class IncidentRow extends StatelessWidget {
     this.tinted = false,
     this.fresh = false,
     this.keyboardFocus = false,
+    this.inCurrentAlert,
   });
   final double width;
   final ConsoleIncidentView row;
   final String values;
+
+  /// Which kind of alert the search found, if nothing in the row matched it.
+  final bool? inCurrentAlert;
   final bool distinguishNamespace;
   final ConsoleSourceIds sources;
   final DateTime now;
@@ -586,8 +590,13 @@ final class IncidentRow extends StatelessWidget {
     final severity = row.currentSeverity == null
         ? 'No alert is firing.${row.peakSeverity == null ? '' : ' Peak ${row.peakSeverity}.'}'
         : 'Severity ${row.currentSeverity}${row.currentSeverity == row.peakSeverity ? '' : ', peak ${row.peakSeverity}'}.';
+    final reason = switch (inCurrentAlert) {
+      true => messages.foundInCurrent,
+      false => messages.foundInPast,
+      null => null,
+    };
     final a11y =
-        'Incident ${row.id}, $lifecycle. $severity $spokenCount. Rule ${row.ruleId}${values.isEmpty ? '' : ', $values'}$scopeSuffix. ${owner == null ? acknowledged : 'Acknowledged by ${actorName(owner, removed: row.ownerRemoved)}'}. Opened ${consoleShortTime(row.openedAt, now)}${row.lastChange == null ? '' : ', last change ${consoleShortTime(row.lastChange!, now)}'}.';
+        'Incident ${row.id}, $lifecycle. $severity $spokenCount. Rule ${row.ruleId}${values.isEmpty ? '' : ', $values'}$scopeSuffix. ${owner == null ? acknowledged : 'Acknowledged by ${actorName(owner, removed: row.ownerRemoved)}'}. Opened ${consoleShortTime(row.openedAt, now)}${row.lastChange == null ? '' : ', last change ${consoleShortTime(row.lastChange!, now)}'}.${reason == null ? '' : ' $reason.'}';
     final arrow = ExcludeSemantics(
       child: AnimatedRotation(
         turns: open ? 0.25 : 0,
@@ -842,7 +851,20 @@ final class IncidentRow extends StatelessWidget {
                           ? TextStyle(color: colors.muted)
                           : null,
                     ),
-                    heading,
+                    if (reason == null)
+                      heading
+                    else
+                      Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          heading,
+                          Text(
+                            reason,
+                            style: tagStyle.copyWith(color: colors.muted),
+                          ),
+                        ],
+                      ),
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,

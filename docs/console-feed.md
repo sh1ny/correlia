@@ -422,5 +422,13 @@ incidents of error and above, newest first:
   The answer never repeats the value.
 - If you sent `q`, `from` or `until` and the answer has no `summaryMatches`, the server is older and
   ignored them. Do not use that answer.
+- Upgrade the server first, then reload open consoles or restart your program. A new console on
+  an older server shows an error for a search and never the unfiltered rows. If you go back to an
+  older version, take the three fields out of saved calls and links. An older console refuses a
+  link that has them. The search stores nothing and changes no table.
+- Rights apply before the search, so a match, a count or an error never tells about an incident or
+  alert the person cannot read. The text itself has less protection. In the console it is part of
+  the address, so it stays in the browser history and in every shared link. A server or proxy that
+  logs addresses also logs the text. Do not search for secrets.
 - An older server has no `matchedOpen` and `matchedEnded`. If you sent anything but the
   defaults and either count is missing, do not use the reply.

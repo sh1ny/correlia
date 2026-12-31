@@ -408,4 +408,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get correctTime => 'Correct the opening time';
+
+  @override
+  String get foundInCurrent => 'Found in a current alert';
+
+  @override
+  String get foundInPast => 'Found in a past alert';
 }
