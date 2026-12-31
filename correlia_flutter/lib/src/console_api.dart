@@ -23,8 +23,12 @@ final class ServerConsoleApi implements ConsoleApi {
 
 /// The incident list, member pages and wake-up boundary.
 abstract interface class IncidentConsoleApi {
-  Future<ConsoleIncidentSnapshot> snapshot();
-  Future<ConsoleIncidentFeed> feed(String cursor, int limit);
+  Future<ConsoleIncidentSnapshot> snapshot(ConsoleIncidentQuery query);
+  Future<ConsoleIncidentFeed> feed(
+    String cursor,
+    int limit,
+    ConsoleIncidentQuery query,
+  );
   Future<ConsoleIncidentMembers> members(
     String id, {
     String? cursor,
@@ -47,12 +51,15 @@ final class ServerIncidentConsoleApi implements IncidentConsoleApi {
   final Client client;
 
   @override
-  Future<ConsoleIncidentSnapshot> snapshot() =>
-      client.incidentConsole.snapshot();
+  Future<ConsoleIncidentSnapshot> snapshot(ConsoleIncidentQuery query) =>
+      client.incidentConsole.snapshot(query: query);
 
   @override
-  Future<ConsoleIncidentFeed> feed(String cursor, int limit) =>
-      client.incidentConsole.feed(cursor, limit);
+  Future<ConsoleIncidentFeed> feed(
+    String cursor,
+    int limit,
+    ConsoleIncidentQuery query,
+  ) => client.incidentConsole.feed(cursor, limit, query: query);
 
   @override
   Future<ConsoleIncidentMembers> members(

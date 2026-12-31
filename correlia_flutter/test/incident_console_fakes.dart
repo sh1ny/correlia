@@ -41,6 +41,8 @@ ConsoleIncidentSnapshot window(
   List<ConsoleIncidentView> rows, {
   int? open,
   int? ended,
+  int? matchedOpen,
+  int? matchedEnded,
   int hiddenOpen = 0,
   int hiddenResolved = 0,
   bool hasRules = true,
@@ -51,6 +53,8 @@ ConsoleIncidentSnapshot window(
   rows: rows,
   openTotal: open ?? rows.where((r) => r.status == 'open').length,
   endedTotal: ended ?? rows.where((r) => r.status != 'open').length,
+  matchedOpen: matchedOpen,
+  matchedEnded: matchedEnded,
   hiddenOpen: hiddenOpen,
   hiddenResolved: hiddenResolved,
   hasRules: hasRules,
@@ -62,10 +66,11 @@ ConsoleIncidentFeed changes(
   bool more = false,
   bool held = false,
   List<ConsoleIncidentChange> entries = const [],
+  List<ConsoleIncidentView> updates = const [],
 }) => ConsoleIncidentFeed(
   window: snapshot,
   entries: entries,
-  updates: [],
+  updates: updates,
   more: more,
   heldBack: held,
 );
@@ -113,6 +118,9 @@ ConsoleIncidentMembers members(
 final class FakeIncidentApi implements IncidentConsoleApi {
   ConsoleIncidentSnapshot initial = window([]);
   final feeds = <String>[];
+
+  /// The query of every list call, in order.
+  final queries = <ConsoleIncidentQuery>[];
   final pages = <Future<ConsoleIncidentFeed> Function()>[];
   final requests =
       <
@@ -135,13 +143,19 @@ final class FakeIncidentApi implements IncidentConsoleApi {
   int snapshots = 0;
 
   @override
-  Future<ConsoleIncidentSnapshot> snapshot() async {
+  Future<ConsoleIncidentSnapshot> snapshot(ConsoleIncidentQuery query) async {
+    queries.add(query);
     snapshots++;
     return nextSnapshot?.call() ?? initial;
   }
 
   @override
-  Future<ConsoleIncidentFeed> feed(String cursor, int limit) async {
+  Future<ConsoleIncidentFeed> feed(
+    String cursor,
+    int limit,
+    ConsoleIncidentQuery query,
+  ) async {
+    queries.add(query);
     feeds.add(cursor);
     return pages.isEmpty ? changes(initial) : pages.removeAt(0)();
   }

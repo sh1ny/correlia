@@ -26,6 +26,10 @@ Future<PlatformRouteInformationProvider> openConsole(
   FakeSessionApi session,
   String path,
 ) async {
+  // The square test font needs more than 800 px, and the menu button at most 900.
+  tester.view.physicalSize =
+      const Size(890, 600) * tester.view.devicePixelRatio;
+  addTearDown(tester.view.reset);
   final provider = PlatformRouteInformationProvider(
     initialRouteInformation: RouteInformation(uri: Uri.parse(path)),
   );

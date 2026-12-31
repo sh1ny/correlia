@@ -20,6 +20,8 @@ import 'package:correlia_server/src/generated/console_incident_member_refresh.da
     as _igcm0bvk;
 import 'package:correlia_server/src/generated/console_incident_members.dart'
     as _io1tw87v;
+import 'package:correlia_server/src/generated/console_incident_query.dart'
+    as _i55zdtj5;
 import 'package:correlia_server/src/generated/console_incident_snapshot.dart'
     as _iaasog7e;
 import 'package:correlia_server/src/generated/current_person.dart' as _ixiw4cel;
@@ -740,8 +742,9 @@ class _IncidentConsoleEndpoint {
   final _is.SerializationManager _serializationManager;
 
   _ida.Future<_iaasog7e.ConsoleIncidentSnapshot> snapshot(
-    _ist.TestSessionBuilder sessionBuilder,
-  ) async {
+    _ist.TestSessionBuilder sessionBuilder, {
+    _i55zdtj5.ConsoleIncidentQuery? query,
+  }) async {
     return _ist.callAwaitableFunctionAndHandleExceptions(() async {
       var _localUniqueSession =
           (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
@@ -753,7 +756,7 @@ class _IncidentConsoleEndpoint {
           createSessionCallback: (_) => _localUniqueSession,
           endpointPath: 'incidentConsole',
           methodName: 'snapshot',
-          parameters: _ist.testObjectToJson({}),
+          parameters: _ist.testObjectToJson({'query': query}),
           serializationManager: _serializationManager,
         );
         var _localReturnValue =
@@ -772,8 +775,9 @@ class _IncidentConsoleEndpoint {
   _ida.Future<_ifhmnll2.ConsoleIncidentFeed> feed(
     _ist.TestSessionBuilder sessionBuilder,
     String cursor,
-    int limit,
-  ) async {
+    int limit, {
+    _i55zdtj5.ConsoleIncidentQuery? query,
+  }) async {
     return _ist.callAwaitableFunctionAndHandleExceptions(() async {
       var _localUniqueSession =
           (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
@@ -788,6 +792,7 @@ class _IncidentConsoleEndpoint {
           parameters: _ist.testObjectToJson({
             'cursor': cursor,
             'limit': limit,
+            'query': query,
           }),
           serializationManager: _serializationManager,
         );

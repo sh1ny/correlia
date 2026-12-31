@@ -473,6 +473,101 @@ async function correctRejectedFields(browser) {
 const signIn = (install, person) =>
   enter(install, person, { address: reader, entry: 'codeSignIn/signIn', button: 'Sign in' });
 
+/** Drives the list's choices, address and history as a person does, with one open critical incident. */
+async function keepsChoices(person) {
+  const { page } = person;
+  const at = route => page.waitForURL(consoleUrl + route);
+  const choice = name => page.getByRole('button', { name, exact: true });
+  const focused = async name =>
+    page.waitForFunction(element => element.contains(document.activeElement), await choice(name).elementHandle());
+  const failed = () => page.getByRole('heading', { name: 'This link does not work', exact: true }).waitFor();
+  const steps = () => page.evaluate(() => history.length);
+  const press = key => page.keyboard.press(key);
+
+  // The start page becomes no extra history step, so one Back leaves it.
+  await person.reload(() => person.visit('/alerts'));
+  await person.reload(() => person.visit('/'));
+  await choice('Status: Open and ended').waitFor();
+  await page.goBack();
+  await at('/alerts');
+  await person.reload(() => person.visit('/'));
+
+  await choice('Severity: Any severity').click();
+  await page.getByRole('menuitemradio', { name: 'Any severity', exact: true, checked: true }).waitFor();
+  await press('Escape');
+  await focused('Severity: Any severity');
+  const before = await steps();
+  await press('Enter');
+  await page.getByRole('menuitemradio', { name: 'Error and above', exact: true }).waitFor();
+  await press('ArrowDown');
+  await press('ArrowDown');
+  await press('Enter');
+  await at('/incidents?severity=error');
+  await focused('Severity: Error and above');
+  assert.equal(await steps(), before + 1, 'one choice is one history step');
+  await person.sees('Filtered: 1 of 1 open, 0 of 0 resolved or closed');
+  // Each key press moves to the next stop that a person can see, in both directions.
+  const stops = ['Severity: Error and above', 'Clear filters', 'Order: Most severe first', /^Incident \d+, Open/];
+  for (const stop of stops.slice(1)) {
+    await press('Tab');
+    await focused(stop);
+  }
+  for (const stop of stops.slice(0, -1).reverse()) {
+    await press('Shift+Tab');
+    await focused(stop);
+  }
+
+  await choice('Order: Most severe first').click();
+  await page.getByRole('menuitemradio', { name: 'Newest first', exact: true }).click();
+  await at('/incidents?severity=error&sort=new');
+  await choice('Status: Open and ended').click();
+  await page.getByRole('menuitemradio', { name: 'Ended only', exact: true }).waitFor();
+  await page.goBack();
+  await at('/incidents?severity=error');
+  await page.getByRole('menuitemradio').first().waitFor({ state: 'detached' });
+  await choice('Order: Most severe first').waitFor();
+  await page.goForward();
+  await at('/incidents?severity=error&sort=new');
+  await choice('Order: Newest first').waitFor();
+  await person.reload();
+  await choice('Severity: Error and above').waitFor();
+
+  // An address in another order stays as it was opened.
+  await person.reload(() => person.visit('/incidents?sort=new&st=open'));
+  await choice('Status: Open only').waitFor();
+  assert.equal(page.url(), `${consoleUrl}/incidents?sort=new&st=open`);
+  await page.goBack();
+  await at('/incidents?severity=error&sort=new');
+  await choice('Severity: Error and above').waitFor();
+
+  // The web server refuses to load an address that cannot be decoded. In the browser's history it shows the error.
+  const reads = person.requests.filter(request => request.url().includes('/incidentConsole/')).length;
+  const logged = person.exposed.length;
+  await page.evaluate(() => {
+    for (const address of ['/incidents?st=%FF', '/incidents']) history.pushState(history.state, '', address);
+    history.back();
+  });
+  await at('/incidents?st=%FF');
+  await failed();
+  assert.equal(person.requests.filter(request => request.url().includes('/incidentConsole/')).length, reads, 'a broken link reads no incidents');
+  await choice('Show all incidents').click();
+  await at('/incidents');
+  await choice('Status: Open and ended').waitFor();
+  await page.goBack();
+  await failed();
+  await page.goForward();
+  await at('/incidents');
+  await choice('Status: Open and ended').waitFor();
+  const errors = person.exposed.slice(logged).filter(text => /exception|error/i.test(text) && !text.startsWith('http'));
+  // Flutter names the first error only. The release build shortens each repeat to one line without its type.
+  assert.match(errors[0], /FormatException/);
+  assert.ok(errors.slice(1).every(text => /FormatException|^Another exception was thrown: Instance of/.test(text)), 'only the decoding of the address is reported');
+  console.log(`  choices kept their address through Back, Forward and reload; a broken link logged ${errors.length} decoding errors`);
+
+  await person.reload(() => person.visit('/incidents?severity=critical'));
+  await choice('Severity: Critical only').waitFor();
+}
+
 async function prove(engine) {
   const install = await Install.start();
   const browser = await playwright[engine].connect(PLAYWRIGHT_SERVER).catch(async error => {
@@ -520,6 +615,9 @@ async function prove(engine) {
     await person.page.getByRole('link', { name: /^Alerts/ }).click();
     await install.sendAlert('BeforeDisconnect');
     await person.sees('BeforeDisconnect', false);
+    await keepsChoices(person);
+    await person.page.getByRole('link', { name: /^Alerts/ }).click();
+    await person.sees('BeforeDisconnect', false);
     const lost = person.sockets.length;
     const reopened = person.page.waitForEvent('websocket', {
       predicate: socket => socket.waitForEvent('framereceived', {
@@ -542,6 +640,8 @@ async function prove(engine) {
     await person.shows(reader, 'operator');
     await person.page.getByRole('link', { name: /^Incidents/ }).click();
     await person.sees('AfterReconnect', false);
+    assert.equal(person.page.url(), `${consoleUrl}/incidents?severity=critical`, 'the list kept its filter');
+    await person.button('Severity: Critical only').waitFor();
     console.log('  after a server restart both lists reconnected in cookie mode and showed a new alert');
 
     await person.page.route(`**/${signOut}`, route => route.abort());
@@ -606,7 +706,9 @@ async function prove(engine) {
 
     codes.push((await signIn(install, person)).code);
     await person.shows(reader, 'operator');
+    await person.reload(() => person.visit('/incidents?severity=critical'));
     await person.sees('AfterReconnect', false);
+    await person.button('Severity: Critical only').waitFor();
     assert.equal((await admin.call('people/remove', { email: reader })).status, 200);
     await person.sees('You are signed out.');
     reads = person.listTraffic();
@@ -614,6 +716,7 @@ async function prove(engine) {
     await admin.sees('AfterRemoval', false);
     await person.isSignedOut(reads);
     assert.equal(await person.page.getByText('AfterReconnect').count(), 0, 'the rows are gone');
+    assert.equal(await person.button('Severity: Critical only').count(), 0, 'the choices are gone');
     assert.equal(await person.person(), 401);
     assert.equal((await admin.call('people/invite', { email: reader, role: 'viewer' })).status, 200);
     codes.push((await signIn(install, person)).code);

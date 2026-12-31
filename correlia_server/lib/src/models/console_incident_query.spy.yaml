@@ -1,0 +1,10 @@
+### The matches and the order of an incident list.
+class: ConsoleIncidentQuery
+immutable: true
+fields:
+  ### Which incidents match by status.
+  status: ConsoleIncidentStatus
+  ### The lowest severity that matches.
+  severity: ConsoleIncidentSeverity
+  ### The order of the open matches.
+  sort: ConsoleIncidentSort

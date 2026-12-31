@@ -6,17 +6,30 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter/services.dart';
 
+import '../l10n/app_localizations.dart';
 import 'console_connection.dart';
 import 'console_foundation.dart';
 import 'console_reading_position.dart';
 import 'incident_feed_controller.dart';
+import 'incident_query.dart';
 import 'incident_widgets.dart';
 import 'incident_words.dart';
 
 /// The current list and its locally held reading order.
 final class IncidentListPage extends StatefulWidget {
-  const IncidentListPage({super.key, required this.controller});
+  const IncidentListPage({
+    super.key,
+    required this.controller,
+    this.onClear,
+    this.onLeave,
+  });
   final IncidentFeedController controller;
+
+  /// Clears the filters when nothing matches them.
+  final VoidCallback? onClear;
+
+  /// Takes the focus when no row is left to have it.
+  final VoidCallback? onLeave;
 
   @override
   State<IncidentListPage> createState() => _IncidentListPageState();
@@ -63,6 +76,7 @@ final class _IncidentListPageState extends State<IncidentListPage> {
   ConsoleIncidentSnapshot? _snapshot;
   List<ConsoleIncidentView> _new = [];
   int _moved = 0;
+  int _leaving = 0;
   int _batch = 0;
   bool _hiddenOpen = false;
   bool _hiddenResolved = false;
@@ -133,11 +147,15 @@ final class _IncidentListPageState extends State<IncidentListPage> {
       _navFocused ||
       _selected ||
       (_pointerUntil?.isAfter(_controller.clock()) ?? false);
-  bool get _waiting => _new.isNotEmpty || _moved > 0 || _openDebut;
+  bool get _waiting =>
+      _new.isNotEmpty || _moved > 0 || _leaving > 0 || _openDebut;
   bool get _removalWaiting =>
       _snapshot != null &&
-      ((_hiddenOpen && _snapshot!.hiddenOpen == 0) ||
-          (_hiddenResolved && _snapshot!.hiddenResolved == 0));
+      ((_hiddenOpen && _hidden(_snapshot!, open: true) == 0) ||
+          (_hiddenResolved && _hidden(_snapshot!, open: false) == 0));
+
+  ConsoleIncidentQuery get _query => _controller.query ?? defaultIncidentQuery;
+  bool get _filtered => _query.status != .all || _query.severity != .any;
 
   bool _keyboardInput(KeyEvent event) {
     if (event is KeyDownEvent && !_keyboardFocus) {
@@ -177,9 +195,11 @@ final class _IncidentListPageState extends State<IncidentListPage> {
         case ConsolePhase.delayed:
           _speak(_delayedSpeech);
         case ConsolePhase.live:
+          // A first answer announces itself below.
           if ((previousPhase == ConsolePhase.catchingUp ||
                   previousPhase == ConsolePhase.reconnecting) &&
-              latest != null) {
+              latest != null &&
+              _snapshot != null) {
             _speak(_initialSpeech(latest));
           }
         default:
@@ -187,7 +207,10 @@ final class _IncidentListPageState extends State<IncidentListPage> {
       }
     }
     if (latest == null) {
-      if (_snapshot != null) _clear();
+      if (_snapshot != null) {
+        _clear();
+        if (_scroll.hasClients) _scroll.jumpTo(0);
+      }
       return;
     }
     final previous = _snapshot;
@@ -206,8 +229,13 @@ final class _IncidentListPageState extends State<IncidentListPage> {
           if (!placed.frozen && panel?.frozenAt != null) {
             placed.frozen = true;
             _speak(
-              'Incident ${placed.row.id} is no longer among the 500 listed.',
+              'Incident ${placed.row.id} is no longer in this list. Its details stay as they were at ${consoleClock(panel!.frozenAt!)}.',
             );
+          }
+          // A row that waits to leave still shows what became of it.
+          if (_controller.updatedRow(placed.row.id) case final update?
+              when panel == null) {
+            changed |= _refreshRow(placed, update);
           }
           continue;
         }
@@ -223,21 +251,15 @@ final class _IncidentListPageState extends State<IncidentListPage> {
             );
           }
         }
-        if (_different(placed.row, row)) {
-          placed.tintUntil = _controller.clock().add(
-            const Duration(seconds: 2),
-          );
-          changed = true;
-        }
-        placed.row = row;
+        changed |= _refreshRow(placed, row);
       }
-      if (latest.hiddenOpen != previous.hiddenOpen ||
-          latest.hiddenResolved != previous.hiddenResolved) {
+      if (_hidden(latest, open: true) != _hidden(previous, open: true) ||
+          _hidden(latest, open: false) != _hidden(previous, open: false)) {
         final until = _controller.clock().add(const Duration(seconds: 2));
-        if (latest.hiddenOpen != previous.hiddenOpen) {
+        if (_hidden(latest, open: true) != _hidden(previous, open: true)) {
           _openGroupTintUntil = until;
         }
-        if (latest.hiddenResolved != previous.hiddenResolved) {
+        if (_hidden(latest, open: false) != _hidden(previous, open: false)) {
           _resolvedGroupTintUntil = until;
         }
         changed = true;
@@ -252,7 +274,17 @@ final class _IncidentListPageState extends State<IncidentListPage> {
       _waitingSpeech = waiting;
       if (waiting != null) _speak(waiting);
     }
-    if (latest.hiddenResolved > 0) _hiddenResolved = true;
+    if (_hidden(latest, open: false) > 0) _hiddenResolved = true;
+  }
+
+  /// Shows [row] in place and says whether to mark it as changed.
+  bool _refreshRow(_Placed placed, ConsoleIncidentView row) {
+    final changed = _different(placed.row, row);
+    if (changed) {
+      placed.tintUntil = _controller.clock().add(const Duration(seconds: 2));
+    }
+    placed.row = row;
+    return changed;
   }
 
   static bool _different(ConsoleIncidentView left, ConsoleIncidentView right) =>
@@ -268,13 +300,13 @@ final class _IncidentListPageState extends State<IncidentListPage> {
         if (!_placed.containsKey(row.id)) row,
     ];
     final retained = <String, int>{};
-    var removed = 0;
+    _leaving = 0;
     var sectionMoves = 0;
     for (final local in _order) {
       final id = local.row.id;
       final canonical = _controller.currentRow(id);
       if (canonical == null) {
-        if (_controller.panel(id) == null) removed++;
+        if (_controller.panel(id) == null) _leaving++;
       } else if ((canonical.status == 'open') != local.open) {
         sectionMoves++;
       } else {
@@ -300,8 +332,8 @@ final class _IncidentListPageState extends State<IncidentListPage> {
         increasing[low] = place;
       }
     }
-    _moved = removed + sectionMoves + retained.length - increasing.length;
-    _openDebut = !_hiddenOpen && latest.hiddenOpen > 0;
+    _moved = sectionMoves + retained.length - increasing.length;
+    _openDebut = !_hiddenOpen && _hidden(latest, open: true) > 0;
   }
 
   void _clear() {
@@ -314,6 +346,7 @@ final class _IncidentListPageState extends State<IncidentListPage> {
     _snapshot = null;
     _new = [];
     _moved = 0;
+    _leaving = 0;
     _batch = 0;
     _lastFocus = null;
     _navFocused = false;
@@ -404,9 +437,10 @@ final class _IncidentListPageState extends State<IncidentListPage> {
     _waitingSpeech = null;
     _new = [];
     _moved = 0;
+    _leaving = 0;
     _openDebut = false;
-    _hiddenOpen = latest.hiddenOpen > 0;
-    _hiddenResolved = latest.hiddenResolved > 0;
+    _hiddenOpen = _hidden(latest, open: true) > 0;
+    _hiddenResolved = _hidden(latest, open: false) > 0;
     final fallback = live.isEmpty
         ? null
         : live[oldIndex.clamp(0, live.length - 1)].row.id;
@@ -426,9 +460,10 @@ final class _IncidentListPageState extends State<IncidentListPage> {
         if (focus != null) _focus(focus, scroll: false);
       });
     }
+    if (live.isEmpty && (explicit || focusLost)) widget.onLeave?.call();
     if (additions > 0 && !initial) {
       _speak(
-        '${consoleCount(additions)} new ${additions == 1 ? 'incident' : 'incidents'} added. ${consoleCount(latest.openTotal)} open.',
+        '${consoleCount(additions)} new ${additions == 1 ? 'incident' : 'incidents'} added. ${_filtered ? _totals(latest) : '${consoleCount(latest.openTotal)} open'}.',
       );
     }
     _armPaintTimer();
@@ -516,6 +551,8 @@ final class _IncidentListPageState extends State<IncidentListPage> {
         });
         if (_order.isNotEmpty) {
           _focus(_order[index.clamp(0, _order.length - 1)].row.id);
+        } else {
+          widget.onLeave?.call();
         }
       } else {
         _focus(id, scroll: false);
@@ -585,20 +622,30 @@ final class _IncidentListPageState extends State<IncidentListPage> {
   }
 
   String _initialSpeech(ConsoleIncidentSnapshot view) {
+    final open = _matched(view, open: true);
+    final ended = _matched(view, open: false);
     final prefix = view.rows.isEmpty
-        ? (view.hasRules
+        ? (_filtered
+              ? '$_noMatch.'
+              : view.hasRules
               ? 'No incidents yet.'
               : 'No correlation rules are configured.')
-        : view.openTotal == 0
-        ? 'No incident is open.'
-        : '${consoleCount(view.openTotal)} open ${view.openTotal == 1 ? 'incident' : 'incidents'}, highest ${view.rows.first.currentSeverity ?? 'none'}.';
+        : _query.status == .ended
+        ? '${consoleCount(ended)} resolved or closed ${ended == 1 ? 'incident' : 'incidents'}.'
+        : open == 0
+        ? _emptySection(open: true)
+        : '${consoleCount(open)} open ${open == 1 ? 'incident' : 'incidents'}${_query.sort == .severity ? ', highest ${view.rows.first.currentSeverity ?? 'none'}' : ''}.';
     return [
       prefix,
-      if (view.hiddenOpen > 0)
-        hiddenGroups(view.hiddenOpen, open: true, hasRows: _hasRows(true)),
-      if (view.hiddenResolved > 0)
+      if (_hidden(view, open: true) > 0)
         hiddenGroups(
-          view.hiddenResolved,
+          _hidden(view, open: true),
+          open: true,
+          hasRows: _hasRows(true),
+        ),
+      if (_hidden(view, open: false) > 0)
+        hiddenGroups(
+          _hidden(view, open: false),
           open: false,
           hasRows: _hasRows(false),
         ),
@@ -638,13 +685,10 @@ final class _IncidentListPageState extends State<IncidentListPage> {
 
   String _waitingText() {
     final newRows = _new;
-    if (newRows.isEmpty && _moved == 0) {
-      final count = _snapshot!.hiddenOpen;
+    if (newRows.isEmpty && _moved == 0 && _leaving == 0) {
+      final count = _hidden(_snapshot!, open: true);
       final line = hiddenGroups(count, open: true, hasRows: _hasRows(true));
       return line.replaceFirst(' and not listed.', '.');
-    }
-    if (newRows.isEmpty) {
-      return '${consoleCount(_moved)} ${_moved == 1 ? 'incident' : 'incidents'} would move.';
     }
     final rank = ['critical', 'error', 'warning', 'unknown', 'info'];
     var severity = rank.length;
@@ -655,7 +699,54 @@ final class _IncidentListPageState extends State<IncidentListPage> {
     final highest = severity == rank.length
         ? ''
         : ', highest ${rank[severity]}';
-    return '${consoleCount(newRows.length)} new ${newRows.length == 1 ? 'incident' : 'incidents'}$highest.${_moved == 0 ? '' : ' ${consoleCount(_moved)} ${_moved == 1 ? 'other' : 'others'} would move.'}';
+    String incidents(int count) =>
+        '${consoleCount(count)} ${count == 1 ? 'incident' : 'incidents'}';
+    return [
+      if (newRows.isNotEmpty)
+        '${consoleCount(newRows.length)} new ${newRows.length == 1 ? 'incident' : 'incidents'}$highest.',
+      if (_moved > 0)
+        newRows.isEmpty
+            ? '${incidents(_moved)} would move.'
+            : '${consoleCount(_moved)} ${_moved == 1 ? 'other' : 'others'} would move.',
+      if (_leaving > 0)
+        newRows.isEmpty && _moved == 0
+            ? '${incidents(_leaving)} would leave the list.'
+            : '${consoleCount(_leaving)} would leave the list.',
+    ].join(' ');
+  }
+
+  /// The groups below a threshold, which only a whole list mentions.
+  int _hidden(ConsoleIncidentSnapshot view, {required bool open}) => _filtered
+      ? 0
+      : open
+      ? view.hiddenOpen
+      : view.hiddenResolved;
+
+  static const _noMatch = 'No incident matches the filters';
+
+  /// How many incidents match, also beyond the rows of [view].
+  int _matched(ConsoleIncidentSnapshot view, {required bool open}) => open
+      ? view.matchedOpen ?? view.openTotal
+      : view.matchedEnded ?? view.endedTotal;
+
+  String _emptySection({required bool open}) {
+    final kind = open ? 'open' : 'resolved or closed';
+    return _filtered
+        ? 'No $kind incident matches the filters.'
+        : 'No incident is $kind.';
+  }
+
+  /// The totals of the sections on screen, next to those without filters.
+  String _totals(ConsoleIncidentSnapshot view) {
+    String count(int matched, int all) => _filtered
+        ? '${consoleCount(matched)} of ${consoleCount(all)}'
+        : consoleCount(all);
+    return [
+      if (_query.status != .ended)
+        '${count(_matched(view, open: true), view.openTotal)} open',
+      if (_query.status != .open)
+        '${count(_matched(view, open: false), view.endedTotal)} resolved or closed',
+    ].join(', ');
   }
 
   bool _hasRows(bool open) => _order.any(
@@ -670,12 +761,18 @@ final class _IncidentListPageState extends State<IncidentListPage> {
       final snapshot = _snapshot;
       final now = _controller.clock();
       final minimumRowHeight = incidentRowHeight(context, width);
-      final total = (snapshot?.openTotal ?? 0) + (snapshot?.endedTotal ?? 0);
+      final ConsoleIncidentQuery(status: only, :severity) = _query;
+      final matchedOpen = snapshot == null ? 0 : _matched(snapshot, open: true);
+      final matchedEnded = snapshot == null
+          ? 0
+          : _matched(snapshot, open: false);
       final openShown =
           snapshot?.rows.where((r) => r.status == 'open').length ?? 0;
       final shown = snapshot?.rows.length ?? 0;
-      final omittedOpen = (snapshot?.openTotal ?? 0) - openShown;
-      final omittedEnded = (snapshot?.endedTotal ?? 0) - (shown - openShown);
+      final omittedOpen = only == .ended ? 0 : matchedOpen - openShown;
+      final omittedEnded = only == .open
+          ? 0
+          : matchedEnded - (shown - openShown);
       final partial = omittedOpen > 0 || omittedEnded > 0;
       final status = consoleConnectionText(
         _controller.phase,
@@ -725,55 +822,71 @@ final class _IncidentListPageState extends State<IncidentListPage> {
           SliverToBoxAdapter(
             child: ConsoleBlank(
               width: width,
-              title: snapshot.hasRules
+              title: _filtered
+                  ? _noMatch
+                  : snapshot.hasRules
                   ? 'No incidents yet'
                   : 'No correlation rules are configured',
-              body: snapshot.hasRules
+              body: _filtered
+                  ? 'Without them the list has ${consoleCount(snapshot.openTotal)} open and ${consoleCount(snapshot.endedTotal)} resolved or closed ${snapshot.endedTotal == 1 ? 'incident' : 'incidents'}.'
+                  : snapshot.hasRules
                   ? 'An incident appears here by itself when firing alerts match a correlation rule and reach its threshold.'
                   : 'Without a correlation rule, Correlia records alerts but opens no incidents. Add a rule to the ingest configuration and publish it.',
+              action: _filtered
+                  ? ConsoleAction(
+                      width: width,
+                      label: AppLocalizations.of(context).clearFilters,
+                      onPressed: widget.onClear,
+                    )
+                  : null,
             ),
           ),
         );
         if (_hiddenOpen) {
           slivers.add(
-            _hiddenLine(snapshot.hiddenOpen, true, width, empty: true),
+            _hiddenLine(
+              _hidden(snapshot, open: true),
+              true,
+              width,
+              empty: true,
+            ),
           );
         }
         if (_hiddenResolved) {
           slivers.add(
             _hiddenLine(
-              snapshot.hiddenResolved,
+              _hidden(snapshot, open: false),
               false,
               width,
               empty: true,
-              afterOpen: _hiddenOpen,
             ),
           );
         }
       } else {
-        for (final open in [true, false]) {
+        for (final open in [
+          if (only != .ended) true,
+          if (only != .open) false,
+        ]) {
           final rows = _order
               .where((p) => p.open == open)
               .toList(growable: false);
-          final count = open ? snapshot.openTotal : snapshot.endedTotal;
+          final count = open ? matchedOpen : matchedEnded;
           slivers.add(
             SliverToBoxAdapter(
               child: IncidentLine(
                 width: width,
                 text: open ? 'Open' : 'Resolved and closed',
                 count: count,
+                remark: !open && severity != .any
+                    ? 'matched by peak severity'
+                    : null,
               ),
             ),
           );
           if (rows.isEmpty && count == 0) {
             slivers.add(
               SliverToBoxAdapter(
-                child: _line(
-                  width,
-                  open
-                      ? 'No incident is open.'
-                      : 'No incident is resolved or closed.',
-                ),
+                child: _line(width, _emptySection(open: open)),
               ),
             );
           }
@@ -883,25 +996,26 @@ final class _IncidentListPageState extends State<IncidentListPage> {
               ),
             );
           }
-          if (!open && partial) {
-            final text = switch ((omittedOpen, omittedEnded)) {
-              (1, 0) => '1 open incident is not shown.',
-              (_, 0) =>
-                '${consoleCount(omittedOpen)} open incidents are not shown.',
-              (0, 1) => '1 older resolved or closed incident is not shown.',
-              (0, _) =>
-                '${consoleCount(omittedEnded)} older resolved and closed incidents are not shown.',
-              (_, 1) =>
-                '${consoleCount(omittedOpen)} open and 1 resolved or closed incident are not shown.',
-              _ =>
-                '${consoleCount(omittedOpen)} open and ${consoleCount(omittedEnded)} resolved and closed incidents are not shown.',
-            };
-            slivers.add(SliverToBoxAdapter(child: _line(width, text)));
+          if (partial && open == (only == .open)) {
+            slivers.add(
+              SliverToBoxAdapter(
+                child: _line(
+                  width,
+                  omittedIncidents(
+                    omittedOpen,
+                    omittedEnded,
+                    filtered: _filtered,
+                  ),
+                ),
+              ),
+            );
           }
           if (open ? _hiddenOpen : _hiddenResolved) {
             slivers.add(
               _hiddenLine(
-                open ? snapshot.hiddenOpen : snapshot.hiddenResolved,
+                open
+                    ? _hidden(snapshot, open: true)
+                    : _hidden(snapshot, open: false),
                 open,
                 width,
               ),
@@ -909,18 +1023,21 @@ final class _IncidentListPageState extends State<IncidentListPage> {
           }
         }
       }
-      final openOmissions = switch (omittedOpen) {
-        0 => 'All open ones are included.',
-        1 => '1 open incident is missing.',
-        _ => '${consoleCount(omittedOpen)} open ones are missing.',
-      };
+      final matching = _filtered ? 'matching ' : '';
       final summary = snapshot == null
           ? (firstError ? '' : 'Loading incidents')
-          : total == 0
-          ? 'No incidents'
           : partial
-          ? '${consoleCount(shown)} of ${consoleCount(total)} incidents shown. $openOmissions'
-          : '${consoleCount(snapshot.openTotal)} open, ${consoleCount(snapshot.endedTotal)} resolved or closed';
+          ? [
+              '${consoleCount(shown)} of ${consoleCount(shown + omittedOpen + omittedEnded)} ${matching}incidents shown.',
+              if (only != .ended && omittedOpen == 0)
+                'All ${matching}open ones are included.',
+              missingIncidents(omittedOpen, omittedEnded),
+            ].join(' ')
+          : _filtered
+          ? 'Filtered: ${_totals(snapshot)}'
+          : matchedOpen + matchedEnded == 0
+          ? 'No incidents'
+          : _totals(snapshot);
       final hasRows = _order.isNotEmpty;
       return Material(
         color: colors.surface,
@@ -933,7 +1050,6 @@ final class _IncidentListPageState extends State<IncidentListPage> {
                 width: width,
                 live: _controller.phase == ConsolePhase.error,
                 warning: status != null,
-                compactTimestamp: snapshot?.rows.isEmpty ?? false,
                 lastRead: status == null && !_waiting
                     ? _controller.lastRead
                     : null,
@@ -979,48 +1095,59 @@ final class _IncidentListPageState extends State<IncidentListPage> {
             if (width >= incidentPhoneWidth && (hasRows || waiting))
               IncidentHeaders(width: width),
             Expanded(
-              child: SelectionArea(
-                focusNode: _selectionFocus,
-                onSelectionChanged: (content) {
-                  final before = _selected;
-                  _selected = content?.plainText.isNotEmpty ?? false;
-                  if (before && !_selected) _idleChanged();
+              child: Focus(
+                // Around the selection: on the web that adds a focusable view of its
+                // own, which would otherwise send Shift+Tab back into the rows.
+                focusNode: _listFocus,
+                canRequestFocus: hasRows,
+                skipTraversal: _listFocus.hasFocus,
+                onFocusChange: (focused) {
+                  // Once inside, Tab traverses from the focused row or
+                  // control, not through the list's entry point again.
+                  _listFocus.skipTraversal = focused;
+                  if (focused &&
+                      _listFocus.hasPrimaryFocus &&
+                      _lastFocus != null) {
+                    _focus(_lastFocus!);
+                  }
                 },
-                child: Listener(
-                  onPointerHover: _pointer,
-                  onPointerMove: _pointer,
-                  onPointerDown: _pointer,
-                  child: Focus(
-                    focusNode: _listFocus,
-                    canRequestFocus: hasRows,
-                    skipTraversal: _listFocus.hasFocus,
-                    onFocusChange: (focused) {
-                      // Once inside, Tab traverses from the focused row or
-                      // control, not through the list's entry point again.
-                      _listFocus.skipTraversal = focused;
-                      if (focused &&
-                          _listFocus.hasPrimaryFocus &&
-                          _lastFocus != null) {
-                        _focus(_lastFocus!);
-                      }
+                // Keeps the parts of the selection in one place while the list
+                // stops and starts taking focus; Flutter loses them otherwise.
+                child: Semantics(
+                  container: true,
+                  explicitChildNodes: true,
+                  child: SelectionArea(
+                    focusNode: _selectionFocus,
+                    onSelectionChanged: (content) {
+                      final before = _selected;
+                      _selected = content?.plainText.isNotEmpty ?? false;
+                      if (before && !_selected) _idleChanged();
                     },
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        CustomScrollView(controller: _scroll, slivers: slivers),
-                        if (_spoken case final speech?)
-                          Positioned(
-                            left: 0,
-                            top: 0,
-                            child: Semantics(
-                              key: ValueKey(_lastSpeech),
-                              container: true,
-                              liveRegion: true,
-                              label: speech,
-                              child: const SizedBox(width: 1, height: 1),
-                            ),
+                    child: Listener(
+                      onPointerHover: _pointer,
+                      onPointerMove: _pointer,
+                      onPointerDown: _pointer,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          CustomScrollView(
+                            controller: _scroll,
+                            slivers: slivers,
                           ),
-                      ],
+                          if (_spoken case final speech?)
+                            Positioned(
+                              left: 0,
+                              top: 0,
+                              child: Semantics(
+                                key: ValueKey(_lastSpeech),
+                                container: true,
+                                liveRegion: true,
+                                label: speech,
+                                child: const SizedBox(width: 1, height: 1),
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -1040,7 +1167,6 @@ final class _IncidentListPageState extends State<IncidentListPage> {
     bool open,
     double width, {
     bool empty = false,
-    bool afterOpen = false,
   }) => SliverToBoxAdapter(
     child: IncidentLine(
       width: width,
@@ -1053,7 +1179,7 @@ final class _IncidentListPageState extends State<IncidentListPage> {
       padding: empty
           ? EdgeInsets.fromLTRB(
               width < 700 ? 16 : 72,
-              width < 700 && !afterOpen ? 12 : 0,
+              0,
               consoleMargin(width),
               width < 700 ? 12 : 24,
             )

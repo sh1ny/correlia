@@ -115,7 +115,7 @@ The page uses `firstAdmin.requestCode(token, email)` and `firstAdmin.claim(token
 
 ## Sign in
 
-Open `/sign-in` in the console, enter your email address and then the code from your mailbox. Spaces in the code do not matter. The console opens Incidents. Your address and role are at the bottom of the navigation on the left. In a small window, open the menu to see them.
+Open `/sign-in` in the console, enter your email address and then the code from your mailbox. Spaces in the code do not matter. The console opens Incidents. If you followed a link to filtered incidents, it opens that link. Your address and role are at the bottom of the navigation on the left. In a small window, open the menu to see them.
 
 The page shows the same next step for every address, so it cannot tell you whether an address was invited or whether mail was sent. If no code arrives, check the address, look in the server log for a failed delivery, and ask an admin whether you are invited. "Use another address" goes back so you can ask again.
 
@@ -134,6 +134,8 @@ The page uses two calls. `codeSignIn.requestCode` takes an email and always give
 ## Sign out
 
 Choose "Sign out" under your address at the bottom of the navigation. In a small window, open the menu first. It signs out this browser only, not your other devices. Both lists close, and the sign-in page says "You are signed out." If the session had already ended, the page says the same.
+
+The incident filters stay in the address bar and in the browser history after you sign out, and whoever signs in next at that address gets the same filters. They can also appear in the logs of a server or proxy that saw the address. The address contains no incident, name or permission, so everyone sees only the incidents they may read.
 
 If the page says that Correlia did not confirm the sign-out, the server's answer did not arrive or was a failure. Your session may still be active. The page does not try again on its own. Open Incidents or Alerts and reload the page there. If your address comes back, choose "Sign out" again.
 
@@ -328,7 +330,7 @@ Do not run both versions at the same time. There is no database change in this s
 
 ## Check sign-in in real browsers
 
-`tool/evaluation/test/console_sign_in.mjs` uses the built console in Chromium, Firefox and WebKit. For each browser it starts a new Compose installation with a mailbox under its own project name, corrects a refused setup token, becomes the first admin, invites a reader and signs in with the mailed codes. It then changes a role, reloads, restarts the server, loses a sign-out reply, refuses a cookie, loses a cookie and removes the reader while a list is open. It checks that no list is read before a person is confirmed or after a session ends. Typing after an error corrects only the rejected field. It also checks that no session, code or token shows up where page scripts or logs can read it, and prints none of them. It removes each install when it ends.
+`tool/evaluation/test/console_sign_in.mjs` uses the built console in Chromium, Firefox and WebKit. For each browser it starts a new Compose installation with a mailbox under its own project name, corrects a refused setup token, becomes the first admin, invites a reader and signs in with the mailed codes. It then changes a role, reloads, filters and orders the incident list and follows those choices through Back, Forward, a reload and a broken link. After that it restarts the server, loses a sign-out reply, refuses a cookie, loses a cookie and removes the reader while a list is open. It checks that no list is read before a person is confirmed or after a session ends. Typing after an error corrects only the rejected field. It also checks that no session, code or token shows up where page scripts or logs can read it, and prints none of them. It removes each install when it ends.
 
 You need Docker, Node.js 22 or newer and Playwright 1.66.1. Ports 18080 and 18082 must be free, so stop any other installation first. Run these commands from the repository root:
 

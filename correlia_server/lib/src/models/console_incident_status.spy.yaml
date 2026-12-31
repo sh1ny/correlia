@@ -1,0 +1,10 @@
+### The statuses that an incident list can show.
+enum: ConsoleIncidentStatus
+serialized: byName
+values:
+  ### Open and ended incidents.
+  - all
+  ### Open incidents only.
+  - open
+  ### Resolved and closed incidents only.
+  - ended

@@ -3,6 +3,7 @@ import 'dart:ui' show PointerDeviceKind, SemanticsRole, Tristate;
 
 import 'package:correlia_client/correlia_client.dart';
 import 'package:correlia_flutter/l10n/app_localizations.dart';
+import 'package:correlia_flutter/main.dart';
 import 'package:correlia_flutter/src/console_connection.dart';
 import 'package:correlia_flutter/src/console_foundation.dart';
 import 'package:correlia_flutter/src/console_glyph.dart';
@@ -20,6 +21,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'console_fakes.dart';
 import 'incident_console_fakes.dart';
+import 'session_fakes.dart';
+import 'sign_in_fakes.dart';
 
 void main() {
   late FakeIncidentApi api;
@@ -42,6 +45,13 @@ void main() {
   });
 
   Finder row(String id) => find.byKey(ValueKey('incident-$id'));
+
+  /// The status line, where a count stays on one line with its word.
+  String keptTogether(String text) => text.replaceAllMapped(
+    RegExp(r'(?<!of |[\d,])([\d,]+) (?=older|open|resolved)'),
+    (count) => '${count[1]}\u00a0',
+  );
+  Finder status(String text) => find.text(keptTogether(text));
   String? focusedIncident() => FocusManager.instance.primaryFocus?.context
       ?.findAncestorWidgetOfExactType<IncidentRow>()
       ?.row
@@ -149,7 +159,10 @@ void main() {
         window([incident('1'), incident('2', status: 'resolved')], ended: 1002),
       );
       expect(
-        find.text('2 of 1,003 incidents shown. All open ones are included.'),
+        status(
+          '2 of 1,003 incidents shown. All open ones are included. '
+          '1,001 older resolved and closed incidents are missing.',
+        ),
         findsOneWidget,
       );
       expect(
@@ -161,7 +174,10 @@ void main() {
         window([incident('1'), incident('3')], open: 112, ended: 1698),
       );
       expect(
-        find.text('2 of 1,810 incidents shown. 110 open ones are missing.'),
+        status(
+          '2 of 1,810 incidents shown. '
+          '110 open and 1,698 resolved and closed incidents are missing.',
+        ),
         findsOneWidget,
       );
       expect(
@@ -335,19 +351,19 @@ void main() {
     });
   }
 
-  for (final (open, ended, status, footer) in [
+  for (final (open, ended, missing, footer) in [
     (1, 0, '1 open incident is missing.', '1 open incident is not shown.'),
     (112, 0, '112 open ones are missing.', '112 open incidents are not shown.'),
     (
       0,
       1,
-      'All open ones are included.',
+      'All open ones are included. 1 older resolved or closed incident is missing.',
       '1 older resolved or closed incident is not shown.',
     ),
     (
       112,
       1,
-      '112 open ones are missing.',
+      '112 open and 1 resolved or closed incident are missing.',
       '112 open and 1 resolved or closed incident are not shown.',
     ),
   ]) {
@@ -355,7 +371,10 @@ void main() {
       tester,
     ) async {
       await show(tester, window([incident('1')], open: 1 + open, ended: ended));
-      expect(find.textContaining(status), findsOneWidget);
+      expect(
+        find.textContaining(keptTogether(missing)),
+        findsOneWidget,
+      );
       expect(find.text(footer), findsOneWidget);
       if (ended != 0) {
         expect(find.text('No incident is resolved or closed.'), findsNothing);
@@ -411,7 +430,7 @@ void main() {
     await expand(tester, '1');
     await update(tester, window([incident('2')]));
     expect(
-      find.textContaining('no longer among the 500 listed'),
+      find.textContaining('no longer in this list'),
       findsOneWidget,
     );
     expect(find.text('Frozen member'), findsOneWidget);
@@ -464,7 +483,7 @@ void main() {
         await tester.tap(find.text('Show changes'));
         await tester.pumpAndSettle();
         expect(
-          find.textContaining('no longer among the 500 listed'),
+          find.textContaining('no longer in this list'),
           findsOneWidget,
         );
         await tester.sendKeyEvent(LogicalKeyboardKey.home);
@@ -3044,7 +3063,7 @@ void main() {
     }
   }
 
-  testWidgets('compact phone empty list keeps Last update on one line', (
+  testWidgets('compact phone empty list keeps the time below Last update', (
     tester,
   ) async {
     await show(
@@ -3053,22 +3072,7 @@ void main() {
       width: 390,
       shippedTheme: true,
     );
-    final stamp = find.text('Last update ${consoleClock(testNow)}');
-    final paragraph = tester.renderObject<RenderParagraph>(
-      find.descendant(of: stamp, matching: find.byType(RichText)),
-    );
-    expect(
-      paragraph
-          .getBoxesForSelection(
-            TextSelection(
-              baseOffset: 0,
-              extentOffset: paragraph.text.toPlainText().length,
-            ),
-          )
-          .map((box) => box.top)
-          .toSet(),
-      hasLength(1),
-    );
+    expect(find.text('Last update\n${consoleClock(testNow)}'), findsOneWidget);
   });
 
   testWidgets('wide incident severity fits in one word at 200 percent', (
@@ -3897,4 +3901,714 @@ void main() {
       expect(find.text('icinga-new'), findsNothing);
     },
   );
+
+  ConsoleIncidentQuery choices({
+    ConsoleIncidentStatus status = .all,
+    ConsoleIncidentSeverity severity = .any,
+    ConsoleIncidentSort sort = .severity,
+  }) => ConsoleIncidentQuery(status: status, severity: severity, sort: sort);
+
+  /// Opens the whole console at [path] in a window of [width].
+  Future<PlatformRouteInformationProvider> open(
+    WidgetTester tester,
+    String path, {
+    double width = 1440,
+    double height = 900,
+    double scale = 1,
+    bool dark = false,
+  }) async {
+    await tester.runAsync(() async {
+      final font = FontLoader('Atkinson Hyperlegible Next')
+        ..addFont(rootBundle.load('assets/fonts/AtkinsonHyperlegibleNext.ttf'));
+      await font.load();
+    });
+    tester.view
+      ..physicalSize = Size(width, height)
+      ..devicePixelRatio = 1;
+    tester.platformDispatcher
+      ..textScaleFactorTestValue = scale
+      ..platformBrightnessTestValue = dark ? .dark : .light;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
+    final alerts = FakeConsoleApi();
+    addTearDown(alerts.close);
+    final browser = PlatformRouteInformationProvider(
+      initialRouteInformation: RouteInformation(uri: Uri.parse(path)),
+    );
+    addTearDown(browser.dispose);
+    await tester.pumpWidget(
+      CorreliaApp(
+        key: UniqueKey(),
+        alertsApi: alerts,
+        incidentsApi: api,
+        sessionApi: FakeSessionApi(who: person('ada@example.org')),
+        routeInformationProvider: browser,
+        clock: () => now,
+        timerFactory: timers.create,
+      ),
+    );
+    await settle(tester);
+    return browser;
+  }
+
+  /// The announcement that the list makes by itself.
+  Finder announced(String text) => find.byWidgetPredicate(
+    (widget) =>
+        widget is Semantics &&
+        widget.properties.label == text &&
+        (widget.properties.liveRegion ?? false),
+  );
+  Finder choice(String shown) => find.widgetWithText(OutlinedButton, shown);
+  Finder item(String text) => find.widgetWithText(MenuItemButton, text);
+  Future<void> pick(WidgetTester tester, String shown, String text) async {
+    await tester.tap(choice(shown));
+    await tester.pumpAndSettle();
+    await tester.tap(item(text));
+    await tester.pumpAndSettle();
+  }
+
+  Finder focused() => find.byElementPredicate(
+    (element) => element == FocusManager.instance.primaryFocus?.context,
+  );
+  bool hasFocus(Finder target) =>
+      find.ancestor(of: focused(), matching: target).evaluate().isNotEmpty;
+
+  Future<void> press(WidgetTester tester, LogicalKeyboardKey key) async {
+    await tester.sendKeyEvent(key);
+    await tester.pumpAndSettle();
+  }
+
+  /// Four open and two ended incidents, in groups with some below threshold.
+  ConsoleIncidentSnapshot everything() => window(
+    [
+      for (final id in ['1', '2', '3', '4']) incident(id),
+      for (final id in ['5', '6']) incident(id, status: 'resolved', firing: 0),
+    ],
+    matchedOpen: 4,
+    matchedEnded: 2,
+    hiddenOpen: 2,
+    hiddenResolved: 1,
+  );
+
+  testWidgets('IQ11 Choices and clear', (tester) async {
+    final semantics = tester.ensureSemantics();
+    api.initial = everything();
+    final browser = await open(tester, '/incidents');
+    final hidden = find.textContaining("rule's threshold");
+    expect(hidden, findsNWidgets(2));
+    expect(find.text('Clear filters'), findsNothing);
+
+    api.initial = window(
+      [incident('1'), incident('2')],
+      open: 4,
+      ended: 2,
+      matchedOpen: 2,
+      matchedEnded: 0,
+      hiddenOpen: 2,
+      hiddenResolved: 1,
+    );
+    await pick(tester, 'Open and ended', 'Open only');
+    expect(hasFocus(choice('Open only')), isTrue);
+    await tester.tap(choice('Any severity'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'Open incidents count by severity now, ended ones by their peak. '
+        'Unknown counts as below warning.',
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(item('Error and above'));
+    await tester.pumpAndSettle();
+    await pick(tester, 'Most severe first', 'Newest first');
+    expect(
+      '${browser.value.uri}',
+      '/incidents?st=open&severity=error&sort=new',
+    );
+    expect(
+      api.queries.last,
+      choices(status: .open, severity: .error, sort: .newest),
+    );
+    expect(find.text('4 open'), findsOneWidget);
+    expect(find.text('Filtered: 2 of 4 open'), findsOneWidget);
+    expect(find.text('Open 2'), findsOneWidget);
+    expect(find.textContaining('Resolved and closed'), findsNothing);
+    expect(hidden, findsNothing);
+    // Without the most severe one first there is no highest to name.
+    expect(announced('2 open incidents.'), findsOneWidget);
+
+    // Choosing the same value again reads and announces nothing.
+    final reads = api.queries.length;
+    await pick(tester, 'Newest first', 'Newest first');
+    expect(api.queries, hasLength(reads));
+    expect(hasFocus(choice('Newest first')), isTrue);
+
+    api.initial = everything();
+    await tester.tap(find.text('Clear filters'));
+    await tester.pumpAndSettle();
+    expect('${browser.value.uri}', '/incidents?sort=new');
+    expect(hasFocus(choice('Open and ended')), isTrue);
+    expect(find.text('Clear filters'), findsNothing);
+    expect(row('4'), findsOneWidget);
+    expect(hidden, findsNWidgets(2));
+    await pick(tester, 'Newest first', 'Most severe first');
+    expect('${browser.value.uri}', '/incidents');
+
+    // Ended incidents match by their peak and have one order.
+    api.initial = window(
+      [incident('5', status: 'resolved', firing: 0)],
+      open: 4,
+      ended: 2,
+      matchedOpen: 0,
+      matchedEnded: 1,
+      hiddenOpen: 2,
+      hiddenResolved: 1,
+    );
+    final ended = await open(
+      tester,
+      '/incidents?st=ended&severity=critical&sort=new',
+    );
+    expect(find.text('Filtered: 1 of 2 resolved or closed'), findsOneWidget);
+    expect(find.textContaining('matched by peak severity'), findsOneWidget);
+    expect(
+      find.descendant(of: row('5'), matching: find.text('None')),
+      findsOneWidget,
+    );
+    expect(find.textContaining(RegExp(r'^Open \d')), findsNothing);
+    expect(find.text('Ordered by last change'), findsOneWidget);
+    expect(choice('Newest first'), findsNothing);
+    await pick(tester, 'Ended only', 'Open and ended');
+    expect('${ended.value.uri}', '/incidents?severity=critical&sort=new');
+    expect(choice('Newest first'), findsOneWidget);
+    semantics.dispose();
+  });
+
+  testWidgets('IQ12 No match or too many', (tester) async {
+    final semantics = tester.ensureSemantics();
+    const none = 'No incident matches the filters';
+    for (final (path, label) in [
+      ('/incidents', 'Any severity'),
+      ('/incidents?st=ended', 'Any severity'),
+    ]) {
+      api.initial = everything();
+      final browser = await open(tester, path);
+      api.initial = window(
+        [],
+        open: 4,
+        ended: 2,
+        matchedOpen: 0,
+        matchedEnded: 0,
+        hiddenOpen: 2,
+        hasRules: false,
+      );
+      await pick(tester, label, 'Critical only');
+      expect(find.text(none), findsOneWidget);
+      expect(
+        find.text(
+          'Without them the list has 4 open and 2 resolved or closed incidents.',
+        ),
+        findsOneWidget,
+      );
+      expect(announced('$none.'), findsOneWidget);
+      expect(find.textContaining("rule's threshold"), findsNothing);
+      expect(hasFocus(choice('Critical only')), isTrue);
+      api.initial = everything();
+      await tester.tap(find.text('Clear filters').last);
+      await tester.pumpAndSettle();
+      expect('${browser.value.uri}', '/incidents');
+      expect(hasFocus(choice('Open and ended')), isTrue);
+    }
+
+    // The totals count every match, while the window holds only some.
+    ConsoleIncidentSnapshot limited(int open, int ended, int shownOpen) =>
+        window(
+          [
+            for (var n = 0; n < shownOpen; n++) incident('$n'),
+            for (var n = shownOpen; n < 500; n++)
+              incident('$n', status: 'resolved'),
+          ],
+          open: 600,
+          ended: 700,
+          matchedOpen: open,
+          matchedEnded: ended,
+        );
+    for (final (path, snapshot, notice, last) in [
+      (
+        '/incidents?severity=error',
+        limited(501, 12, 500),
+        '500 of 513 matching incidents shown. '
+            '1 open and 12 resolved and closed incidents are missing.',
+        '1 open and 12 resolved and closed incidents that match are not shown.',
+      ),
+      (
+        '/incidents?severity=error',
+        limited(499, 2, 499),
+        '500 of 501 matching incidents shown. '
+            'All matching open ones are included. '
+            '1 older resolved or closed incident is missing.',
+        '1 older resolved or closed incident that matches is not shown.',
+      ),
+      (
+        '/incidents?st=open',
+        limited(501, 0, 500),
+        '500 of 501 matching incidents shown. 1 open incident is missing.',
+        '1 open incident that matches is not shown.',
+      ),
+      (
+        '/incidents?st=ended',
+        limited(0, 513, 0),
+        '500 of 513 matching incidents shown. '
+            '13 older resolved and closed incidents are missing.',
+        '13 older resolved and closed incidents that match are not shown.',
+      ),
+      (
+        '/incidents?severity=error',
+        limited(400, 100, 400),
+        'Filtered: 400 of 600 open, 100 of 700 resolved or closed',
+        null,
+      ),
+    ]) {
+      api.initial = snapshot;
+      await open(tester, path, height: 50000);
+      expect(status(notice), findsOneWidget, reason: path);
+      final line = find.textContaining('not shown.');
+      expect(line, last == null ? findsNothing : findsOneWidget);
+      if (last != null) {
+        expect(find.text(last), findsOneWidget);
+        expect(
+          tester.getTopLeft(line).dy,
+          greaterThan(tester.getBottomLeft(row('499')).dy),
+        );
+      }
+    }
+    semantics.dispose();
+  });
+
+  for (final (width, scale, direct) in [
+    (1440.0, 1.0, true),
+    (1400.0, 1.0, true),
+    (1217.0, 1.0, true),
+    (901.0, 1.0, true),
+    (900.0, 1.0, true),
+    (760.0, 1.0, true),
+    (700.0, 1.0, true),
+    (699.0, 1.0, true),
+    (680.0, 1.0, true),
+    (679.0, 1.0, false),
+    (390.0, 1.0, false),
+    (320.0, 1.0, false),
+    (1440.0, 2.0, true),
+    (1400.0, 2.0, true),
+    (1360.0, 2.0, true),
+    (1358.0, 2.0, false),
+    (1217.0, 2.0, false),
+    (901.0, 2.0, false),
+    (760.0, 2.0, false),
+    (390.0, 2.0, false),
+    (320.0, 2.0, false),
+  ]) {
+    testWidgets('IQ13 Fold and use a menu at $width px and scale $scale', (
+      tester,
+    ) async {
+      final dark = width == 901 || width == 390;
+      api.initial = window(
+        [incident('1')],
+        matchedOpen: 1,
+        matchedEnded: 0,
+      );
+      await open(
+        tester,
+        '/incidents?severity=warning&sort=chg',
+        width: width,
+        height: scale == 1 ? 900 : 1600,
+        scale: scale,
+        dark: dark,
+      );
+      final filters = find.widgetWithText(OutlinedButton, 'Filters, 1 set');
+      expect(filters, direct ? findsNothing : findsOneWidget);
+      if (!direct) {
+        await tester.tap(filters);
+        await tester.pumpAndSettle();
+        expect(find.text('Keeps the order'), findsOneWidget);
+      }
+      final clear = find.widgetWithText(TextButton, 'Clear filters');
+      final buttons = [
+        choice('Open and ended'),
+        choice('Warning and above'),
+        clear,
+        choice('Last change first').last,
+      ];
+      final folded = MediaQueryData.fromView(tester.view);
+      for (final button in buttons) {
+        final place = tester.getRect(button);
+        expect(place.left, greaterThanOrEqualTo(0));
+        expect(place.right, lessThanOrEqualTo(folded.size.width));
+        expect(
+          place.height,
+          greaterThanOrEqualTo(direct && width >= 700 * scale ? 32 : 44),
+        );
+        final label = tester.renderObject<RenderParagraph>(
+          find.descendant(of: button, matching: find.byType(RichText)).first,
+        );
+        expect(label.didExceedMaxLines, isFalse);
+        if (direct) {
+          expect(place.top, tester.getRect(buttons.first).top);
+          expect(label.size.height, 20 * scale);
+        }
+      }
+      for (final (shown, text) in [
+        ('Open and ended', 'Ended incidents are resolved or closed.'),
+        ('Warning and above', 'Unknown counts as below warning.'),
+        ('Last change first', 'Orders open incidents.'),
+      ]) {
+        await tester.tap(choice(shown).last);
+        await tester.pumpAndSettle();
+        final note = tester.getRect(find.textContaining(text));
+        expect(note.left, greaterThanOrEqualTo(8));
+        expect(note.right, lessThanOrEqualTo(folded.size.width - 8));
+        await press(tester, LogicalKeyboardKey.escape);
+        expect(find.byType(MenuItemButton), findsNothing);
+        expect(hasFocus(choice(shown).last), isTrue);
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('IQ13 the choices work by keyboard and by speech', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    api.initial = everything();
+    final browser = await open(tester, '/incidents');
+    choiceNode(String label) => tester.getSemantics(
+      find.bySemanticsLabel(label),
+    );
+    Focus.of(tester.element(find.text('Open and ended'))).requestFocus();
+    await tester.pumpAndSettle();
+    expect(
+      choiceNode('Status: Open and ended'),
+      isSemantics(
+        isButton: true,
+        hasExpandedState: true,
+        isExpanded: false,
+        hasTapAction: true,
+        isFocused: true,
+      ),
+    );
+    await press(tester, LogicalKeyboardKey.tab);
+    expect(hasFocus(choice('Any severity')), isTrue);
+    await press(tester, LogicalKeyboardKey.arrowDown);
+    expect(hasFocus(item('Any severity')), isTrue);
+    expect(
+      tester.getSemantics(item('Any severity')),
+      isSemantics(
+        label: 'Any severity',
+        isChecked: true,
+        hasCheckedState: true,
+        isInMutuallyExclusiveGroup: true,
+        isFocused: true,
+      ),
+    );
+    final menu = find.byWidgetPredicate(
+      (widget) =>
+          widget is Semantics && widget.properties.role == SemanticsRole.menu,
+    );
+    expect(
+      tester.getSemantics(menu),
+      isSemantics(
+        label: 'Severity',
+        hint:
+            'Open incidents count by severity now, ended ones by their peak. '
+            'Unknown counts as below warning.',
+      ),
+    );
+    for (final (key, text) in [
+      (LogicalKeyboardKey.end, 'Warning and above'),
+      (LogicalKeyboardKey.arrowUp, 'Error and above'),
+      (LogicalKeyboardKey.home, 'Any severity'),
+      (LogicalKeyboardKey.arrowDown, 'Critical only'),
+    ]) {
+      await press(tester, key);
+      expect(hasFocus(item(text)), isTrue, reason: text);
+    }
+    await press(tester, LogicalKeyboardKey.tab);
+    expect(find.byType(MenuItemButton), findsNothing);
+    expect(hasFocus(choice('Most severe first')), isTrue);
+    expect('${browser.value.uri}', '/incidents');
+    await press(tester, LogicalKeyboardKey.enter);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await press(tester, LogicalKeyboardKey.tab);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    expect(find.byType(MenuItemButton), findsNothing);
+    expect(hasFocus(choice('Any severity')), isTrue);
+    await press(tester, LogicalKeyboardKey.tab);
+
+    // A held key opens the menu once and chooses nothing by itself.
+    final reads = api.queries.length;
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.space);
+    await tester.pumpAndSettle();
+    await tester.sendKeyRepeatEvent(LogicalKeyboardKey.space);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.space);
+    await tester.pumpAndSettle();
+    expect(hasFocus(item('Most severe first')), isTrue);
+    await press(tester, LogicalKeyboardKey.arrowDown);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect('${browser.value.uri}', '/incidents?sort=new');
+    expect(api.queries, hasLength(reads + 1));
+    expect(find.byType(MenuItemButton), findsNothing);
+    expect(hasFocus(choice('Newest first')), isTrue);
+    await press(tester, LogicalKeyboardKey.tab);
+    expect(focusedIncident(), '1');
+    semantics.dispose();
+  });
+
+  testWidgets('IQ13 crossing the fold keeps the reader in the choices', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    api.initial = window([incident('1')], matchedOpen: 1, matchedEnded: 0);
+    await open(
+      tester,
+      '/incidents?st=open&severity=error&sort=new',
+      width: 680,
+    );
+    Future<void> resize(double width) async {
+      tester.view.physicalSize = Size(width, 900);
+      await tester.pumpAndSettle();
+      expect(find.byType(MenuItemButton), findsNothing);
+    }
+
+    final filters = find.widgetWithText(OutlinedButton, 'Filters, 2 set');
+    await tester.tap(choice('Error and above'));
+    await tester.pumpAndSettle();
+    await resize(679);
+    expect(hasFocus(filters), isTrue);
+    expect(choice('Open only'), findsNothing);
+    const spoken = 'Filters, 2 set, Open only, error and above, newest first';
+    expect(
+      tester.getSemantics(find.bySemanticsLabel(spoken)),
+      isSemantics(hasExpandedState: true, isExpanded: false),
+    );
+    await press(tester, LogicalKeyboardKey.enter);
+    await tester.tap(choice('Newest first'));
+    await tester.pumpAndSettle();
+    await resize(680);
+    expect(hasFocus(choice('Newest first')), isTrue);
+    await resize(679);
+    await resize(680);
+    expect(hasFocus(choice('Open only')), isTrue);
+    await resize(679);
+
+    // Filters stays open after a choice. Escape closes only what is open.
+    await press(tester, LogicalKeyboardKey.enter);
+    await pick(tester, 'Newest first', 'Most severe first');
+    expect(hasFocus(choice('Most severe first')), isTrue);
+    expect(find.text('Keeps the order'), findsNothing);
+    await press(tester, LogicalKeyboardKey.enter);
+    await press(tester, LogicalKeyboardKey.escape);
+    expect(hasFocus(choice('Most severe first')), isTrue);
+    await press(tester, LogicalKeyboardKey.escape);
+    expect(hasFocus(filters), isTrue);
+    expect(choice('Most severe first'), findsNothing);
+
+    // Clear also works from the list while Filters is closed.
+    await press(tester, LogicalKeyboardKey.enter);
+    await tester.tap(find.text('Clear filters'));
+    await tester.pumpAndSettle();
+    expect(hasFocus(choice('Open and ended')), isTrue);
+    api.initial = window([], open: 1, matchedOpen: 0, matchedEnded: 0);
+    await pick(tester, 'Any severity', 'Critical only');
+    await press(tester, LogicalKeyboardKey.escape);
+    await tester.tap(find.text('Clear filters'));
+    await tester.pumpAndSettle();
+    expect(hasFocus(choice('Filters')), isTrue);
+    semantics.dispose();
+  });
+
+  testWidgets('IQ13 a short window scrolls to the list', (tester) async {
+    api.initial = everything();
+    await open(tester, '/incidents', width: 390, height: 300, scale: 2);
+    await tester.tap(choice('Filters'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(choice('Most severe first').last);
+    await tester.pumpAndSettle();
+    await tester.tap(choice('Most severe first').last);
+    await tester.pumpAndSettle();
+    await press(tester, LogicalKeyboardKey.end);
+    final last = tester.getRect(item('Last change first'));
+    expect(last.top, greaterThanOrEqualTo(0));
+    expect(last.bottom, lessThanOrEqualTo(300));
+    await press(tester, LogicalKeyboardKey.escape);
+    await tester.scrollUntilVisible(
+      row('1'),
+      100,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('IQ16 A row leaves and another arrives', (tester) async {
+    final semantics = tester.ensureSemantics();
+    controller.show(choices(status: .open, severity: .warning));
+    ConsoleIncidentView at(String id, String severity) =>
+        incident(id).copyWith(currentSeverity: severity);
+    ConsoleIncidentSnapshot matching(
+      List<ConsoleIncidentView> rows, {
+      int open = 6,
+    }) => window(
+      rows,
+      open: open,
+      ended: 2,
+      matchedOpen: rows.length,
+      matchedEnded: 0,
+      hiddenOpen: 3,
+    );
+    Future<void> next(
+      ConsoleIncidentSnapshot snapshot, [
+      List<ConsoleIncidentView> updates = const [],
+    ]) async {
+      api.pages.add(() async => changes(snapshot, updates: updates));
+      await controller.pull();
+      await tester.pump();
+    }
+
+    Finder says(String text) => find.descendant(
+      of: find.byType(ConsoleStatusLine),
+      matching: find.text(text),
+    );
+    api.details.add(() async => members([member('10')]));
+    final [one, two, three, four] = [
+      at('1', 'critical'),
+      at('2', 'error'),
+      at('3', 'error'),
+      at('4', 'warning'),
+    ];
+    await show(tester, matching([one, two, three, four]));
+    await expand(tester, '1');
+
+    // The expansion freezes and the collapsed row waits to leave.
+    await next(matching([three, four]), [at('2', 'info')]);
+    expect(says('1 incident would leave the list.'), findsOneWidget);
+    expect(find.text('Open 2'), findsOneWidget);
+    expect(find.byType(IncidentRow), findsNWidgets(4));
+    expect(
+      find.descendant(of: row('2'), matching: find.text('Info')),
+      findsOneWidget,
+    );
+    expect(controller.currentRow('2'), isNull);
+    expect(find.textContaining("rule's threshold"), findsNothing);
+    const frozen =
+        'This incident is no longer in this list. '
+        'Its details stay as they were at ';
+    expect(find.textContaining(frozen), findsOneWidget);
+    expect(
+      find.descendant(of: row('1'), matching: find.text('Critical')),
+      findsWidgets,
+    );
+
+    // All three kinds have their own count, in the list and in speech.
+    const mixed =
+        '1 new incident, highest critical. 1 other would move. '
+        '1 would leave the list.';
+    now = now.add(const Duration(seconds: 11));
+    await next(matching([at('5', 'critical'), at('4', 'error'), three]));
+    expect(says(mixed), findsOneWidget);
+    expect(announced(mixed), findsOneWidget);
+    await tester.tap(find.text('Show changes'));
+    await tester.pumpAndSettle();
+    expect(row('2'), findsNothing);
+    expect(row('5'), findsOneWidget);
+    expect(row('1'), findsOneWidget);
+    expect(says('Filtered: 3 of 6 open'), findsOneWidget);
+
+    // Without a match the expansion stays until the reader collapses it.
+    await next(matching([], open: 3));
+    await tester.tap(find.text('Show changes'));
+    await tester.pumpAndSettle();
+    expect(find.text('Open 0'), findsOneWidget);
+    expect(find.textContaining(frozen), findsOneWidget);
+    expect(find.text('No incident matches the filters'), findsNothing);
+    expect(says('Filtered: 0 of 3 open'), findsOneWidget);
+    await next(matching([one]));
+    expect(find.textContaining(frozen), findsNothing);
+    await next(matching([], open: 3));
+    now = now.add(const Duration(seconds: 11));
+    await tester.tap(row('1'));
+    await tester.pumpAndSettle();
+    expect(find.text('No incident matches the filters'), findsOneWidget);
+    semantics.dispose();
+  });
+
+  testWidgets('IQ16 collapsing the last row returns to the choices', (
+    tester,
+  ) async {
+    api.initial = window([incident('1')], matchedOpen: 1, matchedEnded: 0);
+    final browser = await open(tester, '/incidents?st=open');
+    await expand(tester, '1');
+    api.initial = window([], matchedOpen: 0, matchedEnded: 0);
+    api.streams.last.add(FeedWakeUp());
+    await tester.pump();
+    timers.timers
+        .lastWhere(
+          (timer) =>
+              timer.isActive &&
+              timer.duration == const Duration(milliseconds: 500),
+        )
+        .fire();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('no longer in this list'), findsOneWidget);
+    await press(tester, LogicalKeyboardKey.escape);
+    expect(find.text('No incident matches the filters'), findsOneWidget);
+    expect(hasFocus(choice('Open only')), isTrue);
+    expect('${browser.value.uri}', '/incidents?st=open');
+  });
+
+  testWidgets('IQ16 only the pointer holds a leaving row for five seconds', (
+    tester,
+  ) async {
+    await show(tester, window([incident('1'), incident('2')]));
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: tester.getCenter(row('1')));
+    await mouse.moveBy(const Offset(1, 1));
+    await update(tester, window([incident('1')]));
+    expect(find.text('1 incident would leave the list.'), findsOneWidget);
+    expect(row('2'), findsOneWidget);
+    now = now.add(const Duration(seconds: 5));
+    timers.timers
+        .lastWhere(
+          (timer) =>
+              timer.isActive && timer.duration == const Duration(seconds: 5),
+        )
+        .fire();
+    await tester.pump();
+    expect(row('2'), findsNothing);
+    expect(find.textContaining('would leave'), findsNothing);
+  });
+
+  testWidgets('UI4 a filtered list names each empty section', (tester) async {
+    controller.show(choices(severity: .error));
+    ConsoleIncidentSnapshot only(String status) => window(
+      [incident('1', status: status)],
+      open: 4,
+      ended: 2,
+      matchedOpen: status == 'open' ? 1 : 0,
+      matchedEnded: status == 'open' ? 0 : 1,
+    );
+    await show(tester, only('open'));
+    expect(
+      find.text('No resolved or closed incident matches the filters.'),
+      findsOneWidget,
+    );
+    expect(find.text('Resolved and closed 0'), findsOneWidget);
+    await update(tester, only('resolved'));
+    expect(find.text('No open incident matches the filters.'), findsOneWidget);
+    expect(find.text('Open 0'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    expect(focusedIncident(), '1');
+  });
 }

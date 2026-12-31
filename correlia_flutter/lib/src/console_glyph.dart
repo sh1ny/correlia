@@ -6,6 +6,7 @@ enum ConsoleSymbol {
   incidents,
   alerts,
   chevron,
+  expand,
   open,
   person,
   live,
@@ -100,6 +101,8 @@ final class _GlyphPainter extends CustomPainter {
         canvas.drawLine(const Offset(7, 14.3), const Offset(9, 14.3), pen);
       case ConsoleSymbol.chevron:
         trace(const [Offset(6, 3.5), Offset(10.5, 8), Offset(6, 12.5)]);
+      case ConsoleSymbol.expand:
+        trace(const [Offset(3.5, 6), Offset(8, 10.5), Offset(12.5, 6)]);
       case ConsoleSymbol.open:
       case ConsoleSymbol.connecting:
         if (symbol == ConsoleSymbol.connecting) pen.strokeWidth = 4;

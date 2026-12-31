@@ -231,6 +231,144 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{firing} of {members} firing'**
   String firingOf(int firing, int members);
+
+  /// Spoken name of the choices above the list of incidents
+  ///
+  /// In en, this message translates to:
+  /// **'Filters and order'**
+  String get listChoices;
+
+  /// Spoken name of a choice with its current value
+  ///
+  /// In en, this message translates to:
+  /// **'{name}: {value}'**
+  String choice(String name, String value);
+
+  /// No description provided for @statusChoice.
+  ///
+  /// In en, this message translates to:
+  /// **'Status'**
+  String get statusChoice;
+
+  /// No description provided for @showAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Open and ended'**
+  String get showAll;
+
+  /// No description provided for @showOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'Open only'**
+  String get showOpen;
+
+  /// No description provided for @showEnded.
+  ///
+  /// In en, this message translates to:
+  /// **'Ended only'**
+  String get showEnded;
+
+  /// No description provided for @statusNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Ended incidents are resolved or closed.'**
+  String get statusNote;
+
+  /// No description provided for @severityChoice.
+  ///
+  /// In en, this message translates to:
+  /// **'Severity'**
+  String get severityChoice;
+
+  /// No description provided for @severityAny.
+  ///
+  /// In en, this message translates to:
+  /// **'Any severity'**
+  String get severityAny;
+
+  /// No description provided for @severityCritical.
+  ///
+  /// In en, this message translates to:
+  /// **'Critical only'**
+  String get severityCritical;
+
+  /// No description provided for @severityError.
+  ///
+  /// In en, this message translates to:
+  /// **'Error and above'**
+  String get severityError;
+
+  /// No description provided for @severityWarning.
+  ///
+  /// In en, this message translates to:
+  /// **'Warning and above'**
+  String get severityWarning;
+
+  /// No description provided for @severityNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Open incidents count by severity now, ended ones by their peak. Unknown counts as below warning.'**
+  String get severityNote;
+
+  /// No description provided for @orderChoice.
+  ///
+  /// In en, this message translates to:
+  /// **'Order'**
+  String get orderChoice;
+
+  /// No description provided for @orderSeverity.
+  ///
+  /// In en, this message translates to:
+  /// **'Most severe first'**
+  String get orderSeverity;
+
+  /// No description provided for @orderNewest.
+  ///
+  /// In en, this message translates to:
+  /// **'Newest first'**
+  String get orderNewest;
+
+  /// No description provided for @orderChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Last change first'**
+  String get orderChanged;
+
+  /// No description provided for @orderNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Orders open incidents. Ended ones follow, last change first.'**
+  String get orderNote;
+
+  /// Marks the order that the list has without a choice
+  ///
+  /// In en, this message translates to:
+  /// **'Default'**
+  String get orderDefault;
+
+  /// Takes the place of the order when only ended incidents show
+  ///
+  /// In en, this message translates to:
+  /// **'Ordered by last change'**
+  String get orderOfEnded;
+
+  /// No description provided for @clearFilters.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear filters'**
+  String get clearFilters;
+
+  /// Says beside Clear filters what it does not reset
+  ///
+  /// In en, this message translates to:
+  /// **'Keeps the order'**
+  String get keepsOrder;
+
+  /// Opens the choices in a narrow window. The count leaves out the order
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{Filters} other{Filters, {count} set}}'**
+  String filters(int count);
 }
 
 class _AppLocalizationsDelegate

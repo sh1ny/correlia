@@ -18,6 +18,7 @@ import 'package:serverpod/serverpod.dart';
 import 'package:test/test.dart';
 
 import '../integration/test_tools/serverpod_test_tools.dart';
+import '../support/counting_session.dart';
 import '../support/incident_fixture.dart';
 import '../support/incident_pipeline.dart';
 import '../support/source_names.dart';
@@ -50,8 +51,10 @@ void main() {
         session,
         (sql) => run(IncidentConsoleReader(sql, teamReader(by ?? viewer))),
       );
-      Future<ConsoleIncidentSnapshot> snapshot({PersonRow? by}) =>
-          read((r) => r.snapshot(), by: by);
+      Future<ConsoleIncidentSnapshot> snapshot({
+        PersonRow? by,
+        ConsoleIncidentQuery? query,
+      }) => read((r) => r.snapshot(query), by: by);
       Future<ConsoleIncidentFeed> feed(
         String cursor, {
         int limit = 100,
@@ -226,6 +229,409 @@ SELECT @time::timestamptz+(id/2)*interval '1 second','incident',id,1,'opened','p
 
       Future<void> grant(PersonRow person, String team, String? role) =>
           session.db.unsafeExecute(teamGrant(person.id!, team, role));
+
+      ConsoleIncidentQuery query([
+        ConsoleIncidentStatus status = .all,
+        ConsoleIncidentSeverity severity = .any,
+        ConsoleIncidentSort sort = .severity,
+      ]) =>
+          ConsoleIncidentQuery(status: status, severity: severity, sort: sort);
+
+      /// The open and ended matches after the four totals.
+      (int, int, int, int, int?, int?) counts(ConsoleIncidentSnapshot s) => (
+        s.openTotal,
+        s.endedTotal,
+        s.hiddenOpen,
+        s.hiddenResolved,
+        s.matchedOpen,
+        s.matchedEnded,
+      );
+
+      /// Adds incidents by number. A `changed` second adds one public activity.
+      Future<void> put(Iterable<Map<String, Object?>> incidents) =>
+          session.db.unsafeExecute(
+            '''
+WITH given AS (SELECT * FROM jsonb_to_recordset(@rows::jsonb) AS g(id bigint,tenant text,
+  status text,hidden boolean,severity text,peak text,opened bigint,nanos int,changed int,team text)
+), team AS (INSERT INTO team SELECT DISTINCT team,team FROM given WHERE team IS NOT NULL
+  ON CONFLICT DO NOTHING), added AS (
+  INSERT INTO incidents(id,tenant,rule_id,group_digest,lock_key,display_parts,status,
+    admission_open,opened_seconds,opened_nanos,snapshot_id,threshold_unit,threshold_count,
+    reopen_seconds,version,crossed_version,crossed_seconds,crossed_nanos,current_severity,
+    peak_severity,created_at,updated_at,team_id)
+  SELECT id,COALESCE(tenant,'default'),'r',id::text,id,'[]',COALESCE(status,'open'),true,
+    COALESCE(opened,0),COALESCE(nanos,0),'legacy','observations',1,0,1,
+    CASE WHEN hidden THEN NULL ELSE 1 END,CASE WHEN hidden THEN NULL ELSE 0 END,
+    CASE WHEN hidden THEN NULL ELSE 0 END,severity,peak,@time,@time,team FROM given)
+INSERT INTO activity(occurred_at,entity_kind,entity_id,entity_version,change_kind,actor_kind)
+SELECT @time::timestamptz+changed*interval '1 second','incident',id,1,'opened','pipeline'
+FROM given WHERE changed IS NOT NULL''',
+            parameters: QueryParameters.named({
+              'rows': jsonEncode([...incidents]),
+              'time': h.now,
+            }),
+          );
+
+      Future<int> activities() async =>
+          (await h.rows('SELECT count(*) AS n FROM activity')).single['n']
+              as int;
+
+      test('IQ1 Every threshold and status', () async {
+        const severities = [
+          'critical',
+          'error',
+          'warning',
+          'unknown',
+          'info',
+          null,
+        ];
+        var next = 0;
+        final stored = [
+          for (final status in ['open', 'resolved', 'closed'])
+            for (final severity in severities)
+              for (final peak in severities)
+                {
+                  'id': ++next,
+                  'status': status,
+                  'severity': severity,
+                  'peak': peak,
+                  'changed': 0,
+                },
+        ];
+        await put(stored);
+        await put([
+          {'id': 201, 'severity': 'critical', 'hidden': true},
+          {'id': 202, 'status': 'resolved', 'peak': 'critical', 'hidden': true},
+        ]);
+        const accepted = <ConsoleIncidentSeverity, List<String?>>{
+          .any: severities,
+          .critical: ['critical'],
+          .error: ['critical', 'error'],
+          .warning: ['critical', 'error', 'warning'],
+        };
+        final before = await activities();
+        for (final status in ConsoleIncidentStatus.values) {
+          for (final MapEntry(key: severity, value: levels)
+              in accepted.entries) {
+            List<String> matching(bool open) => [
+              for (final row in stored)
+                if ((row['status'] == 'open') == open &&
+                    levels.contains(row[open ? 'severity' : 'peak']))
+                  '${row['id']}',
+            ];
+            // The table lists the severities in their order.
+            final open = status == .ended ? <String>[] : matching(true);
+            final ended = status == .open ? <String>[] : matching(false);
+            final found = await snapshot(query: query(status, severity));
+            final reason = '${status.name} ${severity.name}';
+            expect(ids(found), [...open, ...ended], reason: reason);
+            expect(counts(found), (
+              36,
+              72,
+              1,
+              1,
+              open.length,
+              ended.length,
+            ), reason: reason);
+          }
+        }
+        expect(await activities(), before);
+
+        await session.db.unsafeExecute(
+          "SELECT setval(pg_get_serial_sequence('incidents','id'),300)",
+        );
+        // A warning that was critical: the current severity decides while it is
+        // open, the peak after a close with firing members.
+        h.publish([incidentRule('r', count: 1)]);
+        await h.fire('worst', t: 1, severity: EventSeverity.critical);
+        await h.fire('worst', t: 2, severity: EventSeverity.warning);
+        final id = (await h.incidentIds()).last;
+        final error = query(.all, .error);
+        final critical = query(.all, .critical);
+        expect(ids(await snapshot(query: error)), isNot(contains('$id')));
+        await h.close(id);
+        final closed = (await snapshot(
+          query: critical,
+        )).rows.singleWhere((row) => row.id == '$id');
+        expect(
+          (closed.currentSeverity, closed.peakSeverity, closed.firing),
+          ('warning', 'critical', 1),
+        );
+      });
+
+      test('IQ2 A match beyond the default window', () async {
+        await put([
+          for (var n = 1; n <= 600; n++) {'id': n, 'severity': 'critical'},
+          for (var n = 601; n <= 1101; n++)
+            {
+              'id': n,
+              'status': n.isEven ? 'resolved' : 'closed',
+              'peak': 'error',
+              'changed': n,
+            },
+          for (final (index, other) in [
+            {'hidden': true},
+            {'tenant': 'other'},
+            {'team': 'red'},
+            {'peak': 'warning'},
+          ].indexed)
+            {
+              'id': 1200 + index,
+              'status': 'resolved',
+              'peak': 'critical',
+              'changed': 5000,
+              ...other,
+            },
+        ]);
+        expect(ids(await snapshot()), [for (var n = 1; n <= 500; n++) '$n']);
+        final found = await snapshot(query: query(.ended, .error));
+        expect(ids(found), [for (var n = 1101; n > 601; n--) '$n']);
+        expect(counts(found), (600, 502, 0, 1, 0, 501));
+      });
+
+      test('IQ3 Three orders with ties', () async {
+        await put([
+          {'id': 12, 'severity': 'info', 'opened': 1, 'changed': 90},
+          for (final id in [10, 9])
+            {
+              'id': id,
+              'severity': 'critical',
+              'opened': 50,
+              'nanos': 7,
+              'changed': 60,
+            },
+          {
+            'id': 11,
+            'severity': 'warning',
+            'opened': 50,
+            'nanos': 8,
+            'changed': 55,
+          },
+        ]);
+        Future<void> orders() async {
+          for (final (sort, order) in <(ConsoleIncidentSort, List<String>)>[
+            (.severity, ['9', '10', '11', '12']),
+            (.newest, ['11', '9', '10', '12']),
+            (.changed, ['12', '9', '10', '11']),
+          ]) {
+            expect(
+              ids(await snapshot(query: query(.all, .any, sort))),
+              order,
+              reason: sort.name,
+            );
+          }
+        }
+
+        await orders();
+        await activity(11, 2, 'note_added');
+        await activity(10, 2, 'test_new_unclassified_kind');
+        await orders();
+      });
+
+      test('IQ4 Ended fill and null times', () async {
+        await put([
+          for (var n = 1; n <= 499; n++) {'id': n, 'severity': 'warning'},
+          {'id': 1000, 'status': 'resolved', 'changed': 9},
+          {'id': 999, 'status': 'closed', 'changed': 9},
+          {'id': 998, 'status': 'resolved'},
+        ]);
+        final ended = await snapshot(query: query(.ended));
+        expect(ids(ended), ['999', '1000', '998']);
+        expect(ended.rows.last.lastChange, isNull);
+        expect(counts(ended), (499, 3, 0, 0, 0, 3));
+        final open = [for (var n = 1; n <= 499; n++) '$n'];
+        for (final sort in ConsoleIncidentSort.values) {
+          final all = await snapshot(query: query(.all, .any, sort));
+          expect(ids(all), [...open, '999'], reason: sort.name);
+          expect(counts(all), (499, 3, 0, 0, 499, 3));
+        }
+        for (final id in [500, 501]) {
+          await put([
+            {'id': id, 'severity': 'warning'},
+          ]);
+          for (final sort in ConsoleIncidentSort.values) {
+            final full = await snapshot(query: query(.all, .any, sort));
+            expect(ids(full), [...open, '500'], reason: sort.name);
+            expect(counts(full), (id, 3, 0, 0, id, 3));
+          }
+        }
+      });
+
+      test('IQ9 Hidden competitors', () async {
+        final outsider = await addReader(session);
+        final admin = await addReader(session, role: .admin);
+        await grant(viewer, 'blue', 'viewer');
+        await put([
+          {'id': 1, 'severity': 'warning', 'opened': 5, 'changed': 5},
+          {'id': 2, 'severity': 'error', 'opened': 4, 'changed': 6},
+          {'id': 3, 'status': 'closed', 'peak': 'error', 'changed': 5},
+        ]);
+        final queries = [
+          for (final sort in ConsoleIncidentSort.values)
+            for (final severity in <ConsoleIncidentSeverity>[.any, .error])
+              query(.all, severity, sort),
+        ];
+        Future<List<Object>> seen(PersonRow by) async => [
+          for (final query in queries)
+            await snapshot(by: by, query: query).then(
+              (s) => '${[...ids(s)]} ${counts(s)}',
+            ),
+        ];
+        final alone = await seen(outsider);
+        expect(await seen(viewer), alone);
+
+        // Every hidden incident would come first, and they fill the window.
+        await put([
+          for (final (team, first) in [('blue', 100), ('red', 1000)])
+            for (var n = first; n < first + 300; n++)
+              {
+                'id': n,
+                'team': team,
+                'severity': 'critical',
+                'opened': 90,
+                'changed': 90,
+              },
+          for (final (index, team) in ['blue', 'red'].indexed)
+            {
+              'id': 2000 + index,
+              'team': team,
+              'status': 'resolved',
+              'peak': 'critical',
+              'changed': 95,
+            },
+        ]);
+        expect(await seen(outsider), alone);
+        for (final query in queries) {
+          final own = await snapshot(query: query);
+          final more = query.severity == .any ? 2 : 1;
+          expect(counts(own), (302, 2, 0, 0, 300 + more, 2));
+          expect(ids(own).take(300), [for (var n = 100; n < 400; n++) '$n']);
+          expect(ids(own).skip(300 + more), ['2000', '3']);
+          final all = await snapshot(by: admin, query: query);
+          expect(counts(all), (602, 3, 0, 0, 600 + more, 3));
+          expect(ids(all), [
+            for (var n = 100; n < 400; n++) '$n',
+            for (var n = 1000; n < 1200; n++) '$n',
+          ]);
+        }
+
+        // Many teams need no more statements, and a lost role counts at once.
+        Future<int> statements() async {
+          final counted = CountingSession(session);
+          await reader.run(
+            counted,
+            (sql) => IncidentConsoleReader(
+              sql,
+              teamReader(viewer),
+            ).snapshot(queries.last),
+          );
+          await counted.close();
+          return counted.statements;
+        }
+
+        final one = await statements();
+        await session.db.unsafeSimpleExecute('''
+INSERT INTO team SELECT 'team'||n,'Team' FROM generate_series(1,1000) n;
+INSERT INTO team_member SELECT '${viewer.id}','team'||n,'viewer'
+FROM generate_series(1,50) n;
+''');
+        expect(await statements(), one);
+        await grant(viewer, 'blue', null);
+        expect(await seen(viewer), alone);
+      });
+
+      test('IQ7 The window changes but the ledger does not', () async {
+        final critical = query(.open, .critical, .newest);
+        await put([
+          for (final (index, severity) in [
+            'critical',
+            'critical',
+            'warning',
+            'error',
+          ].indexed)
+            {'id': index + 1, 'severity': severity, 'opened': index},
+          {'id': 5, 'severity': 'critical', 'hidden': true},
+        ]);
+        await activity(1, 1, 'opened');
+        await waitForSetupActivity();
+        final start = (await snapshot(query: critical)).cursor;
+
+        /// Reads the same page with and without the query, in one view.
+        Future<(ConsoleIncidentFeed, ConsoleIncidentFeed)> both(
+          IncidentReadSql sql,
+          int limit,
+        ) async {
+          final reader = IncidentConsoleReader(sql, teamReader(viewer));
+          final from = FeedCursor.parse(start);
+          return (
+            await reader.feed(from, limit, critical),
+            await reader.feed(from, limit),
+          );
+        }
+
+        void sameLedger((ConsoleIncidentFeed, ConsoleIncidentFeed) pages) {
+          Object? ledger(ConsoleIncidentFeed page) => {
+            ...page.toJson()..remove('window'),
+            'updates': {for (final row in page.updates) row.id: row.toJson()},
+            'cursor': page.window.cursor,
+            'stamp': page.window.accessStamp,
+            'rules': page.window.hasRules,
+            'totals': '${totals(page.window)}',
+          };
+          expect(ledger(pages.$1), ledger(pages.$2));
+        }
+
+        // One match leaves, an error becomes critical without any activity and
+        // a warning changes but still does not match.
+        final viewed = Completer<void>();
+        final release = Completer<void>();
+        final held = reader.run(session, (sql) async {
+          await sql.query('SELECT 1');
+          viewed.complete();
+          await release.future;
+          return both(sql, 100);
+        });
+        try {
+          await viewed.future;
+          await session.db.transaction((tx) async {
+            await session.db.unsafeExecute(
+              "UPDATE incidents SET current_severity=CASE id WHEN 1 THEN 'info' "
+              "ELSE 'critical' END WHERE id IN (1,4)",
+              transaction: tx,
+            );
+            await activity(1, 2, 'severity_changed', tx: tx);
+            await activity(3, 2, 'acknowledged', tx: tx);
+          });
+        } finally {
+          release.complete();
+        }
+        final old = await held;
+        sameLedger(old);
+        expect(ids(old.$1.window), ['2', '1']);
+        expect(counts(old.$1.window), (4, 0, 1, 0, 2, 0));
+        expect(old.$1.entries, isEmpty);
+
+        while ((await feed(start)).heldBack) {}
+        final now = await reader.run(session, (sql) => both(sql, 100));
+        sameLedger(now);
+        expect(ids(now.$1.window), ['4', '2']);
+        expect(counts(now.$1.window), (4, 0, 1, 0, 2, 0));
+        expect(counts(now.$2.window), (4, 0, 1, 0, 4, 0));
+        expect(now.$1.entries.map((e) => e.incidentId), ['1', '3']);
+        expect(now.$1.updates.map((r) => r.id), unorderedEquals(['1', '3']));
+
+        final short = await reader.run(session, (sql) => both(sql, 1));
+        sameLedger(short);
+        expect((short.$1.more, short.$1.entries.length), (true, 1));
+
+        await blocking(() async {
+          await activity(2, 2, 'acknowledged');
+          final delayed = await reader.run(session, (sql) => both(sql, 100));
+          sameLedger(delayed);
+          expect(delayed.$1.heldBack, isTrue);
+          expect(delayed.$1.entries, hasLength(2));
+        });
+      });
 
       test('TR5 Same session across a grant change', () async {
         await insertIncidents([

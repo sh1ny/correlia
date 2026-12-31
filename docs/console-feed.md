@@ -219,10 +219,33 @@ When **Show them** appears, select it to add newly joined alerts to the
 displayed members. A related incident number links to that incident only if
 it is in the current list.
 
-The list shows up to 500 incidents that have reached their rule's threshold.
-Groups below threshold are counted but do not get rows. Counts and visible
-values keep updating while the console holds changes to the row order.
-Select **Show changes** when it appears to apply the new order.
+Above the list you choose which incidents it shows and in which order. A list narrower than
+680 px keeps the three choices behind **Filters**. That width grows with the text size of the browser.
+
+| Choice | Values |
+|---|---|
+| Status | **Open and ended**, **Open only**, **Ended only**. Ended incidents are resolved or closed. |
+| Severity | **Any severity**, **Critical only**, **Error and above**, **Warning and above** |
+| Order | **Most severe first**, **Newest first**, **Last change first** |
+
+- A choice applies at once, and the server searches every incident you may read. **Clear filters** resets
+  status and severity and keeps the order.
+- Severity compares the current severity of an open incident and the peak severity of an ended one, so
+  a resolved incident can match **Critical only** although its row now shows no severity.
+  Unknown counts as below warning.
+- The order applies to open incidents. Ended ones follow them, last change first.
+- The address holds the choices, for example `/incidents?st=open&severity=error&sort=new`. You can
+  bookmark or send it. Everyone who opens it sees only the incidents they may read. If the console does not
+  understand an address, it shows no incidents and offers **Show all incidents**.
+- Incidents and Alerts have separate filters. The numbers in the navigation count everything you may
+  read, with or without filters.
+- An expanded incident that stops matching stays open with a notice until you collapse it.
+  Its details no longer update.
+
+The list shows up to 500 incidents that have reached their rule's threshold. If more match, the
+status line and the last line say how many are missing. Without filters the list also counts the groups
+below their threshold, which have no rows. Counts and visible values keep updating while the console
+holds changes to the row order. Select **Show changes** when it appears to apply the new order.
 
 ![Expanded open incident in Correlia 0.1.0, showing its grouping and two fictional firing alerts](screenshots/incident-open.png)
 
@@ -239,18 +262,21 @@ operations.
 
 Both lists use `alertConsole.wakeUps()`.
 
-- `incidentConsole.snapshot()` returns at most 500 incidents that have reached
-  their threshold and that [the person's teams](#what-teams-change) allow. Open incidents come first: critical, error, warning, unknown,
+- `incidentConsole.snapshot(query: …)` returns at most 500 incidents that match the
+  [query](#incident-list-query), have reached their threshold and that [the person's teams](#what-teams-change) allow. Open incidents come first: critical, error, warning, unknown,
   info, then none; newest opening time first within each severity. The most
   recently changed ended incidents fill the remaining places. Incident numbers
   break ties. This sort does not change the stored current or peak severity.
-- `incidentConsole.feed(cursor, limit)` clamps the limit to 1–1,000. The browser
+- `incidentConsole.feed(cursor, limit, query: …)` clamps the limit to 1–1,000. The browser
   asks for 200. Each page contains the current window and all four totals, even
   if the change affected only a hidden count. Activity is ordered by transaction
   ID and then activity ID, strictly below the transaction watermark. Entries for alerts,
   notes, groups below their threshold and hidden incidents take no place on a page. An incident
   projection can be newer than the accompanying activity. Counts, projections
   and cursor come from one database view.
+- The query changes only the window. Entries, updates, `more`, `heldBack` and the
+  cursor are the same for every query, so one cursor works with all of them. A page can
+  hold updates for incidents outside the window. Do not add those to the list.
 - `owner`, `closedBy` and `splitBy` are text to display, not IDs. If the record
   names a person, the reply gives their current email address. Every signed-in
   role gets it, viewers included. `ownerRemoved`, `closedByRemoved` and
@@ -336,3 +362,36 @@ are observed times, not the time an activity entry was recorded. Older data is n
 The browser receives only the fields needed for display: no credential, note,
 raw alert payload, internal lock key or rule body. Grouping values that appear
 on-screen do not go into console access errors, logs or output messages.
+
+### Incident list query
+
+Both list calls take an optional `query`. It has three fields, all required:
+
+| Field | Values | Meaning |
+|---|---|---|
+| `status` | `all`, `open`, `ended` | Ended means resolved or closed, also by a merge. |
+| `severity` | `any`, `critical`, `error`, `warning` | The lowest severity that matches. `error` also gives critical, `warning` gives all three. |
+| `sort` | `severity`, `newest`, `changed` | The order of the open incidents. |
+
+Without a query you get `all`, `any` and `severity`. For example, this body asks for open
+incidents of error and above, newest first:
+
+```json
+{"query": {"status": "open", "severity": "error", "sort": "newest"}}
+```
+
+- Severity compares the current severity of an open incident and the peak severity of
+  an ended one. An open warning that was critical earlier does not match `critical`. After it
+  closes it does. Incidents with severity unknown, info or none match only `any`.
+- `severity` orders open incidents as described above. `newest` puts the latest opening
+  time first. `changed` puts the latest visible change first. Private notes do not count as a
+  change, and incidents without a visible change come last.
+- Ended incidents always follow the open ones and always have the latest change first.
+- `matchedOpen` and `matchedEnded` count all matches before the limit of 500. A category that
+  the query leaves out has zero. `openTotal`, `endedTotal`, `hiddenOpen` and `hiddenResolved`
+  keep counting everything the person may read. To find how many matches are missing from
+  the window, subtract its open and ended rows from the two counts.
+- A value that is not in the table, or a query without one of its fields, fails. The server
+  does not use a default instead.
+- An older server has no `matchedOpen` and `matchedEnded`. If you sent anything but the
+  defaults and either count is missing, do not use the reply.

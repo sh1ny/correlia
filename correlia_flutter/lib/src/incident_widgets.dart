@@ -43,12 +43,16 @@ final class IncidentLine extends StatelessWidget {
     required this.width,
     required this.text,
     this.count,
+    this.remark,
     this.highlighted = false,
     this.padding,
   });
   final double width;
   final String text;
   final int? count;
+
+  /// How the incidents below a heading were chosen.
+  final String? remark;
   final bool highlighted;
   final EdgeInsets? padding;
 
@@ -57,6 +61,32 @@ final class IncidentLine extends StatelessWidget {
     final colors = ConsoleColors.of(context);
     final total = count;
     final label = Text(text, style: TextStyle(color: colors.muted));
+    Widget heading(int total) => Semantics(
+      headingLevel: 2,
+      child: Text.rich(
+        TextSpan(
+          text: text,
+          children: [
+            const TextSpan(
+              text: ' ',
+              style: TextStyle(letterSpacing: 4),
+            ),
+            TextSpan(
+              text: consoleCount(total),
+              style: TextStyle(
+                color: colors.muted,
+                fontWeight: FontWeight.w400,
+              ),
+            ),
+          ],
+        ),
+        style: TextStyle(
+          color: colors.ink,
+          fontWeight: FontWeight.w700,
+          height: 24 / 15,
+        ),
+      ),
+    );
     return Container(
       constraints: total == null && padding == null
           ? const BoxConstraints(minHeight: 40)
@@ -92,31 +122,15 @@ final class IncidentLine extends StatelessWidget {
                     child: label,
                   )
                 : label)
-          : Semantics(
-              headingLevel: 2,
-              child: Text.rich(
-                TextSpan(
-                  text: text,
-                  children: [
-                    const TextSpan(
-                      text: ' ',
-                      style: TextStyle(letterSpacing: 4),
-                    ),
-                    TextSpan(
-                      text: consoleCount(total),
-                      style: TextStyle(
-                        color: colors.muted,
-                        fontWeight: FontWeight.w400,
-                      ),
-                    ),
-                  ],
-                ),
-                style: TextStyle(
-                  color: colors.ink,
-                  fontWeight: FontWeight.w700,
-                  height: 24 / 15,
-                ),
-              ),
+          : remark == null
+          ? heading(total)
+          : Wrap(
+              spacing: width < 700 ? 7 : 12,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                heading(total),
+                Text(remark!, style: TextStyle(color: colors.muted)),
+              ],
             ),
     );
   }
@@ -1278,7 +1292,7 @@ final class _IncidentDetailsState extends State<IncidentDetails> {
     final bodyFacts = <Widget>[
       if (frozen != null)
         _notice(
-          'This incident is no longer among the 500 listed. Its details stay as they were at ${consoleClock(frozen)} until you collapse it.',
+          'This incident is no longer in this list. Its details stay as they were at ${consoleClock(frozen)} until you collapse it.',
         ),
       if (ruleNotice(row) case final notice?) _notice(notice),
       ConstrainedBox(
