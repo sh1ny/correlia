@@ -80,7 +80,8 @@ void main() {
   );
 
   Future<void> size(WidgetTester tester, double width) async {
-    await tester.binding.setSurfaceSize(Size(width, 900));
+    // 720 px for the list below two lines of controls.
+    await tester.binding.setSurfaceSize(Size(width, 940));
     await tester.pumpAndSettle();
   }
 

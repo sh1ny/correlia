@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:ui' show Tristate;
+import 'dart:ui' show SemanticsValidationResult, Tristate;
 
 import 'package:correlia_client/correlia_client.dart';
 import 'package:correlia_flutter/main.dart';
@@ -21,6 +21,21 @@ import 'console_fakes.dart';
 import 'incident_console_fakes.dart';
 import 'session_fakes.dart';
 import 'sign_in_fakes.dart';
+
+/// The field above the incidents whose spoken name starts with [name].
+Finder spokenField(String name) => find.byWidgetPredicate(
+  (widget) =>
+      widget is Semantics &&
+      widget.child is TextField &&
+      (widget.properties.label ?? '').startsWith(name),
+);
+
+bool focusedField(WidgetTester tester, String name) => tester
+    .widget<TextField>(
+      find.descendant(of: spokenField(name), matching: find.byType(TextField)),
+    )
+    .focusNode!
+    .hasPrimaryFocus;
 
 void main() {
   late FakeConsoleApi alerts;
@@ -72,6 +87,7 @@ void main() {
         sessionApi: session,
         routeInformationProvider: provider,
         clock: clock ?? () => testNow,
+        localClock: berlin,
         timerFactory: timers.create,
       ),
     );
@@ -670,7 +686,7 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(find.textContaining(' open'), findsNothing);
+      expect(find.textContaining(RegExp(r'\d open')), findsNothing);
       expect(find.text('2 firing'), findsOneWidget);
 
       pending.complete(window([incident('1')]));
@@ -807,10 +823,18 @@ void main() {
     }
     await key(LogicalKeyboardKey.tab);
     expect(onSignOut(), isTrue);
-    const choices = ['Open and ended', 'Any severity', 'Most severe first'];
+    const choices = [
+      'Search',
+      'Any opening time',
+      'Open and ended',
+      'Any severity',
+      'Most severe first',
+    ];
     bool chooses(String text) => Focus.of(
       tester.element(find.text(text)),
     ).hasPrimaryFocus;
+    await key(LogicalKeyboardKey.tab);
+    expect(focusedField(tester, 'Search incidents'), isTrue);
     for (final text in choices) {
       await key(LogicalKeyboardKey.tab);
       expect(chooses(text), isTrue, reason: text);
@@ -827,6 +851,8 @@ void main() {
       await back();
       expect(chooses(text), isTrue, reason: text);
     }
+    await back();
+    expect(focusedField(tester, 'Search incidents'), isTrue);
     await back();
     expect(onSignOut(), isTrue);
     await back();
@@ -1557,7 +1583,7 @@ void main() {
         return found;
       }
 
-      for (var i = 0; i < 12 && !hasFocus(); i++) {
+      for (var i = 0; i < 16 && !hasFocus(); i++) {
         await tester.sendKeyEvent(LogicalKeyboardKey.tab);
         await tester.pumpAndSettle();
       }
@@ -2555,7 +2581,16 @@ void main() {
     }
   });
 
+  /// Loads the shipped font, because a range must fit beside the search.
+  Future<void> useRealFont(WidgetTester tester) => tester.runAsync(() async {
+    await (FontLoader('Atkinson Hyperlegible Next')..addFont(
+          rootBundle.load('assets/fonts/AtkinsonHyperlegibleNext.ttf'),
+        ))
+        .load();
+  });
+
   testWidgets('SG1 A link keeps its meaning', (tester) async {
+    await useRealFont(tester);
     incidents.initial = window(
       [incident('1')],
       matchedOpen: 1,
@@ -2634,7 +2669,43 @@ void main() {
     }
   });
 
+  /// The text in the field that speech calls [name].
+  String typed(WidgetTester tester, String name) => tester
+      .widget<TextField>(
+        find.descendant(
+          of: spokenField(name),
+          matching: find.byType(TextField),
+        ),
+      )
+      .controller!
+      .text;
+  Future<void> enter(WidgetTester tester, String name, String text) async {
+    await tester.enterText(
+      find.descendant(of: spokenField(name), matching: find.byType(TextField)),
+      text,
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> tapOn(WidgetTester tester, Finder target) async {
+    await tester.tap(target);
+    await tester.pumpAndSettle();
+  }
+
+  Finder openingButton() => find.bySemanticsLabel(RegExp('^Opening time: '));
+  final reader = DateTime.utc(2026, 12, 30, 14, 20);
+
+  /// Whether the button [label] marks something that is not applied.
+  bool solid(WidgetTester tester, String label) =>
+      tester
+          .widget<ButtonStyleButton>(signInButton(label))
+          .style!
+          .backgroundColor!
+          .resolve({}) ==
+      ConsoleColors.of(tester.element(signInButton(label))).action;
+
   testWidgets('SG14 A broken time link', (tester) async {
+    await useRealFont(tester);
     const title = 'This link has a wrong opening time';
     const path = '/incidents?st=open&q=disk&from=2026-12-30T14:10';
     session.who = null;
@@ -2663,6 +2734,504 @@ void main() {
     await browseTo(tester, browser, path);
     expectCorrection();
     expect(reports.where((report) => !report.$2), hasLength(2));
+
+    // A correction keeps the other choices, and Back shows the error once.
+    final kept = choices(status: .open, q: 'disk');
+    await enter(tester, 'From', '2026-12-30 14:10');
+    await press(tester, 'Apply');
+    await tester.pumpAndSettle();
+    final corrected = kept.copyWith(from: '2026-12-30T13:10:00Z');
+    expect(incidents.queries.last, corrected);
+    expect(find.text(title), findsNothing);
+    expect(find.byType(IncidentListPage), findsOneWidget);
+    await browseTo(tester, browser, path);
+    await tester.pumpAndSettle();
+    expectCorrection();
+    await press(tester, 'Clear filters');
+    await tester.pumpAndSettle();
+    expect(incidents.queries.last, choices());
+    expect(find.byType(IncidentListPage), findsOneWidget);
+  });
+
+  testWidgets('SG14 the correction page at both sides of the fold', (
+    tester,
+  ) async {
+    await useRealFont(tester);
+    final semantics = tester.ensureSemantics();
+    for (final (width, terms, field, error) in [
+      (390.0, 'from=2026-12-30T14:10', 'From', 'Enter a real date and time'),
+      (1280.0, 'until=soon', 'Before', 'Enter a real date and time'),
+      (
+        390.0,
+        'from=2026-12-30T14:10:00Z&until=2026-12-30T14:10:00Z',
+        'Before',
+        'Before must be later than From.',
+      ),
+    ]) {
+      tester.view.physicalSize = Size(width, 900);
+      await reload(tester, '/incidents?st=open&$terms');
+      expect(focusedField(tester, field), isTrue, reason: terms);
+      expect(find.textContaining(error), findsWidgets, reason: terms);
+      expect(
+        find.textContaining('Correct it and press Apply'),
+        findsOneWidget,
+      );
+      for (final name in ['Status', 'Severity', 'Order']) {
+        expect(
+          tester.getSemantics(find.bySemanticsLabel(RegExp('^$name: '))),
+          isSemantics(hasEnabledState: true, isEnabled: false),
+          reason: '$terms $name',
+        );
+      }
+      expect(
+        tester.widget<ButtonStyleButton>(signInButton('Search')).enabled,
+        isFalse,
+      );
+      for (final name in ['Apply', 'Clear filters', 'Show all incidents']) {
+        expect(
+          tester.widget<ButtonStyleButton>(signInButton(name)).enabled,
+          isTrue,
+        );
+      }
+      if (width == 390) {
+        for (final _ in ['times', 'Filters']) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          expect(spokenField(field), findsNothing);
+        }
+        expect(find.text('Correct the opening time'), findsOneWidget);
+      }
+      expect(tester.takeException(), isNull);
+      expect(incidents.queries, isEmpty);
+    }
+    semantics.dispose();
+  });
+
+  testWidgets('SG18 Busy, offline and lost access', (tester) async {
+    await useRealFont(tester);
+    incidents.initial = window(
+      [incident('1')],
+      matchedOpen: 1,
+      matchedEnded: 0,
+      reasons: {},
+    );
+    final browser = await start(
+      tester,
+      path: '/incidents',
+      clock: () => reader,
+    );
+    await tester.pumpAndSettle();
+
+    // A first answer that fails leaves only the button to mark a draft.
+    incidents.nextSnapshot = () async => throw StateError('slow');
+    await enter(tester, 'Search incidents', 'disk');
+    await press(tester, 'Search');
+    await tester.pumpAndSettle();
+    expect(find.text('Error'), findsOneWidget);
+    expect(find.byKey(const ValueKey('incident-1')), findsNothing);
+    await enter(tester, 'Search incidents', 'db');
+    expect(solid(tester, 'Search'), isTrue);
+    expect(find.textContaining('not applied yet'), findsNothing);
+    incidents.nextSnapshot = null;
+    await press(tester, 'Try now');
+    await tester.pumpAndSettle();
+    expect(incidents.queries.last, choices(q: 'disk'));
+    expect(
+      find.textContaining('Search is not applied yet.', findRichText: true),
+      findsOneWidget,
+    );
+
+    // Other rights drop the drafts, but not the address.
+    incidents.initial = incidents.initial.copyWith(accessStamp: 'b');
+    alerts.initial = alerts.initial.copyWith(accessStamp: 'b');
+    await check(tester, 'incidents');
+    await tester.pumpAndSettle();
+    expect(typed(tester, 'Search incidents'), 'disk');
+    expect(find.textContaining('not applied yet'), findsNothing);
+    expect(incidents.queries.last, choices(q: 'disk'));
+    expect(browser!.value.uri, Uri.parse('/incidents?q=disk'));
+
+    // A change while offline waits for the identity check.
+    for (final list in [alerts.streams, incidents.streams]) {
+      list.last.addError(TimeoutException('transport gone'));
+    }
+    await settle(tester);
+    expect(find.text('Offline'), findsOneWidget);
+    final reads = incidents.queries.length;
+    await enter(tester, 'Search incidents', 'offline');
+    expect(
+      find.textContaining('Search is not applied yet.', findRichText: true),
+      findsOneWidget,
+    );
+    await press(tester, 'Search');
+    await tester.pumpAndSettle();
+    expect(browser.value.uri, Uri.parse('/incidents?q=offline'));
+    expect(find.byKey(const ValueKey('incident-1')), findsNothing);
+    expect(incidents.queries.length, reads);
+    await retryAfter(tester, 1);
+    expect(incidents.queries.skip(reads).toSet(), {choices(q: 'offline')});
+    expect(find.byKey(const ValueKey('incident-1')), findsOneWidget);
+  });
+
+  testWidgets('SG12 Draft, submit and clear', (tester) async {
+    await useRealFont(tester);
+    incidents.initial = window(
+      [incident('1')],
+      matchedOpen: 1,
+      matchedEnded: 0,
+      reasons: {},
+    );
+    const path = '/incidents?q=disk';
+    final reports = recordHistory(tester, path);
+    final browser = await start(tester, path: path, clock: () => reader);
+    await tester.pumpAndSettle();
+    incidents.details.add(() async => members([member('10')]));
+    await tapOn(tester, find.byKey(const ValueKey('incident-1')));
+    expect(find.text('Alert on node'), findsOneWidget);
+    expect(solid(tester, 'Search'), isFalse);
+    reports.clear();
+    final start_ = incidents.queries.length;
+    void expectNoWork() {
+      expect(reports.where((report) => !report.$2), isEmpty);
+      expect(incidents.queries.length, start_);
+    }
+
+    void expectStatus(String? change, [String still = '']) {
+      final live = tester
+          .widgetList<Semantics>(
+            find.descendant(
+              of: find.byType(ConsoleStatusLine),
+              matching: find.byType(Semantics),
+            ),
+          )
+          .where((node) => node.properties.liveRegion ?? false)
+          .map((node) => node.properties.label)
+          .nonNulls;
+      expect(live, [if (change != null) '$change $still'.trim()]);
+      expect(
+        find.textContaining('$change', findRichText: true),
+        change == null ? findsNothing : findsOneWidget,
+      );
+    }
+
+    // Typing is local. The mark and its announcement come once.
+    await enter(tester, 'Search incidents', 'd');
+    const search = 'Search is not applied yet.';
+    const both = 'Search and opening times are not applied yet.';
+    const disk = 'The list still uses "disk".';
+    expectStatus(search, disk);
+    await enter(tester, 'Search incidents', ' db ');
+    expectStatus(search, disk);
+    expect(solid(tester, 'Search'), isTrue);
+    expectNoWork();
+    expect(find.text('Alert on node'), findsOneWidget);
+
+    // A menu applies its own choice with the text that is in use.
+    // The note lies over the menus while the field has the focus.
+    FocusManager.instance.primaryFocus!.unfocus();
+    await tester.pumpAndSettle();
+    await tapOn(tester, find.bySemanticsLabel(RegExp('^Severity: ')));
+    await tapOn(tester, find.byType(MenuItemButton).at(1));
+    expect(incidents.queries.last, choices(severity: .critical, q: 'disk'));
+    expect(find.text('Alert on node'), findsNothing);
+    expect(typed(tester, 'Search incidents'), ' db ');
+    expectStatus(search, disk);
+
+    // Times that wait do not go out with the text, or the text with them.
+    await tapOn(tester, openingButton());
+    await enter(tester, 'From', '14:05');
+    expectStatus(both, disk);
+    await enter(tester, 'Before', '14:10');
+    expect(solid(tester, 'Apply'), isTrue);
+    await press(tester, 'Search');
+    await tester.pumpAndSettle();
+    expect(incidents.queries.last, choices(severity: .critical, q: 'db'));
+    expect(
+      reports.where((report) => !report.$2).last.$1,
+      '/incidents?severity=critical&q=db',
+    );
+    expectStatus('Opening times are not applied yet.');
+    await enter(tester, 'Search incidents', 'dbx');
+    await press(tester, 'Apply');
+    await tester.pumpAndSettle();
+    final ranged = choices(
+      severity: .critical,
+      q: 'db',
+      from: '2026-12-30T13:05:00Z',
+      until: '2026-12-30T13:10:00Z',
+    );
+    expect(incidents.queries.last, ranged);
+    expect(find.text('Opened 14:05 to 14:10'), findsOneWidget);
+    expect(
+      browser!.value.uri,
+      Uri.parse(
+        '/incidents?severity=critical&q=db'
+        '&from=2026-12-30T13%3A05%3A00Z&until=2026-12-30T13%3A10%3A00Z',
+      ),
+    );
+    expectStatus(search, 'The list still uses "db".');
+
+    // A submit without a change only tidies the text.
+    final (reads, steps) = (incidents.queries.length, reports.length);
+    await enter(tester, 'Search incidents', '  db ');
+    expectStatus(null);
+    await press(tester, 'Search');
+    expect(typed(tester, 'Search incidents'), 'db');
+    expect((incidents.queries.length, reports.length), (reads, steps));
+
+    // Deleting the letters by hand still needs the button.
+    await enter(tester, 'Search incidents', '');
+    expectStatus(search, 'The list still uses "db".');
+    expect(incidents.queries.length, reads);
+    await enter(tester, 'Search incidents', 'other');
+    await tapOn(tester, find.bySemanticsLabel('Clear search'));
+    expect(typed(tester, 'Search incidents'), isEmpty);
+    expect(incidents.queries.last, ranged.copyWith(q: null));
+
+    // Each clear drops its own part, applied and typed.
+    await enter(tester, 'Search incidents', 'kept');
+    await tapOn(tester, openingButton());
+    await enter(tester, 'Before', '14:30');
+    expectStatus(both, 'The list still uses opening times 14:05 to 14:10.');
+    await press(tester, 'Remove times');
+    await tester.pumpAndSettle();
+    expect(incidents.queries.last, choices(severity: .critical));
+    expect(typed(tester, 'Search incidents'), 'kept');
+    await tapOn(tester, find.bySemanticsLabel(RegExp('^Order: ')));
+    await tapOn(tester, find.byType(MenuItemButton).at(1));
+    await tapOn(tester, openingButton());
+    await enter(tester, 'From', '14:05');
+    await press(tester, 'Clear filters');
+    await tester.pumpAndSettle();
+    expect(incidents.queries.last, choices(sort: .newest));
+    expect(typed(tester, 'Search incidents'), isEmpty);
+    await tapOn(tester, openingButton());
+    expect(typed(tester, 'From'), isEmpty);
+    expectStatus(null);
+  });
+
+  testWidgets('SG12 history and leaving drop what was typed', (tester) async {
+    await useRealFont(tester);
+    final browser = await start(
+      tester,
+      path: '/incidents?q=disk',
+      clock: () => reader,
+    );
+    await tester.pumpAndSettle();
+    for (final path in [
+      '/incidents?q=%20disk',
+      '/incidents?q=disk',
+      '/incidents',
+    ]) {
+      await enter(tester, 'Search incidents', 'draft');
+      await tapOn(tester, openingButton());
+      await enter(tester, 'From', '14:05');
+      await browseTo(tester, browser!, path);
+      await tester.pumpAndSettle();
+      expect(spokenField('From'), findsNothing, reason: path);
+      expect(
+        typed(tester, 'Search incidents'),
+        path == '/incidents' ? '' : 'disk',
+      );
+      expect(find.textContaining('not applied yet'), findsNothing);
+      // The same values are no new step, however the link spells them.
+      await press(tester, 'Search');
+      expect(browser.value.uri, Uri.parse(path));
+      await tapOn(tester, openingButton());
+      expect(typed(tester, 'From'), isEmpty, reason: path);
+      await tapOn(tester, openingButton());
+    }
+    await enter(tester, 'Search incidents', 'draft');
+    await tab(tester, 'alerts');
+    await tab(tester, 'incidents');
+    expect(typed(tester, 'Search incidents'), isEmpty);
+    expect(find.textContaining('not applied yet'), findsNothing);
+  });
+
+  testWidgets('SG12 typing leaves a wait alone and a submit ends it', (
+    tester,
+  ) async {
+    await useRealFont(tester);
+    incidents.initial = window(
+      [incident('1')],
+      matchedOpen: 1,
+      matchedEnded: 0,
+      reasons: {},
+    );
+    await start(tester, path: '/incidents', clock: () => reader);
+    await tester.pumpAndSettle();
+    for (final busy in [false, true]) {
+      for (final times in [false, true]) {
+        final reason = 'busy: $busy, times: $times';
+        incidents.streams.last.add(FeedWakeUp());
+        await settle(tester);
+        if (busy) {
+          incidents.pages.add(
+            () async =>
+                throw IncidentConsoleException(code: 'console_read_busy'),
+          );
+          timers.fireLatest();
+          await settle(tester);
+        }
+        final wait = timers.timers.last;
+        expect(wait.isActive, isTrue, reason: reason);
+        final (reads, waits) = (incidents.queries.length, timers.timers.length);
+        if (times) await tapOn(tester, openingButton());
+        for (final text in ['1', '14:0', busy ? '14:05' : '14:06']) {
+          await enter(tester, times ? 'From' : 'Search incidents', text);
+        }
+        expect(
+          (wait.isActive, incidents.queries.length, timers.timers.length),
+          (true, reads, waits),
+          reason: reason,
+        );
+        await press(tester, times ? 'Apply' : 'Search');
+        await tester.pumpAndSettle();
+        expect(wait.isActive, isFalse, reason: reason);
+        expect(incidents.queries.length, reads + 1, reason: reason);
+      }
+    }
+  });
+
+  testWidgets('SG13 Local time and correction', (tester) async {
+    await useRealFont(tester);
+    final semantics = tester.ensureSemantics();
+    var now = reader;
+    final browser = await start(tester, path: '/incidents', clock: () => now);
+    await tester.pumpAndSettle();
+    const example = 'for example 2026-12-30\u00a0';
+    Future<void> apply({String from = '', String until = ''}) async {
+      if (spokenField('From').evaluate().isEmpty) {
+        await tapOn(tester, openingButton());
+      }
+      await enter(tester, 'From', from);
+      await enter(tester, 'Before', until);
+      await press(tester, 'Apply');
+      await tester.pumpAndSettle();
+    }
+
+    // Each wrong value keeps the address and says how to correct it.
+    final gap =
+        'The clocks skipped 02:30 on 29 March 2026. '
+        'Enter a time before 02:00 or from 03:00.';
+    for (final (from, until, field, error) in [
+      ('25:00', '', 'From', 'Enter a real date and time, ${example}14:05.'),
+      ('', 'soon', 'Before', 'Enter a real date and time, ${example}14:10.'),
+      ('2026-02-30 10:00', '', 'From', 'Enter a real date and time, '),
+      ('2026-03-29 02:30', '', 'From', gap),
+      ('14:10', '14:10', 'Before', 'Before must be later than From.'),
+      ('14:10', '14:05', 'Before', 'Before must be later than From.'),
+      (
+        '2026-10-25 02:30',
+        '',
+        'From',
+        'Choose the first or the second 02:30.',
+      ),
+    ]) {
+      final reads = incidents.queries.length;
+      await apply(from: from, until: until);
+      expect(find.textContaining(error), findsWidgets, reason: from + until);
+      expect(incidents.queries.length, reads, reason: from + until);
+      expect(browser!.value.uri, Uri.parse('/incidents'));
+      expect(focusedField(tester, field), isTrue, reason: from + until);
+      final data = tester.getSemantics(spokenField(field)).getSemanticsData();
+      expect(data.hint, startsWith(error));
+      expect(data.validationResult, SemanticsValidationResult.invalid);
+      // The first edit takes the error away.
+      await enter(tester, field, '14:0');
+      expect(find.textContaining(error), findsNothing);
+    }
+
+    // The date and the offset show once the reader leaves the field.
+    await apply(from: '14:05');
+    expect(incidents.queries.last, choices(from: '2026-12-30T13:05:00Z'));
+    expect(find.text('Opened from 14:05'), findsOneWidget);
+    await tapOn(tester, openingButton());
+    expect(typed(tester, 'From'), '2026-12-30 14:05');
+    await enter(tester, 'Before', '2026-03-29T02:30:00+01:00');
+    expect(typed(tester, 'Before'), '2026-03-29T02:30:00+01:00');
+    await tester.showKeyboard(
+      find.descendant(
+        of: spokenField('From'),
+        matching: find.byType(TextField),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(typed(tester, 'Before'), '2026-03-29 03:30');
+    expect(spokenField('Before, UTC+2'), findsOneWidget);
+    expect(spokenField('From, UTC+1'), findsOneWidget);
+
+    // A repeated hour needs an answer in either field, by its question.
+    for (final (field, first, second) in [
+      ('From', '2026-10-25T00:30:00Z', '2026-10-25T01:30:00Z'),
+      ('Before', '2026-10-25T00:30:00Z', '2026-10-25T01:30:00Z'),
+    ]) {
+      for (final (label, moment) in [
+        ('First, UTC+2', first),
+        ('Second, UTC+1', second),
+      ]) {
+        await apply(
+          from: field == 'From' ? '2026-10-25 02:30' : '',
+          until: field == 'From' ? '' : '2026-10-25 02:30',
+        );
+        final question = find.bySemanticsLabel(
+          '02:30 came twice on 25 October 2026. Which one?',
+        );
+        expect(question, findsOneWidget);
+        expect(
+          find.descendant(of: question, matching: find.text(label)),
+          findsOneWidget,
+        );
+        await tapOn(tester, find.text(label));
+        expect(
+          spokenField('$field, ${label.split(', ').last}'),
+          findsOneWidget,
+        );
+        await press(tester, 'Apply');
+        await tester.pumpAndSettle();
+        expect(
+          incidents.queries.last,
+          field == 'From' ? choices(from: moment) : choices(until: moment),
+        );
+        expect(
+          find.textContaining('25\u00a0Oct\u00a002:30\u00a0(UTC+'),
+          findsOneWidget,
+        );
+        // Another end does not ask again.
+        final reads = incidents.queries.length;
+        await tapOn(tester, openingButton());
+        await press(tester, 'Apply');
+        await tester.pumpAndSettle();
+        expect(incidents.queries.length, reads);
+        await tapOn(tester, openingButton());
+        await press(tester, 'Remove times');
+      }
+    }
+
+    // A link keeps nine digits, whatever happens to the other end.
+    const exact = '2026-12-30T13:05:00.123456789Z';
+    await browseTo(tester, browser!, '/incidents?from=$exact');
+    await tester.pumpAndSettle();
+    await tapOn(tester, openingButton());
+    expect(typed(tester, 'From'), '2026-12-30 14:05:00.123456789');
+    await enter(tester, 'Before', '14:10');
+    // Midnight passes before the reader applies what was typed today.
+    await tester.showKeyboard(
+      find.descendant(
+        of: spokenField('From'),
+        matching: find.byType(TextField),
+      ),
+    );
+    await tester.pumpAndSettle();
+    now = now.add(const Duration(days: 1));
+    await press(tester, 'Apply');
+    await tester.pumpAndSettle();
+    expect(
+      incidents.queries.last,
+      choices(from: exact, until: '2026-12-30T13:10:00Z'),
+    );
+    expect(find.text('Opened 30\u00a0Dec\u00a014:05 to 14:10'), findsOneWidget);
+    semantics.dispose();
   });
 
   testWidgets('IQ6 No partial parse', (tester) async {

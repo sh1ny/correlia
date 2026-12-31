@@ -2,8 +2,25 @@ import 'dart:async';
 
 import 'package:correlia_client/correlia_client.dart';
 import 'package:correlia_flutter/src/console_api.dart';
+import 'package:correlia_flutter/src/incident_time.dart';
 
 import 'console_fakes.dart';
+
+/// A clock that starts [first] minutes ahead of UTC and changes at each of
+/// [changes] to that many minutes.
+LocalClock clockOf(int first, [Map<String, int> changes = const {}]) => (utc) {
+  var minutes = first;
+  for (final MapEntry(key: at, value: next) in changes.entries) {
+    if (!utc.isBefore(DateTime.parse(at))) minutes = next;
+  }
+  final offset = Duration(minutes: minutes);
+  return (wall: utc.add(offset), offset: offset);
+};
+
+final berlin = clockOf(60, {
+  '2026-03-29T01:00:00Z': 120,
+  '2026-10-25T01:00:00Z': 60,
+});
 
 ConsoleIncidentView incident(
   String id, {

@@ -20,10 +20,14 @@ final class IncidentListPage extends StatefulWidget {
   const IncidentListPage({
     super.key,
     required this.controller,
+    this.pending,
     this.onClear,
     this.onLeave,
   });
   final IncidentFeedController controller;
+
+  /// What the reader typed above the list but did not apply.
+  final ConsolePending? pending;
 
   /// Clears the filters when nothing matches them.
   final VoidCallback? onClear;
@@ -1066,11 +1070,13 @@ final class _IncidentListPageState extends State<IncidentListPage> {
                         ? ConsoleTone.warning
                         : ConsoleTone.plain,
                 },
+                pending: widget.pending,
                 child: status != null
-                    ? Text(status)
+                    ? consolePendingText(status, widget.pending)
                     : _waiting
                     ? ConsoleMessageAction(
                         text: _waitingText(),
+                        pending: widget.pending,
                         label: 'Show changes',
                         stacked: width < 700,
                         action: TextButton(
@@ -1090,7 +1096,7 @@ final class _IncidentListPageState extends State<IncidentListPage> {
                           child: const Text('Show changes'),
                         ),
                       )
-                    : Text(summary),
+                    : consolePendingText(summary, widget.pending),
               ),
             if (width >= incidentPhoneWidth && (hasRows || waiting))
               IncidentHeaders(width: width),

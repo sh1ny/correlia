@@ -3942,6 +3942,7 @@ void main() {
         sessionApi: FakeSessionApi(who: person('ada@example.org')),
         routeInformationProvider: browser,
         clock: () => now,
+        localClock: berlin,
         timerFactory: timers.create,
       ),
     );
@@ -4427,9 +4428,208 @@ void main() {
     semantics.dispose();
   });
 
+  /// The field above the list whose spoken name starts with [name].
+  Finder field(String name) => find.byWidgetPredicate(
+    (widget) =>
+        widget is Semantics &&
+        widget.child is TextField &&
+        (widget.properties.label ?? '').startsWith(name),
+  );
+  const everyChoice =
+      '/incidents?st=open&severity=error&sort=new&q=full'
+      '&from=2026-11-12T13:05:00Z&until=2026-11-12T13:10:00Z';
+
+  // The width of the list, the text scale, and whether all choices fit.
+  for (final (width, scale, direct) in [
+    (1440.0, 1.0, true),
+    (680.0, 1.0, true),
+    (679.0, 1.0, false),
+    (320.0, 1.0, false),
+    (1440.0, 2.0, true),
+    (1360.0, 2.0, true),
+    (1358.0, 2.0, false),
+    (320.0, 2.0, false),
+  ]) {
+    testWidgets('SG15 Operate the controls at $width px and scale $scale', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      api.initial = window(
+        [incident('1')],
+        matchedOpen: 1,
+        matchedEnded: 0,
+        reasons: {},
+      );
+      await open(
+        tester,
+        everyChoice,
+        width: width,
+        height: 900 * scale,
+        scale: scale,
+        dark: scale == 2,
+      );
+      final opened = find.bySemanticsLabel('Opening time: 14:05 to 14:10');
+      final search = choice('Search');
+      final page = Offset.zero & tester.view.physicalSize;
+      final touch = direct && width >= 700 * scale ? 32.0 : 44.0;
+      if (direct) {
+        final line = tester.getRect(field('Search incidents'));
+        expect(line.width, greaterThanOrEqualTo(176 * scale));
+        expect(tester.getRect(search).center.dy, line.center.dy);
+        expect(tester.getRect(opened).center.dy, line.center.dy);
+        expect(
+          tester.getRect(choice('Open only')).top,
+          greaterThan(line.bottom),
+        );
+      } else {
+        const spoken =
+            'Filters, 3 set, Open only, error and above, '
+            'opened 14:05 to 14:10, newest first';
+        final filters = find.bySemanticsLabel(spoken);
+        expect(
+          tester.getRect(filters).top,
+          greaterThan(tester.getRect(search).bottom),
+        );
+        expect(opened, findsNothing);
+        await tester.tap(filters);
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(opened);
+      await tester.pumpAndSettle();
+      expect(hasFocus(field('From')), isTrue);
+      final button = tester.getRect(opened);
+      for (final part in [
+        field('From'),
+        field('Before'),
+        choice('Apply'),
+        find.widgetWithText(TextButton, 'Remove times'),
+      ]) {
+        final place = tester.getRect(part);
+        expect(place.top, greaterThan(button.bottom));
+        expect(page.expandToInclude(place), page);
+        expect(place.height, greaterThanOrEqualTo(touch));
+      }
+      // Escape closes the inner box and then Filters. Neither drops a draft.
+      await tester.enterText(
+        find.descendant(of: field('From'), matching: find.byType(TextField)),
+        '14:00',
+      );
+      await tester.pumpAndSettle();
+      await press(tester, LogicalKeyboardKey.escape);
+      expect(field('From'), findsNothing);
+      expect(hasFocus(opened), isTrue);
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(find.text('2026-11-12 14:00'), findsOneWidget);
+      await press(tester, LogicalKeyboardKey.escape);
+      await press(tester, LogicalKeyboardKey.escape);
+      expect(opened, direct ? findsOneWidget : findsNothing);
+      expect(tester.takeException(), isNull);
+      semantics.dispose();
+    });
+  }
+
+  testWidgets('SG15 Operate the controls by keyboard across the fold', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    api.initial = window(
+      [incident('1'), incident('2')],
+      matchedOpen: 2,
+      matchedEnded: 0,
+      reasons: {},
+    );
+    await open(tester, everyChoice);
+    final opened = find.bySemanticsLabel('Opening time: 14:05 to 14:10');
+    Future<void> goTo(Finder place) async {
+      await press(tester, LogicalKeyboardKey.tab);
+      expect(hasFocus(place), isTrue, reason: '$place');
+    }
+
+    final input = find.descendant(
+      of: field('Search incidents'),
+      matching: find.byType(TextField),
+    );
+    await tester.showKeyboard(input);
+    await tester.pumpAndSettle();
+    expect(
+      tester.getSemantics(field('Search incidents')).getSemanticsData().hint,
+      'Search text stays in browser history and shared links. '
+      'Do not enter secrets.',
+    );
+    // The keys of the list edit the text while the field has the focus.
+    final text = tester.widget<TextField>(input).controller!;
+    for (final (key, offset) in [
+      (LogicalKeyboardKey.home, 0),
+      (LogicalKeyboardKey.arrowRight, 1),
+      (LogicalKeyboardKey.end, 4),
+    ]) {
+      await press(tester, key);
+      expect(text.selection.extentOffset, offset);
+      expect(hasFocus(field('Search incidents')), isTrue);
+    }
+    await goTo(find.bySemanticsLabel('Clear search'));
+    await goTo(choice('Search'));
+    await goTo(opened);
+    await press(tester, LogicalKeyboardKey.enter);
+    expect(hasFocus(field('From')), isTrue);
+    await goTo(field('Before'));
+    await goTo(choice('Apply'));
+    await goTo(find.widgetWithText(TextButton, 'Remove times'));
+    await goTo(choice('Open only'));
+    // A menu takes the place of the box.
+    await press(tester, LogicalKeyboardKey.arrowDown);
+    expect(field('From'), findsNothing);
+    await press(tester, LogicalKeyboardKey.escape);
+    await goTo(choice('Error and above'));
+    await goTo(find.widgetWithText(TextButton, 'Clear filters'));
+    await goTo(choice('Newest first'));
+    await press(tester, LogicalKeyboardKey.tab);
+    expect(focusedIncident(), '1');
+
+    // The error comes before the warning, and Enter submits like the button.
+    await tester.enterText(input, 'a' * 129);
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    const long = 'Use at most 128 characters. This text has 129.';
+    expect(find.text(long), findsOneWidget);
+    expect(
+      tester.getSemantics(field('Search incidents')).getSemanticsData().hint,
+      startsWith('$long Search text stays'),
+    );
+    await tester.enterText(input, 'fuller');
+    await tester.pumpAndSettle();
+    expect(find.text(long), findsNothing);
+
+    // The draft and the focus of the text field cross the fold.
+    Future<void> resize(double width) async {
+      tester.view.physicalSize = Size(width, 900);
+      await tester.pumpAndSettle();
+    }
+
+    await resize(600);
+    expect(hasFocus(field('Search incidents')), isTrue);
+    expect(text.text, 'fuller');
+    await resize(1440);
+    expect(hasFocus(field('Search incidents')), isTrue);
+    // A box that the other layout does not show hands its focus over.
+    await tester.tap(opened);
+    await tester.pumpAndSettle();
+    expect(hasFocus(field('From')), isTrue);
+    await resize(600);
+    expect(
+      hasFocus(find.widgetWithText(OutlinedButton, 'Filters, 3 set')),
+      isTrue,
+    );
+    await resize(1440);
+    expect(field('From'), findsNothing);
+    semantics.dispose();
+  });
+
   testWidgets('IQ13 a short window scrolls to the list', (tester) async {
     api.initial = everything();
     await open(tester, '/incidents', width: 390, height: 300, scale: 2);
+    await tester.ensureVisible(choice('Filters'));
+    await tester.pumpAndSettle();
     await tester.tap(choice('Filters'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(choice('Most severe first').last);

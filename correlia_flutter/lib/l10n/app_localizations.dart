@@ -235,7 +235,7 @@ abstract class AppLocalizations {
   /// Spoken name of the choices above the list of incidents
   ///
   /// In en, this message translates to:
-  /// **'Filters and order'**
+  /// **'Search, filters and order'**
   String get listChoices;
 
   /// Spoken name of a choice with its current value
@@ -369,6 +369,240 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{count, plural, =0{Filters} other{Filters, {count} set}}'**
   String filters(int count);
+
+  /// Spoken name of the search field and its hint when the longer one does not fit
+  ///
+  /// In en, this message translates to:
+  /// **'Search incidents'**
+  String get searchName;
+
+  /// No description provided for @searchHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Number, rule, host, owner or alert'**
+  String get searchHint;
+
+  /// No description provided for @search.
+  ///
+  /// In en, this message translates to:
+  /// **'Search'**
+  String get search;
+
+  /// No description provided for @clearSearch.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear search'**
+  String get clearSearch;
+
+  /// No description provided for @searchPrivacy.
+  ///
+  /// In en, this message translates to:
+  /// **'Search text stays in browser history and shared links. Do not enter secrets.'**
+  String get searchPrivacy;
+
+  /// No description provided for @searchLong.
+  ///
+  /// In en, this message translates to:
+  /// **'Use at most 128 characters. This text has {count}.'**
+  String searchLong(int count);
+
+  /// No description provided for @searchControl.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove the control characters, for example a tab.'**
+  String get searchControl;
+
+  /// No description provided for @pendingSearch.
+  ///
+  /// In en, this message translates to:
+  /// **'Search is not applied yet.'**
+  String get pendingSearch;
+
+  /// No description provided for @pendingTimes.
+  ///
+  /// In en, this message translates to:
+  /// **'Opening times are not applied yet.'**
+  String get pendingTimes;
+
+  /// No description provided for @pendingBoth.
+  ///
+  /// In en, this message translates to:
+  /// **'Search and opening times are not applied yet.'**
+  String get pendingBoth;
+
+  /// No description provided for @stillUsesText.
+  ///
+  /// In en, this message translates to:
+  /// **'The list still uses \"{text}\".'**
+  String stillUsesText(String text);
+
+  /// No description provided for @stillUsesTimes.
+  ///
+  /// In en, this message translates to:
+  /// **'The list still uses opening times {range}.'**
+  String stillUsesTimes(String range);
+
+  /// No description provided for @stillUsesBoth.
+  ///
+  /// In en, this message translates to:
+  /// **'The list still uses \"{text}\" and opening times {range}.'**
+  String stillUsesBoth(String text, String range);
+
+  /// Name beside the opening times in a narrow window
+  ///
+  /// In en, this message translates to:
+  /// **'Opened'**
+  String get openedChoice;
+
+  /// No description provided for @openedName.
+  ///
+  /// In en, this message translates to:
+  /// **'Opening time'**
+  String get openedName;
+
+  /// No description provided for @openedAny.
+  ///
+  /// In en, this message translates to:
+  /// **'Any opening time'**
+  String get openedAny;
+
+  /// No description provided for @openedAnySpoken.
+  ///
+  /// In en, this message translates to:
+  /// **'any'**
+  String get openedAnySpoken;
+
+  /// No description provided for @openedRange.
+  ///
+  /// In en, this message translates to:
+  /// **'Opened {range}'**
+  String openedRange(String range);
+
+  /// Takes the place of a range that leaves the search field too little room
+  ///
+  /// In en, this message translates to:
+  /// **'Opening times set'**
+  String get openedShort;
+
+  /// No description provided for @rangeBetween.
+  ///
+  /// In en, this message translates to:
+  /// **'{from} to {until}'**
+  String rangeBetween(String from, String until);
+
+  /// No description provided for @rangeFrom.
+  ///
+  /// In en, this message translates to:
+  /// **'from {time}'**
+  String rangeFrom(String time);
+
+  /// No description provided for @rangeBefore.
+  ///
+  /// In en, this message translates to:
+  /// **'before {time}'**
+  String rangeBefore(String time);
+
+  /// No description provided for @dayOfYear.
+  ///
+  /// In en, this message translates to:
+  /// **'{day}'**
+  String dayOfYear(DateTime day);
+
+  /// No description provided for @dayWithYear.
+  ///
+  /// In en, this message translates to:
+  /// **'{day}'**
+  String dayWithYear(DateTime day);
+
+  /// No description provided for @fullDay.
+  ///
+  /// In en, this message translates to:
+  /// **'{day}'**
+  String fullDay(DateTime day);
+
+  /// No description provided for @timeOnDay.
+  ///
+  /// In en, this message translates to:
+  /// **'{time} on {day}'**
+  String timeOnDay(String time, String day);
+
+  /// No description provided for @timeFrom.
+  ///
+  /// In en, this message translates to:
+  /// **'From'**
+  String get timeFrom;
+
+  /// No description provided for @timeBefore.
+  ///
+  /// In en, this message translates to:
+  /// **'Before'**
+  String get timeBefore;
+
+  /// No description provided for @timeHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Your local time, for example {example}. A time without a date means today.'**
+  String timeHelp(String example);
+
+  /// No description provided for @timeWrong.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a real date and time, for example {example}.'**
+  String timeWrong(String example);
+
+  /// No description provided for @timeSkipped.
+  ///
+  /// In en, this message translates to:
+  /// **'The clocks skipped {time}. Enter a time before {from} or from {until}.'**
+  String timeSkipped(String time, String from, String until);
+
+  /// No description provided for @timeTwice.
+  ///
+  /// In en, this message translates to:
+  /// **'{time} came twice on {day}. Which one?'**
+  String timeTwice(String time, String day);
+
+  /// No description provided for @timeFirst.
+  ///
+  /// In en, this message translates to:
+  /// **'First, {zone}'**
+  String timeFirst(String zone);
+
+  /// No description provided for @timeSecond.
+  ///
+  /// In en, this message translates to:
+  /// **'Second, {zone}'**
+  String timeSecond(String zone);
+
+  /// No description provided for @timeChoose.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose the first or the second {time}.'**
+  String timeChoose(String time);
+
+  /// No description provided for @timeOrder.
+  ///
+  /// In en, this message translates to:
+  /// **'Before must be later than From.'**
+  String get timeOrder;
+
+  /// No description provided for @applyTimes.
+  ///
+  /// In en, this message translates to:
+  /// **'Apply'**
+  String get applyTimes;
+
+  /// No description provided for @removeTimes.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove times'**
+  String get removeTimes;
+
+  /// Takes the place of the choices behind Filters when a link has a wrong time
+  ///
+  /// In en, this message translates to:
+  /// **'Correct the opening time'**
+  String get correctTime;
 }
 
 class _AppLocalizationsDelegate

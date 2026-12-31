@@ -12,11 +12,11 @@
 | operator-console → Show hidden groups without changing list navigation | UI24 resolve and reopen transfer both numbers together | `correlia_flutter/test/incident_console_test.dart` | `ui24_resolve_and_reopen_transfer_both_numbers_together` | green |
 | operator-console → Operate the incident controls at every width | IQ11 Choices and clear | `correlia_flutter/test/incident_console_test.dart` | `IQ11 Choices and clear` | green |
 | operator-console → Operate the incident controls at every width | IQ12 No match or too many | `correlia_flutter/test/incident_console_test.dart` | `IQ12 No match or too many` | green |
-| operator-console → Operate the incident controls at every width | IQ13 Fold and use a menu | `correlia_flutter/test/incident_console_test.dart` | `IQ13 Fold and use a menu` | red |
-| operator-console → Submit a search or range without sending drafts | SG12 Draft, submit and clear | `correlia_flutter/test/console_shell_test.dart` | `SG12 Draft, submit and clear` | red |
-| operator-console → Submit a search or range without sending drafts | SG13 Local time and correction | `correlia_flutter/test/console_shell_test.dart` | `SG13 Local time and correction` | red |
-| operator-console → Submit a search or range without sending drafts | SG14 A broken time link | `correlia_flutter/test/console_shell_test.dart` | `SG14 A broken time link` | red |
-| operator-console → Explain search results at every width | SG15 Operate the controls | `correlia_flutter/test/incident_console_test.dart` | `SG15 Operate the controls` | red |
+| operator-console → Operate the incident controls at every width | IQ13 Fold and use a menu | `correlia_flutter/test/incident_console_test.dart` | `IQ13 Fold and use a menu` | green |
+| operator-console → Submit a search or range without sending drafts | SG12 Draft, submit and clear | `correlia_flutter/test/console_shell_test.dart` | `SG12 Draft, submit and clear` | green |
+| operator-console → Submit a search or range without sending drafts | SG13 Local time and correction | `correlia_flutter/test/console_shell_test.dart` | `SG13 Local time and correction` | green |
+| operator-console → Submit a search or range without sending drafts | SG14 A broken time link | `correlia_flutter/test/console_shell_test.dart` | `SG14 A broken time link` | green |
+| operator-console → Explain search results at every width | SG15 Operate the controls | `correlia_flutter/test/incident_console_test.dart` | `SG15 Operate the controls` | green |
 | operator-console → Explain search results at every width | SG16 Reasons and changing matches | `correlia_flutter/test/incident_console_test.dart` | `SG16 Reasons and changing matches` | red |
 | operator-console → Explain search results at every width | SG18 Busy, offline and lost access | `correlia_flutter/test/console_shell_test.dart`, `correlia_flutter/test/incident_feed_controller_test.dart` | `SG18 Busy, offline and lost access` | red |
 | incident-list-query → Share the incident criteria without widening them | IQ5 Canonical address | `correlia_flutter/test/console_shell_test.dart` | `IQ5 Canonical address` | green |
@@ -51,10 +51,10 @@ Manual description counts for specwright#395, excluding headings and scenarios: 
 
 ## 3. Enter text and local time
 
-- [ ] 3.1 Add failing SG12 to SG15 cases with the clock and zone fixtures in D2. Test blur, paste, both repeated-hour choices in each bound, a skipped interval crossing midnight, an old date with no valid candidate or transition, dirty fields across midnight, precision, validation, focus and speech. Check layout on both sides of each fold, not every state at every width. Reuse the shell and list drivers. In SG12 type text and times during wake and busy waits, then apply changed values. Check the waits survive typing and SR4 cancels them on apply.
-- [ ] 3.2 Implement T1 with the existing controller clock, a local conversion function and strict calendar checks. Pass SG13 and the input half of SG14, including Berlin and a half-hour transition. Test the same instant in a second reader's zone. Never use the host zone as an expectation.
-- [ ] 3.3 Extend IncidentControlsState, the existing scrollable top and English labels. Pass SG12/15 and IQ11/13 for keyboard submission, focus warning, immediate clear actions, pending status through the shell, solid button alone on first Error, unrelated drafts, Ended only and focus after resize. Check no request or URL publishes unsent text.
-- [ ] 3.4 Reveal and focus the first bad field on local submit and received link. Keep the old result only on an invalid draft. Pass SG14/18, IQ6/15 and UI29 to UI31. Check folded correction, disabled controls, reset, keyboard traversal, full applied values, speech and reduced motion.
+- [x] 3.1 Add failing SG12 to SG15 cases with the clock and zone fixtures in D2. Test blur, paste, both repeated-hour choices in each bound, a skipped interval crossing midnight, an old date with no valid candidate or transition, dirty fields across midnight, precision, validation, focus and speech. Check layout on both sides of each fold, not every state at every width. Reuse the shell and list drivers. In SG12 type text and times during wake and busy waits, then apply changed values. Check the waits survive typing and SR4 cancels them on apply.
+- [x] 3.2 Implement T1 with the existing controller clock, a local conversion function and strict calendar checks. Pass SG13 and the input half of SG14, including Berlin and a half-hour transition. Test the same instant in a second reader's zone. Never use the host zone as an expectation.
+- [x] 3.3 Extend IncidentControlsState, the existing scrollable top and English labels. Pass SG12/15 and IQ11/13 for keyboard submission, focus warning, immediate clear actions, pending status through the shell, solid button alone on first Error, unrelated drafts, Ended only and focus after resize. Check no request or URL publishes unsent text.
+- [x] 3.4 Reveal and focus the first bad field on local submit and received link. Keep the old result only on an invalid draft. Pass SG14/18, IQ6/15 and UI29 to UI31. Check folded correction, disabled controls, reset, keyboard traversal, full applied values, speech and reduced motion.
 
 ## 4. Explain results in place
 
