@@ -805,9 +805,7 @@ void main() {
       api.initial = window([incident('2'), taken]);
       api.streams.last.add(FeedWakeUp());
       await tester.pump();
-      timers.timers
-          .lastWhere((t) => t.duration == const Duration(milliseconds: 500))
-          .fire();
+      timers.fireLatest();
       await tester.pumpAndSettle();
       shows('marta@example.test', removed: false);
 
@@ -4552,13 +4550,7 @@ void main() {
     api.initial = window([], matchedOpen: 0, matchedEnded: 0);
     api.streams.last.add(FeedWakeUp());
     await tester.pump();
-    timers.timers
-        .lastWhere(
-          (timer) =>
-              timer.isActive &&
-              timer.duration == const Duration(milliseconds: 500),
-        )
-        .fire();
+    timers.fireLatest();
     await tester.pumpAndSettle();
     expect(find.textContaining('no longer in this list'), findsOneWidget);
     await press(tester, LogicalKeyboardKey.escape);

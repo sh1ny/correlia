@@ -113,6 +113,12 @@ final class FakeTimers {
     return timer;
   }
 
+  /// Fires the timer that was registered last, whatever its duration.
+  void fireLatest() {
+    if (!timers.last.isActive) throw StateError('The latest timer is over');
+    timers.last.fire();
+  }
+
   void fireSafety() => timers
       .firstWhere(
         (timer) =>

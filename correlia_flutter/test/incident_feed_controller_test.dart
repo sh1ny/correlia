@@ -17,14 +17,27 @@ void main() {
   late FakeTimers timers;
   late IncidentFeedController controller;
   late DateTime now;
+
+  /// The next random waits in milliseconds, and how many were drawn.
+  final waits = <int>[];
+  late int drawn;
+  int draw(int max) {
+    expect(max, 1001);
+    drawn++;
+    return waits.isEmpty ? 500 : waits.removeAt(0);
+  }
+
   setUp(() {
     api = FakeIncidentApi();
     timers = FakeTimers();
     now = testNow;
+    waits.clear();
+    drawn = 0;
     controller = IncidentFeedController(
       api: api,
       clock: () => now,
       timerFactory: timers.create,
+      nextInt: draw,
     );
   });
   tearDown(() async {
@@ -33,6 +46,15 @@ void main() {
   });
   void fire(Duration delay) =>
       timers.timers.firstWhere((t) => t.isActive && t.duration == delay).fire();
+
+  /// Sends [times] wake-ups and returns the timer registered last.
+  Future<FakeTimer> signal([int times = 1]) async {
+    for (var i = 0; i < times; i++) {
+      api.streams.last.add(FeedWakeUp());
+    }
+    await flush();
+    return timers.timers.last;
+  }
 
   test('ui25_connection_loss_and_recovery_preserve_the_view', () async {
     api.initial = window([incident('1')], hiddenOpen: 2);
@@ -699,9 +721,8 @@ void main() {
     final snapshots = api.snapshots;
     controller.show(null);
     expect((controller.query, controller.openTotal), (null, null));
-    api.streams.single.add(FeedWakeUp());
-    await flush();
-    fire(const Duration(milliseconds: 500));
+    await signal();
+    expect(drawn, 0);
     fire(const Duration(seconds: 10));
     await controller.pull();
     expect(api.snapshots, snapshots);
@@ -902,5 +923,244 @@ void main() {
       controller.show(defaultIncidentQuery);
       await controller.pull();
     }
+  });
+
+  Never refuse() => throw IncidentConsoleException(code: 'console_read_busy');
+
+  test('SR1 Signals keep coming', () async {
+    await controller.start();
+    expect(drawn, 0);
+    for (final wait in [0, 1000]) {
+      waits.addAll([wait, wait, wait]);
+      final draws = drawn;
+      final reads = api.feeds.length;
+      final idle = await signal(3);
+      await signal();
+      // Even a wait of zero is a timer and not a direct read.
+      expect(
+        (idle.duration.inMilliseconds, drawn, api.feeds.length),
+        (wait, draws + 1, reads),
+      );
+      idle.fire();
+      await flush();
+      expect(api.feeds.length, reads + 1);
+
+      for (final expiresFirst in [true, false]) {
+        final reason = '$wait ms, expires first: $expiresFirst';
+        final reply = Completer<ConsoleIncidentFeed>();
+        api.pages.add(() => reply.future);
+        final running = controller.pull();
+        final during = await signal(3);
+        final reads = api.feeds.length;
+        final draws = drawn;
+        final cursor = 'v1.$wait.$expiresFirst';
+        if (expiresFirst) during.fire();
+        await flush();
+        expect(api.feeds.length, reads, reason: 'no overlap, $reason');
+        reply.complete(changes(window([], cursor: cursor)));
+        await running;
+        if (!expiresFirst) {
+          await signal(3);
+          expect((api.feeds.length, drawn), (reads, draws), reason: reason);
+          expect(during.isActive, isTrue, reason: reason);
+          during.fire();
+        }
+        await flush();
+        expect(api.feeds.length, reads + 1, reason: reason);
+        expect(api.feeds.last, cursor, reason: reason);
+      }
+    }
+  });
+
+  test('SR2 Earlier work wins', () async {
+    final first = controller.start();
+    expect((api.snapshots, drawn), (1, 0));
+    await first;
+    FakeTimer safety() => timers.timers.singleWhere(
+      (t) => t.isActive && t.duration == const Duration(seconds: 10),
+    );
+    for (final tick in [false, true]) {
+      final wake = await signal();
+      final reads = api.feeds.length;
+      final next = safety();
+      tick ? next.fire() : unawaited(controller.pull());
+      expect(api.feeds.length, reads + 1, reason: 'reads at once');
+      await flush();
+      expect(wake.isActive, isFalse);
+      expect(identical(safety(), next), !tick);
+
+      // The consumed wait does not hold back the next one.
+      (await signal()).fire();
+      await flush();
+      expect(api.feeds.length, reads + 2);
+    }
+    expect(drawn, 4);
+  });
+
+  test('SR3 A view ends or loses contact', () async {
+    final ends = <String, void Function(IncidentFeedController)>{
+      'sign-out': (_) => api.streams.last.addError(noSession),
+      'denial': (_) => api.streams.last.addError(ServerpodClientForbidden()),
+      'disposal': (view) => view.dispose(),
+      'lost contact': (_) => unawaited(api.streams.last.close()),
+    };
+    for (final MapEntry(key: name, value: end) in ends.entries) {
+      for (final busy in [false, true]) {
+        final reason = '$name, busy: $busy';
+        api = FakeIncidentApi();
+        timers = FakeTimers();
+        final view = IncidentFeedController(
+          api: api,
+          timerFactory: timers.create,
+          nextInt: draw,
+        );
+        await view.start();
+        final late = Completer<ConsoleIncidentFeed>();
+        api.pages.add(busy ? () async => refuse() : () => late.future);
+        unawaited(view.pull());
+        await flush();
+        final waiting = busy ? timers.timers.last : await signal();
+        final draws = drawn;
+        final calls = api.queries.length;
+        end(view);
+        await flush();
+        expect(waiting.isActive, isFalse, reason: reason);
+        late.complete(changes(window([])));
+        await flush();
+        expect(api.queries.length, calls, reason: reason);
+        if (name == 'lost contact') {
+          fire(const Duration(seconds: 1));
+          expect((api.snapshots, drawn), (2, draws), reason: reason);
+          await flush();
+          (await signal()).fire();
+          await flush();
+          expect(api.queries.length, calls + 2, reason: reason);
+        } else {
+          expect(timers.timers.where((t) => t.isActive), isEmpty);
+        }
+        if (name != 'disposal') view.dispose();
+        await api.close();
+      }
+    }
+  });
+
+  test('SR4 Another choice', () async {
+    api.initial = matches([incident('1')]);
+    await controller.start();
+    final newest = defaultIncidentQuery.copyWith(sort: .newest);
+    for (final busy in [false, true]) {
+      for (final choices in [
+        [critical],
+        [newest],
+        [null],
+        [null, critical],
+        [open, critical, open],
+      ]) {
+        final reason = '$choices, busy: $busy';
+        controller.show(defaultIncidentQuery);
+        await controller.pull();
+        final running = Completer<ConsoleIncidentFeed>();
+        api.pages.add(busy ? () async => refuse() : () => running.future);
+        unawaited(controller.pull());
+        await flush();
+        final waiting = busy ? timers.timers.last : await signal();
+        final before = api.queries.length;
+        choices.forEach(controller.show);
+        expect(waiting.isActive, isFalse, reason: reason);
+        await flush();
+        if (!busy) {
+          expect(api.queries.length, before, reason: 'no overlap, $reason');
+          running.complete(changes(api.initial));
+          await flush();
+        }
+        final latest = choices.last;
+        expect(api.queries.skip(before).toSet(), {?latest}, reason: reason);
+
+        // Only a valid view waits again.
+        final (reads, draws) = (api.queries.length, drawn);
+        final next = await signal();
+        expect(drawn - draws, latest == null ? 0 : 1, reason: reason);
+        if (latest != null) next.fire();
+        await flush();
+        expect(api.queries.length - reads, latest == null ? 0 : 1);
+      }
+    }
+  });
+
+  test('SR5 Busy is not a new wake', () async {
+    var version = 1;
+    api.initial = window([incident('1')]);
+    await controller.start();
+    (int, int, int) calls() =>
+        (api.feeds.length, api.requests.length, api.refreshes.length);
+    for (final wait in [0, 1000]) {
+      for (final signals in [false, true]) {
+        for (final kind in ['list', 'member', 'refresh']) {
+          final reason = '$kind, $wait ms, signals: $signals';
+          controller.collapse('1');
+          waits.add(wait);
+          final draws = drawn;
+          switch (kind) {
+            case 'list':
+              api.pages.add(() async => refuse());
+              await controller.pull();
+            case 'member':
+              api.details.add(() async => refuse());
+              unawaited(controller.open('1'));
+            case 'refresh':
+              api.details.add(() async => members([member('10')]));
+              await controller.open('1');
+              api
+                ..initial = window([incident('1', version: ++version)])
+                ..pendingRefreshes.add(() async => refuse());
+              await controller.pull();
+          }
+          await flush();
+          final retry = timers.timers.last;
+          final (feeds, requests, refreshes) = calls();
+          if (signals) {
+            await signal(3);
+            timers.fireSafety();
+            await flush();
+          }
+          expect(calls(), (feeds, requests, refreshes), reason: reason);
+          expect(controller.window!.rows.single.id, '1');
+          expect(
+            (retry.isActive, retry.duration.inMilliseconds, drawn),
+            (true, wait, draws + 1),
+            reason: reason,
+          );
+          retry.fire();
+          await flush();
+          expect(calls(), (
+            feeds + (kind == 'list' || signals ? 1 : 0),
+            requests + (kind == 'member' ? 1 : 0),
+            refreshes + (kind == 'refresh' ? 1 : 0),
+          ), reason: reason);
+          expect(drawn, draws + 1, reason: reason);
+        }
+      }
+    }
+
+    // A wait that began before the refusal becomes one list read. A second
+    // refusal draws again.
+    controller.collapse('1');
+    final reply = Completer<ConsoleIncidentMembers>();
+    api.details.addAll([() => reply.future, () async => refuse()]);
+    unawaited(controller.open('1'));
+    final wake = await signal();
+    final (feeds, requests, _) = calls();
+    final draws = drawn;
+    reply.completeError(IncidentConsoleException(code: 'console_read_busy'));
+    await flush();
+    expect((wake.isActive, drawn), (false, draws + 1));
+    for (final retry in [1, 2]) {
+      timers.timers.last.fire();
+      await flush();
+      expect(drawn, draws + 2);
+      expect(calls().$2, requests + retry);
+    }
+    expect(calls().$1, feeds + 1);
+    expect(controller.panel('1')!.loading, isFalse);
   });
 }
