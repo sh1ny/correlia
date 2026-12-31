@@ -16,7 +16,7 @@ Both incident list calls SHALL accept optional text and opening bounds inside th
 
 #### Scenario: SG9 ID-5 before list work
 - **WHEN** an admitted caller sends either method an impossible date, missing or invalid offset, empty bound, excess precision, equal or reversed range or invalid text, including with both slots occupied
-- **THEN** for a decoded query return HTTP 400 with a typed `IncidentConsoleException` code `invalid_q`, `invalid_from`, `invalid_until` or `until_not_after_from`, in that priority. Check the instants after offset conversion. Never start a list read, return a default result, expose a supplied value or retry as a server failure
+- **THEN** for a decoded query return HTTP 400 with a typed `IncidentConsoleException` code `invalid_q`, `invalid_from`, `invalid_until` or `until_not_after_from`, in that priority. Check the instants after offset conversion. Never take a list slot, run list SQL, return a default result or expose a supplied value
 - **AND** accept uppercase T, seconds, optional one to nine fractional digits and Z or signed HH:MM, with real calendar and UTC years 0001 to 9999, hours 00 to 23 and minutes and seconds 00 to 59. Reject malformed wire types without data
 
 #### Scenario: SG10 Mixed clients and servers

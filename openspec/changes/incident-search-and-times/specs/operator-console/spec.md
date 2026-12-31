@@ -64,19 +64,19 @@ The console SHALL keep Search visible and apply text on Search or Enter. Apply b
 
 #### Scenario: SG12 Draft, submit and clear
 - **WHEN** a reader types db over disk, changes severity, submits text, applies two dates, clears the search alone and then clears filters
-- **THEN** typing makes no request or history step. Mark the relevant submit button and prefix the status with what is pending and what still applies. Announce the transition once, even offline. The menu uses disk and preserves the marked draft. Search applies db without unsubmitted times. Apply uses the committed text. Clear search (x) immediately removes applied and draft text only. Deleting the letters by hand still needs submission. Remove times immediately clears both bounds only. Clear filters also discards drafts and retains order
+- **THEN** typing makes no request or history step. Mark the relevant submit button. Where a status line exists, prefix it with what is pending and what still applies. Keep Show changes usable. Announce the transition once, even offline. On first-read Error only the solid button marks the draft. The menu uses disk and preserves the marked draft. Search applies db without unsubmitted times. Apply uses the committed text. Clear search (x) immediately removes applied and draft text only. Deleting the letters by hand still needs submission. Remove times immediately clears both bounds only. Clear filters also discards drafts and retains order
 - **AND** each real change closes panels, starts at the top and follows IQ15 once. A no-op submit normalizes the draft only. Back, Forward and leaving Incidents discard unsent edits and restore only committed values. A live answer never rewrites an edit
 
 #### Scenario: SG13 Local time and correction
 - **WHEN** a reader in Europe/Berlin types 14:05 on 30 December 2026, enters a skipped or repeated local time, or pastes an absolute instant
 - **THEN** a time alone means today. Show the date on blur, the offset beside each field and the applied range on its button. From includes 13:05Z. Before excludes its instant. Empty fields leave that side unbounded. Preserve untouched instants and up to nine fractional digits
-- **AND** reject local 2026-03-29 02:30 with the skipped interval. Pasted 2026-03-29T02:30:00+01:00 becomes 03:30. Accept a valid foreign offset even in December. For local 2026-10-25 02:30 in either field require a choice of first (00:30Z) or second (01:30Z). Never guess
+- **AND** reject local 2026-03-29 02:30 with the skipped interval. Give dates for gap boundaries across midnight. With no offset transition use the ordinary date error. Pasted 2026-03-29T02:30:00+01:00 becomes 03:30. Accept a valid foreign offset even in December. For local 2026-10-25 02:30 in either field require a choice of first (00:30Z) or second (01:30Z). Never guess
 - **AND** invalid text, an impossible date, malformed offset, excess precision, missing choice or equal or reversed range leaves the prior address and view untouched. Reveal and focus the first bad field. Give the error and correction visually and in speech. For a bad range say "Before must be later than From." Allow keyboard correction
 
 #### Scenario: SG14 A broken time link
 - **WHEN** a signed-out reader opens a structurally valid link with an invalid time or range on a phone and signs in
 - **THEN** keep the address and other criteria. Show "This link has a wrong opening time" and the correction instructions. Open Filters and the time fields, focus the first error and disable unrelated choices. Keep correction, Apply, Clear filters and Show all incidents available. A closed disclosure says "Correct the opening time". Use the Alerts connection with no incident answer, count or read until correction or explicit reset
-- **AND** Back returns to the error once. Structural errors take priority under IQ6. A current server field rejection names and focuses its field and stops retries. Obsolete errors never reopen it
+- **AND** Back returns to the error once. Structural errors take priority under IQ6.
 
 ### Requirement: Explain search results at every width
 
@@ -93,5 +93,5 @@ The console SHALL place Search and the opening-time button on one new line above
 
 #### Scenario: SG18 Busy, offline and lost access
 - **WHEN** a search gets busy, loses transport, changes offline and recovers during an identity check, then loses a grant or signs out with a late reply pending
-- **THEN** busy keeps loading or the same stale result and retries under UI33, not Error. A timeout uses UI28. Preserve IQ15 phases and badge. Offline shows the last success only for unchanged criteria. An offline choice changes the address but cannot start a read before identity succeeds. Resume only the latest query under IQ17
+- **THEN** busy keeps loading or the same stale result and retries under UI33, not Error. A timeout or current typed validation rejection uses UI28. A rejected first read shows Error without another query's rows. Try now and the ordinary automatic retry use the same criteria. Preserve IQ15 phases and badge. Offline shows the last success only for unchanged criteria. An offline choice changes the address but cannot start a read before identity succeeds. Resume only the latest query under IQ17
 - **AND** a changed stamp discards both lists, reasons, drafts, selections and announcements before replacement. Reapply the same address for current rights. Refusal clears both until Try again. Sign-out on Incidents shows the form at that address without results. Returning from Alerts cannot restore another session's hidden address. A stale response changes nothing

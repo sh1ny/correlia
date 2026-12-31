@@ -24,7 +24,7 @@ At `/incidents` and `/` the console SHALL accept only `st=all|open|ended`, `seve
 
 ### Requirement: Find literal text and opening instants before the cut
 
-The server SHALL intersect the existing filters with the opening range and one trimmed literal substring, ignoring case. Search the decimal number, opening rule ID, displayed shared values, displayed owner and available summaries of current or past members through that readable parent only. Include the lower bound and exclude the upper. Match each incident once before counting, ordering and limiting.
+The server SHALL intersect the existing filters with the opening range and one trimmed literal substring after lowercasing both sides in the database locale. Search the decimal number, opening rule ID, displayed shared values, displayed owner and available summaries of current or past members through that readable parent only. Include the lower bound and exclude the upper. Match each incident once before counting, ordering and limiting.
 
 #### Scenario: SG2 Literal text and departed alerts
 - **WHEN** incident 1042 opened under disk-pressure with host web-30, owner alex@example.test and an alert that left whose current summary is "Disk 95%_full"

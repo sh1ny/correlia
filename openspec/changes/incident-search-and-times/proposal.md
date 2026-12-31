@@ -7,7 +7,7 @@ A reader who remembers a host, a departed alert or the start of an outage cannot
 ## What Changes
 
 - Search readable incidents by literal text. Say when a past alert explains the match. Warn before submission that links and history contain the search.
-- Filter by the opening instant, with an inclusive start and exclusive end. Return a field error for invalid times and put focus there.
+- Filter by the opening instant, with an inclusive start and exclusive end. Focus invalid local entries and broken time links. Return typed HTTP 400 codes to API callers. The console treats a server rejection as Error.
 - Share the applied choices with status, severity and order. Preserve access checks, live updates and the reader's place while changes wait.
 
 ## Capabilities
