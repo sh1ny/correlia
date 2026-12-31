@@ -27,6 +27,9 @@ const _unknown = '99999999-9999-4999-8999-999999999999';
 /// Every open incident, but not in the default order.
 const _query = {'status': 'open', 'severity': 'any', 'sort': 'changed'};
 
+/// The same with a text that the list calls refuse.
+const _wrongQuery = {..._query, 'q': ' '};
+
 typedef _Call = (PersonRole minimum, String path, Map<String, Object?> input);
 
 /// Every protected call the owner approved. [incident] exists. Where a call
@@ -36,11 +39,11 @@ List<_Call> _protected(int incident) => [
   (.viewer, 'me/get', {}),
   (.viewer, 'alertConsole/snapshot', {}),
   (.viewer, 'alertConsole/feed', {'cursor': 'bad-cursor', 'limit': 10}),
-  (.viewer, 'incidentConsole/snapshot', {'query': _query}),
+  (.viewer, 'incidentConsole/snapshot', {'query': _wrongQuery}),
   (
     .viewer,
     'incidentConsole/feed',
-    {'cursor': 'bad-cursor', 'limit': 10, 'query': _query},
+    {'cursor': 'bad-cursor', 'limit': 10, 'query': _wrongQuery},
   ),
   (.viewer, 'incidentConsole/members', {'incidentId': 'bad-id'}),
   (
@@ -493,6 +496,16 @@ Future<void> _expectReads(
     final feed = await read('incidentConsole.feed', {...start, ...query});
     expect(column(feed['entries'], 'incidentId'), ids);
     expect(column((feed['window']! as Map)['rows'], 'id'), ids);
+  }
+
+  for (final group in _groups) {
+    final list = await read('incidentConsole.snapshot', {
+      'query': {..._query, 'q': '$group-ONE'},
+    });
+    final found = [if (sees.contains(group)) '${incidents[group]!.id}'];
+    expect(column(list['rows'], 'id'), found);
+    expect(list['summaryMatches'], {for (final id in found) id: true});
+    expect(list['matchedOpen'], found.length);
   }
 
   final live = await read('alertConsole.feed', start);
@@ -1000,6 +1013,267 @@ void main() {
       }
     }),
   );
+
+  test(
+    'SG10 Mixed clients and servers',
+    () => withSignInProcess((p) async {
+      final child = await p.start();
+      final pg = await p.operator.connect();
+      final ids = <String>[];
+      for (final (group, state) in [('one', 'open'), ('two', 'resolved')]) {
+        final id = await operatorIncident(pg, group: group, state: state);
+        await pg.execute(
+          'UPDATE incidents SET crossed_version=1,crossed_seconds=0,'
+          'crossed_nanos=0 WHERE id=$id',
+        );
+        await operatorMember(pg, id, 'Disk $group');
+        ids.add('$id');
+      }
+      final viewer = await p.join(child, 'viewer', PersonRole.viewer);
+      final console = p.client(child, viewer.token).incidentConsole;
+      const old = {'status': 'all', 'severity': 'any', 'sort': 'severity'};
+      const past = '1970-01-01T00:00:00Z';
+      for (final (path, input) in [
+        ('incidentConsole/snapshot', const <String, Object?>{}),
+        ('incidentConsole/feed', {'cursor': 'v1.0.0', 'limit': 10}),
+      ]) {
+        Future<Map<String, Object?>> window(Map<String, Object?> more) async {
+          final reply = await _send(child, (
+            .viewer,
+            path,
+            {
+              ...input,
+              'query': {...old, ...more},
+            },
+          ), viewer.token);
+          expect(reply.status, 200, reason: reply.body);
+          final body = jsonDecode(reply.body) as Map<String, Object?>;
+          return ((body['window'] ?? body) as Map<String, Object?>)
+            ..remove('cursor');
+        }
+
+        // An older caller does not send the new keys.
+        final before = await window(const {});
+        expect(before['rows'], hasLength(2));
+        expect((before['matchedOpen'], before['matchedEnded']), (1, 1));
+        expect(before['summaryMatches'], isEmpty);
+        expect(
+          await window(const {'q': null, 'from': null, 'until': null}),
+          before,
+        );
+        for (final (more, rows, reasons) in [
+          (const {'q': 'disk'}, 2, {for (final id in ids) id: true}),
+          (const {'q': 'absent'}, 0, isEmpty),
+          (const {'from': past}, 2, isEmpty),
+          (const {'until': past}, 0, isEmpty),
+          (const {'q': 'one', 'from': past}, 1, {ids.first: true}),
+          (const {'status': 'ended', 'q': 'one'}, 0, isEmpty),
+        ]) {
+          final found = await window(more);
+          expect(found['rows'], hasLength(rows), reason: '$more');
+          expect(found['summaryMatches'], reasons, reason: '$more');
+        }
+      }
+      final query = ConsoleIncidentQuery(
+        status: .all,
+        severity: .any,
+        sort: .severity,
+        q: 'one',
+      );
+      final list = await console.snapshot(query: query);
+      final page = await console.feed('v1.0.0', 10, query: query);
+      for (final window in [list, page.window]) {
+        expect(window.summaryMatches, {ids.first: true});
+      }
+      // An older server leaves the map out.
+      expect(
+        ConsoleIncidentSnapshot.fromJson(
+          list.toJson()..remove('summaryMatches'),
+        ).summaryMatches,
+        isNull,
+      );
+    }),
+  );
+
+  test(
+    'SG9 ID-5 before list work',
+    () => withSignInProcess((p) async {
+      final child = await p.start();
+      final pg = await p.operator.connect();
+      final viewer = await p.join(child, 'viewer', PersonRole.viewer);
+      final gone = await p.join(child, 'gone', PersonRole.viewer);
+      await (await p.admin(child)).remove('gone@example.test');
+      const good = '2026-12-30T13:10:00Z';
+      final calls = <(Map<String, Object?>, String)>[
+        ({'q': ' ', 'from': 'leak', 'until': 'leak'}, 'invalid_q'),
+        ({'q': 'leak' * 33}, 'invalid_q'),
+        (
+          {'q': 'a', 'from': '2026-12-30T13:10:00', 'until': ''},
+          'invalid_from',
+        ),
+        ({'from': good, 'until': '2026-02-29T13:10:00Z'}, 'invalid_until'),
+        ({'from': good, 'until': good}, 'until_not_after_from'),
+        (
+          {'from': '2026-12-30T13:10:00-01:00', 'until': good},
+          'until_not_after_from',
+        ),
+      ];
+      const paths = [
+        ('incidentConsole/snapshot', <String, Object?>{}),
+        ('incidentConsole/feed', {'cursor': 'bad-cursor', 'limit': 10}),
+      ];
+      Future<RawReply> send(
+        (String, Map<String, Object?>) path,
+        Map<String, Object?> more, {
+        String? token,
+        String? origin,
+      }) => rawCall(
+        child,
+        path.$1,
+        {
+          ...path.$2,
+          'query': {..._query, ...more},
+        },
+        headers: {
+          if (token != null) 'authorization': 'Bearer $token',
+          'origin': ?origin,
+        },
+      );
+      Future<void> refuseAll() async {
+        for (final path in paths) {
+          final replies = await Future.wait([
+            for (final (more, _) in calls)
+              send(path, more, token: viewer.token),
+          ]);
+          for (final (index, reply) in replies.indexed) {
+            expect((reply.status, _answer(reply)), (400, calls[index].$2));
+            expect(jsonDecode(reply.body), {
+              'className': 'IncidentConsoleException',
+              'data': {
+                '__className__': 'IncidentConsoleException',
+                'code': calls[index].$2,
+              },
+            });
+          }
+        }
+      }
+
+      await refuseAll();
+      for (final path in paths) {
+        for (final (more, code) in calls) {
+          for (final reply in [
+            await send(path, more),
+            await send(path, more, token: gone.token),
+            await send(
+              path,
+              more,
+              token: viewer.token,
+              origin: 'http://other.test',
+            ),
+          ]) {
+            expect(reply.status, isNot(200));
+            expect(reply.body, isNot(contains(code)));
+            expect(reply.body, isNot(contains('leak')));
+          }
+        }
+        for (final wrong in [
+          {'q': 1},
+          {
+            'from': ['leak'],
+          },
+          {'until': true},
+        ]) {
+          final reply = await send(path, wrong, token: viewer.token);
+          expect(reply.status, anyOf(400, 500), reason: '$wrong');
+          for (final name in ['rows', 'Total', 'cursor', 'leak']) {
+            expect(reply.body, isNot(contains(name)), reason: '$wrong');
+          }
+        }
+        for (final more in [
+          {'from': '2026-12-30T13:10:00.123456789+23:59'},
+          {'until': '9999-12-31T23:59:59.9Z', 'from': '0001-01-01T00:00:00Z'},
+        ]) {
+          final reply = await send(path, more, token: viewer.token);
+          expect(
+            _answer(reply),
+            path == paths.last ? contains('cursor') : null,
+          );
+        }
+      }
+
+      // The same while two reads hold both places. A round counts only when
+      // both still waited for the table afterwards.
+      final locker = await p.operator.connect();
+      Future<int> waiting() async =>
+          (await pg.execute(
+                'SELECT count(*) FROM pg_locks '
+                "WHERE relation='incidents'::regclass AND NOT granted",
+              )).single[0]!
+              as int;
+      for (var held = false; !held;) {
+        final locked = Completer<void>();
+        final release = Completer<void>();
+        final lock = locker.runTx((tx) async {
+          await tx.execute('LOCK TABLE incidents IN ACCESS EXCLUSIVE MODE');
+          locked.complete();
+          await release.future;
+        });
+        await locked.future;
+        var settled = 0;
+        final reads = [
+          for (var n = 0; n < 2; n++)
+            send(
+              paths.first,
+              const {'q': 'a'},
+              token: viewer.token,
+            ).whenComplete(() => settled++),
+        ];
+        while (settled == 0 && await waiting() < 2) {}
+        await refuseAll();
+        held = await waiting() == 2;
+        release.complete();
+        await lock;
+        await Future.wait(reads);
+      }
+    }),
+  );
+
+  test('SG8 No hidden influence', () async {
+    final f = await OperatorPipeline.open();
+    await f.p.publish([incidentRule('r', count: 1)]);
+    await f.commit([problem('a', 1)], 1);
+    await f.session.db.unsafeExecute("UPDATE person SET role='admin'");
+    final [id] = await f.ids();
+    final [[summary as String]] = await f.session.db.unsafeQuery(
+      'SELECT summary FROM alerts',
+    );
+    final console = f.client.incidentConsole;
+    Future<List<Object?>> told(String text) async {
+      final query = ConsoleIncidentQuery(
+        status: .all,
+        severity: .any,
+        sort: .newest,
+        q: text,
+      );
+      final list = await console.snapshot(query: query);
+      final page = await console.feed('v1.0.0', 100, query: query);
+      return [
+        for (final window in [list, page.window])
+          (
+            window.rows.length,
+            window.matchedOpen,
+            window.matchedEnded,
+            '${window.summaryMatches}',
+          ),
+      ];
+    }
+
+    await readableFeed(f.client, 'v1.0.0');
+    expect(await told(summary), everyElement((1, 1, 0, '{$id: true}')));
+    f.runtime.teamAccessForTest = const NoAccess();
+    expect(await told(summary), everyElement((0, 0, 0, '{}')));
+    expect(await told('absent'), await told(summary));
+  });
 
   test('IQ10 No second route to data', () async {
     final f = await OperatorPipeline.open();

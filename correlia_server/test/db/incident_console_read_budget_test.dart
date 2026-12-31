@@ -3,11 +3,14 @@ library;
 
 import 'dart:async';
 
+import 'package:correlia_server/src/console/incident_console_reader.dart';
 import 'package:correlia_server/src/console/incident_read_budget.dart';
 import 'package:correlia_server/src/generated/protocol.dart';
 import 'package:test/test.dart';
 
 import '../integration/test_tools/serverpod_test_tools.dart';
+import '../support/incident_fixture.dart';
+import '../support/team_fixture.dart';
 
 Matcher _failure(String code) => throwsA(
   isA<IncidentConsoleException>().having((e) => e.code, 'code', code),
@@ -42,6 +45,46 @@ void main() {
           expect(await reads, [true, true]);
         }
         expect(await read(), isTrue);
+      });
+
+      test('SG11 Quiet and saturated searches', () async {
+        final session = builder.build();
+        addTearDown(session.close);
+        await IncidentHarness.reset(session);
+        final person = teamReader(await addReader(session));
+        var elapsed = Duration.zero;
+        final budget = IncidentReadBudget(elapsedForTest: () => elapsed);
+        final query = ConsoleIncidentQuery(
+          status: .all,
+          severity: .any,
+          sort: .severity,
+          q: 'db',
+        );
+        final admitted = Completer<void>();
+        final release = Completer<void>();
+        var active = 0;
+        Future<ConsoleIncidentSnapshot> search() => budget.run(
+          session,
+          (sql) async {
+            if (++active == 2) admitted.complete();
+            await release.future;
+            return IncidentConsoleReader(sql, person).snapshot(query);
+          },
+        );
+        final expired = [
+          for (var n = 0; n < 2; n++)
+            expectLater(search(), _failure('console_read_failed')),
+        ];
+        await admitted.future;
+        await expectLater(search(), _failure('console_read_busy'));
+        expect(active, 2);
+        elapsed = const Duration(seconds: 2);
+        release.complete();
+        await Future.wait(expired);
+        elapsed = Duration.zero;
+        final found = await search();
+        expect(found.matchedOpen, 0);
+        expect(found.summaryMatches, isEmpty);
       });
 
       test('cf26_the_read_deadline_closes_its_transaction', () async {

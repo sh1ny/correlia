@@ -8,3 +8,9 @@ fields:
   severity: ConsoleIncidentSeverity
   ### The order of the open matches.
   sort: ConsoleIncidentSort
+  ### Literal text that a match contains. Null for no restriction.
+  q: String?
+  ### The first opening instant that matches, with an offset or Z.
+  from: String?
+  ### The instant before which a match opened, with an offset or Z.
+  until: String?

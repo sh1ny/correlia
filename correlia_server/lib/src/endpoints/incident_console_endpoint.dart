@@ -3,6 +3,7 @@ import 'package:serverpod/serverpod.dart';
 import '../console/incident_console_reader.dart';
 import '../console/incident_member_reader.dart';
 import '../console/incident_read_budget.dart';
+import '../console/incident_search.dart';
 import '../feed/feed_cursor.dart';
 import '../generated/protocol.dart';
 import '../people/people.dart';
@@ -17,12 +18,14 @@ class IncidentConsoleEndpoint extends Endpoint {
 
   /// Returns the incidents the person may read, exact counts and a cursor.
   ///
-  /// With a [query] the window holds only its matches, in its order.
+  /// With a [query] the window holds only its matches, in its order. A wrong
+  /// text or opening time is refused before the read takes a place.
   Future<ConsoleIncidentSnapshot> snapshot(
     Session session, {
     ConsoleIncidentQuery? query,
   }) async {
     await People.admit(session);
+    IncidentSearch.of(query);
     final reader = OperatorRuntime.readerOf(session);
     return _budget.run(
       session,
@@ -40,6 +43,7 @@ class IncidentConsoleEndpoint extends Endpoint {
     ConsoleIncidentQuery? query,
   }) async {
     await People.admit(session);
+    IncidentSearch.of(query);
     final FeedCursor position;
     try {
       if (cursor.length > 256) throw const FormatException();

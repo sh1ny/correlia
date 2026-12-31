@@ -367,6 +367,8 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<List<_irvacncc.ConsoleIncidentMember>>,
           _is.getType<List<_im3jblgo.ConsoleIncidentRelation>>,
           _is.getType<List<_im3jblgo.ConsoleIncidentRelation>?>,
+          _is.getType<Map<String, bool>>,
+          _is.getType<Map<String, bool>?>,
           _is.getType<List<_il98gud7.ConsoleIncidentPart>>,
           _is.getType<List<_iexlqsx2.CorrelationRulePreview>>,
           _is.getType<List<_i0ehnxud.ConditionTrace>>,
@@ -2622,6 +2624,21 @@ class Protocol extends _is.DatabaseSerializationManager
                       (e) => deserialize<_im3jblgo.ConsoleIncidentRelation>(e),
                     )
                     .toList()
+              : null)
+          as T;
+    }
+    if (t == Map<String, bool>) {
+      return (data as Map).map(
+            (k, v) => MapEntry(deserialize<String>(k), deserialize<bool>(v)),
+          )
+          as T;
+    }
+    if (t == _is.getType<Map<String, bool>?>()) {
+      return (data != null
+              ? (data as Map).map(
+                  (k, v) =>
+                      MapEntry(deserialize<String>(k), deserialize<bool>(v)),
+                )
               : null)
           as T;
     }

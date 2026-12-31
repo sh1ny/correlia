@@ -27,6 +27,7 @@ abstract class ConsoleIncidentSnapshot
     required this.hasRules,
     required this.cursor,
     required this.accessStamp,
+    this.summaryMatches,
   });
 
   factory ConsoleIncidentSnapshot({
@@ -40,6 +41,7 @@ abstract class ConsoleIncidentSnapshot
     required bool hasRules,
     required String cursor,
     required String accessStamp,
+    Map<String, bool>? summaryMatches,
   }) = _ConsoleIncidentSnapshotImpl;
 
   factory ConsoleIncidentSnapshot.fromJson(
@@ -59,6 +61,11 @@ abstract class ConsoleIncidentSnapshot
       hasRules: _isc.BoolJsonExtension.fromJson(jsonSerialization['hasRules']),
       cursor: jsonSerialization['cursor'] as String,
       accessStamp: jsonSerialization['accessStamp'] as String,
+      summaryMatches: jsonSerialization['summaryMatches'] == null
+          ? null
+          : _iowdjkrj.Protocol().deserialize<Map<String, bool>>(
+              jsonSerialization['summaryMatches'],
+            ),
     );
   }
 
@@ -84,6 +91,11 @@ abstract class ConsoleIncidentSnapshot
 
   String accessStamp;
 
+  /// The returned incidents that match by an alert summary alone, by number.
+  /// True for a current alert and false for a past one. Null from an older
+  /// server, which ignores the text and the opening times of a query.
+  Map<String, bool>? summaryMatches;
+
   /// Returns a shallow copy of this [ConsoleIncidentSnapshot]
   /// with some or all fields replaced by the given arguments.
   @_isc.useResult
@@ -98,6 +110,8 @@ abstract class ConsoleIncidentSnapshot
     bool? hasRules,
     String? cursor,
     String? accessStamp,
+    Map<String, bool>? summaryMatches =
+        const _isc.$UndefinedMap<String, bool>(),
   });
   @override
   Map<String, dynamic> toJson() {
@@ -113,6 +127,7 @@ abstract class ConsoleIncidentSnapshot
       'hasRules': hasRules,
       'cursor': cursor,
       'accessStamp': accessStamp,
+      if (summaryMatches != null) 'summaryMatches': summaryMatches?.toJson(),
     };
   }
 
@@ -130,6 +145,7 @@ abstract class ConsoleIncidentSnapshot
       'hasRules': hasRules,
       'cursor': cursor,
       'accessStamp': accessStamp,
+      if (summaryMatches != null) 'summaryMatches': summaryMatches?.toJson(),
     };
   }
 
@@ -153,6 +169,7 @@ class _ConsoleIncidentSnapshotImpl extends ConsoleIncidentSnapshot {
     required bool hasRules,
     required String cursor,
     required String accessStamp,
+    Map<String, bool>? summaryMatches,
   }) : super._(
          rows: rows,
          openTotal: openTotal,
@@ -164,6 +181,7 @@ class _ConsoleIncidentSnapshotImpl extends ConsoleIncidentSnapshot {
          hasRules: hasRules,
          cursor: cursor,
          accessStamp: accessStamp,
+         summaryMatches: summaryMatches,
        );
 
   /// Returns a shallow copy of this [ConsoleIncidentSnapshot]
@@ -181,6 +199,8 @@ class _ConsoleIncidentSnapshotImpl extends ConsoleIncidentSnapshot {
     bool? hasRules,
     String? cursor,
     String? accessStamp,
+    Map<String, bool>? summaryMatches =
+        const _isc.$UndefinedMap<String, bool>(),
   }) {
     return ConsoleIncidentSnapshot(
       rows: rows ?? this.rows.map((e0) => e0.copyWith()).toList(),
@@ -193,6 +213,17 @@ class _ConsoleIncidentSnapshotImpl extends ConsoleIncidentSnapshot {
       hasRules: hasRules ?? this.hasRules,
       cursor: cursor ?? this.cursor,
       accessStamp: accessStamp ?? this.accessStamp,
+      summaryMatches: summaryMatches is _isc.UndefinedSentinel
+          ? this.summaryMatches?.map(
+              (
+                key0,
+                value0,
+              ) => MapEntry(
+                key0,
+                value0,
+              ),
+            )
+          : summaryMatches,
     );
   }
 }

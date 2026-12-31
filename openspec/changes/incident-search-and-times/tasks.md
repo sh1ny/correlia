@@ -22,12 +22,12 @@
 | incident-list-query → Share the incident criteria without widening them | IQ5 Canonical address | `correlia_flutter/test/console_shell_test.dart` | `IQ5 Canonical address` | green |
 | incident-list-query → Share the incident criteria without widening them | IQ6 No partial parse | `correlia_flutter/test/console_shell_test.dart` | `IQ6 No partial parse` | red |
 | incident-list-query → Share the incident criteria without widening them | SG1 A link keeps its meaning | `correlia_flutter/test/console_shell_test.dart` | `SG1 A link keeps its meaning` | red |
-| incident-list-query → Find literal text and opening instants before the cut | SG2 Literal text and departed alerts | `correlia_server/test/db/incident_console_feed_test.dart` | `SG2 Literal text and departed alerts` | red |
-| incident-list-query → Find literal text and opening instants before the cut | SG3 A field is not a document | `correlia_server/test/db/incident_console_feed_test.dart` | `SG3 A field is not a document` | red |
-| incident-list-query → Find literal text and opening instants before the cut | SG4 Exact opening bounds | `correlia_server/test/db/incident_console_feed_test.dart` | `SG4 Exact opening bounds` | red |
-| change-feed → Return search evidence only for the selected window | SG7 A scoped window without an event | `correlia_server/test/db/incident_console_feed_test.dart` | `SG7 A scoped window without an event` | red |
-| change-feed → Return search evidence only for the selected window | SG8 No hidden influence | `correlia_server/test/db/incident_console_feed_test.dart`, `correlia_server/test/e2e/call_access_e2e_test.dart` | `SG8 No hidden influence` | red |
-| change-feed → Return search evidence only for the selected window | SG9 ID-5 before list work | `correlia_server/test/e2e/call_access_e2e_test.dart` | `SG9 ID-5 before list work` | red |
+| incident-list-query → Find literal text and opening instants before the cut | SG2 Literal text and departed alerts | `correlia_server/test/db/incident_console_feed_test.dart` | `SG2 Literal text and departed alerts` | green |
+| incident-list-query → Find literal text and opening instants before the cut | SG3 A field is not a document | `correlia_server/test/db/incident_console_feed_test.dart` | `SG3 A field is not a document` | green |
+| incident-list-query → Find literal text and opening instants before the cut | SG4 Exact opening bounds | `correlia_server/test/db/incident_console_feed_test.dart` | `SG4 Exact opening bounds` | green |
+| change-feed → Return search evidence only for the selected window | SG7 A scoped window without an event | `correlia_server/test/db/incident_console_feed_test.dart` | `SG7 A scoped window without an event` | green |
+| change-feed → Return search evidence only for the selected window | SG8 No hidden influence | `correlia_server/test/db/incident_console_feed_test.dart`, `correlia_server/test/e2e/call_access_e2e_test.dart` | `SG8 No hidden influence` | green |
+| change-feed → Return search evidence only for the selected window | SG9 ID-5 before list work | `correlia_server/test/e2e/call_access_e2e_test.dart` | `SG9 ID-5 before list work` | green |
 | change-feed → Return search evidence only for the selected window | SG10 Mixed clients and servers | `correlia_server/test/e2e/call_access_e2e_test.dart`, `correlia_flutter/test/incident_feed_controller_test.dart` | `SG10 Mixed clients and servers` | red |
 | change-feed → Return search evidence only for the selected window | SG11 Quiet and saturated searches | `correlia_server/test/db/incident_console_read_budget_test.dart`, `correlia_flutter/test/incident_feed_controller_test.dart` | `SG11 Quiet and saturated searches` | red |
 
@@ -37,10 +37,10 @@ Manual description counts for specwright#395, excluding headings and scenarios: 
 
 ## 1. Find readable matches in one view
 
-- [ ] 1.1 Start SG2 to SG4 and SG7 to SG8 red in the existing database suite. Use one shared table of text and absolute time cases for server and console. Include KÖLN against köln, with the expected match under en_US.utf8 and no match under C. Cover direct, past, missing and multi-placement alerts, literal punctuation, Unicode limits, redaction, all orders, ties, equal-version changes and 499/500/501 cuts. Use a concurrent commit barrier. Assert exact numbers, reasons, omissions and ledger equality.
-- [ ] 1.2 Add the server halves of SG8 to SG11 to IQ8, IQ10 and CF25/26. Submit raw and generated calls across the existing admission matrix. Check typed HTTP 400 before budget admission, invalid types, error priority, no echo, old requests, empty pages and the injected deadline.
-- [ ] 1.3 Add the nullable fields in D4. Generate the paired models and helpers. Confirm no migration or new method. Reuse EventTimestamp and IncidentConsoleException in both admitted calls. Pass SG9 including zone-free wire input, exact fractions, empty, equal and reversed bounds.
-- [ ] 1.4 Implement the scoped selection and C3 evidence without an extra lookup. Pass server SG2 to SG4 and SG7 to SG11, IQ1 to IQ4 and IQ7 to IQ10, CF4 to CF7, CF25/26, TR9 to TR14 and LV6/7. Confirm no summary scan without text or repeated scan for counts. Document the query and errors in docs/console-feed.md.
+- [x] 1.1 Start SG2 to SG4 and SG7 to SG8 red in the existing database suite. Use one shared table of text and absolute time cases for server and console. Include KÖLN against köln, with the expected match under en_US.utf8 and no match under C. Cover direct, past, missing and multi-placement alerts, literal punctuation, Unicode limits, redaction, all orders, ties, equal-version changes and 499/500/501 cuts. Use a concurrent commit barrier. Assert exact numbers, reasons, omissions and ledger equality.
+- [x] 1.2 Add the server halves of SG8 to SG11 to IQ8, IQ10 and CF25/26. Submit raw and generated calls across the existing admission matrix. Check typed HTTP 400 before budget admission, invalid types, error priority, no echo, old requests, empty pages and the injected deadline.
+- [x] 1.3 Add the nullable fields in D4. Generate the paired models and helpers. Confirm no migration or new method. Reuse EventTimestamp and IncidentConsoleException in both admitted calls. Pass SG9 including zone-free wire input, exact fractions, empty, equal and reversed bounds.
+- [x] 1.4 Implement the scoped selection and C3 evidence without an extra lookup. Pass server SG2 to SG4 and SG7 to SG11, IQ1 to IQ4 and IQ7 to IQ10, CF4 to CF7, CF25/26, TR9 to TR14 and LV6/7. Confirm no summary scan without text or repeated scan for counts. Document the query and errors in docs/console-feed.md.
 
 ## 2. Carry only the applied query through history and recovery
 

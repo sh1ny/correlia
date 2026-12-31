@@ -291,6 +291,8 @@ class Protocol extends _isc.SerializationManager
           _isc.getType<List<_irvacncc.ConsoleIncidentMember>>,
           _isc.getType<List<_im3jblgo.ConsoleIncidentRelation>>,
           _isc.getType<List<_im3jblgo.ConsoleIncidentRelation>?>,
+          _isc.getType<Map<String, bool>>,
+          _isc.getType<Map<String, bool>?>,
           _isc.getType<List<_il98gud7.ConsoleIncidentPart>>,
           _isc.getType<List<_iexlqsx2.CorrelationRulePreview>>,
           _isc.getType<List<_i0ehnxud.ConditionTrace>>,
@@ -947,6 +949,21 @@ class Protocol extends _isc.SerializationManager
                       (e) => deserialize<_im3jblgo.ConsoleIncidentRelation>(e),
                     )
                     .toList()
+              : null)
+          as T;
+    }
+    if (t == Map<String, bool>) {
+      return (data as Map).map(
+            (k, v) => MapEntry(deserialize<String>(k), deserialize<bool>(v)),
+          )
+          as T;
+    }
+    if (t == _isc.getType<Map<String, bool>?>()) {
+      return (data != null
+              ? (data as Map).map(
+                  (k, v) =>
+                      MapEntry(deserialize<String>(k), deserialize<bool>(v)),
+                )
               : null)
           as T;
     }
