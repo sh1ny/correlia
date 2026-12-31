@@ -2,7 +2,7 @@
 
 ### Requirement: Share the incident criteria without widening them
 
-At `/incidents` and `/` accept only `st=all|open|ended`, `severity=critical|error|warning`, `sort=sev|new|chg`, `q`, `from`, `until`, `group=none|team|rule|owner`. Defaults are all, any severity, severity order, no text, bounds or grouping. The console SHALL keep the received URI on entry and history. Only a choice or valid list link emits `/incidents` with nondefaults in that order. Reject decoding failures, empty or unknown names or values and repeated decoded names. Never widen a query.
+At `/incidents` and `/` the console SHALL accept only `st=all|open|ended`, `severity=critical|error|warning`, `sort=sev|new|chg`, `q`, `from` and `until`. Defaults are all, any severity, severity order and no text or bounds. Keep the received URI on entry and history. Only a choice or valid list link emits `/incidents` with nondefaults in that order. Reject decoding failures, duplicate decoded names and unknown or empty keys or values. Invalid bounds alone use SG14. Never widen a query.
 
 #### Scenario: IQ5 Canonical address
 - **WHEN** the reader opens `/?sort=new&severity=error&st=open`, `/incidents?sort=sev&st=all`, or a bare list path
@@ -10,15 +10,15 @@ At `/incidents` and `/` accept only `st=all|open|ended`, `severity=critical|erro
 - **AND** `sort=chg` means latest visible change and `st=ended&sort=new` retains the open order for a later return to all
 
 #### Scenario: IQ6 No partial parse
-- **WHEN** a link includes `st`, `st=`, `=open`, `st=Open`, `st=open&st=open`, `st=open&%73t=ended`, `severity=any`, `sort=`, `st=%ZZ`, `st=%FF`, `st=open&team=storage` `q=`, `group=host` or `q=a&%71=b`
+- **WHEN** a link includes `st`, `st=`, `=open`, `st=Open`, `st=open&st=open`, `st=open&%73t=ended`, `severity=any`, `sort=`, `st=%ZZ`, `st=%FF`, `st=open&team=storage`, `q=`, `group=`, `group=team` or `q=a&%71=b`
 - **THEN** no incident read starts for it. No controls, previous results, incident badge or reflected input appear. The header follows the Alerts connection. Focus "This link does not work" and offer "Show all incidents" to open the default list
 - **AND** keep the received address available for correction. After Alerts, the Incidents link restores a decodable bad link but opens `/incidents` for undecodable bytes like `%FF`. Back still reaches the error and does not trap the reader. Flutter may log a decoding error for such an address
 - **AND** this page is not promised when an address with bytes that are not UTF-8, like `st=%FF`, is opened or reloaded directly. The web server answers it with a plain "Bad Request" (400) before the console loads
 
 #### Scenario: SG1 A link keeps its meaning
-- **WHEN** a reader opens `/?group=team&q=%20Disk%25_%20&from=2026-12-30T14%3A10%3A00%2B01%3A00&sort=sev` and chooses Open only
-- **THEN** the original stays untouched until the choice. The console writes `/incidents?st=open&q=Disk%25_&from=2026-12-30T13%3A10%3A00Z&group=team`. Back restores the original once and Forward restores the choice. Neither rewrites the address
-- **AND** omit explicit `group=none` on the next write. A literal plus needs %2B. A repeated bound, blank trimmed q, 129 characters, a bad group or an unknown criterion alongside a bad time rejects the whole link under IQ6. A single invalid time alone gets field correction instead
+- **WHEN** a reader opens `/?q=%20Disk%25_%20&from=2026-12-30T14%3A10%3A00%2B01%3A00&sort=sev` and chooses Open only
+- **THEN** the original stays untouched until the choice. The console writes `/incidents?st=open&q=Disk%25_&from=2026-12-30T13%3A10%3A00Z`. Back restores the original once and Forward restores the choice. Neither rewrites the address
+- **AND** a literal plus needs %2B. A repeated bound, blank trimmed q, 129 characters or an unknown criterion alongside a bad time rejects the whole link under IQ6. An otherwise valid link with bad bounds, including an empty bound, gets field correction instead
 
 ## ADDED Requirements
 
@@ -38,19 +38,5 @@ The server SHALL intersect the existing filters with the opening range and one t
 
 #### Scenario: SG4 Exact opening bounds
 - **WHEN** three otherwise matching incidents opened one nanosecond before, at and one nanosecond after 2026-12-30T13:10:00Z
-- **THEN** from 14:10:00+01:00 on that date includes the last two. Until that instant alone includes only the first. Adding an upper bound of 13:10:00.000000001Z to the first query leaves only the middle one
+- **THEN** from 14:10:00+01:00 on that date includes the last two. Before that instant alone includes only the first. Adding an upper bound of 13:10:00.000000001Z to the first query leaves only the middle one
 - **AND** reopening, crossing threshold and ending do not change the tested instant. An ended match still uses peak severity and the ended order
-
-### Requirement: Group only the chosen open incidents
-
-Grouping SHALL preserve the identity of the first 500 matches in IQ3 and IQ4. Partition just the chosen open rows by assigned team key, opening rule ID or displayed owner. Order groups by first appearance and rows within each by their original rank. Missing values form their own group. Each represented group counts all matching open incidents with that value, including those outside the window. Ended rows stay flat.
-
-#### Scenario: SG5 One assignment per incident
-- **WHEN** the sorted open teams are B, A, B and unassigned, two teams share a name and a member also belongs to an incident of A
-- **THEN** group B has the first and third rows once each, then A, then No team. The other placement creates no assignment. Distinguish repeated names by exact key. A rename changes the name, not membership
-- **AND** group identical opening rule IDs together across namespaces and removed rules. Group owners by exact displayed identity, never a hidden identifier. Separate Not acknowledged from a real value. Ended only has no group even if the address retains the choice
-
-#### Scenario: SG6 A group spans or misses the cut
-- **WHEN** 503 open and 12 ended match, with 498 A and two B among the first 500, followed by two B and one C
-- **THEN** the only headers are A with 498 and B with four. Three open and 12 ended are omitted. Changing grouping changes no included number, rank within a group or omission total. No C label escapes the cut
-- **AND** with 499 open matches the next place still goes to the first matching ended incident
